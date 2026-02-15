@@ -25,6 +25,39 @@ if (file_exists(APPROOT . '/models/AssetLog.php')) {
   }
 
   public function index(){
+
+    $assetModel = new Asset();
+
+  // filters
+  $q = trim($_GET['q'] ?? '');
+  $status = trim($_GET['status'] ?? '');
+  $type = trim($_GET['type'] ?? '');
+  $location_id = (int)($_GET['location_id'] ?? 0);
+
+  // جلب الأصول (لو عندك getAssetsFiltered استخدمه)
+  $filters = [
+    'q' => $q,
+    'location_id' => $location_id,
+  ];
+
+  $assets = $assetModel->getAssetsFiltered($filters, null); // أو getAllAssets لو تبغاه مؤقتاً
+
+  // فلترة إضافية على PHP (لو ما عندك فلترة SQL للحالة والنوع)
+  if ($status !== '') {
+    $assets = array_values(array_filter($assets, fn($a) => ($a->status ?? '') === $status));
+  }
+  if ($type !== '') {
+    $assets = array_values(array_filter($assets, fn($a) => ($a->type ?? '') === $type));
+  }
+
+  $this->view('assets/index', [
+    'assets' => $assets,
+    'q' => $q,
+    'status' => $status,
+    'type' => $type,
+    'location_id' => $location_id,
+  ]);
+  
     $filters = [
       'location_id'      => isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0,
       'q'                => trim($_GET['q'] ?? ''),
@@ -80,6 +113,7 @@ try{
     ];
 
     $this->view('assets/index', $data);
+    
   }
 
   public function add(){
