@@ -846,9 +846,10 @@ body{
         <a href="#" id="themeToggle" data-label="الوضع الليلي">
           <div class="l"><i class="bi bi-moon-stars"></i><span>الوضع الليلي</span></div>
         </a>
-        <a href="#" onclick="alert('قريباً'); return false;" data-label="مساعدة">
-          <div class="l"><i class="bi bi-question-circle"></i><span>مساعدة</span></div>
-        </a>
+        <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة">
+  <div class="l"><i class="bi bi-question-circle"></i><span>المساعدة</span></div>
+</a>
+
       </div>
 
       <div class="panel-footer">
