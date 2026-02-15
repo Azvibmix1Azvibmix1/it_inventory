@@ -192,8 +192,56 @@
       });
     });
   }
+  
+})();
+// تفعيل البحث في القائمة
+(function () {
+    const searchInput = document.getElementById('menuSearch');
+    const menuItems  = document.querySelectorAll('#menuList a');
+
+    if (!searchInput || menuItems.length === 0) return;
+
+    searchInput.addEventListener('input', function () {
+        const query = this.value.trim().toLowerCase();
+        menuItems.forEach(function (item) {
+            const label = item.dataset.label || '';
+            item.style.display = label.toLowerCase().includes(query) ? '' : 'none';
+        });
+    });
 })();
 </script>
+<script>
+(function () {
+    const body            = document.body;
+    const railToggle      = document.getElementById('railThemeToggle');
+    const panelToggle     = document.getElementById('themeToggle');
+    const themeStorageKey = 'uj_theme_dark';
+
+    // استعادة الاختيار عند تحميل الصفحة
+    try {
+        if (localStorage.getItem(themeStorageKey) === '1') {
+            body.classList.add('theme-dark');
+        }
+    } catch(e) {}
+
+    function toggleTheme() {
+        body.classList.toggle('theme-dark');
+        try {
+            localStorage.setItem(themeStorageKey, body.classList.contains('theme-dark') ? '1' : '0');
+        } catch(e) {}
+    }
+
+    [railToggle, panelToggle].forEach(function (btn) {
+        if (btn) {
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                toggleTheme();
+            });
+        }
+    });
+})();
+</script>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
 </body>
