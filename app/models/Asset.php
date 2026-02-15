@@ -398,4 +398,12 @@ public function getByIds(array $ids)
   return $this->db->resultSet();
 }
 
+public static function countAll()
+{
+    $db = new Database();
+    $db->query('SELECT COUNT(*) AS cnt FROM assets');
+    $row = $db->single();
+    return (int)($row->cnt ?? 0);
+}
+
 }

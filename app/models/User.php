@@ -163,5 +163,11 @@ public function emailExistsForOtherUser($email, $excludeId)
     return $this->db->rowCount() > 0;
 }
 
+public static function countAll() {
+    $db = new Database();
+    $db->query('SELECT COUNT(*) AS total FROM users');
+    $result = $db->single();
+    return (int) ($result->total ?? 0);
+}
 
 }
