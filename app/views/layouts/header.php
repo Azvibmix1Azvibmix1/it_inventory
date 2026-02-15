@@ -1,4 +1,50 @@
 <?php
+// ===== Sidebar Badges (Global) =====
+if (!isset($openTicketsCount)) {
+  try {
+    if (class_exists('Ticket') && method_exists('Ticket', 'countOpen')) {
+      $openTicketsCount = Ticket::countOpen();
+    } else {
+      $openTicketsCount = 0;
+    }
+  } catch (Throwable $e) { $openTicketsCount = 0; }
+}
+
+if (!isset($assetsCount)) {
+  try {
+    if (class_exists('Asset') && method_exists('Asset', 'countAll')) {
+      $assetsCount = Asset::countAll();
+    } else {
+      $assetsCount = 0;
+    }
+  } catch (Throwable $e) { $assetsCount = 0; }
+}
+
+if (!isset($lowStockSpareCount)) {
+  try {
+    if (class_exists('SparePart') && method_exists('SparePart', 'countLowStock')) {
+      $lowStockSpareCount = SparePart::countLowStock();
+    } else {
+      $lowStockSpareCount = 0;
+    }
+  } catch (Throwable $e) { $lowStockSpareCount = 0; }
+}
+
+if (!isset($usersCount)) {
+  try {
+    if (class_exists('User')) {
+      $u = new User();
+      if (method_exists($u, 'getUserCount')) {
+        $usersCount = (int)$u->getUserCount();
+      } else {
+        $usersCount = 0;
+      }
+    } else {
+      $usersCount = 0;
+    }
+  } catch (Throwable $e) { $usersCount = 0; }
+}
+
 
 
 $canLocations = function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false;
@@ -939,3 +985,4 @@ body{
 
       <!-- المحتوى الرئيسي -->
       <main class="site-content container-fluid py-3">
+?>

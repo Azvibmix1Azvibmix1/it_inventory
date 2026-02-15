@@ -1,4 +1,5 @@
-<?php require APPROOT . '/views/includes/header.php'; ?>
+<?php require_once APPROOT . '/views/layouts/header.php';
+ ?>
 
 <div class="container fade-in py-4">
     
@@ -241,4 +242,4 @@ var myPieChart = new Chart(ctx, {
 });
 </script>
 
-<?php require APPROOT . '/views/includes/footer.php'; ?>
+<?php require_once APPROOT . '/views/layouts/header.php'; ?>

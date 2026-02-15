@@ -1,18 +1,5 @@
 
-<?php
-// في أي كنترولر أو ملف View يستدعي الهيدر
-$openTicketsCount   = Ticket::countOpen();
-$assetsCount        = Asset::countAll();
-$lowStockSpareCount = SparePart::countLowStock();
-
-// إذا كان هناك عدّاد للموظفين:
-$usersCount         = User::countAll();
-
-// ثم تضمين الهيدر بحيث يكون لهذه المتغيرات نطاق متاح
-
-
- require_once APPROOT . '/views/layouts/header.php'; 
-?>
+<?php require_once APPROOT . '/views/layouts/header.php'; ?>
 <div class="row mb-4">
     <div class="col-md-3">
         <div class="card text-white bg-primary mb-3">
