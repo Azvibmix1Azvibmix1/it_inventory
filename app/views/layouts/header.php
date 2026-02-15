@@ -729,6 +729,12 @@ body{
       <button class="rail-btn<?= activeClass('tickets') ?>" title="التذاكر" onclick="location.href='index.php?page=tickets/index'">
         <i class="bi bi-ticket-perforated"></i>
       </button>
+      <!-- Added Reports button -->
+<button class="rail-btn<?= activeClass('reports') ?>" title="التقارير"
+        onclick="location.href='index.php?page=reports/index'">
+  <i class="bi bi-bar-chart"></i>
+</button>
+
 
       <?php if ($logged && $canLocations): ?>
         <button class="rail-btn<?= activeClass('locations') ?>" title="المواقع" onclick="location.href='index.php?page=locations/index'">
@@ -756,6 +762,19 @@ body{
           <i class="bi bi-box-arrow-in-left"></i>
         </button>
       <?php endif; ?>
+
+      <!-- Always show Locations button -->
+<button class="rail-btn<?= activeClass('locations') ?>" title="المواقع"
+        onclick="location.href='index.php?page=locations/index'">
+  <i class="bi bi-geo-alt"></i>
+</button>
+
+<!-- Always show Employees button -->
+<button class="rail-btn<?= activeClass('users') ?>" title="الموظفين"
+        onclick="location.href='index.php?page=users/index'">
+  <i class="bi bi-people"></i>
+</button>
+
     </aside>
 
     <!-- Panel (القائمة) -->
@@ -796,6 +815,12 @@ body{
         <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر">
           <div class="l"><i class="bi bi-ticket-perforated"></i><span>التذاكر</span></div>
         </a>
+        <!-- Added Reports link -->
+<a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index"
+   data-label="التقارير">
+  <div class="l"><i class="bi bi-bar-chart"></i><span>التقارير</span></div>
+</a>
+
 
         <?php if ($logged && $canLocations): ?>
           <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع">

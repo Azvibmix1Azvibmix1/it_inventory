@@ -194,6 +194,10 @@ $routes = [
   // API (JSON)
 'api/locations'      => ['ApiController', 'locations'],
 'api/location_path'  => ['ApiController', 'location_path'],
+// Reports
+'reports'        => [ReportsController::class, 'index'],
+'reports/index'  => [ReportsController::class, 'index'],
+
 
   
 
