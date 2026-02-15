@@ -747,6 +747,8 @@ body{
 .badge.ms-auto {
   margin-right: auto; /* للتأكد من محاذاة الشارة للجهة اليسرى في الوضع RTL */
 }
+.sb-overlay{display:none;}
+.sb-overlay.show{display:block;}
 
 
 '); ?>
