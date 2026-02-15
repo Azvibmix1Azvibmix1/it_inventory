@@ -698,6 +698,10 @@ body{
 /* RTL safety */
 [dir="rtl"] .soft-toolbar{ direction: rtl; }
 
+.badge.ms-auto {
+  margin-right: auto; /* للتأكد من محاذاة الشارة للجهة اليسرى في الوضع RTL */
+}
+
 
 '); ?>
 <?php /* CSS End */ ?>
@@ -805,16 +809,33 @@ body{
         </a>
 
         <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة">
-          <div class="l"><i class="bi bi-pc-display"></i><span>الأصول / الأجهزة</span></div>
-        </a>
+  <div class="l">
+    <i class="bi bi-pc-display"></i><span>الأصول / الأجهزة</span>
+    <?php if (!empty($assetsCount)): ?>
+      <span class="badge bg-primary ms-auto"><?= htmlspecialchars($assetsCount) ?></span>
+    <?php endif; ?>
+  </div>
+</a>
 
-        <a class="<?= activeClass('spareparts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
-          <div class="l"><i class="bi bi-tools"></i><span>قطع الغيار</span></div>
-        </a>
+<a class="<?= activeClass('spareparts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
+  <div class="l">
+    <i class="bi bi-tools"></i><span>قطع الغيار</span>
+    <?php if (!empty($lowStockSpareCount)): ?>
+      <span class="badge bg-warning text-dark ms-auto"><?= htmlspecialchars($lowStockSpareCount) ?></span>
+    <?php endif; ?>
+  </div>
+</a>
 
         <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر">
-          <div class="l"><i class="bi bi-ticket-perforated"></i><span>التذاكر</span></div>
-        </a>
+  <div class="l">
+    <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
+    <?php if (!empty($openTicketsCount)): ?>
+      <span class="badge bg-danger ms-auto"><?= htmlspecialchars($openTicketsCount) ?></span>
+    <?php endif; ?>
+  </div>
+</a>
+
+
         <!-- Added Reports link -->
 <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index"
    data-label="التقارير">
@@ -829,11 +850,16 @@ body{
         <?php endif; ?>
 
         <?php if ($logged && function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())): ?>
-          <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="الموظفين المستخدمين">
-            <div class="l"><i class="bi bi-people"></i><span>الموظفين</span></div>
-          </a>
-        <?php endif; ?>
-      </div>
+  <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="الموظفين المستخدمين">
+    <div class="l">
+      <i class="bi bi-people"></i><span>الموظفين</span>
+      <?php if (!empty($usersCount)): ?>
+        <span class="badge bg-success ms-auto"><?= htmlspecialchars($usersCount) ?></span>
+      <?php endif; ?>
+    </div>
+  </a>
+<?php endif; ?>
+
 
       <div class="panel-sec-title">التفضيلات</div>
       <div class="menu">

@@ -1,4 +1,6 @@
-<?php require_once APPROOT . '/views/layouts/header.php'; ?>
+<?php 
+
+require_once APPROOT . '/views/layouts/header.php'; ?>
 
 <div class="row justify-content-center">
     <div class="col-md-6">

@@ -347,5 +347,26 @@ public function getMovementsWithMeta(int $partId): array
   }
   return $out;
 }
+public static function countOpen() {
+    $db = new Database();
+    $db->query('SELECT COUNT(*) AS cnt FROM tickets WHERE status = "Open"');
+    $row = $db->single();
+    return $row->cnt ?? 0;
+}
+
+public static function countLowStock() {
+    $db = new Database();
+    $db->query('SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity < threshold');
+    $row = $db->single();
+    return $row->cnt ?? 0;
+}
+
+// وداخل نموذج Asset، يمكنك إنشاء دالة تجمع إجمالي الأصول:
+public static function countAll() {
+    $db = new Database();
+    $db->query('SELECT COUNT(*) AS cnt FROM assets');
+    $row = $db->single();
+    return $row->cnt ?? 0;
+}
 
 }
