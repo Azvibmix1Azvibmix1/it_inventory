@@ -283,7 +283,23 @@ if (!empty($locationIds)) {
   }
 }
 
+public function macExists(string $mac, int $excludeId = 0): bool
+{
+  $mac = strtoupper(trim($mac));
+  $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $mac));
+  if ($mac === '') return false;
 
+  $sql = "SELECT 1 FROM assets WHERE mac_address = :mac";
+  if ($excludeId > 0) $sql .= " AND id <> :id";
+  $sql .= " LIMIT 1";
+
+  $this->db->query($sql);
+  $this->db->bind(':mac', $mac);
+  if ($excludeId > 0) $this->db->bind(':id', $excludeId);
+
+  $row = $this->db->single();
+  return !empty($row);
+}
 
 public function update($data){
   // Backward compatibility

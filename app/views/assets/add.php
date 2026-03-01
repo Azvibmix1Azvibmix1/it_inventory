@@ -261,6 +261,20 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 </div>
 
 <div class="form-group">
+  <label class="form-label">Asset Tag</label>
+  <div class="d-flex gap-2 align-items-center">
+    <input type="text" name="asset_tag" id="assetTagInput" class="form-control ltr-input" readonly
+           placeholder="AST-000001"
+           value="<?= htmlspecialchars($data['asset_tag'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+    <button type="button" id="regenTagBtn" class="btn btn-outline-secondary">تحديث</button>
+  </div>
+  <small class="text-muted">يتولد تلقائيًا. التاج النهائي سيكون AST-xxxxxx بعد الحفظ.</small>
+</div>
+<div id="macClientErr" class="invalid-feedback d-block" style="display:none;">
+  صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)
+</div>
+<span class="invalid-feedback d-block"><?= $data['mac_err'] ?? ''; ?></span>
+<div class="form-group">
   <label class="form-label">Host Name (اختياري)</label>
   <input
   type="text"
@@ -351,7 +365,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
           <div class="form-group">
             <label class="form-label">انتهاء الضمان (اختياري)</label>
-            <<input type="text" name="warranty_expiry" class="form-control js-date"
+            <input type="text" name="warranty_expiry" class="form-control js-date"
        placeholder="YYYY-MM-DD"
        value="<?= htmlspecialchars($data['warranty_expiry'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
 
@@ -903,6 +917,82 @@ function normalizeMacSafe(raw) {
 })();
 
 
+</script>
+
+<script>
+(function(){
+  // MAC normalize + validate
+  const macInput = document.getElementById('macInput');
+  const macClientErr = document.getElementById('macClientErr');
+  const MAC_RE = /^([0-9A-F]{2}-){5}[0-9A-F]{2}$/;
+
+  function normalizeMac(v){
+    v = String(v || '').toUpperCase().replace(/[^0-9A-F]/g,'').slice(0,12);
+    const parts = v.match(/.{1,2}/g) || [];
+    return parts.join('-');
+  }
+  function validateMac(){
+    if (!macInput) return true;
+    const v = (macInput.value || '').trim();
+    if (v === '') {
+      macInput.classList.remove('is-invalid');
+      if (macClientErr) macClientErr.style.display = 'none';
+      return true;
+    }
+    const ok = MAC_RE.test(v);
+    macInput.classList.toggle('is-invalid', !ok);
+    if (macClientErr) macClientErr.style.display = ok ? 'none' : 'block';
+    return ok;
+  }
+
+  if (macInput) {
+    macInput.addEventListener('input', ()=>{
+      macInput.value = normalizeMac(macInput.value);
+      validateMac();
+    });
+    macInput.addEventListener('blur', ()=>{
+      macInput.value = normalizeMac(macInput.value);
+      validateMac();
+    });
+    macInput.addEventListener('paste', (e)=>{
+      const clip = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      if (!clip) return;
+      e.preventDefault();
+      macInput.value = normalizeMac(clip);
+      validateMac();
+    });
+  }
+
+  // Asset Tag auto fetch + regen
+  const tagInput = document.getElementById('assetTagInput');
+  const regenBtn = document.getElementById('regenTagBtn');
+
+  async function fetchTag(){
+    try{
+      const res = await fetch('index.php?page=assets/generate_tag', {headers:{'Accept':'application/json'}});
+      const j = await res.json();
+      if (j && j.tag && tagInput) tagInput.value = j.tag;
+    }catch(e){}
+  }
+
+  if (tagInput && !tagInput.value) fetchTag();
+
+  if (regenBtn) {
+    regenBtn.addEventListener('click', async ()=>{
+      regenBtn.disabled = true;
+      await fetchTag();
+      regenBtn.disabled = false;
+    });
+  }
+
+  // Block submit if MAC invalid
+  const form = document.querySelector('form[action*="assets/add"]');
+  if (form) {
+    form.addEventListener('submit', (e)=>{
+      if (!validateMac()) e.preventDefault();
+    });
+  }
+})();
 </script>
 
 <?php require APPROOT . '/views/inc/footer.php'; ?>

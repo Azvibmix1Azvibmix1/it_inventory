@@ -204,6 +204,23 @@ try{
       $this->view('assets/add', $data);
       return;
     }
+    // ✅ MAC normalize + validate + duplicate
+$mac = strtoupper(str_replace([' ', ':'], ['', '-'], trim($data['mac_address'] ?? '')));
+
+if ($mac !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
+  $data['mac_err'] = 'صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)';
+  $data['asset_err'] = 'تحقق من البيانات المدخلة';
+} else {
+  $data['mac_address'] = $mac;
+  if ($mac !== '' && $this->assetModel->macExists($mac)) {
+    $data['mac_err'] = 'هذا الـ MAC مسجل مسبقًا على جهاز آخر';
+    $data['asset_err'] = 'تحقق من البيانات المدخلة';
+  }
+}
+  // ✅ ensure we have a tag (for UI/log). final tag will be AST-xxxxxx after insert
+if (empty($data['asset_tag'])) {
+  $data['asset_tag'] = $this->generateUniqueAssetTag();
+}
 
     // ✅ محاولة إدخال مع معالجة duplicate asset_tag (اختياري لكن مفيد)
     for ($try = 0; $try < 5; $try++) {
@@ -214,8 +231,11 @@ try{
 
         $newId = $this->assetModel->add($data);
       if ($newId) {
-  $details = "إضافة جهاز | Tag={$data['asset_tag']} | Type={$data['type']} | LocationID={$locationId}";
-  $this->logAssetAction((int)$newId, 'create', $details);
+        $created = $this->assetModel->getAssetById((int)$newId);
+$finalTag = $created->asset_tag ?? ($data['asset_tag'] ?? '');
+
+$details = "إضافة جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
+$this->logAssetAction((int)$newId, 'create', $details);
 
   redirect('index.php?page=assets/show&id=' . (int)$newId);
   return;
@@ -410,6 +430,7 @@ $_POST = filter_input_array(INPUT_POST, [
   'notes' => FILTER_UNSAFE_RAW,
   'location_id' => FILTER_VALIDATE_INT,
   'assigned_to' => FILTER_VALIDATE_INT,
+  
 ]);
 
       $newLocationId = !empty($_POST['location_id']) ? (int)$_POST['location_id'] : 0;
