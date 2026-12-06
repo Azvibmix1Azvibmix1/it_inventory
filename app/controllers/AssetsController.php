@@ -24,62 +24,38 @@ if (file_exists(APPROOT . '/models/AssetLog.php')) {
     }
   }
 
-  public function index(){
+ public function index()
+  {
+    $q                = trim($_GET['q'] ?? '');
+    $status           = trim($_GET['status'] ?? '');
+    $type             = trim($_GET['type'] ?? '');
+    $locationId       = isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0;
+    $includeChildren  = !empty($_GET['include_children']) ? 1 : 0;
 
-    $assetModel = new Asset();
-
-  // filters
-  $q = trim($_GET['q'] ?? '');
-  $status = trim($_GET['status'] ?? '');
-  $type = trim($_GET['type'] ?? '');
-  $location_id = (int)($_GET['location_id'] ?? 0);
-
-  // جلب الأصول (لو عندك getAssetsFiltered استخدمه)
-  $filters = [
-    'q' => $q,
-    'location_id' => $location_id,
-  ];
-
-  $assets = $assetModel->getAssetsFiltered($filters, null); // أو getAllAssets لو تبغاه مؤقتاً
-
-  // فلترة إضافية على PHP (لو ما عندك فلترة SQL للحالة والنوع)
-  if ($status !== '') {
-    $assets = array_values(array_filter($assets, fn($a) => ($a->status ?? '') === $status));
-  }
-  if ($type !== '') {
-    $assets = array_values(array_filter($assets, fn($a) => ($a->type ?? '') === $type));
-  }
-
-  $this->view('assets/index', [
-    'assets' => $assets,
-    'q' => $q,
-    'status' => $status,
-    'type' => $type,
-    'location_id' => $location_id,
-  ]);
-  
     $filters = [
-      'location_id'      => isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0,
-      'q'                => trim($_GET['q'] ?? ''),
-      'include_children' => !empty($_GET['include_children']) ? 1 : 0,
+      'location_id'      => $locationId,
+      'q'                => $q,
+      'status'           => $status,
+      'type'             => $type,
+      'include_children' => $includeChildren,
     ];
 
     $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
-    // مواقع مسموحة للمستخدم (عرض/تعديل ... الخ)
+    // المواقع المسموحة للمستخدم (مع توابعها)
     $allowedLocationIds = $this->getAllowedLocationIdsForAssets();
     if (is_array($allowedLocationIds)) {
       $allowedLocationIds = $this->expandIdsWithDescendants($allowedLocationIds, $childrenMap);
     }
 
-    // فلتر “يشمل التوابع”
-    if ($filters['location_id'] > 0 && $filters['include_children'] == 1) {
-      $desc = $this->getDescendants($filters['location_id'], $childrenMap);
-      $filters['location_ids'] = array_values(array_unique(array_merge([(int)$filters['location_id']], $desc)));
+    // فلتر "يشمل التوابع"
+    if ($locationId > 0 && $includeChildren === 1) {
+      $desc = $this->getDescendants($locationId, $childrenMap);
+      $filters['location_ids'] = array_values(array_unique(array_merge([$locationId], $desc)));
     }
 
-    // Dropdown المواقع في الفلتر:
+    // قائمة المواقع للفلتر حسب صلاحية المستخدم
     $locationsForUser = $locationsAll;
     if (is_array($allowedLocationIds)) {
       $locationsForUser = array_values(array_filter($locationsAll, function ($loc) use ($allowedLocationIds) {
@@ -87,33 +63,36 @@ if (file_exists(APPROOT . '/models/AssetLog.php')) {
       }));
     }
 
-    // جلب الأجهزة بكفاءة
+    // جلب الأجهزة مع تطبيق صلاحيات المواقع
     $assets = method_exists($this->assetModel, 'getAssetsFiltered')
       ? $this->assetModel->getAssetsFiltered($filters, $allowedLocationIds)
       : [];
 
-    // لو فلتر على موقع غير مسموح به -> صفّر
-    if ($filters['location_id'] > 0 && is_array($allowedLocationIds)) {
-      if (!in_array($filters['location_id'], $allowedLocationIds, true)) {
-        $assets = [];
-      }
+    // لو فلتر على موقع غير مسموح به -> صفّر النتائج
+    if ($locationId > 0 && is_array($allowedLocationIds) && !in_array($locationId, $allowedLocationIds, true)) {
+      $assets = [];
     }
-$users = [];
-try{
-  $users = $this->userModel->getUsers();  // إذا عندك دالة تجيب الموظفين
-}catch(Throwable $e){
-  $users = [];
-}
+
+    // فلترة إضافية للحالة والنوع
+    if ($status !== '') {
+      $assets = array_values(array_filter($assets, fn($a) => ($a->status ?? '') === $status));
+    }
+    if ($type !== '') {
+      $assets = array_values(array_filter($assets, fn($a) => ($a->type ?? '') === $type));
+    }
 
     $data = [
-      'assets'       => $assets,
-      'locations'    => $locationsForUser,
-      'filters'      => $filters,
-      'can_add_asset'=> $this->canAddAssetsAnywhere() || $this->userHasAnyAddableLocation($childrenMap),
+      'assets'        => $assets,
+      'locations'     => $locationsForUser,
+      'filters'       => $filters,
+      'q'             => $q,
+      'status'        => $status,
+      'type'          => $type,
+      'location_id'   => $locationId,
+      'can_add_asset' => $this->canAddAssetsAnywhere() || $this->userHasAnyAddableLocation($childrenMap),
     ];
 
     $this->view('assets/index', $data);
-    
   }
 
   public function add(){
@@ -142,7 +121,9 @@ try{
 
   if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
+verify_csrf('index.php?page=assets/index');
     $_POST = filter_input_array(INPUT_POST, [
+      
       'serial_no' => FILTER_UNSAFE_RAW,
       'mac_address' => FILTER_UNSAFE_RAW,
       'host_name' => FILTER_UNSAFE_RAW,
@@ -417,6 +398,8 @@ $data = [
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+      verify_csrf('index.php?page=assets/index');
+
 $_POST = filter_input_array(INPUT_POST, [
   'asset_tag' => (string)($asset->asset_tag ?? ''),
   'serial_no' => FILTER_UNSAFE_RAW,
@@ -505,6 +488,7 @@ $_POST = filter_input_array(INPUT_POST, [
       redirect('index.php?page=assets/index');
       return;
     }
+    verify_csrf('index.php?page=assets/index');
 
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
     if ($id <= 0) {

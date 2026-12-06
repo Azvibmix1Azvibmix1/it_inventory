@@ -4,11 +4,16 @@ class ApiController extends Controller
 {
   private $locationModel;
 
-  public function __construct()
+public function __construct()
   {
-    if (function_exists('requireLogin')) {
-      requireLogin();
+    if (!function_exists('isLoggedIn') || !isLoggedIn()) {
+      $this->json(['ok' => false, 'message' => 'غير مصرح - يجب تسجيل الدخول أولاً'], 401);
     }
+
+    if (function_exists('syncSessionRole')) {
+      syncSessionRole();
+    }
+
     $this->locationModel = $this->model('Location');
   }
 
@@ -91,7 +96,11 @@ class ApiController extends Controller
   private function allowedAddRoots(): ?array
   {
     $role = $this->currentRole();
-    if (in_array($role, ['superadmin', 'super_admin', 'manager'], true)) {
+    if (function_exists('normalizeRole')) {
+      $role = normalizeRole($role);
+    }
+
+    if (in_array($role, ['super_admin', 'manager'], true)) {
       return null; // كل المواقع
     }
 
@@ -100,22 +109,52 @@ class ApiController extends Controller
 
     try {
       $db = new Database();
+
+      // 1) جلب صلاحيات المستخدم المباشرة أولاً (لها الأولوية)
       $db->query("
-        SELECT DISTINCT location_id
+        SELECT location_id, can_manage, can_add_children
         FROM locations_permissions
-        WHERE (user_id = :uid OR role = :role)
-          AND (can_manage = 1 OR can_add_children = 1)
+        WHERE user_id = :uid
       ");
       $db->bind(':uid', $uid);
-      $db->bind(':role', $role);
-      $rows = $db->resultSet();
+      $userRows = $db->resultSet();
 
-      $ids = [];
-      foreach ($rows as $r) {
-        $ids[] = (int)($r->location_id ?? 0);
+      $userOverrides = []; // location_id => bool
+      foreach ($userRows as $r) {
+        $locId = (int)($r->location_id ?? 0);
+        if ($locId <= 0) continue;
+        $userOverrides[$locId] = ((int)($r->can_manage ?? 0) === 1 || (int)($r->can_add_children ?? 0) === 1);
       }
-      $ids = array_values(array_unique(array_filter($ids, fn($x)=>$x>0)));
-      return $ids;
+
+      // 2) جلب صلاحيات الدور للمواقع التي ليس للمستخدم فيها سجل خاص
+      $db->query("
+        SELECT location_id, can_manage, can_add_children
+        FROM locations_permissions
+        WHERE role = :role
+          AND (can_manage = 1 OR can_add_children = 1)
+      ");
+      $db->bind(':role', $role);
+      $roleRows = $db->resultSet();
+
+      $allowedIds = [];
+
+      // أضف المواقع المسموحة مباشرة للمستخدم
+      foreach ($userOverrides as $locId => $isAllowed) {
+        if ($isAllowed) {
+          $allowedIds[$locId] = true;
+        }
+      }
+
+      // أضف مواقع الدور فقط إذا لم يكن عليها منع/تخصيص مباشر للمستخدم
+      foreach ($roleRows as $r) {
+        $locId = (int)($r->location_id ?? 0);
+        if ($locId <= 0 || array_key_exists($locId, $userOverrides)) {
+          continue;
+        }
+        $allowedIds[$locId] = true;
+      }
+
+      return array_map('intval', array_keys($allowedIds));
     } catch (Throwable $e) {
       return [];
     }

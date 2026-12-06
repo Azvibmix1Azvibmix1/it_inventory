@@ -82,9 +82,11 @@ if (!empty($q2)) $exportHref .= '&' . http_build_query($q2);
     </div>
 
     <div class="d-flex gap-2">
-      <a href="index.php?page=assets/add" class="btn btn-dark">
-        <i class="bi bi-plus-lg"></i> إضافة أصل
-      </a>
+      <?php if (!empty($data['can_add_asset'])): ?>
+        <a href="index.php?page=assets/add" class="btn btn-dark">
+          <i class="bi bi-plus-lg"></i> إضافة أصل
+        </a>
+      <?php endif; ?>
 
       <a href="<?= htmlspecialchars(buildUrl(['page'=>'assets/print'])) ?>" class="btn btn-outline-secondary">
         <i class="bi bi-printer"></i> طباعة

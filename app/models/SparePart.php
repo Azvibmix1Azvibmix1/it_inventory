@@ -99,19 +99,28 @@ class SparePart
     return $this->db->execute();
   }
 
- public function delete($id) {
-  $id = (int)$id;
+public function delete($id)
+  {
+    $id = (int)$id;
 
-  // امسح الحركات أولاً (لو الجدول موجود)
-  $this->db->query("DELETE FROM spare_movements WHERE spare_part_id = :id");
-  $this->db->bind(':id', $id);
-  $this->db->execute();
+    try {
+      $this->db->beginTransaction();
 
-  // بعدها امسح القطعة
-  $this->db->query("DELETE FROM spare_parts WHERE id = :id LIMIT 1");
-  $this->db->bind(':id', $id);
-  return $this->db->execute();
-}
+      $this->db->query("DELETE FROM spare_movements WHERE spare_part_id = :id");
+      $this->db->bind(':id', $id);
+      $this->db->execute();
+
+      $this->db->query("DELETE FROM spare_parts WHERE id = :id LIMIT 1");
+      $this->db->bind(':id', $id);
+      $ok = $this->db->execute();
+
+      $this->db->commit();
+      return (bool)$ok;
+    } catch (Throwable $e) {
+      try { $this->db->rollBack(); } catch (Throwable $t) {}
+      return false;
+    }
+  }
 
 
 
@@ -271,102 +280,92 @@ public function getMovementsByPart($partId, $limit = 200) {
 
 
 public function getMovementsDetailed(int $sparePartId): array
-{
-  $sparePartId = (int)$sparePartId;
+  {
+    $sparePartId = (int)$sparePartId;
 
-  $sql = "
-    SELECT
-      sm.id,
-      sm.spare_part_id,
-      sm.location_id,
-      sm.delta,
-      sm.note,
-      sm.created_by,
-      sm.created_at,
-      COALESCE(u.name, u.username, u.email, '') AS user_name,
-      COALESCE(l.name, '') AS location_name,
-      COALESCE(sp.name, '') AS part_name
-    FROM spare_movements sm
-    LEFT JOIN users u       ON u.id = sm.created_by
-    LEFT JOIN locations l   ON l.id = sm.location_id
-    LEFT JOIN spare_parts sp ON sp.id = sm.spare_part_id
-    WHERE sm.spare_part_id = :pid
-    ORDER BY sm.created_at DESC, sm.id DESC
-    LIMIT 200
-  ";
+    $sql = "
+      SELECT
+        sm.id,
+        sm.spare_part_id,
+        sm.location_id,
+        sm.delta,
+        sm.note,
+        sm.created_by,
+        sm.created_at,
+        COALESCE(NULLIF(u.name, ''), NULLIF(u.username, ''), u.email, '') AS user_name,
+        COALESCE(NULLIF(l.name_ar, ''), NULLIF(l.name_en, ''), '') AS location_name,
+        COALESCE(sp.name, '') AS part_name
+      FROM spare_movements sm
+      LEFT JOIN users u        ON u.id = sm.created_by
+      LEFT JOIN locations l    ON l.id = sm.location_id
+      LEFT JOIN spare_parts sp ON sp.id = sm.spare_part_id
+      WHERE sm.spare_part_id = :pid
+      ORDER BY sm.created_at DESC, sm.id DESC
+      LIMIT 200
+    ";
 
-  $this->db->query($sql);
-  $this->db->bind(':pid', $sparePartId);
-  return $this->db->resultSet() ?? [];
-}
-
-public function getPartById(int $id){
-  // اول سطر في الدالة
-error_log('SparePart model file: ' . __FILE__);
-
-  $this->db->query("SELECT * FROM spare_parts WHERE id = :id LIMIT 1");
-  $this->db->bind(':id', $id);
-  return $this->db->single();
-}
-
-public function getMovementsWithMeta(int $partId): array
-{
-  // عدّل أسماء الأعمدة إذا قاعدة بياناتك مختلفة
-  $sql = "
-    SELECT
-      m.id,
-      m.spare_part_id,
-      m.location_id,
-      m.delta,
-      m.note,
-      m.created_at,
-      u.name AS user_name,
-      l.name AS location_name
-    FROM spare_movements m
-    LEFT JOIN users u ON u.id = m.created_by
-    LEFT JOIN locations l ON l.id = m.location_id
-    WHERE m.spare_part_id = :pid
-    ORDER BY m.created_at DESC, m.id DESC
-    LIMIT 200
-  ";
-
-  $this->db->query($sql);
-  $this->db->bind(':pid', $partId);
-  $rows = $this->db->resultSet();
-
-  // رجّعها كمصفوفة Arrays (بدل Objects) عشان JSON يكون واضح
-  $out = [];
-  foreach ($rows as $r) {
-    $out[] = [
-      'time' => (string)($r->created_at ?? ''),
-      'delta' => (int)($r->delta ?? 0),
-      'location' => (string)($r->location_name ?? 'غير محدد'),
-      'user' => (string)($r->user_name ?? 'غير معروف'),
-      'note' => (string)($r->note ?? ''),
-    ];
+    $this->db->query($sql);
+    $this->db->bind(':pid', $sparePartId);
+    return $this->db->resultSet() ?: [];
   }
-  return $out;
-}
-public static function countOpen() {
-    $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM tickets WHERE status = "Open"');
-    $row = $db->single();
-    return $row->cnt ?? 0;
-}
 
-public static function countLowStock() {
-    $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity < threshold');
-    $row = $db->single();
-    return $row->cnt ?? 0;
-}
+  public function getPartById(int $id)
+  {
+    $this->db->query("SELECT * FROM spare_parts WHERE id = :id LIMIT 1");
+    $this->db->bind(':id', $id);
+    return $this->db->single();
+  }
 
-// وداخل نموذج Asset، يمكنك إنشاء دالة تجمع إجمالي الأصول:
-public static function countAll() {
+  public function getMovementsWithMeta(int $partId): array
+  {
+    $sql = "
+      SELECT
+        m.id,
+        m.spare_part_id,
+        m.location_id,
+        m.delta,
+        m.note,
+        m.created_at,
+        COALESCE(NULLIF(u.name, ''), NULLIF(u.username, ''), 'غير معروف') AS user_name,
+        COALESCE(NULLIF(l.name_ar, ''), NULLIF(l.name_en, ''), 'غير محدد') AS location_name
+      FROM spare_movements m
+      LEFT JOIN users u     ON u.id = m.created_by
+      LEFT JOIN locations l ON l.id = m.location_id
+      WHERE m.spare_part_id = :pid
+      ORDER BY m.created_at DESC, m.id DESC
+      LIMIT 200
+    ";
+
+    $this->db->query($sql);
+    $this->db->bind(':pid', $partId);
+    $rows = $this->db->resultSet();
+
+    $out = [];
+    foreach ($rows as $r) {
+      $out[] = [
+        'time'     => (string)($r->created_at ?? ''),
+        'delta'    => (int)($r->delta ?? 0),
+        'location' => (string)($r->location_name ?? 'غير محدد'),
+        'user'     => (string)($r->user_name ?? 'غير معروف'),
+        'note'     => (string)($r->note ?? ''),
+      ];
+    }
+    return $out;
+  }
+  public static function countLowStock(): int
+  {
     $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM assets');
+    $db->query("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity <= COALESCE(min_quantity, 0)");
     $row = $db->single();
-    return $row->cnt ?? 0;
-}
+    return (int)($row->cnt ?? 0);
+  }
+
+  public static function countAll(): int
+  {
+    $db = new Database();
+    $db->query("SELECT COUNT(*) AS cnt FROM spare_parts");
+    $row = $db->single();
+    return (int)($row->cnt ?? 0);
+  }
 
 }

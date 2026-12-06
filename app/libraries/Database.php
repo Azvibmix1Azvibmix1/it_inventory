@@ -1,44 +1,51 @@
 <?php
 /*
  * PDO Database Class
- * Connect to database
- * Create prepared statements
- * Bind values
- * Return rows and results
  */
 class Database {
-    private $host = 'localhost';
-    private $user = 'root';
-    private $pass = '';      
-    private $dbname = 'it_inventory'; 
+    private $host;
+    private $user;
+    private $pass;
+    private $dbname;
+    private $charset;
 
     private $dbh;
     private $stmt;
     private $error;
 
     public function __construct() {
-        // Set DSN
-        $dsn = 'mysql:host=' . $this->host . ';dbname=' . $this->dbname;
-        $options = array(
-            PDO::ATTR_PERSISTENT => true,
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-        );
+        $this->host    = defined('DB_HOST') ? DB_HOST : 'localhost';
+        $this->user    = defined('DB_USER') ? DB_USER : 'root';
+        $this->pass    = defined('DB_PASS') ? DB_PASS : '';
+        $this->dbname  = defined('DB_NAME') ? DB_NAME : 'it_inventory';
+        $this->charset = defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4';
 
-        // Create PDO instance
+        $dsn = "mysql:host={$this->host};dbname={$this->dbname};charset={$this->charset}";
+        $options = [
+            PDO::ATTR_PERSISTENT         => true,
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_OBJ,
+        ];
+
         try {
             $this->dbh = new PDO($dsn, $this->user, $this->pass, $options);
-        } catch(PDOException $e) {
+        } catch (PDOException $e) {
             $this->error = $e->getMessage();
-            echo $this->error;
+            if (defined('APP_ENV') && APP_ENV === 'production') {
+                die('تعذر الاتصال بقاعدة البيانات.');
+            }
+            die('Database Connection Error: ' . htmlspecialchars($this->error));
         }
     }
 
-    // Prepare statement with query
+    public function getConnection() {
+        return $this->dbh;
+    }
+
     public function query($sql) {
         $this->stmt = $this->dbh->prepare($sql);
     }
 
-    // Bind values
     public function bind($param, $value, $type = null) {
         if (is_null($type)) {
             switch (true) {
@@ -58,47 +65,37 @@ class Database {
         $this->stmt->bindValue($param, $value, $type);
     }
 
-    // Execute the prepared statement
     public function execute() {
         return $this->stmt->execute();
     }
-    
-    // Get result set as array of objects
+
     public function resultSet() {
         $this->execute();
         return $this->stmt->fetchAll(PDO::FETCH_OBJ);
     }
 
-    // Get single record as object
     public function single() {
         $this->execute();
         return $this->stmt->fetch(PDO::FETCH_OBJ);
     }
-    
-    // Get row count
+
     public function rowCount() {
         return $this->stmt->rowCount();
     }
 
-    public function lastInsertId()
-{
-  return $this->dbh->lastInsertId();
-}
+    public function lastInsertId() {
+        return $this->dbh->lastInsertId();
+    }
 
-public function beginTransaction()
-{
-  return $this->dbh->beginTransaction();
-}
+    public function beginTransaction() {
+        return $this->dbh->beginTransaction();
+    }
 
-public function commit()
-{
-  return $this->dbh->commit();
-}
+    public function commit() {
+        return $this->dbh->commit();
+    }
 
-public function rollBack()
-{
-  return $this->dbh->rollBack();
-}
-
-
+    public function rollBack() {
+        return $this->dbh->rollBack();
+    }
 }

@@ -14,7 +14,7 @@
 
       <div class="card-body">
         <form action="<?php echo URLROOT; ?>/index.php?page=tickets/add" method="post">
-
+          <?php echo function_exists('csrf_field') ? csrf_field() : ''; ?>
           <div class="row">
             <div class="col-md-4 mb-3">
               <label class="form-label">تاريخ الطلب</label>
@@ -137,7 +137,7 @@
               name="description"
               class="form-control <?php echo (!empty($data['description_err'])) ? 'is-invalid' : ''; ?>"
               rows="5"
-              required >
+              required><?php echo htmlspecialchars($data['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
            <?php echo htmlspecialchars($data['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
 
             <?php if(!empty($data['description_err'])): ?>

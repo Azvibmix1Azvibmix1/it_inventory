@@ -177,6 +177,7 @@ if ($page > $pages) $page = $pages;
         requirePermission('tickets.add', 'tickets/index');
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            verify_csrf('index.php?page=tickets/index');
             $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
 
             $createdBy = (int)$_SESSION['user_id'];
@@ -318,6 +319,7 @@ if ($page > $pages) $page = $pages;
         requirePermission('tickets.assign', 'tickets/index');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            verify_csrf('index.php?page=tickets/index');
             redirect('index.php?page=tickets/index');
             exit;
         }
@@ -410,6 +412,7 @@ if ($page > $pages) $page = $pages;
         requirePermission('tickets.escalate', 'tickets/index');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            verify_csrf('index.php?page=tickets/index');
             redirect('index.php?page=tickets/index');
             exit;
         }
@@ -456,6 +459,7 @@ if ($page > $pages) $page = $pages;
     public function upload()
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        verify_csrf('index.php?page=tickets/index');
         redirect('index.php?page=tickets/index');
         exit;
     }

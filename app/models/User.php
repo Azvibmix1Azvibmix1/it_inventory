@@ -58,6 +58,11 @@ class User
         $this->db->bind(':email', $email);
         return $this->db->single();
     }
+    // التحقق من وجود البريد الإلكتروني (ترجع true/false)
+    public function findUserByEmail($email): bool
+    {
+        return (bool)$this->getUserByEmail($email);
+    }
 
     // تحقق: البريد موجود لمستخدم آخر (استثناء id معيّن)
     

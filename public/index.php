@@ -131,6 +131,7 @@ $routes = [
 
   'logout'         => [AuthController::class, 'logout'],
   'auth/logout'    => [AuthController::class, 'logout'],
+  'users/logout'   => [AuthController::class, 'logout'],
 
   'register'       => [AuthController::class, 'register'],
   'auth/register'  => [AuthController::class, 'register'],

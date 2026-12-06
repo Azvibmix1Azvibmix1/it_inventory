@@ -1,28 +1,54 @@
 <?php
 // public/ajax.php
 require_once '../app/config/config.php';
-require_once '../app/config/db.php';
+require_once '../app/helpers/session_helper.php';
+require_once '../app/libraries/Database.php';
 
-if(isset($_POST['query'])){
+if (!isLoggedIn()) {
+    http_response_code(401);
+    echo "<div class='list-group-item text-danger'>يجب تسجيل الدخول أولاً</div>";
+    exit;
+}
+
+if (isset($_POST['query'])) {
+    $search = trim((string)$_POST['query']);
+    if ($search === '') {
+        exit;
+    }
+
     $db = new Database();
-    $conn = $db->getConnection();
-    $q = "%" . $_POST['query'] . "%";
-    
-    // البحث في الأصول
-    $sql = "SELECT * FROM assets WHERE asset_tag LIKE :q OR brand LIKE :q OR serial_number LIKE :q LIMIT 5";
-    $stmt = $conn->prepare($sql);
-    $stmt->bindValue(':q', $q);
-    $stmt->execute();
-    $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    
-    if($results){
-        foreach($results as $row){
-            echo "<a href='index.php?page=assets' class='list-group-item list-group-item-action'>";
-            echo "<i class='fa fa-laptop'></i> <strong>" . $row['asset_tag'] . "</strong> - " . $row['brand'] . " " . $row['model'];
+    $q  = '%' . $search . '%';
+
+    // البحث في الأصول حسب الأعمدة الفعلية في جدول assets
+    $db->query("
+        SELECT id, asset_tag, brand, model, host_name
+        FROM assets
+        WHERE asset_tag LIKE :q
+           OR brand LIKE :q
+           OR serial_no LIKE :q
+           OR host_name LIKE :q
+           OR mac_address LIKE :q
+        LIMIT 5
+    ");
+    $db->bind(':q', $q);
+    $results = $db->resultSet();
+
+    if ($results) {
+        foreach ($results as $row) {
+            $id    = (int)$row->id;
+            $tag   = htmlspecialchars((string)($row->asset_tag ?? ''), ENT_QUOTES, 'UTF-8');
+            $brand = htmlspecialchars((string)($row->brand ?? ''), ENT_QUOTES, 'UTF-8');
+            $model = htmlspecialchars((string)($row->model ?? ''), ENT_QUOTES, 'UTF-8');
+            $host  = htmlspecialchars((string)($row->host_name ?? ''), ENT_QUOTES, 'UTF-8');
+
+            echo "<a href='index.php?page=assets/show&id={$id}' class='list-group-item list-group-item-action'>";
+            echo "<i class='fa fa-laptop'></i> <strong>{$tag}</strong> - {$brand} {$model}";
+            if ($host !== '') {
+                echo " <small class='text-muted'>({$host})</small>";
+            }
             echo "</a>";
         }
     } else {
         echo "<div class='list-group-item text-muted'>لا توجد نتائج...</div>";
     }
 }
-?>

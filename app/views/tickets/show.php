@@ -32,6 +32,7 @@ function statusUi(string $st): array {
 }
 function priorityUi(string $pr): array {
   $pr = trim($pr);
+  if ($pr === 'Critical') return ['background:rgba(220,53,69,.15); color:#b91c1c;', 'حرجة', 'bi-fire'];
   if ($pr === 'High')   return ['background:rgba(10,14,21,.14);', 'عالية',   'bi-exclamation-triangle-fill'];
   if ($pr === 'Medium') return ['background:rgba(10,14,21,.10);', 'متوسطة',  'bi-dash-circle'];
   if ($pr === 'Low')    return ['background:rgba(10,14,21,.06);', 'منخفضة',  'bi-arrow-down-circle'];
@@ -160,6 +161,8 @@ $assetTag  = (string)($ticket->asset_tag ?? (!empty($ticket->asset_id) ? ('ID: '
       </a>
     </div>
   </div>
+
+  <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
   <div class="ticket-grid">
 
@@ -366,6 +369,7 @@ $assetTag  = (string)($ticket->asset_tag ?? (!empty($ticket->asset_id) ? ('ID: '
           <div class="cardx-title">تحديث التذكرة</div>
 
           <form method="post" action="<?= h($updateUrl) ?>" class="mt-3">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <input type="hidden" name="ticket_id" value="<?= (int)$ticketId ?>">
 
             <label class="form-label muted" style="font-weight:900;">تعيين إلى موظف (اختياري)</label>
@@ -407,15 +411,16 @@ $assetTag  = (string)($ticket->asset_tag ?? (!empty($ticket->asset_id) ? ('ID: '
           <div class="cardx-title">تصعيد التذكرة</div>
 
           <form method="post" action="<?= h($escUrl) ?>" class="mt-3">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <input type="hidden" name="ticket_id" value="<?= (int)$ticketId ?>">
 
             <label class="form-label muted" style="font-weight:900;">التصعيد إلى</label>
             <select class="form-select select-soft mb-2" name="team" required>
               <option value="">-- اختر القسم --</option>
+              <option value="IT"> الدعم الفني (IT)</option>
               <option value="network">الشبكات</option>
               <option value="security">الأمن السيبراني</option>
-              <option value="electric">الكهرباء</option>
-              <option value="field_it">الدعم الميداني (IT)</option>
+              <option value="electricity">الصيانة</option>
             </select>
 
             <label class="form-label muted" style="font-weight:900;">سبب/ملاحظة (اختياري)</label>
@@ -434,6 +439,7 @@ $assetTag  = (string)($ticket->asset_tag ?? (!empty($ticket->asset_id) ? ('ID: '
           <div class="cardx-title">رفع مرفقات</div>
 
           <form method="post" action="<?= h($uploadUrl) ?>" enctype="multipart/form-data" class="mt-3">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <input type="hidden" name="ticket_id" value="<?= (int)$ticketId ?>">
 
             <label class="form-label muted" style="font-weight:900;">اختر الملفات</label>

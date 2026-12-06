@@ -190,6 +190,7 @@ function roleBadgeText($r) {
 
                       <?php if ((int)($_SESSION['user_id'] ?? 0) !== $uid): ?>
                         <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=users/delete" class="d-inline">
+                          <?php echo csrf_field(); ?>
                           <input type="hidden" name="id" value="<?php echo $uid; ?>">
                           <button type="submit" class="btn btn-sm <?php echo ($active===1)?'btn-outline-danger':'btn-outline-success'; ?>"
                                   onclick="return confirm('<?php echo ($active===1)?'تعطيل المستخدم؟':'تفعيل المستخدم؟'; ?>');">

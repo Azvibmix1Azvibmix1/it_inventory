@@ -40,6 +40,7 @@ function statusUi(string $st): array {
 }
 function priorityUi(string $pr): array {
   $pr = trim($pr);
+  if ($pr === 'Critical') return ['background:rgba(220,53,69,.15); color:#b91c1c;', 'حرجة', 'bi-fire'];
   if ($pr === 'High')   return ['background:rgba(10,14,21,.14);', 'عالية',   'bi-exclamation-triangle-fill'];
   if ($pr === 'Medium') return ['background:rgba(10,14,21,.10);', 'متوسطة',  'bi-dash-circle'];
   if ($pr === 'Low')    return ['background:rgba(10,14,21,.06);', 'منخفضة',  'bi-arrow-down-circle'];
@@ -67,7 +68,7 @@ $total = (int)($pagination['total'] ?? 0);
 
 // Options
 $statusOptions   = ['Open', 'In Progress', 'Resolved', 'Closed'];
-$priorityOptions = ['High', 'Medium', 'Low'];
+$priorityOptions = ['Critical', 'High', 'Medium', 'Low'];
 
 // URLs
 $prefix = urlroot_prefix();
@@ -88,7 +89,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
       </a>
     </div>
   </div>
-
+<?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
   <!-- Filters -->
   <div class="cardx mb-3">
     <div class="cardx-body">

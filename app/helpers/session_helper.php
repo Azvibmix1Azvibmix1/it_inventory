@@ -104,49 +104,44 @@ function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=das
     return;
   }
 
-  
-if (!function_exists('requireManageUsers')) {
-  
-
   // 2) Permission key
   $permission = (string)$permissionOrRoles;
 
   $map = [
     // Users
-    // Users
     'users.view'   => ['super_admin', 'manager'],
     'users.manage' => ['super_admin'],
 
-
-
     // Locations (عام)
-    'locations.view'   => ['superadmin', 'admin', 'manager', 'user'],
-    'locations.add'    => ['superadmin', 'admin', 'manager'],
-    'locations.edit'   => ['superadmin', 'admin', 'manager'],
-    'locations.delete' => ['superadmin', 'admin'],
-    'locations.manage' => ['superadmin', 'admin'],
+    'locations.view'   => ['super_admin', 'manager', 'user'],
+    'locations.add'    => ['super_admin', 'manager'],
+    'locations.edit'   => ['super_admin', 'manager'],
+    'locations.delete' => ['super_admin'],
+    'locations.manage' => ['super_admin'],
 
     // Assets
-    'assets.manage'    => ['superadmin', 'admin', 'manager'],
-    'assets.assign'    => ['superadmin', 'admin', 'manager'],
-    'assets.edit'      => ['superadmin', 'admin', 'manager'],
-    'assets.delete'    => ['superadmin', 'admin'],
+    'assets.manage'    => ['super_admin', 'manager'],
+    'assets.assign'    => ['super_admin', 'manager'],
+    'assets.edit'      => ['super_admin', 'manager'],
+    'assets.delete'    => ['super_admin'],
 
     // Spare parts
-    'spareparts.manage'=> ['superadmin', 'admin', 'manager'],
+    'spareparts.manage'=> ['super_admin', 'manager'],
 
     // Tickets
-    'tickets.manage'   => ['superadmin', 'admin', 'manager'],
+    'tickets.add'      => ['super_admin', 'manager', 'user'],
+    'tickets.assign'   => ['super_admin', 'manager'],
+    'tickets.escalate' => ['super_admin', 'manager'],
+    'tickets.manage'   => ['super_admin', 'manager'],
   ];
 
-  $allowed = $map[$permission] ?? ['superadmin'];
+  $allowed = $map[$permission] ?? ['super_admin'];
   $allowed = array_map('normalizeRole', $allowed);
 
   if (!in_array($role, $allowed, true)) {
     flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة', 'alert alert-danger');
     redirect($redirectTo);
   }
-}
 }
 
 function requireManageUsers($redirectTo = 'index.php?page=dashboard'): void {
@@ -300,11 +295,13 @@ function isAdminOrManager(): bool {
 
 function requireRole(array $roles): void {
   requireLogin();
-  $role = currentUserRole();
-  if (!in_array($role, $roles, true)) {
-    flash('msg', 'غير مصرح لك بالوصول لهذه الصفحة', 'alert alert-danger');
-    redirect('dashboard/index');
-    exit;
+  syncSessionRole();
+  $role = currentRole();
+  $allowed = array_map('normalizeRole', $roles);
+
+  if (!in_array($role, $allowed, true)) {
+    flash('access_denied', 'غير مصرح لك بالوصول لهذه الصفحة', 'alert alert-danger');
+    redirect('index.php?page=dashboard/index');
   }
 }
 
@@ -333,9 +330,6 @@ function normalizeRole($role): string {
 }
 
 
-
-
-
 function isManager(): bool {
   return currentRole() === 'manager';
 }
@@ -344,4 +338,50 @@ function isManager(): bool {
 
 function isSuperAdmin(): bool {
   return currentRole() === 'super_admin';
+}
+
+// ===== XSS Escape Helper =====
+if (!function_exists('e')) {
+  function e($value): string
+  {
+    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+  }
+}
+
+// ===== CSRF Protection =====
+if (!function_exists('csrf_token')) {
+  function csrf_token(): string
+  {
+    if (session_status() === PHP_SESSION_NONE) {
+      session_start();
+    }
+    if (empty($_SESSION['_csrf_token'])) {
+      $_SESSION['_csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['_csrf_token'];
+  }
+}
+
+if (!function_exists('csrf_field')) {
+  function csrf_field(): string
+  {
+    return '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
+  }
+}
+
+if (!function_exists('verify_csrf')) {
+  function verify_csrf(string $redirectTo = 'index.php?page=dashboard/index'): void
+  {
+    if (session_status() === PHP_SESSION_NONE) {
+      session_start();
+    }
+    $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+    $postToken    = (string)($_POST['csrf_token'] ?? '');
+
+    if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
+      flash('access_denied', 'انتهت صلاحية الجلسة أو الطلب غير صالح (CSRF). أعد المحاولة.', 'alert alert-danger');
+      redirect($redirectTo);
+      exit;
+    }
+  }
 }

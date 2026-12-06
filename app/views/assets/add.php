@@ -231,6 +231,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
     <div class="card-pad">
 
       <form id="assetAddForm" action="<?= URLROOT; ?>/index.php?page=assets/add" method="post" autocomplete="off">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
 
 

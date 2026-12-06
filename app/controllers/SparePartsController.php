@@ -127,24 +127,20 @@ $pagination = [
 ];
 
 
-$data['filters']['sort'] = $sort;
-$data['filters']['dir']  = $dir;
-
-  $data = [
+$data = [
     'parts'        => $parts,
     'total_parts'  => $totalParts,
     'out_of_stock' => $outOfStock,
     'low_stock'    => $lowStock,
-    'pagination' => $pagination,
-
-
-    // للفلاتر في الواجهة
-    'filters' => [
-      'q' => $q,
+    'pagination'   => $pagination,
+    'filters'      => [
+      'q'           => $q,
       'location_id' => $locationId,
-      'status' => $status,
+      'status'      => $status,
+      'sort'        => $sort,
+      'dir'         => $dir,
     ],
-    'locations' => $locations,
+    'locations'    => $locations,
   ];
 
   $this->view('spare_parts/index', $data);

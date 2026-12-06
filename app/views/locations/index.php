@@ -73,7 +73,10 @@ $walk(0, 0);
 
 // ===== Root add permission =====
 $role = function_exists('currentRole') ? (string)currentRole() : 'user';
-$canAddRoot = in_array($role, ['superadmin','manager'], true);
+if (function_exists('normalizeRole')) {
+  $role = normalizeRole($role);
+}
+$canAddRoot = in_array($role, ['super_admin', 'manager'], true);
 
 // ===== Render node (row style like your screenshot) =====
 $renderNode = function(int $id, int $depth = 0) use (
@@ -156,6 +159,7 @@ $renderNode = function(int $id, int $depth = 0) use (
         <?php if ($canDelete): ?>
           <form method="post" action="<?php echo h(buildUrl('locations/delete', ['id' => $id])); ?>" class="m-0"
                 onsubmit="return confirm('تأكيد حذف الموقع؟');">
+                <?php echo function_exists('csrf_field') ? csrf_field() : ''; ?>
             <button class="soft-icon-btn" type="submit" title="حذف">
               <i class="bi bi-trash"></i>
             </button>
@@ -302,7 +306,12 @@ $renderNode = function(int $id, int $depth = 0) use (
       </div>
     </div>
   </div>
-
+<?php
+    if (function_exists('flash')) {
+      flash('location_msg');
+      flash('access_denied');
+    }
+  ?>
   <?php if (!empty($flash)): ?>
     <div class="alert alert-info"><?php echo h($flash); ?></div>
   <?php endif; ?>
@@ -329,6 +338,7 @@ $renderNode = function(int $id, int $depth = 0) use (
     </div>
 
     <form method="post" action="<?php echo h(buildUrl('locations/add')); ?>">
+      <?php echo function_exists('csrf_field') ? csrf_field() : ''; ?>
       <div class="row g-3 align-items-end">
         <div class="col-lg-4">
           <label class="form-label fw-bold">يتبع لـ (الموقع الأب)</label>

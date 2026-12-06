@@ -58,11 +58,25 @@ class Location
   }
 
   // حذف موقع
+// حذف موقع بأمان (يعيد false إذا كان مرتبطاً بعناصر أخرى)
   public function delete($id)
   {
-    $this->db->query("DELETE FROM locations WHERE id = :id");
-    $this->db->bind(':id', (int)$id);
-    return $this->db->execute();
+    $id = (int)$id;
+
+    // منع الحذف إذا كان له مواقع فرعية
+    $this->db->query("SELECT 1 FROM locations WHERE parent_id = :id LIMIT 1");
+    $this->db->bind(':id', $id);
+    if ($this->db->single()) {
+      return false;
+    }
+
+    try {
+      $this->db->query("DELETE FROM locations WHERE id = :id");
+      $this->db->bind(':id', $id);
+      return $this->db->execute();
+    } catch (PDOException $e) {
+      return false;
+    }
   }
 
   /**
@@ -127,7 +141,11 @@ class Location
    */
   public function getUsersLite()
   {
-    $this->db->query("SELECT * FROM users ORDER BY id DESC");
+    $this->db->query("
+      SELECT id, username, name, email, role, is_active
+      FROM users
+      ORDER BY id DESC
+    ");
     return $this->db->resultSet();
   }
 
@@ -136,7 +154,7 @@ class Location
     $this->db->query("
       SELECT lp.user_id,
              lp.can_manage, lp.can_add_children, lp.can_edit, lp.can_delete,
-             u.*
+             u.id, u.username, u.name, u.email, u.role, u.is_active
       FROM locations_permissions lp
       JOIN users u ON u.id = lp.user_id
       WHERE lp.location_id = :loc AND lp.user_id IS NOT NULL
@@ -145,7 +163,6 @@ class Location
     $this->db->bind(':loc', (int)$locationId);
     return $this->db->resultSet();
   }
-
   public function addOrUpdateUserPerm($locationId, $userId, $perms)
   {
     $this->db->query("
@@ -211,20 +228,21 @@ class Location
   }
 
   // ✅ ملخص مخزون قطع الغيار في موقع محدد
-public function getSpareStockSummary($locationId)
-{
-  $this->db->query("
-    SELECT
-      COUNT(*) AS items_count,
-      COALESCE(SUM(quantity), 0) AS total_qty,
-      COALESCE(SUM(CASE WHEN quantity = 0 THEN 1 ELSE 0 END), 0) AS zero_count,
-      COALESCE(SUM(CASE WHEN quantity <= COALESCE(min_quantity, 0) THEN 1 ELSE 0 END), 0) AS low_count
-    FROM spare_parts
-    WHERE location_id = :loc
-  ");
-  $this->db->bind(':loc', (int)$locationId);
-  return $this->db->single();
-}
+// ملخص مخزون قطع الغيار في موقع محدد
+  public function getSpareStockSummary($locationId)
+  {
+    $this->db->query("
+      SELECT
+        COUNT(*) AS items_count,
+        COALESCE(SUM(quantity), 0) AS total_qty,
+        COALESCE(SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END), 0) AS zero_count,
+        COALESCE(SUM(CASE WHEN quantity > 0 AND quantity <= COALESCE(min_quantity, 0) THEN 1 ELSE 0 END), 0) AS low_count
+      FROM spare_parts
+      WHERE location_id = :loc
+    ");
+    $this->db->bind(':loc', (int)$locationId);
+    return $this->db->single();
+  }
 
 // ✅ قائمة قطع الغيار الخاصة بموقع محدد
 public function getSpareStocksByLocation($locationId)

@@ -42,9 +42,15 @@ class LocationsController extends Controller
       redirect('index.php?page=locations/index');
       return;
     }
-
-    $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
-    $parentId = !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null;
+    verify_csrf('index.php?page=locations/index');
+ $parentId = !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null;
+    $data = [
+      'name_ar'   => trim((string)($_POST['name_ar'] ?? '')),
+      'name_en'   => trim((string)($_POST['name_en'] ?? '')),
+      'type'      => trim((string)($_POST['type'] ?? 'Building')),
+      'parent_id' => $parentId,
+      'name_err'  => '',
+    ];
 
     // صلاحية الإضافة
     if ($parentId) {
@@ -112,7 +118,59 @@ class LocationsController extends Controller
 
     // POST actions
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-      $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
+      verify_csrf("index.php?page=locations/edit&id=$id");
+     // حفظ بيانات الموقع
+      if (isset($_POST['save_location'])) {
+        $newParentId = !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null;
+        $oldParentId = !empty($location->parent_id) ? (int)$location->parent_id : null;
+
+        // منع جعل الموقع أباً لنفسه أو لأحد أبنائه/أحفاده
+        if ($newParentId !== null && ($newParentId === $id || $this->isDescendant($id, $newParentId))) {
+          flash('location_msg', 'لا يمكن جعل الموقع تابعاً لنفسه أو لأحد المواقع الفرعية التابعة له', 'alert alert-danger');
+          redirect("index.php?page=locations/edit&id=$id");
+          return;
+        }
+
+        // إذا تغيّر الموقع الأب: تحقق من صلاحية الإضافة في الأب الجديد
+        if ($newParentId !== $oldParentId) {
+          if ($newParentId !== null) {
+            requireLocationPermission($newParentId, 'add', "index.php?page=locations/edit&id=$id");
+          } else {
+            $role = function_exists('currentRole') ? currentRole() : '';
+            if (!in_array($role, ['super_admin', 'manager'], true)) {
+              flash('access_denied', 'نقل الموقع للمستوى الأعلى مسموح للمدير/السوبر أدمن فقط', 'alert alert-danger');
+              redirect("index.php?page=locations/edit&id=$id");
+              return;
+            }
+          }
+        }
+
+        $payload = [
+          'id'        => $id,
+          'name_ar'   => trim((string)($_POST['name_ar'] ?? '')),
+          'name_en'   => trim((string)($_POST['name_en'] ?? '')),
+          'type'      => trim((string)($_POST['type'] ?? 'Other')),
+          'parent_id' => $newParentId,
+        ];
+
+        if ($payload['name_ar'] === '') {
+          flash('location_msg', 'الاسم العربي مطلوب', 'alert alert-danger');
+          redirect("index.php?page=locations/edit&id=$id");
+          return;
+        }
+
+        if ($this->locationModel->update($payload)) {
+          if (method_exists($this->locationModel, 'audit')) {
+            $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'update_location', json_encode($payload, JSON_UNESCAPED_UNICODE));
+          }
+          flash('location_msg', 'تم تحديث بيانات الموقع بنجاح');
+        } else {
+          flash('location_msg', 'حدث خطأ أثناء تحديث بيانات الموقع', 'alert alert-danger');
+        }
+
+        redirect("index.php?page=locations/edit&id=$id");
+        return;
+      }
 
       // حفظ بيانات الموقع
       if (isset($_POST['save_location'])) {
@@ -248,6 +306,7 @@ class LocationsController extends Controller
       redirect('index.php?page=locations/index');
       return;
     }
+    verify_csrf('index.php?page=locations/index');
 
     if (empty($id)) {
       $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
@@ -272,5 +331,33 @@ class LocationsController extends Controller
     }
 
     redirect('index.php?page=locations/index');
+  }
+  /**
+   * التحقق مما إذا كان $candidateParentId هو أحد أبناء/أحفاد $locationId
+   * لمنع الحلقات المفرغة في الشجرة
+   */
+  private function isDescendant(int $locationId, int $candidateParentId): bool
+  {
+    if ($locationId <= 0 || $candidateParentId <= 0) {
+      return false;
+    }
+
+    $all = $this->locationModel->getAll();
+    $parentMap = [];
+    foreach ($all as $loc) {
+      $parentMap[(int)$loc->id] = (int)($loc->parent_id ?? 0);
+    }
+
+    $current = $candidateParentId;
+    $guard = 0;
+    while ($current > 0 && $guard < 50) {
+      if ($current === $locationId) {
+        return true;
+      }
+      $current = $parentMap[$current] ?? 0;
+      $guard++;
+    }
+
+    return false;
   }
 }

@@ -30,6 +30,7 @@ class AuthController extends Controller
   }
 
   // ---------- Login ----------
+// ---------- Login ----------
   public function login()
   {
     // لو مسجل دخول مسبقًا
@@ -38,42 +39,42 @@ class AuthController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-      $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
-
       $data = [
-        'email' => trim($_POST['email'] ?? ''),
-        'password' => trim($_POST['password'] ?? ''),
-        'email_err' => '',
+        'email'        => trim((string)($_POST['email'] ?? '')),
+        'password'     => (string)($_POST['password'] ?? ''),
+        'email_err'    => '',
         'password_err' => '',
       ];
 
-      if (empty($data['email'])) {
+      if ($data['email'] === '') {
         $data['email_err'] = 'الرجاء إدخال البريد الإلكتروني';
       }
 
-      if (empty($data['password'])) {
+      if ($data['password'] === '') {
         $data['password_err'] = 'الرجاء إدخال كلمة المرور';
       }
 
       // تأكد المستخدم موجود
-      if (empty($data['email_err']) && method_exists($this->userModel, 'findUserByEmail')) {
+      if ($data['email_err'] === '' && method_exists($this->userModel, 'findUserByEmail')) {
         if (!$this->userModel->findUserByEmail($data['email'])) {
           $data['email_err'] = 'هذا البريد الإلكتروني غير مسجل';
         }
       }
 
-      if (empty($data['email_err']) && empty($data['password_err'])) {
+      if ($data['email_err'] === '' && $data['password_err'] === '') {
         $loggedInUser = $this->userModel->login($data['email'], $data['password']);
+
         if ($loggedInUser === 'inactive') {
-        $data['password_err'] = 'تم تعطيل حسابك. تواصل مع مسؤول النظام.';
-        $this->view('users/login', $data);
-        return;
-}
+          $data['password_err'] = 'تم تعطيل حسابك. تواصل مع مسؤول النظام.';
+          $this->viewLogin($data);
+          return;
+        }
 
         if ($loggedInUser) {
           $this->createUserSession($loggedInUser);
           return;
         }
+
         $data['password_err'] = 'كلمة المرور غير صحيحة';
       }
 
@@ -83,35 +84,38 @@ class AuthController extends Controller
 
     // GET
     $data = [
-      'email' => '',
-      'password' => '',
-      'email_err' => '',
+      'email'        => '',
+      'password'     => '',
+      'email_err'    => '',
       'password_err' => '',
     ];
     $this->viewLogin($data);
   }
 
   // ---------- Session ----------
-  private function createUserSession($user){
-  // لازم نتأكد إن السيشن شغال
-  if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+  private function createUserSession($user)
+  {
+    if (session_status() === PHP_SESSION_NONE) {
+      session_start();
+    }
+
+    // حماية من Session Fixation
+    session_regenerate_id(true);
+
+    $rawRole = $user->role ?? 'user';
+    $normalizedRole = function_exists('normalizeRole') ? normalizeRole($rawRole) : $rawRole;
+
+    $_SESSION['user_id']    = $user->id;
+    $_SESSION['user_email'] = $user->email ?? '';
+    $_SESSION['user_name']  = $user->username ?? ($user->name ?? '');
+    $_SESSION['user_role']  = $normalizedRole;
+
+    // مهم في بعض حالات XAMPP عشان تنكتب قبل التحويل
+    session_write_close();
+
+    redirect('index.php?page=dashboard/index');
+    exit;
   }
-
-  // حماية من Session Fixation
-  session_regenerate_id(true);
-
-  $_SESSION['user_id'] = $user->id;
-  $_SESSION['user_email'] = $user->email ?? '';
-  $_SESSION['user_name'] = $user->username ?? ($user->name ?? '');
-  $_SESSION['user_role'] = $user->role ?? 'user';
-
-  // مهم في بعض حالات XAMPP عشان تنكتب قبل التحويل
-  session_write_close();
-
-  redirect('index.php?page=dashboard/index');
-  exit;
-}
 
 
   // ---------- Logout ----------

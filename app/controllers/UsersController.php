@@ -14,67 +14,7 @@ class UsersController extends Controller
     // تسجيل الدخول
     public function login()
     {
-        // لو مسجل دخول بالفعل
-        if (isLoggedIn()) {
-            redirect('index.php?page=dashboard');
-            exit;
-        }
-
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $data = [
-                'email' => trim($_POST['email'] ?? ''),
-                'password' => trim($_POST['password'] ?? ''),
-                'email_err' => '',
-                'password_err' => '',
-            ];
-
-            if ($data['email'] === '') {
-                $data['email_err'] = 'الرجاء إدخال البريد الإلكتروني';
-            }
-            if ($data['password'] === '') {
-                $data['password_err'] = 'الرجاء إدخال كلمة المرور';
-            }
-
-            if ($data['email_err'] === '' && $data['password_err'] === '') {
-                $loggedInUser = $this->userModel->login($data['email'], $data['password']);
-
-                // حساب مُعطّل
-                if ($loggedInUser === 'inactive') {
-                    $data['password_err'] = 'تم تعطيل حسابك. تواصل مع مسؤول النظام.';
-                    $this->view('users/login', $data);
-                    exit;
-                }
-
-                // بيانات خاطئة
-                if ($loggedInUser === false) {
-                    $data['password_err'] = 'بيانات الدخول غير صحيحة';
-                    $this->view('users/login', $data);
-                    exit;
-                }
-
-                // نجاح: أنشئ جلسة
-                $_SESSION['user_id']    = (int)$loggedInUser->id;
-                $_SESSION['user_name']  = $loggedInUser->name ?? $loggedInUser->username ?? '';
-                $_SESSION['user_email'] = $loggedInUser->email ?? '';
-                $_SESSION['user_role']  = $loggedInUser->role ?? 'user';
-                $_SESSION['is_active']  = (int)($loggedInUser->is_active ?? 1);
-
-                redirect('index.php?page=dashboard');
-                exit;
-            }
-
-            $this->view('users/login', $data);
-            exit;
-        }
-
-        // GET
-        $data = [
-            'email' => '',
-            'password' => '',
-            'email_err' => '',
-            'password_err' => '',
-        ];
-        $this->view('users/login', $data);
+       redirect('index.php?page=login');
         exit;
     }
 
@@ -108,12 +48,12 @@ class UsersController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $data = [
-                'username'   => trim($_POST['username'] ?? ''),
-                'name'       => trim($_POST['name'] ?? ''),
-                'email'      => trim($_POST['email'] ?? ''),
-                'password'   => trim($_POST['password'] ?? ''),
+                'username'   => trim((string)($_POST['username'] ?? '')),
+                'name'       => trim((string)($_POST['name'] ?? '')),
+                'email'      => trim((string)($_POST['email'] ?? '')),
+                'password'   => (string)($_POST['password'] ?? ''),
                 'role'       => normalizeRole($_POST['role'] ?? 'user'),
-                'manager_id' => null,
+                'manager_id' => !empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null,
 
                 'username_err' => '',
                 'name_err'     => '',
@@ -133,6 +73,8 @@ class UsersController extends Controller
             if ($data['username'] === '') $data['username_err'] = 'اسم المستخدم مطلوب';
             if ($data['name'] === '')     $data['name_err']     = 'الرجاء إدخال الاسم';
             if ($data['email'] === '')    $data['email_err']    = 'الرجاء إدخال البريد الإلكتروني';
+            if ($data['email_err'] === '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+                $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة'; }
             if ($data['password'] === '') $data['password_err'] = 'الرجاء إدخال كلمة المرور';
 
             // تحقق الدور حسب DB
@@ -240,6 +182,9 @@ class UsersController extends Controller
             if ($data['username'] === '') $data['username_err'] = 'اسم المستخدم مطلوب';
             if ($data['name'] === '')     $data['name_err']     = 'الاسم مطلوب';
             if ($data['email'] === '')    $data['email_err']    = 'البريد مطلوب';
+            if ($data['email_err'] === '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+                $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
+            }
 
             // تحقق: الإيميل غير مكرر (استثناء نفس المستخدم)
             if ($data['email_err'] === '' && $this->userModel->emailExistsForOtherUser($data['email'], $id)) {
@@ -309,16 +254,25 @@ class UsersController extends Controller
     }
 
     // تعطيل/تفعيل المستخدم (بدل الحذف)
+    // تعطيل/تفعيل المستخدم (POST فقط)
     public function delete($id = null)
     {
         requirePermission('users.manage', 'index.php?page=dashboard');
 
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            flash('user_message', 'طريقة الطلب غير صحيحة', 'alert alert-danger');
+            redirect('index.php?page=users/index');
+            exit;
+        }
+        verify_csrf('index.php?page=users/index');
+        
+
         if (empty($id)) {
-            $id = $_POST['id'] ?? ($_GET['id'] ?? null);
+            $id = $_POST['id'] ?? null;
         }
         $id = (int)$id;
 
-        if (!$id) {
+        if ($id <= 0) {
             redirect('index.php?page=users/index');
             exit;
         }

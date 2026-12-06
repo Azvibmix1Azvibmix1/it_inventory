@@ -211,9 +211,14 @@ class Ticket
     public function getTicketsByManagerId($manager_id)
     {
         $sql = $this->baseSelectSql() . "
-            WHERE u.manager_id = :mid
-               OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
-               OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
+            WHERE (
+                t.created_by = :mid
+                OR t.requested_for_user_id = :mid
+                OR t.assigned_to = :mid
+                OR u.manager_id = :mid
+                OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
+                OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
+            )
             ORDER BY t.created_at DESC
         ";
         $this->db->query($sql);
@@ -292,9 +297,14 @@ class Ticket
     {
         $binds = [':mid' => $managerId];
         $sql = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . "
-            WHERE u.manager_id = :mid
-               OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
-               OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
+            WHERE (
+                t.created_by = :mid
+                OR t.requested_for_user_id = :mid
+                OR t.assigned_to = :mid
+                OR u.manager_id = :mid
+                OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
+                OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
+            )
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
 
@@ -308,9 +318,11 @@ class Ticket
     {
         $binds = [':uid' => $userId];
         $sql = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . "
-            WHERE t.created_by = :uid
-               OR t.requested_for_user_id = :uid
-               OR t.assigned_to = :uid
+            WHERE (
+                t.created_by = :uid
+                OR t.requested_for_user_id = :uid
+                OR t.assigned_to = :uid
+            )
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
 
@@ -320,8 +332,8 @@ class Ticket
         return (int)($row->cnt ?? 0);
     }
 
-    public function searchAllPaged(array $filters = [], int $limit = 15, int $offset = 0)
-    {
+        public function searchAllPaged(array $filters = [], int $limit = 15, int $offset = 0)
+        {
         $binds = [];
         $sql = $this->baseSelectSql();
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
@@ -337,9 +349,14 @@ class Ticket
     {
         $binds = [':mid' => $managerId];
         $sql = $this->baseSelectSql() . "
-            WHERE u.manager_id = :mid
-               OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
-               OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
+            WHERE (
+                t.created_by = :mid
+                OR t.requested_for_user_id = :mid
+                OR t.assigned_to = :mid
+                OR u.manager_id = :mid
+                OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
+                OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
+            )
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
         $sql .= " ORDER BY t.created_at DESC";
@@ -350,6 +367,24 @@ class Ticket
         return $this->db->resultSet();
     }
 
+    public function searchByUserIdPaged(int $userId, array $filters = [], int $limit = 15, int $offset = 0)
+    {
+        $binds = [':uid' => $userId];
+        $sql = $this->baseSelectSql() . "
+            WHERE (
+                t.created_by = :uid
+                OR t.requested_for_user_id = :uid
+                OR t.assigned_to = :uid
+            )
+        ";
+        $sql = $this->applyFiltersToSql($sql, $filters, $binds);
+        $sql .= " ORDER BY t.created_at DESC";
+        $sql = $this->applyLimitOffset($sql, $limit, $offset, $binds);
+
+        $this->db->query($sql);
+        foreach ($binds as $k => $v) $this->db->bind($k, $v);
+        return $this->db->resultSet();
+    }
    
 
     // ---------------- Timeline (Updates) ----------------
@@ -384,8 +419,8 @@ class Ticket
         $oldStatus = $data['old_status'] ?? null;
         $newStatus = $data['new_status'] ?? ($data['status'] ?? null);
 
-        $oldAssignee = isset($data['old_assignee_id']) ? (int)$data['old_assignee_id'] : null;
-        $newAssignee = isset($data['new_assignee_id']) ? (int)$data['new_assignee_id'] : null;
+        $oldAssignee = !empty($data['old_assignee_id']) ? (int)$data['old_assignee_id'] : null;
+        $newAssignee = !empty($data['new_assignee_id']) ? (int)$data['new_assignee_id'] : null;
 
         $comment = (string)($data['comment'] ?? '');
 
@@ -480,27 +515,29 @@ public function addAttachment(array $data): bool
 
 
 // في نموذج Ticket (أو مكان مناسب)
-public static function countOpen() {
-    $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM tickets WHERE status = "Open"');
-    $row = $db->single();
-    return $row->cnt ?? 0;
-}
+public static function countOpen(): int
+    {
+        $db = new Database();
+        $db->query("SELECT COUNT(*) AS cnt FROM tickets WHERE status = 'Open'");
+        $row = $db->single();
+        return (int)($row->cnt ?? 0);
+    }
 
-public static function countLowStock() {
-    $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity < threshold');
-    $row = $db->single();
-    return $row->cnt ?? 0;
-}
+    public static function countLowStock(): int
+    {
+        $db = new Database();
+        $db->query("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity <= COALESCE(min_quantity, 0)");
+        $row = $db->single();
+        return (int)($row->cnt ?? 0);
+    }
 
-// وداخل نموذج Asset، يمكنك إنشاء دالة تجمع إجمالي الأصول:
-public static function countAll() {
-    $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM assets');
-    $row = $db->single();
-    return $row->cnt ?? 0;
-}
+    public static function countAll(): int
+    {
+        $db = new Database();
+        $db->query("SELECT COUNT(*) AS cnt FROM tickets");
+        $row = $db->single();
+        return (int)($row->cnt ?? 0);
+    }
 
 
 }
