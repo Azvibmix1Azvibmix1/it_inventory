@@ -150,6 +150,7 @@ $data = [
   public function add()
   {
     if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+      verify_csrf('index.php?page=spareparts/index');
       $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
 
       $data = [
@@ -212,6 +213,7 @@ $data = [
     $locations = $this->locationModel->getAll();
 
     if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+      verify_csrf('index.php?page=spareparts/index');
       $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
 
       $data = [
@@ -269,6 +271,7 @@ $data = [
 
   public function delete($id = null) {
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    verify_csrf('index.php?page=spareparts/index');
     redirect('index.php?page=spareparts/index');
     return;
   }
@@ -305,6 +308,7 @@ $data = [
   public function adjust($id = null)
   {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      verify_csrf('index.php?page=spareparts/index');
       redirect('index.php?page=spareparts/index');
       return;
     }

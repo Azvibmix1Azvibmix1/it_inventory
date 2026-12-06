@@ -50,15 +50,21 @@ if (!isset($usersCount)) {
 $canLocations = function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false;
 $logged       = function_exists('isLoggedIn') ? isLoggedIn() : false;
 
-function pageKey(): string {
-  $p = strtolower(trim((string)($_GET['page'] ?? 'dashboard/index')));
-  return $p ?: 'dashboard/index';
+if (!function_exists('pageKey')) {
+  function pageKey(): string {
+    $p = strtolower(trim((string)($_GET['page'] ?? 'dashboard/index')));
+    return $p ?: 'dashboard/index';
+  }
 }
-function isActive(string $prefix): bool {
-  return strpos(pageKey(), strtolower($prefix)) === 0;
+if (!function_exists('isActive')) {
+  function isActive(string $prefix): bool {
+    return strpos(pageKey(), strtolower($prefix)) === 0;
+  }
 }
-function activeClass(string $prefix): string {
-  return isActive($prefix) ? ' active' : '';
+if (!function_exists('activeClass')) {
+  function activeClass(string $prefix): string {
+    return isActive($prefix) ? ' active' : '';
+  }
 }
 
 $userName  = $_SESSION['user_name']  ?? ($_SESSION['user_email'] ?? 'حسابي');
@@ -815,18 +821,6 @@ body{
         </button>
       <?php endif; ?>
 
-      <!-- Always show Locations button -->
-<button class="rail-btn<?= activeClass('locations') ?>" title="المواقع"
-        onclick="location.href='index.php?page=locations/index'">
-  <i class="bi bi-geo-alt"></i>
-</button>
-
-<!-- Always show Employees button -->
-<button class="rail-btn<?= activeClass('users') ?>" title="الموظفين"
-        onclick="location.href='index.php?page=users/index'">
-  <i class="bi bi-people"></i>
-</button>
-
     </aside>
 
     <!-- Panel (القائمة) -->
@@ -906,6 +900,7 @@ body{
       <?php endif; ?>
     </div>
   </a>
+  </div>
 <?php endif; ?>
 
 
@@ -929,10 +924,10 @@ body{
       <div class="panel-footer">
         <div class="user-card">
           <div class="user-mini">
-            <div class="user-avatar"><?php echo mb_substr(trim((string)$userName), 0, 1); ?></div>
+            <div class="user-avatar"><?php echo htmlspecialchars(mb_substr(trim((string)$userName), 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?></div>
             <div class="user-info">
-              <div class="n"><?php echo htmlspecialchars((string)$userName); ?></div>
-              <div class="e"><?php echo htmlspecialchars((string)$userEmail); ?></div>
+              <div class="n"><?php echo htmlspecialchars((string)$userName, ENT_QUOTES, 'UTF-8'); ?></div>
+              <div class="e"><?php echo htmlspecialchars((string)$userEmail, ENT_QUOTES, 'UTF-8'); ?></div>
             </div>
           </div>
 
@@ -987,4 +982,3 @@ body{
 
       <!-- المحتوى الرئيسي -->
       <main class="site-content container-fluid py-3">
-?>

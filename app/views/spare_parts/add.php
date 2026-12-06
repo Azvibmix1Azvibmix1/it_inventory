@@ -20,6 +20,7 @@
     <div class="card shadow-sm">
       <div class="card-body">
         <form action="<?php echo URLROOT; ?>/index.php?page=spareParts/add" method="post">
+          <?php echo function_exists('csrf_field') ? csrf_field() : ''; ?>
 
           <div class="row">
             <div class="col-md-6 mb-3">

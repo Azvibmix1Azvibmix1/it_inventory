@@ -10,6 +10,7 @@
   <?php flash('part_message'); ?>
 
   <form class="card shadow-sm" method="post" action="index.php?page=spare_parts/edit&id=<?= (int)($data['id'] ?? 0) ?>">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="card-body">
       <div class="row g-2">
 

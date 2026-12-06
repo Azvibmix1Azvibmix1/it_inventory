@@ -62,7 +62,7 @@
 </style>
 
 <div class="container mt-4">
-
+  <?php if (function_exists('flash')) { flash('part_message'); flash('access_denied'); } ?>
     <div class="row mb-3 align-items-center">
         <div class="col-md-6">
             <h1><i class="fa fa-microchip text-navy"></i> إدارة قطع الغيار</h1>
@@ -249,8 +249,8 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
                         <?php if(!empty($data['parts'])): ?>
                             <?php foreach($data['parts'] as $part): ?>
                             <tr>
-                                <td class="fw-bold"><?php echo $part->name; ?></td>
-                                <td class="text-muted"><?php echo $part->part_number ?? '-'; ?></td>
+                                <td class="fw-bold"><?php echo htmlspecialchars((string)($part->name ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td class="text-muted"><?php echo htmlspecialchars((string)($part->part_number ?? '-'), ENT_QUOTES, 'UTF-8'); ?></td>
 
                                 <td>
                                     <?php if($part->quantity == 0): ?>
@@ -288,6 +288,7 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
 
     <!-- توريد +1 -->
     <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" value="<?= (int)$part->id ?>">
       <input type="hidden" name="delta" value="1">
       <input type="hidden" name="location_id" value="<?= $locId ?>">
@@ -300,6 +301,7 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
     <!-- صرف -1 -->
     <!-- صرف -1 -->
 <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
   <input type="hidden" name="id" value="<?= (int)$part->id ?>">
   <input type="hidden" name="delta" value="-1">
   <input type="hidden" name="location_id" value="<?= $locId ?>">
@@ -319,6 +321,7 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
     <!-- حذف -->
     <form method="post" action="index.php?page=spareparts/delete" class="d-inline"
           onsubmit="return confirm('متأكد تبغى تحذف القطعة؟');">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" value="<?= (int)$part->id ?>">
       <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnTo) ?>">
       <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف">
@@ -357,7 +360,7 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
             </div>
             <?php
   $pg = $data['pagination'] ?? null;
-  $f  = $data['filter'] ?? [];
+  $f  = $data['filters'] ?? ($data['filter'] ?? []);
 
   function pageUrl($p, $f) {
     $params = [
