@@ -1,439 +1,429 @@
-<?php require_once APPROOT . '/views/layouts/header.php'; ?>
 <?php
-  $printMode = !empty($data['print_mode']);
+// app/views/spare_parts/index.php
 
-  $f = $data['filters'] ?? [];
-  $paramsBase = [
-    'q' => $f['q'] ?? '',
-    'location_id' => (int)($f['location_id'] ?? 0),
-    'status' => $f['status'] ?? '',
-    'sort' => $f['sort'] ?? 'name',
-    'dir'  => $f['dir'] ?? 'asc',
-  ];
+require_once APPROOT . '/views/layouts/header.php';
 
-  $printUrl  = 'index.php?' . http_build_query(['page' => 'spareparts/print'] + $paramsBase);
-  $exportUrl = 'index.php?' . http_build_query(['page' => 'spareparts/export'] + $paramsBase);
-?>
-
-<?php
-  // Dashboard counts
-  $parts = $data['parts'] ?? [];
-  $totalCount = is_array($parts) ? count($parts) : 0;
-  $outCount = 0;
-  $lowCount = 0;
-
-  if (is_array($parts)) {
-    foreach ($parts as $p) {
-      $q = (int)($p->quantity ?? 0);
-      $min = (int)($p->min_quantity ?? 0);
-      if ($q <= 0) {
-        $outCount++;
-      } elseif ($q <= $min) {
-        $lowCount++;
-      }
-    }
+// ===== Helpers =====
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
   }
-?>
-
-<style>
-  /* ✅ KPI cards: unified navy color */
-  .bg-navy { background-color: #0F2A43 !important; }
-  .text-navy { color: #0F2A43 !important; }
-
-  .kpi-card {
-    border: 0;
-    border-radius: 14px;
-  }
-  .kpi-card .card-text { opacity: .9; }
-@media print {
-  .no-print { display: none !important; }
-
-  /* حاول نخفي عناصر الواجهة العامة */
-  header, nav, footer,
-  .navbar, .sidebar, .offcanvas, .topbar, .menu, .btn, .actions,
-  .modal, .toast, .alert { display: none !important; }
-
-  body { background: #fff !important; }
-  .container { max-width: 100% !important; padding: 0 !important; }
 }
 
-  .container { max-width: 100% !important; }
-
-</style>
-
-<div class="container mt-4">
-  <?php if (function_exists('flash')) { flash('part_message'); flash('access_denied'); } ?>
-    <div class="row mb-3 align-items-center">
-        <div class="col-md-6">
-            <h1><i class="fa fa-microchip text-navy"></i> إدارة قطع الغيار</h1>
-        </div>
-        <?php
-$f = $data['filters'] ?? [];
-$baseParams = [
-  'q' => $f['q'] ?? '',
-  'location_id' => $f['location_id'] ?? 0,
-  'status' => $f['status'] ?? '',
-  'sort' => $f['sort'] ?? 'name',
-  'dir' => $f['dir'] ?? 'asc',
-];
-
-$printUrl  = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/print'], $baseParams));
-$exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/export'], $baseParams));
-?>
-
-        <div class="col-md-6 text-md-end no-print">
-  <a href="<?php echo URLROOT; ?>/index.php?page=spareParts/add" class="btn btn-primary">
-    <i class="fa fa-plus"></i> إضافة قطعة جديدة
-  </a>
-
-  <a href="<?= $printUrl ?>" target="_blank" class="btn btn-outline-secondary ms-2">
-    <i class="bi bi-printer"></i> طباعة
-  </a>
-
-  <a href="<?= $exportUrl ?>" class="btn btn-success ms-2">
-    <i class="bi bi-file-earmark-excel"></i> Excel
-  </a>
-</div>
-
-    </div>
-
-    <div class="row mb-4 text-center">
-        <div class="col-md-4">
-            <div class="card text-white bg-navy mb-3 shadow-sm kpi-card">
-                <div class="card-body">
-                    <h1 class="display-4 fw-bold" dir="ltr"><?php echo $outCount; ?></h1>
-                    <p class="card-text">قطع نفذت كميتها</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card text-white bg-navy mb-3 shadow-sm kpi-card">
-                <div class="card-body">
-                    <h1 class="display-4 fw-bold" dir="ltr"><?php echo $lowCount; ?></h1>
-                    <p class="card-text">قطع منخفضة العدد</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card text-white bg-navy mb-3 shadow-sm kpi-card">
-                <div class="card-body">
-                    <h1 class="display-4 fw-bold" dir="ltr">
-                        <?php echo $totalCount; ?>
-                    </h1>
-                    <p class="card-text">إجمالي القطع المسجلة</p>
-                </div>
-            </div>
-        </div>
-    </div>
-    <?php
-  $f = $data['filters'] ?? [];
-  $q = htmlspecialchars($f['q'] ?? '');
-  $selectedLoc = (int)($f['location_id'] ?? 0);
-  $status = $f['status'] ?? '';
-?>
-
-<div class="card shadow-sm mb-3 no-print">
-
-  <div class="card-body">
-    <form method="get" action="index.php" class="row g-2 align-items-end">
-      <input type="hidden" name="page" value="spareparts/index">
-
-      <div class="col-12 col-md-5">
-        <label class="form-label">بحث (الاسم أو PN)</label>
-        <input type="text" name="q" class="form-control" value="<?= $q ?>" placeholder="مثال: RAM أو 4502">
-      </div>
-
-      <div class="col-12 col-md-4">
-        <label class="form-label">الموقع</label>
-        <select name="location_id" class="form-select">
-          <option value="0">الكل</option>
-          <?php foreach (($data['locations'] ?? []) as $loc): ?>
-            <?php $lid = (int)($loc->id ?? 0); ?>
-            <option value="<?= $lid ?>" <?= $lid === $selectedLoc ? 'selected' : '' ?>>
-              <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name_en ?? ('موقع#'.$lid))) ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-
-      <div class="col-12 col-md-3">
-        <label class="form-label">الحالة</label>
-        <select name="status" class="form-select">
-          <option value=""   <?= $status === '' ? 'selected' : '' ?>>الكل</option>
-          <option value="ok" <?= $status === 'ok' ? 'selected' : '' ?>>متوفر</option>
-          <option value="low" <?= $status === 'low' ? 'selected' : '' ?>>منخفض</option>
-          <option value="out" <?= $status === 'out' ? 'selected' : '' ?>>منتهية</option>
-        </select>
-      </div>
-
-      <div class="col-12 d-flex gap-2 mt-2">
-        <button type="submit" class="btn btn-primary">
-          <i class="bi bi-search"></i> تطبيق
-        </button>
-
-        <a class="btn btn-light" href="index.php?page=spareparts/index">
-          مسح الفلاتر
-        </a>
-      </div>
-    </form>
-  </div>
-</div>
-
-
-    <div class="card shadow-sm">
-        <div class="card-header bg-white py-3">
-            <h5 class="mb-0 text-secondary">سجل المخزون</h5>
-        </div>
-        <div class="card-body">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle">
-                    <?php
-  $f = $data['filters'] ?? [];
-  $currSort = $f['sort'] ?? 'name';
-  $currDir  = $f['dir'] ?? 'asc';
-
-  function sortUrl($key, $f) {
-    $sort = $f['sort'] ?? 'name';
-    $dir  = $f['dir'] ?? 'asc';
-
+if (!function_exists('spareSortUrl')) {
+  function spareSortUrl(string $key, array $f): string {
+    $sort    = $f['sort'] ?? 'name';
+    $dir     = $f['dir'] ?? 'asc';
     $nextDir = ($sort === $key && $dir === 'asc') ? 'desc' : 'asc';
 
     $params = [
-      'page' => 'spareparts/index',
-      'q' => $f['q'] ?? '',
-      'location_id' => $f['location_id'] ?? 0,
-      'status' => $f['status'] ?? '',
-      'sort' => $key,
-      'dir' => $nextDir,
+      'page'        => 'spareparts/index',
+      'q'           => $f['q'] ?? '',
+      'location_id' => (int)($f['location_id'] ?? 0),
+      'status'      => $f['status'] ?? '',
+      'sort'        => $key,
+      'dir'         => $nextDir,
     ];
-
     return 'index.php?' . http_build_query($params);
   }
-?>
+}
 
-                    <thead class="table-light">
-  <tr>
-    <th>
-      <a href="<?= sortUrl(key: 'name', f: $f) ?>" class="text-decoration-none text-dark">
-        اسم القطعة
-      </a>
-    </th>
+if (!function_exists('spareSortIcon')) {
+  function spareSortIcon(string $key, string $currSort, string $currDir): string {
+    if ($currSort !== $key) return '<i class="bi bi-arrow-down-up opacity-50 ms-1 small"></i>';
+    return $currDir === 'asc'
+      ? '<i class="bi bi-sort-up text-primary ms-1"></i>'
+      : '<i class="bi bi-sort-down text-primary ms-1"></i>';
+  }
+}
 
-    <th>رقم القطعة (PN)</th>
-
-    <th>
-      <a href="<?= sortUrl(key: 'qty', f: $f) ?>" class="text-decoration-none text-dark">
-        الكمية
-      </a>
-    </th>
-
-    <th>
-      <a href="<?= sortUrl(key: 'location', f: $f) ?>" class="text-decoration-none text-dark">
-        الموقع
-      </a>
-    </th>
-
-    <th>
-      <a href="<?= sortUrl(key: 'status', f: $f) ?>" class="text-decoration-none text-dark">
-        الحالة
-      </a>
-    </th>
-
-    <th>إجراءات سريعة</th>
-
-    
-  </tr>
-</thead>
-
-                    <tbody>
-                        <?php if(!empty($data['parts'])): ?>
-                            <?php foreach($data['parts'] as $part): ?>
-                            <tr>
-                                <td class="fw-bold"><?php echo htmlspecialchars((string)($part->name ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td class="text-muted"><?php echo htmlspecialchars((string)($part->part_number ?? '-'), ENT_QUOTES, 'UTF-8'); ?></td>
-
-                                <td>
-                                    <?php if($part->quantity == 0): ?>
-                                        <span class="text-danger fw-bold">0</span>
-                                    <?php elseif($part->quantity <= $part->min_quantity): ?>
-                                        <span class="text-warning fw-bold"><?php echo $part->quantity; ?></span>
-                                    <?php else: ?>
-                                        <span class="text-success fw-bold"><?php echo $part->quantity; ?></span>
-                                    <?php endif; ?>
-                                </td>
-
-                                <td>
-                                  <?php
-                                    $locName = $part->location_name_ar ?? '';
-                                    if (empty($locName) && !empty($part->location_name_en)) $locName = $part->location_name_en;
-                                    echo !empty($locName) ? htmlspecialchars($locName) : 'غير محدد';
-                                  ?>
-                                 </td>
-
-
-                                <td>
-                                    <?php if($part->quantity > $part->min_quantity): ?>
-                                        <span class="badge bg-success rounded-pill">متوفر</span>
-                                    <?php elseif($part->quantity > 0): ?>
-                                        <span class="badge bg-warning text-dark rounded-pill">منخفض</span>
-                                    <?php else: ?>
-                                        <span class="badge bg-danger rounded-pill">نافذ</span>
-                                    <?php endif; ?>
-                                </td>
-
-<td class="text-nowrap">
-  <div class="d-inline-flex gap-1 align-items-center">
-    <?php $returnTo = $_SERVER['REQUEST_URI']; ?>
-    <?php $locId = (int)($part->location_id ?? 0); ?>
-
-    <!-- توريد +1 -->
-    <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
-      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-      <input type="hidden" name="id" value="<?= (int)$part->id ?>">
-      <input type="hidden" name="delta" value="1">
-      <input type="hidden" name="location_id" value="<?= $locId ?>">
-      <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnTo) ?>">
-      <button type="submit" class="btn btn-sm btn-success" title="توريد +1">
-        <i class="bi bi-plus-circle"></i>
-      </button>
-    </form>
-
-    <!-- صرف -1 -->
-    <!-- صرف -1 -->
-<form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
-  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-  <input type="hidden" name="id" value="<?= (int)$part->id ?>">
-  <input type="hidden" name="delta" value="-1">
-  <input type="hidden" name="location_id" value="<?= $locId ?>">
-  <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnTo) ?>">
-  <button type="submit" class="btn btn-sm btn-warning" title="-1 صرف">
-    <i class="bi bi-dash-circle"></i>
-  </button>
-</form>
-
-
-    <!-- تعديل -->
-    <a href="index.php?page=spareparts/edit&id=<?= (int)$part->id ?>"
-       class="btn btn-sm btn-outline-primary" title="تعديل">
-      <i class="bi bi-pencil"></i>
-    </a>
-
-    <!-- حذف -->
-    <form method="post" action="index.php?page=spareparts/delete" class="d-inline"
-          onsubmit="return confirm('متأكد تبغى تحذف القطعة؟');">
-          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-      <input type="hidden" name="id" value="<?= (int)$part->id ?>">
-      <input type="hidden" name="return_to" value="<?= htmlspecialchars($returnTo) ?>">
-      <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف">
-        <i class="bi bi-trash"></i>
-      </button>
-    </form>
-
-    
-<button type="button"
-  class="btn btn-sm btn-outline-secondary btn-moves"
-  data-bs-toggle="modal"
-  data-bs-target="#movesModal"
-  data-id="<?= (int)$part->id ?>"
-  data-name="<?= htmlspecialchars((string)($part->name ?? ''), ENT_QUOTES, 'UTF-8') ?>"
-  data-pn="<?= htmlspecialchars((string)($part->part_number ?? ''), ENT_QUOTES, 'UTF-8') ?>"
-  title="سجل الحركة">
-  <i class="bi bi-clock-history"></i>
-</button>
-
-
-
-  </div>
-</td>
-
-
-
-
-                            </tr>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr><td colspan="6" class="text-center py-4 text-muted">لا توجد قطع غيار مسجلة حتى الآن.</td></tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
-                
-            </div>
-            <?php
-  $pg = $data['pagination'] ?? null;
-  $f  = $data['filters'] ?? ($data['filter'] ?? []);
-
-  function pageUrl($p, $f) {
+if (!function_exists('sparePageUrl')) {
+  function sparePageUrl(int $p, array $f): string {
     $params = [
-      'page' => 'spareparts/index',
-      'q' => $f['q'] ?? '',
-      'location_id' => $f['location_id'] ?? 0,
-      'status' => $f['status'] ?? '',
-      'sort' => $f['sort'] ?? 'name',
-      'dir'  => $f['dir'] ?? 'asc',
-      'p'    => $p,
+      'page'        => 'spareparts/index',
+      'q'           => $f['q'] ?? '',
+      'location_id' => (int)($f['location_id'] ?? 0),
+      'status'      => $f['status'] ?? '',
+      'sort'        => $f['sort'] ?? 'name',
+      'dir'         => $f['dir'] ?? 'asc',
+      'p'           => $p,
     ];
     return 'index.php?' . http_build_query($params);
   }
+}
+
+// ===== Data =====
+$printMode   = !empty($data['print_mode']);
+$f           = $data['filters'] ?? ($data['filter'] ?? []);
+$q           = (string)($f['q'] ?? '');
+$selectedLoc = (int)($f['location_id'] ?? 0);
+$status      = (string)($f['status'] ?? '');
+$currSort    = (string)($f['sort'] ?? 'name');
+$currDir     = (string)($f['dir'] ?? 'asc');
+
+$paramsBase = [
+  'q'           => $q,
+  'location_id' => $selectedLoc,
+  'status'      => $status,
+  'sort'        => $currSort,
+  'dir'         => $currDir,
+];
+
+$printUrl  = 'index.php?' . http_build_query(['page' => 'spareparts/print'] + $paramsBase);
+$exportUrl = 'index.php?' . http_build_query(['page' => 'spareparts/export'] + $paramsBase);
+$addUrl    = (defined('URLROOT') ? rtrim(URLROOT, '/') . '/' : '') . 'index.php?page=spareParts/add';
+
+// KPI Counts
+$parts      = $data['parts'] ?? [];
+if (!is_array($parts)) $parts = [];
+$totalCount = count($parts);
+$outCount   = 0;
+$lowCount   = 0;
+
+foreach ($parts as $p) {
+  $qty = (int)($p->quantity ?? 0);
+  $min = (int)($p->min_quantity ?? 0);
+  if ($qty <= 0) {
+    $outCount++;
+  } elseif ($qty <= $min) {
+    $lowCount++;
+  }
+}
+
+$pg       = $data['pagination'] ?? null;
+$returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index');
 ?>
 
-<?php if ($pg && ($pg['total_pages'] ?? 1) > 1): ?>
-  <nav class="mt-3 no-print">
-    <ul class="pagination justify-content-center flex-wrap">
-      <?php $current = (int)$pg['page']; $total = (int)$pg['total_pages']; ?>
+<div class="page-wrap">
 
-      <li class="page-item <?= $current <= 1 ? 'disabled' : '' ?>">
-        <a class="page-link" href="<?= $current <= 1 ? '#' : pageUrl($current - 1, $f) ?>">السابق</a>
-      </li>
-
-      <?php
-        // عرض 7 أزرار حول الصفحة الحالية
-        $start = max(1, $current - 3);
-        $end   = min($total, $current + 3);
-      ?>
-
-      <?php if ($start > 1): ?>
-        <li class="page-item"><a class="page-link" href="<?= pageUrl(1, $f) ?>">1</a></li>
-        <?php if ($start > 2): ?>
-          <li class="page-item disabled"><span class="page-link">…</span></li>
-        <?php endif; ?>
-      <?php endif; ?>
-
-      <?php for ($i = $start; $i <= $end; $i++): ?>
-        <li class="page-item <?= $i === $current ? 'active' : '' ?>">
-          <a class="page-link" href="<?= pageUrl($i, $f) ?>"><?= $i ?></a>
-        </li>
-      <?php endfor; ?>
-
-      <?php if ($end < $total): ?>
-        <?php if ($end < $total - 1): ?>
-          <li class="page-item disabled"><span class="page-link">…</span></li>
-        <?php endif; ?>
-        <li class="page-item"><a class="page-link" href="<?= pageUrl($total, $f) ?>"><?= $total ?></a></li>
-      <?php endif; ?>
-
-      <li class="page-item <?= $current >= $total ? 'disabled' : '' ?>">
-        <a class="page-link" href="<?= $current >= $total ? '#' : pageUrl($current + 1, $f) ?>">التالي</a>
-      </li>
-    </ul>
-  </nav>
-
-  <div class="text-center text-muted small">
-    عرض <?= (int)$pg['per_page'] ?> لكل صفحة — إجمالي النتائج: <?= (int)$pg['total_rows'] ?>
-  </div>
-<?php endif; ?>
-
-        </div>
+  <!-- رأس الصفحة -->
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">
+        <i class="bi bi-cpu text-primary ms-2"></i> إدارة قطع الغيار
+      </h1>
+      <div class="page-sub">متابعة أرصدة المخزون، التوريد والصرف السريع، وسجل الحركات.</div>
     </div>
 
-</div>
+    <div class="page-actions no-print">
+      <a href="<?= h($addUrl) ?>" class="btn btn-primary btn-soft">
+        <i class="bi bi-plus-lg ms-1"></i> إضافة قطعة جديدة
+      </a>
 
+      <a href="<?= h($printUrl) ?>" target="_blank" class="btn btn-light border btn-soft">
+        <i class="bi bi-printer ms-1"></i> طباعة
+      </a>
+
+      <a href="<?= h($exportUrl) ?>" class="btn btn-success btn-soft">
+        <i class="bi bi-file-earmark-excel ms-1"></i> Excel
+      </a>
+    </div>
+  </div>
+
+  <?php if (function_exists('flash')) { flash('part_message'); flash('access_denied'); } ?>
+
+  <!-- بطاقات المؤشرات (KPI) -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-4">
+      <div class="card kpi-stat kpi-accent-primary h-100">
+        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+          <div>
+            <div class="small fw-bold text-primary mb-1">إجمالي القطع المسجلة</div>
+            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $totalCount ?></div>
+          </div>
+          <div class="icon-circle bg-primary-soft">
+            <i class="bi bi-box-seam"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4">
+      <div class="card kpi-stat kpi-accent-warning h-100">
+        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+          <div>
+            <div class="small fw-bold text-warning mb-1">قطع منخفضة العدد</div>
+            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $lowCount ?></div>
+          </div>
+          <div class="icon-circle bg-warning-soft">
+            <i class="bi bi-exclamation-triangle"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4">
+      <div class="card kpi-stat kpi-accent-danger h-100">
+        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+          <div>
+            <div class="small fw-bold text-danger mb-1">قطع نفدت كميتها</div>
+            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $outCount ?></div>
+          </div>
+          <div class="icon-circle bg-danger-soft">
+            <i class="bi bi-x-octagon"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- بطاقة البحث والفلترة -->
+  <div class="cardx mb-3 no-print">
+    <div class="cardx-body">
+      <div class="cardx-title">
+        <i class="bi bi-funnel text-primary ms-1"></i> بحث وفلترة
+      </div>
+
+      <form method="get" action="index.php" class="filters">
+        <input type="hidden" name="page" value="spareparts/index">
+
+        <input type="text" name="q" class="form-control input-soft"
+               value="<?= h($q) ?>" placeholder="بحث (اسم القطعة أو PN)">
+
+        <select name="location_id" class="form-select select-soft">
+          <option value="0">كل المواقع</option>
+          <?php foreach (($data['locations'] ?? []) as $loc): ?>
+            <?php $lid = (int)($loc->id ?? 0); ?>
+            <option value="<?= $lid ?>" <?= $lid === $selectedLoc ? 'selected' : '' ?>>
+              <?= h((string)($loc->name_ar ?? $loc->name_en ?? ('موقع #' . $lid))) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+
+        <select name="status" class="form-select select-soft">
+          <option value=""    <?= $status === '' ? 'selected' : '' ?>>كل الحالات</option>
+          <option value="ok"  <?= $status === 'ok' ? 'selected' : '' ?>>متوفر</option>
+          <option value="low" <?= $status === 'low' ? 'selected' : '' ?>>منخفض</option>
+          <option value="out" <?= $status === 'out' ? 'selected' : '' ?>>منتهية</option>
+        </select>
+
+        <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
+          <button type="submit" class="btn btn-primary btn-soft">
+            <i class="bi bi-search ms-1"></i> تطبيق
+          </button>
+          <a class="btn btn-light border btn-soft" href="index.php?page=spareparts/index">
+            <i class="bi bi-x-circle ms-1"></i> مسح الفلاتر
+          </a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- جدول سجل المخزون -->
+  <div class="cardx">
+    <div class="card-header d-flex align-items-center justify-content-between">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-table text-primary"></i>
+        <span>سجل المخزون</span>
+      </div>
+      <span class="td-muted small fw-bold">عدد السجلات: <?= $totalCount ?></span>
+    </div>
+
+    <div class="cardx-body p-0">
+      <div class="table-responsive">
+        <table class="table table-hover tablex mb-0">
+          <thead>
+            <tr>
+              <th>
+                <a href="<?= h(spareSortUrl('name', $f)) ?>" class="text-decoration-none text-reset">
+                  اسم القطعة <?= spareSortIcon('name', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th>رقم القطعة (PN)</th>
+              <th>
+                <a href="<?= h(spareSortUrl('qty', $f)) ?>" class="text-decoration-none text-reset">
+                  الكمية <?= spareSortIcon('qty', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th>
+                <a href="<?= h(spareSortUrl('location', $f)) ?>" class="text-decoration-none text-reset">
+                  الموقع <?= spareSortIcon('location', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th>
+                <a href="<?= h(spareSortUrl('status', $f)) ?>" class="text-decoration-none text-reset">
+                  الحالة <?= spareSortIcon('status', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th class="text-center no-print">إجراءات سريعة</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <?php if (!empty($parts)): ?>
+              <?php foreach ($parts as $part): ?>
+                <?php
+                  $pid     = (int)($part->id ?? 0);
+                  $qty     = (int)($part->quantity ?? 0);
+                  $minQty  = (int)($part->min_quantity ?? 0);
+                  $locId   = (int)($part->location_id ?? 0);
+                  $locName = (string)($part->location_name_ar ?? '');
+                  if ($locName === '' && !empty($part->location_name_en)) {
+                    $locName = (string)$part->location_name_en;
+                  }
+
+                  if ($qty <= 0) {
+                    $qtyCls = 'text-danger';
+                    $stCls  = 'danger';
+                    $stLbl  = 'نافذ';
+                    $stIcon = 'bi-x-circle';
+                  } elseif ($qty <= $minQty) {
+                    $qtyCls = 'text-warning';
+                    $stCls  = 'warn';
+                    $stLbl  = 'منخفض';
+                    $stIcon = 'bi-exclamation-triangle';
+                  } else {
+                    $qtyCls = 'text-success';
+                    $stCls  = 'ok';
+                    $stLbl  = 'متوفر';
+                    $stIcon = 'bi-check-circle';
+                  }
+                ?>
+                <tr>
+                  <td class="fw-bold"><?= h($part->name ?? '—') ?></td>
+                  <td class="td-muted text-nowrap" dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></td>
+
+                  <td>
+                    <span class="<?= $qtyCls ?> fw-bold" dir="ltr"><?= $qty ?></span>
+                  </td>
+
+                  <td class="td-muted text-nowrap"><?= h($locName !== '' ? $locName : 'غير محدد') ?></td>
+
+                  <td>
+                    <span class="badgex <?= $stCls ?>">
+                      <i class="bi <?= $stIcon ?>"></i> <?= $stLbl ?>
+                    </span>
+                  </td>
+
+                  <td class="text-center text-nowrap no-print">
+                    <div class="d-inline-flex gap-1 align-items-center">
+
+                      <!-- توريد +1 -->
+                      <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                        <input type="hidden" name="id" value="<?= $pid ?>">
+                        <input type="hidden" name="delta" value="1">
+                        <input type="hidden" name="location_id" value="<?= $locId ?>">
+                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                        <button type="submit" class="btn btn-sm btn-success" title="توريد +1">
+                          <i class="bi bi-plus-circle"></i>
+                        </button>
+                      </form>
+
+                      <!-- صرف -1 -->
+                      <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                        <input type="hidden" name="id" value="<?= $pid ?>">
+                        <input type="hidden" name="delta" value="-1">
+                        <input type="hidden" name="location_id" value="<?= $locId ?>">
+                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                        <button type="submit" class="btn btn-sm btn-warning text-dark" title="صرف -1">
+                          <i class="bi bi-dash-circle"></i>
+                        </button>
+                      </form>
+
+                      <!-- تعديل -->
+                      <a href="index.php?page=spareparts/edit&id=<?= $pid ?>"
+                         class="icon-btn text-primary" title="تعديل">
+                        <i class="bi bi-pencil"></i>
+                      </a>
+
+                      <!-- حذف -->
+                      <form method="post" action="index.php?page=spareparts/delete" class="d-inline"
+                            onsubmit="return confirm('متأكد تبغى تحذف القطعة؟');">
+                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                        <input type="hidden" name="id" value="<?= $pid ?>">
+                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                        <button type="submit" class="icon-btn text-danger" title="حذف">
+                          <i class="bi bi-trash"></i>
+                        </button>
+                      </form>
+
+                      <!-- سجل الحركة -->
+                      <button type="button"
+                              class="icon-btn btn-moves"
+                              data-bs-toggle="modal"
+                              data-bs-target="#movesModal"
+                              data-id="<?= $pid ?>"
+                              data-name="<?= h($part->name ?? '') ?>"
+                              data-pn="<?= h($part->part_number ?? '') ?>"
+                              title="سجل الحركة">
+                        <i class="bi bi-clock-history"></i>
+                      </button>
+
+                    </div>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            <?php else: ?>
+              <tr>
+                <td colspan="6" class="text-center py-5 td-muted">
+                  <i class="bi bi-box-seam fs-1 d-block mb-2 opacity-50"></i>
+                  لا توجد قطع غيار مسجلة مطابقة للفلاتر الحالية.
+                </td>
+              </tr>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Pagination -->
+    <?php if ($pg && ($pg['total_pages'] ?? 1) > 1): ?>
+      <?php
+        $current = (int)$pg['page'];
+        $total   = (int)$pg['total_pages'];
+        $start   = max(1, $current - 3);
+        $end     = min($total, $current + 3);
+      ?>
+      <div class="cardx-body border-top d-flex flex-column align-items-center gap-2 no-print">
+        <nav>
+          <ul class="pagination justify-content-center flex-wrap mb-0">
+            <li class="page-item <?= $current <= 1 ? 'disabled' : '' ?>">
+              <a class="page-link" href="<?= $current <= 1 ? '#' : h(sparePageUrl($current - 1, $f)) ?>">السابق</a>
+            </li>
+
+            <?php if ($start > 1): ?>
+              <li class="page-item"><a class="page-link" href="<?= h(sparePageUrl(1, $f)) ?>">1</a></li>
+              <?php if ($start > 2): ?>
+                <li class="page-item disabled"><span class="page-link">…</span></li>
+              <?php endif; ?>
+            <?php endif; ?>
+
+            <?php for ($i = $start; $i <= $end; $i++): ?>
+              <li class="page-item <?= $i === $current ? 'active' : '' ?>">
+                <a class="page-link" href="<?= h(sparePageUrl($i, $f)) ?>"><?= $i ?></a>
+              </li>
+            <?php endfor; ?>
+
+            <?php if ($end < $total): ?>
+              <?php if ($end < $total - 1): ?>
+                <li class="page-item disabled"><span class="page-link">…</span></li>
+              <?php endif; ?>
+              <li class="page-item"><a class="page-link" href="<?= h(sparePageUrl($total, $f)) ?>"><?= $total ?></a></li>
+            <?php endif; ?>
+
+            <li class="page-item <?= $current >= $total ? 'disabled' : '' ?>">
+              <a class="page-link" href="<?= $current >= $total ? '#' : h(sparePageUrl($current + 1, $f)) ?>">التالي</a>
+            </li>
+          </ul>
+        </nav>
+
+        <div class="td-muted small fw-semibold">
+          عرض <?= (int)($pg['per_page'] ?? 0) ?> لكل صفحة — إجمالي النتائج: <?= (int)($pg['total_rows'] ?? 0) ?>
+        </div>
+      </div>
+    <?php endif; ?>
+  </div>
+
+</div>
 
 <!-- Movements Modal -->
 <div class="modal fade" id="movesModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title" id="movesModalTitle">سجل حركة القطعة</h5>
+        <h5 class="modal-title fw-bold" id="movesModalTitle">سجل حركة القطعة</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
@@ -441,21 +431,20 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
         <div id="movesAlert" class="alert alert-danger d-none"></div>
 
         <div class="table-responsive">
-          <table class="table table-sm align-middle">
-           <thead class="table-light">
-  <tr>
-    <th class="text-nowrap">التاريخ</th>
-    <th class="text-nowrap">الوقت</th>
-    <th class="text-nowrap">الحركة</th>
-    <th class="text-nowrap">الموقع</th>
-    <th class="text-nowrap">المستخدم</th>
-    <th>ملاحظة</th>
-  </tr>
-</thead>
-<tbody id="movesTbody">
-  <tr><td colspan="6" class="text-center text-muted py-4">...</td></tr>
-</tbody>
-
+          <table class="table table-sm table-hover tablex align-middle mb-0">
+            <thead>
+              <tr>
+                <th class="text-nowrap">التاريخ</th>
+                <th class="text-nowrap">الوقت</th>
+                <th class="text-nowrap">الحركة</th>
+                <th class="text-nowrap">الموقع</th>
+                <th class="text-nowrap">المستخدم</th>
+                <th>ملاحظة</th>
+              </tr>
+            </thead>
+            <tbody id="movesTbody">
+              <tr><td colspan="6" class="text-center td-muted py-4">...</td></tr>
+            </tbody>
           </table>
         </div>
 
@@ -463,11 +452,12 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
     </div>
   </div>
 </div>
+
 <script>
 (function () {
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, m => ({
-      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
     }[m]));
   }
 
@@ -477,65 +467,62 @@ $exportUrl = 'index.php?' . http_build_query(array_merge(['page'=>'spareparts/ex
   const alertEl = document.getElementById('movesAlert');
 
   if (!modalEl || !titleEl || !tbodyEl || !alertEl) return;
-
-  // اربط مرة واحدة فقط
   if (modalEl.dataset.bound) return;
-  modalEl.dataset.bound = "1";
+  modalEl.dataset.bound = '1';
 
   function showError(msg) {
     alertEl.classList.remove('d-none');
     alertEl.textContent = msg;
   }
+
   function hideError() {
     alertEl.classList.add('d-none');
     alertEl.textContent = '';
   }
-function setLoading() {
-  tbodyEl.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">جاري التحميل...</td></tr>';
-}
 
-function splitDT(x) {
-  if (!x) return { d: '', t: '' };
-  const s = String(x);
-  // يتوقع شكل: YYYY-MM-DD HH:MM:SS
-  if (s.includes(' ')) {
-    const parts = s.split(' ');
-    return { d: parts[0] || '', t: parts[1] || '' };
-  }
-  return { d: '', t: s };
-}
-
-function renderRows(rows) {
-  if (!rows || !rows.length) {
-    tbodyEl.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">لا توجد حركات مسجلة</td></tr>';
-    return;
+  function setLoading() {
+    tbodyEl.innerHTML = '<tr><td colspan="6" class="text-center td-muted py-4">جاري التحميل...</td></tr>';
   }
 
-  tbodyEl.innerHTML = rows.map(r => {
-    // يدعم الجديد (date/time) + يدعم القديم (time أو time_full)
-    const dt = splitDT(r.time_full ?? r.time ?? '');
-    const date = esc(r.date ?? dt.d);
-    const time = esc(r.time ?? dt.t);
+  function splitDT(x) {
+    if (!x) return { d: '', t: '' };
+    const s = String(x);
+    if (s.includes(' ')) {
+      const parts = s.split(' ');
+      return { d: parts[0] || '', t: parts[1] || '' };
+    }
+    return { d: '', t: s };
+  }
 
-    return `
-      <tr>
-        <td>${date}</td>
-        <td>${time}</td>
-        <td>${esc(r.move)}</td>
-        <td>${esc(r.location)}</td>
-        <td>${esc(r.user)}</td>
-        <td>${esc(r.note)}</td>
-      </tr>
-    `;
-  }).join('');
-}
+  function renderRows(rows) {
+    if (!rows || !rows.length) {
+      tbodyEl.innerHTML = '<tr><td colspan="6" class="text-center td-muted py-4">لا توجد حركات مسجلة</td></tr>';
+      return;
+    }
 
+    tbodyEl.innerHTML = rows.map(r => {
+      const dt   = splitDT(r.time_full ?? r.time ?? '');
+      const date = esc(r.date ?? dt.d);
+      const time = esc(r.time ?? dt.t);
+
+      return `
+        <tr>
+          <td class="text-nowrap" dir="ltr">${date}</td>
+          <td class="text-nowrap" dir="ltr">${time}</td>
+          <td class="fw-bold">${esc(r.move)}</td>
+          <td class="td-muted">${esc(r.location)}</td>
+          <td class="td-muted">${esc(r.user)}</td>
+          <td>${esc(r.note)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
 
   modalEl.addEventListener('show.bs.modal', async (ev) => {
-    const btn = ev.relatedTarget;
-    const id = btn?.getAttribute('data-id');
+    const btn  = ev.relatedTarget;
+    const id   = btn?.getAttribute('data-id');
     const name = btn?.getAttribute('data-name') || '';
-    const pn = btn?.getAttribute('data-pn') || '';
+    const pn   = btn?.getAttribute('data-pn') || '';
 
     titleEl.textContent = `سجل حركة: ${name}${pn ? ` (PN: ${pn})` : ''}`;
 
@@ -543,9 +530,8 @@ function renderRows(rows) {
     setLoading();
 
     try {
-      const url = `index.php?page=spareparts/movements&id=${encodeURIComponent(id)}`;
-      const res = await fetch(url, { credentials: 'same-origin' });
-
+      const url  = `index.php?page=spareparts/movements&id=${encodeURIComponent(id)}`;
+      const res  = await fetch(url, { credentials: 'same-origin' });
       const data = await res.json();
 
       if (!data || data.ok !== true) {

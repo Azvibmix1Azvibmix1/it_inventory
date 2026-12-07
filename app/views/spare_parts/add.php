@@ -9,9 +9,9 @@
   <div class="col-md-8">
 
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-      <h2 class="text-primary m-0"><i class="fa fa-plus-circle"></i> إضافة قطعة غيار جديدة</h2>
+      <h2 class="text-primary m-0"><i class="bi bi-plus-circle"></i> إضافة قطعة غيار جديدة</h2>
       <a href="<?php echo URLROOT; ?>/index.php?page=spareParts/index" class="btn btn-secondary">
-        <i class="fa fa-arrow-right"></i> رجوع للقائمة
+        <i class="bi bi-arrow-right"></i> رجوع للقائمة
       </a>
     </div>
 
@@ -78,7 +78,7 @@
 
           <div class="d-grid">
             <button type="submit" class="btn btn-success btn-lg">
-              <i class="fa fa-save"></i> حفظ القطعة
+              <i class="bi bi-check2-circle"></i> حفظ القطعة
             </button>
           </div>
 

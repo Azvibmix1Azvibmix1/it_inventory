@@ -4,12 +4,12 @@
   <div class="col-md-9">
 
     <a href="<?php echo URLROOT; ?>/index.php?page=tickets/index" class="btn btn-light mb-3">
-      <i class="fa fa-arrow-right"></i> عودة لقائمة التذاكر
+      <i class="bi bi-arrow-right"></i> عودة لقائمة التذاكر
     </a>
 
     <div class="card shadow-sm">
       <div class="card-header bg-primary text-white">
-        <h5 class="mb-0"><i class="fa fa-ticket-alt"></i> فتح تذكرة دعم فني جديدة</h5>
+        <h5 class="mb-0"><i class="bi bi-ticket-perforated"></i> فتح تذكرة دعم فني جديدة</h5>
       </div>
 
       <div class="card-body">
@@ -147,7 +147,7 @@
 
           <div class="d-grid">
             <button type="submit" class="btn btn-primary btn-lg">
-              <i class="fa fa-paper-plane"></i> إرسال التذكرة
+              <i class="bi bi-send"></i> إرسال التذكرة
             </button>
           </div>
 
