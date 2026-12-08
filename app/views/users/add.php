@@ -1,143 +1,154 @@
-<?php require_once APPROOT . '/views/layouts/header.php'; ?>
-
 <?php
-// حل ثاني: صلاحية الصفحة بدون الاعتماد على session_helper
-$sessionRole = strtolower(trim((string)($_SESSION['user_role'] ?? 'user')));
+// app/views/users/add.php
+
+$sessionRole    = strtolower(trim((string)($_SESSION['user_role'] ?? 'user')));
 $canManageUsers = in_array($sessionRole, ['super_admin', 'superadmin'], true);
 
 if (!$canManageUsers) {
-  flash('access_denied', 'ليس لديك صلاحية لإضافة مستخدمين', 'alert alert-danger');
-  redirect('index.php?page=users/index');
+  if (function_exists('flash')) {
+    flash('access_denied', 'ليس لديك صلاحية لإضافة مستخدمين', 'alert alert-danger');
+  }
+  if (function_exists('redirect')) {
+    redirect('index.php?page=users/index');
+  } else {
+    header('Location: index.php?page=users/index');
+  }
   exit;
 }
 
-$data = $data ?? [];
+require_once APPROOT . '/views/layouts/header.php';
+
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+  }
+}
+
+$data    = $data ?? [];
+$urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
+$roleVal = strtolower(trim((string)($data['role'] ?? 'user')));
+if ($roleVal === 'superadmin') $roleVal = 'super_admin';
 ?>
 
-<div class="container py-4" style="max-width: 900px;">
+<div class="page-shell" style="max-width: 920px;">
 
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <!-- رأس الصفحة -->
+  <div class="page-head">
     <div>
-      <h3 class="mb-1">إضافة مستخدم جديد</h3>
-      <div class="text-muted small">عبّئ البيانات الأساسية. يمكن توليد اسم المستخدم تلقائيًا من البريد.</div>
+      <h1 class="page-title">
+        <i class="bi bi-person-plus text-primary ms-2"></i> إضافة مستخدم جديد
+      </h1>
+      <div class="page-sub">أدخل البيانات الأساسية للموظف وحدد مستوى الصلاحية. يمكن توليد اسم المستخدم تلقائياً من البريد.</div>
     </div>
 
-    <a href="<?php echo URLROOT; ?>/index.php?page=users/index" class="btn btn-outline-secondary">
-      <i class="fa fa-arrow-right"></i> رجوع
-    </a>
+    <div class="page-actions no-print">
+      <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
+        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
+      </a>
+    </div>
   </div>
 
-  <?php flash('access_denied'); ?>
-  <?php flash('user_message'); ?>
+  <?php if (function_exists('flash')) { flash('access_denied'); flash('user_message'); } ?>
 
-  <div class="card shadow-sm border-0">
-    <div class="card-body p-4">
+  <!-- بطاقة النموذج -->
+  <div class="cardx">
+    <div class="card-header d-flex align-items-center gap-2">
+      <i class="bi bi-person-vcard text-primary"></i>
+      <span>بيانات الحساب</span>
+    </div>
 
-      <form action="<?php echo URLROOT; ?>/index.php?page=users/add" method="POST" novalidate>
+    <div class="cardx-body">
+      <form action="<?= h($urlRoot . '/index.php?page=users/add') ?>" method="POST" autocomplete="off" novalidate>
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
         <div class="row g-3">
 
-          <!-- username -->
-          <div class="col-md-6">
-            <label class="form-label">اسم المستخدم (Username) <span class="text-danger">*</span></label>
-            <input
-              type="text"
-              name="username"
-              dir="ltr"
-              class="form-control <?php echo (!empty($data['username_err'])) ? 'is-invalid' : ''; ?>"
-              value="<?php echo htmlspecialchars($data['username'] ?? ''); ?>"
-              placeholder="مثال: aziz"
-            >
+          <!-- اسم المستخدم -->
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">اسم المستخدم (Username) <span class="text-danger">*</span></label>
+            <input type="text"
+                   name="username"
+                   class="form-control input-soft ltr-input <?= !empty($data['username_err']) ? 'is-invalid' : '' ?>"
+                   value="<?= h($data['username'] ?? '') ?>"
+                   placeholder="مثال: aziz">
             <?php if (!empty($data['username_err'])): ?>
-              <div class="invalid-feedback"><?php echo $data['username_err']; ?></div>
+              <div class="invalid-feedback d-block"><?= h($data['username_err']) ?></div>
             <?php else: ?>
-              <div class="form-text">إذا تركته فارغًا سيتم توليده من البريد الإلكتروني.</div>
+              <div class="help">إذا تركته فارغاً سيتم توليده تلقائياً من البريد الإلكتروني.</div>
             <?php endif; ?>
           </div>
 
-          <!-- name -->
-          <div class="col-md-6">
-            <label class="form-label">الاسم الكامل <span class="text-danger">*</span></label>
-            <input
-              type="text"
-              name="name"
-              class="form-control <?php echo (!empty($data['name_err'])) ? 'is-invalid' : ''; ?>"
-              value="<?php echo htmlspecialchars($data['name'] ?? ''); ?>"
-              required
-            >
+          <!-- الاسم الكامل -->
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">الاسم الكامل <span class="text-danger">*</span></label>
+            <input type="text"
+                   name="name"
+                   class="form-control input-soft <?= !empty($data['name_err']) ? 'is-invalid' : '' ?>"
+                   value="<?= h($data['name'] ?? '') ?>"
+                   required>
             <?php if (!empty($data['name_err'])): ?>
-              <div class="invalid-feedback"><?php echo $data['name_err']; ?></div>
+              <div class="invalid-feedback d-block"><?= h($data['name_err']) ?></div>
             <?php endif; ?>
           </div>
 
-          <!-- email -->
-          <div class="col-md-6">
-            <label class="form-label">البريد الإلكتروني <span class="text-danger">*</span></label>
-            <input
-              type="email"
-              name="email"
-              dir="ltr"
-              class="form-control <?php echo (!empty($data['email_err'])) ? 'is-invalid' : ''; ?>"
-              value="<?php echo htmlspecialchars($data['email'] ?? ''); ?>"
-              placeholder="name@uj.edu.sa"
-              required
-            >
+          <!-- البريد الإلكتروني -->
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">البريد الإلكتروني <span class="text-danger">*</span></label>
+            <input type="email"
+                   name="email"
+                   class="form-control input-soft ltr-input <?= !empty($data['email_err']) ? 'is-invalid' : '' ?>"
+                   value="<?= h($data['email'] ?? '') ?>"
+                   placeholder="name@uj.edu.sa"
+                   required>
             <?php if (!empty($data['email_err'])): ?>
-              <div class="invalid-feedback"><?php echo $data['email_err']; ?></div>
+              <div class="invalid-feedback d-block"><?= h($data['email_err']) ?></div>
             <?php endif; ?>
           </div>
 
-          <!-- password -->
-          <div class="col-md-6">
-            <label class="form-label">كلمة المرور <span class="text-danger">*</span></label>
-            <div class="input-group">
-              <input
-                type="password"
-                name="password"
-                dir="ltr"
-                class="form-control <?php echo (!empty($data['password_err'])) ? 'is-invalid' : ''; ?>"
-                value=""
-                placeholder="********"
-                required
-              >
-              <button class="btn btn-outline-secondary" type="button" onclick="togglePass(this)">
-                <i class="fa fa-eye"></i>
+          <!-- كلمة المرور -->
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">كلمة المرور <span class="text-danger">*</span></label>
+            <div class="d-flex gap-2 align-items-center">
+              <input type="password"
+                     name="password"
+                     class="form-control input-soft ltr-input <?= !empty($data['password_err']) ? 'is-invalid' : '' ?>"
+                     value=""
+                     placeholder="********"
+                     required>
+              <button class="btn btn-light border btn-soft px-3" type="button" onclick="togglePass(this)" title="إظهار / إخفاء كلمة المرور">
+                <i class="bi bi-eye"></i>
               </button>
             </div>
             <?php if (!empty($data['password_err'])): ?>
-              <div class="invalid-feedback d-block"><?php echo $data['password_err']; ?></div>
+              <div class="invalid-feedback d-block"><?= h($data['password_err']) ?></div>
             <?php else: ?>
-              <div class="form-text">6 أحرف على الأقل.</div>
+              <div class="help">6 أحرف على الأقل.</div>
             <?php endif; ?>
           </div>
 
-          <!-- role -->
-          <div class="col-md-6">
-            <label class="form-label">نوع الحساب (الصلاحية) <span class="text-danger">*</span></label>
-            <?php $roleVal = strtolower(trim((string)($data['role'] ?? 'user'))); ?>
-            <select name="role" class="form-select">
-              <option value="user" <?php echo ($roleVal==='user') ? 'selected' : ''; ?>>موظف (User)</option>
-              <option value="manager" <?php echo ($roleVal==='manager') ? 'selected' : ''; ?>>مدير (Manager)</option>
-              <option value="super_admin" <?php echo ($roleVal==='super_admin' || $roleVal==='superadmin') ? 'selected' : ''; ?>>سوبر أدمن (Super Admin)</option>
+          <!-- الدور -->
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">نوع الحساب (الصلاحية) <span class="text-danger">*</span></label>
+            <select name="role" class="form-select select-soft">
+              <option value="user"        <?= $roleVal === 'user'        ? 'selected' : '' ?>>موظف (User)</option>
+              <option value="manager"     <?= $roleVal === 'manager'     ? 'selected' : '' ?>>مدير (Manager)</option>
+              <option value="super_admin" <?= $roleVal === 'super_admin' ? 'selected' : '' ?>>سوبر أدمن (Super Admin)</option>
             </select>
-            <div class="form-text">
-              المدير يرى قوائمه فقط (حسب إعدادات النظام). السوبر أدمن يملك كامل الصلاحيات.
-            </div>
-          </div>
-
-          <!-- actions -->
-          <div class="col-12">
-            <div class="d-flex flex-wrap justify-content-end gap-2 mt-2">
-              <a href="<?php echo URLROOT; ?>/index.php?page=users/index" class="btn btn-outline-secondary">إلغاء</a>
-              <button type="submit" class="btn btn-primary">
-                <i class="fa fa-save"></i> حفظ البيانات
-              </button>
-            </div>
+            <div class="help">المدير يرى قوائمه فقط حسب إعدادات النظام، والسوبر أدمن يملك كامل الصلاحيات.</div>
           </div>
 
         </div>
-      </form>
 
+        <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
+          <button type="submit" class="btn btn-primary btn-soft">
+            <i class="bi bi-check2-circle ms-1"></i> حفظ البيانات
+          </button>
+          <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
+            إلغاء
+          </a>
+        </div>
+
+      </form>
     </div>
   </div>
 
@@ -149,10 +160,10 @@ function togglePass(btn) {
   if (!input) return;
   if (input.type === 'password') {
     input.type = 'text';
-    btn.innerHTML = '<i class="fa fa-eye-slash"></i>';
+    btn.innerHTML = '<i class="bi bi-eye-slash"></i>';
   } else {
     input.type = 'password';
-    btn.innerHTML = '<i class="fa fa-eye"></i>';
+    btn.innerHTML = '<i class="bi bi-eye"></i>';
   }
 }
 </script>

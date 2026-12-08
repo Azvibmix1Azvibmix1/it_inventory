@@ -218,14 +218,30 @@ if ($currentLoc && isset($locById[$currentLoc])) {
   }
 </style>
 
+
 <div class="page-shell">
-  <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+
+  <div class="page-head">
     <div>
-      <div class="page-title">إضافة جهاز</div>
-      <div class="subtitle">املأ البيانات الأساسية للجهاز ثم اختر الموقع بسهولة عبر البحث.</div>
+      <h1 class="page-title">
+        <i class="bi bi-plus-circle text-primary ms-2"></i> إضافة جهاز جديد
+      </h1>
+      <div class="page-sub">املأ البيانات الأساسية للجهاز ثم اختر النوع والموقع عبر البحث السريع.</div>
     </div>
-    <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn-soft">رجوع</a>
+
+    <div class="page-actions">
+      <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn btn-light border btn-soft">
+        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
+      </a>
+    </div>
   </div>
+
+  <?php if (!empty($asset_err)): ?>
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+      <?= htmlspecialchars((string)$asset_err, ENT_QUOTES, 'UTF-8'); ?>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  <?php endif; ?>
 
   <div class="cardish">
     <div class="card-pad">
@@ -233,69 +249,52 @@ if ($currentLoc && isset($locById[$currentLoc])) {
       <form id="assetAddForm" action="<?= URLROOT; ?>/index.php?page=assets/add" method="post" autocomplete="off">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
-
-
         <div class="grid-2">
           <div class="form-group">
-  <label class="form-label">Serial (اختياري)</label>
-  <input type="text" name="serial_no" class="form-control"
-         value="<?= htmlspecialchars($data['serial_no'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-  <div class="help">رقم السيريال للجهاز (إن وجد).</div>
-</div>
-
+            <label class="form-label">الرقم التسلسلي — Serial (اختياري)</label>
+            <input type="text" name="serial_no" class="form-control ltr-input"
+                   value="<?= htmlspecialchars((string)($data['serial_no'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+            <div class="help">رقم السيريال للجهاز (إن وجد).</div>
+          </div>
 
           <div class="form-group">
-            <label class="form-label">Physical address (MAC)</label>
-            <input
-  type="text"
-  name="mac_address"
-  dir="ltr"
-  class="form-control js-mac ltr-input"
-  placeholder="AA-BB-CC-DD-EE-FF"
-  value="<?= htmlspecialchars($data['mac_address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
->
+            <label class="form-label">العنوان الفيزيائي — MAC Address</label>
+            <input type="text" name="mac_address" dir="ltr"
+                   class="form-control js-mac ltr-input"
+                   placeholder="AA-BB-CC-DD-EE-FF"
+                   value="<?= htmlspecialchars((string)($data['mac_address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+            <div class="help">ينسّق تلقائياً بصيغة MAC عند الكتابة.</div>
+            <div id="macClientErr" class="invalid-feedback d-block" style="display:none;">
+              صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)
+            </div>
+            <?php if (!empty($data['mac_err'])): ?>
+              <span class="invalid-feedback d-block"><?= htmlspecialchars((string)$data['mac_err'], ENT_QUOTES, 'UTF-8'); ?></span>
+            <?php endif; ?>
+          </div>
 
+          <div class="form-group">
+            <label class="form-label">رقم الأصل — Asset Tag</label>
+            <div class="d-flex gap-2 align-items-center">
+              <input type="text" name="asset_tag" id="assetTagInput" class="form-control ltr-input" readonly
+                     placeholder="AST-000001"
+                     value="<?= htmlspecialchars((string)($data['asset_tag'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+              <button type="button" id="regenTagBtn" class="btn btn-light border btn-soft text-nowrap">
+                <i class="bi bi-arrow-clockwise ms-1"></i> تحديث
+              </button>
+            </div>
+            <div class="help">يتولّد تلقائياً، والتاج النهائي سيكون بصيغة AST-xxxxxx بعد الحفظ.</div>
+          </div>
 
-            <div class="help">ينسّق تلقائيًا بصيغة MAC عند الكتابة.</div>
-          
-       
-</div>
+          <div class="form-group">
+            <label class="form-label">اسم الجهاز على الشبكة — Host Name (اختياري)</label>
+            <input type="text" name="host_name" dir="ltr" class="form-control ltr-input"
+                   placeholder="PC-IT-001"
+                   value="<?= htmlspecialchars((string)($data['host_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+            <div class="help">اسم الجهاز على الشبكة (Computer Name).</div>
+          </div>
+        </div>
 
-<div class="form-group">
-  <label class="form-label">Asset Tag</label>
-  <div class="d-flex gap-2 align-items-center">
-    <input type="text" name="asset_tag" id="assetTagInput" class="form-control ltr-input" readonly
-           placeholder="AST-000001"
-           value="<?= htmlspecialchars($data['asset_tag'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-    <button type="button" id="regenTagBtn" class="btn btn-outline-secondary">تحديث</button>
-  </div>
-  <small class="text-muted">يتولد تلقائيًا. التاج النهائي سيكون AST-xxxxxx بعد الحفظ.</small>
-</div>
-<div id="macClientErr" class="invalid-feedback d-block" style="display:none;">
-  صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)
-</div>
-<span class="invalid-feedback d-block"><?= $data['mac_err'] ?? ''; ?></span>
-<div class="form-group">
-  <label class="form-label">Host Name (اختياري)</label>
-  <input
-  type="text"
-  name="host_name"
-  dir="ltr"
-  class="form-control ltr-input"
-  placeholder="PC-IT-001"
-  value="<?= htmlspecialchars($data['host_name'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
->
-
-  <div class="help">اسم الجهاز على الشبكة (Computer Name).</div>
-</div>
-
- <div class="alert alert-light border mt-3" style="border-radius:14px;">
-  <strong>Tag (رقم الجهاز):</strong> يتولد تلقائيًا بعد الحفظ (مثال: AST-000001).
-</div>
-
- </div>
-
-        <!-- TYPE (cards) -->
+        <!-- نوع الجهاز (Type Cards) -->
         <div class="form-group mt-3">
           <div class="d-flex align-items-center gap-2">
             <label class="form-label mb-0">النوع <span class="text-danger">*</span></label>
@@ -308,82 +307,90 @@ if ($currentLoc && isset($locById[$currentLoc])) {
             <div id="typeGrid" class="type-grid">
               <?php
                 $typeIcons = [
-                  'Laptop'  => '💻',
-                  'Desktop' => '🖥️',
-                  'Printer' => '🖨️',
-                  'Monitor' => '🖵',
-                  'Server'  => '🗄️',
-                  'Network' => '🌐',
-                  'Other'   => '📦',
+                  'Laptop'  => 'bi-laptop',
+                  'Desktop' => 'bi-pc-display',
+                  'Printer' => 'bi-printer',
+                  'Monitor' => 'bi-display',
+                  'Server'  => 'bi-hdd-rack',
+                  'Network' => 'bi-router',
+                  'Other'   => 'bi-box-seam',
                 ];
-                $typeSubs = [
-                  'Laptop'  => 'Laptop',
-                  'Desktop' => 'Desktop',
-                  'Printer' => 'Printer',
-                  'Monitor' => 'Monitor',
-                  'Server'  => 'Server',
-                  'Network' => 'Network',
-                  'Other'   => 'Other',
+                $typeArabic = [
+                  'Laptop'  => 'لابتوب',
+                  'Desktop' => 'مكتبي',
+                  'Printer' => 'طابعة',
+                  'Monitor' => 'شاشة',
+                  'Server'  => 'خادم',
+                  'Network' => 'شبكة',
+                  'Other'   => 'أخرى',
                 ];
                 foreach ($allowedTypes as $t):
                   $isActive = ($currentType === $t);
               ?>
-              <div class="type-card <?= $isActive ? 'active' : '' ?>" data-type="<?= htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); ?>">
-                <div class="type-ico"><?= $typeIcons[$t] ?? '📦' ?></div>
-                <div>
-                  <div class="type-name"><?= htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); ?></div>
-                  <div class="type-sub"><?= htmlspecialchars($typeSubs[$t] ?? '', ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="type-card <?= $isActive ? 'active' : '' ?>" data-type="<?= htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); ?>">
+                  <div class="type-ico">
+                    <i class="bi <?= $typeIcons[$t] ?? 'bi-box-seam'; ?>"></i>
+                  </div>
+                  <div>
+                    <div class="type-name"><?= htmlspecialchars($typeArabic[$t] ?? $t, ENT_QUOTES, 'UTF-8'); ?></div>
+                    <div class="type-sub"><?= htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); ?></div>
+                  </div>
                 </div>
-              </div>
               <?php endforeach; ?>
             </div>
           </div>
 
-          <span class="invalid-feedback d-block"><?= $data['type_err'] ?? ''; ?></span>
+          <?php if (!empty($data['type_err'])): ?>
+            <span class="invalid-feedback d-block"><?= htmlspecialchars((string)$data['type_err'], ENT_QUOTES, 'UTF-8'); ?></span>
+          <?php endif; ?>
         </div>
 
         <div class="grid-2 mt-3">
           <div class="form-group">
             <label class="form-label">الماركة (اختياري)</label>
             <input type="text" name="brand" class="form-control"
-                   value="<?= htmlspecialchars($data['brand'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                   placeholder="مثال: Dell / HP / Lenovo"
+                   value="<?= htmlspecialchars((string)($data['brand'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
 
           <div class="form-group">
             <label class="form-label">الموديل (اختياري)</label>
             <input type="text" name="model" class="form-control"
-                   value="<?= htmlspecialchars($data['model'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                   placeholder="مثال: OptiPlex 7090"
+                   value="<?= htmlspecialchars((string)($data['model'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
         </div>
 
         <div class="grid-2 mt-3">
           <div class="form-group">
             <label class="form-label">تاريخ الشراء (اختياري)</label>
-            <input type="text" name="purchase_date" class="form-control js-date"
+            <input type="text" name="purchase_date" class="form-control js-date ltr-input"
                    placeholder="YYYY-MM-DD"
-                   value="<?= htmlspecialchars($data['purchase_date'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                   value="<?= htmlspecialchars((string)($data['purchase_date'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
 
           <div class="form-group">
             <label class="form-label">انتهاء الضمان (اختياري)</label>
-            <input type="text" name="warranty_expiry" class="form-control js-date"
-       placeholder="YYYY-MM-DD"
-       value="<?= htmlspecialchars($data['warranty_expiry'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-
-
+            <input type="text" name="warranty_expiry" class="form-control js-date ltr-input"
+                   placeholder="YYYY-MM-DD"
+                   value="<?= htmlspecialchars((string)($data['warranty_expiry'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
         </div>
 
         <div class="grid-2 mt-3">
           <div class="form-group">
             <label class="form-label">الحالة</label>
-            <select name="status" class="form-control">
+            <select name="status" class="form-select">
               <?php
-                $status = $data['status'] ?? 'Active';
-                $opts = ['Active'=>'Active', 'Inactive'=>'Inactive', 'Maintenance'=>'Maintenance'];
-                foreach($opts as $k=>$v):
+                $status = (string)($data['status'] ?? 'Active');
+                $opts   = [
+                  'Active'      => 'نشط (Active)',
+                  'Inactive'    => 'غير نشط (Inactive)',
+                  'Maintenance' => 'صيانة (Maintenance)',
+                ];
+                foreach ($opts as $k => $v):
               ?>
-                <option value="<?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8'); ?>" <?= ($status===$k?'selected':''); ?>>
+                <option value="<?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8'); ?>" <?= ($status === $k ? 'selected' : ''); ?>>
                   <?= htmlspecialchars($v, ENT_QUOTES, 'UTF-8'); ?>
                 </option>
               <?php endforeach; ?>

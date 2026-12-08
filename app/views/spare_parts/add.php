@@ -1,92 +1,122 @@
-<?php require_once APPROOT . '/views/layouts/header.php'; ?>
-
 <?php
-  $locations = $data['locations'] ?? [];
-  $selectedLoc = (int)($data['location_id'] ?? ($_GET['location_id'] ?? 0));
+// app/views/spare_parts/add.php
+
+require_once APPROOT . '/views/layouts/header.php';
+
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+  }
+}
+
+$locations   = $data['locations'] ?? [];
+$selectedLoc = (int)($data['location_id'] ?? ($_GET['location_id'] ?? 0));
+$urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
 ?>
 
-<div class="row justify-content-center" dir="rtl">
-  <div class="col-md-8">
+<div class="page-shell">
 
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-      <h2 class="text-primary m-0"><i class="bi bi-plus-circle"></i> إضافة قطعة غيار جديدة</h2>
-      <a href="<?php echo URLROOT; ?>/index.php?page=spareParts/index" class="btn btn-secondary">
-        <i class="bi bi-arrow-right"></i> رجوع للقائمة
-      </a>
+  <!-- رأس الصفحة -->
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">
+        <i class="bi bi-plus-circle text-primary ms-2"></i> إضافة قطعة غيار جديدة
+      </h1>
+      <div class="page-sub">تسجيل قطعة جديدة في المخزون مع تحديد الكمية والحد الأدنى للتنبيه.</div>
     </div>
 
-    <?php if (function_exists('flash')) { flash('part_message'); } ?>
+    <div class="page-actions no-print">
+      <a href="<?= h($urlRoot . '/index.php?page=spareParts/index') ?>" class="btn btn-light border btn-soft">
+        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
+      </a>
+    </div>
+  </div>
 
-    <div class="card shadow-sm">
-      <div class="card-body">
-        <form action="<?php echo URLROOT; ?>/index.php?page=spareParts/add" method="post">
-          <?php echo function_exists('csrf_field') ? csrf_field() : ''; ?>
+  <?php if (function_exists('flash')) { flash('part_message'); flash('access_denied'); } ?>
 
-          <div class="row">
-            <div class="col-md-6 mb-3">
-              <label class="form-label">اسم القطعة <span class="text-danger">*</span></label>
-              <input type="text" name="name" class="form-control"
-                     placeholder="مثال: RAM 8GB DDR4"
-                     value="<?= htmlspecialchars($data['name'] ?? '') ?>"
-                     required>
-              <?php if (!empty($data['name_err'])): ?>
-                <div class="text-danger small mt-1"><?= htmlspecialchars($data['name_err']) ?></div>
-              <?php endif; ?>
-            </div>
+  <!-- بطاقة النموذج -->
+  <div class="cardx">
+    <div class="cardx-body">
+      <form action="<?= h($urlRoot . '/index.php?page=spareParts/add') ?>" method="post" autocomplete="off">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
-            <div class="col-md-6 mb-3">
-              <label class="form-label">رقم القطعة (Part Number)</label>
-              <input type="text" name="part_number" class="form-control" dir="ltr"
-                     placeholder="اختياري"
-                     value="<?= htmlspecialchars($data['part_number'] ?? '') ?>">
-            </div>
+        <div class="row g-3">
+
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">اسم القطعة <span class="text-danger">*</span></label>
+            <input type="text" name="name"
+                   class="form-control input-soft <?= !empty($data['name_err']) ? 'is-invalid' : '' ?>"
+                   placeholder="مثال: RAM 8GB DDR4"
+                   value="<?= h($data['name'] ?? '') ?>"
+                   required>
+            <?php if (!empty($data['name_err'])): ?>
+              <div class="invalid-feedback d-block"><?= h($data['name_err']) ?></div>
+            <?php endif; ?>
           </div>
 
-          <!-- ✅ اختيار الموقع -->
-          <div class="mb-3">
-            <label class="form-label">الموقع (اختياري)</label>
-            <select name="location_id" class="form-select">
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">رقم القطعة (Part Number)</label>
+            <input type="text" name="part_number"
+                   class="form-control input-soft ltr-input"
+                   placeholder="مثال: KM-8GB-2400 (اختياري)"
+                   value="<?= h($data['part_number'] ?? '') ?>">
+          </div>
+
+          <div class="col-12">
+            <label class="form-label fw-bold">الموقع (اختياري)</label>
+            <select name="location_id" class="form-select select-soft">
               <option value="">— غير محدد —</option>
               <?php foreach ($locations as $loc): ?>
-                <option value="<?= (int)$loc->id ?>" <?= ($selectedLoc === (int)$loc->id) ? 'selected' : '' ?>>
-                  <?= htmlspecialchars($loc->name_ar ?? ('موقع #' . $loc->id)) ?>
+                <?php
+                  $lid   = (int)($loc->id ?? 0);
+                  $label = (string)($loc->name_ar ?? $loc->name_en ?? ('موقع #' . $lid));
+                ?>
+                <option value="<?= $lid ?>" <?= ($selectedLoc === $lid) ? 'selected' : '' ?>>
+                  <?= h($label) ?>
                 </option>
               <?php endforeach; ?>
             </select>
-            <div class="form-text">لو فتحت الإضافة من صفحة الموقع، بيكون محدد تلقائيًا.</div>
+            <div class="help">إذا فتحت الإضافة من صفحة موقع محدد، يتم اختياره تلقائياً.</div>
           </div>
 
-          <div class="row">
-            <div class="col-md-6 mb-3">
-              <label class="form-label">الكمية المتوفرة <span class="text-danger">*</span></label>
-              <input type="number" name="quantity" class="form-control" dir="ltr"
-                     value="<?= (int)($data['quantity'] ?? 1) ?>" min="0" required>
-            </div>
-
-            <div class="col-md-6 mb-3">
-              <label class="form-label">الحد الأدنى للتنبيه</label>
-              <input type="number" name="min_quantity" class="form-control" dir="ltr"
-                     value="<?= (int)($data['min_quantity'] ?? 5) ?>" min="0">
-              <div class="form-text">سيتم تنبيهك إذا قلت الكمية عن هذا الرقم.</div>
-            </div>
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">الكمية المتوفرة <span class="text-danger">*</span></label>
+            <input type="number" name="quantity"
+                   class="form-control input-soft ltr-input"
+                   value="<?= (int)($data['quantity'] ?? 1) ?>"
+                   min="0" required>
           </div>
 
-          <div class="mb-3">
-            <label class="form-label">الوصف / ملاحظات</label>
-            <textarea name="description" class="form-control" rows="3"><?= htmlspecialchars($data['description'] ?? '') ?></textarea>
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold">الحد الأدنى للتنبيه</label>
+            <input type="number" name="min_quantity"
+                   class="form-control input-soft ltr-input"
+                   value="<?= (int)($data['min_quantity'] ?? 5) ?>"
+                   min="0">
+            <div class="help">سيظهر تنبيه «منخفض» عند وصول الكمية إلى هذا الرقم أو أقل.</div>
           </div>
 
-          <div class="d-grid">
-            <button type="submit" class="btn btn-success btn-lg">
-              <i class="bi bi-check2-circle"></i> حفظ القطعة
-            </button>
+          <div class="col-12">
+            <label class="form-label fw-bold">الوصف / ملاحظات</label>
+            <textarea name="description" class="form-control input-soft" rows="3"
+                      placeholder="أي مواصفات فنية أو ملاحظات تخزين..."><?= h($data['description'] ?? '') ?></textarea>
           </div>
 
-        </form>
-      </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
+          <button type="submit" class="btn btn-primary btn-soft">
+            <i class="bi bi-check2-circle ms-1"></i> حفظ القطعة
+          </button>
+          <a href="<?= h($urlRoot . '/index.php?page=spareParts/index') ?>" class="btn btn-light border btn-soft">
+            إلغاء
+          </a>
+        </div>
+
+      </form>
     </div>
-
   </div>
+
 </div>
 
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

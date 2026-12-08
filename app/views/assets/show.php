@@ -1,55 +1,75 @@
 <?php
+// app/views/assets/show.php
+
 require_once APPROOT . '/views/layouts/header.php';
+
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+  }
+}
+
+if (!function_exists('assetShowStatusUi')) {
+  function assetShowStatusUi(string $s): array {
+    $low = strtolower(trim($s));
+    if (in_array($low, ['active', 'available', 'نشط'], true)) {
+      return ['ok', 'نشط', 'bi-check-circle'];
+    }
+    if (in_array($low, ['repair', 'maintenance', 'صيانة'], true)) {
+      return ['warn', 'صيانة', 'bi-tools'];
+    }
+    if (in_array($low, ['inactive', 'retired', 'غير نشط'], true)) {
+      return ['muted', 'غير نشط', 'bi-pause-circle'];
+    }
+    if (in_array($low, ['lost', 'broken', 'مفقود'], true)) {
+      return ['danger', $low === 'broken' ? 'معطّل' : 'مفقود', 'bi-exclamation-octagon'];
+    }
+    return ['muted', ($s !== '' ? $s : '—'), 'bi-circle'];
+  }
+}
+
+if (!function_exists('assetShowWarrantyUi')) {
+  function assetShowWarrantyUi(string $dateStr): array {
+    $dateStr = trim($dateStr);
+    if ($dateStr === '' || $dateStr === '-') {
+      return ['cls' => 'muted', 'text' => 'غير محدد', 'icon' => 'bi-dash-circle'];
+    }
+
+    try {
+      $w     = new DateTime($dateStr);
+      $today = new DateTime('today');
+      $days  = (int)$today->diff($w)->format('%r%a');
+
+      if ($days < 0)   return ['cls' => 'danger', 'text' => 'منتهي',          'icon' => 'bi-x-circle'];
+      if ($days <= 30) return ['cls' => 'warn',   'text' => "قريب ($days يوم)", 'icon' => 'bi-exclamation-triangle'];
+      return ['cls' => 'ok', 'text' => "سليم ($days يوم)", 'icon' => 'bi-shield-check'];
+    } catch (Throwable $e) {
+      return ['cls' => 'muted', 'text' => $dateStr, 'icon' => 'bi-dash-circle'];
+    }
+  }
+}
 
 $a = $data['asset'] ?? null;
 if (!$a) {
-  echo '<div class="container py-4"><div class="alert alert-danger">لا توجد بيانات للجهاز.</div></div>';
+  echo '<div class="page-wrap"><div class="alert alert-danger">لا توجد بيانات للجهاز المطلوب.</div>'
+     . '<a href="index.php?page=assets/index" class="btn btn-light border btn-soft"><i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة</a></div>';
   require_once APPROOT . '/views/layouts/footer.php';
-  exit;
+  return;
 }
 
-$id     = (int)($a->id ?? 0);
-$tag    = (string)($a->asset_tag ?? '');
-$serial = (string)($a->serial_no ?? ($a->serial ?? ''));
-$mac    = (string)($a->mac_address ?? '');
-$host   = (string)($a->host_name ?? '');
-$type   = (string)($a->type ?? '');
-$brand  = (string)($a->brand ?? '');
-$model  = (string)($a->model ?? '');
-$status = (string)($a->status ?? 'Active');
-
-$loc    = (string)($a->location_name ?? ($a->location ?? '-'));
+$id       = (int)($a->id ?? 0);
+$tag      = (string)($a->asset_tag ?? '');
+$serial   = (string)($a->serial_no ?? ($a->serial ?? ''));
+$mac      = (string)($a->mac_address ?? '');
+$host     = (string)($a->host_name ?? '');
+$type     = (string)($a->type ?? '');
+$brand    = (string)($a->brand ?? '');
+$model    = (string)($a->model ?? '');
+$status   = (string)($a->status ?? 'Active');
+$loc      = (string)($a->location_name ?? ($a->location ?? ''));
 $purchase = (string)($a->purchase_date ?? '');
 $warranty = (string)($a->warranty_expiry ?? '');
 $notes    = (string)($a->notes ?? '');
-
-// status badge
-function statusBadgeClass(string $s): string {
-  $s = strtolower(trim($s));
-  if (in_array($s, ['active','available','نشط'], true)) return 'bg-success';
-  if (in_array($s, ['repair','maintenance','صيانة'], true)) return 'bg-warning text-dark';
-  if (in_array($s, ['inactive','retired','غير نشط'], true)) return 'bg-dark';
-  if (in_array($s, ['lost','مفقود'], true)) return 'bg-danger';
-  return 'bg-secondary';
-}
-
-// warranty badge
-function warrantyBadge(string $dateStr): array {
-  $dateStr = trim($dateStr);
-  if ($dateStr === '' || $dateStr === '-') return ['text'=>'-', 'cls'=>'bg-secondary'];
-
-  try {
-    $w = new DateTime($dateStr);
-    $today = new DateTime('today');
-    $days = (int)$today->diff($w)->format('%r%a');
-
-    if ($days < 0) return ['text'=>'منتهي', 'cls'=>'bg-danger'];
-    if ($days <= 30) return ['text'=>"قريب ($days يوم)", 'cls'=>'bg-warning text-dark'];
-    return ['text'=>"سليم ($days يوم)", 'cls'=>'bg-success'];
-  } catch (Throwable $e) {
-    return ['text'=>$dateStr, 'cls'=>'bg-secondary'];
-  }
-}
 
 // QR URL
 if (!empty($data['qrUrl'])) {
@@ -68,144 +88,189 @@ if (!empty($data['qrUrl'])) {
 
 $qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&data=' . rawurlencode(trim($viewUrl));
 
-$stCls = statusBadgeClass($status);
-$w     = warrantyBadge($warranty);
+[$stCls, $stLbl, $stIcon] = assetShowStatusUi($status);
+$wb = assetShowWarrantyUi($warranty);
+$bm = trim($brand . ' ' . $model);
 ?>
 
-<div class="container-fluid py-3">
+<div class="page-wrap">
 
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <!-- رأس الصفحة -->
+  <div class="page-head">
     <div>
-      <h3 class="mb-0">تفاصيل الجهاز</h3>
-      <small class="text-muted">Asset Tag: <b><?= htmlspecialchars($tag ?: '-') ?></b> — ID: <?= (int)$id ?></small>
+      <h1 class="page-title">
+        <i class="bi bi-pc-display text-primary ms-2"></i> تفاصيل الجهاز
+      </h1>
+      <div class="page-sub d-flex align-items-center flex-wrap gap-2 mt-1">
+        <span>رقم الأصل: <strong dir="ltr"><?= h($tag !== '' ? $tag : '—') ?></strong></span>
+        <span class="td-muted">•</span>
+        <span dir="ltr">ID: #<?= $id ?></span>
+      </div>
     </div>
 
-    <div class="d-flex gap-2">
-      <a href="index.php?page=assets/index" class="btn btn-outline-secondary">
-        <i class="bi bi-arrow-right"></i> رجوع
+    <div class="page-actions no-print">
+      <a href="index.php?page=assets/edit&id=<?= $id ?>" class="btn btn-primary btn-soft">
+        <i class="bi bi-pencil-square ms-1"></i> تعديل
       </a>
-      <a href="index.php?page=assets/edit&id=<?= (int)$id ?>" class="btn btn-primary">
-        <i class="bi bi-pencil-square"></i> تعديل
+      <a href="index.php?page=assets/print&id=<?= $id ?>" target="_blank" class="btn btn-light border btn-soft">
+        <i class="bi bi-printer ms-1"></i> طباعة
       </a>
-      <a href="index.php?page=assets/print&id=<?= (int)$id ?>" class="btn btn-dark">
-        <i class="bi bi-printer"></i> طباعة
+      <a href="index.php?page=assets/index" class="btn btn-light border btn-soft">
+        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
       </a>
     </div>
   </div>
 
-  <div class="row g-3">
-    <!-- Info -->
-    <div class="col-lg-8">
-      <div class="card">
-        <div class="card-body">
+  <?php if (function_exists('flash')) { flash('asset_msg'); flash('asset_message'); flash('access_denied'); } ?>
 
-          <div class="d-flex flex-wrap gap-2 mb-3">
-            <span class="badge <?= htmlspecialchars($stCls) ?> px-3 py-2">الحالة: <?= htmlspecialchars($status ?: '-') ?></span>
-            <span class="badge <?= htmlspecialchars($w['cls']) ?> px-3 py-2">الضمان: <?= htmlspecialchars($w['text']) ?></span>
+  <div class="row g-3">
+
+    <!-- بطاقة المواصفات والبيانات -->
+    <div class="col-lg-8">
+      <div class="cardx h-100">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-card-list text-primary"></i>
+            <span>بطاقة بيانات الأصل</span>
           </div>
 
+          <div class="d-flex flex-wrap gap-2">
+            <span class="badgex <?= h($stCls) ?>">
+              <i class="bi <?= h($stIcon) ?>"></i> الحالة: <?= h($stLbl) ?>
+            </span>
+            <span class="badgex <?= h($wb['cls']) ?>">
+              <i class="bi <?= h($wb['icon']) ?>"></i> الضمان: <?= h($wb['text']) ?>
+            </span>
+          </div>
+        </div>
+
+        <div class="cardx-body">
           <div class="row g-3">
-            <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">Asset Tag</div>
-                <div class="fs-5 fw-semibold"><?= htmlspecialchars($tag ?: '-') ?></div>
-              </div>
-            </div>
 
             <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">Serial</div>
-                <div class="fs-5 fw-semibold"><?= htmlspecialchars($serial ?: '-') ?></div>
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">رقم الأصل (Asset Tag)</div>
+                <div class="fs-5 fw-bold" dir="ltr" style="text-align:right;"><?= h($tag !== '' ? $tag : '—') ?></div>
               </div>
             </div>
 
             <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">MAC</div>
-                <div class="fw-semibold"><?= htmlspecialchars($mac ?: '-') ?></div>
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">الرقم التسلسلي (Serial)</div>
+                <div class="fs-5 fw-bold" dir="ltr" style="text-align:right;"><?= h($serial !== '' ? $serial : '—') ?></div>
               </div>
             </div>
 
             <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">Host Name</div>
-                <div class="fw-semibold"><?= htmlspecialchars($host ?: '-') ?></div>
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">العنوان الفيزيائي (MAC)</div>
+                <div class="fw-bold" dir="ltr" style="text-align:right;"><?= h($mac !== '' ? $mac : '—') ?></div>
               </div>
             </div>
 
             <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">النوع</div>
-                <div class="fw-semibold"><?= htmlspecialchars($type ?: '-') ?></div>
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">اسم الجهاز على الشبكة (Host Name)</div>
+                <div class="fw-bold" dir="ltr" style="text-align:right;"><?= h($host !== '' ? $host : '—') ?></div>
               </div>
             </div>
 
             <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">Brand / Model</div>
-                <div class="fw-semibold"><?= htmlspecialchars(trim($brand.' '.$model) ?: '-') ?></div>
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">النوع</div>
+                <div class="fw-bold"><?= h($type !== '' ? $type : '—') ?></div>
               </div>
             </div>
 
             <div class="col-md-6">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">الموقع</div>
-                <div class="fw-semibold"><?= htmlspecialchars($loc ?: '-') ?></div>
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">الشركة / الموديل</div>
+                <div class="fw-bold"><?= h($bm !== '' ? $bm : '—') ?></div>
               </div>
             </div>
 
-            <div class="col-md-3">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">تاريخ الشراء</div>
-                <div class="fw-semibold"><?= htmlspecialchars($purchase ?: '-') ?></div>
+            <div class="col-md-6">
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">الموقع</div>
+                <div class="fw-bold"><?= h($loc !== '' ? $loc : 'غير محدد') ?></div>
               </div>
             </div>
 
-            <div class="col-md-3">
-              <div class="border rounded p-3 h-100">
-                <div class="text-muted small mb-1">انتهاء الضمان</div>
-                <div class="fw-semibold"><?= htmlspecialchars($warranty ?: '-') ?></div>
+            <div class="col-md-3 col-6">
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">تاريخ الشراء</div>
+                <div class="fw-bold" dir="ltr" style="text-align:right;"><?= h($purchase !== '' ? $purchase : '—') ?></div>
+              </div>
+            </div>
+
+            <div class="col-md-3 col-6">
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1">انتهاء الضمان</div>
+                <div class="fw-bold" dir="ltr" style="text-align:right;"><?= h($warranty !== '' ? $warranty : '—') ?></div>
               </div>
             </div>
 
             <div class="col-12">
-              <div class="border rounded p-3">
-                <div class="text-muted small mb-1">ملاحظات</div>
-                <div><?= nl2br(htmlspecialchars($notes ?: '—')) ?></div>
+              <div class="stat-tile">
+                <div class="td-muted small fw-semibold mb-1">ملاحظات</div>
+                <div style="line-height: 1.8;"><?= nl2br(h($notes !== '' ? $notes : '—')) ?></div>
               </div>
             </div>
-          </div>
 
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- QR -->
+    <!-- بطاقة رمز QR -->
     <div class="col-lg-4">
-      <div class="card">
-        <div class="card-body text-center">
-          <div class="fw-semibold mb-2">QR للجهاز</div>
+      <div class="cardx h-100">
+        <div class="card-header d-flex align-items-center gap-2">
+          <i class="bi bi-qr-code text-primary"></i>
+          <span>رمز QR للجهاز</span>
+        </div>
 
-          <img src="<?= htmlspecialchars($qrImg) ?>" alt="QR" class="img-fluid rounded border" style="max-width:240px">
-
-          <div class="small text-muted mt-2">يمسح لفتح صفحة الجهاز</div>
-
-          <div class="d-grid gap-2 mt-3">
-            <a class="btn btn-outline-dark" href="<?= htmlspecialchars($qrImg) ?>" target="_blank">
-              <i class="bi bi-box-arrow-up-right"></i> فتح QR
-            </a>
-
-            <button class="btn btn-outline-secondary" type="button"
-              onclick="navigator.clipboard.writeText('<?= htmlspecialchars($viewUrl) ?>').then(()=>{this.innerText='✅ تم النسخ'; setTimeout(()=>{this.innerHTML='<i class=&quot;bi bi-link-45deg&quot;></i> نسخ رابط الجهاز';},1200);});">
-              <i class="bi bi-link-45deg"></i> نسخ رابط الجهاز
-            </button>
+        <div class="cardx-body text-center d-flex flex-column align-items-center justify-content-center">
+          <div class="qr-frame mb-2">
+            <img src="<?= h($qrImg) ?>" alt="QR Code" class="img-fluid" style="max-width: 210px; display: block;">
           </div>
 
+          <div class="td-muted small mb-3">امسح الرمز بالكاميرا لفتح بطاقة الجهاز مباشرة.</div>
+
+          <div class="d-grid gap-2 w-100 no-print">
+            <a class="btn btn-primary btn-soft" href="<?= h($qrImg) ?>" target="_blank" rel="noopener">
+              <i class="bi bi-box-arrow-up-left ms-1"></i> فتح صورة QR
+            </a>
+
+            <button class="btn btn-light border btn-soft" type="button" id="copyAssetLinkBtn" data-copy="<?= h($viewUrl) ?>">
+              <i class="bi bi-link-45deg ms-1"></i> نسخ رابط الجهاز
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
   </div>
+
 </div>
+
+<script>
+(function () {
+  const btn = document.getElementById('copyAssetLinkBtn');
+  if (!btn) return;
+  const defaultHtml = btn.innerHTML;
+
+  btn.addEventListener('click', function () {
+    const url = btn.getAttribute('data-copy') || window.location.href;
+    if (!navigator.clipboard) return;
+    navigator.clipboard.writeText(url).then(function () {
+      btn.innerHTML = '<i class="bi bi-check2-circle text-success ms-1"></i> تم نسخ الرابط';
+      setTimeout(function () {
+        btn.innerHTML = defaultHtml;
+      }, 1400);
+    });
+  });
+})();
+</script>
 
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>
