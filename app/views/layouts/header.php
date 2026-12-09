@@ -113,7 +113,7 @@ $userEmail = $_SESSION['user_email'] ?? '';
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?v=1' : 'css/app.css?v=1' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?v=4' : 'css/app.css?v=4' ?>">
 </head>
 
 <body>
@@ -141,12 +141,11 @@ $userEmail = $_SESSION['user_email'] ?? '';
       <button class="rail-btn<?= activeClass('tickets') ?>" title="التذاكر" onclick="location.href='index.php?page=tickets/index'">
         <i class="bi bi-ticket-perforated"></i>
       </button>
-      <!-- Added Reports button -->
-<button class="rail-btn<?= activeClass('reports') ?>" title="التقارير"
-        onclick="location.href='index.php?page=reports/index'">
-  <i class="bi bi-bar-chart"></i>
-</button>
-
+     <!-- Added Reports button -->
+      <button class="rail-btn<?= activeClass('reports') ?>" title="التقارير"
+              onclick="location.href='index.php?page=reports/index'">
+        <i class="bi bi-bar-chart"></i>
+      </button>
 
       <?php if ($logged && $canLocations): ?>
         <button class="rail-btn<?= activeClass('locations') ?>" title="المواقع" onclick="location.href='index.php?page=locations/index'">
@@ -155,8 +154,35 @@ $userEmail = $_SESSION['user_email'] ?? '';
       <?php endif; ?>
 
       <?php if ($logged && function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())): ?>
-        <button class="rail-btn<?= activeClass('users') ?>" title="الموظفين" onclick="location.href='index.php?page=users/index'">
+        <?php
+          $curPage = (string)($_GET['page'] ?? '');
+          $isUsersActive = in_array($curPage, ['users', 'users/index', 'users/add', 'users/edit'], true) ? ' active' : '';
+        ?>
+        <button class="rail-btn<?= $isUsersActive ?>" title="الموظفين" onclick="location.href='index.php?page=users/index'">
           <i class="bi bi-people"></i>
+        </button>
+      <?php endif; ?>
+
+      <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
+        <?php
+          $navPending = 0;
+          try {
+            if (class_exists('User')) {
+              $navPending = (new User())->countPendingUsers();
+            }
+          } catch (Throwable $e) {}
+          $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : '';
+        ?>
+        <button class="rail-btn<?= $isReqActive ?> position-relative"
+                title="طلبات التسجيل<?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"
+                onclick="location.href='index.php?page=users/requests'">
+          <i class="bi bi-person-check"></i>
+          <?php if ($navPending > 0): ?>
+            <span class="position-absolute top-0 start-0 translate-middle badge rounded-pill bg-warning text-dark"
+                  style="font-size: 0.62rem; padding: 2px 5px;">
+              <?= (int)$navPending ?>
+            </span>
+          <?php endif; ?>
         </button>
       <?php endif; ?>
 

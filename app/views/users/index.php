@@ -96,6 +96,25 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
       <?php if ($canManageUsers): ?>
         <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/add') ?>">
           <i class="bi bi-person-plus ms-1"></i> إضافة مستخدم جديد
+          <?php if (function_exists('isSuperAdmin') && isSuperAdmin()): ?>
+  <?php
+    $pendingCount = 0;
+    try {
+      if (class_exists('User')) {
+        $pendingCount = (new User())->countPendingUsers();
+      }
+    } catch (Throwable $e) {}
+    $reqUrl = defined('URLROOT') ? rtrim(URLROOT, '/') . '/index.php?page=users/requests' : 'index.php?page=users/requests';
+  ?>
+  <a href="<?= htmlspecialchars($reqUrl, ENT_QUOTES, 'UTF-8') ?>"
+     class="btn btn-light border btn-soft d-inline-flex align-items-center gap-2">
+    <i class="bi bi-person-check text-warning"></i>
+    <span>طلبات التسجيل</span>
+    <?php if ($pendingCount > 0): ?>
+      <span class="badgex warn"><?= (int)$pendingCount ?></span>
+    <?php endif; ?>
+  </a>
+<?php endif; ?>
         </a>
       <?php else: ?>
         <span class="badgex muted">

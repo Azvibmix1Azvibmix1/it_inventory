@@ -1,0 +1,143 @@
+<?php
+// app/views/auth/register.php
+
+require_once APPROOT . '/views/layouts/header.php';
+
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+  }
+}
+
+$data = $data ?? [];
+if (!is_array($data)) $data = [];
+?>
+
+<div class="login-wrap">
+  <div class="login-card" style="max-width: 460px;">
+
+    <!-- الشعار العلوي -->
+    <div class="login-logo-box">
+      <i class="bi bi-person-plus"></i>
+    </div>
+
+    <h1 class="login-heading">طلب إنشاء حساب</h1>
+    <p class="login-sub">قدّم بياناتك وسيقوم مسؤول النظام بمراجعة الطلب وتفعيل حسابك</p>
+
+    <?php
+      if (function_exists('flash')) {
+        flash('auth_error');
+        flash('access_denied');
+      }
+    ?>
+
+    <form action="index.php?page=register" method="post" autocomplete="off">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+
+      <!-- الاسم الكامل -->
+      <div class="mb-3">
+        <label class="auth-label" for="regName">الاسم الكامل <span class="text-danger">*</span></label>
+        <input type="text"
+               id="regName"
+               name="name"
+               class="form-control auth-input <?= !empty($data['name_err']) ? 'is-invalid' : '' ?>"
+               placeholder="مثال: عبدالعزيز فلاتة"
+               value="<?= h($data['name'] ?? '') ?>"
+               required
+               autofocus>
+        <?php if (!empty($data['name_err'])): ?>
+          <div class="invalid-feedback d-block"><?= h($data['name_err']) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <!-- البريد الإلكتروني -->
+      <div class="mb-3">
+        <label class="auth-label" for="regEmail">البريد الإلكتروني <span class="text-danger">*</span></label>
+        <input type="email"
+               id="regEmail"
+               name="email"
+               class="form-control auth-input ltr-input <?= !empty($data['email_err']) ? 'is-invalid' : '' ?>"
+               placeholder="name@uj.edu.sa"
+               value="<?= h($data['email'] ?? '') ?>"
+               required>
+        <?php if (!empty($data['email_err'])): ?>
+          <div class="invalid-feedback d-block"><?= h($data['email_err']) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <!-- اسم المستخدم (اختياري) -->
+      <div class="mb-3">
+        <label class="auth-label" for="regUsername">اسم المستخدم (اختياري)</label>
+        <input type="text"
+               id="regUsername"
+               name="username"
+               class="form-control auth-input ltr-input <?= !empty($data['username_err']) ? 'is-invalid' : '' ?>"
+               placeholder="يُنشأ تلقائياً من البريد لو تركته فارغاً"
+               value="<?= h($data['username'] ?? '') ?>">
+        <?php if (!empty($data['username_err'])): ?>
+          <div class="invalid-feedback d-block"><?= h($data['username_err']) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <!-- كلمة المرور -->
+      <div class="mb-3">
+        <label class="auth-label" for="regPassword">كلمة المرور <span class="text-danger">*</span></label>
+        <div class="auth-pass-wrap">
+          <input type="password"
+                 id="regPassword"
+                 name="password"
+                 class="form-control auth-input ltr-input <?= !empty($data['password_err']) ? 'is-invalid' : '' ?>"
+                 placeholder="6 أحرف على الأقل"
+                 required>
+          <button class="auth-pass-eye" type="button" onclick="toggleAuthPass('regPassword', this)" title="إظهار / إخفاء">
+            <i class="bi bi-eye-slash"></i>
+          </button>
+        </div>
+        <?php if (!empty($data['password_err'])): ?>
+          <div class="invalid-feedback d-block"><?= h($data['password_err']) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <!-- تأكيد كلمة المرور -->
+      <div class="mb-4">
+        <label class="auth-label" for="regConfirm">تأكيد كلمة المرور <span class="text-danger">*</span></label>
+        <div class="auth-pass-wrap">
+          <input type="password"
+                 id="regConfirm"
+                 name="confirm_password"
+                 class="form-control auth-input ltr-input <?= !empty($data['confirm_password_err']) ? 'is-invalid' : '' ?>"
+                 placeholder="أعد كتابة كلمة المرور"
+                 required>
+          <button class="auth-pass-eye" type="button" onclick="toggleAuthPass('regConfirm', this)" title="إظهار / إخفاء">
+            <i class="bi bi-eye-slash"></i>
+          </button>
+        </div>
+        <?php if (!empty($data['confirm_password_err'])): ?>
+          <div class="invalid-feedback d-block"><?= h($data['confirm_password_err']) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <button class="btn login-submit-btn" type="submit">
+        إرسال طلب التسجيل
+      </button>
+    </form>
+
+    <div class="login-divider">لديك حساب بالفعل؟</div>
+    <p class="login-help-note">
+      <a href="index.php?page=login" class="fw-bold text-decoration-none">العودة لتسجيل الدخول</a>
+    </p>
+
+  </div>
+</div>
+
+<script>
+function toggleAuthPass(inputId, btn) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.innerHTML = show ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
+}
+</script>
+
+<?php require_once APPROOT . '/views/layouts/footer.php'; ?>

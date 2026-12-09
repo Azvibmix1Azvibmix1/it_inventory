@@ -208,8 +208,8 @@
           <?= (int)($chartData['Printer'] ?? 0) ?>,
           <?= (int)($chartData['Other'] ?? 0) ?>
         ],
-        backgroundColor: ['#0D6EFD', '#0EA5E9', '#6366F1', '#64748B', '#94A3B8'],
-        hoverBackgroundColor: ['#0B5ED7', '#0284C7', '#4F46E5', '#475569', '#64748B'],
+        backgroundColor: ['#8B7CFF', '#C4BAFF', '#FF7A1A', '#5E50D6', '#3A3A46'],
+        hoverBackgroundColor: ['#7A6AF8', '#B1A4FF', '#F06A0A', '#4D3FC4', '#4B4B5A'],
         borderColor: colors.card,
         borderWidth: 2
       }]

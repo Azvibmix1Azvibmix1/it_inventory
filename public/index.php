@@ -167,6 +167,9 @@ $routes = [
   'users/edit'    => [UsersController::class, 'edit'],
   'users/delete'  => [UsersController::class, 'delete'],
   'users/profile' => [UsersController::class, 'profile'],
+  'users/requests' => [UsersController::class, 'requests'],
+  'users/approve'  => [UsersController::class, 'approve'],
+  'users/reject'   => [UsersController::class, 'reject'],
 
   // Tickets (الدعم الفني)
 'tickets' => [TicketsController::class, 'index'],

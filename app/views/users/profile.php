@@ -1,296 +1,403 @@
 <?php
-// ==========================================
-// 1. الاتصال والمنطق (Backend)
-// ==========================================
-$host = 'localhost';
-$dbname = 'it_inventory'; 
-$username = 'root';
-$password = '';
+// app/views/users/profile.php
+
+if (session_status() === PHP_SESSION_NONE) {
+  session_start();
+}
+
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+  }
+}
+
+// ===== 1) اتصال قاعدة البيانات =====
+$pdo = null;
+$dbErr = '';
 
 try {
-    $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8", $username, $password);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-} catch (PDOException $e) { /* تجاهل الخطأ مؤقتا */ }
+  $host = defined('DB_HOST') ? DB_HOST : 'localhost';
+  $name = defined('DB_NAME') ? DB_NAME : 'it_inventory';
+  $userDb = defined('DB_USER') ? DB_USER : 'root';
+  $passDb = defined('DB_PASS') ? DB_PASS : '';
 
-$user_id = $_SESSION['user_id'] ?? 1; 
-$message = "";
+  $pdo = new PDO(
+    "mysql:host={$host};dbname={$name};charset=utf8mb4",
+    $userDb,
+    $passDb,
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+  );
+} catch (PDOException $e) {
+  $dbErr = 'تعذر الاتصال بقاعدة البيانات: ' . $e->getMessage();
+}
 
-// جلب البيانات
-$stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
-$stmt->execute([$user_id]);
-$user = $stmt->fetch(PDO::FETCH_ASSOC);
+// ===== 2) المسارات =====
+$publicDir = defined('APPROOT')
+  ? dirname(APPROOT) . '/public'
+  : (realpath(__DIR__ . '/../../../public') ?: (__DIR__ . '/../../../public'));
 
-if (!$user) { $user = []; } 
+$uploadDir     = rtrim($publicDir, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR;
+$urlRoot       = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
+$avatarUrlBase = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'uploads/avatars/';
 
-// معالجة الحفظ
-if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['save_profile'])) {
-    $name = $_POST['name'] ?? '';
-    $email = $_POST['email'] ?? '';
-    $phone = $_POST['phone'] ?? '';
-    $lang = $_POST['lang'] ?? 'ar';
-    $dark_mode = isset($_POST['dark_mode']) ? 1 : 0;
-    
-    // ========================
-    // إصلاح مشكلة رفع الصورة
-    // ========================
-    $avatar_path = $user['avatar'] ?? 'default.png';
-    
-    if (isset($_FILES['avatar']) && $_FILES['avatar']['error'] == 0) {
-        $uploadDir = "../public/uploads/avatars/";
-        
-        // إنشاء المجلد إذا لم يكن موجوداً (حل المشكلة)
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0777, true);
+$user_id = (int)($_SESSION['user_id'] ?? 1);
+$user    = [];
+$errors  = [];
+$success = '';
+
+// جلب بيانات المستخدم
+if ($pdo) {
+  try {
+    $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+    $stmt->execute([$user_id]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+  } catch (PDOException $e) {
+    $errors[] = 'خطأ أثناء جلب بيانات الحساب: ' . $e->getMessage();
+  }
+}
+
+// ===== 3) معالجة الحفظ ورفع الصورة =====
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $pdo) {
+  $nameInput = trim((string)($_POST['name'] ?? ($user['name'] ?? '')));
+  $email     = trim((string)($_POST['email'] ?? ($user['email'] ?? '')));
+  $phone     = trim((string)($_POST['phone'] ?? ''));
+  $lang      = in_array($_POST['lang'] ?? 'ar', ['ar', 'en'], true) ? $_POST['lang'] : 'ar';
+  $dark_mode = isset($_POST['dark_mode']) ? 1 : 0;
+  $newPass   = (string)($_POST['new_password'] ?? '');
+
+  $oldAvatar   = (string)($user['avatar'] ?? 'default.png');
+  $avatar_path = $oldAvatar !== '' ? $oldAvatar : 'default.png';
+
+  // التحقق من رفع صورة جديدة
+  if (isset($_FILES['avatar']) && $_FILES['avatar']['error'] !== UPLOAD_ERR_NO_FILE) {
+    $upErr = (int)$_FILES['avatar']['error'];
+
+    if ($upErr !== UPLOAD_ERR_OK) {
+      $errMap = [
+        UPLOAD_ERR_INI_SIZE   => 'حجم الصورة أكبر من الحد المسموح في إعدادات السيرفر (upload_max_filesize).',
+        UPLOAD_ERR_FORM_SIZE  => 'حجم الصورة أكبر من الحد المسموح في النموذج.',
+        UPLOAD_ERR_PARTIAL    => 'تم رفع جزء من الصورة فقط، حاول مرة ثانية.',
+        UPLOAD_ERR_NO_TMP_DIR => 'مجلد الملفات المؤقتة (tmp) غير موجود في السيرفر.',
+        UPLOAD_ERR_CANT_WRITE => 'تعذر كتابة الصورة على القرص، تأكد من صلاحيات المجلد.',
+      ];
+      $errors[] = $errMap[$upErr] ?? ('فشل رفع الصورة (كود الخطأ: ' . $upErr . ').');
+    } else {
+      $maxSize = 5 * 1024 * 1024; // 5MB
+      $tmpPath = (string)$_FILES['avatar']['tmp_name'];
+      $orig    = (string)$_FILES['avatar']['name'];
+      $size    = (int)$_FILES['avatar']['size'];
+      $ext     = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
+      $allowed = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+
+      if ($size > $maxSize) {
+        $errors[] = 'حجم الصورة كبير، الحد الأقصى 5 ميجابايت.';
+      } elseif (!in_array($ext, $allowed, true)) {
+        $errors[] = 'صيغة الصورة غير مدعومة. الصيغ المسموحة: JPG, PNG, GIF, WEBP.';
+      } else {
+        // فحص نوع الملف الفعلي للأمان
+        $mimeOk = true;
+        if (function_exists('finfo_open')) {
+          $finfo = finfo_open(FILEINFO_MIME_TYPE);
+          $mime  = $finfo ? finfo_file($finfo, $tmpPath) : '';
+          if ($finfo) finfo_close($finfo);
+          $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+          if ($mime && !in_array($mime, $allowedMimes, true)) {
+            $mimeOk = false;
+          }
         }
 
-        $allowed = ['jpg', 'jpeg', 'png', 'gif'];
-        $filename = $_FILES['avatar']['name'];
-        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-        
-        if (in_array($ext, $allowed)) {
-            $new_name = "user_{$user_id}_" . time() . ".$ext";
-            if(move_uploaded_file($_FILES['avatar']['tmp_name'], $uploadDir . $new_name)){
-                $avatar_path = $new_name;
+        if (!$mimeOk) {
+          $errors[] = 'الملف المرفوع ليس صورة صالحة.';
+        } else {
+          if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0775, true)) {
+            $errors[] = 'تعذر إنشاء مجلد الصور: ' . $uploadDir;
+          } elseif (!is_writable($uploadDir)) {
+            $errors[] = 'مجلد الصور غير قابل للكتابة: ' . $uploadDir;
+          } else {
+            $newName = 'user_' . $user_id . '_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+            $dest    = $uploadDir . $newName;
+
+            if (move_uploaded_file($tmpPath, $dest)) {
+              $avatar_path = $newName;
+
+              // حذف الصورة القديمة لو موجودة وليست الافتراضية
+              if ($oldAvatar !== '' && $oldAvatar !== 'default.png') {
+                $oldFile = $uploadDir . basename($oldAvatar);
+                if (is_file($oldFile)) {
+                  @unlink($oldFile);
+                }
+              }
+            } else {
+              $errors[] = 'فشل نقل الصورة لمجلد الحفظ. تأكد من صلاحيات: ' . $uploadDir;
             }
+          }
         }
+      }
     }
+  }
 
-    // التحديث في قاعدة البيانات
-    // ملاحظة: تأكد أن اسم العمود في جدولك هو 'name' وليس 'username'
-    // إذا ظهر خطأ، غير كلمة name في السطر الأسفل إلى username
-    $sql = "UPDATE users SET name=?, email=?, phone=?, avatar=?, lang=?, dark_mode=? WHERE id=?";
-    $stmt = $pdo->prepare($sql);
-    if ($stmt->execute([$name, $email, $phone, $avatar_path, $lang, $dark_mode, $user_id])) {
-        $message = "<div class='alert alert-success fw-bold text-center'>✅ تم حفظ التغييرات بنجاح!</div>";
-        // تحديث الصفحة تلقائياً لرؤية النتيجة
-        header("Refresh:1");
+  // الحفظ في قاعدة البيانات إذا ما فيه أخطاء
+  if (empty($errors)) {
+    try {
+      if ($newPass !== '') {
+        if (mb_strlen($newPass) < 6) {
+          $errors[] = 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.';
+        } else {
+          $hashed = password_hash($newPass, PASSWORD_DEFAULT);
+          $sql    = 'UPDATE users SET name=?, email=?, phone=?, avatar=?, lang=?, dark_mode=?, password=? WHERE id=?';
+          $params = [$nameInput, $email, $phone, $avatar_path, $lang, $dark_mode, $hashed, $user_id];
+        }
+      } else {
+        $sql    = 'UPDATE users SET name=?, email=?, phone=?, avatar=?, lang=?, dark_mode=? WHERE id=?';
+        $params = [$nameInput, $email, $phone, $avatar_path, $lang, $dark_mode, $user_id];
+      }
+
+      if (empty($errors)) {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+
+        // تحديث السيشن فوراً عشان يظهر الاسم والصورة في الهيدر
+        $_SESSION['user_name']   = $nameInput;
+        $_SESSION['user_email']  = $email;
+        $_SESSION['user_avatar'] = $avatar_path;
+
+        // إعادة جلب البيانات المحدثة للعرض المباشر
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$user_id]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC) ?: $user;
+
+        $success = 'تم حفظ بياناتك وصورتك الشخصية بنجاح.';
+      }
+    } catch (PDOException $e) {
+      $errors[] = 'خطأ أثناء الحفظ في قاعدة البيانات: ' . $e->getMessage();
     }
+  }
+}
+
+// ===== 4) تجهيز رابط الصورة للعرض =====
+$avatarFile = basename((string)($user['avatar'] ?? ''));
+$hasAvatar  = ($avatarFile !== '' && $avatarFile !== 'default.png' && is_file($uploadDir . $avatarFile));
+
+// صورة افتراضية SVG نظيفة بدل default.png المكسورة
+$defaultSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+  . '<rect width="120" height="120" fill="#1E3A5F"/>'
+  . '<circle cx="60" cy="46" r="22" fill="#C8A24A"/>'
+  . '<path d="M22 108c4-22 20-34 38-34s34 12 38 34" fill="#C8A24A"/>'
+  . '</svg>'
+);
+
+$avatarSrc = $hasAvatar
+  ? ($avatarUrlBase . rawurlencode($avatarFile) . '?t=' . filemtime($uploadDir . $avatarFile))
+  : $defaultSvg;
+
+$backUrl = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'index.php?page=dashboard/index';
+
+// ===== 5) تضمين الهيدر الموحّد =====
+if (defined('APPROOT')) {
+  require_once APPROOT . '/views/layouts/header.php';
+} else {
+  require_once __DIR__ . '/../layouts/header.php';
 }
 ?>
 
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>الملف الشخصي</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.rtl.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
-    
-    <style>
-        body {
-            font-family: 'Cairo', sans-serif;
-            background-color: #f0f2f5;
-        }
-        .profile-header {
-            background: linear-gradient(135deg, #4e54c8, #8f94fb);
-            padding-bottom: 100px;
-            border-radius: 0 0 30px 30px;
-            color: white;
-            text-align: center;
-            padding-top: 50px;
-            margin-bottom: -80px;
-            position: relative;
-        }
-        .profile-img-wrap {
-            position: relative;
-            width: 150px;
-            height: 150px;
-            margin: 0 auto;
-        }
-        .profile-img {
-            width: 100%;
-            height: 100%;
-            border-radius: 50%;
-            border: 5px solid white;
-            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
-            object-fit: cover;
-            background: #fff;
-        }
-        /* تحسين زر الكاميرا */
-        .camera-btn {
-            position: absolute;
-            bottom: 5px;
-            right: 5px;
-            background: #fff;
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
-            transition: transform 0.2s;
-            z-index: 10;
-        }
-        .camera-btn:hover {
-            transform: scale(1.1);
-            background: #f8f9fa;
-        }
-        .camera-btn i {
-            color: #4e54c8;
-            font-size: 1.2rem;
-        }
-        .main-card {
-            border: none;
-            border-radius: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
-            background: white;
-            padding: 30px;
-        }
-        .form-control, .form-select {
-            border-radius: 10px;
-            padding: 12px;
-            border: 1px solid #e1e5eb;
-        }
-        .form-control:focus {
-            box-shadow: 0 0 0 4px rgba(78, 84, 200, 0.1);
-            border-color: #4e54c8;
-        }
-        .btn-save {
-            background: #4e54c8;
-            color: white;
-            padding: 12px 30px;
-            border-radius: 10px;
-            font-weight: bold;
-            transition: 0.3s;
-        }
-        .btn-save:hover {
-            background: #3b40a1;
-            transform: translateY(-2px);
-        }
-        .section-title {
-            color: #4e54c8;
-            font-weight: 700;
-            margin-bottom: 20px;
-            border-bottom: 2px solid #f0f2f5;
-            padding-bottom: 10px;
-        }
-        /* زر العودة */
-        .back-btn {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            background: rgba(255, 255, 255, 0.2);
-            color: white;
-            padding: 8px 15px;
-            border-radius: 20px;
-            text-decoration: none;
-            font-size: 0.9rem;
-            transition: 0.3s;
-            backdrop-filter: blur(5px);
-        }
-        .back-btn:hover {
-            background: rgba(255, 255, 255, 0.4);
-            color: white;
-        }
-    </style>
-</head>
-<body>
+<div class="page-shell">
 
-    <div class="profile-header">
-        <a href="index.php" class="back-btn">
-            <i class="fas fa-arrow-right ms-2"></i> رجوع للوحة التحكم
-        </a>
-
-        <h2>أهلاً بك، <?= htmlspecialchars($user['name'] ?? 'مستخدم') ?> 👋</h2>
-        <p>إدارة بياناتك الشخصية وتفضيلات النظام</p>
+  <!-- رأس الصفحة -->
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">
+        <i class="bi bi-person-circle text-primary ms-2"></i> الملف الشخصي
+      </h1>
+      <div class="page-sub">إدارة بيانات حسابك، صورتك الشخصية، وتفضيلات النظام.</div>
     </div>
 
-    <div class="container pb-5">
-        <?php if($message) echo $message; ?>
+    <div class="page-actions no-print">
+      <a href="<?= h($backUrl) ?>" class="btn btn-light border btn-soft">
+        <i class="bi bi-arrow-right ms-1"></i> رجوع للوحة التحكم
+      </a>
+    </div>
+  </div>
 
-        <form method="POST" enctype="multipart/form-data">
-            <div class="row justify-content-center">
-                
-                <div class="col-md-3 text-center mb-4">
-                    <div class="profile-img-wrap">
-                        <img src="../public/uploads/avatars/<?= !empty($user['avatar']) ? $user['avatar'] : 'default.png' ?>" class="profile-img" id="previewImg">
-                        
-                        <label for="avatarUpload" class="camera-btn" title="تغيير الصورة">
-                            <i class="fas fa-camera"></i>
-                        </label>
-                        <input type="file" name="avatar" id="avatarUpload" hidden accept="image/*" onchange="previewFile()">
-                    </div>
-                    
-                    <div class="mt-3">
-                        <h5 class="fw-bold"><?= htmlspecialchars($user['name'] ?? 'User') ?></h5>
-                        <span class="badge bg-success bg-opacity-10 text-success px-3 py-2 rounded-pill">
-                            <?= htmlspecialchars($user['job_title'] ?? 'موظف IT') ?>
-                        </span>
-                    </div>
-                </div>
+  <?php if ($dbErr !== ''): ?>
+    <div class="alert alert-danger alert-dismissible fade show flash-banner" role="alert">
+      <i class="bi bi-exclamation-octagon-fill flash-ico"></i>
+      <div class="flex-grow-1"><?= h($dbErr) ?></div>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+    </div>
+  <?php endif; ?>
 
-                <div class="col-md-9">
-                    <div class="main-card">
-                        
-                        <h5 class="section-title"><i class="fas fa-user-edit me-2"></i> المعلومات الأساسية</h5>
-                        <div class="row g-3 mb-4">
-                            <div class="col-md-6">
-                                <label class="form-label text-muted">الاسم الكامل</label>
-                                <input type="text" name="name" class="form-control" value="<?= htmlspecialchars($user['name'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label text-muted">البريد الإلكتروني</label>
-                                <input type="email" name="email" class="form-control" value="<?= htmlspecialchars($user['email'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label text-muted">رقم الهاتف</label>
-                                <input type="text" name="phone" class="form-control" value="<?= htmlspecialchars($user['phone'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label text-muted">اللغة المفضلة</label>
-                                <select name="lang" class="form-select">
-                                    <option value="ar" <?= ($user['lang'] ?? 'ar') == 'ar' ? 'selected' : '' ?>>العربية</option>
-                                    <option value="en" <?= ($user['lang'] ?? 'ar') == 'en' ? 'selected' : '' ?>>English</option>
-                                </select>
-                            </div>
-                        </div>
+  <?php if (!empty($errors)): ?>
+    <div class="alert alert-danger alert-dismissible fade show flash-banner align-items-start" role="alert">
+      <i class="bi bi-exclamation-octagon-fill flash-ico mt-1"></i>
+      <div class="flex-grow-1">
+        <?php foreach ($errors as $err): ?>
+          <div><?= h($err) ?></div>
+        <?php endforeach; ?>
+      </div>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+    </div>
+  <?php endif; ?>
 
-                        <h5 class="section-title"><i class="fas fa-shield-alt me-2"></i> الأمان والمظهر</h5>
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label class="form-label text-muted">كلمة المرور الجديدة</label>
-                                <input type="password" name="new_password" class="form-control" placeholder="••• اتركها فارغة إذا لم تغيرها">
-                            </div>
-                            <div class="col-md-6 d-flex align-items-center">
-                                <div class="form-check form-switch p-0 m-0 d-flex align-items-center gap-2">
-                                    <input class="form-check-input ms-0" type="checkbox" name="dark_mode" id="darkModeSwitch" <?= ($user['dark_mode'] ?? 0) ? 'checked' : '' ?> style="width: 3em; height: 1.5em;">
-                                    <label class="form-check-label fw-bold" for="darkModeSwitch">تفعيل الوضع الليلي 🌙</label>
-                                </div>
-                            </div>
-                        </div>
+  <?php if ($success !== ''): ?>
+    <div class="alert alert-success alert-dismissible fade show flash-banner" role="alert">
+      <i class="bi bi-check-circle-fill flash-ico"></i>
+      <div class="flex-grow-1"><?= h($success) ?></div>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+    </div>
+  <?php endif; ?>
 
-                        <div class="text-end mt-5">
-                            <button type="submit" name="save_profile" class="btn btn-save">
-                                <i class="fas fa-save me-2"></i> حفظ التغييرات
-                            </button>
-                        </div>
+  <?php if (function_exists('flash')) { flash('profile_msg'); flash('access_denied'); } ?>
 
-                    </div>
-                </div>
+  <form method="POST" enctype="multipart/form-data" autocomplete="off">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
+    <div class="row g-3">
+
+      <!-- بطاقة الصورة الشخصية -->
+      <div class="col-12 col-lg-4">
+        <div class="cardx h-100">
+          <div class="cardx-body text-center d-flex flex-column align-items-center justify-content-center py-4">
+
+            <div class="position-relative mb-3" style="width: 148px; height: 148px;">
+              <img src="<?= h($avatarSrc) ?>"
+                   alt="الصورة الشخصية"
+                   id="previewImg"
+                   class="rounded-circle object-fit-cover w-100 h-100"
+                   style="border: 4px solid var(--border); box-shadow: var(--shadow2);">
+
+              <label for="avatarUpload"
+                     class="btn btn-primary rounded-circle position-absolute bottom-0 end-0 d-grid p-0"
+                     style="width: 40px; height: 40px; place-items: center; cursor: pointer; box-shadow: var(--shadow2);"
+                     title="تغيير الصورة الشخصية">
+                <i class="bi bi-camera-fill"></i>
+              </label>
+
+              <input type="file"
+                     name="avatar"
+                     id="avatarUpload"
+                     accept="image/jpeg,image/png,image/gif,image/webp"
+                     style="display: none;"
+                     onchange="previewFile(this)">
             </div>
-        </form>
+
+            <h5 class="fw-bold mb-1"><?= h($user['name'] ?? 'مستخدم') ?></h5>
+            <div class="td-muted small mb-2" dir="ltr"><?= h($user['email'] ?? '') ?></div>
+
+            <span class="badgex ok mb-3">
+              <i class="bi bi-person-badge"></i>
+              <?= h($user['job_title'] ?? ($user['role'] ?? 'موظف IT')) ?>
+            </span>
+
+            <div class="help text-center" id="avatarHint">
+              اضغط أيقونة الكاميرا لاختيار صورة (JPG, PNG, WEBP — حتى 5MB)، ثم اضغط «حفظ التغييرات».
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- بطاقة البيانات والإعدادات -->
+      <div class="col-12 col-lg-8">
+        <div class="cardx">
+          <div class="card-header d-flex align-items-center gap-2">
+            <i class="bi bi-person-lines-fill text-primary"></i>
+            <span>المعلومات الأساسية</span>
+          </div>
+
+          <div class="cardx-body">
+            <div class="row g-3 mb-4">
+              <div class="col-12 col-md-6">
+                <label class="form-label fw-bold">الاسم الكامل</label>
+                <input type="text" name="name" class="form-control input-soft"
+                       value="<?= h($user['name'] ?? '') ?>" required>
+              </div>
+
+              <div class="col-12 col-md-6">
+                <label class="form-label fw-bold">البريد الإلكتروني</label>
+                <input type="email" name="email" class="form-control input-soft ltr-input"
+                       value="<?= h($user['email'] ?? '') ?>" required>
+              </div>
+
+              <div class="col-12 col-md-6">
+                <label class="form-label fw-bold">رقم الهاتف</label>
+                <input type="text" name="phone" class="form-control input-soft ltr-input"
+                       placeholder="05xxxxxxxx"
+                       value="<?= h($user['phone'] ?? '') ?>">
+              </div>
+
+              <div class="col-12 col-md-6">
+                <label class="form-label fw-bold">اللغة المفضلة</label>
+                <select name="lang" class="form-select select-soft">
+                  <option value="ar" <?= ($user['lang'] ?? 'ar') === 'ar' ? 'selected' : '' ?>>العربية</option>
+                  <option value="en" <?= ($user['lang'] ?? 'ar') === 'en' ? 'selected' : '' ?>>English</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="border-top pt-3 mb-3 d-flex align-items-center gap-2 fw-bold">
+              <i class="bi bi-shield-lock text-primary"></i>
+              <span>الأمان والمظهر</span>
+            </div>
+
+            <div class="row g-3 align-items-center">
+              <div class="col-12 col-md-6">
+                <label class="form-label fw-bold">كلمة المرور الجديدة</label>
+                <input type="password" name="new_password" class="form-control input-soft ltr-input"
+                       placeholder="for example : Password">
+                <div class="help">6 أحرف على الأقل عند التغيير.</div>
+              </div>
+
+              <div class="col-12 col-md-6">
+                <div class="form-check form-switch d-flex align-items-center gap-3 m-0 p-0">
+                  <input class="form-check-input m-0"
+                         type="checkbox"
+                         name="dark_mode"
+                         id="darkModeSwitch"
+                         <?= !empty($user['dark_mode']) ? 'checked' : '' ?>
+                         style="width: 3em; height: 1.5em; cursor: pointer;">
+                  <label class="form-check-label fw-bold" for="darkModeSwitch" style="cursor: pointer;">
+                    <i class="bi bi-moon-stars ms-1 text-warning"></i> تفعيل الوضع الليلي
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
+              <button type="submit" name="save_profile" value="1" class="btn btn-primary btn-soft">
+                <i class="bi bi-check2-circle ms-1"></i> حفظ التغييرات
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
+  </form>
 
-    <script>
-        // دالة استعراض الصورة فور اختيارها
-        function previewFile() {
-            const preview = document.getElementById('previewImg');
-            const file = document.getElementById('avatarUpload').files[0];
-            const reader = new FileReader();
+</div>
 
-            reader.addEventListener("load", function () {
-                preview.src = reader.result;
-            }, false);
+<script>
+function previewFile(input) {
+  const preview = document.getElementById('previewImg');
+  const hint    = document.getElementById('avatarHint');
+  const file    = input && input.files ? input.files[0] : null;
+  if (!file || !preview) return;
 
-            if (file) {
-                reader.readAsDataURL(file);
-            }
-        }
-    </script>
-</body>
-</html>
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    preview.src = e.target.result;
+    if (hint) {
+      hint.innerHTML = '<span class="text-primary fw-bold"><i class="bi bi-info-circle ms-1"></i> تم اختيار الصورة — اضغط «حفظ التغييرات» لتثبيتها.</span>';
+    }
+  };
+  reader.readAsDataURL(file);
+}
+</script>
+
+<?php
+if (defined('APPROOT')) {
+  require_once APPROOT . '/views/layouts/footer.php';
+} else {
+  require_once __DIR__ . '/../layouts/footer.php';
+}

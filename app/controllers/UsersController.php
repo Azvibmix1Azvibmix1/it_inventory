@@ -7,14 +7,12 @@ class UsersController extends Controller
     public function __construct()
     {
         $this->userModel = $this->model('User');
-        // لا تضع حمايات تعتمد على $_GET['page'] هنا (تسبب مشاكل).
-        // كل دالة تحمي نفسها بـ requirePermission/requireLogin.
     }
 
     // تسجيل الدخول
     public function login()
     {
-       redirect('index.php?page=login');
+        redirect('index.php?page=login');
         exit;
     }
 
@@ -74,16 +72,15 @@ class UsersController extends Controller
             if ($data['name'] === '')     $data['name_err']     = 'الرجاء إدخال الاسم';
             if ($data['email'] === '')    $data['email_err']    = 'الرجاء إدخال البريد الإلكتروني';
             if ($data['email_err'] === '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-                $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة'; }
+                $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
+            }
             if ($data['password'] === '') $data['password_err'] = 'الرجاء إدخال كلمة المرور';
 
-            // تحقق الدور حسب DB
             $allowedRoles = ['user', 'manager', 'super_admin'];
             if (!in_array($data['role'], $allowedRoles, true)) {
                 $data['role'] = 'user';
             }
 
-            // تحقق تكرار البريد
             if ($data['email'] !== '' && $this->userModel->findUserByEmail($data['email'])) {
                 $data['email_err'] = 'هذا البريد مسجل مسبقاً';
             }
@@ -110,16 +107,16 @@ class UsersController extends Controller
 
         // GET
         $data = [
-            'username' => '',
-            'name' => '',
-            'email' => '',
-            'password' => '',
-            'role' => 'user',
+            'username'     => '',
+            'name'         => '',
+            'email'        => '',
+            'password'     => '',
+            'role'         => 'user',
             'username_err' => '',
-            'name_err' => '',
-            'email_err' => '',
+            'name_err'     => '',
+            'email_err'    => '',
             'password_err' => '',
-            'role_err' => ''
+            'role_err'     => ''
         ];
         $this->view('users/add', $data);
         exit;
@@ -154,7 +151,6 @@ class UsersController extends Controller
             exit;
         }
 
-        // منع تعديل سوبر أدمن لغير سوبر أدمن
         if (normalizeRole($user->role ?? 'user') === 'super_admin' && !isSuperAdmin()) {
             flash('access_denied', 'لا يمكنك تعديل حساب سوبر أدمن', 'alert alert-danger');
             redirect('index.php?page=users/index');
@@ -166,12 +162,12 @@ class UsersController extends Controller
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $data = [
-                'id'       => $id,
-                'username' => trim($_POST['username'] ?? ''),
-                'name'     => trim($_POST['name'] ?? ''),
-                'email'    => trim($_POST['email'] ?? ''),
-                'password' => trim($_POST['password'] ?? ''),
-                'role'     => normalizeRole($_POST['role'] ?? ($user->role ?? 'user')),
+                'id'           => $id,
+                'username'     => trim($_POST['username'] ?? ''),
+                'name'         => trim($_POST['name'] ?? ''),
+                'email'        => trim($_POST['email'] ?? ''),
+                'password'     => trim($_POST['password'] ?? ''),
+                'role'         => normalizeRole($_POST['role'] ?? ($user->role ?? 'user')),
 
                 'username_err' => '',
                 'name_err'     => '',
@@ -186,23 +182,19 @@ class UsersController extends Controller
                 $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
             }
 
-            // تحقق: الإيميل غير مكرر (استثناء نفس المستخدم)
             if ($data['email_err'] === '' && $this->userModel->emailExistsForOtherUser($data['email'], $id)) {
                 $data['email_err'] = 'هذا البريد مسجل لمستخدم آخر';
             }
 
-            // تحقق الدور حسب DB
             $allowedRoles = ['user', 'manager', 'super_admin'];
             if (!in_array($data['role'], $allowedRoles, true)) {
                 $data['role'] = 'user';
             }
 
-            // منع تغيير دور نفسك
             if ($isSelf) {
                 $data['role'] = $user->role;
             }
 
-            // كلمة المرور اختيارية
             if ($data['password'] !== '' && strlen($data['password']) < 6) {
                 $data['password_err'] = 'كلمة المرور لازم تكون 6 أحرف على الأقل';
             }
@@ -220,7 +212,6 @@ class UsersController extends Controller
                     if ($isSelf) {
                         $_SESSION['user_name']  = $data['name'];
                         $_SESSION['user_email'] = $data['email'];
-                        // الدور ما يتغير فعليًا لأننا منعناه
                     }
 
                     flash('user_message', 'تم تحديث البيانات بنجاح');
@@ -237,15 +228,15 @@ class UsersController extends Controller
 
         // GET
         $data = [
-            'id'       => $user->id,
-            'username' => $user->username ?? '',
-            'name'     => $user->name ?? '',
-            'email'    => $user->email ?? '',
-            'password' => '',
-            'role'     => $user->role ?? 'user',
+            'id'           => $user->id,
+            'username'     => $user->username ?? '',
+            'name'         => $user->name ?? '',
+            'email'        => $user->email ?? '',
+            'password'     => '',
+            'role'         => $user->role ?? 'user',
             'username_err' => '',
-            'name_err' => '',
-            'email_err' => '',
+            'name_err'     => '',
+            'email_err'    => '',
             'password_err' => ''
         ];
 
@@ -253,7 +244,6 @@ class UsersController extends Controller
         exit;
     }
 
-    // تعطيل/تفعيل المستخدم (بدل الحذف)
     // تعطيل/تفعيل المستخدم (POST فقط)
     public function delete($id = null)
     {
@@ -265,7 +255,6 @@ class UsersController extends Controller
             exit;
         }
         verify_csrf('index.php?page=users/index');
-        
 
         if (empty($id)) {
             $id = $_POST['id'] ?? null;
@@ -277,7 +266,6 @@ class UsersController extends Controller
             exit;
         }
 
-        // لا تعطل نفسك
         if ($id === (int)($_SESSION['user_id'] ?? 0)) {
             flash('user_message', 'لا يمكنك تعطيل حسابك', 'alert alert-warning');
             redirect('index.php?page=users/index');
@@ -290,7 +278,6 @@ class UsersController extends Controller
             exit;
         }
 
-        // منع تعطيل سوبر أدمن لغير سوبر أدمن
         if (normalizeRole($u->role ?? 'user') === 'super_admin' && !isSuperAdmin()) {
             flash('user_message', 'لا يمكنك تعطيل حساب سوبر أدمن', 'alert alert-danger');
             redirect('index.php?page=users/index');
@@ -307,5 +294,97 @@ class UsersController extends Controller
         }
 
         die('حدث خطأ أثناء تحديث الحالة');
+    }
+
+    // عرض طلبات التسجيل المعلقة (سوبر أدمن فقط)
+    public function requests()
+    {
+        requirePermission('users.manage', 'index.php?page=dashboard');
+
+        $pending = $this->userModel->getPendingUsers();
+        $this->view('users/requests', ['requests' => $pending]);
+        exit;
+    }
+
+    // قبول طلب تسجيل + تحديد الصلاحية + إرسال إيميل
+    public function approve()
+    {
+        requirePermission('users.manage', 'index.php?page=dashboard');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=users/requests');
+            exit;
+        }
+
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=users/requests');
+        }
+
+        $id   = (int)($_POST['id'] ?? 0);
+        $role = normalizeRole($_POST['role'] ?? 'user');
+        if (!in_array($role, ['user', 'manager'], true)) {
+            $role = 'user';
+        }
+
+        $user = $id > 0 ? $this->userModel->getUserById($id) : null;
+        if (!$user || (int)($user->is_active ?? 0) !== 2) {
+            flash('user_message', 'الطلب غير موجود أو تمت معالجته مسبقاً.', 'alert alert-warning');
+            redirect('index.php?page=users/requests');
+            exit;
+        }
+
+        if ($this->userModel->approveUser($id, $role)) {
+            $roleAr   = ($role === 'manager') ? 'مدير' : 'موظف';
+            $mailNote = '';
+
+            $mailHelper = APPROOT . '/helpers/mail_helper.php';
+            if (file_exists($mailHelper)) {
+                require_once $mailHelper;
+                if (function_exists('send_approval_email')) {
+                    $res = send_approval_email(
+                        (string)($user->email ?? ''),
+                        (string)($user->name ?? $user->username ?? ''),
+                        $role
+                    );
+                    if (!empty($res['ok'])) {
+                        $mailNote = ' وتم إرسال رسالة التفعيل إلى بريده الإلكتروني.';
+                    } else {
+                        $mailNote = ' (تم التفعيل، لكن لم يُرسل الإيميل: ' . ($res['error'] ?? '') . ')';
+                    }
+                }
+            }
+
+            flash('user_message', "تم قبول طلب «{$user->name}» ومنحه صلاحية ({$roleAr}).{$mailNote}", 'alert alert-success');
+        } else {
+            flash('user_message', 'حدث خطأ أثناء تفعيل الحساب.', 'alert alert-danger');
+        }
+
+        redirect('index.php?page=users/requests');
+        exit;
+    }
+
+    // رفض طلب تسجيل معلق
+    public function reject()
+    {
+        requirePermission('users.manage', 'index.php?page=dashboard');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=users/requests');
+            exit;
+        }
+
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=users/requests');
+        }
+
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0 && $this->userModel->rejectPendingUser($id)) {
+            flash('user_message', 'تم رفض الطلب وحذفه بنجاح.', 'alert alert-info');
+        } else {
+            flash('user_message', 'تعذر العثور على الطلب.', 'alert alert-warning');
+        }
+
+        redirect('index.php?page=users/requests');
+        exit;
     }
 }

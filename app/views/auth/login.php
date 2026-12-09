@@ -1,47 +1,108 @@
-<?php require APPROOT . '/views/inc/header.php'; ?>
+<?php
+// app/views/auth/login.php
 
-<style>
-  .login-wrap{ direction: rtl; text-align:right; min-height: 70vh; display:flex; align-items:center; justify-content:center; }
-  .login-card{ max-width: 420px; width: 100%; border-radius: 14px; }
-  .btn-wide{ width: 100%; font-weight: 800; border-radius: 10px; padding: .6rem 1rem; }
-</style>
+require_once APPROOT . '/views/layouts/header.php';
 
-<div class="container login-wrap">
-  <div class="card shadow-sm login-card">
-    <div class="card-body p-4">
-      <h4 class="fw-bold mb-3">تسجيل الدخول</h4>
+if (!function_exists('h')) {
+  function h($v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+  }
+}
 
-      <?php if (function_exists('flash')) { flash('auth_error'); flash('access_denied'); } ?>
+$data        = $data ?? [];
+if (!is_array($data)) $data = [];
 
-      <form action="index.php?page=login" method="post" autocomplete="on">
-        <div class="mb-3">
-          <label class="form-label">البريد الإلكتروني</label>
-          <input type="email"
-                 name="email"
-                 class="form-control <?= !empty($data['email_err'] ?? '') ? 'is-invalid' : '' ?>"
-                 value="<?= htmlspecialchars($data['email'] ?? '') ?>"
-                 required>
-          <?php if (!empty($data['email_err'] ?? '')): ?>
-            <div class="invalid-feedback"><?= htmlspecialchars($data['email_err']) ?></div>
-          <?php endif; ?>
-        </div>
+$emailVal    = (string)($data['email'] ?? '');
+$emailErr    = (string)($data['email_err'] ?? '');
+$passwordErr = (string)($data['password_err'] ?? '');
+?>
 
-        <div class="mb-3">
-          <label class="form-label">كلمة المرور</label>
-          <input type="password"
-                 name="password"
-                 class="form-control <?= !empty($data['password_err'] ?? '') ? 'is-invalid' : '' ?>"
-                 required>
-          <?php if (!empty($data['password_err'] ?? '')): ?>
-            <div class="invalid-feedback"><?= htmlspecialchars($data['password_err']) ?></div>
-          <?php endif; ?>
-        </div>
+<div class="login-wrap">
+  <div class="login-card">
 
-        <button class="btn btn-primary btn-wide" type="submit">دخول</button>
-      </form>
-
+    <!-- الشعار العلوي -->
+    <div class="login-logo-box">
+      <i class="bi bi-pc-display-horizontal"></i>
     </div>
+
+    <h1 class="login-heading">مرحباً بعودتك!</h1>
+    <p class="login-sub">أدخل بياناتك للدخول إلى نظام الأصول التقنية</p>
+
+    <?php
+      if (function_exists('flash')) {
+        flash('auth_error');
+        flash('access_denied');
+        flash('register_success');
+      }
+    ?>
+
+    <form action="index.php?page=login" method="post" autocomplete="on">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+
+      <!-- البريد الإلكتروني -->
+      <div class="mb-3">
+        <label class="auth-label" for="loginEmail">البريد الإلكتروني</label>
+        <input type="email"
+               id="loginEmail"
+               name="email"
+               class="form-control auth-input ltr-input <?= $emailErr !== '' ? 'is-invalid' : '' ?>"
+               placeholder="name@uj.edu.sa"
+               value="<?= h($emailVal) ?>"
+               required
+               autofocus>
+        <?php if ($emailErr !== ''): ?>
+          <div class="invalid-feedback d-block"><?= h($emailErr) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <!-- كلمة المرور + أيقونة العين داخل الحقل -->
+      <div class="mb-4">
+        <label class="auth-label" for="loginPassword">كلمة المرور</label>
+        <div class="auth-pass-wrap">
+          <input type="password"
+                 id="loginPassword"
+                 name="password"
+                 class="form-control auth-input ltr-input <?= $passwordErr !== '' ? 'is-invalid' : '' ?>"
+                 placeholder="••••••••••••"
+                 required>
+          <button class="auth-pass-eye"
+                  type="button"
+                  id="toggleLoginPass"
+                  title="إظهار / إخفاء كلمة المرور"
+                  aria-label="إظهار كلمة المرور">
+            <i class="bi bi-eye-slash"></i>
+          </button>
+        </div>
+        <?php if ($passwordErr !== ''): ?>
+          <div class="invalid-feedback d-block"><?= h($passwordErr) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <button class="btn login-submit-btn" type="submit">
+        تسجيل الدخول
+      </button>
+    </form>
+
+    <div class="login-divider">بوابة جامعة جدة</div>
+    <p class="login-help-note">
+      ما عندك حساب؟ <a href="index.php?page=register" class="fw-bold text-decoration-none">قدّم طلب تسجيل جديد</a>
+    </p>
+
   </div>
 </div>
 
-<?php require APPROOT . '/views/inc/footer.php'; ?>
+<script>
+(function () {
+  const btn   = document.getElementById('toggleLoginPass');
+  const input = document.getElementById('loginPassword');
+  if (!btn || !input) return;
+
+  btn.addEventListener('click', function () {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.innerHTML = show ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
+  });
+})();
+</script>
+
+<?php require_once APPROOT . '/views/layouts/footer.php'; ?>

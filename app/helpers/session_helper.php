@@ -13,19 +13,39 @@ function flash($name = '', $message = '', $class = 'alert alert-success')
 {
   if ($name === '') return;
 
-  if ($message !== '' && empty($_SESSION[$name])) {
+  if ($message !== '') {
     $_SESSION[$name] = $message;
     $_SESSION[$name . '_class'] = $class;
     return;
   }
 
   if (!empty($_SESSION[$name])) {
-    $msg = $_SESSION[$name];
-    $cls = $_SESSION[$name . '_class'] ?? $class;
+    $msg = (string)$_SESSION[$name];
+    $cls = trim((string)($_SESSION[$name . '_class'] ?? $class));
+    if ($cls === '') $cls = 'alert alert-success';
 
-    echo '<div class="' . htmlspecialchars($cls) . '" id="msg-flash">'
-      . htmlspecialchars($msg) .
-      '</div>';
+    // اختيار الأيقونة تلقائياً حسب نوع التنبيه
+    $icon = 'bi-info-circle-fill';
+    if (strpos($cls, 'alert-success') !== false) {
+      $icon = 'bi-check-circle-fill';
+    } elseif (strpos($cls, 'alert-danger') !== false) {
+      $icon = 'bi-exclamation-octagon-fill';
+    } elseif (strpos($cls, 'alert-warning') !== false) {
+      $icon = 'bi-exclamation-triangle-fill';
+    }
+
+    // إضافة كلاسات الثيم الموحّد وقابلية الإغلاق
+    foreach (['alert', 'alert-dismissible', 'fade', 'show', 'flash-banner', 'no-print'] as $extra) {
+      if (strpos($cls, $extra) === false) {
+        $cls .= ' ' . $extra;
+      }
+    }
+
+    echo '<div class="' . htmlspecialchars($cls, ENT_QUOTES, 'UTF-8') . '" role="alert">'
+      . '<i class="bi ' . $icon . ' flash-ico" aria-hidden="true"></i>'
+      . '<div class="flex-grow-1">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</div>'
+      . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>'
+      . '</div>';
 
     unset($_SESSION[$name], $_SESSION[$name . '_class']);
   }
