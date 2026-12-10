@@ -562,6 +562,111 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
 })();
 </script>
 
+<!-- Custom Adjust Modal -->
+<div class="modal fade" id="customAdjustModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="post" action="index.php?page=spareparts/adjust" class="modal-content" id="customAdjustForm">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="id" id="adjPartId" value="">
+      <input type="hidden" name="delta" id="adjDeltaVal" value="">
+      <input type="hidden" name="location_id" id="adjLocId" value="">
+      <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">توريد / صرف كمية</h5>
+        <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="alert alert-light border small mb-3">
+          القطعة: <strong id="adjPartName">-</strong> — الرصيد الحالي: <strong id="adjCurQty" dir="ltr">0</strong>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label small fw-bold">نوع الحركة</label>
+            <select id="adjOpType" class="form-select">
+              <option value="in">توريد / إضافة (+)</option>
+              <option value="out">صرف / سحب (-)</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold">الكمية</label>
+            <input type="number" id="adjAmount" class="form-control" min="1" value="1" required>
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="5">+5</button>
+          <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="10">+10</button>
+          <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="15">+15</button>
+          <button type="button" class="btn btn-sm btn-outline-warning text-dark quick-qty" data-op="out" data-val="5">-5</button>
+        </div>
+
+        <div>
+          <label class="form-label small fw-bold">ملاحظة / سبب الحركة (اختياري)</label>
+          <input type="text" name="note" class="form-control" placeholder="مثال: توريد دفعة جديدة أو صرف لتذكرة #12">
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">إلغاء</button>
+        <button type="submit" class="btn btn-primary">تأكيد وتسجيل الحركة</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const adjModal = document.getElementById('customAdjustModal');
+  const adjForm  = document.getElementById('customAdjustForm');
+  if (!adjModal || !adjForm) return;
+
+  if (adjModal.parentElement !== document.body) {
+    document.body.appendChild(adjModal);
+  }
+
+  let currentStock = 0;
+
+  adjModal.addEventListener('show.bs.modal', function (ev) {
+    const btn = ev.relatedTarget;
+    currentStock = parseInt(btn?.getAttribute('data-qty') || '0', 10);
+
+    document.getElementById('adjPartId').value         = btn?.getAttribute('data-id') || '';
+    document.getElementById('adjLocId').value          = btn?.getAttribute('data-loc') || '0';
+    document.getElementById('adjPartName').textContent = btn?.getAttribute('data-name') || '-';
+    document.getElementById('adjCurQty').textContent   = currentStock;
+    document.getElementById('adjOpType').value         = 'in';
+    document.getElementById('adjAmount').value         = '1';
+
+    setTimeout(() => document.getElementById('adjAmount')?.select(), 150);
+  });
+
+  adjModal.querySelectorAll('.quick-qty').forEach(function (qBtn) {
+    qBtn.addEventListener('click', function () {
+      document.getElementById('adjOpType').value = this.getAttribute('data-op');
+      document.getElementById('adjAmount').value = this.getAttribute('data-val');
+    });
+  });
+
+  adjForm.addEventListener('submit', function (e) {
+    const op  = document.getElementById('adjOpType').value;
+    const amt = Math.abs(parseInt(document.getElementById('adjAmount').value || '0', 10));
+    if (amt <= 0) {
+      e.preventDefault();
+      return;
+    }
+    if (op === 'out' && amt > currentStock) {
+      alert('الكمية المطلوب صرفها (' + amt + ') أكبر من الرصيد المتوفر حالياً (' + currentStock + ')!');
+      e.preventDefault();
+      return;
+    }
+    document.getElementById('adjDeltaVal').value = (op === 'out') ? -amt : amt;
+  });
+});
+</script>
+
 <?php if (!empty($printMode)): ?>
   <script>
     window.addEventListener('load', () => {

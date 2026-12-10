@@ -1,6 +1,15 @@
 <?php
 
+if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+  require_once APPROOT . '/models/ActionLog.php';
+}
+
+if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+  require_once APPROOT . '/models/ActionLog.php';
+}
+
 class AssetsController extends Controller{
+  
   private $assetLogModel;
 
   private $assetModel;
@@ -514,14 +523,14 @@ $_POST = filter_input_array(INPUT_POST, [
       return;
     }
 
-    if ($this->assetModel->delete($id)) {
-  $tag = (string)($asset->asset_tag ?? '');
-  $type = (string)($asset->type ?? '');
-  $details = "حذف جهاز | Tag={$tag} | Type={$type} | AssetID={$id}";
-  $this->logAssetAction((int)$id, 'delete', $details);
+if ($this->assetModel->delete($id)) {
+      $tag     = (string)($asset->asset_tag ?? '');
+      $type    = (string)($asset->type ?? '');
+      $details = "حذف جهاز نهائياً | Tag: {$tag} | النوع: {$type}";
+      $this->logAssetAction((int)$id, 'delete', $details, $asset);
 
-  flash('asset_msg', 'تم حذف الجهاز');
-} else {
+      flash('asset_msg', 'تم حذف الجهاز');
+    } else {
   flash('asset_msg', 'فشل الحذف، حاول مرة أخرى', 'alert alert-danger');
 }
 
@@ -673,14 +682,20 @@ public function unassign()
     return;
   }
 
+  $oldAsset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
+  $prevUser = '';
+  if ($oldAsset && !empty($oldAsset->assigned_to)) {
+    $prevUser = ' (كان بعهدة: ' . $this->getUserDisplayName((int)$oldAsset->assigned_to) . ')';
+  }
+
   $ok = $this->assetModel->update([
     'id' => $assetId,
     'assigned_to' => null,
   ]);
 
   if ($ok) {
-    $details = "إلغاء تسليم الجهاز | AssetID={$assetId}";
-    $this->logAssetAction($assetId, 'unassign', $details);
+    $details = "إخلاء عهدة وإلغاء تسليم الجهاز{$prevUser}";
+    $this->logAssetAction($assetId, 'unassign', $details, $oldAsset);
 
     flash('asset_msg', 'تم إلغاء تسليم الجهاز');
   } else {
@@ -919,15 +934,67 @@ public function exportXlsx()
   return 'AST-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
 }
 
-private function logAssetAction(int $assetId, string $action, ?string $details = null): void
+private function logAssetAction(int $assetId, string $action, ?string $details = null, $assetSnapshot = null): void
 {
-  if (!$this->assetLogModel || !method_exists($this->assetLogModel, 'add')) return;
-
   $userId = (int)($_SESSION['user_id'] ?? 0);
+
+  // 1) التسجيل في سجل الجهاز الخاص (AssetLog)
+  if ($this->assetLogModel && method_exists($this->assetLogModel, 'add')) {
+    try {
+      $this->assetLogModel->add($assetId, $userId > 0 ? $userId : null, $action, $details);
+    } catch (Throwable $e) {}
+  }
+
+  // 2) التسجيل في صفحة الإجراءات العامة (ActionLog)
+  if (!class_exists('ActionLog')) {
+    return;
+  }
+
   try {
-    $this->assetLogModel->add($assetId, $userId > 0 ? $userId : null, $action, $details);
+    $assetObj = $assetSnapshot;
+    if (!$assetObj && $assetId > 0 && method_exists($this->assetModel, 'getAssetById')) {
+      $assetObj = $this->assetModel->getAssetById($assetId);
+    }
+
+    // اسم واضح للجهاز يجمع الماركة والموديل والتاق
+    $brand = trim((string)($assetObj->brand ?? ''));
+    $model = trim((string)($assetObj->model ?? ''));
+    $type  = trim((string)($assetObj->type ?? ''));
+    $tag   = trim((string)($assetObj->asset_tag ?? ''));
+
+    $titleParts = array_filter([$brand, $model]);
+    $baseTitle  = !empty($titleParts) ? implode(' ', $titleParts) : ($type !== '' ? $type : "جهاز #{$assetId}");
+    $itemName   = $tag !== '' ? "{$baseTitle} [{$tag}]" : $baseTitle;
+
+    // جلب اسم الموقع
+    $locId   = !empty($assetObj->location_id) ? (int)$assetObj->location_id : null;
+    $locName = trim((string)($assetObj->location_name ?? ''));
+    if ($locId && $locName === '' && method_exists($this->locationModel, 'getLocationById')) {
+      $locRow = $this->locationModel->getLocationById($locId);
+      if ($locRow) {
+        $locName = (string)($locRow->name_ar ?? $locRow->name ?? "#{$locId}");
+      }
+    }
+
+    // توحيد نوع الحركة مع صفحة الإجراءات
+    $mappedAction = match ($action) {
+      'create'                         => 'create',
+      'transfer', 'assign', 'unassign' => 'transfer',
+      'delete'                         => 'delete',
+      default                          => 'update',
+    };
+
+    ActionLog::record([
+      'module'        => 'assets',
+      'action_type'   => $mappedAction,
+      'item_id'       => $assetId,
+      'item_name'     => $itemName,
+      'location_id'   => $locId,
+      'location_name' => $locName !== '' ? $locName : null,
+      'note'          => $details,
+    ]);
   } catch (Throwable $e) {
-    // لا نكسر النظام إذا فشل اللوج
+    // لا نكسر العملية الأساسية لو فشل التسجيل
   }
 }
 
