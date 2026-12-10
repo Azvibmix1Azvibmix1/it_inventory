@@ -11,13 +11,13 @@
 function mail_config(): array
 {
   return [
-    'enabled'    => false, // غيّرها إلى true بعد إدخال بيانات SMTP
+    'enabled'    => true, 
     'host'       => 'smtp.gmail.com',
     'port'       => 587,   // 587 (TLS) أو 465 (SSL)
     'encryption' => 'tls', // 'tls' أو 'ssl'
-    'username'   => 'your_email@gmail.com',
-    'password'   => 'xxxx xxxx xxxx xxxx', // App Password (16 حرف)
-    'from_email' => 'your_email@gmail.com',
+    'username'   => 'azvibmix@gmail.com',
+    'password'   => 'ynvu phkt hkjw bhha', 
+    'from_email' => 'azvibmix@gmail.com',
     'from_name'  => 'نظام إدارة العهد والأصول التقنية',
   ];
 }

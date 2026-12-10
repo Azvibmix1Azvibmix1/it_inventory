@@ -45,8 +45,6 @@ if (!isset($usersCount)) {
   } catch (Throwable $e) { $usersCount = 0; }
 }
 
-
-
 $canLocations = function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false;
 $logged       = function_exists('isLoggedIn') ? isLoggedIn() : false;
 
@@ -83,8 +81,79 @@ if (!function_exists('currentSectionTitle')) {
   }
 }
 
-$userName  = $_SESSION['user_name']  ?? ($_SESSION['user_email'] ?? 'حسابي');
-$userEmail = $_SESSION['user_email'] ?? '';
+// ===== بيانات المستخدم والصورة الشخصية =====
+$userName       = trim((string)($_SESSION['user_name'] ?? ''));
+$userEmail      = (string)($_SESSION['user_email'] ?? '');
+$rawAvatar      = trim((string)($_SESSION['user_avatar'] ?? ''));
+
+if ($logged && ($userName === '' || $rawAvatar === '') && class_exists('User')) {
+  try {
+    $uRow = (new User())->getUserById((int)($_SESSION['user_id'] ?? 0));
+    if ($uRow) {
+      if (!empty($uRow->name)) {
+        $userName = trim((string)$uRow->name);
+        $_SESSION['user_name'] = $userName;
+      } elseif ($userName === '' && !empty($uRow->username)) {
+        $userName = trim((string)$uRow->username);
+        $_SESSION['user_name'] = $userName;
+      }
+      if ($rawAvatar === '' && !empty($uRow->avatar)) {
+        $rawAvatar = trim((string)$uRow->avatar);
+        $_SESSION['user_avatar'] = $rawAvatar;
+      }
+    }
+  } catch (Throwable $e) {}
+}
+
+if ($userName === '') {
+  $userName = $userEmail ?: 'حسابي';
+}
+
+$publicDir = defined('PUBLICROOT')
+  ? rtrim(PUBLICROOT, '/\\')
+  : (defined('APPROOT') ? dirname(APPROOT) . '/public' : __DIR__ . '/../../../public');
+$urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
+
+$hasAvatar     = false;
+$topAvatarWeb  = '';
+
+if ($rawAvatar !== '' && basename($rawAvatar) !== 'default.png') {
+  $cleanRel = ltrim(str_replace('\\', '/', $rawAvatar), '/');
+  if (strpos($cleanRel, '/') !== false) {
+    $fullPath = $publicDir . '/' . $cleanRel;
+    $webPath  = ($urlRoot !== '' ? $urlRoot . '/' : '') . $cleanRel;
+  } else {
+    $fullPath = $publicDir . '/uploads/avatars/' . $cleanRel;
+    $webPath  = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'uploads/avatars/' . rawurlencode($cleanRel);
+  }
+
+  if (is_file($fullPath)) {
+    $hasAvatar    = true;
+    $topAvatarWeb = $webPath . '?t=' . filemtime($fullPath);
+  }
+}
+
+$defaultAvatarSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">'
+  . '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+  . '<stop offset="0%" stop-color="#FF9A5A"/><stop offset="50%" stop-color="#FF4690"/><stop offset="100%" stop-color="#8A3FFC"/>'
+  . '</linearGradient></defs>'
+  . '<rect width="80" height="80" rx="40" fill="url(#g)"/>'
+  . '<circle cx="40" cy="31" r="13" fill="#FFFFFF"/>'
+  . '<path d="M18 68c3-14 13-21 22-21s19 7 22 21" fill="#FFFFFF"/>'
+  . '</svg>'
+);
+
+$topAvatarSrc = $hasAvatar ? $topAvatarWeb : $defaultAvatarSvg;
+
+$navPending = 0;
+if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
+  try {
+    if (class_exists('User')) {
+      $navPending = (new User())->countPendingUsers();
+    }
+  } catch (Throwable $e) {}
+}
 ?>
 <!doctype html>
 <html lang="ar" dir="rtl">
@@ -113,7 +182,86 @@ $userEmail = $_SESSION['user_email'] ?? '';
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?v=4' : 'css/app.css?v=4' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=8' : 'css/app.css?V=8' ?>">
+
+ <style>
+    /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
+    .topbar-user-chip {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      padding: 5px 14px 5px 6px !important;
+      border-radius: 999px !important;
+      background-color: var(--surface-sub, #f8fafc) !important;
+      border: 1px solid var(--border, #e2e8f0) !important;
+      color: var(--text, #0f172a) !important;
+      text-decoration: none !important;
+      font-size: 0.88rem !important;
+      line-height: 1.2 !important;
+    }
+
+    .topbar-user-avatar {
+      width: 34px !important;
+      height: 34px !important;
+      min-width: 34px !important;
+      max-width: 34px !important;
+      min-height: 34px !important;
+      max-height: 34px !important;
+      border-radius: 50% !important;
+      object-fit: cover !important;
+      border: 2px solid #8B7CFF !important;
+      flex-shrink: 0 !important;
+      display: block !important;
+    }
+
+    .topbar-user-greeting {
+      color: var(--muted, #64748b) !important;
+      white-space: nowrap !important;
+      max-width: 190px !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+    }
+
+    .topbar-user-greeting strong {
+      color: var(--text, #0f172a) !important;
+      font-weight: 800 !important;
+    }
+
+    /* تثبيت شريط الأيقونات وبداية المحتوى تحت الهيدر مباشرة */
+    @media (min-width: 992px) {
+      .app-shell > .app-rail {
+        display: flex !important;
+        flex: 0 0 68px !important;
+        width: 68px !important;
+        min-width: 68px !important;
+      }
+    }
+
+    .app-shell > .app-content {
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: flex-start !important;
+      align-items: stretch !important;
+      min-height: 100vh !important;
+    }
+
+    .app-content > .app-topbar {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      margin-bottom: 0 !important;
+    }
+
+    .app-content > main.site-content {
+      display: block !important;
+      flex: 1 0 auto !important;
+      margin-top: 0 !important;
+      margin-bottom: 0 !important;
+      padding-top: 1.25rem !important;
+    }
+  </style>
+
 </head>
 
 <body>
@@ -141,7 +289,8 @@ $userEmail = $_SESSION['user_email'] ?? '';
       <button class="rail-btn<?= activeClass('tickets') ?>" title="التذاكر" onclick="location.href='index.php?page=tickets/index'">
         <i class="bi bi-ticket-perforated"></i>
       </button>
-     <!-- Added Reports button -->
+
+      <!-- Added Reports button -->
       <button class="rail-btn<?= activeClass('reports') ?>" title="التقارير"
               onclick="location.href='index.php?page=reports/index'">
         <i class="bi bi-bar-chart"></i>
@@ -164,15 +313,7 @@ $userEmail = $_SESSION['user_email'] ?? '';
       <?php endif; ?>
 
       <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
-        <?php
-          $navPending = 0;
-          try {
-            if (class_exists('User')) {
-              $navPending = (new User())->countPendingUsers();
-            }
-          } catch (Throwable $e) {}
-          $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : '';
-        ?>
+        <?php $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : ''; ?>
         <button class="rail-btn<?= $isReqActive ?> position-relative"
                 title="طلبات التسجيل<?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"
                 onclick="location.href='index.php?page=users/requests'">
@@ -231,39 +372,76 @@ $userEmail = $_SESSION['user_email'] ?? '';
         </a>
 
         <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة">
-  <div class="l">
-    <i class="bi bi-pc-display"></i><span>الأصول / الأجهزة</span>
-    <?php if (!empty($assetsCount)): ?>
-      <span class="badge bg-primary ms-auto"><?= htmlspecialchars($assetsCount) ?></span>
-    <?php endif; ?>
-  </div>
-</a>
+          <div class="l">
+            <i class="bi bi-pc-display"></i><span>الأصول / الأجهزة</span>
+            <?php if (!empty($assetsCount)): ?>
+              <span class="badge bg-primary ms-auto"><?= htmlspecialchars($assetsCount) ?></span>
+            <?php endif; ?>
+          </div>
+        </a>
 
-<a class="<?= activeClass('spareparts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
-  <div class="l">
-    <i class="bi bi-tools"></i><span>قطع الغيار</span>
-    <?php if (!empty($lowStockSpareCount)): ?>
-      <span class="badge bg-warning text-dark ms-auto"><?= htmlspecialchars($lowStockSpareCount) ?></span>
-    <?php endif; ?>
-  </div>
-</a>
+        <a class="<?= activeClass('spareparts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
+          <div class="l">
+            <i class="bi bi-tools"></i><span>قطع الغيار</span>
+            <?php if (!empty($lowStockSpareCount)): ?>
+              <span class="badge bg-warning text-dark ms-auto"><?= htmlspecialchars($lowStockSpareCount) ?></span>
+            <?php endif; ?>
+          </div>
+        </a>
 
         <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر">
-  <div class="l">
-    <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
-    <?php if (!empty($openTicketsCount)): ?>
-      <span class="badge bg-danger ms-auto"><?= htmlspecialchars($openTicketsCount) ?></span>
-    <?php endif; ?>
-  </div>
-</a>
+          <div class="l">
+            <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
+            <?php if (!empty($openTicketsCount)): ?>
+              <span class="badge bg-danger ms-auto"><?= htmlspecialchars($openTicketsCount) ?></span>
+            <?php endif; ?>
+          </div>
+        </a>
 
+        <!-- قسم التقارير والتقارير المحفوظة -->
+        <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
+          <div class="l"><i class="bi bi-bar-chart"></i><span>التقارير</span></div>
+        </a>
+        <?php
+          $curRepType = (string)($_GET['type'] ?? 'assets');
+          $isRepPage  = isActive('reports');
+          $menuSavedReports = [];
+          if ($logged && class_exists('Report')) {
+            try {
+              $menuSavedReports = (new Report())->getSavedReports((int)($_SESSION['user_id'] ?? 0));
+            } catch (Throwable $e) {}
+          }
+        ?>
+        <div class="ps-3 pe-2 mb-1" style="border-right: 2px solid rgba(139,124,255,0.35); margin-right: 18px;">
+          <a class="<?= ($isRepPage && $curRepType === 'assets') ? 'active' : '' ?>" href="index.php?page=reports/index&type=assets" data-label="تقرير جرد الأصول" style="font-size:0.84rem; padding:6px 10px;">
+            <div class="l"><i class="bi bi-pc-display"></i><span>جرد الأصول</span></div>
+          </a>
+          <a class="<?= ($isRepPage && $curRepType === 'spareparts') ? 'active' : '' ?>" href="index.php?page=reports/index&type=spareparts" data-label="تقرير قطع الغيار" style="font-size:0.84rem; padding:6px 10px;">
+            <div class="l"><i class="bi bi-tools"></i><span>مخزون القطع</span></div>
+          </a>
+          <a class="<?= ($isRepPage && $curRepType === 'tickets') ? 'active' : '' ?>" href="index.php?page=reports/index&type=tickets" data-label="تقرير التذاكر" style="font-size:0.84rem; padding:6px 10px;">
+            <div class="l"><i class="bi bi-ticket-perforated"></i><span>تقرير التذاكر</span></div>
+          </a>
+          <a class="<?= ($isRepPage && $curRepType === 'custody') ? 'active' : '' ?>" href="index.php?page=reports/index&type=custody" data-label="تقرير عهد الموظفين" style="font-size:0.84rem; padding:6px 10px;">
+            <div class="l"><i class="bi bi-person-badge"></i><span>عُهد الموظفين</span></div>
+          </a>
 
-        <!-- Added Reports link -->
-<a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index"
-   data-label="التقارير">
-  <div class="l"><i class="bi bi-bar-chart"></i><span>التقارير</span></div>
-</a>
-
+          <?php foreach ($menuSavedReports as $msr): ?>
+            <?php
+              $msrFilters = json_decode((string)($msr->filters_json ?? '{}'), true);
+              if (!is_array($msrFilters)) $msrFilters = [];
+              $msrHref = 'index.php?' . http_build_query(array_merge([
+                  'page' => 'reports/index',
+                  'type' => $msr->report_type ?? 'assets',
+              ], array_filter($msrFilters)));
+            ?>
+            <a href="<?= htmlspecialchars($msrHref, ENT_QUOTES, 'UTF-8') ?>"
+               data-label="<?= htmlspecialchars((string)$msr->title, ENT_QUOTES, 'UTF-8') ?>"
+               style="font-size:0.82rem; padding:6px 10px; color:#8B7CFF;">
+              <div class="l"><i class="bi bi-bookmark-fill"></i><span><?= htmlspecialchars((string)$msr->title, ENT_QUOTES, 'UTF-8') ?></span></div>
+            </a>
+          <?php endforeach; ?>
+        </div>
 
         <?php if ($logged && $canLocations): ?>
           <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع">
@@ -272,17 +450,27 @@ $userEmail = $_SESSION['user_email'] ?? '';
         <?php endif; ?>
 
         <?php if ($logged && function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())): ?>
-  <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="الموظفين المستخدمين">
-    <div class="l">
-      <i class="bi bi-people"></i><span>الموظفين</span>
-      <?php if (!empty($usersCount)): ?>
-        <span class="badge bg-success ms-auto"><?= htmlspecialchars($usersCount) ?></span>
-      <?php endif; ?>
-    </div>
-  </a>
-  </div>
-<?php endif; ?>
+          <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="الموظفين المستخدمين">
+            <div class="l">
+              <i class="bi bi-people"></i><span>الموظفين</span>
+              <?php if (!empty($usersCount)): ?>
+                <span class="badge bg-success ms-auto"><?= htmlspecialchars($usersCount) ?></span>
+              <?php endif; ?>
+            </div>
+          </a>
+        <?php endif; ?>
 
+        <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
+          <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="index.php?page=users/requests" data-label="طلبات التسجيل">
+            <div class="l">
+              <i class="bi bi-person-check"></i><span>طلبات التسجيل</span>
+              <?php if ($navPending > 0): ?>
+                <span class="badge bg-warning text-dark ms-auto"><?= (int)$navPending ?></span>
+              <?php endif; ?>
+            </div>
+          </a>
+        <?php endif; ?>
+      </div>
 
       <div class="panel-sec-title">التفضيلات</div>
       <div class="menu">
@@ -296,15 +484,22 @@ $userEmail = $_SESSION['user_email'] ?? '';
           <div class="l"><i class="bi bi-moon-stars"></i><span>الوضع الليلي</span></div>
         </a>
         <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة">
-  <div class="l"><i class="bi bi-question-circle"></i><span>المساعدة</span></div>
-</a>
-
+          <div class="l"><i class="bi bi-question-circle"></i><span>المساعدة</span></div>
+        </a>
       </div>
 
       <div class="panel-footer">
         <div class="user-card">
           <div class="user-mini">
-            <div class="user-avatar"><?php echo htmlspecialchars(mb_substr(trim((string)$userName), 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?></div>
+            <div class="user-avatar" style="overflow:hidden;">
+              <?php if ($hasAvatar): ?>
+                <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
+                     alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
+                     style="width:100%;height:100%;object-fit:cover;display:block;">
+              <?php else: ?>
+                <?php echo htmlspecialchars(mb_substr(trim((string)$userName), 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
+              <?php endif; ?>
+            </div>
             <div class="user-info">
               <div class="n"><?php echo htmlspecialchars((string)$userName, ENT_QUOTES, 'UTF-8'); ?></div>
               <div class="e"><?php echo htmlspecialchars((string)$userEmail, ENT_QUOTES, 'UTF-8'); ?></div>
@@ -350,6 +545,17 @@ $userEmail = $_SESSION['user_email'] ?? '';
 
           <div class="d-flex align-items-center gap-2">
             <?php if ($logged): ?>
+              <a class="topbar-user-chip<?= isActive('users/profile') ? ' active' : '' ?> no-print"
+                 href="index.php?page=users/profile"
+                 title="الملف الشخصي">
+                <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
+                     alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
+                     class="topbar-user-avatar">
+                <span class="topbar-user-greeting">
+                  أهلاً، <strong><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></strong>
+                </span>
+              </a>
+
               <a class="btn btn-light border" style="border-radius:14px;" href="index.php?page=dashboard/index" title="الرجوع للوحة التحكم">
                 <i class="bi bi-house"></i>
               </a>
@@ -357,8 +563,6 @@ $userEmail = $_SESSION['user_email'] ?? '';
           </div>
         </div>
       </div>
-
-
 
       <!-- المحتوى الرئيسي -->
       <main class="site-content container-fluid py-3">

@@ -1905,6 +1905,98 @@ body.theme-dark .bg-danger-soft  { background-color: rgba(239, 68, 68, 0.18);  c
 body.theme-dark .bg-warning-soft { background-color: rgba(245, 158, 11, 0.20); color: #FBBF24; }
 [data-theme="dark"] .bg-success-soft,
 body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); color: #34D399; }
+
+/* ===== كبسولة الترحيب والصورة الشخصية في الشريط العلوي ===== */
+.topbar-user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px 5px 6px;
+  border-radius: 999px;
+  background-color: var(--surface-sub, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  color: var(--text, #0f172a) !important;
+  text-decoration: none !important;
+  font-size: 0.88rem;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.topbar-user-chip:hover,
+.topbar-user-chip.active {
+  border-color: rgba(139, 124, 255, 0.6);
+  box-shadow: 0 6px 18px rgba(138, 63, 252, 0.16);
+  transform: translateY(-1px);
+}
+
+.topbar-user-avatar {
+  width: 34px !important;
+  height: 34px !important;
+  max-width: 34px !important;
+  max-height: 34px !important;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #8B7CFF;
+  flex-shrink: 0;
+}
+
+.topbar-user-greeting {
+  color: var(--muted, #64748b);
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-user-greeting strong {
+  color: var(--text, #0f172a);
+  font-weight: 800;
+}
+
+@media (max-width: 576px) {
+  .topbar-user-greeting {
+    max-width: 110px;
+    font-size: 0.8rem;
+  }
+}
+
+/* ===== تثبيت شريط الأيقونات اليمين وبداية المحتوى تحت الهيدر ===== */
+@media (min-width: 992px) {
+  .app-shell > .app-rail {
+    display: flex !important;
+    flex: 0 0 68px !important;
+    width: 68px !important;
+    min-width: 68px !important;
+  }
+}
+
+.app-shell > .app-content {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  align-items: stretch !important;
+  min-height: 100vh !important;
+}
+
+.app-shell .app-topbar {
+  flex: 0 0 auto !important;
+  margin-bottom: 0 !important;
+}
+
+.app-shell main.site-content {
+  display: block !important;
+  flex: 1 0 auto !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 1.25rem !important;
+}
+
+.app-shell .app-footer {
+  flex: 0 0 auto !important;
+  margin-top: auto !important;
+}
+
 @media print {
   .app-rail, .app-panel, .app-topbar, .app-footer, .no-print {
     display: none !important;

@@ -1,0 +1,3 @@
+app/helpers/mail_helper.php
+public/uploads/avatars/*
+!public/uploads/avatars/.gitkeep
