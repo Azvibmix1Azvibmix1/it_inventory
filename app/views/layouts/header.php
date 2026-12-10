@@ -237,6 +237,8 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       }
     }
 
+    
+
     .app-shell > .app-content {
       flex: 1 1 auto !important;
       min-width: 0 !important;
@@ -290,17 +292,22 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <i class="bi bi-ticket-perforated"></i>
       </button>
 
+        <?php if ($logged && $canLocations): ?>
+        <button class="rail-btn<?= activeClass('locations') ?>" title="المواقع" onclick="location.href='index.php?page=locations/index'">
+          <i class="bi bi-geo-alt"></i>
+        </button>
+      <?php endif; ?>
+
+      <button class="rail-btn<?= activeClass('actions') ?>" title="الإجراءات" onclick="location.href='index.php?page=actions/index'">
+  <i class="bi bi-clock-history"></i>
+</button>
       <!-- Added Reports button -->
       <button class="rail-btn<?= activeClass('reports') ?>" title="التقارير"
               onclick="location.href='index.php?page=reports/index'">
         <i class="bi bi-bar-chart"></i>
       </button>
 
-      <?php if ($logged && $canLocations): ?>
-        <button class="rail-btn<?= activeClass('locations') ?>" title="المواقع" onclick="location.href='index.php?page=locations/index'">
-          <i class="bi bi-geo-alt"></i>
-        </button>
-      <?php endif; ?>
+    
 
       <?php if ($logged && function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())): ?>
         <?php
@@ -397,6 +404,10 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
             <?php endif; ?>
           </div>
         </a>
+
+        <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="الإجراءات سجل الحركة">
+  <div class="l"><i class="bi bi-clock-history"></i><span>الإجراءات</span></div>
+</a>
 
         <!-- قسم التقارير والتقارير المحفوظة -->
         <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">

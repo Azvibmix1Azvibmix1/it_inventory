@@ -1,6 +1,10 @@
 <?php
 // app/controllers/SparePartsController.php
 
+if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+  require_once APPROOT . '/models/ActionLog.php';
+}
+
 class SparePartsController extends Controller
 {
   private $spareModel;
@@ -16,136 +20,153 @@ class SparePartsController extends Controller
     $this->locationModel = $this->model('Location');
   }
 
-  public function index() {
-  // اجلب كل القطع
-  $allParts = method_exists($this->spareModel, 'getParts')
-    ? $this->spareModel->getParts()
-    : (method_exists($this->spareModel, 'getAll') ? $this->spareModel->getAll() : []);
+  private function resolveLocationName(?int $locId): ?string
+  {
+    if (!$locId || $locId <= 0) {
+      return null;
+    }
+    try {
+      if (method_exists($this->locationModel, 'getLocationById')) {
+        $loc = $this->locationModel->getLocationById($locId);
+        if ($loc) {
+          return (string)($loc->name_ar ?? $loc->name ?? "#{$locId}");
+        }
+      }
+      $all = $this->locationModel->getAll();
+      foreach ($all as $l) {
+        if ((int)($l->id ?? 0) === $locId) {
+          return (string)($l->name_ar ?? $l->name ?? "#{$locId}");
+        }
+      }
+    } catch (Throwable $e) {}
+    return "#{$locId}";
+  }
 
-  if (!is_array($allParts)) $allParts = [];
+  public function index()
+  {
+    // اجلب كل القطع
+    $allParts = method_exists($this->spareModel, 'getParts')
+      ? $this->spareModel->getParts()
+      : (method_exists($this->spareModel, 'getAll') ? $this->spareModel->getAll() : []);
 
-  // فلاتر GET
-  $q = trim($_GET['q'] ?? '');
-  $locationId = (int)($_GET['location_id'] ?? 0);   // 0 = الكل
-  $status = trim($_GET['status'] ?? '');            // '', 'ok', 'low', 'out'
+    if (!is_array($allParts)) $allParts = [];
 
-  // فلترة
-  $parts = array_values(array_filter($allParts, function($p) use ($q, $locationId, $status) {
-    $name = mb_strtolower((string)($p->name ?? ''));
-    $pn   = mb_strtolower((string)($p->part_number ?? ''));
-    $qty  = (int)($p->quantity ?? 0);
-    $min  = (int)($p->min_quantity ?? 0);
-    $loc  = (int)($p->location_id ?? 0);
+    // فلاتر GET
+    $q = trim($_GET['q'] ?? '');
+    $locationId = (int)($_GET['location_id'] ?? 0);   // 0 = الكل
+    $status = trim($_GET['status'] ?? '');            // '', 'ok', 'low', 'out'
 
-    // بحث بالاسم أو PN
-    if ($q !== '') {
-      $qq = mb_strtolower($q);
-      if (mb_strpos($name, $qq) === false && mb_strpos($pn, $qq) === false) {
+    // فلترة
+    $parts = array_values(array_filter($allParts, function($p) use ($q, $locationId, $status) {
+      $name = mb_strtolower((string)($p->name ?? ''));
+      $pn   = mb_strtolower((string)($p->part_number ?? ''));
+      $qty  = (int)($p->quantity ?? 0);
+      $min  = (int)($p->min_quantity ?? 0);
+      $loc  = (int)($p->location_id ?? 0);
+
+      // بحث بالاسم أو PN
+      if ($q !== '') {
+        $qq = mb_strtolower($q);
+        if (mb_strpos($name, $qq) === false && mb_strpos($pn, $qq) === false) {
+          return false;
+        }
+      }
+
+      // فلتر الموقع
+      if ($locationId > 0 && $loc !== $locationId) {
         return false;
       }
+
+      // فلتر الحالة
+      if ($status === 'out') {
+        if ($qty > 0) return false;
+      } elseif ($status === 'low') {
+        if (!($qty > 0 && $qty <= $min)) return false;
+      } elseif ($status === 'ok') {
+        if (!($qty > $min)) return false;
+      }
+
+      return true;
+    }));
+
+    // احصائيات على النتائج بعد الفلترة
+    $totalParts = count($parts);
+    $outOfStock = 0;
+    $lowStock   = 0;
+
+    foreach ($parts as $part) {
+      $qty = (int)($part->quantity ?? 0);
+      $min = (int)($part->min_quantity ?? 0);
+      if ($qty <= 0) $outOfStock++;
+      elseif ($qty <= $min) $lowStock++;
     }
 
-    // فلتر الموقع
-    if ($locationId > 0 && $loc !== $locationId) {
-      return false;
-    }
+    // مواقع (للقائمة المنسدلة)
+    $locations = $this->locationModel->getAll();
+    $sort = trim($_GET['sort'] ?? 'name');   // name, qty, location, status
+    $dir  = strtolower(trim($_GET['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
 
-    // فلتر الحالة
-    if ($status === 'out') {
-      if ($qty > 0) return false;
-    } elseif ($status === 'low') {
-      if (!($qty > 0 && $qty <= $min)) return false;
-    } elseif ($status === 'ok') {
-      if (!($qty > $min)) return false;
-    }
+    usort($parts, function($a, $b) use ($sort, $dir) {
+      $cmp = 0;
 
-    return true;
-  }));
+      if ($sort === 'qty') {
+        $cmp = ((int)($a->quantity ?? 0)) <=> ((int)($b->quantity ?? 0));
+      } elseif ($sort === 'location') {
+        $cmp = strcmp((string)($a->location_name ?? ''), (string)($b->location_name ?? ''));
+        if ($cmp === 0) $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
+      } elseif ($sort === 'status') {
+        $qa = (int)($a->quantity ?? 0); $ma = (int)($a->min_quantity ?? 0);
+        $qb = (int)($b->quantity ?? 0); $mb = (int)($b->min_quantity ?? 0);
+        $sa = ($qa <= 0) ? 0 : (($qa <= $ma) ? 1 : 2);
+        $sb = ($qb <= 0) ? 0 : (($qb <= $mb) ? 1 : 2);
+        $cmp = $sa <=> $sb;
+      } else { // name
+        $cmp = strcmp(mb_strtolower((string)($a->name ?? '')), mb_strtolower((string)($b->name ?? '')));
+      }
 
-  // احصائيات على النتائج بعد الفلترة
-  $totalParts = count($parts);
-  $outOfStock = 0;
-  $lowStock   = 0;
+      return $dir === 'desc' ? -$cmp : $cmp;
+    });
 
-  foreach ($parts as $part) {
-    $qty = (int)($part->quantity ?? 0);
-    $min = (int)($part->min_quantity ?? 0);
-    if ($qty <= 0) $outOfStock++;
-    elseif ($qty <= $min) $lowStock++;
+    // ====== PAGINATION ======
+    $perPage = 10;
+    $pageNum = (int)($_GET['p'] ?? 1);
+    if ($pageNum < 1) $pageNum = 1;
+
+    $totalRows = count($parts);
+    $totalPages = (int)ceil($totalRows / $perPage);
+    if ($totalPages < 1) $totalPages = 1;
+    if ($pageNum > $totalPages) $pageNum = $totalPages;
+
+    $offset = ($pageNum - 1) * $perPage;
+    $partsPage = array_slice($parts, $offset, $perPage);
+
+    $parts = $partsPage;
+
+    $pagination = [
+      'page' => $pageNum,
+      'per_page' => $perPage,
+      'total_rows' => $totalRows,
+      'total_pages' => $totalPages,
+    ];
+
+    $data = [
+      'parts'        => $parts,
+      'total_parts'  => $totalParts,
+      'out_of_stock' => $outOfStock,
+      'low_stock'    => $lowStock,
+      'pagination'   => $pagination,
+      'filters'      => [
+        'q'           => $q,
+        'location_id' => $locationId,
+        'status'      => $status,
+        'sort'        => $sort,
+        'dir'         => $dir,
+      ],
+      'locations'    => $locations,
+    ];
+
+    $this->view('spare_parts/index', $data);
   }
-
-  // مواقع (للقائمة المنسدلة)
-  $locations = $this->locationModel->getAll();
-$sort = trim($_GET['sort'] ?? 'name');   // name, qty, location, status
-$dir  = strtolower(trim($_GET['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
-
-usort($parts, function($a, $b) use ($sort, $dir) {
-  $cmp = 0;
-
-  if ($sort === 'qty') {
-    $cmp = ((int)($a->quantity ?? 0)) <=> ((int)($b->quantity ?? 0));
-  } elseif ($sort === 'location') {
-    $cmp = strcmp((string)($a->location_name ?? ''), (string)($b->location_name ?? ''));
-    // إذا ما عندك location_name خليها id:
-    if ($cmp === 0) $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
-  } elseif ($sort === 'status') {
-    // out=0, low=1, ok=2
-    $qa = (int)($a->quantity ?? 0); $ma = (int)($a->min_quantity ?? 0);
-    $qb = (int)($b->quantity ?? 0); $mb = (int)($b->min_quantity ?? 0);
-    $sa = ($qa <= 0) ? 0 : (($qa <= $ma) ? 1 : 2);
-    $sb = ($qb <= 0) ? 0 : (($qb <= $mb) ? 1 : 2);
-    $cmp = $sa <=> $sb;
-  } else { // name
-    $cmp = strcmp(mb_strtolower((string)($a->name ?? '')), mb_strtolower((string)($b->name ?? '')));
-  }
-
-  return $dir === 'desc' ? -$cmp : $cmp;
-});
-
-// ====== PAGINATION ======
-$perPage = 10;
-$pageNum = (int)($_GET['p'] ?? 1);
-if ($pageNum < 1) $pageNum = 1;
-
-$totalRows = count($parts);
-$totalPages = (int)ceil($totalRows / $perPage);
-if ($totalPages < 1) $totalPages = 1;
-if ($pageNum > $totalPages) $pageNum = $totalPages;
-
-$offset = ($pageNum - 1) * $perPage;
-$partsPage = array_slice($parts, $offset, $perPage);
-
-// استبدل parts اللي يروح للواجهة بنسخة الصفحة فقط
-$parts = $partsPage;
-
-// خزّن معلومات الصفحات للواجهة
-$pagination = [
-  'page' => $pageNum,
-  'per_page' => $perPage,
-  'total_rows' => $totalRows,
-  'total_pages' => $totalPages,
-];
-
-
-$data = [
-    'parts'        => $parts,
-    'total_parts'  => $totalParts,
-    'out_of_stock' => $outOfStock,
-    'low_stock'    => $lowStock,
-    'pagination'   => $pagination,
-    'filters'      => [
-      'q'           => $q,
-      'location_id' => $locationId,
-      'status'      => $status,
-      'sort'        => $sort,
-      'dir'         => $dir,
-    ],
-    'locations'    => $locations,
-  ];
-
-  $this->view('spare_parts/index', $data);
-}
-
 
   public function add()
   {
@@ -170,6 +191,22 @@ $data = [
 
       if (empty($data['name_err'])) {
         if ($this->spareModel->add($data)) {
+          if (class_exists('ActionLog')) {
+            $initQty = (int)$data['quantity'];
+            $itemTitle = $data['name'] . ($data['part_number'] !== '' ? ' (' . $data['part_number'] . ')' : '');
+            ActionLog::record([
+              'module'        => 'spare_parts',
+              'action_type'   => 'create',
+              'item_name'     => $itemTitle,
+              'location_id'   => $data['location_id'],
+              'location_name' => $this->resolveLocationName($data['location_id']),
+              'qty_before'    => 0,
+              'qty_change'    => $initQty,
+              'qty_after'     => $initQty,
+              'note'          => $data['description'] !== '' ? $data['description'] : 'إضافة قطعة غيار جديدة للمخزون',
+            ]);
+          }
+
           flash('part_message', 'تم إضافة قطعة الغيار بنجاح');
           redirect('index.php?page=SpareParts/index');
           return;
@@ -216,6 +253,12 @@ $data = [
       verify_csrf('index.php?page=spareparts/index');
       $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
 
+      // نجيب بيانات القطعة القديمة قبل التعديل عشان نحسب فرق الكمية بدقة
+      $oldPart = method_exists($this->spareModel, 'getPartById')
+        ? $this->spareModel->getPartById($id)
+        : null;
+      $oldQty = $oldPart ? (int)($oldPart->quantity ?? 0) : 0;
+
       $data = [
         'id' => $id,
         'name' => trim($_POST['name'] ?? ''),
@@ -235,6 +278,31 @@ $data = [
       }
 
       if ($this->spareModel->update($data)) {
+        $newQty = (int)$data['quantity'];
+        $diff   = $newQty - $oldQty;
+        $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+
+        // لو تغيّرت الكمية نسجلها في حركات القطعة + صفحة الإجراءات
+        if ($diff !== 0 && method_exists($this->spareModel, 'addMovement')) {
+          $this->spareModel->addMovement($id, $data['location_id'], $diff, 'تعديل الكمية من صفحة التعديل', $createdBy);
+        }
+
+        if (class_exists('ActionLog')) {
+          $itemTitle = $data['name'] . ($data['part_number'] !== '' ? ' (' . $data['part_number'] . ')' : '');
+          ActionLog::record([
+            'module'        => 'spare_parts',
+            'action_type'   => $diff > 0 ? 'restock' : ($diff < 0 ? 'dispense' : 'update'),
+            'item_id'       => $id,
+            'item_name'     => $itemTitle,
+            'location_id'   => $data['location_id'],
+            'location_name' => $this->resolveLocationName($data['location_id']),
+            'qty_before'    => $diff !== 0 ? $oldQty : null,
+            'qty_change'    => $diff !== 0 ? $diff : null,
+            'qty_after'     => $diff !== 0 ? $newQty : null,
+            'note'          => $diff !== 0 ? 'تعديل كمية القطعة من صفحة التعديل' : 'تعديل بيانات القطعة',
+          ]);
+        }
+
         flash('part_message', 'تم تحديث قطعة الغيار بنجاح');
         redirect('index.php?page=SpareParts/index');
         return;
@@ -269,37 +337,55 @@ $data = [
     $this->view('spare_parts/edit', $data);
   }
 
-  public function delete($id = null) {
-  if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    verify_csrf('index.php?page=spareparts/index');
-    redirect('index.php?page=spareparts/index');
-    return;
-  }
+  public function delete($id = null)
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      verify_csrf('index.php?page=spareparts/index');
+      redirect('index.php?page=spareparts/index');
+      return;
+    }
 
-  $returnTo = trim($_POST['return_to'] ?? '');
+    $returnTo = trim($_POST['return_to'] ?? '');
 
-  $id = $id ?? ($_POST['id'] ?? ($_GET['id'] ?? null));
-  $id = (int)$id;
+    $id = $id ?? ($_POST['id'] ?? ($_GET['id'] ?? null));
+    $id = (int)$id;
 
-  if ($id <= 0) {
-    flash('part_message', 'معرّف غير صحيح', 'alert alert-danger');
+    if ($id <= 0) {
+      flash('part_message', 'معرّف غير صحيح', 'alert alert-danger');
+      redirect($returnTo ?: 'index.php?page=spareparts/index');
+      return;
+    }
+
+    $part = method_exists($this->spareModel, 'getPartById')
+      ? $this->spareModel->getPartById($id)
+      : null;
+
+    if ($this->spareModel->delete($id)) {
+      if ($part && class_exists('ActionLog')) {
+        $pLocId = !empty($part->location_id) ? (int)$part->location_id : null;
+        $pQty   = (int)($part->quantity ?? 0);
+        ActionLog::record([
+          'module'        => 'spare_parts',
+          'action_type'   => 'delete',
+          'item_id'       => $id,
+          'item_name'     => (string)($part->name ?? "قطعة #{$id}"),
+          'location_id'   => $pLocId,
+          'location_name' => $this->resolveLocationName($pLocId),
+          'qty_before'    => $pQty,
+          'qty_change'    => -$pQty,
+          'qty_after'     => 0,
+          'note'          => 'حذف قطعة الغيار من المخزون',
+        ]);
+      }
+
+      flash('part_message', 'تم حذف القطعة');
+      redirect($returnTo ?: 'index.php?page=spareparts/index');
+      return;
+    }
+
+    flash('part_message', 'فشل حذف القطعة', 'alert alert-danger');
     redirect($returnTo ?: 'index.php?page=spareparts/index');
-    return;
   }
-
-  if ($this->spareModel->delete($id)) {
-    flash('part_message', 'تم حذف القطعة');
-    redirect($returnTo ?: 'index.php?page=spareparts/index');
-    return;
-  }
-
-  flash('part_message', 'فشل حذف القطعة', 'alert alert-danger');
-  redirect($returnTo ?: 'index.php?page=spareparts/index');
-}
-
-
-
-
 
   /**
    * تعديل سريع للكمية (توريد/صرف) + تسجيل حركة
@@ -338,8 +424,10 @@ $data = [
     }
 
     $partLocId = (int)($part->location_id ?? 0);
+    $oldQty    = (int)($part->quantity ?? 0);
+    $newQty    = $oldQty + $delta;
 
-    // صلاحية تعديل الموقع (لو عندك الدالة)
+    // صلاحية تعديل الموقع
     if ($partLocId > 0 && function_exists('requireLocationPermission')) {
       requireLocationPermission($partLocId, 'edit', $returnTo ?: 'index.php?page=spareParts/index');
     }
@@ -350,7 +438,6 @@ $data = [
       : false;
 
     if ($ok) {
-      // سجل الحركة (مين سوّاها)
       $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
       $useLoc = $partLocId > 0 ? $partLocId : ($locationId > 0 ? $locationId : null);
 
@@ -358,461 +445,194 @@ $data = [
         $this->spareModel->addMovement($id, $useLoc, $delta, $note, $createdBy);
       }
 
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module'        => 'spare_parts',
+          'action_type'   => $delta > 0 ? 'restock' : 'dispense',
+          'item_id'       => $id,
+          'item_name'     => (string)($part->name ?? "قطعة #{$id}"),
+          'location_id'   => $useLoc,
+          'location_name' => $this->resolveLocationName($useLoc),
+          'qty_before'    => $oldQty,
+          'qty_change'    => $delta,
+          'qty_after'     => $newQty,
+          'note'          => $note !== '' ? $note : ($delta > 0 ? 'توريد كمية للمخزون' : 'صرف كمية من المخزون'),
+        ]);
+      }
+
       flash('part_message', 'تم تحديث الكمية بنجاح');
     } else {
       flash('part_message', 'فشل تحديث الكمية', 'alert alert-danger');
     }
 
-    // ✅ Redirect آمن: نخلي الرجوع فقط داخل مشروعك (index.php ...)
-$returnTo = trim($returnTo);
-if ($returnTo !== '') {
-  // اسمح فقط بالرجوع داخل النظام (بدون روابط خارجية)
-  $isSafe =
-    str_starts_with($returnTo, 'index.php') ||
-    str_starts_with($returnTo, '/it_inventory/public/index.php') ||  // إذا مسارك كذا
-    str_contains($returnTo, 'index.php?page=');
+    $returnTo = trim($returnTo);
+    if ($returnTo !== '') {
+      $isSafe =
+        str_starts_with($returnTo, 'index.php') ||
+        str_starts_with($returnTo, '/it_inventory/public/index.php') ||
+        str_contains($returnTo, 'index.php?page=');
 
-  if ($isSafe) {
-    redirect($returnTo);
-    return;
-  }
-}
+      if ($isSafe) {
+        redirect($returnTo);
+        return;
+      }
+    }
 
-// fallback
-if ($locationId > 0) {
-  redirect("index.php?page=locations/edit&id={$locationId}");
-  return;
-}
+    if ($locationId > 0) {
+      redirect("index.php?page=locations/edit&id={$locationId}");
+      return;
+    }
 
-redirect('index.php?page=spareParts/index');
-return;
-
-  }
-
-  
-
-  /**
- * نقل قطعة لموقع آخر + تسجيل حركة (delta=0)
- * POST: id, to_location_id, return_to
- */
-public function transfer() {
-  if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect('index.php?page=spareParts/index');
     return;
   }
 
-  $id = (int)($_POST['id'] ?? 0);
-  $toLocationId = (int)($_POST['to_location_id'] ?? 0);
-  $returnTo = trim($_POST['return_to'] ?? '');
+  /**
+   * نقل قطعة لموقع آخر + تسجيل حركة
+   * POST: id, to_location_id, return_to
+   */
+  public function transfer()
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect('index.php?page=spareParts/index');
+      return;
+    }
 
-  if ($id <= 0 || $toLocationId <= 0) {
-    flash('part_message', 'بيانات غير صحيحة', 'alert alert-danger');
-    redirect($returnTo ?: 'index.php?page=spareParts/index');
-    return;
-  }
+    $id = (int)($_POST['id'] ?? 0);
+    $toLocationId = (int)($_POST['to_location_id'] ?? 0);
+    $returnTo = trim($_POST['return_to'] ?? '');
 
-  $part = method_exists($this->spareModel, 'getPartById') ? $this->spareModel->getPartById($id) : null;
-  if (!$part) {
-    flash('part_message', 'القطعة غير موجودة', 'alert alert-danger');
-    redirect($returnTo ?: 'index.php?page=spareParts/index');
-    return;
-  }
+    if ($id <= 0 || $toLocationId <= 0) {
+      flash('part_message', 'بيانات غير صحيحة', 'alert alert-danger');
+      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      return;
+    }
 
-  $fromLocId = (int)($part->location_id ?? 0);
-  if ($fromLocId > 0 && $toLocationId === $fromLocId) {
-    flash('part_message', 'اختر موقع مختلف للنقل', 'alert alert-warning');
-    redirect($returnTo ?: 'index.php?page=spareParts/index');
-    return;
-  }
+    $part = method_exists($this->spareModel, 'getPartById') ? $this->spareModel->getPartById($id) : null;
+    if (!$part) {
+      flash('part_message', 'القطعة غير موجودة', 'alert alert-danger');
+      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      return;
+    }
 
-  // صلاحية (لو عندك الدالة)
-  if ($fromLocId > 0 && function_exists('requireLocationPermission')) {
-    requireLocationPermission($fromLocId, 'edit', $returnTo ?: 'index.php?page=spareParts/index');
-  }
+    $fromLocId = (int)($part->location_id ?? 0);
+    if ($fromLocId > 0 && $toLocationId === $fromLocId) {
+      flash('part_message', 'اختر موقع مختلف للنقل', 'alert alert-warning');
+      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      return;
+    }
 
-  $ok = method_exists($this->spareModel, 'transferLocation')
-    ? $this->spareModel->transferLocation($id, $toLocationId)
-    : false;
+    if ($fromLocId > 0 && function_exists('requireLocationPermission')) {
+      requireLocationPermission($fromLocId, 'edit', $returnTo ?: 'index.php?page=spareParts/index');
+    }
 
-  if ($ok) {
-    $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+    $ok = method_exists($this->spareModel, 'transferLocation')
+      ? $this->spareModel->transferLocation($id, $toLocationId)
+      : false;
 
-    // سجل حركة في الموقع القديم + الجديد (delta=0)
-    if (method_exists($this->spareModel, 'addMovement')) {
-      if ($fromLocId > 0) {
-        $this->spareModel->addMovement($id, $fromLocId, 0, "نقل إلى موقع #{$toLocationId}", $createdBy);
+    if ($ok) {
+      $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+      $fromName  = $this->resolveLocationName($fromLocId) ?? 'غير محدد';
+      $toName    = $this->resolveLocationName($toLocationId) ?? "#{$toLocationId}";
+      $curQty    = (int)($part->quantity ?? 0);
+
+      if (method_exists($this->spareModel, 'addMovement')) {
+        if ($fromLocId > 0) {
+          $this->spareModel->addMovement($id, $fromLocId, 0, "نقل إلى {$toName}", $createdBy);
+        }
+        $this->spareModel->addMovement($id, $toLocationId, 0, "نقل من {$fromName}", $createdBy);
       }
-      $this->spareModel->addMovement($id, $toLocationId, 0, "نقل من موقع #{$fromLocId}", $createdBy);
-    }
 
-    flash('part_message', 'تم نقل القطعة بنجاح');
-  } else {
-    flash('part_message', 'فشل نقل القطعة', 'alert alert-danger');
-  }
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module'        => 'spare_parts',
+          'action_type'   => 'transfer',
+          'item_id'       => $id,
+          'item_name'     => (string)($part->name ?? "قطعة #{$id}"),
+          'location_id'   => $toLocationId,
+          'location_name' => $toName,
+          'qty_before'    => $curQty,
+          'qty_change'    => 0,
+          'qty_after'     => $curQty,
+          'note'          => "نقل القطعة من ({$fromName}) إلى ({$toName})",
+        ]);
+      }
 
-  redirect($returnTo ?: 'index.php?page=spareParts/index');
-}
-
-
-// JSON endpoint: movements
-public function movements($id = null): void
-{
-  header('Content-Type: application/json; charset=utf-8');
-  if (ob_get_length()) { @ob_clean(); }
-
-  $id = $id ?? ($_GET['id'] ?? 0);
-  $id = (int)$id;
-
-  if ($id <= 0) {
-    echo json_encode(['ok' => false, 'message' => 'ID غير صحيح'], JSON_UNESCAPED_UNICODE);
-    exit;
-  }
-
-  // بيانات القطعة
-  $part = method_exists($this->spareModel, 'getPartById')
-    ? $this->spareModel->getPartById($id)
-    : null;
-
-  if (!$part) {
-    echo json_encode(['ok' => false, 'message' => 'القطعة غير موجودة'], JSON_UNESCAPED_UNICODE);
-    exit;
-  }
-
-  // جلب الحركات
-  $moves = method_exists($this->spareModel, 'getMovementsByPart')
-    ? $this->spareModel->getMovementsByPart($id, 200)
-    : [];
-
-  $rows = [];
-  foreach ($moves as $m) {
-    $delta = (int)($m->delta ?? 0);
-
-    // نص الحركة
-    if ($delta === 0) {
-      $moveText = 'نقل';
-    } elseif ($delta > 0) {
-      $moveText = 'توريد +' . $delta;
+      flash('part_message', 'تم نقل القطعة بنجاح');
     } else {
-      $moveText = 'صرف ' . $delta;
+      flash('part_message', 'فشل نقل القطعة', 'alert alert-danger');
     }
 
-    // فصل التاريخ والوقت من created_at
-    $dt = (string)($m->created_at ?? '');
-    $ts = $dt ? strtotime($dt) : false;
-    $time = $ts ? date('H:i:s', $ts) : '';
-    $date = $ts ? date('Y-m-d', $ts) : '';
+    redirect($returnTo ?: 'index.php?page=spareParts/index');
+  }
 
-    // Fallback للأسماء إذا الاستعلام ما يرجعها
-    $locationText = (string)($m->location_name ?? '');
-    if ($locationText === '') {
-      $locId = (int)($m->location_id ?? 0);
-      $locationText = $locId > 0 ? ("موقع #{$locId}") : '-';
+  /**
+   * جلب سجل حركة قطعة غيار بصيغة JSON لنافذة المودال
+   */
+  public function movements()
+  {
+    if (ob_get_level() > 0) {
+      ob_end_clean();
+    }
+    header('Content-Type: application/json; charset=utf-8');
+
+    $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
+    if ($id <= 0) {
+      echo json_encode(['ok' => false, 'message' => 'معرّف القطعة غير صحيح'], JSON_UNESCAPED_UNICODE);
+      exit;
     }
 
-    $userText = (string)($m->user_name ?? '');
-    if ($userText === '') {
-      $uid = (int)($m->created_by ?? $m->user_id ?? 0);
-      $userText = $uid > 0 ? ("User #{$uid}") : '-';
-    }
-
-    $rows[] = [
-      // حقول منفصلة (أفضل للعرض)
-      'date'     => $date,
-      'time'     => $time,
-
-      // احتياط لو ودك تستخدمه لاحقًا
-      'time_full'=> $dt,
-
-      'move'     => $moveText,
-      'location' => $locationText,
-      'user'     => $userText,
-      'note'     => (string)($m->note ?? ''),
-    ];
-  }
-
-  echo json_encode([
-    'ok'   => true,
-    'part' => [
-      'id'   => (int)($part->id ?? $id),
-      'name' => (string)($part->name ?? ''),
-      'pn'   => (string)($part->part_number ?? ''),
-    ],
-    'rows' => $rows,
-  ], JSON_UNESCAPED_UNICODE);
-
-  exit;
-}
-
-public function movementsJson($id = null): void
-{
-  header('Content-Type: application/json; charset=utf-8');
-
-  // لو فيه أي output قبل JSON (warnings/spaces) نظّفه
-  if (ob_get_length()) { @ob_clean(); }
-
-  $id = $id ?? ($_GET['id'] ?? 0);
-  $id = (int)$id;
-
-  if ($id <= 0) {
-    echo json_encode(['ok' => false, 'message' => 'ID غير صحيح'], JSON_UNESCAPED_UNICODE);
-    return;
-  }
-
-  $part = method_exists($this->spareModel, 'getPartById')
-    ? $this->spareModel->getPartById($id)
-    : null;
-
-  if (!$part) {
-    echo json_encode(['ok' => false, 'message' => 'القطعة غير موجودة'], JSON_UNESCAPED_UNICODE);
-    return;
-  }
-
-  // جلب الحركات مع اسم الموقع واسم المستخدم
-  $rows = [];
-  if (method_exists($this->spareModel, 'getMovementsDetailed')) {
-    $rows = $this->spareModel->getMovementsDetailed($id);
-  } elseif (method_exists($this->spareModel, 'getMovementsByPart')) {
-    $rows = $this->spareModel->getMovementsByPart($id);
-  }
-
-  // توحيد شكل البيانات للـ JS
-  $moves = [];
-  foreach ($rows as $r) {
-    $moves[] = [
-      'time'     => (string)($r->created_at ?? $r->time ?? ''),
-      'delta'    => (int)($r->delta ?? 0),
-      'location' => (string)($r->location_name ?? $r->location ?? '-'),
-      'user'     => (string)($r->user_name ?? $r->user ?? '-'),
-      'note'     => (string)($r->note ?? ''),
-    ];
-  }
-
-  echo json_encode([
-    'ok' => true,
-    'part' => [
-      'id'   => (int)($part->id ?? $id),
-      'name' => (string)($part->name ?? ''),
-      'pn'   => (string)($part->part_number ?? ''),
-    ],
-    'movements' => $moves,
-  ], JSON_UNESCAPED_UNICODE);
-
-  return;
-}
-
-// ==============================
-// ✅ Excel الحقيقي (XLSX) + طباعة
-// ==============================
-
-/**
- * يرجّع القطع بعد الفلترة والترتيب (بدون Pagination)
- */
-private function getFilteredPartsFromRequest(): array
-{
-  // اجلب كل القطع
-  $allParts = method_exists($this->spareModel, 'getParts')
-    ? $this->spareModel->getParts()
-    : (method_exists($this->spareModel, 'getAll') ? $this->spareModel->getAll() : []);
-
-  if (!is_array($allParts)) $allParts = [];
-
-  // فلاتر GET
-  $q = trim($_GET['q'] ?? '');
-  $locationId = (int)($_GET['location_id'] ?? 0);
-  $status = trim($_GET['status'] ?? '');
-
-  $sort = trim($_GET['sort'] ?? 'name');
-  $dir  = strtolower(trim($_GET['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
-
-  // فلترة
-  $parts = array_values(array_filter($allParts, function($p) use ($q, $locationId, $status) {
-    $name = mb_strtolower((string)($p->name ?? ''));
-    $pn   = mb_strtolower((string)($p->part_number ?? ''));
-    $qLower = mb_strtolower($q);
-
-    if ($qLower !== '' && mb_strpos($name, $qLower) === false && mb_strpos($pn, $qLower) === false) return false;
-
-    $locId = (int)($p->location_id ?? 0);
-    if ($locationId > 0 && $locId !== $locationId) return false;
-
-    $qty = (int)($p->quantity ?? 0);
-    $min = (int)($p->min_quantity ?? 0);
-
-    if ($status === 'ok')  return $qty > $min;
-    if ($status === 'low') return $qty > 0 && $qty <= $min;
-    if ($status === 'out') return $qty <= 0;
-
-    return true;
-  }));
-
-  // ترتيب
-  usort($parts, function($a, $b) use ($sort, $dir) {
-    $cmp = 0;
-
-    if ($sort === 'qty') {
-      $cmp = ((int)($a->quantity ?? 0)) <=> ((int)($b->quantity ?? 0));
-    } elseif ($sort === 'location') {
-      $la = (string)($a->location_name_ar ?? $a->location_name_en ?? $a->location_name ?? '');
-      $lb = (string)($b->location_name_ar ?? $b->location_name_en ?? $b->location_name ?? '');
-      $cmp = strcmp($la, $lb);
-      if ($cmp === 0) $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
-    } elseif ($sort === 'status') {
-      $qa = (int)($a->quantity ?? 0); $ma = (int)($a->min_quantity ?? 0);
-      $qb = (int)($b->quantity ?? 0); $mb = (int)($b->min_quantity ?? 0);
-      $sa = ($qa <= 0) ? 0 : (($qa <= $ma) ? 1 : 2);
-      $sb = ($qb <= 0) ? 0 : (($qb <= $mb) ? 1 : 2);
-      $cmp = $sa <=> $sb;
+    $list = [];
+    if (method_exists($this->spareModel, 'getMovementsByPart')) {
+      $list = $this->spareModel->getMovementsByPart($id);
+    } elseif (method_exists($this->spareModel, 'getPartMovements')) {
+      $list = $this->spareModel->getPartMovements($id);
     } else {
-      $cmp = strcmp(mb_strtolower((string)($a->name ?? '')), mb_strtolower((string)($b->name ?? '')));
+      try {
+        $db = new Database();
+        $db->query("SELECT m.*, u.name AS user_name, l.name_ar AS location_name
+                    FROM spare_part_movements m
+                    LEFT JOIN users u ON m.created_by = u.id
+                    LEFT JOIN locations l ON m.location_id = l.id
+                    WHERE m.spare_part_id = :pid
+                    ORDER BY m.id DESC LIMIT 50");
+        $db->bind(':pid', $id);
+        $list = $db->resultSet() ?: [];
+      } catch (Throwable $e) {
+        $list = [];
+      }
     }
 
-    return $dir === 'desc' ? -$cmp : $cmp;
-  });
+    $rows = [];
+    foreach ((array)$list as $m) {
+      $dtStr = (string)($m->created_at ?? $m->time_full ?? '');
+      $ts    = $dtStr !== '' ? strtotime($dtStr) : false;
+      $delta = (int)($m->delta ?? $m->qty_change ?? 0);
 
-  return $parts;
-}
+      if (!empty($m->move)) {
+        $moveLabel = (string)$m->move;
+      } elseif ($delta > 0) {
+        $moveLabel = "توريد +{$delta}";
+      } elseif ($delta < 0) {
+        $moveLabel = "صرف {$delta}";
+      } else {
+        $moveLabel = 'نقل / تعديل';
+      }
 
-/**
- * ✅ Excel حقيقي XLSX (PhpSpreadsheet)
- * route: page=spareparts/export
- */
-public function exportExcel(): void
-{
-  // امنع أي Output قبل الهيدرز
-  while (ob_get_level() > 0) { @ob_end_clean(); }
+      $rows[] = [
+        'date'     => $m->date ?? ($ts ? date('Y-m-d', $ts) : '-'),
+        'time'     => $m->time ?? ($ts ? date('H:i:s', $ts) : '-'),
+        'move'     => $moveLabel,
+        'location' => (string)($m->location ?? $m->location_name ?? $m->location_name_ar ?? '-'),
+        'user'     => (string)($m->user ?? $m->user_name ?? '-'),
+        'note'     => (string)($m->note ?? '-'),
+      ];
+    }
 
-  // ✅ مهم: مسار autoload لازم يكون Absolute (لأن التنفيذ من public/)
-  $autoload = dirname(APPROOT) . '/vendor/autoload.php'; // APPROOT غالبًا = /app
-  if (!file_exists($autoload)) {
-    http_response_code(500);
-    echo "vendor/autoload.php غير موجود. تأكد تسوي composer install داخل المشروع.";
+    echo json_encode([
+      'ok'   => true,
+      'rows' => $rows,
+    ], JSON_UNESCAPED_UNICODE);
     exit;
   }
-  require_once $autoload;
-
-  $parts = $this->getFilteredPartsFromRequest();
-
-  // Labels
-  $L = [
-    'name'   => 'اسم القطعة',
-    'pn'     => 'PN',
-    'qty'    => 'الكمية',
-    'min'    => 'الحد الأدنى',
-    'loc'    => 'الموقع',
-    'status' => 'الحالة',
-    'ok'     => 'متوفر',
-    'low'    => 'منخفض',
-    'out'    => 'منتهي',
-  ];
-
-  // PhpSpreadsheet
-  $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
-  $sheet = $spreadsheet->getActiveSheet();
-  $sheet->setTitle('Spare Parts');
-
-  // RTL للغة العربية
-  $sheet->setRightToLeft(true);
-
-  // Header row
-  $headers = [$L['name'], $L['pn'], $L['qty'], $L['min'], $L['loc'], $L['status']];
-  $row = 1;
-  $col = 1;
-  foreach ($headers as $h) {
-    // ✅ الطريقة الجديدة (بديل setCellValueByColumnAndRow)
-    $sheet->setCellValue([$col, $row], $h);
-    $col++;
-  }
-
-  // Data rows
-  $row = 2;
-  foreach ($parts as $p) {
-    $name = (string)($p->name ?? '');
-    $pn   = (string)($p->part_number ?? '');
-    $qty  = (int)($p->quantity ?? 0);
-    $min  = (int)($p->min_quantity ?? 0);
-
-    $loc = (string)($p->location_name_ar ?? $p->location_name_en ?? $p->location_name ?? '');
-    if ($loc === '') {
-      $locId = (int)($p->location_id ?? 0);
-      $loc = $locId > 0 ? "موقع #{$locId}" : '';
-    }
-
-    $statusTxt = $L['ok'];
-    if ($qty <= 0) $statusTxt = $L['out'];
-    elseif ($qty <= $min) $statusTxt = $L['low'];
-
-    $sheet->setCellValue([1, $row], $name);
-    $sheet->setCellValue([2, $row], $pn);
-    $sheet->setCellValue([3, $row], $qty);
-    $sheet->setCellValue([4, $row], $min);
-    $sheet->setCellValue([5, $row], $loc);
-    $sheet->setCellValue([6, $row], $statusTxt);
-
-    $row++;
-  }
-
-  // Styling
-  $sheet->getStyle('A1:F1')->getFont()->setBold(true);
-  foreach (range('A','F') as $c) {
-    $sheet->getColumnDimension($c)->setAutoSize(true);
-  }
-  $sheet->setAutoFilter("A1:F1");
-  $sheet->freezePane('A2');
-
-  // Output
-  $filename = 'spare_parts_' . date('Y-m-d_H-i') . '.xlsx';
-
-  header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  header('Content-Disposition: attachment; filename="'.$filename.'"');
-  header('Cache-Control: max-age=0');
-
-  $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-  $writer->save('php://output');
-  exit;
-}
-
-/**
- * ✅ طباعة القائمة (بدون Pagination + نخلي الواجهة تخفي الفلاتر)
- * route: page=spareparts/print
- */
-public function printList(): void
-{
-  $_GET['print'] = 1;
-
-  $parts = $this->getFilteredPartsFromRequest();
-
-  // احصائيات
-  $totalParts = count($parts);
-  $outOfStock = 0;
-  $lowStock = 0;
-  foreach ($parts as $part) {
-    $qty = (int)($part->quantity ?? 0);
-    $min = (int)($part->min_quantity ?? 0);
-    if ($qty <= 0) $outOfStock++;
-    elseif ($qty <= $min) $lowStock++;
-  }
-
-  $locations = $this->locationModel->getAll();
-
-  $data = [
-    'parts' => $parts,
-    'total_parts' => $totalParts,
-    'out_of_stock' => $outOfStock,
-    'low_stock' => $lowStock,
-    'pagination' => null,      // ✅ يخفي Pagination
-    'print_mode' => true,      // ✅ يخفي الفلاتر
-    'filters' => [
-      'q' => trim($_GET['q'] ?? ''),
-      'location_id' => (int)($_GET['location_id'] ?? 0),
-      'status' => trim($_GET['status'] ?? ''),
-      'sort' => trim($_GET['sort'] ?? 'name'),
-      'dir' => strtolower(trim($_GET['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc',
-    ],
-    'locations' => $locations,
-  ];
-
-  $this->view('spare_parts/index', $data);
-}
-
-
 }

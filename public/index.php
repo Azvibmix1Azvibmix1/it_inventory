@@ -204,7 +204,18 @@ $routes = [
 // Help
 'help'        => [HelpController::class, 'index'],
 'help/index'  => [HelpController::class, 'index'],
+// Reports
+'reports'        => [ReportsController::class, 'index'],
+'reports/index'  => [ReportsController::class, 'index'],
+'reports/export' => [ReportsController::class, 'export'],
 
+// Actions (صفحة الإجراءات)
+'actions'        => [ActionsController::class, 'index'],
+'actions/index'  => [ActionsController::class, 'index'],
+
+// Help
+'help'        => [HelpController::class, 'index'],
+'help/index'  => [HelpController::class, 'index'],
 
   
 

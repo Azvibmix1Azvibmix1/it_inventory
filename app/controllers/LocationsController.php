@@ -299,7 +299,7 @@ class LocationsController extends Controller
     $this->view('locations/edit', $data);
   }
 
-  public function delete($id = null)
+public function delete($id = null)
   {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       flash('location_msg', 'طريقة طلب غير صحيحة للحذف', 'alert alert-danger');
@@ -309,7 +309,11 @@ class LocationsController extends Controller
     verify_csrf('index.php?page=locations/index');
 
     if (empty($id)) {
-      $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+      $id = $_POST['id']
+         ?? $_POST['location_id']
+         ?? $_GET['id']
+         ?? $_GET['location_id']
+         ?? 0;
     }
     $id = (int)$id;
 

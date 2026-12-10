@@ -322,6 +322,19 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
                         </button>
                       </form>
 
+                      <!-- توريد / صرف كمية مخصصة -->
+                   <button type="button"
+                           class="btn btn-sm btn-outline-primary btn-custom-adjust"
+                           data-bs-toggle="modal"
+                           data-bs-target="#customAdjustModal"
+                           data-id="<?= $pid ?>"
+                           data-name="<?= h($part->name ?? '') ?>"
+                           data-qty="<?= $qty ?>"
+                           data-loc="<?= $locId ?>"
+                           title="توريد أو صرف كمية محددة">
+                     <i class="bi bi-plus-slash-minus"></i>
+                   </button>
+
                       <!-- تعديل -->
                       <a href="index.php?page=spareparts/edit&id=<?= $pid ?>"
                          class="icon-btn text-primary" title="تعديل">
@@ -423,9 +436,9 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fw-bold" id="movesModalTitle">سجل حركة القطعة</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
+     <h5 class="modal-title fw-bold" id="movesModalTitle">سجل حركة القطعة</h5>
+     <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
+   </div>
       <div class="modal-body">
 
         <div id="movesAlert" class="alert alert-danger d-none"></div>
