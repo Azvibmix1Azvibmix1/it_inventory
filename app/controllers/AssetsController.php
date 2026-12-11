@@ -409,21 +409,20 @@ $data = [
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       verify_csrf('index.php?page=assets/index');
 
-$_POST = filter_input_array(INPUT_POST, [
-  'asset_tag' => (string)($asset->asset_tag ?? ''),
-  'serial_no' => FILTER_UNSAFE_RAW,
-  'mac_address' => trim($_POST['mac_address'] ?? ''),
-  'brand' => FILTER_UNSAFE_RAW,
-  'model' => FILTER_UNSAFE_RAW,
-  'type' => FILTER_UNSAFE_RAW,
-  'status' => FILTER_UNSAFE_RAW,
-  'purchase_date' => FILTER_UNSAFE_RAW,
-  'warranty_expiry' => FILTER_UNSAFE_RAW,
-  'notes' => FILTER_UNSAFE_RAW,
-  'location_id' => FILTER_VALIDATE_INT,
-  'assigned_to' => FILTER_VALIDATE_INT,
-  
-]);
+      $_POST = filter_input_array(INPUT_POST, [
+        'asset_tag'       => FILTER_UNSAFE_RAW,
+        'serial_no'       => FILTER_UNSAFE_RAW,
+        'mac_address'     => FILTER_UNSAFE_RAW,
+        'brand'           => FILTER_UNSAFE_RAW,
+        'model'           => FILTER_UNSAFE_RAW,
+        'type'            => FILTER_UNSAFE_RAW,
+        'status'          => FILTER_UNSAFE_RAW,
+        'purchase_date'   => FILTER_UNSAFE_RAW,
+        'warranty_expiry' => FILTER_UNSAFE_RAW,
+        'notes'           => FILTER_UNSAFE_RAW,
+        'location_id'     => FILTER_VALIDATE_INT,
+        'assigned_to'     => FILTER_VALIDATE_INT,
+      ]);
 
       $newLocationId = !empty($_POST['location_id']) ? (int)$_POST['location_id'] : 0;
 
@@ -438,39 +437,82 @@ $_POST = filter_input_array(INPUT_POST, [
         $assignedTo = (int)($_SESSION['user_id'] ?? 0);
       }
 
+      $postedTag = trim((string)($_POST['asset_tag'] ?? ''));
       $data = [
         'id'          => $assetId,
-        'asset_tag'   => trim($_POST['asset_tag'] ?? ''),
-        'serial_no'   => trim($_POST['serial_no'] ?? ''),
-        'brand'       => trim($_POST['brand'] ?? ''),
-        'model'       => trim($_POST['model'] ?? ''),
-        'type'        => trim($_POST['type'] ?? ''),
+        'asset_tag'   => $postedTag !== '' ? $postedTag : (string)($asset->asset_tag ?? ''),
+        'serial_no'   => trim((string)($_POST['serial_no'] ?? '')),
+        'brand'       => trim((string)($_POST['brand'] ?? '')),
+        'model'       => trim((string)($_POST['model'] ?? '')),
+        'type'        => trim((string)($_POST['type'] ?? '')),
         'location_id' => $newLocationId > 0 ? $newLocationId : null,
         'assigned_to' => $assignedTo > 0 ? $assignedTo : null,
-        'status'      => trim($_POST['status'] ?? 'Active'),
+        'status'      => trim((string)($_POST['status'] ?? 'Active')),
       ];
 
       if ($this->assetModel->update($data)) {
+        $oldLoc    = (int)($asset->location_id ?? 0);
+        $newLoc    = (int)($data['location_id'] ?? 0);
+        $oldStatus = trim((string)($asset->status ?? ''));
+        $newStatus = trim((string)($data['status'] ?? ''));
 
-  $action  = 'update';
-  $details = $this->buildAssetUpdateDetails($asset, $data, $locationsAll);
+        $action  = 'update';
+        $details = $this->buildAssetUpdateDetails($asset, $data, $locationsAll);
 
-  $oldLoc = (int)($asset->location_id ?? 0);
-  $newLoc = (int)($data['location_id'] ?? 0);
-  $oldStatus = trim((string)($asset->status ?? ''));
-  $newStatus = trim((string)($data['status'] ?? ''));
+        if ($oldLoc !== $newLoc) {
+          $action = 'transfer';
+        } elseif ($oldStatus !== $newStatus) {
+          $action = 'status';
+        }
 
-  if ($oldLoc !== $newLoc) $action = 'transfer';
-  elseif ($oldStatus !== $newStatus) $action = 'status';
+        // 1) التسجيل في سجل الجهاز الداخلي (AssetLog)
+        if ($this->assetLogModel && method_exists($this->assetLogModel, 'add')) {
+          $uid = (int)($_SESSION['user_id'] ?? 0);
+          try {
+            $this->assetLogModel->add((int)$assetId, $uid > 0 ? $uid : null, $action, $details);
+          } catch (Throwable $e) {}
+        }
 
-  $this->logAssetAction((int)$assetId, $action, $details);
+        // 2) التسجيل في سجل التدقيق العام بنظام (قبل / بعد)
+        if (class_exists('ActionLog')) {
+          $locMap = [];
+          foreach ($locationsAll as $l) {
+            $locMap[(int)$l->id] = (string)($l->name_ar ?? $l->name ?? ('موقع#' . $l->id));
+          }
 
-  flash('asset_msg', 'تم تحديث بيانات الجهاز');
-  redirect('index.php?page=assets/index');
-} else {
-  die('خطأ في التعديل');
-}
+          $tagStr   = trim((string)($data['asset_tag'] ?? ''));
+          $baseName = trim(($data['brand'] ?? '') . ' ' . ($data['model'] ?? '')) ?: ($data['type'] ?? "جهاز #{$assetId}");
+          $itemName = $tagStr !== '' ? "{$baseName} [{$tagStr}]" : $baseName;
 
+          ActionLog::recordDiff(
+            [
+              'module'        => 'assets',
+              'action_type'   => ($oldLoc !== $newLoc) ? 'transfer' : 'update',
+              'item_id'       => $assetId,
+              'item_name'     => $itemName,
+              'location_id'   => $newLoc > 0 ? $newLoc : null,
+              'location_name' => $locMap[$newLoc] ?? null,
+            ],
+            $asset,
+            $data,
+            [
+              'type'        => 'النوع',
+              'brand'       => 'الماركة',
+              'model'       => 'الموديل',
+              'serial_no'   => 'الرقم التسلسلي',
+              'status'      => 'الحالة',
+              'location_id' => 'الموقع',
+              'assigned_to' => 'رقم المستلم',
+            ],
+            ['location_id' => $locMap]
+          );
+        }
+
+        flash('asset_msg', 'تم تحديث بيانات الجهاز');
+        redirect('index.php?page=assets/index');
+      } else {
+        die('خطأ في التعديل');
+      }
     }
 
     $data = [

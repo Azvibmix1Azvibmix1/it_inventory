@@ -1,0 +1,263 @@
+<?php
+
+if (!class_exists('Setting') && defined('APPROOT') && is_file(APPROOT . '/models/Setting.php')) {
+    require_once APPROOT . '/models/Setting.php';
+}
+
+class TicketSurvey
+{
+    private $db;
+
+    public function __construct()
+    {
+        $this->db = new Database();
+        $this->ensureTable();
+    }
+
+    public function ensureTable(): void
+    {
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `ticket_surveys` (
+                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `ticket_id` INT NOT NULL,
+                `token` VARCHAR(64) NOT NULL,
+                `user_id` INT NULL,
+                `recipient_email` VARCHAR(190) NULL,
+                `rating` TINYINT NULL,
+                `comment` TEXT NULL,
+                `sent_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `submitted_at` DATETIME NULL,
+                UNIQUE KEY `uniq_ticket_survey` (`ticket_id`),
+                UNIQUE KEY `uniq_survey_token` (`token`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+        } catch (Throwable $e) {}
+    }
+
+    /**
+     * إنشاء استبيان للتذكرة المغلقة وإرساله لبريد صاحب البلاغ تلقائياً
+     */
+    public function triggerForClosedTicket(int $ticketId): array
+    {
+        if ($ticketId <= 0) {
+            return ['ok' => false, 'message' => 'رقم تذكرة غير صالح'];
+        }
+
+        // التأكد من عدم إرسال استبيان مكرر لنفس التذكرة
+        $existing = $this->getByTicketId($ticketId);
+        if ($existing) {
+            return ['ok' => true, 'token' => $existing->token, 'message' => 'الاستبيان مُنشأ مسبقاً'];
+        }
+
+        // جلب بيانات التذكرة وصاحبها بمرونة حسب أعمدة جدول tickets
+        $ticketInfo = $this->resolveTicketAndRecipient($ticketId);
+        if (!$ticketInfo) {
+            return ['ok' => false, 'message' => 'تعذر العثور على بيانات التذكرة'];
+        }
+
+        $token = bin2hex(random_bytes(24));
+
+        $this->db->query("INSERT INTO ticket_surveys (ticket_id, token, user_id, recipient_email)
+                          VALUES (:tid, :tok, :uid, :email)");
+        $this->db->bind(':tid', $ticketId);
+        $this->db->bind(':tok', $token);
+        $this->db->bind(':uid', $ticketInfo['user_id'] ?: null);
+        $this->db->bind(':email', $ticketInfo['email'] ?: null);
+        $this->db->execute();
+
+        // إرسال البريد الإلكتروني إذا توفر إيميل لصاحب التذكرة
+        $email = trim((string)($ticketInfo['email'] ?? ''));
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $this->sendSurveyEmail($email, $ticketId, $ticketInfo['subject'], $ticketInfo['user_name'], $token);
+        }
+
+        return ['ok' => true, 'token' => $token, 'message' => 'تم إنشاء وإرسال استبيان الرضا'];
+    }
+
+    public function getByTicketId(int $ticketId)
+    {
+        try {
+            $this->db->query("SELECT * FROM ticket_surveys WHERE ticket_id = :tid LIMIT 1");
+            $this->db->bind(':tid', $ticketId);
+            return $this->db->single();
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    public function getByToken(string $token)
+    {
+        $token = trim($token);
+        if ($token === '') {
+            return null;
+        }
+
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+            $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
+
+            $this->db->query("SELECT s.*, t.`{$titleCol}` AS ticket_subject, u.name AS user_name
+                              FROM ticket_surveys s
+                              LEFT JOIN tickets t ON s.ticket_id = t.id
+                              LEFT JOIN users u ON s.user_id = u.id
+                              WHERE s.token = :tok LIMIT 1");
+            $this->db->bind(':tok', $token);
+            return $this->db->single();
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    public function submitRating(string $token, int $rating, string $comment = ''): bool
+    {
+        $rating = max(1, min(5, $rating));
+        $survey = $this->getByToken($token);
+        if (!$survey) {
+            return false;
+        }
+
+        $this->db->query("UPDATE ticket_surveys
+                          SET rating = :r,
+                              comment = :c,
+                              submitted_at = NOW()
+                          WHERE id = :id");
+        $this->db->bind(':r', $rating);
+        $this->db->bind(':c', trim($comment) !== '' ? trim($comment) : null);
+        $this->db->bind(':id', (int)$survey->id);
+        return (bool)$this->db->execute();
+    }
+
+    public function getAllWithStats(): array
+    {
+        $rows = [];
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+            $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
+
+            $this->db->query("SELECT s.*, t.`{$titleCol}` AS ticket_subject, u.name AS user_name
+                              FROM ticket_surveys s
+                              LEFT JOIN tickets t ON s.ticket_id = t.id
+                              LEFT JOIN users u ON s.user_id = u.id
+                              ORDER BY COALESCE(s.submitted_at, s.sent_at) DESC
+                              LIMIT 100");
+            $rows = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {}
+
+        $totalSent      = count($rows);
+        $totalSubmitted = 0;
+        $sumRatings     = 0;
+        $satisfiedCount = 0; // تقييم 4 أو 5 نجوم
+        $distribution   = [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
+
+        foreach ($rows as $r) {
+            if ($r->rating !== null) {
+                $val = (int)$r->rating;
+                $totalSubmitted++;
+                $sumRatings += $val;
+                if ($val >= 4) {
+                    $satisfiedCount++;
+                }
+                if (isset($distribution[$val])) {
+                    $distribution[$val]++;
+                }
+            }
+        }
+
+        $avgRating        = $totalSubmitted > 0 ? round($sumRatings / $totalSubmitted, 1) : 0.0;
+        $satisfactionRate = $totalSubmitted > 0 ? (int)round(($satisfiedCount / $totalSubmitted) * 100) : 0;
+
+        return [
+            'surveys'           => $rows,
+            'total_sent'        => $totalSent,
+            'total_submitted'   => $totalSubmitted,
+            'avg_rating'        => $avgRating,
+            'satisfaction_rate' => $satisfactionRate,
+            'distribution'      => $distribution,
+        ];
+    }
+
+    private function resolveTicketAndRecipient(int $ticketId): ?array
+    {
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+
+            $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
+            $userCol  = in_array('user_id', $cols, true) ? 'user_id' : (in_array('created_by', $cols, true) ? 'created_by' : null);
+            $emailCol = in_array('requester_email', $cols, true) ? 'requester_email' : (in_array('email', $cols, true) ? 'email' : null);
+
+            $selectUser  = $userCol ? "t.`{$userCol}` AS uid" : "NULL AS uid";
+            $selectEmail = $emailCol ? "t.`{$emailCol}` AS direct_email" : "NULL AS direct_email";
+            $joinUser    = $userCol ? "LEFT JOIN users u ON t.`{$userCol}` = u.id" : "LEFT JOIN users u ON 1=0";
+
+            $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, {$selectUser}, {$selectEmail},
+                                     u.name AS u_name, u.email AS u_email
+                              FROM tickets t
+                              {$joinUser}
+                              WHERE t.id = :id LIMIT 1");
+            $this->db->bind(':id', $ticketId);
+            $row = $this->db->single();
+            if (!$row) {
+                return null;
+            }
+
+            $finalEmail = trim((string)($row->direct_email ?? ''));
+            if ($finalEmail === '') {
+                $finalEmail = trim((string)($row->u_email ?? ''));
+            }
+
+            return [
+                'user_id'   => (int)($row->uid ?? 0),
+                'user_name' => (string)($row->u_name ?? 'المستفيد'),
+                'email'     => $finalEmail,
+                'subject'   => (string)($row->subj ?? ('تذكرة #' . $ticketId)),
+            ];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    private function sendSurveyEmail(string $to, int $ticketId, string $subjectTitle, string $userName, string $token): bool
+    {
+        $mailFile = defined('APPROOT') ? APPROOT . '/helpers/mail_helper.php' : '';
+        if ($mailFile !== '' && is_file($mailFile)) {
+            require_once $mailFile;
+        }
+
+        $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $basePath = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
+        $baseUrl  = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $basePath;
+        $surveyUrl = $baseUrl . '/index.php?page=surveys/rate&token=' . urlencode($token);
+
+        $starsHtml = '';
+        $labels = [1 => 'غير راضٍ أبداً', 2 => 'غير راضٍ', 3 => 'مقبول', 4 => 'جيد جداً', 5 => 'ممتاز'];
+        foreach ($labels as $num => $lbl) {
+            $link = $surveyUrl . '&stars=' . $num;
+            $starsHtml .= "<a href='{$link}' style='display:inline-block;margin:4px;padding:10px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;text-decoration:none;color:#0f172a;font-weight:bold;font-size:13px;'>
+                ⭐ {$num} ({$lbl})
+            </a>";
+        }
+
+        $emailSubject = "نرجو تقييمك للخدمة — تذكرة دعم فني #{$ticketId}";
+        $body = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;color:#1e293b;'>
+            <h3>مرحباً {$userName}،</h3>
+            <p>تم إغلاق تذكرة الدعم الفني الخاصة بك رقم <strong>#{$ticketId}</strong> بعنوان: <strong>" . htmlspecialchars($subjectTitle) . "</strong>.</p>
+            <p>يهمنا رأيك لتحسين جودة الدعم الفني في جامعة جدة، اختر تقييمك بضغطة واحدة:</p>
+            <div style='margin:16px 0;'>{$starsHtml}</div>
+            <p style='font-size:12px;color:#64748b;'>أو افتح رابط التقييم مباشرة: <a href='{$surveyUrl}'>{$surveyUrl}</a></p>
+        </div>";
+
+        if (function_exists('sendSystemMail')) {
+            return (bool)sendSystemMail($to, $emailSubject, $body);
+        }
+        if (function_exists('sendMail')) {
+            return (bool)sendMail($to, $emailSubject, $body);
+        }
+        if (function_exists('send_mail')) {
+            return (bool)send_mail($to, $emailSubject, $body);
+        }
+        return false;
+    }
+}

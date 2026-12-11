@@ -1,0 +1,247 @@
+<?php
+
+if (!class_exists('Setting') && defined('APPROOT') && is_file(APPROOT . '/models/Setting.php')) {
+    require_once APPROOT . '/models/Setting.php';
+}
+
+class NotificationCenter
+{
+    private $db;
+    private array $settings;
+
+    public function __construct()
+    {
+        $this->db = new Database();
+        $this->settings = (new Setting())->all();
+    }
+
+    /**
+     * جلب جميع التنبيهات النشطة داخل النظام حسب الإعدادات
+     */
+    public function getActiveAlerts(): array
+    {
+        if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
+            return [];
+        }
+
+        $alerts = [];
+
+        if (($this->settings['notify_low_stock'] ?? '1') === '1') {
+            $alerts = array_merge($alerts, $this->checkSpareParts());
+        }
+
+        if (($this->settings['notify_sla'] ?? '1') === '1') {
+            $hours = max(1, (int)($this->settings['sla_hours'] ?? 24));
+            $alerts = array_merge($alerts, $this->checkTicketsSla($hours));
+        }
+
+        if (($this->settings['notify_warranty'] ?? '1') === '1') {
+            $days = max(1, (int)($this->settings['warranty_days'] ?? 30));
+            $alerts = array_merge($alerts, $this->checkAssetsWarranty($days));
+        }
+
+        // ترتيب التنبيهات: الأخطر (danger) أولاً ثم التحذير (warning)
+        usort($alerts, function ($a, $b) {
+            $rank = ['danger' => 0, 'warning' => 1, 'info' => 2];
+            return ($rank[$a['level']] ?? 9) <=> ($rank[$b['level']] ?? 9);
+        });
+
+        return $alerts;
+    }
+
+    /**
+     * 1) فحص قطع الغيار التي وصلت أو نزلت عن الحد الأدنى min_quantity
+     */
+    private function checkSpareParts(): array
+    {
+        $out = [];
+        try {
+            $this->db->query("SELECT id, name, part_number, quantity, min_quantity
+                              FROM spare_parts
+                              WHERE COALESCE(quantity, 0) <= COALESCE(min_quantity, 0)
+                              ORDER BY quantity ASC
+                              LIMIT 25");
+            $rows = $this->db->resultSet() ?: [];
+
+            foreach ($rows as $p) {
+                $qty = (int)($p->quantity ?? 0);
+                $min = (int)($p->min_quantity ?? 0);
+                $isOut = ($qty <= 0);
+
+                $out[] = [
+                    'key'      => 'part_' . $p->id,
+                    'category' => 'قطع الغيار',
+                    'level'    => $isOut ? 'danger' : 'warning',
+                    'icon'     => $isOut ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill',
+                    'title'    => $isOut ? 'نفاد قطعة غيار: ' . $p->name : 'مخزون منخفض: ' . $p->name,
+                    'message'  => $isOut
+                        ? "الكمية الحالية 0 (الحد الأدنى {$min})"
+                        : "المتوفر {$qty} فقط (الحد الأدنى {$min})",
+                    'url'      => 'index.php?page=spareparts/index&status=' . ($isOut ? 'out' : 'low'),
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /**
+     * 2) فحص التذاكر المفتوحة التي اقتربت أو تجاوزت وقت SLA
+     */
+    private function checkTicketsSla(int $slaHours): array
+    {
+        $out = [];
+        try {
+            // اكتشاف اسم عمود العنوان تلقائياً
+            $this->db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+            $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
+            $hasPrio  = in_array('priority', $cols, true);
+
+            $warnThreshold = max(1, (int)floor($slaHours * 0.75)); // تنبيه عند 75% من وقت SLA
+
+            $selectPrio = $hasPrio ? "priority" : "'normal' AS priority";
+            $this->db->query("SELECT id, `{$titleCol}` AS subj, status, {$selectPrio}, created_at,
+                                     TIMESTAMPDIFF(HOUR, created_at, NOW()) AS elapsed_hours
+                              FROM tickets
+                              WHERE LOWER(COALESCE(status, '')) IN ('open', 'new', 'pending', 'in_progress', 'مفتوحة', 'جديدة', 'قيد المعالجة')
+                                AND TIMESTAMPDIFF(HOUR, created_at, NOW()) >= :warn_h
+                              ORDER BY elapsed_hours DESC
+                              LIMIT 25");
+            $this->db->bind(':warn_h', $warnThreshold);
+            $rows = $this->db->resultSet() ?: [];
+
+            foreach ($rows as $t) {
+                $elapsed  = (int)($t->elapsed_hours ?? 0);
+                $exceeded = ($elapsed >= $slaHours);
+
+                $out[] = [
+                    'key'      => 'ticket_' . $t->id,
+                    'category' => 'تذاكر SLA',
+                    'level'    => $exceeded ? 'danger' : 'warning',
+                    'icon'     => 'bi-alarm-fill',
+                    'title'    => ($exceeded ? 'تجاوزت SLA: تذكرة #' : 'قرب انتهاء SLA: تذكرة #') . $t->id,
+                    'message'  => ($t->subj ?? '') . " — مضى عليها {$elapsed} ساعة (الحد {$slaHours} ساعة)",
+                    'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /**
+     * 3) فحص الأجهزة التي انتهى ضمانها أو سينتهي خلال X يوم
+     */
+    private function checkAssetsWarranty(int $days): array
+    {
+        $out = [];
+        try {
+            $this->db->query("SELECT id, asset_tag, brand, model, type, warranty_expiry,
+                                     DATEDIFF(warranty_expiry, CURDATE()) AS days_left
+                              FROM assets
+                              WHERE warranty_expiry IS NOT NULL
+                                AND warranty_expiry != ''
+                                AND LOWER(COALESCE(status, '')) NOT IN ('retired', 'مكهن')
+                                AND DATEDIFF(warranty_expiry, CURDATE()) <= :days
+                              ORDER BY warranty_expiry ASC
+                              LIMIT 25");
+            $this->db->bind(':days', $days);
+            $rows = $this->db->resultSet() ?: [];
+
+            foreach ($rows as $a) {
+                $left      = (int)($a->days_left ?? 0);
+                $isExpired = ($left < 0);
+                $name      = trim(($a->brand ?? '') . ' ' . ($a->model ?? '')) ?: ($a->type ?? 'جهاز');
+                $tag       = !empty($a->asset_tag) ? " [{$a->asset_tag}]" : '';
+
+                $out[] = [
+                    'key'      => 'asset_w_' . $a->id,
+                    'category' => 'ضمان الأجهزة',
+                    'level'    => $isExpired ? 'danger' : 'warning',
+                    'icon'     => 'bi-shield-exclamation',
+                    'title'    => ($isExpired ? 'ضمان منتهي: ' : 'ضمان ينتهي قريباً: ') . $name . $tag,
+                    'message'  => $isExpired
+                        ? "انتهى الضمان بتاريخ {$a->warranty_expiry}"
+                        : "متبقي {$left} يوم (ينتهي {$a->warranty_expiry})",
+                    'url'      => 'index.php?page=assets/show&id=' . (int)$a->id,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /**
+     * إرسال ملخص التنبيهات بالبريد الإلكتروني
+     */
+    public function sendEmailDigest(bool $forceManual = false): array
+    {
+        if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
+            return ['ok' => false, 'message' => 'مركز الإشعارات مطفأ حالياً من الإعدادات.'];
+        }
+        if (!$forceManual && ($this->settings['notify_email_enabled'] ?? '0') !== '1') {
+            return ['ok' => false, 'message' => 'إرسال التنبيهات بالبريد مطفأ.'];
+        }
+
+        $to = trim((string)($this->settings['notify_email_to'] ?? ''));
+        if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'message' => 'الرجاء إدخال بريد إلكتروني صحيح في الإعدادات أولاً.'];
+        }
+
+        // منع التكرار في نفس اليوم للإرسال التلقائي
+        $today = date('Y-m-d');
+        if (!$forceManual && ($this->settings['notify_email_last_sent'] ?? '') === $today) {
+            return ['ok' => false, 'message' => 'تم إرسال ملخص اليوم مسبقاً.'];
+        }
+
+        $alerts = $this->getActiveAlerts();
+        if (empty($alerts)) {
+            return ['ok' => false, 'message' => 'لا توجد تنبيهات نشطة حالياً لإرسالها.'];
+        }
+
+        $mailFile = defined('APPROOT') ? APPROOT . '/helpers/mail_helper.php' : '';
+        if ($mailFile !== '' && is_file($mailFile)) {
+            require_once $mailFile;
+        }
+
+        $rowsHtml = '';
+        foreach ($alerts as $al) {
+            $color = $al['level'] === 'danger' ? '#dc2626' : '#d97706';
+            $rowsHtml .= "<tr>
+                <td style='padding:8px;border:1px solid #ddd;color:{$color};font-weight:bold;'>" . htmlspecialchars($al['category']) . "</td>
+                <td style='padding:8px;border:1px solid #ddd;font-weight:bold;'>" . htmlspecialchars($al['title']) . "</td>
+                <td style='padding:8px;border:1px solid #ddd;'>" . htmlspecialchars($al['message']) . "</td>
+            </tr>";
+        }
+
+        $subject = 'تنبيهات نظام العهد والأصول — جامعة جدة (' . count($alerts) . ' تنبيه)';
+        $body = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.7;'>
+            <h3>ملخص التنبيهات والإشعارات النشطة</h3>
+            <p>يوجد حالياً <strong>" . count($alerts) . "</strong> تنبيه يتطلب المتابعة في النظام:</p>
+            <table style='border-collapse:collapse;width:100%;text-align:right;'>
+              <thead>
+                <tr style='background:#f1f5f9;'>
+                  <th style='padding:8px;border:1px solid #ddd;'>القسم</th>
+                  <th style='padding:8px;border:1px solid #ddd;'>التنبيه</th>
+                  <th style='padding:8px;border:1px solid #ddd;'>التفاصيل</th>
+                </tr>
+              </thead>
+              <tbody>{$rowsHtml}</tbody>
+            </table>
+        </div>";
+
+        $sent = false;
+        if (function_exists('sendSystemMail')) {
+            $sent = (bool)sendSystemMail($to, $subject, $body);
+        } elseif (function_exists('sendMail')) {
+            $sent = (bool)sendMail($to, $subject, $body);
+        } elseif (function_exists('send_mail')) {
+            $sent = (bool)send_mail($to, $subject, $body);
+        }
+
+        if ($sent) {
+            (new Setting())->setMany(['notify_email_last_sent' => $today]);
+            return ['ok' => true, 'message' => "تم إرسال ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to} بنجاح."];
+        }
+
+        return ['ok' => false, 'message' => 'تعذر إرسال البريد، تأكد من إعدادات SMTP في mail_helper.php.'];
+    }
+}

@@ -128,12 +128,16 @@ $statusOptions = [
       <div class="page-sub">النتائج الحالية: <strong><?= $resultsCount ?></strong> جهاز</div>
     </div>
 
+
     <div class="page-actions no-print">
       <?php if (!empty($data['can_add_asset'])): ?>
         <a href="index.php?page=assets/add" class="btn btn-primary btn-soft">
           <i class="bi bi-plus-lg ms-1"></i> إضافة أصل
         </a>
       <?php endif; ?>
+      <a href="index.php?page=import/assets" class="btn btn-outline-success btn-soft">
+  <i class="bi bi-file-earmark-arrow-up ms-1"></i> استيراد Excel
+</a>
 
       <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> طباعة

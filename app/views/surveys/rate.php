@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تقييم خدمة الدعم الفني</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    body {
+      background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Tahoma, Arial, sans-serif;
+      padding: 16px;
+    }
+    .survey-card {
+      background: #fff;
+      border-radius: 22px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+      max-width: 520px;
+      width: 100%;
+      padding: 32px;
+    }
+    .star-btn {
+      background: #f8fafc;
+      border: 2px solid #e2e8f0;
+      border-radius: 14px;
+      width: 64px;
+      height: 64px;
+      font-size: 1.7rem;
+      color: #94a3b8;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .star-btn:hover,
+    .star-btn.active {
+      background: #fef9c3;
+      border-color: #facc15;
+      color: #eab308;
+      transform: translateY(-3px);
+    }
+  </style>
+</head>
+<body>
+
+<?php
+$invalid = !empty($data['invalid']);
+$survey  = $data['survey'] ?? null;
+$saved   = !empty($data['saved']);
+$error   = (string)($data['error'] ?? '');
+$currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (int)($data['preselected'] ?? 0);
+?>
+
+<div class="survey-card text-center">
+  <?php if ($invalid) { ?>
+    <div class="text-danger fs-1 mb-2"><i class="bi bi-exclamation-octagon"></i></div>
+    <h4 class="fw-bold mb-2">رابط التقييم غير صالح</h4>
+    <p class="text-muted small mb-4">تأكد من فتح الرابط الصحيح المرسل إليك عبر البريد الإلكتروني أو من صفحة التذكرة.</p>
+    <a href="index.php" class="btn btn-primary px-4" style="border-radius: 12px;">العودة للنظام</a>
+  <?php } else { ?>
+    <div class="mb-3">
+      <span class="badge bg-primary-subtle text-primary border px-3 py-2 rounded-pill">
+        <i class="bi bi-ticket-perforated ms-1"></i> تذكرة رقم #<?= (int)$survey->ticket_id ?>
+      </span>
+    </div>
+
+    <h4 class="fw-bold mb-1">كيف كانت تجربتك مع الدعم الفني؟</h4>
+    <p class="text-muted small mb-4">
+      بخصوص: <strong><?= htmlspecialchars((string)($survey->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
+    </p>
+
+    <?php if ($saved) { ?>
+      <div class="alert alert-success rounded-4 py-3 mb-4">
+        <i class="bi bi-check-circle-fill fs-3 d-block mb-1"></i>
+        <strong>شكراً لك! تم استلام تقييمك بنجاح.</strong>
+        <div class="small mt-1">ملاحظاتك تساعدنا نرفع جودة الخدمة باستمرار.</div>
+      </div>
+    <?php } elseif ($survey->rating !== null) { ?>
+      <div class="alert alert-info rounded-4 py-2 small mb-3">
+        <i class="bi bi-star-fill text-warning ms-1"></i> تم تسجيل تقييمك بـ <strong><?= (int)$survey->rating ?> من 5</strong> — يمكنك إضافة ملاحظة أو تعديل تقييمك أدناه:
+      </div>
+    <?php } ?>
+
+    <?php if ($error !== '') { ?>
+      <div class="alert alert-danger small"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
+    <?php } ?>
+
+    <form method="POST" action="index.php?page=surveys/submit">
+      <input type="hidden" name="token" value="<?= htmlspecialchars((string)$survey->token, ENT_QUOTES, 'UTF-8') ?>">
+      <input type="hidden" name="rating" id="ratingInput" value="<?= $currentRating ?>">
+
+      <div class="d-flex justify-content-center gap-2 mb-2" dir="ltr" id="starsGroup">
+        <?php for ($i = 1; $i <= 5; $i++) { ?>
+          <button type="button"
+                  class="star-btn <?= $i <= $currentRating ? 'active' : '' ?>"
+                  data-val="<?= $i ?>">
+            <i class="bi bi-star-fill"></i>
+          </button>
+        <?php } ?>
+      </div>
+
+      <div class="small fw-bold text-primary mb-4" id="ratingText" style="min-height: 20px;"></div>
+
+      <div class="text-end mb-4">
+        <label class="form-label small fw-bold">ملاحظات أو مقترحات إضافية (اختياري)</label>
+        <textarea name="comment" class="form-control" rows="3" style="border-radius: 12px;"
+                  placeholder="اكتب رأيك في سرعة الاستجابة أو تعامل الفني..."><?= htmlspecialchars((string)($survey->comment ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
+      </div>
+
+      <button type="submit" class="btn btn-primary w-100 py-2 fw-bold" style="border-radius: 12px;">
+        <i class="bi bi-send-check ms-1"></i> اعتماد التقييم
+      </button>
+    </form>
+  <?php } ?>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const btns  = document.querySelectorAll('.star-btn');
+  const input = document.getElementById('ratingInput');
+  const label = document.getElementById('ratingText');
+  if (!btns.length || !input) return;
+
+  const names = {
+    1: '1 / 5 — غير راضٍ أبداً',
+    2: '2 / 5 — غير راضٍ',
+    3: '3 / 5 — مقبول',
+    4: '4 / 5 — جيد جداً',
+    5: '5 / 5 — ممتاز وخدمة رائعة'
+  };
+
+  function render(val) {
+    btns.forEach(b => {
+      const v = parseInt(b.getAttribute('data-val'), 10);
+      b.classList.toggle('active', v <= val);
+    });
+    if (label) label.textContent = names[val] || 'اختر عدد النجوم';
+  }
+
+  btns.forEach(b => {
+    b.addEventListener('click', function () {
+      const val = parseInt(this.getAttribute('data-val'), 10);
+      input.value = val;
+      render(val);
+    });
+  });
+
+  render(parseInt(input.value || '0', 10));
+});
+</script>
+</body>
+</html>

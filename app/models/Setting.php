@@ -1,0 +1,106 @@
+<?php
+
+class Setting
+{
+    private $db;
+    private static ?array $cache = null;
+
+    public function __construct()
+    {
+        $this->db = new Database();
+        $this->ensureTable();
+    }
+
+    /**
+     * إنشاء جدول الإعدادات تلقائياً مع القيم الافتراضية
+     */
+    public function ensureTable(): void
+    {
+        try {
+            $sql = "CREATE TABLE IF NOT EXISTS `system_settings` (
+                `setting_key` VARCHAR(100) PRIMARY KEY,
+                `setting_value` TEXT NULL,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+            $this->db->query($sql);
+            $this->db->execute();
+
+            $defaults = self::defaults();
+            foreach ($defaults as $k => $v) {
+                $this->db->query("INSERT IGNORE INTO `system_settings` (`setting_key`, `setting_value`) VALUES (:k, :v)");
+                $this->db->bind(':k', $k);
+                $this->db->bind(':v', (string)$v);
+                $this->db->execute();
+            }
+        } catch (Throwable $e) {
+            // تجاهل في حال عدم وجود صلاحية CREATE
+        }
+    }
+
+    public static function defaults(): array
+    {
+        return [
+            'notifications_enabled' => '1',   // التشغيل العام لمركز الإشعارات
+            'notify_warranty'       => '1',   // تنبيه قرب انتهاء ضمان الأجهزة
+            'warranty_days'         => '30',  // التنبيه قبل كم يوم من انتهاء الضمان
+            'notify_low_stock'      => '1',   // تنبيه نزول قطع الغيار عن الحد الأدنى
+            'notify_sla'            => '1',   // تنبيه قرب تجاوز التذكرة لوقت SLA
+            'sla_hours'             => '24',  // مدة SLA بالساعات للتذاكر المفتوحة
+            'notify_email_enabled'  => '0',   // إرسال ملخص التنبيهات بالبريد الإلكتروني
+            'notify_email_to'       => '',    // البريد المستلم للتنبيهات
+            'notify_email_last_sent'=> '',    // آخر تاريخ تم فيه إرسال ملخص تلقائي
+        ];
+    }
+
+    public function all(): array
+    {
+        if (self::$cache !== null) {
+            return self::$cache;
+        }
+
+        $settings = self::defaults();
+        try {
+            $this->db->query("SELECT setting_key, setting_value FROM system_settings");
+            $rows = $this->db->resultSet() ?: [];
+            foreach ($rows as $r) {
+                $k = (string)($r->setting_key ?? '');
+                if ($k !== '') {
+                    $settings[$k] = (string)($r->setting_value ?? '');
+                }
+            }
+        } catch (Throwable $e) {}
+
+        self::$cache = $settings;
+        return $settings;
+    }
+
+    public static function get(string $key, string $default = ''): string
+    {
+        try {
+            $inst = new self();
+            $all  = $inst->all();
+            return $all[$key] ?? $default;
+        } catch (Throwable $e) {
+            return $default;
+        }
+    }
+
+    public function setMany(array $pairs): bool
+    {
+        try {
+            foreach ($pairs as $k => $v) {
+                $this->db->query("INSERT INTO system_settings (setting_key, setting_value)
+                                  VALUES (:k, :v)
+                                  ON DUPLICATE KEY UPDATE setting_value = :v2");
+                $this->db->bind(':k', $k);
+                $this->db->bind(':v', (string)$v);
+                $this->db->bind(':v2', (string)$v);
+                $this->db->execute();
+            }
+            self::$cache = null;
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}

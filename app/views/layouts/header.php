@@ -261,7 +261,45 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       margin-top: 0 !important;
       margin-bottom: 0 !important;
       padding-top: 1.25rem !important;
-    }
+}
+/* تفعيل السكرول الداخلي للقائمة الجانبية مهما زادت العناصر */
+aside,
+.app-sidebar,
+.sidebar-panel {
+  height: 100vh !important;
+  max-height: 100vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+#menuList,
+.sidebar-menu,
+.panel-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-bottom: 24px !important;
+}
+
+/* تخفيف المسافات الرأسية شوية عشان تكفي عناصر أكثر بدون زحمة */
+#menuList a {
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+}
+
+/* شكل شريط تمرير (Scrollbar) نحيف وأنيق */
+#menuList::-webkit-scrollbar {
+  width: 5px;
+}
+#menuList::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+}
+#menuList::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
   </style>
 
 </head>
@@ -387,6 +425,8 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
           </div>
         </a>
 
+        
+
         <a class="<?= activeClass('spareparts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
           <div class="l">
             <i class="bi bi-tools"></i><span>قطع الغيار</span>
@@ -413,6 +453,25 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
           <div class="l"><i class="bi bi-bar-chart"></i><span>التقارير</span></div>
         </a>
+
+        <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات التنبيهات">
+  <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
+</a>
+
+<a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد الميداني QR">
+  <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالـ QR</span></div>
+</a>
+
+<!-- قسم التراخيص 
+<a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج Windows Office">
+  <div class="l"><i class="bi bi-patch-check"></i><span>تراخيص البرامج</span></div>
+</a> 
+            -->
+<!-- 
+<a class="<?= activeClass('surveys') ?>" href="index.php?page=surveys/index" data-label="استبيان رضا المستفيدين التقييم">
+  <div class="l"><i class="bi bi-star-half"></i><span>رضا المستفيدين</span></div>
+</a>
+-->
         <?php
           $curRepType = (string)($_GET['type'] ?? 'assets');
           $isRepPage  = isActive('reports');
@@ -556,18 +615,117 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
           <div class="d-flex align-items-center gap-2">
             <?php if ($logged): ?>
+              <!-- كبسولة اسم وصورة المستخدم -->
               <a class="topbar-user-chip<?= isActive('users/profile') ? ' active' : '' ?> no-print"
                  href="index.php?page=users/profile"
                  title="الملف الشخصي">
                 <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
                      alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
                      class="topbar-user-avatar">
-                <span class="topbar-user-greeting">
+                <span class="topbar-user-greeting d-none d-sm-inline">
                   أهلاً، <strong><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></strong>
                 </span>
               </a>
 
-              <a class="btn btn-light border" style="border-radius:14px;" href="index.php?page=dashboard/index" title="الرجوع للوحة التحكم">
+              <!-- ✅ زر البحث الشامل السريع (Ctrl + K) -->
+              <button type="button"
+                      class="btn btn-light border d-flex align-items-center gap-2 no-print"
+                      style="border-radius:14px;"
+                      data-bs-toggle="modal"
+                      data-bs-target="#globalSearchModal"
+                      title="بحث شامل سريع (Ctrl+K)">
+                <i class="bi bi-search"></i>
+                <span class="d-none d-md-inline small text-muted">بحث سريع...</span>
+                <kbd class="d-none d-lg-inline bg-secondary-subtle text-body border px-1 rounded" style="font-size: 0.7rem;">Ctrl+K</kbd>
+              </button>
+
+              <!-- جرس مركز التنبيهات والإشعارات -->
+              <?php
+                $navAlerts   = [];
+                $notifActive = false;
+                $hasDanger   = false;
+                try {
+                  if (defined('APPROOT') && is_file(APPROOT . '/models/NotificationCenter.php')) {
+                    require_once APPROOT . '/models/NotificationCenter.php';
+                  }
+                  if (class_exists('NotificationCenter') && class_exists('Setting')) {
+                    $notifActive = (Setting::get('notifications_enabled', '1') === '1');
+                    if ($notifActive) {
+                      $navAlerts = (new NotificationCenter())->getActiveAlerts();
+                      foreach ($navAlerts as $na) {
+                        if (($na['level'] ?? '') === 'danger') {
+                          $hasDanger = true;
+                          break;
+                        }
+                      }
+                    }
+                  }
+                } catch (Throwable $e) {
+                  $notifActive = false;
+                }
+              ?>
+
+              <?php if ($notifActive): ?>
+                <div class="dropdown no-print">
+                  <button class="btn btn-light border position-relative"
+                          type="button"
+                          data-bs-toggle="dropdown"
+                          aria-expanded="false"
+                          style="border-radius:14px;"
+                          title="مركز التنبيهات والإشعارات">
+                    <i class="bi bi-bell"></i>
+                    <?php if (count($navAlerts) > 0): ?>
+                      <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill <?= $hasDanger ? 'bg-danger' : 'bg-warning text-dark' ?>"
+                            style="font-size: 0.65rem;">
+                        <?= count($navAlerts) ?>
+                      </span>
+                    <?php endif; ?>
+                  </button>
+
+                  <div class="dropdown-menu dropdown-menu-end shadow-lg p-0"
+                       style="width: min(350px, 90vw); max-height: 420px; overflow-y: auto; border-radius: 16px;">
+                    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                      <span class="fw-bold small">
+                        <i class="bi bi-bell-fill text-primary ms-1"></i> مركز التنبيهات
+                      </span>
+                      <span class="badge bg-primary rounded-pill"><?= count($navAlerts) ?></span>
+                    </div>
+
+                    <?php if (empty($navAlerts)): ?>
+                      <div class="p-4 text-center text-muted small">
+                        <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
+                        أمورك طيبة! ما في أي تنبيهات حالياً.
+                      </div>
+                    <?php else: ?>
+                      <div class="list-group list-group-flush">
+                        <?php foreach ($navAlerts as $al): ?>
+                          <a href="<?= htmlspecialchars($al['url'], ENT_QUOTES, 'UTF-8') ?>"
+                             class="list-group-item list-group-item-action py-2 px-3">
+                            <div class="d-flex align-items-start gap-2">
+                              <i class="bi <?= htmlspecialchars($al['icon'], ENT_QUOTES, 'UTF-8') ?> text-<?= $al['level'] ?> mt-1"></i>
+                              <div class="small">
+                                <div class="fw-bold"><?= htmlspecialchars($al['title'], ENT_QUOTES, 'UTF-8') ?></div>
+                                <div class="text-muted" style="font-size: 0.78rem;">
+                                  <?= htmlspecialchars($al['message'], ENT_QUOTES, 'UTF-8') ?>
+                                </div>
+                              </div>
+                            </div>
+                          </a>
+                        <?php endforeach; ?>
+                      </div>
+                    <?php endif; ?>
+
+                    <div class="p-2 border-top text-center">
+                      <a href="index.php?page=settings/index" class="small text-decoration-none fw-bold">
+                        <i class="bi bi-gear ms-1"></i> إعدادات الإشعارات
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              <?php endif; ?>
+
+              <!-- زر الرجوع للوحة التحكم -->
+              <a class="btn btn-light border no-print" style="border-radius:14px;" href="index.php?page=dashboard/index" title="الرجوع للوحة التحكم">
                 <i class="bi bi-house"></i>
               </a>
             <?php endif; ?>
@@ -577,3 +735,153 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
       <!-- المحتوى الرئيسي -->
       <main class="site-content container-fluid py-3">
+
+      <?php if ($logged) { ?>
+<div class="modal fade" id="globalSearchModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content shadow-lg" style="border-radius: 18px; overflow: hidden;">
+      <div class="modal-header border-bottom py-3">
+        <i class="bi bi-search text-primary fs-5 ms-2"></i>
+        <input type="text"
+               id="globalSearchInput"
+               class="form-control border-0 shadow-none fs-6"
+               placeholder="ابحث برقم الأصل، السيريال، اسم قطعة، رقم تذكرة، موقع، أو موظف..."
+               autocomplete="off">
+        <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body p-0" id="globalSearchResults" style="max-height: 440px;">
+        <div class="p-4 text-center text-muted small">
+          اكتب حرفين على الأقل للبحث الفوري في كامل النظام...
+        </div>
+      </div>
+
+      <div class="modal-footer py-2 px-3 border-top d-flex justify-content-between small text-muted">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> للتنقل &nbsp;|&nbsp; <kbd>Enter</kbd> للفتح</span>
+        <span><kbd>Esc</kbd> للإغلاق</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const modalEl = document.getElementById('globalSearchModal');
+  const inputEl = document.getElementById('globalSearchInput');
+  const resEl   = document.getElementById('globalSearchResults');
+  if (!modalEl || !inputEl || !resEl) return;
+
+  if (modalEl.parentElement !== document.body) {
+    document.body.appendChild(modalEl);
+  }
+
+  let timer = null;
+  let controller = null;
+  let activeIdx = -1;
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, m => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+    }[m]));
+  }
+
+  // اختصار Ctrl+K أو Cmd+K من أي مكان
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (window.bootstrap && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      }
+    }
+  });
+
+  modalEl.addEventListener('shown.bs.modal', function () {
+    inputEl.focus();
+    inputEl.select();
+  });
+
+  function updateActiveItem() {
+    const links = resEl.querySelectorAll('.gs-item');
+    links.forEach((el, i) => {
+      el.classList.toggle('active', i === activeIdx);
+      if (i === activeIdx) {
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  inputEl.addEventListener('keydown', function (e) {
+    const links = resEl.querySelectorAll('.gs-item');
+    if (!links.length) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      activeIdx = (activeIdx + 1) % links.length;
+      updateActiveItem();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      activeIdx = (activeIdx - 1 + links.length) % links.length;
+      updateActiveItem();
+    } else if (e.key === 'Enter' && activeIdx >= 0 && links[activeIdx]) {
+      e.preventDefault();
+      window.location.href = links[activeIdx].getAttribute('href');
+    }
+  });
+
+  inputEl.addEventListener('input', function () {
+    const q = this.value.trim();
+    clearTimeout(timer);
+    activeIdx = -1;
+
+    if (q.length < 1) {
+      resEl.innerHTML = '<div class="p-4 text-center text-muted small">اكتب حرفاً أو رقماً للبحث الفوري في كامل النظام...</div>';
+      return;
+    }
+
+    timer = setTimeout(async function () {
+      if (controller) controller.abort();
+      controller = new AbortController();
+
+      resEl.innerHTML = '<div class="p-4 text-center text-muted small">جاري البحث...</div>';
+
+      try {
+        const res  = await fetch('index.php?page=search/global&q=' + encodeURIComponent(q), {
+          signal: controller.signal,
+          credentials: 'same-origin'
+        });
+        const data = await res.json();
+
+        if (!data || !data.ok || !data.groups || !data.groups.length) {
+          resEl.innerHTML = '<div class="p-4 text-center text-muted small">ما لقينا نتائج مطابقة لـ "' + esc(q) + '"</div>';
+          return;
+        }
+
+        let html = '';
+        data.groups.forEach(function (g) {
+          html += `<div class="px-3 py-2 bg-body-tertiary border-bottom small fw-bold text-primary">
+                     <i class="bi ${esc(g.icon)} ms-1"></i> ${esc(g.title)}
+                   </div>
+                   <div class="list-group list-group-flush">`;
+          g.items.forEach(function (it) {
+            html += `<a href="${esc(it.url)}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 gs-item">
+                       <div>
+                         <div class="fw-bold small">${esc(it.title)}</div>
+                         <div class="text-muted" style="font-size: 0.78rem;">${esc(it.subtitle)}</div>
+                       </div>
+                       ${it.badge ? `<span class="badge bg-secondary-subtle text-body border">${esc(it.badge)}</span>` : ''}
+                     </a>`;
+          });
+          html += '</div>';
+        });
+
+        resEl.innerHTML = html;
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          resEl.innerHTML = '<div class="p-4 text-center text-danger small">تعذر إتمام البحث حالياً</div>';
+        }
+      }
+    }, 220);
+  });
+});
+</script>
+<?php } ?>

@@ -204,18 +204,51 @@ $routes = [
 // Help
 'help'        => [HelpController::class, 'index'],
 'help/index'  => [HelpController::class, 'index'],
+// Settings
+'settings'            => [SettingsController::class, 'index'],
+'settings/index'      => [SettingsController::class, 'index'],
+'settings/save'       => [SettingsController::class, 'save'],
+'settings/test_email' => [SettingsController::class, 'testEmail'],
+// Global Search
+'search/global' => [SearchController::class, 'global'],
+
+// Stocktake (الجرد بالـ QR)
+'stocktake'              => [StocktakeController::class, 'index'],
+'stocktake/index'        => [StocktakeController::class, 'index'],
+'stocktake/create'       => [StocktakeController::class, 'create'],
+'stocktake/scan'         => [StocktakeController::class, 'scan'],
+'stocktake/process_scan' => [StocktakeController::class, 'processScan'],
+'stocktake/complete'     => [StocktakeController::class, 'complete'],
+// Bulk Excel Import
+'import/assets'   => [ImportController::class, 'assets'],
+'import/template' => [ImportController::class, 'template'],
+'import/preview'  => [ImportController::class, 'preview'],
+'import/commit'   => [ImportController::class, 'commit'],
+'import/clear'    => [ImportController::class, 'clear'],
+// Software Licenses (تراخيص البرامج)
+'licenses'          => [LicensesController::class, 'index'],
+'licenses/index'    => [LicensesController::class, 'index'],
+'licenses/add'      => [LicensesController::class, 'add'],
+'licenses/edit'     => [LicensesController::class, 'edit'],
+'licenses/show'     => [LicensesController::class, 'show'],
+'licenses/assign'   => [LicensesController::class, 'assign'],
+'licenses/unassign' => [LicensesController::class, 'unassign'],
+'licenses/delete'   => [LicensesController::class, 'delete'],
 // Reports
 'reports'        => [ReportsController::class, 'index'],
 'reports/index'  => [ReportsController::class, 'index'],
 'reports/export' => [ReportsController::class, 'export'],
-
 // Actions (صفحة الإجراءات)
 'actions'        => [ActionsController::class, 'index'],
 'actions/index'  => [ActionsController::class, 'index'],
-
 // Help
 'help'        => [HelpController::class, 'index'],
 'help/index'  => [HelpController::class, 'index'],
+// Satisfaction Surveys (استبيان الرضا)
+'surveys'        => [SurveysController::class, 'index'],
+'surveys/index'  => [SurveysController::class, 'index'],
+'surveys/rate'   => [SurveysController::class, 'rate'],
+'surveys/submit' => [SurveysController::class, 'submit'],
 
   
 

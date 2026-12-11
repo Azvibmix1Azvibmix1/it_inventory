@@ -1,0 +1,132 @@
+<?php require APPROOT . '/views/layouts/header.php'; ?>
+
+<?php
+$locations = $data['locations'] ?? [];
+$preview   = $data['preview'] ?? null;
+?>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h3 class="fw-bold mb-1">
+      <i class="bi bi-file-earmark-spreadsheet text-success ms-2"></i>الاستيراد الجماعي للأصول من Excel
+    </h3>
+    <p class="text-muted small mb-0">ارفع ملف الأجهزة لمعاينتها واكتشاف الأرقام التسلسلية المكررة تلقائياً قبل اعتماد الحفظ.</p>
+  </div>
+
+  <div class="d-flex gap-2">
+    <a href="index.php?page=import/template" class="btn btn-outline-success" style="border-radius: 12px;">
+      <i class="bi bi-download ms-1"></i> تحميل نموذج Excel جاهز
+    </a>
+    <a href="index.php?page=assets/index" class="btn btn-light border" style="border-radius: 12px;">
+      <i class="bi bi-arrow-right ms-1"></i> رجوع للأصول
+    </a>
+  </div>
+</div>
+
+<?php if (function_exists('flash')) { flash('import_msg'); } ?>
+
+<!-- نموذج رفع الملف -->
+<div class="cardx p-4 mb-4">
+  <form method="POST" action="index.php?page=import/preview" enctype="multipart/form-data" class="row g-3 align-items-end">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+
+    <div class="col-md-5">
+      <label class="form-label small fw-bold">اختر ملف البيانات (Excel أو CSV)</label>
+      <input type="file" name="import_file" class="form-control" accept=".xlsx,.xls,.csv" required>
+    </div>
+
+    <div class="col-md-4">
+      <label class="form-label small fw-bold">الموقع الافتراضي (للصفوف غير المحددة في الملف)</label>
+      <select name="default_location_id" class="form-select">
+        <option value="0">-- حسب العمود داخل الملف --</option>
+        <?php foreach ($locations as $loc) { ?>
+          <option value="<?= (int)$loc->id ?>">
+            <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name ?? ('موقع #' . $loc->id)), ENT_QUOTES, 'UTF-8') ?>
+          </option>
+        <?php } ?>
+      </select>
+    </div>
+
+    <div class="col-md-3">
+      <button type="submit" class="btn btn-primary w-100" style="border-radius: 12px;">
+        <i class="bi bi-search ms-1"></i> فحص ومعاينة الملف
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- جدول المعاينة بعد الرفع -->
+<?php if (!empty($preview) && !empty($preview['rows'])) { ?>
+  <?php
+    $validCnt = (int)($preview['valid_count'] ?? 0);
+    $errorCnt = (int)($preview['error_count'] ?? 0);
+  ?>
+  <div class="cardx mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <span class="fw-bold">معاينة الملف: <?= htmlspecialchars((string)$preview['file_name'], ENT_QUOTES, 'UTF-8') ?></span>
+        <span class="badge bg-success ms-2">جاهز للاستيراد: <?= $validCnt ?></span>
+        <span class="badge bg-danger ms-1">مكرر / به ملاحظات: <?= $errorCnt ?></span>
+      </div>
+
+      <div class="d-flex gap-2">
+        <a href="index.php?page=import/clear" class="btn btn-sm btn-light border" style="border-radius: 10px;">
+          إلغاء المعاينة
+        </a>
+
+        <?php if ($validCnt > 0) { ?>
+          <form method="POST" action="index.php?page=import/commit" class="d-inline">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <button type="submit" class="btn btn-sm btn-success px-3 fw-bold" style="border-radius: 10px;">
+              <i class="bi bi-check2-circle ms-1"></i> اعتماد واستيراد (<?= $validCnt ?>) جهاز صالح
+            </button>
+          </form>
+        <?php } ?>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 small">
+        <thead>
+          <tr>
+            <th>صف #</th>
+            <th>الحالة</th>
+            <th>النوع</th>
+            <th>الماركة والموديل</th>
+            <th>Serial</th>
+            <th>MAC</th>
+            <th>الموقع</th>
+            <th>انتهاء الضمان</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($preview['rows'] as $r) { ?>
+            <?php $ok = !empty($r['is_valid']); ?>
+            <tr class="<?= $ok ? '' : 'table-danger' ?>">
+              <td class="fw-bold"><?= (int)$r['row_num'] ?></td>
+              <td>
+                <?php if ($ok) { ?>
+                  <span class="badge bg-success-subtle text-success border border-success-subtle">
+                    <i class="bi bi-check-circle ms-1"></i> جاهز
+                  </span>
+                <?php } else { ?>
+                  <span class="badge bg-danger">
+                    <i class="bi bi-x-circle ms-1"></i> <?= htmlspecialchars(implode(' | ', $r['issues']), ENT_QUOTES, 'UTF-8') ?>
+                  </span>
+                <?php } ?>
+              </td>
+              <td class="fw-bold"><?= htmlspecialchars((string)$r['type'], ENT_QUOTES, 'UTF-8') ?></td>
+              <td><?= htmlspecialchars(trim($r['brand'] . ' ' . $r['model']) ?: '-', ENT_QUOTES, 'UTF-8') ?></td>
+              <td dir="ltr"><?= htmlspecialchars((string)($r['serial_no'] ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+              <td dir="ltr"><?= htmlspecialchars((string)($r['mac_address'] ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+              <td><?= htmlspecialchars((string)$r['location_name'], ENT_QUOTES, 'UTF-8') ?></td>
+              <td dir="ltr"><?= htmlspecialchars((string)($r['warranty_expiry'] ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+            </tr>
+          <?php } ?>
+        </tbody>
+      </table>
+    </div>
+  </div>
+<?php } ?>
+
+<?php require APPROOT . '/views/layouts/footer.php'; ?>

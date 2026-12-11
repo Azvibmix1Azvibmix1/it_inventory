@@ -357,6 +357,34 @@ if ($page > $pages) $page = $pages;
             } else {
                 $this->ticketModel->updateAssignedTo($ticketId, $assignedTo);
             }
+
+            // 1) إرسال استبيان الرضا تلقائياً إذا أصبحت حالة التذكرة مغلقة
+        if (in_array(mb_strtolower($status), ['closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل'], true)) {
+            if (defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
+                require_once APPROOT . '/models/TicketSurvey.php';
+                (new TicketSurvey())->triggerForClosedTicket($ticketId);
+            }
+        }
+
+        // 2) تسجيل تغيير حالة التذكرة في سجل التدقيق (قبل / بعد)
+        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+            $subj = $ticket->subject ?? ($ticket->title ?? "تذكرة #{$ticketId}");
+            ActionLog::recordDiff(
+                [
+                    'module'      => 'tickets',
+                    'action_type' => 'update',
+                    'item_id'     => $ticketId,
+                    'item_name'   => "تذكرة #{$ticketId}: {$subj}",
+                    'note'        => $comment !== '' ? "تحديث حالة التذكرة — ملاحظة: {$comment}" : null,
+                ],
+                $ticket,
+                ['status' => $status],
+                ['status' => 'حالة التذكرة']
+            );
+        }
         }
 
         // سجل تحديثات (إذا عندك جدول updates مستقبلاً)
