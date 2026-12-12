@@ -133,7 +133,11 @@ class UsersController extends Controller
     // تعديل المستخدم
     public function edit($id = null)
     {
-        requirePermission('users.manage', 'index.php?page=dashboard');
+        if (function_exists('requireCan')) {
+            requireCan('users.edit', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('users.manage', 'index.php?page=dashboard');
+        }
 
         if (empty($id)) {
             $id = $_GET['id'] ?? ($_POST['id'] ?? null);
@@ -151,15 +155,41 @@ class UsersController extends Controller
             exit;
         }
 
-        if (normalizeRole($user->role ?? 'user') === 'super_admin' && !isSuperAdmin()) {
-            flash('access_denied', 'لا يمكنك تعديل حساب سوبر أدمن', 'alert alert-danger');
+        $targetNorm = class_exists('RolePermission')
+            ? RolePermission::normalizeRoleSlug($user->role ?? 'user')
+            : (function_exists('normalizeRole') ? normalizeRole($user->role ?? 'user') : ($user->role ?? 'user'));
+
+        $targetIsSuper = in_array($targetNorm, ['superadmin', 'super_admin'], true);
+
+        $actorNorm = class_exists('RolePermission')
+            ? RolePermission::normalizeRoleSlug($_SESSION['user_role'] ?? 'user')
+            : (function_exists('normalizeRole') ? normalizeRole($_SESSION['user_role'] ?? 'user') : 'user');
+
+        $actorIsSuper = (function_exists('isSuperAdmin') && isSuperAdmin())
+            || in_array($actorNorm, ['superadmin', 'super_admin'], true);
+
+        // حماية 1: منع غير المشرف العام من تعديل حساب مشرف عام
+        if ($targetIsSuper && !$actorIsSuper) {
+            flash('access_denied', 'لا يمكنك تعديل حساب مشرف عام', 'alert alert-danger');
             redirect('index.php?page=users/index');
             exit;
         }
 
+        // جلب قائمة الأدوار المتاحة من قاعدة البيانات
+        $rolesList = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
+        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
+        $roleLabelsMap = [];
+        foreach ($rolesList as $rObj) {
+            $validSlugs[] = (string)$rObj->slug;
+            $roleLabelsMap[(string)$rObj->slug] = (string)$rObj->name_ar;
+        }
+        $validSlugs = array_values(array_unique($validSlugs));
+
         $isSelf = ((int)($_SESSION['user_id'] ?? 0) === $id);
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+            $rawRole = trim((string)($_POST['role'] ?? ($user->role ?? 'user')));
 
             $data = [
                 'id'           => $id,
@@ -167,7 +197,7 @@ class UsersController extends Controller
                 'name'         => trim($_POST['name'] ?? ''),
                 'email'        => trim($_POST['email'] ?? ''),
                 'password'     => trim($_POST['password'] ?? ''),
-                'role'         => normalizeRole($_POST['role'] ?? ($user->role ?? 'user')),
+                'role'         => $rawRole,
 
                 'username_err' => '',
                 'name_err'     => '',
@@ -186,13 +216,42 @@ class UsersController extends Controller
                 $data['email_err'] = 'هذا البريد مسجل لمستخدم آخر';
             }
 
-            $allowedRoles = ['user', 'manager', 'super_admin'];
-            if (!in_array($data['role'], $allowedRoles, true)) {
+            if (!in_array($data['role'], $validSlugs, true)) {
                 $data['role'] = 'user';
             }
 
+            // توحيد صيغة المشرف العام مع الدوال القديمة إن وُجدت
+            $newNorm = class_exists('RolePermission')
+                ? RolePermission::normalizeRoleSlug($data['role'])
+                : $data['role'];
+
+            if ($newNorm === 'superadmin') {
+                $data['role'] = function_exists('normalizeRole') ? normalizeRole('super_admin') : 'superadmin';
+            }
+
+            // حماية 2: منع المستخدم من تغيير دور نفسه
             if ($isSelf) {
                 $data['role'] = $user->role;
+                $newNorm = $targetNorm;
+            }
+
+            // حماية 3: منع غير المشرف العام من منح صلاحية مشرف عام
+            if (!$actorIsSuper && in_array($newNorm, ['superadmin', 'super_admin'], true)) {
+                flash('access_denied', 'حماية أمنية: لا يمكنك منح صلاحية المشرف العام', 'alert alert-danger');
+                redirect('index.php?page=users/edit&id=' . $id);
+                exit;
+            }
+
+            // حماية 4: منع تخفيض صلاحيات آخر مشرف عام في النظام
+            if ($targetIsSuper && !in_array($newNorm, ['superadmin', 'super_admin'], true)) {
+                $db = new Database();
+                $db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(REPLACE(COALESCE(role,''),'_','')) = 'superadmin'");
+                $superCount = (int)($db->single()->cnt ?? 0);
+                if ($superCount <= 1) {
+                    flash('user_message', 'حماية أمنية: لا يمكن تخفيض صلاحيات آخر مشرف عام في النظام', 'alert alert-danger');
+                    redirect('index.php?page=users/edit&id=' . $id);
+                    exit;
+                }
             }
 
             if ($data['password'] !== '' && strlen($data['password']) < 6) {
@@ -209,6 +268,32 @@ class UsersController extends Controller
 
                 if ($this->userModel->update($data)) {
 
+                    // تسجيل التعديل بنظام (قبل / بعد) في سجل التدقيق
+                    if (class_exists('ActionLog')) {
+                        ActionLog::recordDiff(
+                            [
+                                'module'      => 'users',
+                                'action_type' => 'update',
+                                'item_id'     => $id,
+                                'item_name'   => 'حساب موظف: ' . $data['name'],
+                            ],
+                            $user,
+                            [
+                                'username' => $data['username'],
+                                'name'     => $data['name'],
+                                'email'    => $data['email'],
+                                'role'     => $data['role'],
+                            ],
+                            [
+                                'username' => 'اسم المستخدم',
+                                'name'     => 'الاسم',
+                                'email'    => 'البريد الإلكتروني',
+                                'role'     => 'الدور والصلاحيات',
+                            ],
+                            ['role' => $roleLabelsMap]
+                        );
+                    }
+
                     if ($isSelf) {
                         $_SESSION['user_name']  = $data['name'];
                         $_SESSION['user_email'] = $data['email'];
@@ -222,6 +307,7 @@ class UsersController extends Controller
                 die('حدث خطأ ما');
             }
 
+            $data['roles_list'] = $rolesList;
             $this->view('users/edit', $data);
             exit;
         }
@@ -234,6 +320,7 @@ class UsersController extends Controller
             'email'        => $user->email ?? '',
             'password'     => '',
             'role'         => $user->role ?? 'user',
+            'roles_list'   => $rolesList,
             'username_err' => '',
             'name_err'     => '',
             'email_err'    => '',
@@ -247,7 +334,11 @@ class UsersController extends Controller
     // تعطيل/تفعيل المستخدم (POST فقط)
     public function delete($id = null)
     {
-        requirePermission('users.manage', 'index.php?page=dashboard');
+        if (function_exists('requireCan')) {
+            requireCan('users.delete', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('users.manage', 'index.php?page=dashboard');
+        }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             flash('user_message', 'طريقة الطلب غير صحيحة', 'alert alert-danger');
@@ -267,7 +358,7 @@ class UsersController extends Controller
         }
 
         if ($id === (int)($_SESSION['user_id'] ?? 0)) {
-            flash('user_message', 'لا يمكنك تعطيل حسابك', 'alert alert-warning');
+            flash('user_message', 'لا يمكنك تعطيل حسابك الشخصي', 'alert alert-warning');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -278,8 +369,22 @@ class UsersController extends Controller
             exit;
         }
 
-        if (normalizeRole($u->role ?? 'user') === 'super_admin' && !isSuperAdmin()) {
-            flash('user_message', 'لا يمكنك تعطيل حساب سوبر أدمن', 'alert alert-danger');
+        $targetNorm = class_exists('RolePermission')
+            ? RolePermission::normalizeRoleSlug($u->role ?? 'user')
+            : (function_exists('normalizeRole') ? normalizeRole($u->role ?? 'user') : ($u->role ?? 'user'));
+
+        $targetIsSuper = in_array($targetNorm, ['superadmin', 'super_admin'], true);
+
+        $actorNorm = class_exists('RolePermission')
+            ? RolePermission::normalizeRoleSlug($_SESSION['user_role'] ?? 'user')
+            : (function_exists('normalizeRole') ? normalizeRole($_SESSION['user_role'] ?? 'user') : 'user');
+
+        $actorIsSuper = (function_exists('isSuperAdmin') && isSuperAdmin())
+            || in_array($actorNorm, ['superadmin', 'super_admin'], true);
+
+        // حماية 1: منع غير المشرف العام من تعطيل أو تفعيل حساب مشرف عام
+        if ($targetIsSuper && !$actorIsSuper) {
+            flash('user_message', 'حماية أمنية: لا يمكنك تعطيل أو تعديل حالة حساب مشرف عام', 'alert alert-danger');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -287,8 +392,41 @@ class UsersController extends Controller
         $current = isset($u->is_active) ? (int)$u->is_active : 1;
         $newVal  = ($current === 1) ? 0 : 1;
 
+        // حماية 2: منع تعطيل آخر مشرف عام نشط في النظام
+        if ($targetIsSuper && $newVal === 0) {
+            $db = new Database();
+            $db->query("SELECT COUNT(*) AS cnt FROM users
+                        WHERE LOWER(REPLACE(COALESCE(role,''),'_','')) = 'superadmin'
+                          AND COALESCE(is_active, 1) = 1");
+            $activeSupers = (int)($db->single()->cnt ?? 0);
+            if ($activeSupers <= 1) {
+                flash('user_message', 'حماية أمنية: لا يمكن تعطيل آخر مشرف عام نشط في النظام', 'alert alert-danger');
+                redirect('index.php?page=users/index');
+                exit;
+            }
+        }
+
         if ($this->userModel->setActive($id, $newVal)) {
-            flash('user_message', $newVal ? 'تم تفعيل المستخدم' : 'تم تعطيل المستخدم');
+            if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+                require_once APPROOT . '/models/ActionLog.php';
+            }
+            if (class_exists('ActionLog')) {
+                $statusLabels = ['1' => 'نشط (مفعّل)', '0' => 'معطّل'];
+                ActionLog::recordDiff(
+                    [
+                        'module'      => 'users',
+                        'action_type' => 'update',
+                        'item_id'     => $id,
+                        'item_name'   => 'حساب موظف: ' . ($u->name ?? "#{$id}"),
+                    ],
+                    ['is_active' => (string)$current],
+                    ['is_active' => (string)$newVal],
+                    ['is_active' => 'حالة الحساب'],
+                    ['is_active' => $statusLabels]
+                );
+            }
+
+            flash('user_message', $newVal ? 'تم تفعيل المستخدم بنجاح' : 'تم تعطيل المستخدم بنجاح');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -296,16 +434,19 @@ class UsersController extends Controller
         die('حدث خطأ أثناء تحديث الحالة');
     }
 
-    // عرض طلبات التسجيل المعلقة (سوبر أدمن فقط)
+    // عرض طلبات التسجيل المعلقة
     public function requests()
     {
-        requirePermission('users.manage', 'index.php?page=dashboard');
+        if (function_exists('requireCan')) {
+            requireCan('users.edit', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('users.manage', 'index.php?page=dashboard');
+        }
 
         $pending = $this->userModel->getPendingUsers();
         $this->view('users/requests', ['requests' => $pending]);
         exit;
     }
-
     // قبول طلب تسجيل + تحديد الصلاحية + إرسال إيميل
     public function approve()
     {

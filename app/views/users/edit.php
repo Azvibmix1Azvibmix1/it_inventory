@@ -142,11 +142,38 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
           <!-- الدور -->
           <div class="col-12 col-md-6">
             <label class="form-label fw-bold">الدور (الصلاحية) <span class="text-danger">*</span></label>
-            <select name="role" class="form-select select-soft" <?= $isSelf ? 'disabled' : '' ?>>
-              <option value="user"        <?= $roleVal === 'user'        ? 'selected' : '' ?>>موظف (User)</option>
-              <option value="manager"     <?= $roleVal === 'manager'     ? 'selected' : '' ?>>مدير (Manager)</option>
-              <option value="super_admin" <?= $roleVal === 'super_admin' ? 'selected' : '' ?>>سوبر أدمن (Super Admin)</option>
+            <?php
+              $rolesList = $data['roles_list'] ?? (class_exists('RolePermission') ? (new RolePermission())->getRoles() : []);
+              $curRoleNorm = class_exists('RolePermission')
+                  ? RolePermission::normalizeRoleSlug($roleVal ?? 'user')
+                  : ($roleVal ?? 'user');
+              $canAssignSuper = function_exists('isSuperAdmin') && isSuperAdmin();
+            ?>
+            <select name="role" class="form-select select-soft" <?= !empty($isSelf) ? 'disabled' : '' ?>>
+              <?php if (!empty($rolesList)): ?>
+                <?php foreach ($rolesList as $r): ?>
+                  <?php
+                    $rSlug = (string)$r->slug;
+                    if ($rSlug === 'superadmin' && !$canAssignSuper && $curRoleNorm !== 'superadmin') {
+                        continue;
+                    }
+                  ?>
+                  <option value="<?= htmlspecialchars($rSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $curRoleNorm === $rSlug ? 'selected' : '' ?>>
+                    <?= htmlspecialchars((string)$r->name_ar, ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars($rSlug, ENT_QUOTES, 'UTF-8') ?>)
+                  </option>
+                <?php endforeach; ?>
+              <?php else: ?>
+                <option value="user"        <?= ($roleVal ?? '') === 'user'        ? 'selected' : '' ?>>موظف (User)</option>
+                <option value="manager"     <?= ($roleVal ?? '') === 'manager'     ? 'selected' : '' ?>>مدير (Manager)</option>
+                <?php if ($canAssignSuper || $curRoleNorm === 'superadmin'): ?>
+                  <option value="super_admin" <?= $curRoleNorm === 'superadmin' ? 'selected' : '' ?>>سوبر أدمن (Super Admin)</option>
+                <?php endif; ?>
+              <?php endif; ?>
             </select>
+            <?php if (!empty($isSelf)): ?>
+              <input type="hidden" name="role" value="<?= htmlspecialchars((string)($roleVal ?? 'user'), ENT_QUOTES, 'UTF-8') ?>">
+            <?php endif; ?>
+          </div>
 
             <?php if ($isSelf): ?>
               <div class="help text-warning">

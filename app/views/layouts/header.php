@@ -472,6 +472,19 @@ aside,
   <div class="l"><i class="bi bi-star-half"></i><span>رضا المستفيدين</span></div>
 </a>
 -->
+<?php
+  if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
+    require_once APPROOT . '/helpers/rbac_helper.php';
+  }
+?>
+
+<?php if (function_exists('can') && can('settings.roles')) { ?>
+  <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
+    <div class="l"><i class="bi bi-shield-lock"></i><span>الصلاحيات والأدوار</span></div>
+  </a>
+<?php } ?>
+
+
         <?php
           $curRepType = (string)($_GET['type'] ?? 'assets');
           $isRepPage  = isActive('reports');

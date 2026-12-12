@@ -249,7 +249,14 @@ $routes = [
 'surveys/index'  => [SurveysController::class, 'index'],
 'surveys/rate'   => [SurveysController::class, 'rate'],
 'surveys/submit' => [SurveysController::class, 'submit'],
-
+// Roles & Permissions
+'roles'             => [RolesController::class, 'index'],
+'roles/index'       => [RolesController::class, 'index'],
+'roles/save_matrix' => [RolesController::class, 'saveMatrix'],
+'roles/save_scope'  => [RolesController::class, 'saveScope'],
+'roles/create_role' => [RolesController::class, 'createRole'],
+'roles/delete_role' => [RolesController::class, 'deleteRole'],
+'roles/rollback'    => [RolesController::class, 'rollback'],
   
 
 ];

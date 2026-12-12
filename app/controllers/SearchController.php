@@ -30,55 +30,40 @@ class SearchController extends Controller
 
         $groups = [];
 
-        // 1) البحث في الأصول / الأجهزة
-        $assets = $this->searchAssets($q);
-        if (!empty($assets)) {
-            $groups[] = [
-                'title' => 'الأصول والأجهزة',
-                'icon'  => 'bi-pc-display',
-                'items' => $assets,
-            ];
+if (can('assets.view')) {
+            $assets = $this->searchAssets($q);
+            if (!empty($assets)) {
+                $groups[] = ['title' => 'الأصول والأجهزة', 'icon' => 'bi-pc-display', 'items' => $assets];
+            }
+        }        
+// 2) قطع الغيار
+        if (can('spare_parts.view')) {
+            $parts = $this->searchSpareParts($q);
+            if (!empty($parts)) {
+                $groups[] = ['title' => 'قطع الغيار', 'icon' => 'bi-tools', 'items' => $parts];
+            }
         }
 
-        // 2) البحث في قطع الغيار
-        $parts = $this->searchSpareParts($q);
-        if (!empty($parts)) {
-            $groups[] = [
-                'title' => 'قطع الغيار',
-                'icon'  => 'bi-tools',
-                'items' => $parts,
-            ];
+// 3) التذاكر
+        if (can('tickets.view')) {
+            $tickets = $this->searchTickets($q);
+            if (!empty($tickets)) {
+                $groups[] = ['title' => 'تذاكر الدعم الفني', 'icon' => 'bi-ticket-perforated', 'items' => $tickets];
+            }
         }
-
-        // 3) البحث في التذاكر
-        $tickets = $this->searchTickets($q);
-        if (!empty($tickets)) {
-            $groups[] = [
-                'title' => 'تذاكر الدعم الفني',
-                'icon'  => 'bi-ticket-perforated',
-                'items' => $tickets,
-            ];
+        
+// 4) المواقع
+        if (can('locations.view')) {
+            $locations = $this->searchLocations($q);
+            if (!empty($locations)) {
+                $groups[] = ['title' => 'المواقع والمعامل', 'icon' => 'bi-geo-alt', 'items' => $locations];
+            }
         }
-
-        // 4) البحث في المواقع
-        $locations = $this->searchLocations($q);
-        if (!empty($locations)) {
-            $groups[] = [
-                'title' => 'المواقع والمعامل',
-                'icon'  => 'bi-geo-alt',
-                'items' => $locations,
-            ];
-        }
-
-        // 5) البحث في الموظفين (للمديرين فقط)
-        if ($isAdmin) {
+// 5) الموظفون
+        if (can('users.view')) {
             $users = $this->searchUsers($q);
             if (!empty($users)) {
-                $groups[] = [
-                    'title' => 'الموظفين',
-                    'icon'  => 'bi-people',
-                    'items' => $users,
-                ];
+                $groups[] = ['title' => 'الموظفين', 'icon' => 'bi-people', 'items' => $users];
             }
         }
 
@@ -90,15 +75,29 @@ class SearchController extends Controller
     {
         $items = [];
         try {
+            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+            $uid         = (int)($_SESSION['user_id'] ?? 0);
+            $scopeSql    = '';
+
+            if (is_array($allowedLocs)) {
+                if (empty($allowedLocs)) {
+                    $scopeSql = " AND assigned_to = {$uid} ";
+                } else {
+                    $idsCsv   = implode(',', array_map('intval', $allowedLocs));
+                    $scopeSql = " AND (location_id IN ({$idsCsv}) OR assigned_to = {$uid}) ";
+                }
+            }
+
             $kw = '%' . $q . '%';
             $this->db->query("SELECT id, asset_tag, brand, model, type, serial_no, status
                               FROM assets
-                              WHERE asset_tag LIKE :q1
+                              WHERE (asset_tag LIKE :q1
                                  OR serial_no LIKE :q2
                                  OR brand LIKE :q3
                                  OR model LIKE :q4
                                  OR type LIKE :q5
-                                 OR mac_address LIKE :q6
+                                 OR mac_address LIKE :q6)
+                                {$scopeSql}
                               ORDER BY id DESC
                               LIMIT 6");
             $this->db->bind(':q1', $kw);
