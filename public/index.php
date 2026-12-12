@@ -47,6 +47,7 @@ $helpers = [
   APPROOT . '/helpers/session_helper.php',
   APPROOT . '/helpers/url_helper.php',
   APPROOT . '/helpers/flash_helper.php',
+  APPROOT . '/helpers/rbac_helper.php',
 ];
 
 foreach ($helpers as $h) {
@@ -152,7 +153,9 @@ $routes = [
   'assets/exportcsv' => [AssetsController::class, 'exportCsv'],
   'assets/my'        => [AssetsController::class, 'my_assets'],
   'assets/my_assets' => [AssetsController::class, 'my_assets'],
-  
+  'assets/assign'    => [AssetsController::class, 'assign'],
+  'assets/unassign'  => [AssetsController::class, 'unassign'],
+
   // Locations
   'locations'        => [LocationsController::class, 'index'],
   'locations/index'  => [LocationsController::class, 'index'],
@@ -161,104 +164,104 @@ $routes = [
   'locations/delete' => [LocationsController::class, 'delete'],
 
   // Users
-  'users'         => [UsersController::class, 'index'],
-  'users/index'   => [UsersController::class, 'index'],
-  'users/add'     => [UsersController::class, 'add'],
-  'users/edit'    => [UsersController::class, 'edit'],
-  'users/delete'  => [UsersController::class, 'delete'],
-  'users/profile' => [UsersController::class, 'profile'],
+  'users'          => [UsersController::class, 'index'],
+  'users/index'    => [UsersController::class, 'index'],
+  'users/add'      => [UsersController::class, 'add'],
+  'users/edit'     => [UsersController::class, 'edit'],
+  'users/delete'   => [UsersController::class, 'delete'],
+  'users/profile'  => [UsersController::class, 'profile'],
   'users/requests' => [UsersController::class, 'requests'],
   'users/approve'  => [UsersController::class, 'approve'],
   'users/reject'   => [UsersController::class, 'reject'],
 
   // Tickets (الدعم الفني)
-'tickets' => [TicketsController::class, 'index'],
-'tickets/index' => [TicketsController::class, 'index'],
-'tickets/add' => [TicketsController::class, 'add'],
-'tickets/show' => [TicketsController::class, 'show'],
-'tickets/update_status' => [TicketsController::class, 'update_status'],
-'tickets/escalate' => [TicketsController::class, 'escalate'],
-'tickets/upload' => [TicketsController::class, 'upload'],
-
-  // assets/assign
-  'assets/assign'    => [AssetsController::class, 'assign'],
-  'assets/unassign'  => [AssetsController::class, 'unassign'],
+  'tickets'               => [TicketsController::class, 'index'],
+  'tickets/index'         => [TicketsController::class, 'index'],
+  'tickets/add'           => [TicketsController::class, 'add'],
+  'tickets/show'          => [TicketsController::class, 'show'],
+  'tickets/update_status' => [TicketsController::class, 'update_status'],
+  'tickets/escalate'      => [TicketsController::class, 'escalate'],
+  'tickets/upload'        => [TicketsController::class, 'upload'],
 
   // SpareParts
-  'spareParts/adjust' => ['SparePartsController', 'adjust'],
-  'spareparts/adjust' => ['SparePartsController', 'adjust'],
-
-  'spareParts/transfer' => ['SparePartsController', 'transfer'],
-  'spareparts/transfer' => ['SparePartsController', 'transfer'],
+  'spareParts/adjust'    => ['SparePartsController', 'adjust'],
+  'spareparts/adjust'    => ['SparePartsController', 'adjust'],
+  'spareParts/transfer'  => ['SparePartsController', 'transfer'],
+  'spareparts/transfer'  => ['SparePartsController', 'transfer'],
   'spare_parts/transfer' => ['SparePartsController', 'transfer'],
 
   // SpareParts Movements (JSON)
-  'spareparts/movements' => ['SparePartsController', 'movements'],
+  'spareparts/movements'  => ['SparePartsController', 'movements'],
   'spare_parts/movements' => ['SparePartsController', 'movements'],
+
   // API (JSON)
-'api/locations'      => ['ApiController', 'locations'],
-'api/location_path'  => ['ApiController', 'location_path'],
-// Reports
-'reports'        => [ReportsController::class, 'index'],
-'reports/index'  => [ReportsController::class, 'index'],
-// Help
-'help'        => [HelpController::class, 'index'],
-'help/index'  => [HelpController::class, 'index'],
-// Settings
-'settings'            => [SettingsController::class, 'index'],
-'settings/index'      => [SettingsController::class, 'index'],
-'settings/save'       => [SettingsController::class, 'save'],
-'settings/test_email' => [SettingsController::class, 'testEmail'],
-// Global Search
-'search/global' => [SearchController::class, 'global'],
+  'api/locations'     => ['ApiController', 'locations'],
+  'api/location_path' => ['ApiController', 'location_path'],
 
-// Stocktake (الجرد بالـ QR)
-'stocktake'              => [StocktakeController::class, 'index'],
-'stocktake/index'        => [StocktakeController::class, 'index'],
-'stocktake/create'       => [StocktakeController::class, 'create'],
-'stocktake/scan'         => [StocktakeController::class, 'scan'],
-'stocktake/process_scan' => [StocktakeController::class, 'processScan'],
-'stocktake/complete'     => [StocktakeController::class, 'complete'],
-// Bulk Excel Import
-'import/assets'   => [ImportController::class, 'assets'],
-'import/template' => [ImportController::class, 'template'],
-'import/preview'  => [ImportController::class, 'preview'],
-'import/commit'   => [ImportController::class, 'commit'],
-'import/clear'    => [ImportController::class, 'clear'],
-// Software Licenses (تراخيص البرامج)
-'licenses'          => [LicensesController::class, 'index'],
-'licenses/index'    => [LicensesController::class, 'index'],
-'licenses/add'      => [LicensesController::class, 'add'],
-'licenses/edit'     => [LicensesController::class, 'edit'],
-'licenses/show'     => [LicensesController::class, 'show'],
-'licenses/assign'   => [LicensesController::class, 'assign'],
-'licenses/unassign' => [LicensesController::class, 'unassign'],
-'licenses/delete'   => [LicensesController::class, 'delete'],
-// Reports
-'reports'        => [ReportsController::class, 'index'],
-'reports/index'  => [ReportsController::class, 'index'],
-'reports/export' => [ReportsController::class, 'export'],
-// Actions (صفحة الإجراءات)
-'actions'        => [ActionsController::class, 'index'],
-'actions/index'  => [ActionsController::class, 'index'],
-// Help
-'help'        => [HelpController::class, 'index'],
-'help/index'  => [HelpController::class, 'index'],
-// Satisfaction Surveys (استبيان الرضا)
-'surveys'        => [SurveysController::class, 'index'],
-'surveys/index'  => [SurveysController::class, 'index'],
-'surveys/rate'   => [SurveysController::class, 'rate'],
-'surveys/submit' => [SurveysController::class, 'submit'],
-// Roles & Permissions
-'roles'             => [RolesController::class, 'index'],
-'roles/index'       => [RolesController::class, 'index'],
-'roles/save_matrix' => [RolesController::class, 'saveMatrix'],
-'roles/save_scope'  => [RolesController::class, 'saveScope'],
-'roles/create_role' => [RolesController::class, 'createRole'],
-'roles/delete_role' => [RolesController::class, 'deleteRole'],
-'roles/rollback'    => [RolesController::class, 'rollback'],
-  
+  // Reports
+  'reports'        => [ReportsController::class, 'index'],
+  'reports/index'  => [ReportsController::class, 'index'],
+  'reports/export' => [ReportsController::class, 'export'],
 
+  // Actions (صفحة الإجراءات)
+  'actions'       => [ActionsController::class, 'index'],
+  'actions/index' => [ActionsController::class, 'index'],
+
+  // Help
+  'help'       => [HelpController::class, 'index'],
+  'help/index' => [HelpController::class, 'index'],
+
+  // Settings & Scheduled Reports
+  'settings'                     => [SettingsController::class, 'index'],
+  'settings/index'               => [SettingsController::class, 'index'],
+  'settings/save'                => [SettingsController::class, 'save'],
+  'settings/test_email'          => [SettingsController::class, 'testEmail'],
+  'settings/send_scheduled_now'  => [SettingsController::class, 'sendScheduledNow'],
+  'settings/download_report_csv' => [SettingsController::class, 'downloadReportCsv'],
+  'settings/cron_report'         => [SettingsController::class, 'cronReport'],
+
+  // Global Search
+  'search/global' => [SearchController::class, 'global'],
+
+  // Stocktake (الجرد بالـ QR)
+  'stocktake'              => [StocktakeController::class, 'index'],
+  'stocktake/index'        => [StocktakeController::class, 'index'],
+  'stocktake/create'       => [StocktakeController::class, 'create'],
+  'stocktake/scan'         => [StocktakeController::class, 'scan'],
+  'stocktake/process_scan' => [StocktakeController::class, 'processScan'],
+  'stocktake/complete'     => [StocktakeController::class, 'complete'],
+
+  // Bulk Excel Import
+  'import/assets'   => [ImportController::class, 'assets'],
+  'import/template' => [ImportController::class, 'template'],
+  'import/preview'  => [ImportController::class, 'preview'],
+  'import/commit'   => [ImportController::class, 'commit'],
+  'import/clear'    => [ImportController::class, 'clear'],
+
+  // Software Licenses (تراخيص البرامج)
+  'licenses'          => [LicensesController::class, 'index'],
+  'licenses/index'    => [LicensesController::class, 'index'],
+  'licenses/add'      => [LicensesController::class, 'add'],
+  'licenses/edit'     => [LicensesController::class, 'edit'],
+  'licenses/show'     => [LicensesController::class, 'show'],
+  'licenses/assign'   => [LicensesController::class, 'assign'],
+  'licenses/unassign' => [LicensesController::class, 'unassign'],
+  'licenses/delete'   => [LicensesController::class, 'delete'],
+
+  // Satisfaction Surveys (استبيان الرضا)
+  'surveys'        => [SurveysController::class, 'index'],
+  'surveys/index'  => [SurveysController::class, 'index'],
+  'surveys/rate'   => [SurveysController::class, 'rate'],
+  'surveys/submit' => [SurveysController::class, 'submit'],
+
+  // Roles & Permissions (الصلاحيات والأدوار)
+  'roles'             => [RolesController::class, 'index'],
+  'roles/index'       => [RolesController::class, 'index'],
+  'roles/save_matrix' => [RolesController::class, 'saveMatrix'],
+  'roles/save_scope'  => [RolesController::class, 'saveScope'],
+  'roles/create_role' => [RolesController::class, 'createRole'],
+  'roles/delete_role' => [RolesController::class, 'deleteRole'],
+  'roles/rollback'    => [RolesController::class, 'rollback'],
 ];
 
 // -------------------------
@@ -292,7 +295,7 @@ try {
   }
 
   // Tickets / Spare Parts (optional controllers)
-  if (in_array($routeKey, ['tickets', 'tickets/index', 'tickets/index'], true)) {
+  if (in_array($routeKey, ['tickets', 'tickets/index'], true)) {
     if (class_exists('TicketsController')) {
       (new TicketsController())->index();
     } else {
@@ -310,28 +313,25 @@ try {
     exit;
   }
 
-  // movements JSON (سجل الحركة)
-// ✅ SpareParts Print
-if (in_array($routeKey, ['spareparts/print', 'spare_parts/print'], true)) {
-  if (class_exists('SparePartsController')) {
-    (new SparePartsController())->printList();
-  } else {
-    (new DashboardController())->index();
+  // SpareParts Print
+  if (in_array($routeKey, ['spareparts/print', 'spare_parts/print'], true)) {
+    if (class_exists('SparePartsController')) {
+      (new SparePartsController())->printList();
+    } else {
+      (new DashboardController())->index();
+    }
+    exit;
   }
-  exit;
-}
 
-// ✅ SpareParts Export CSV (Excel)
-if (in_array($routeKey, ['spareparts/export', 'spare_parts/export'], true)) {
-  if (class_exists('SparePartsController')) {
-    (new SparePartsController())->exportExcel();
-  } else {
-    (new DashboardController())->index();
+  // SpareParts Export CSV (Excel)
+  if (in_array($routeKey, ['spareparts/export', 'spare_parts/export'], true)) {
+    if (class_exists('SparePartsController')) {
+      (new SparePartsController())->exportExcel();
+    } else {
+      (new DashboardController())->index();
+    }
+    exit;
   }
-  exit;
-}
-
-
 
   if (in_array($routeKey, ['spare_parts/add', 'spareparts/add'], true)) {
     if (class_exists('SparePartsController')) {
@@ -359,16 +359,17 @@ if (in_array($routeKey, ['spareparts/export', 'spare_parts/export'], true)) {
     }
     exit;
   }
-// Movements JSON (AJAX)
-if (in_array($routeKey, ['spareparts/movements', 'spare_parts/movements'], true)) {
-  if (class_exists('SparePartsController')) {
-    (new SparePartsController())->movements();
-  } else {
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => false, 'message' => 'SparePartsController غير موجود'], JSON_UNESCAPED_UNICODE);
+
+  // Movements JSON (AJAX)
+  if (in_array($routeKey, ['spareparts/movements', 'spare_parts/movements'], true)) {
+    if (class_exists('SparePartsController')) {
+      (new SparePartsController())->movements();
+    } else {
+      header('Content-Type: application/json; charset=utf-8');
+      echo json_encode(['ok' => false, 'message' => 'SparePartsController غير موجود'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
   }
-  exit;
-}
 
   if (in_array($routeKey, ['spare_parts/adjust', 'spareparts/adjust'], true)) {
     if (class_exists('SparePartsController')) {
@@ -404,16 +405,15 @@ if (in_array($routeKey, ['spareparts/movements', 'spare_parts/movements'], true)
     }
 
     if ($routeKey === 'assets/export') {
-  $c = new AssetsController();
-  safe_call(
-    $c,
-    'exportCsv',          // اسم الدالة داخل الكنترولر
-    'assets/index',
-    'ميزة التصدير غير موجودة داخل AssetsController (exportCsv).'
-  );
-  exit;
-}
-
+      $c = new AssetsController();
+      safe_call(
+        $c,
+        'exportCsv',
+        'assets/index',
+        'ميزة التصدير غير موجودة داخل AssetsController (exportCsv).'
+      );
+      exit;
+    }
 
     $controller->$method();
   } else {

@@ -43,7 +43,7 @@ class RolePermission
                 `is_system` TINYINT(1) NOT NULL DEFAULT 0,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE KEY `uniq_role_slug` (`slug`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
             $this->db->execute();
 
             // 2) جدول تعريف الصلاحيات (ترقية آمنة إن كان موجوداً مسبقاً)
@@ -55,7 +55,7 @@ class RolePermission
                 `label_ar` VARCHAR(120) NOT NULL,
                 `is_dangerous` TINYINT(1) NOT NULL DEFAULT 0,
                 UNIQUE KEY `uniq_perm_key` (`perm_key`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
             $this->db->execute();
 
             $this->ensureColumn('permissions', 'perm_key', "VARCHAR(100) NULL");
@@ -70,13 +70,13 @@ class RolePermission
                 `role_slug` VARCHAR(60) NOT NULL,
                 `perm_key` VARCHAR(100) NOT NULL,
                 UNIQUE KEY `uniq_role_perm` (`role_slug`, `perm_key`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
             $this->db->execute();
 
             $this->ensureColumn('role_permissions', 'role_slug', "VARCHAR(60) NULL");
             $this->ensureColumn('role_permissions', 'perm_key', "VARCHAR(100) NULL");
 
-            // 4) جدول الاستثناءات الفردية للمستخدمين (جاهز للمرحلة الثانية ومفعّل في الفحص)
+            // 4) جدول الاستثناءات الفردية للمستخدمين
             $this->db->query("CREATE TABLE IF NOT EXISTS `user_permissions` (
                 `id` INT AUTO_INCREMENT PRIMARY KEY,
                 `user_id` INT NOT NULL,
@@ -87,7 +87,7 @@ class RolePermission
                 `granted_by` INT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE KEY `uniq_user_perm` (`user_id`, `perm_key`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
             $this->db->execute();
 
             $this->ensureColumn('user_permissions', 'perm_key', "VARCHAR(100) NULL");
@@ -101,8 +101,16 @@ class RolePermission
                 `role_slug` VARCHAR(60) NOT NULL,
                 `location_id` INT NOT NULL,
                 UNIQUE KEY `uniq_role_loc` (`role_slug`, `location_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
             $this->db->execute();
+
+            // توحيد ترميز الجداول الخمسة إلى utf8mb4_general_ci لتتطابق مع جدول users وبقية جداول النظام
+            foreach (['roles', 'permissions', 'role_permissions', 'user_permissions', 'role_location_scopes'] as $tbl) {
+                try {
+                    $this->db->query("ALTER TABLE `{$tbl}` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
+                    $this->db->execute();
+                } catch (Throwable $e) {}
+            }
 
             // زراعة الصلاحيات والأدوار الافتراضية مرة واحدة عند التهيئة
             $this->db->query("SELECT COUNT(*) AS cnt FROM `roles`");
@@ -297,8 +305,10 @@ class RolePermission
     public function getRoles(): array
     {
         $this->db->query("SELECT r.*,
-                                 (SELECT COUNT(*) FROM role_permissions rp WHERE rp.role_slug = r.slug) AS perms_count,
-                                 (SELECT COUNT(*) FROM users u WHERE LOWER(REPLACE(COALESCE(u.role,'user'),'_','')) = REPLACE(r.slug,'_','')) AS users_count
+                                 (SELECT COUNT(*) FROM role_permissions rp
+                                  WHERE rp.role_slug COLLATE utf8mb4_general_ci = r.slug COLLATE utf8mb4_general_ci) AS perms_count,
+                                 (SELECT COUNT(*) FROM users u
+                                  WHERE LOWER(REPLACE(COALESCE(u.role,'user'),'_','')) COLLATE utf8mb4_general_ci = REPLACE(r.slug,'_','') COLLATE utf8mb4_general_ci) AS users_count
                           FROM roles r
                           ORDER BY r.is_system DESC, r.id ASC");
         return $this->db->resultSet() ?: [];
@@ -536,7 +546,7 @@ class RolePermission
             return ['ok' => false, 'message' => 'لا يمكن حذف الأدوار الأساسية للنظام'];
         }
 
-        $this->db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(role,'')) = :slug");
+        $this->db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(role,'')) COLLATE utf8mb4_general_ci = :slug");
         $this->db->bind(':slug', $slug);
         if ((int)($this->db->single()->cnt ?? 0) > 0) {
             return ['ok' => false, 'message' => 'لا يمكن حذف الدور لوجود موظفين مرتبطين به حالياً'];

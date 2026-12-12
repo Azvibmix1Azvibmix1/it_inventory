@@ -1,4 +1,27 @@
 <?php require APPROOT . '/views/layouts/header.php'; ?>
+<style>
+  .roles-matrix-table th,
+  .roles-matrix-table td {
+    padding-left: 0.65rem !important;
+    padding-right: 0.65rem !important;
+  }
+  .special-perm-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: rgba(148, 163, 184, 0.1);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .special-perm-item .form-check-input {
+    margin: 0 !important;
+    float: none !important;
+    flex-shrink: 0;
+  }
+</style>
 
 <?php
 $roles        = $data['roles'] ?? [];
@@ -145,7 +168,7 @@ $totalKeys    = count(RolePermission::allPermissionKeys());
       </div>
 
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="table table-hover align-middle mb-0 roles-matrix-table">
           <thead>
             <tr>
               <th style="min-width: 190px;">الوحدة</th>
@@ -204,7 +227,7 @@ $totalKeys    = count(RolePermission::allPermissionKeys());
                           $checked  = in_array($pk, $rolePerms, true);
                           $isDanger = in_array($sAct, $dangerList, true);
                         ?>
-                        <label class="form-check form-switch d-inline-flex align-items-center gap-2 m-0 small">
+                        <label class="form-switch special-perm-item small">>
                           <input class="form-check-input perm-toggle <?= $isDanger ? 'perm-danger' : '' ?>"
                                  type="checkbox"
                                  role="switch"
