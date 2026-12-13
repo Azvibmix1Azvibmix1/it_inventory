@@ -149,7 +149,42 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
                   : ($roleVal ?? 'user');
               $canAssignSuper = function_exists('isSuperAdmin') && isSuperAdmin();
             ?>
-            <select name="role" class="form-select select-soft" <?= !empty($isSelf) ? 'disabled' : '' ?>>
+            <?php
+if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+    require_once APPROOT . '/models/RolePermission.php';
+}
+$dynamicRoles = $data['roles_list'] ?? (class_exists('RolePermission') ? (new RolePermission())->getRoles() : []);
+$currentRoleVal = (string)($data['role'] ?? 'user');
+if ($currentRoleVal === 'superadmin') {
+    $currentRoleVal = 'super_admin';
+}
+?>
+<select name="role" id="role" class="form-select" required>
+  <?php if (!empty($dynamicRoles)): ?>
+    <?php foreach ($dynamicRoles as $rObj): ?>
+      <?php
+        $optSlug = ($rObj->slug === 'superadmin') ? 'super_admin' : (string)$rObj->slug;
+        if ($optSlug === 'super_admin' && (!function_exists('isSuperAdmin') || !isSuperAdmin())) {
+            continue;
+        }
+        $isSelected = ($currentRoleVal === $optSlug || ($currentRoleVal === 'super_admin' && $rObj->slug === 'superadmin'));
+      ?>
+      <option value="<?= htmlspecialchars($optSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $isSelected ? 'selected' : '' ?>>
+        <?= htmlspecialchars((string)$rObj->name_ar, ENT_QUOTES, 'UTF-8') ?>
+      </option>
+    <?php endforeach; ?>
+  <?php else: ?>
+    <option value="user" <?= $currentRoleVal === 'user' ? 'selected' : '' ?>>موظف مستفيد</option>
+    <option value="technician" <?= $currentRoleVal === 'technician' ? 'selected' : '' ?>>فني دعم</option>
+    <option value="storekeeper" <?= $currentRoleVal === 'storekeeper' ? 'selected' : '' ?>>أمين مخزن</option>
+    <option value="stock_auditor" <?= $currentRoleVal === 'stock_auditor' ? 'selected' : '' ?>>مسؤول جرد</option>
+    <option value="auditor" <?= $currentRoleVal === 'auditor' ? 'selected' : '' ?>>مدقق</option>
+    <option value="manager" <?= $currentRoleVal === 'manager' ? 'selected' : '' ?>>مدير تقنية</option>
+    <?php if (function_exists('isSuperAdmin') && isSuperAdmin()): ?>
+      <option value="super_admin" <?= $currentRoleVal === 'super_admin' ? 'selected' : '' ?>>مشرف عام</option>
+    <?php endif; ?>
+  <?php endif; ?>
+</select>
               <?php if (!empty($rolesList)): ?>
                 <?php foreach ($rolesList as $r): ?>
                   <?php

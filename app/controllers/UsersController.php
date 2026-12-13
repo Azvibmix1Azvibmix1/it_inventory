@@ -41,17 +41,45 @@ class UsersController extends Controller
     // إضافة مستخدم (سوبر أدمن فقط)
     public function add()
     {
-        requirePermission('users.manage', 'index.php?page=dashboard');
+        if (function_exists('requireCan')) {
+            requireCan('users.create', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('users.manage', 'index.php?page=dashboard');
+        }
+
+        if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
+        }
+
+        $rolesList  = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
+        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
+        foreach ($rolesList as $rObj) {
+            $validSlugs[] = (string)$rObj->slug;
+        }
+        $validSlugs = array_values(array_unique($validSlugs));
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (function_exists('verify_csrf')) {
+                verify_csrf('index.php?page=users/index');
+            }
+
+            $rawRole = trim((string)($_POST['role'] ?? 'user'));
+            if (!in_array($rawRole, $validSlugs, true)) {
+                $rawRole = 'user';
+            }
+            $newNorm = class_exists('RolePermission') ? RolePermission::normalizeRoleSlug($rawRole) : $rawRole;
+            if ($newNorm === 'superadmin') {
+                $rawRole = (function_exists('isSuperAdmin') && isSuperAdmin()) ? 'super_admin' : 'user';
+            }
 
             $data = [
-                'username'   => trim((string)($_POST['username'] ?? '')),
-                'name'       => trim((string)($_POST['name'] ?? '')),
-                'email'      => trim((string)($_POST['email'] ?? '')),
-                'password'   => (string)($_POST['password'] ?? ''),
-                'role'       => normalizeRole($_POST['role'] ?? 'user'),
-                'manager_id' => !empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null,
+                'username'     => trim((string)($_POST['username'] ?? '')),
+                'name'         => trim((string)($_POST['name'] ?? '')),
+                'email'        => trim((string)($_POST['email'] ?? '')),
+                'password'     => (string)($_POST['password'] ?? ''),
+                'role'         => $rawRole,
+                'manager_id'   => !empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null,
+                'roles_list'   => $rolesList,
 
                 'username_err' => '',
                 'name_err'     => '',
@@ -75,24 +103,6 @@ class UsersController extends Controller
                 $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
             }
             if ($data['password'] === '') $data['password_err'] = 'الرجاء إدخال كلمة المرور';
-
-            $rolesList  = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
-        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
-        foreach ($rolesList as $rObj) {
-            $validSlugs[] = (string)$rObj->slug;
-        }
-        $validSlugs = array_values(array_unique($validSlugs));
-
-        // عند التحقق من POST في add():
-        $rawRole = trim((string)($_POST['role'] ?? 'user'));
-        if (!in_array($rawRole, $validSlugs, true)) {
-            $rawRole = 'user';
-        }
-        $newNorm = class_exists('RolePermission') ? RolePermission::normalizeRoleSlug($rawRole) : $rawRole;
-        if ($newNorm === 'superadmin') {
-            $rawRole = isSuperAdmin() ? 'super_admin' : 'user';
-        }
-        $data['role'] = $rawRole;
 
             if ($data['email'] !== '' && $this->userModel->findUserByEmail($data['email'])) {
                 $data['email_err'] = 'هذا البريد مسجل مسبقاً';
@@ -125,6 +135,7 @@ class UsersController extends Controller
             'email'        => '',
             'password'     => '',
             'role'         => 'user',
+            'roles_list'   => $rolesList,
             'username_err' => '',
             'name_err'     => '',
             'email_err'    => '',
@@ -144,12 +155,16 @@ class UsersController extends Controller
     }
 
     // تعديل المستخدم
-    public function edit($id = null)
+   public function edit($id = null)
     {
         if (function_exists('requireCan')) {
             requireCan('users.edit', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
             requirePermission('users.manage', 'index.php?page=dashboard');
+        }
+
+        if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
         }
 
         if (empty($id)) {
@@ -189,8 +204,8 @@ class UsersController extends Controller
         }
 
         // جلب قائمة الأدوار المتاحة من قاعدة البيانات
-        $rolesList = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
-        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
+        $rolesList     = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
+        $validSlugs    = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
         $roleLabelsMap = [];
         foreach ($rolesList as $rObj) {
             $validSlugs[] = (string)$rObj->slug;
@@ -201,15 +216,18 @@ class UsersController extends Controller
         $isSelf = ((int)($_SESSION['user_id'] ?? 0) === $id);
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (function_exists('verify_csrf')) {
+                verify_csrf('index.php?page=users/index');
+            }
 
             $rawRole = trim((string)($_POST['role'] ?? ($user->role ?? 'user')));
 
             $data = [
                 'id'           => $id,
-                'username'     => trim($_POST['username'] ?? ''),
-                'name'         => trim($_POST['name'] ?? ''),
-                'email'        => trim($_POST['email'] ?? ''),
-                'password'     => trim($_POST['password'] ?? ''),
+                'username'     => trim((string)($_POST['username'] ?? '')),
+                'name'         => trim((string)($_POST['name'] ?? '')),
+                'email'        => trim((string)($_POST['email'] ?? '')),
+                'password'     => trim((string)($_POST['password'] ?? '')),
                 'role'         => $rawRole,
 
                 'username_err' => '',
@@ -233,19 +251,18 @@ class UsersController extends Controller
                 $data['role'] = 'user';
             }
 
-            // توحيد صيغة المشرف العام مع الدوال القديمة إن وُجدت
             $newNorm = class_exists('RolePermission')
                 ? RolePermission::normalizeRoleSlug($data['role'])
                 : $data['role'];
 
             if ($newNorm === 'superadmin') {
-                $data['role'] = function_exists('normalizeRole') ? normalizeRole('super_admin') : 'superadmin';
+                $data['role'] = 'super_admin';
             }
 
             // حماية 2: منع المستخدم من تغيير دور نفسه
             if ($isSelf) {
                 $data['role'] = $user->role;
-                $newNorm = $targetNorm;
+                $newNorm      = $targetNorm;
             }
 
             // حماية 3: منع غير المشرف العام من منح صلاحية مشرف عام
@@ -272,7 +289,6 @@ class UsersController extends Controller
             }
 
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
-
                 if ($data['password'] !== '') {
                     $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
                 } else {
@@ -280,8 +296,6 @@ class UsersController extends Controller
                 }
 
                 if ($this->userModel->update($data)) {
-
-                    // تسجيل التعديل بنظام (قبل / بعد) في سجل التدقيق
                     if (class_exists('ActionLog')) {
                         ActionLog::recordDiff(
                             [

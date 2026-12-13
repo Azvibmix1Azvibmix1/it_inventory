@@ -12,15 +12,12 @@ class ImportController extends Controller
 
     public function __construct()
     {
-        if (function_exists('requireLogin')) {
+        if (function_exists('requireCan')) {
+            requireCan('import.view', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('import.view', 'dashboard/index');
+        } elseif (function_exists('requireLogin')) {
             requireLogin();
-        }
-
-        $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-        if (!in_array(mb_strtolower(trim($role)), ['superadmin', 'super_admin', 'manager'], true)) {
-            flash('access_denied', 'ميزة الاستيراد الجماعي متاحة للمديرين فقط', 'alert alert-danger');
-            redirect('index.php?page=assets/index');
-            exit;
         }
 
         $this->db            = new Database();
@@ -28,9 +25,28 @@ class ImportController extends Controller
         $this->locationModel = $this->model('Location');
     }
 
+    /**
+     * جلب المواقع المسموح بها للدور الحالي حسب نطاق المواقع
+     */
+    private function getScopedLocations(): array
+    {
+        $all = method_exists($this->locationModel, 'getAll') ? ($this->locationModel->getAll() ?: []) : [];
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+
+        if (is_array($allowedLocs)) {
+            if (empty($allowedLocs)) {
+                return [];
+            }
+            $clean = array_map('intval', $allowedLocs);
+            return array_values(array_filter($all, fn($l) => in_array((int)($l->id ?? 0), $clean, true)));
+        }
+
+        return $all;
+    }
+
     public function assets()
     {
-        $locations = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
+        $locations = $this->getScopedLocations();
         $preview   = $_SESSION['import_assets_preview'] ?? null;
 
         $this->view('import/assets', [
@@ -102,10 +118,14 @@ class ImportController extends Controller
     }
 
     /**
-     * قراءة الملف المرفوع وفحص التكرار وعرض المعاينة
+     * قراءة الملف المرفوع وفحص التكرار ونطاق المواقع وعرض المعاينة
      */
     public function preview()
     {
+        if (function_exists('requireCan')) {
+            requireCan('import.create', 'import/assets');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=import/assets');
             return;
@@ -138,6 +158,12 @@ class ImportController extends Controller
             redirect('index.php?page=import/assets');
             return;
         }
+
+        // نطاق المواقع المسموح به للدور الحالي
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        $cleanAllowedLocs = is_array($allowedLocs)
+            ? array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)))
+            : null;
 
         // تجهيز خريطة المواقع (بالاسم أو ID)
         $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
@@ -215,13 +241,15 @@ class ImportController extends Controller
             }
             $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'غير محدد';
 
-            // فحص صحة الصف والتكرار
+            // فحص صحة الصف والتكرار ونطاق المواقع
             $issues = [];
             if ($type === '') {
                 $issues[] = 'نوع الجهاز (type) مطلوب';
             }
             if ($resolvedLocId <= 0) {
                 $issues[] = 'الموقع غير محدد أو غير موجود';
+            } elseif (is_array($cleanAllowedLocs) && !in_array($resolvedLocId, $cleanAllowedLocs, true)) {
+                $issues[] = 'الموقع خارج نطاق المواقع المصرح لك بها';
             }
 
             if ($serial !== '') {
@@ -286,6 +314,10 @@ class ImportController extends Controller
      */
     public function commit()
     {
+        if (function_exists('requireCan')) {
+            requireCan('import.approve', 'import/assets');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=import/assets');
             return;
@@ -302,11 +334,21 @@ class ImportController extends Controller
             return;
         }
 
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        $cleanAllowedLocs = is_array($allowedLocs)
+            ? array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)))
+            : null;
+
         $uid      = !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
         $inserted = 0;
 
         foreach ($preview['rows'] as $row) {
             if (empty($row['is_valid'])) {
+                continue;
+            }
+
+            $locId = (int)$row['location_id'];
+            if (is_array($cleanAllowedLocs) && !in_array($locId, $cleanAllowedLocs, true)) {
                 continue;
             }
 
@@ -319,7 +361,7 @@ class ImportController extends Controller
                 'serial_no'       => $row['serial_no'],
                 'mac_address'     => $row['mac_address'],
                 'host_name'       => $row['host_name'],
-                'location_id'     => (int)$row['location_id'],
+                'location_id'     => $locId,
                 'assigned_to'     => null,
                 'status'          => $row['status'] ?: 'Active',
                 'purchase_date'   => $row['purchase_date'] ?: null,
