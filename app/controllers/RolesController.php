@@ -117,19 +117,19 @@ class RolesController extends Controller
         $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
         $role = $this->rpModel->getRoleBySlug($slug);
         if (!$role) {
-            flash('roles_msg', 'الدور المطلوب غير موجود', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_not_found'), 'alert alert-danger');
             redirect('index.php?page=roles/index');
             return;
         }
 
         if ($slug === 'superadmin') {
-            flash('roles_msg', 'صلاحيات المشرف العام محمية وثابتة ولا يمكن تقليصها', 'alert alert-warning');
+            flash('roles_msg', t('msg_role_superadmin_protected'), 'alert alert-warning');
             redirect('index.php?page=roles/index&role=' . urlencode($slug));
             return;
         }
 
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
-            flash('roles_msg', 'حماية أمنية: لا يمكنك تعديل صلاحيات دورك الشخصي', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
             redirect('index.php?page=roles/index&role=' . urlencode($slug));
             return;
         }
@@ -177,7 +177,7 @@ class RolesController extends Controller
             ]);
         }
 
-        flash('roles_msg', 'تم حفظ مصفوفة الصلاحيات لدور (' . $role->name_ar . ') بنجاح');
+        flash('roles_msg', t('msg_role_matrix_saved', ['role' => $role->name_ar]));
         redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=matrix');
     }
 
@@ -199,7 +199,7 @@ class RolesController extends Controller
         }
 
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
-            flash('roles_msg', 'حماية أمنية: لا يمكنك تعديل نطاق مواقع دورك الشخصي', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_edit_own_scope'), 'alert alert-danger');
             redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
             return;
         }
@@ -231,7 +231,7 @@ class RolesController extends Controller
             ]);
         }
 
-        flash('roles_msg', 'تم تحديث نطاق المواقع بنجاح');
+        flash('roles_msg', t('msg_role_scope_updated'));
         redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
     }
 
@@ -312,7 +312,7 @@ class RolesController extends Controller
         $log = $this->db->single();
 
         if (!$log || empty($log->before_data)) {
-            flash('roles_msg', 'لا تتوفر بيانات تراجع لهذا السجل', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_rollback_no_data'), 'alert alert-danger');
             redirect('index.php?page=roles/index&tab=audit');
             return;
         }
@@ -322,7 +322,7 @@ class RolesController extends Controller
         $slug   = RolePermission::normalizeRoleSlug((string)($before['_role_slug'] ?? ''));
 
         if ($slug === '' || $slug === 'superadmin') {
-            flash('roles_msg', 'لا يمكن التراجع عن هذا السجل', 'alert alert-warning');
+            flash('roles_msg', t('msg_role_rollback_not_possible'), 'alert alert-warning');
             redirect('index.php?page=roles/index&tab=audit');
             return;
         }
@@ -338,10 +338,10 @@ class RolesController extends Controller
                     'note'        => "استعادة مصفوفة الصلاحيات السابقة من السجل #{$logId}",
                 ]);
             }
-            flash('roles_msg', 'تم التراجع واستعادة الصلاحيات السابقة بنجاح');
+            flash('roles_msg', t('msg_role_rollback_matrix_done'));
         } elseif ($type === 'scope' && isset($before['_mode'])) {
             $this->rpModel->saveRoleScope($slug, (string)$before['_mode'], (array)($before['_location_ids'] ?? []));
-            flash('roles_msg', 'تم التراجع واستعادة نطاق المواقع السابق بنجاح');
+            flash('roles_msg', t('msg_role_rollback_scope_done'));
         }
 
         redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
@@ -370,14 +370,14 @@ class RolesController extends Controller
         $redirectUrl = 'index.php?page=roles/index&tab=users&user_id=' . $targetUserId;
 
         if ($targetUserId <= 0) {
-            flash('roles_msg', 'الرجاء اختيار الموظف أولاً', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_choose_employee'), 'alert alert-danger');
             redirect($redirectUrl);
             return;
         }
 
         // حماية 1: منع تعديل استثناءات حسابك الشخصي
         if ($targetUserId === $actorId) {
-            flash('roles_msg', 'حماية أمنية: لا يمكنك منح أو سحب استثناءات لحسابك الشخصي', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_own_override'), 'alert alert-danger');
             redirect($redirectUrl);
             return;
         }
@@ -387,21 +387,21 @@ class RolesController extends Controller
         $this->db->bind(':id', $targetUserId);
         $targetUser = $this->db->single();
         if (!$targetUser) {
-            flash('roles_msg', 'الموظف غير موجود', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_employee_not_found'), 'alert alert-danger');
             redirect('index.php?page=roles/index&tab=users');
             return;
         }
 
         // حماية 2: المشرف العام يمتلك كل الصلاحيات
         if (RolePermission::normalizeRoleSlug((string)$targetUser->role) === 'superadmin') {
-            flash('roles_msg', 'حساب المشرف العام يمتلك كافة الصلاحيات بشكل دائم', 'alert alert-warning');
+            flash('roles_msg', t('msg_role_superadmin_all_perms'), 'alert alert-warning');
             redirect($redirectUrl);
             return;
         }
 
         // حماية 3: منع غير المشرف العام من منح صلاحية لا يملكها
         if ($effect === 'allow' && !isSuperAdmin() && !can($permKey)) {
-            flash('roles_msg', 'حماية أمنية: لا يمكنك تفويض صلاحية لا تمتلكها أصلاً', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
             redirect($redirectUrl);
             return;
         }
@@ -447,9 +447,9 @@ class RolesController extends Controller
                     'note'        => "إلغاء الاستثناء ({$deleted->perm_key})",
                 ]);
             }
-            flash('roles_msg', 'تم إلغاء الاستثناء الفردي بنجاح');
+            flash('roles_msg', t('msg_role_override_revoked'));
         } else {
-            flash('roles_msg', 'تعذر العثور على الاستثناء المطلوب', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_override_not_found'), 'alert alert-danger');
         }
 
         redirect('index.php?page=roles/index&tab=users&user_id=' . ($deleted ? (int)$deleted->user_id : $targetUserId));
@@ -469,7 +469,7 @@ class RolesController extends Controller
         }
 
         if (!empty($_SESSION['impersonator'])) {
-            flash('roles_msg', 'أنت بالفعل في وضع المعاينة، قم بإنهاء المعاينة الحالية أولاً', 'alert alert-warning');
+            flash('roles_msg', t('msg_role_preview_already'), 'alert alert-warning');
             redirect('index.php?page=dashboard/index');
             return;
         }
@@ -478,7 +478,7 @@ class RolesController extends Controller
         $realUserId   = (int)($_SESSION['user_id'] ?? 0);
 
         if ($targetUserId <= 0 || $targetUserId === $realUserId) {
-            flash('roles_msg', 'لا يمكنك معاينة حسابك الشخصي', 'alert alert-warning');
+            flash('roles_msg', t('msg_role_preview_self'), 'alert alert-warning');
             redirect('index.php?page=roles/index&tab=users');
             return;
         }
@@ -488,14 +488,14 @@ class RolesController extends Controller
         $target = $this->db->single();
 
         if (!$target) {
-            flash('roles_msg', 'الموظف المطلوب غير موجود', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_preview_employee_not_found'), 'alert alert-danger');
             redirect('index.php?page=roles/index&tab=users');
             return;
         }
 
         $targetNorm = RolePermission::normalizeRoleSlug((string)($target->role ?? 'user'));
         if ($targetNorm === 'superadmin' && !isSuperAdmin()) {
-            flash('roles_msg', 'حماية أمنية: لا يمكنك معاينة حساب مشرف عام', 'alert alert-danger');
+            flash('roles_msg', t('msg_role_preview_superadmin'), 'alert alert-danger');
             redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
             return;
         }
@@ -532,7 +532,7 @@ class RolesController extends Controller
         $_SESSION['user_email'] = (string)$target->email;
         $_SESSION['user_role']  = (string)$target->role;
 
-        flash('app_msg', 'أنت الآن في وضع المعاينة بصلاحيات ونطاق: ' . $target->name, 'alert alert-info');
+        flash('app_msg', t('msg_role_preview_started', ['name' => $target->name]), 'alert alert-info');
         redirect('index.php?page=dashboard/index');
     }
 
@@ -574,7 +574,7 @@ class RolesController extends Controller
             ]);
         }
 
-        flash('roles_msg', 'تم إنهاء وضع المعاينة والعودة إلى حسابك بنجاح');
+        flash('roles_msg', t('msg_role_preview_ended'));
         redirect('index.php?page=roles/index&tab=users&user_id=' . $previewedId);
     }
 }

@@ -44,16 +44,16 @@ class AuthController extends Controller
       ];
 
       if ($data['email'] === '') {
-        $data['email_err'] = 'الرجاء إدخال البريد الإلكتروني';
+        $data['email_err'] = t('msg_user_email_enter');
       }
 
       if ($data['password'] === '') {
-        $data['password_err'] = 'الرجاء إدخال كلمة المرور';
+        $data['password_err'] = t('msg_user_password_enter');
       }
 
       if ($data['email_err'] === '' && method_exists($this->userModel, 'findUserByEmail')) {
         if (!$this->userModel->findUserByEmail($data['email'])) {
-          $data['email_err'] = 'هذا البريد الإلكتروني غير مسجل';
+          $data['email_err'] = t('msg_auth_email_not_registered');
         }
       }
 
@@ -61,13 +61,13 @@ class AuthController extends Controller
         $loggedInUser = $this->userModel->login($data['email'], $data['password']);
 
         if ($loggedInUser === 'pending') {
-          $data['password_err'] = 'طلب تسجيلك لا يزال قيد المراجعة من مسؤول النظام. ستصلك رسالة على بريدك فور التفعيل.';
+          $data['password_err'] = t('msg_auth_pending');
           $this->viewLogin($data);
           return;
         }
 
         if ($loggedInUser === 'inactive') {
-          $data['password_err'] = 'تم تعطيل حسابك. تواصل مع مسؤول النظام.';
+          $data['password_err'] = t('msg_auth_inactive');
           $this->viewLogin($data);
           return;
         }
@@ -77,7 +77,7 @@ class AuthController extends Controller
           return;
         }
 
-        $data['password_err'] = 'كلمة المرور غير صحيحة';
+        $data['password_err'] = t('msg_auth_password_wrong');
       }
 
       $this->viewLogin($data);
@@ -126,31 +126,31 @@ class AuthController extends Controller
       $data['confirm_password'] = (string)($_POST['confirm_password'] ?? '');
 
       if ($data['name'] === '') {
-        $data['name_err'] = 'الرجاء إدخال الاسم الكامل';
+        $data['name_err'] = t('msg_auth_full_name_enter');
       }
 
       if ($data['email'] === '') {
-        $data['email_err'] = 'الرجاء إدخال البريد الإلكتروني';
+        $data['email_err'] = t('msg_user_email_enter');
       } elseif (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-        $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
+        $data['email_err'] = t('msg_user_email_format');
       } elseif ($this->userModel->findUserByEmail($data['email'])) {
-        $data['email_err'] = 'هذا البريد الإلكتروني مسجل مسبقاً أو لديه طلب قيد المراجعة';
+        $data['email_err'] = t('msg_auth_email_exists_pending');
       }
 
       if ($data['username'] !== '' && !preg_match('/^[a-zA-Z0-9._-]{3,30}$/', $data['username'])) {
-        $data['username_err'] = 'اسم المستخدم يجب أن يكون بالإنجليزية (3 إلى 30 حرفاً بدون مسافات)';
+        $data['username_err'] = t('msg_auth_username_format');
       }
 
       if ($data['password'] === '') {
-        $data['password_err'] = 'الرجاء إدخال كلمة المرور';
+        $data['password_err'] = t('msg_user_password_enter');
       } elseif (strlen($data['password']) < 6) {
-        $data['password_err'] = 'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+        $data['password_err'] = t('msg_auth_password_min6');
       }
 
       if ($data['confirm_password'] === '') {
-        $data['confirm_password_err'] = 'الرجاء تأكيد كلمة المرور';
+        $data['confirm_password_err'] = t('msg_auth_confirm_enter');
       } elseif ($data['password'] !== $data['confirm_password']) {
-        $data['confirm_password_err'] = 'كلمتا المرور غير متطابقتين';
+        $data['confirm_password_err'] = t('msg_auth_confirm_mismatch');
       }
 
       $hasErr = (
@@ -172,14 +172,14 @@ class AuthController extends Controller
         if ($this->userModel->registerPending($saveData)) {
           flash(
             'register_success',
-            'تم إرسال طلب التسجيل بنجاح! حسابك الآن بانتظار موافقة مسؤول النظام، وستصلك رسالة على بريدك فور التفعيل.',
+            t('msg_auth_register_sent'),
             'alert alert-success'
           );
           redirect('index.php?page=login');
           return;
         }
 
-        flash('auth_error', 'حدث خطأ أثناء حفظ الطلب، حاول مرة ثانية.', 'alert alert-danger');
+        flash('auth_error', t('msg_auth_register_save_error'), 'alert alert-danger');
       }
 
       $this->viewRegister($data);

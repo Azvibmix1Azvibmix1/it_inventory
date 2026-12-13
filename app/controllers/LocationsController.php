@@ -104,14 +104,14 @@ class LocationsController extends Controller
     // التحقق من نطاق المواقع عند الإضافة
     if ($parentId !== null) {
       if (!$this->isLocationInScope($parentId)) {
-        flash('access_denied', 'الموقع الأب المختار خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+        flash('access_denied', t('msg_location_parent_scope'), 'alert alert-danger');
         redirect('index.php?page=locations/index');
         return;
       }
     } else {
       // إضافة موقع رئيسي (بدون أب) تتطلب أن يكون نطاق الدور "كل المواقع"
       if (is_array($allowedLocs)) {
-        flash('access_denied', 'إضافة موقع في المستوى الأعلى متاحة فقط للأدوار ذات النطاق الشامل', 'alert alert-danger');
+        flash('access_denied', t('msg_location_top_level_add'), 'alert alert-danger');
         redirect('index.php?page=locations/index');
         return;
       }
@@ -126,7 +126,7 @@ class LocationsController extends Controller
     ];
 
     if ($data['name_ar'] === '') {
-      $data['name_err'] = 'الاسم العربي مطلوب';
+      $data['name_err'] = t('msg_location_name_ar_required');
     }
 
     if (!empty($data['name_err'])) {
@@ -150,7 +150,7 @@ class LocationsController extends Controller
         ]);
       }
 
-      flash('location_msg', 'تم إضافة الموقع بنجاح');
+      flash('location_msg', t('msg_location_added'));
       redirect('index.php?page=locations/index');
       return;
     }
@@ -170,20 +170,20 @@ class LocationsController extends Controller
     $id = (int)$id;
 
     if ($id <= 0) {
-      flash('location_msg', 'معرّف موقع غير صالح', 'alert alert-danger');
+      flash('location_msg', t('msg_location_invalid_id'), 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
 
     if (!$this->isLocationInScope($id)) {
-      flash('access_denied', 'هذا الموقع خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+      flash('access_denied', t('msg_location_out_of_scope'), 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
 
     $location = $this->locationModel->getLocationById($id);
     if (!$location) {
-      flash('location_msg', 'الموقع غير موجود', 'alert alert-danger');
+      flash('location_msg', t('msg_location_not_found'), 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
@@ -202,7 +202,7 @@ class LocationsController extends Controller
 
         // منع جعل الموقع أباً لنفسه أو لأحد أبنائه/أحفاده
         if ($newParentId !== null && ($newParentId === $id || $this->isDescendant($id, $newParentId))) {
-          flash('location_msg', 'لا يمكن جعل الموقع تابعاً لنفسه أو لأحد المواقع الفرعية التابعة له', 'alert alert-danger');
+          flash('location_msg', t('msg_location_own_child'), 'alert alert-danger');
           redirect("index.php?page=locations/edit&id=$id");
           return;
         }
@@ -211,13 +211,13 @@ class LocationsController extends Controller
         if ($newParentId !== $oldParentId) {
           if ($newParentId !== null) {
             if (!$this->isLocationInScope($newParentId)) {
-              flash('access_denied', 'الموقع الأب الجديد خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+              flash('access_denied', t('msg_location_new_parent_scope'), 'alert alert-danger');
               redirect("index.php?page=locations/edit&id=$id");
               return;
             }
           } else {
             if (is_array($allowedLocs)) {
-              flash('access_denied', 'نقل الموقع للمستوى الأعلى متاح فقط للأدوار ذات النطاق الشامل', 'alert alert-danger');
+              flash('access_denied', t('msg_location_top_level_move'), 'alert alert-danger');
               redirect("index.php?page=locations/edit&id=$id");
               return;
             }
@@ -233,7 +233,7 @@ class LocationsController extends Controller
         ];
 
         if ($payload['name_ar'] === '') {
-          flash('location_msg', 'الاسم العربي مطلوب', 'alert alert-danger');
+          flash('location_msg', t('msg_location_name_ar_required'), 'alert alert-danger');
           redirect("index.php?page=locations/edit&id=$id");
           return;
         }
@@ -260,9 +260,9 @@ class LocationsController extends Controller
               ]
             );
           }
-          flash('location_msg', 'تم تحديث بيانات الموقع بنجاح');
+          flash('location_msg', t('msg_location_updated'));
         } else {
-          flash('location_msg', 'حدث خطأ أثناء تحديث بيانات الموقع', 'alert alert-danger');
+          flash('location_msg', t('msg_location_update_error'), 'alert alert-danger');
         }
 
         redirect("index.php?page=locations/edit&id=$id");
@@ -305,7 +305,7 @@ class LocationsController extends Controller
           $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'update_permissions', 'Updated location permissions');
         }
 
-        flash('location_msg', 'تم حفظ إعدادات الصلاحيات بنجاح');
+        flash('location_msg', t('msg_location_perms_saved'));
         redirect("index.php?page=locations/edit&id=$id");
         return;
       }
@@ -369,7 +369,7 @@ class LocationsController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      flash('location_msg', 'طريقة طلب غير صحيحة للحذف', 'alert alert-danger');
+      flash('location_msg', t('msg_asset_invalid_delete_request'), 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
@@ -388,13 +388,13 @@ class LocationsController extends Controller
     $id = (int)$id;
 
     if ($id <= 0) {
-      flash('location_msg', 'معرّف موقع غير صالح', 'alert alert-danger');
+      flash('location_msg', t('msg_location_invalid_id'), 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
 
     if (!$this->isLocationInScope($id)) {
-      flash('access_denied', 'هذا الموقع خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+      flash('access_denied', t('msg_location_out_of_scope'), 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
@@ -414,9 +414,9 @@ class LocationsController extends Controller
           'note'        => 'حذف الموقع من النظام',
         ]);
       }
-      flash('location_msg', 'تم حذف الموقع');
+      flash('location_msg', t('msg_location_deleted'));
     } else {
-      flash('location_msg', 'فشل الحذف (قد يكون مرتبطًا بعناصر أخرى)', 'alert alert-danger');
+      flash('location_msg', t('msg_location_delete_failed'), 'alert alert-danger');
     }
 
     redirect('index.php?page=locations/index');

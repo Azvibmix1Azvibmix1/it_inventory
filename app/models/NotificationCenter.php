@@ -253,26 +253,26 @@ class NotificationCenter
     public function sendEmailDigest(bool $forceManual = false): array
     {
         if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
-            return ['ok' => false, 'message' => 'مركز الإشعارات مطفأ حالياً من الإعدادات.'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_center_off') : 'مركز الإشعارات مطفأ حالياً من الإعدادات.')];
         }
         if (!$forceManual && ($this->settings['notify_email_enabled'] ?? '0') !== '1') {
-            return ['ok' => false, 'message' => 'إرسال التنبيهات بالبريد مطفأ.'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_off') : 'إرسال التنبيهات بالبريد مطفأ.')];
         }
 
         $to = trim((string)($this->settings['notify_email_to'] ?? ''));
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            return ['ok' => false, 'message' => 'الرجاء إدخال بريد إلكتروني صحيح في الإعدادات أولاً.'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_invalid_setting') : 'الرجاء إدخال بريد إلكتروني صحيح في الإعدادات أولاً.')];
         }
 
         // منع التكرار في نفس اليوم للإرسال التلقائي
         $today = date('Y-m-d');
         if (!$forceManual && ($this->settings['notify_email_last_sent'] ?? '') === $today) {
-            return ['ok' => false, 'message' => 'تم إرسال ملخص اليوم مسبقاً.'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_digest_already_sent') : 'تم إرسال ملخص اليوم مسبقاً.')];
         }
 
         $alerts = $this->getActiveAlerts();
         if (empty($alerts)) {
-            return ['ok' => false, 'message' => 'لا توجد تنبيهات نشطة حالياً لإرسالها.'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_no_alerts_to_send') : 'لا توجد تنبيهات نشطة حالياً لإرسالها.')];
         }
 
         $mailFile = defined('APPROOT') ? APPROOT . '/helpers/mail_helper.php' : '';
@@ -317,9 +317,9 @@ class NotificationCenter
 
         if ($sent) {
             (new Setting())->setMany(['notify_email_last_sent' => $today]);
-            return ['ok' => true, 'message' => "تم إرسال ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to} بنجاح."];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_notif_digest_sent', ['count' => count($alerts), 'to' => $to]) : "تم إرسال ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to} بنجاح.")];
         }
 
-        return ['ok' => false, 'message' => 'تعذر إرسال البريد، تأكد من إعدادات SMTP في mail_helper.php.'];
+        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_send_failed') : 'تعذر إرسال البريد، تأكد من إعدادات SMTP في mail_helper.php.')];
     }
 }

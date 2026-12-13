@@ -739,7 +739,7 @@ class RolePermission
     {
         $nameAr = trim($nameAr);
         if ($nameAr === '') {
-            return ['ok' => false, 'message' => 'الرجاء إدخال اسم الدور'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_name_enter') : 'الرجاء إدخال اسم الدور')];
         }
 
         $slug = 'role_' . substr(bin2hex(random_bytes(4)), 0, 8);
@@ -764,7 +764,7 @@ class RolePermission
             }
         }
 
-        return ['ok' => true, 'slug' => $slug, 'message' => "تم إنشاء الدور ({$nameAr}) بنجاح"];
+        return ['ok' => true, 'slug' => $slug, 'message' => (function_exists('t') ? t('msg_role_created', ['name' => $nameAr]) : "تم إنشاء الدور ({$nameAr}) بنجاح")];
     }
 
     public function deleteRole(string $slug): array
@@ -772,16 +772,16 @@ class RolePermission
         $slug = self::normalizeRoleSlug($slug);
         $role = $this->getRoleBySlug($slug);
         if (!$role) {
-            return ['ok' => false, 'message' => 'الدور غير موجود'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_not_found_simple') : 'الدور غير موجود')];
         }
         if ((int)($role->is_system ?? 0) === 1 || $slug === 'superadmin') {
-            return ['ok' => false, 'message' => 'لا يمكن حذف الأدوار الأساسية للنظام'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_core') : 'لا يمكن حذف الأدوار الأساسية للنظام')];
         }
 
         $this->db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(role,'')) COLLATE utf8mb4_general_ci = :slug");
         $this->db->bind(':slug', $slug);
         if ((int)($this->db->single()->cnt ?? 0) > 0) {
-            return ['ok' => false, 'message' => 'لا يمكن حذف الدور لوجود موظفين مرتبطين به حالياً'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_has_users') : 'لا يمكن حذف الدور لوجود موظفين مرتبطين به حالياً')];
         }
 
         $this->db->query("DELETE FROM role_permissions WHERE role_slug = :slug");
@@ -796,7 +796,7 @@ class RolePermission
         $this->db->bind(':slug', $slug);
         $this->db->execute();
 
-        return ['ok' => true, 'message' => 'تم حذف الدور بنجاح'];
+        return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_deleted') : 'تم حذف الدور بنجاح')];
     }
 
     /**
@@ -869,17 +869,17 @@ class RolePermission
         $reason  = trim($reason);
 
         if ($userId <= 0 || !in_array($permKey, self::allPermissionKeys(), true)) {
-            return ['ok' => false, 'message' => 'بيانات الموظف أو مفتاح الصلاحية غير صحيح'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_invalid_data') : 'بيانات الموظف أو مفتاح الصلاحية غير صحيح')];
         }
 
         $formattedExpiry = null;
         if ($expiresAt !== null && trim($expiresAt) !== '') {
             $ts = strtotime(str_replace('T', ' ', trim($expiresAt)));
             if ($ts === false) {
-                return ['ok' => false, 'message' => 'صيغة تاريخ الانتهاء غير صحيحة'];
+                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_format') : 'صيغة تاريخ الانتهاء غير صحيحة')];
             }
             if ($ts <= time()) {
-                return ['ok' => false, 'message' => 'تاريخ انتهاء التفويض يجب أن يكون في المستقبل'];
+                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_future') : 'تاريخ انتهاء التفويض يجب أن يكون في المستقبل')];
             }
             $formattedExpiry = date('Y-m-d H:i:s', $ts);
         }
@@ -901,9 +901,9 @@ class RolePermission
             $this->db->bind(':gby', $grantedBy > 0 ? $grantedBy : null);
             $this->db->execute();
 
-            return ['ok' => true, 'message' => 'تم حفظ الاستثناء الفردي بنجاح'];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_override_saved') : 'تم حفظ الاستثناء الفردي بنجاح')];
         } catch (Throwable $e) {
-            return ['ok' => false, 'message' => 'تعذر حفظ الاستثناء الفردي'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_save_failed') : 'تعذر حفظ الاستثناء الفردي')];
         }
     }
 
