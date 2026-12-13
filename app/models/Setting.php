@@ -16,6 +16,11 @@ class Setting
      */
     public function ensureTable(): void
     {
+        static $done = false;
+        if ($done) {
+            return;
+        }
+        $done = true;
         try {
             $sql = "CREATE TABLE IF NOT EXISTS `system_settings` (
                 `setting_key` VARCHAR(100) PRIMARY KEY,
@@ -25,6 +30,10 @@ class Setting
             $this->db->query($sql);
             $this->db->execute();
 
+            $this->db->query("SELECT COUNT(*) AS cnt FROM `system_settings` WHERE setting_key <> 'rbac_schema_version'");
+            if ((int)($this->db->single()->cnt ?? 0) > 0) {
+                return;
+            }
             $defaults = self::defaults();
             foreach ($defaults as $k => $v) {
                 $this->db->query("INSERT IGNORE INTO `system_settings` (`setting_key`, `setting_value`) VALUES (:k, :v)");
