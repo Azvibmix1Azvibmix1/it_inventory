@@ -685,6 +685,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
               <!-- جرس مركز التنبيهات والإشعارات -->
               <?php
                 $navAlerts   = [];
+                $navUnread   = 0;
                 $notifActive = false;
                 $hasDanger   = false;
                 try {
@@ -695,8 +696,9 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                     $notifActive = (Setting::get('notifications_enabled', '1') === '1');
                     if ($notifActive) {
                       $navAlerts = (new NotificationCenter())->getActiveAlerts();
+                      $navUnread = NotificationCenter::unreadCount($navAlerts);
                       foreach ($navAlerts as $na) {
-                        if (($na['level'] ?? '') === 'danger') {
+                        if (($na['level'] ?? '') === 'danger' && empty($na['is_read'])) {
                           $hasDanger = true;
                           break;
                         }
@@ -717,10 +719,10 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                           style="border-radius:14px;"
                           title="مركز التنبيهات والإشعارات">
                     <i class="bi bi-bell"></i>
-                    <?php if (count($navAlerts) > 0): ?>
+                    <?php if ($navUnread > 0): ?>
                       <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill <?= $hasDanger ? 'bg-danger' : 'bg-warning text-dark' ?>"
                             style="font-size: 0.65rem;">
-                        <?= count($navAlerts) ?>
+                        <?= $navUnread ?>
                       </span>
                     <?php endif; ?>
                   </button>
@@ -731,7 +733,16 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                       <span class="fw-bold small">
                         <i class="bi bi-bell-fill text-primary ms-1"></i> مركز التنبيهات
                       </span>
-                      <span class="badge bg-primary rounded-pill"><?= count($navAlerts) ?></span>
+                      <span class="d-flex align-items-center gap-2">
+                        <span class="badge bg-primary rounded-pill"><?= $navUnread ?></span>
+                        <?php if ($navUnread > 0): ?>
+                          <form method="POST" action="index.php?page=notifications/mark_all_read" class="m-0">
+                            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                            <input type="hidden" name="back" value="index.php?page=<?= htmlspecialchars((string)($_GET['page'] ?? 'dashboard/index'), ENT_QUOTES, 'UTF-8') ?>">
+                            <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 0.72rem; border-radius: 8px;">علّم الكل كمقروء</button>
+                          </form>
+                        <?php endif; ?>
+                      </span>
                     </div>
 
                     <?php if (empty($navAlerts)): ?>
@@ -742,18 +753,22 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                     <?php else: ?>
                       <div class="list-group list-group-flush">
                         <?php foreach ($navAlerts as $al): ?>
-                          <a href="<?= htmlspecialchars($al['url'], ENT_QUOTES, 'UTF-8') ?>"
-                             class="list-group-item list-group-item-action py-2 px-3">
-                            <div class="d-flex align-items-start gap-2">
-                              <i class="bi <?= htmlspecialchars($al['icon'], ENT_QUOTES, 'UTF-8') ?> text-<?= $al['level'] ?> mt-1"></i>
-                              <div class="small">
-                                <div class="fw-bold"><?= htmlspecialchars($al['title'], ENT_QUOTES, 'UTF-8') ?></div>
-                                <div class="text-muted" style="font-size: 0.78rem;">
-                                  <?= htmlspecialchars($al['message'], ENT_QUOTES, 'UTF-8') ?>
-                                </div>
-                              </div>
-                            </div>
-                          </a>
+                          <form method="POST" action="index.php?page=notifications/mark_read" class="m-0">
+                            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                            <input type="hidden" name="alert_key" value="<?= htmlspecialchars((string)($al['read_key'] ?? $al['key']), ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="back" value="<?= htmlspecialchars($al['url'], ENT_QUOTES, 'UTF-8') ?>">
+                            <button type="submit" class="list-group-item list-group-item-action py-2 px-3 w-100 text-start border-0 <?= !empty($al['is_read']) ? 'opacity-50' : '' ?>">
+                              <span class="d-flex align-items-start gap-2">
+                                <i class="bi <?= htmlspecialchars($al['icon'], ENT_QUOTES, 'UTF-8') ?> text-<?= $al['level'] ?> mt-1"></i>
+                                <span class="small">
+                                  <span class="fw-bold d-block"><?= htmlspecialchars($al['title'], ENT_QUOTES, 'UTF-8') ?><?= empty($al['is_read']) ? ' <span class="badge bg-primary" style="font-size:0.6rem;">جديد</span>' : '' ?></span>
+                                  <span class="text-muted d-block" style="font-size: 0.78rem;">
+                                    <?= htmlspecialchars($al['message'], ENT_QUOTES, 'UTF-8') ?>
+                                  </span>
+                                </span>
+                              </span>
+                            </button>
+                          </form>
                         <?php endforeach; ?>
                       </div>
                     <?php endif; ?>

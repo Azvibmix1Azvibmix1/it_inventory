@@ -40,6 +40,23 @@ class NotificationCenter
             $alerts = array_merge($alerts, $this->checkAssetsWarranty($days));
         }
 
+        // تعليم حالة القراءة للمستخدم الحالي
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid > 0 && $alerts) {
+            $readKeys = $this->getReadKeys($uid);
+            foreach ($alerts as &$a) {
+                $a['read_key'] = $a['key'] . ':' . $a['level'];
+                $a['is_read']  = in_array($a['read_key'], $readKeys, true);
+            }
+            unset($a);
+        } else {
+            foreach ($alerts as &$a) {
+                $a['read_key'] = $a['key'] . ':' . $a['level'];
+                $a['is_read']  = false;
+            }
+            unset($a);
+        }
+
         // ترتيب التنبيهات: الأخطر (danger) أولاً ثم التحذير (warning)
         usort($alerts, function ($a, $b) {
             $rank = ['danger' => 0, 'warning' => 1, 'info' => 2];
@@ -167,6 +184,67 @@ class NotificationCenter
             }
         } catch (Throwable $e) {}
         return $out;
+    }
+
+
+    /** إنشاء جدول حالة القراءة إن لم يوجد */
+    private function ensureReadsTable(): void
+    {
+        static $done = false;
+        if ($done) return;
+        $done = true;
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `notification_reads` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `user_id` INT NOT NULL,
+                `alert_key` VARCHAR(120) NOT NULL,
+                `read_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY `uq_user_alert` (`user_id`, `alert_key`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+        } catch (Throwable $e) {}
+    }
+
+    /** مفاتيح الإشعارات المقروءة لمستخدم */
+    public function getReadKeys(int $userId): array
+    {
+        $this->ensureReadsTable();
+        try {
+            $this->db->query("SELECT alert_key FROM notification_reads WHERE user_id = :uid");
+            $this->db->bind(':uid', $userId);
+            return array_map(fn($r) => (string)$r->alert_key, $this->db->resultSet() ?: []);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /** تعليم إشعار واحد كمقروء */
+    public function markRead(int $userId, string $alertKey): void
+    {
+        if ($userId <= 0 || $alertKey === '') return;
+        $this->ensureReadsTable();
+        try {
+            $this->db->query("INSERT IGNORE INTO notification_reads (user_id, alert_key) VALUES (:uid, :k)");
+            $this->db->bind(':uid', $userId);
+            $this->db->bind(':k', substr($alertKey, 0, 120));
+            $this->db->execute();
+        } catch (Throwable $e) {}
+    }
+
+    /** تعليم كل الإشعارات الحالية كمقروءة */
+    public function markAllRead(int $userId): void
+    {
+        foreach ($this->getActiveAlerts() as $a) {
+            if (empty($a['is_read'])) {
+                $this->markRead($userId, (string)$a['read_key']);
+            }
+        }
+    }
+
+    /** عدد غير المقروء */
+    public static function unreadCount(array $alerts): int
+    {
+        return count(array_filter($alerts, fn($a) => empty($a['is_read'])));
     }
 
     /**
