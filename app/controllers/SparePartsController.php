@@ -12,11 +12,15 @@ class SparePartsController extends Controller
 
   public function __construct()
   {
-    if (function_exists('requireLogin')) {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.view', 'dashboard/index');
+    } elseif (function_exists('requirePermission')) {
+      requirePermission('spare_parts.view', 'dashboard/index');
+    } elseif (function_exists('requireLogin')) {
       requireLogin();
     }
 
-    $this->spareModel = new SparePart();
+    $this->spareModel    = new SparePart();
     $this->locationModel = $this->model('Location');
   }
 
@@ -42,6 +46,19 @@ class SparePartsController extends Controller
     return "#{$locId}";
   }
 
+  private function getScopedLocations(): array
+  {
+    $all = method_exists($this->locationModel, 'getAll') ? ($this->locationModel->getAll() ?: []) : [];
+    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+
+    if (is_array($allowedLocs) && !empty($allowedLocs)) {
+      $clean = array_map('intval', $allowedLocs);
+      return array_values(array_filter($all, fn($l) => in_array((int)($l->id ?? 0), $clean, true)));
+    }
+
+    return $all;
+  }
+
   public function index()
   {
     // اجلب كل القطع
@@ -49,15 +66,27 @@ class SparePartsController extends Controller
       ? $this->spareModel->getParts()
       : (method_exists($this->spareModel, 'getAll') ? $this->spareModel->getAll() : []);
 
-    if (!is_array($allParts)) $allParts = [];
+    if (!is_array($allParts)) {
+      $allParts = [];
+    }
+
+    // تقييد القطع بنطاق المواقع المحدد للدور إن وجد
+    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if (is_array($allowedLocs) && !empty($allowedLocs)) {
+      $cleanAllowed = array_map('intval', $allowedLocs);
+      $allParts = array_values(array_filter($allParts, function ($p) use ($cleanAllowed) {
+        $pLoc = (int)($p->location_id ?? 0);
+        return $pLoc === 0 || in_array($pLoc, $cleanAllowed, true);
+      }));
+    }
 
     // فلاتر GET
-    $q = trim($_GET['q'] ?? '');
+    $q          = trim((string)($_GET['q'] ?? ''));
     $locationId = (int)($_GET['location_id'] ?? 0);   // 0 = الكل
-    $status = trim($_GET['status'] ?? '');            // '', 'ok', 'low', 'out'
+    $status     = trim((string)($_GET['status'] ?? '')); // '', 'ok', 'low', 'out'
 
     // فلترة
-    $parts = array_values(array_filter($allParts, function($p) use ($q, $locationId, $status) {
+    $parts = array_values(array_filter($allParts, function ($p) use ($q, $locationId, $status) {
       $name = mb_strtolower((string)($p->name ?? ''));
       $pn   = mb_strtolower((string)($p->part_number ?? ''));
       $qty  = (int)($p->quantity ?? 0);
@@ -89,7 +118,7 @@ class SparePartsController extends Controller
       return true;
     }));
 
-    // احصائيات على النتائج بعد الفلترة
+    // إحصائيات على النتائج بعد الفلترة
     $totalParts = count($parts);
     $outOfStock = 0;
     $lowStock   = 0;
@@ -97,26 +126,33 @@ class SparePartsController extends Controller
     foreach ($parts as $part) {
       $qty = (int)($part->quantity ?? 0);
       $min = (int)($part->min_quantity ?? 0);
-      if ($qty <= 0) $outOfStock++;
-      elseif ($qty <= $min) $lowStock++;
+      if ($qty <= 0) {
+        $outOfStock++;
+      } elseif ($qty <= $min) {
+        $lowStock++;
+      }
     }
 
-    // مواقع (للقائمة المنسدلة)
-    $locations = $this->locationModel->getAll();
-    $sort = trim($_GET['sort'] ?? 'name');   // name, qty, location, status
-    $dir  = strtolower(trim($_GET['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
+    // مواقع (للقائمة المنسدلة حسب النطاق)
+    $locations = $this->getScopedLocations();
+    $sort      = trim((string)($_GET['sort'] ?? 'name')); // name, qty, location, status
+    $dir       = strtolower(trim((string)($_GET['dir'] ?? 'asc'))) === 'desc' ? 'desc' : 'asc';
 
-    usort($parts, function($a, $b) use ($sort, $dir) {
+    usort($parts, function ($a, $b) use ($sort, $dir) {
       $cmp = 0;
 
       if ($sort === 'qty') {
         $cmp = ((int)($a->quantity ?? 0)) <=> ((int)($b->quantity ?? 0));
       } elseif ($sort === 'location') {
         $cmp = strcmp((string)($a->location_name ?? ''), (string)($b->location_name ?? ''));
-        if ($cmp === 0) $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
+        if ($cmp === 0) {
+          $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
+        }
       } elseif ($sort === 'status') {
-        $qa = (int)($a->quantity ?? 0); $ma = (int)($a->min_quantity ?? 0);
-        $qb = (int)($b->quantity ?? 0); $mb = (int)($b->min_quantity ?? 0);
+        $qa = (int)($a->quantity ?? 0);
+        $ma = (int)($a->min_quantity ?? 0);
+        $qb = (int)($b->quantity ?? 0);
+        $mb = (int)($b->min_quantity ?? 0);
         $sa = ($qa <= 0) ? 0 : (($qa <= $ma) ? 1 : 2);
         $sb = ($qb <= 0) ? 0 : (($qb <= $mb) ? 1 : 2);
         $cmp = $sa <=> $sb;
@@ -130,22 +166,27 @@ class SparePartsController extends Controller
     // ====== PAGINATION ======
     $perPage = 10;
     $pageNum = (int)($_GET['p'] ?? 1);
-    if ($pageNum < 1) $pageNum = 1;
+    if ($pageNum < 1) {
+      $pageNum = 1;
+    }
 
-    $totalRows = count($parts);
+    $totalRows  = count($parts);
     $totalPages = (int)ceil($totalRows / $perPage);
-    if ($totalPages < 1) $totalPages = 1;
-    if ($pageNum > $totalPages) $pageNum = $totalPages;
+    if ($totalPages < 1) {
+      $totalPages = 1;
+    }
+    if ($pageNum > $totalPages) {
+      $pageNum = $totalPages;
+    }
 
-    $offset = ($pageNum - 1) * $perPage;
+    $offset    = ($pageNum - 1) * $perPage;
     $partsPage = array_slice($parts, $offset, $perPage);
-
-    $parts = $partsPage;
+    $parts     = $partsPage;
 
     $pagination = [
-      'page' => $pageNum,
-      'per_page' => $perPage,
-      'total_rows' => $totalRows,
+      'page'        => $pageNum,
+      'per_page'    => $perPage,
+      'total_rows'  => $totalRows,
       'total_pages' => $totalPages,
     ];
 
@@ -170,19 +211,26 @@ class SparePartsController extends Controller
 
   public function add()
   {
-    if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-      verify_csrf('index.php?page=spareparts/index');
-      $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.create', 'spareparts/index');
+    }
+
+    $locations = $this->getScopedLocations();
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+      if (function_exists('verify_csrf')) {
+        verify_csrf('index.php?page=spareparts/index');
+      }
 
       $data = [
-        'name' => trim($_POST['name'] ?? ''),
-        'part_number' => trim($_POST['part_number'] ?? ''),
-        'quantity' => (int)($_POST['quantity'] ?? 0),
+        'name'         => trim((string)($_POST['name'] ?? '')),
+        'part_number'  => trim((string)($_POST['part_number'] ?? '')),
+        'quantity'     => (int)($_POST['quantity'] ?? 0),
         'min_quantity' => (int)($_POST['min_quantity'] ?? 0),
-        'location_id' => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
-        'description' => trim($_POST['description'] ?? ''),
-        'locations' => $this->locationModel->getAll(),
-        'name_err' => ''
+        'location_id'  => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
+        'description'  => trim((string)($_POST['description'] ?? '')),
+        'locations'    => $locations,
+        'name_err'     => ''
       ];
 
       if (empty($data['name'])) {
@@ -192,7 +240,7 @@ class SparePartsController extends Controller
       if (empty($data['name_err'])) {
         if ($this->spareModel->add($data)) {
           if (class_exists('ActionLog')) {
-            $initQty = (int)$data['quantity'];
+            $initQty   = (int)$data['quantity'];
             $itemTitle = $data['name'] . ($data['part_number'] !== '' ? ' (' . $data['part_number'] . ')' : '');
             ActionLog::record([
               'module'        => 'spare_parts',
@@ -219,18 +267,17 @@ class SparePartsController extends Controller
     }
 
     // GET
-    $locations = $this->locationModel->getAll();
     $prefillLoc = (int)($_GET['location_id'] ?? 0);
 
     $data = [
-      'name' => '',
-      'part_number' => '',
-      'quantity' => 1,
+      'name'         => '',
+      'part_number'  => '',
+      'quantity'     => 1,
       'min_quantity' => 5,
-      'location_id' => $prefillLoc > 0 ? $prefillLoc : '',
-      'description' => '',
-      'locations' => $locations,
-      'name_err' => ''
+      'location_id'  => $prefillLoc > 0 ? $prefillLoc : '',
+      'description'  => '',
+      'locations'    => $locations,
+      'name_err'     => ''
     ];
 
     $this->view('spare_parts/add', $data);
@@ -238,6 +285,10 @@ class SparePartsController extends Controller
 
   public function edit($id = null)
   {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.edit', 'spareparts/index');
+    }
+
     $id = $id ?? ($_GET['id'] ?? null);
     $id = (int)$id;
 
@@ -247,11 +298,12 @@ class SparePartsController extends Controller
       return;
     }
 
-    $locations = $this->locationModel->getAll();
+    $locations = $this->getScopedLocations();
 
-    if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-      verify_csrf('index.php?page=spareparts/index');
-      $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+      if (function_exists('verify_csrf')) {
+        verify_csrf('index.php?page=spareparts/index');
+      }
 
       // نجيب بيانات القطعة القديمة قبل التعديل عشان نحسب فرق الكمية بدقة
       $oldPart = method_exists($this->spareModel, 'getPartById')
@@ -260,15 +312,15 @@ class SparePartsController extends Controller
       $oldQty = $oldPart ? (int)($oldPart->quantity ?? 0) : 0;
 
       $data = [
-        'id' => $id,
-        'name' => trim($_POST['name'] ?? ''),
-        'part_number' => trim($_POST['part_number'] ?? ''),
-        'quantity' => (int)($_POST['quantity'] ?? 0),
+        'id'           => $id,
+        'name'         => trim((string)($_POST['name'] ?? '')),
+        'part_number'  => trim((string)($_POST['part_number'] ?? '')),
+        'quantity'     => (int)($_POST['quantity'] ?? 0),
         'min_quantity' => (int)($_POST['min_quantity'] ?? 0),
-        'location_id' => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
-        'description' => trim($_POST['description'] ?? ''),
-        'locations' => $locations,
-        'name_err' => ''
+        'location_id'  => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
+        'description'  => trim((string)($_POST['description'] ?? '')),
+        'locations'    => $locations,
+        'name_err'     => ''
       ];
 
       if (empty($data['name'])) {
@@ -278,8 +330,8 @@ class SparePartsController extends Controller
       }
 
       if ($this->spareModel->update($data)) {
-        $newQty = (int)$data['quantity'];
-        $diff   = $newQty - $oldQty;
+        $newQty    = (int)$data['quantity'];
+        $diff      = $newQty - $oldQty;
         $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 
         // لو تغيّرت الكمية نسجلها في حركات القطعة + صفحة الإجراءات
@@ -323,15 +375,15 @@ class SparePartsController extends Controller
     }
 
     $data = [
-      'id' => $part->id,
-      'name' => $part->name,
-      'part_number' => $part->part_number,
-      'quantity' => $part->quantity,
+      'id'           => $part->id,
+      'name'         => $part->name,
+      'part_number'  => $part->part_number,
+      'quantity'     => $part->quantity,
       'min_quantity' => $part->min_quantity,
-      'location_id' => $part->location_id,
-      'description' => $part->description,
-      'locations' => $locations,
-      'name_err' => ''
+      'location_id'  => $part->location_id,
+      'description'  => $part->description,
+      'locations'    => $locations,
+      'name_err'     => ''
     ];
 
     $this->view('spare_parts/edit', $data);
@@ -339,13 +391,20 @@ class SparePartsController extends Controller
 
   public function delete($id = null)
   {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.delete', 'spareparts/index');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      verify_csrf('index.php?page=spareparts/index');
       redirect('index.php?page=spareparts/index');
       return;
     }
 
-    $returnTo = trim($_POST['return_to'] ?? '');
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=spareparts/index');
+    }
+
+    $returnTo = trim((string)($_POST['return_to'] ?? ''));
 
     $id = $id ?? ($_POST['id'] ?? ($_GET['id'] ?? null));
     $id = (int)$id;
@@ -393,19 +452,26 @@ class SparePartsController extends Controller
    */
   public function adjust($id = null)
   {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.adjust', 'spareparts/index');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      verify_csrf('index.php?page=spareparts/index');
       redirect('index.php?page=spareparts/index');
       return;
+    }
+
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=spareparts/index');
     }
 
     $id = $id ?? ($_POST['id'] ?? 0);
     $id = (int)$id;
 
-    $delta = (int)($_POST['delta'] ?? 0);
+    $delta      = (int)($_POST['delta'] ?? 0);
     $locationId = (int)($_POST['location_id'] ?? 0);
-    $returnTo = trim($_POST['return_to'] ?? '');
-    $note = trim($_POST['note'] ?? '');
+    $returnTo   = trim((string)($_POST['return_to'] ?? ''));
+    $note       = trim((string)($_POST['note'] ?? ''));
 
     if ($id <= 0 || $delta === 0) {
       flash('part_message', 'بيانات غير صحيحة', 'alert alert-danger');
@@ -439,7 +505,7 @@ class SparePartsController extends Controller
 
     if ($ok) {
       $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-      $useLoc = $partLocId > 0 ? $partLocId : ($locationId > 0 ? $locationId : null);
+      $useLoc    = $partLocId > 0 ? $partLocId : ($locationId > 0 ? $locationId : null);
 
       if (method_exists($this->spareModel, 'addMovement')) {
         $this->spareModel->addMovement($id, $useLoc, $delta, $note, $createdBy);
@@ -465,7 +531,6 @@ class SparePartsController extends Controller
       flash('part_message', 'فشل تحديث الكمية', 'alert alert-danger');
     }
 
-    $returnTo = trim($returnTo);
     if ($returnTo !== '') {
       $isSafe =
         str_starts_with($returnTo, 'index.php') ||
@@ -493,14 +558,22 @@ class SparePartsController extends Controller
    */
   public function transfer()
   {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.adjust', 'spareparts/index');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect('index.php?page=spareParts/index');
       return;
     }
 
-    $id = (int)($_POST['id'] ?? 0);
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=spareparts/index');
+    }
+
+    $id           = (int)($_POST['id'] ?? 0);
     $toLocationId = (int)($_POST['to_location_id'] ?? 0);
-    $returnTo = trim($_POST['return_to'] ?? '');
+    $returnTo     = trim((string)($_POST['return_to'] ?? ''));
 
     if ($id <= 0 || $toLocationId <= 0) {
       flash('part_message', 'بيانات غير صحيحة', 'alert alert-danger');
