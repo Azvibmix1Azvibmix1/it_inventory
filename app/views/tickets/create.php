@@ -1,25 +1,25 @@
 <?php require_once '../app/views/layouts/header.php'; ?>
 <div class="card card-body">
-    <h3>Open Maintenance Ticket</h3>
+    <h3><?= t('tickets_create_title') ?></h3>
     <form action="?page=tickets/create" method="post">
         <div class="mb-3">
-            <label>Title</label>
+            <label><?= t('tickets_create_field_title') ?></label>
             <input type="text" name="title" class="form-control" required>
         </div>
         <div class="row">
             <div class="col-md-6 mb-3">
-                <label>Related Asset (Optional)</label>
+                <label><?= t('tickets_create_related_asset') ?></label>
                 <select name="asset_id" class="form-select">
-                    <option value="">-- None --</option>
+                    <option value=""><?= t('tickets_create_none') ?></option>
                     <?php foreach($data['assets'] as $asset): ?>
                         <option value="<?php echo $asset['id']; ?>"><?php echo $asset['asset_tag'] . ' - ' . $asset['brand']; ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div class="col-md-6 mb-3">
-                <label>Or Location (Lab)</label>
+                <label><?= t('tickets_create_location') ?></label>
                 <select name="location_id" class="form-select">
-                    <option value="">-- None --</option>
+                    <option value=""><?= t('tickets_create_none') ?></option>
                     <?php foreach($data['labs'] as $lab): ?>
                         <option value="<?php echo $lab['id']; ?>"><?php echo $lab['name_en']; ?></option>
                     <?php endforeach; ?>
@@ -27,19 +27,19 @@
             </div>
         </div>
         <div class="mb-3">
-            <label>Priority</label>
+            <label><?= t('tickets_create_priority') ?></label>
             <select name="priority" class="form-select">
-                <option value="low">Low</option>
-                <option value="medium" selected>Medium</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
+                <option value="low"><?= t('tickets_priority_low') ?></option>
+                <option value="medium" selected><?= t('tickets_priority_medium') ?></option>
+                <option value="high"><?= t('tickets_priority_high') ?></option>
+                <option value="critical"><?= t('tickets_priority_critical') ?></option>
             </select>
         </div>
         <div class="mb-3">
-            <label>Description</label>
+            <label><?= t('tickets_create_description') ?></label>
             <textarea name="description" class="form-control" rows="4" required></textarea>
         </div>
-        <button type="submit" class="btn btn-primary">Submit Ticket</button>
+        <button type="submit" class="btn btn-primary"><?= t('tickets_create_submit') ?></button>
     </form>
 </div>
 <?php require_once '../app/views/layouts/footer.php'; ?>
