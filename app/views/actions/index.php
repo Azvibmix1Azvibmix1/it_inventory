@@ -16,6 +16,11 @@ $moduleLabels = [
     'locations'   => ['المواقع', 'bg-secondary-subtle text-body border'],
     'users'       => ['الموظفين', 'bg-dark-subtle text-body border'],
     'settings'    => ['الإعدادات', 'bg-danger-subtle text-danger border'],
+    'roles'       => ['الصلاحيات والأدوار', 'bg-danger-subtle text-danger border'],
+    'licenses'    => ['التراخيص', 'bg-info-subtle text-info-emphasis border'],
+    'stocktake'   => ['الجرد', 'bg-warning-subtle text-warning-emphasis border'],
+    'import'      => ['الاستيراد', 'bg-secondary-subtle text-body border'],
+    'inventory'   => ['المخزون', 'bg-success-subtle text-success border'],
 ];
 
 $actionLabels = [

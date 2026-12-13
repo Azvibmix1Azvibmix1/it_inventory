@@ -88,6 +88,11 @@ class ActionsController extends Controller
                     if ($locId > 0 && in_array($locId, $cleanLocIds, true)) {
                         return true;
                     }
+                    // سجلات بلا موقع (صلاحيات/إعدادات/موظفين) تظهر لمن له صلاحية التقارير
+                    $mod = (string)($this->extractField($act, 'module') ?? '');
+                    if ($locId === 0 && in_array($mod, ['roles', 'settings', 'users'], true)) {
+                        return true;
+                    }
                     return $currentUserId > 0 && $uid === $currentUserId;
                 }));
 
