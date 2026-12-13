@@ -71,6 +71,10 @@ $purchase = (string)($a->purchase_date ?? '');
 $warranty = (string)($a->warranty_expiry ?? '');
 $notes    = (string)($a->notes ?? '');
 
+// صلاحية تعديل هذا الأصل
+$canEditThisAsset = (!function_exists('can') || can('assets.edit'))
+  && (!function_exists('canAccessAssetRow') || canAccessAssetRow($a));
+
 // QR URL
 if (!empty($data['qrUrl'])) {
   $viewUrl = (string)$data['qrUrl'];
@@ -109,9 +113,11 @@ $bm = trim($brand . ' ' . $model);
     </div>
 
     <div class="page-actions no-print">
-      <a href="index.php?page=assets/edit&id=<?= $id ?>" class="btn btn-primary btn-soft">
-        <i class="bi bi-pencil-square ms-1"></i> تعديل
-      </a>
+      <?php if ($canEditThisAsset): ?>
+        <a href="index.php?page=assets/edit&id=<?= $id ?>" class="btn btn-primary btn-soft">
+          <i class="bi bi-pencil-square ms-1"></i> تعديل
+        </a>
+      <?php endif; ?>
       <a href="index.php?page=assets/print&id=<?= $id ?>" target="_blank" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> طباعة
       </a>

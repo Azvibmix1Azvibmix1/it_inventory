@@ -52,6 +52,13 @@ if (!function_exists('sparePageUrl')) {
   }
 }
 
+// ===== Permissions =====
+$canCreateParts = !function_exists('can') || can('spare_parts.create') || can('spare_parts.manage');
+$canEditParts   = !function_exists('can') || can('spare_parts.edit')   || can('spare_parts.manage');
+$canDeleteParts = !function_exists('can') || can('spare_parts.delete') || can('spare_parts.manage');
+$canAdjustParts = !function_exists('can') || can('spare_parts.adjust') || can('spare_parts.edit') || can('spare_parts.manage');
+$canExportParts = !function_exists('can') || can('reports.export');
+
 // ===== Data =====
 $printMode   = !empty($data['print_mode']);
 $f           = $data['filters'] ?? ($data['filter'] ?? []);
@@ -106,17 +113,21 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
     </div>
 
     <div class="page-actions no-print">
-      <a href="<?= h($addUrl) ?>" class="btn btn-primary btn-soft">
-        <i class="bi bi-plus-lg ms-1"></i> إضافة قطعة جديدة
-      </a>
+      <?php if ($canCreateParts): ?>
+        <a href="<?= h($addUrl) ?>" class="btn btn-primary btn-soft">
+          <i class="bi bi-plus-lg ms-1"></i> إضافة قطعة جديدة
+        </a>
+      <?php endif; ?>
 
       <a href="<?= h($printUrl) ?>" target="_blank" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> طباعة
       </a>
 
-      <a href="<?= h($exportUrl) ?>" class="btn btn-success btn-soft">
-        <i class="bi bi-file-earmark-excel ms-1"></i> Excel
-      </a>
+      <?php if ($canExportParts): ?>
+        <a href="<?= h($exportUrl) ?>" class="btn btn-success btn-soft">
+          <i class="bi bi-file-earmark-excel ms-1"></i> Excel
+        </a>
+      <?php endif; ?>
     </div>
   </div>
 
@@ -298,59 +309,65 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
                   <td class="text-center text-nowrap no-print">
                     <div class="d-inline-flex gap-1 align-items-center">
 
-                      <!-- توريد +1 -->
-                      <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
-                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                        <input type="hidden" name="id" value="<?= $pid ?>">
-                        <input type="hidden" name="delta" value="1">
-                        <input type="hidden" name="location_id" value="<?= $locId ?>">
-                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                        <button type="submit" class="btn btn-sm btn-success" title="توريد +1">
-                          <i class="bi bi-plus-circle"></i>
+                      <?php if ($canAdjustParts): ?>
+                        <!-- توريد +1 -->
+                        <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+                          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                          <input type="hidden" name="id" value="<?= $pid ?>">
+                          <input type="hidden" name="delta" value="1">
+                          <input type="hidden" name="location_id" value="<?= $locId ?>">
+                          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                          <button type="submit" class="btn btn-sm btn-success" title="توريد +1">
+                            <i class="bi bi-plus-circle"></i>
+                          </button>
+                        </form>
+
+                        <!-- صرف -1 -->
+                        <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+                          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                          <input type="hidden" name="id" value="<?= $pid ?>">
+                          <input type="hidden" name="delta" value="-1">
+                          <input type="hidden" name="location_id" value="<?= $locId ?>">
+                          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                          <button type="submit" class="btn btn-sm btn-warning text-dark" title="صرف -1">
+                            <i class="bi bi-dash-circle"></i>
+                          </button>
+                        </form>
+
+                        <!-- توريد / صرف كمية مخصصة -->
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary btn-custom-adjust"
+                                data-bs-toggle="modal"
+                                data-bs-target="#customAdjustModal"
+                                data-id="<?= $pid ?>"
+                                data-name="<?= h($part->name ?? '') ?>"
+                                data-qty="<?= $qty ?>"
+                                data-loc="<?= $locId ?>"
+                                title="توريد أو صرف كمية محددة">
+                          <i class="bi bi-plus-slash-minus"></i>
                         </button>
-                      </form>
+                      <?php endif; ?>
 
-                      <!-- صرف -1 -->
-                      <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
-                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                        <input type="hidden" name="id" value="<?= $pid ?>">
-                        <input type="hidden" name="delta" value="-1">
-                        <input type="hidden" name="location_id" value="<?= $locId ?>">
-                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                        <button type="submit" class="btn btn-sm btn-warning text-dark" title="صرف -1">
-                          <i class="bi bi-dash-circle"></i>
-                        </button>
-                      </form>
+                      <?php if ($canEditParts): ?>
+                        <!-- تعديل -->
+                        <a href="index.php?page=spareparts/edit&id=<?= $pid ?>"
+                           class="icon-btn text-primary" title="تعديل">
+                          <i class="bi bi-pencil"></i>
+                        </a>
+                      <?php endif; ?>
 
-                      <!-- توريد / صرف كمية مخصصة -->
-                   <button type="button"
-                           class="btn btn-sm btn-outline-primary btn-custom-adjust"
-                           data-bs-toggle="modal"
-                           data-bs-target="#customAdjustModal"
-                           data-id="<?= $pid ?>"
-                           data-name="<?= h($part->name ?? '') ?>"
-                           data-qty="<?= $qty ?>"
-                           data-loc="<?= $locId ?>"
-                           title="توريد أو صرف كمية محددة">
-                     <i class="bi bi-plus-slash-minus"></i>
-                   </button>
-
-                      <!-- تعديل -->
-                      <a href="index.php?page=spareparts/edit&id=<?= $pid ?>"
-                         class="icon-btn text-primary" title="تعديل">
-                        <i class="bi bi-pencil"></i>
-                      </a>
-
-                      <!-- حذف -->
-                      <form method="post" action="index.php?page=spareparts/delete" class="d-inline"
-                            onsubmit="return confirm('متأكد تبغى تحذف القطعة؟');">
-                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                        <input type="hidden" name="id" value="<?= $pid ?>">
-                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                        <button type="submit" class="icon-btn text-danger" title="حذف">
-                          <i class="bi bi-trash"></i>
-                        </button>
-                      </form>
+                      <?php if ($canDeleteParts): ?>
+                        <!-- حذف -->
+                        <form method="post" action="index.php?page=spareparts/delete" class="d-inline"
+                              onsubmit="return confirm('متأكد تبغى تحذف القطعة؟');">
+                          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                          <input type="hidden" name="id" value="<?= $pid ?>">
+                          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                          <button type="submit" class="icon-btn text-danger" title="حذف">
+                            <i class="bi bi-trash"></i>
+                          </button>
+                        </form>
+                      <?php endif; ?>
 
                       <!-- سجل الحركة -->
                       <button type="button"
@@ -436,9 +453,9 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-     <h5 class="modal-title fw-bold" id="movesModalTitle">سجل حركة القطعة</h5>
-     <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
-   </div>
+        <h5 class="modal-title fw-bold" id="movesModalTitle">سجل حركة القطعة</h5>
+        <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
       <div class="modal-body">
 
         <div id="movesAlert" class="alert alert-danger d-none"></div>
@@ -562,110 +579,112 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
 })();
 </script>
 
-<!-- Custom Adjust Modal -->
-<div class="modal fade" id="customAdjustModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <form method="post" action="index.php?page=spareparts/adjust" class="modal-content" id="customAdjustForm">
-      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-      <input type="hidden" name="id" id="adjPartId" value="">
-      <input type="hidden" name="delta" id="adjDeltaVal" value="">
-      <input type="hidden" name="location_id" id="adjLocId" value="">
-      <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+<?php if ($canAdjustParts): ?>
+  <!-- Custom Adjust Modal -->
+  <div class="modal fade" id="customAdjustModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form method="post" action="index.php?page=spareparts/adjust" class="modal-content" id="customAdjustForm">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="id" id="adjPartId" value="">
+        <input type="hidden" name="delta" id="adjDeltaVal" value="">
+        <input type="hidden" name="location_id" id="adjLocId" value="">
+        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
 
-      <div class="modal-header">
-        <h5 class="modal-title fw-bold">توريد / صرف كمية</h5>
-        <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-
-      <div class="modal-body">
-        <div class="alert alert-light border small mb-3">
-          القطعة: <strong id="adjPartName">-</strong> — الرصيد الحالي: <strong id="adjCurQty" dir="ltr">0</strong>
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold">توريد / صرف كمية</h5>
+          <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
 
-        <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label class="form-label small fw-bold">نوع الحركة</label>
-            <select id="adjOpType" class="form-select">
-              <option value="in">توريد / إضافة (+)</option>
-              <option value="out">صرف / سحب (-)</option>
-            </select>
+        <div class="modal-body">
+          <div class="alert alert-light border small mb-3">
+            القطعة: <strong id="adjPartName">-</strong> — الرصيد الحالي: <strong id="adjCurQty" dir="ltr">0</strong>
           </div>
-          <div class="col-6">
-            <label class="form-label small fw-bold">الكمية</label>
-            <input type="number" id="adjAmount" class="form-control" min="1" value="1" required>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small fw-bold">نوع الحركة</label>
+              <select id="adjOpType" class="form-select">
+                <option value="in">توريد / إضافة (+)</option>
+                <option value="out">صرف / سحب (-)</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-bold">الكمية</label>
+              <input type="number" id="adjAmount" class="form-control" min="1" value="1" required>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-1 mb-3">
+            <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="5">+5</button>
+            <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="10">+10</button>
+            <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="15">+15</button>
+            <button type="button" class="btn btn-sm btn-outline-warning text-dark quick-qty" data-op="out" data-val="5">-5</button>
+          </div>
+
+          <div>
+            <label class="form-label small fw-bold">ملاحظة / سبب الحركة (اختياري)</label>
+            <input type="text" name="note" class="form-control" placeholder="مثال: توريد دفعة جديدة أو صرف لتذكرة #12">
           </div>
         </div>
 
-        <div class="d-flex flex-wrap gap-1 mb-3">
-          <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="5">+5</button>
-          <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="10">+10</button>
-          <button type="button" class="btn btn-sm btn-outline-success quick-qty" data-op="in" data-val="15">+15</button>
-          <button type="button" class="btn btn-sm btn-outline-warning text-dark quick-qty" data-op="out" data-val="5">-5</button>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">تأكيد وتسجيل الحركة</button>
         </div>
-
-        <div>
-          <label class="form-label small fw-bold">ملاحظة / سبب الحركة (اختياري)</label>
-          <input type="text" name="note" class="form-control" placeholder="مثال: توريد دفعة جديدة أو صرف لتذكرة #12">
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">إلغاء</button>
-        <button type="submit" class="btn btn-primary">تأكيد وتسجيل الحركة</button>
-      </div>
-    </form>
+      </form>
+    </div>
   </div>
-</div>
 
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  const adjModal = document.getElementById('customAdjustModal');
-  const adjForm  = document.getElementById('customAdjustForm');
-  if (!adjModal || !adjForm) return;
+  <script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const adjModal = document.getElementById('customAdjustModal');
+    const adjForm  = document.getElementById('customAdjustForm');
+    if (!adjModal || !adjForm) return;
 
-  if (adjModal.parentElement !== document.body) {
-    document.body.appendChild(adjModal);
-  }
+    if (adjModal.parentElement !== document.body) {
+      document.body.appendChild(adjModal);
+    }
 
-  let currentStock = 0;
+    let currentStock = 0;
 
-  adjModal.addEventListener('show.bs.modal', function (ev) {
-    const btn = ev.relatedTarget;
-    currentStock = parseInt(btn?.getAttribute('data-qty') || '0', 10);
+    adjModal.addEventListener('show.bs.modal', function (ev) {
+      const btn = ev.relatedTarget;
+      currentStock = parseInt(btn?.getAttribute('data-qty') || '0', 10);
 
-    document.getElementById('adjPartId').value         = btn?.getAttribute('data-id') || '';
-    document.getElementById('adjLocId').value          = btn?.getAttribute('data-loc') || '0';
-    document.getElementById('adjPartName').textContent = btn?.getAttribute('data-name') || '-';
-    document.getElementById('adjCurQty').textContent   = currentStock;
-    document.getElementById('adjOpType').value         = 'in';
-    document.getElementById('adjAmount').value         = '1';
+      document.getElementById('adjPartId').value         = btn?.getAttribute('data-id') || '';
+      document.getElementById('adjLocId').value          = btn?.getAttribute('data-loc') || '0';
+      document.getElementById('adjPartName').textContent = btn?.getAttribute('data-name') || '-';
+      document.getElementById('adjCurQty').textContent   = currentStock;
+      document.getElementById('adjOpType').value         = 'in';
+      document.getElementById('adjAmount').value         = '1';
 
-    setTimeout(() => document.getElementById('adjAmount')?.select(), 150);
-  });
+      setTimeout(() => document.getElementById('adjAmount')?.select(), 150);
+    });
 
-  adjModal.querySelectorAll('.quick-qty').forEach(function (qBtn) {
-    qBtn.addEventListener('click', function () {
-      document.getElementById('adjOpType').value = this.getAttribute('data-op');
-      document.getElementById('adjAmount').value = this.getAttribute('data-val');
+    adjModal.querySelectorAll('.quick-qty').forEach(function (qBtn) {
+      qBtn.addEventListener('click', function () {
+        document.getElementById('adjOpType').value = this.getAttribute('data-op');
+        document.getElementById('adjAmount').value = this.getAttribute('data-val');
+      });
+    });
+
+    adjForm.addEventListener('submit', function (e) {
+      const op  = document.getElementById('adjOpType').value;
+      const amt = Math.abs(parseInt(document.getElementById('adjAmount').value || '0', 10));
+      if (amt <= 0) {
+        e.preventDefault();
+        return;
+      }
+      if (op === 'out' && amt > currentStock) {
+        alert('الكمية المطلوب صرفها (' + amt + ') أكبر من الرصيد المتوفر حالياً (' + currentStock + ')!');
+        e.preventDefault();
+        return;
+      }
+      document.getElementById('adjDeltaVal').value = (op === 'out') ? -amt : amt;
     });
   });
-
-  adjForm.addEventListener('submit', function (e) {
-    const op  = document.getElementById('adjOpType').value;
-    const amt = Math.abs(parseInt(document.getElementById('adjAmount').value || '0', 10));
-    if (amt <= 0) {
-      e.preventDefault();
-      return;
-    }
-    if (op === 'out' && amt > currentStock) {
-      alert('الكمية المطلوب صرفها (' + amt + ') أكبر من الرصيد المتوفر حالياً (' + currentStock + ')!');
-      e.preventDefault();
-      return;
-    }
-    document.getElementById('adjDeltaVal').value = (op === 'out') ? -amt : amt;
-  });
-});
-</script>
+  </script>
+<?php endif; ?>
 
 <?php if (!empty($printMode)): ?>
   <script>

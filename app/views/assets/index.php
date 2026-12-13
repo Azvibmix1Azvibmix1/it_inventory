@@ -84,6 +84,12 @@ $type       = trim((string)($_GET['type'] ?? ''));
 $locationId = (int)($_GET['location_id'] ?? 0);
 $warranty   = trim((string)($_GET['warranty'] ?? '')); // '' | soon | expired
 
+// صلاحيات العرض والأزرار
+$canCreateAssets = (!function_exists('can') || can('assets.create')) && !empty($data['can_add_asset']);
+$canImportAssets = !function_exists('can') || can('assets.create');
+$canEditAssets   = !function_exists('can') || can('assets.edit');
+$canExportAssets = !function_exists('can') || can('reports.export');
+
 // base url لروابط QR
 $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 $basePath = rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'), '/\\');
@@ -128,24 +134,28 @@ $statusOptions = [
       <div class="page-sub">النتائج الحالية: <strong><?= $resultsCount ?></strong> جهاز</div>
     </div>
 
-
     <div class="page-actions no-print">
-      <?php if (!empty($data['can_add_asset'])): ?>
+      <?php if ($canCreateAssets): ?>
         <a href="index.php?page=assets/add" class="btn btn-primary btn-soft">
           <i class="bi bi-plus-lg ms-1"></i> إضافة أصل
         </a>
       <?php endif; ?>
-      <a href="index.php?page=import/assets" class="btn btn-outline-success btn-soft">
-  <i class="bi bi-file-earmark-arrow-up ms-1"></i> استيراد Excel
-</a>
+
+      <?php if ($canImportAssets): ?>
+        <a href="index.php?page=import/assets" class="btn btn-outline-success btn-soft">
+          <i class="bi bi-file-earmark-arrow-up ms-1"></i> استيراد Excel
+        </a>
+      <?php endif; ?>
 
       <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> طباعة
       </a>
 
-      <a href="<?= h($exportHref) ?>" class="btn btn-success btn-soft">
-        <i class="bi bi-file-earmark-excel ms-1"></i> تصدير Excel
-      </a>
+      <?php if ($canExportAssets): ?>
+        <a href="<?= h($exportHref) ?>" class="btn btn-success btn-soft">
+          <i class="bi bi-file-earmark-excel ms-1"></i> تصدير Excel
+        </a>
+      <?php endif; ?>
     </div>
   </div>
 
@@ -269,6 +279,8 @@ $statusOptions = [
                   $qrUrl = $baseUrl . '/index.php?page=assets/show&id=' . $id;
                   $qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=0&data=' . urlencode($qrUrl);
                   $bm    = trim($brand . ' ' . $model);
+
+                  $canEditThisRow = $canEditAssets && (!function_exists('canAccessAssetRow') || canAccessAssetRow($a));
                 ?>
                 <tr>
                   <td class="td-muted small" dir="ltr"><?= $i + 1 ?></td>
@@ -296,12 +308,17 @@ $statusOptions = [
                       <a class="icon-btn" href="index.php?page=assets/show&id=<?= $id ?>" title="عرض التفاصيل">
                         <i class="bi bi-eye"></i>
                       </a>
-                      <a class="icon-btn text-primary" href="index.php?page=assets/edit&id=<?= $id ?>" title="تعديل">
-                        <i class="bi bi-pencil"></i>
-                      </a>
+
+                      <?php if ($canEditThisRow): ?>
+                        <a class="icon-btn text-primary" href="index.php?page=assets/edit&id=<?= $id ?>" title="تعديل">
+                          <i class="bi bi-pencil"></i>
+                        </a>
+                      <?php endif; ?>
+
                       <a class="icon-btn" target="_blank" href="index.php?page=assets/print&id=<?= $id ?>" title="طباعة بطاقة الأصل">
                         <i class="bi bi-printer"></i>
                       </a>
+
                       <a class="icon-btn text-success" target="_blank" href="<?= h($qrImg) ?>" title="رمز QR">
                         <i class="bi bi-qr-code"></i>
                       </a>
