@@ -297,6 +297,8 @@ $routes = [
 'roles/revoke_override' => [RolesController::class, 'revokeOverride'],
 'roles/start_preview'   => [RolesController::class, 'startPreview'],
 'roles/stop_preview'    => [RolesController::class, 'stopPreview'],
+  'notifications/mark_read'     => [NotificationsController::class, 'markRead'],
+  'notifications/mark_all_read' => [NotificationsController::class, 'markAllRead'],
 ];
 
 // -------------------------
