@@ -35,6 +35,7 @@ if (file_exists(APPROOT . '/models/AssetLog.php')) {
 
  public function index()
   {
+    requireCan('assets.view', 'dashboard/index');
     $q                = trim($_GET['q'] ?? '');
     $status           = trim($_GET['status'] ?? '');
     $type             = trim($_GET['type'] ?? '');
@@ -104,172 +105,173 @@ if (file_exists(APPROOT . '/models/AssetLog.php')) {
     $this->view('assets/index', $data);
   }
 
-  public function add(){
-  $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
+  public function add()
+  {
+    requireCan('assets.create', 'assets/index');
+    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
 
-  $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
-  [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
+    $canAssignCustody = (function_exists('isSuperAdmin') && isSuperAdmin())
+      || (function_exists('can') && can('assets.assign'))
+      || in_array($role, ['super_admin', 'superadmin', 'manager'], true);
 
-  // المواقع المسموح الإضافة عليها (مع توابعها)
-  $addableLocationIds = $this->getAddableLocationIdsForUser();
-  if (is_array($addableLocationIds)) {
-    $addableLocationIds = $this->expandIdsWithDescendants($addableLocationIds, $childrenMap);
-  }
+    $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
+    [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
-  $locationsForAdd = $locationsAll;
-  if (is_array($addableLocationIds)) {
-    $locationsForAdd = array_values(array_filter($locationsAll, function ($loc) use ($addableLocationIds) {
-      return in_array((int)$loc->id, $addableLocationIds, true);
-    }));
-  }
-
-  $users_list = [];
-  if (in_array($role, ['superadmin', 'manager'], true) && method_exists($this->userModel, 'getUsers')) {
-    $users_list = $this->userModel->getUsers();
-  }
-
-  if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-
-verify_csrf('index.php?page=assets/index');
-    $_POST = filter_input_array(INPUT_POST, [
-      
-      'serial_no' => FILTER_UNSAFE_RAW,
-      'mac_address' => FILTER_UNSAFE_RAW,
-      'host_name' => FILTER_UNSAFE_RAW,
-      'brand' => FILTER_UNSAFE_RAW,
-      'model' => FILTER_UNSAFE_RAW,
-      'type' => FILTER_UNSAFE_RAW,
-      'status' => FILTER_UNSAFE_RAW,
-      'purchase_date' => FILTER_UNSAFE_RAW,
-      'warranty_expiry' => FILTER_UNSAFE_RAW,
-      'notes' => FILTER_UNSAFE_RAW,
-      'location_id' => FILTER_VALIDATE_INT,
-      'assigned_to' => FILTER_VALIDATE_INT,
-    ]);
-
-    $locationId = !empty($_POST['location_id']) ? (int)$_POST['location_id'] : 0;
-
-    if (!$this->canAddAssetToLocation($locationId, $parentMap)) {
-      flash('asset_msg', 'ليس لديك صلاحية لإضافة جهاز لهذا الموقع', 'alert alert-danger');
-      redirect('index.php?page=assets/index');
-      return;
+    // المواقع المسموح الإضافة عليها (مع توابعها)
+    $addableLocationIds = $this->getAddableLocationIdsForUser();
+    if (is_array($addableLocationIds)) {
+      $addableLocationIds = $this->expandIdsWithDescendants($addableLocationIds, $childrenMap);
     }
 
-    $assignedTo = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : 0;
-    if (!in_array($role, ['superadmin', 'manager'], true)) {
-      $assignedTo = (int)($_SESSION['user_id'] ?? 0);
+    $locationsForAdd = $locationsAll;
+    if (is_array($addableLocationIds)) {
+      $locationsForAdd = array_values(array_filter($locationsAll, function ($loc) use ($addableLocationIds) {
+        return in_array((int)$loc->id, $addableLocationIds, true);
+      }));
     }
 
-    $data = [
-      'mac_address' => trim($_POST['mac_address'] ?? ''),
-      'host_name' => trim($_POST['host_name'] ?? ''),
-      'serial_no'       => trim($_POST['serial_no'] ?? ($_POST['serial'] ?? '')),
-      'brand'           => trim($_POST['brand'] ?? ''),
-      'model'           => trim($_POST['model'] ?? ''),
-      'type'            => trim($_POST['type'] ?? ''),
-
-      'purchase_date'   => !empty($_POST['purchase_date']) ? $_POST['purchase_date'] : null,
-      'warranty_expiry' => !empty($_POST['warranty_expiry']) ? $_POST['warranty_expiry'] : null,
-
-      'status'          => $_POST['status'] ?? 'Active',
-      'location_id'     => $locationId > 0 ? $locationId : null,
-      'assigned_to'     => $assignedTo > 0 ? $assignedTo : null,
-
-      'notes'           => isset($_POST['notes']) ? trim($_POST['notes']) : null,
-      'created_by'      => !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
-
-      // عشان لو رجعنا الفورم لوجود خطأ
-      'users_list'      => $users_list,
-      'locations'       => $locationsForAdd,
-      'asset_err'       => ''
-    ];
-
-    
-
-    if (empty($data['type']) || empty($locationId)) {
-      $data['asset_err'] = 'الرجاء تعبئة الحقول الأساسية (النوع/الموقع)';
+    $users_list = [];
+    if ($canAssignCustody && method_exists($this->userModel, 'getUsers')) {
+      $users_list = $this->userModel->getUsers();
     }
 
-    if (!empty($data['asset_err'])) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+      verify_csrf('index.php?page=assets/index');
+
+      $_POST = filter_input_array(INPUT_POST, [
+        'serial_no'       => FILTER_UNSAFE_RAW,
+        'mac_address'     => FILTER_UNSAFE_RAW,
+        'host_name'       => FILTER_UNSAFE_RAW,
+        'brand'           => FILTER_UNSAFE_RAW,
+        'model'           => FILTER_UNSAFE_RAW,
+        'type'            => FILTER_UNSAFE_RAW,
+        'status'          => FILTER_UNSAFE_RAW,
+        'purchase_date'   => FILTER_UNSAFE_RAW,
+        'warranty_expiry' => FILTER_UNSAFE_RAW,
+        'notes'           => FILTER_UNSAFE_RAW,
+        'location_id'     => FILTER_VALIDATE_INT,
+        'assigned_to'     => FILTER_VALIDATE_INT,
+      ]);
+
+      $locationId = !empty($_POST['location_id']) ? (int)$_POST['location_id'] : 0;
+
+      if (!$this->canAddAssetToLocation($locationId, $parentMap)) {
+        flash('asset_msg', 'ليس لديك صلاحية لإضافة جهاز لهذا الموقع', 'alert alert-danger');
+        redirect('index.php?page=assets/index');
+        return;
+      }
+
+      $assignedTo = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : 0;
+      if (!$canAssignCustody) {
+        $assignedTo = (int)($_SESSION['user_id'] ?? 0);
+      }
+
+      $data = [
+        'mac_address'     => trim($_POST['mac_address'] ?? ''),
+        'host_name'       => trim($_POST['host_name'] ?? ''),
+        'serial_no'       => trim($_POST['serial_no'] ?? ($_POST['serial'] ?? '')),
+        'brand'           => trim($_POST['brand'] ?? ''),
+        'model'           => trim($_POST['model'] ?? ''),
+        'type'            => trim($_POST['type'] ?? ''),
+        'purchase_date'   => !empty($_POST['purchase_date']) ? $_POST['purchase_date'] : null,
+        'warranty_expiry' => !empty($_POST['warranty_expiry']) ? $_POST['warranty_expiry'] : null,
+        'status'          => $_POST['status'] ?? 'Active',
+        'location_id'     => $locationId > 0 ? $locationId : null,
+        'assigned_to'     => $assignedTo > 0 ? $assignedTo : null,
+        'notes'           => isset($_POST['notes']) ? trim($_POST['notes']) : null,
+        'created_by'      => !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+        'users_list'      => $users_list,
+        'locations'       => $locationsForAdd,
+        'asset_err'       => ''
+      ];
+
+      if (empty($data['type']) || empty($locationId)) {
+        $data['asset_err'] = 'الرجاء تعبئة الحقول الأساسية (النوع/الموقع)';
+      }
+
+      if (!empty($data['asset_err'])) {
+        $this->view('assets/add', $data);
+        return;
+      }
+
+      // ✅ MAC normalize + validate + duplicate
+      $mac = strtoupper(str_replace([' ', ':'], ['', '-'], trim($data['mac_address'] ?? '')));
+
+      if ($mac !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
+        $data['mac_err']   = 'صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)';
+        $data['asset_err'] = 'تحقق من البيانات المدخلة';
+      } else {
+        $data['mac_address'] = $mac;
+        if ($mac !== '' && $this->assetModel->macExists($mac)) {
+          $data['mac_err']   = 'هذا الـ MAC مسجل مسبقًا على جهاز آخر';
+          $data['asset_err'] = 'تحقق من البيانات المدخلة';
+        }
+      }
+
+      if (!empty($data['asset_err'])) {
+        $this->view('assets/add', $data);
+        return;
+      }
+
+      if (empty($data['asset_tag'])) {
+        $data['asset_tag'] = $this->generateUniqueAssetTag();
+      }
+
+      for ($try = 0; $try < 5; $try++) {
+        try {
+          if ($try > 0) {
+            $data['asset_tag'] = $this->generateUniqueAssetTag();
+          }
+
+          $newId = $this->assetModel->add($data);
+          if ($newId) {
+            $created  = $this->assetModel->getAssetById((int)$newId);
+            $finalTag = $created->asset_tag ?? ($data['asset_tag'] ?? '');
+
+            $details = "إضافة جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
+            $this->logAssetAction((int)$newId, 'create', $details);
+
+            redirect('index.php?page=assets/show&id=' . (int)$newId);
+            return;
+          }
+
+          $data['asset_err'] = 'حدث خطأ أثناء الإضافة في قاعدة البيانات';
+          $this->view('assets/add', $data);
+          return;
+        } catch (Throwable $e) {
+          $msg = $e->getMessage();
+          if (stripos($msg, 'Duplicate entry') !== false && stripos($msg, 'asset_tag') !== false) {
+            continue;
+          }
+          throw $e;
+        }
+      }
+
+      $data['asset_err'] = 'تعذر توليد Tag فريد، حاول مرة أخرى';
       $this->view('assets/add', $data);
       return;
     }
-    // ✅ MAC normalize + validate + duplicate
-$mac = strtoupper(str_replace([' ', ':'], ['', '-'], trim($data['mac_address'] ?? '')));
 
-if ($mac !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
-  $data['mac_err'] = 'صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)';
-  $data['asset_err'] = 'تحقق من البيانات المدخلة';
-} else {
-  $data['mac_address'] = $mac;
-  if ($mac !== '' && $this->assetModel->macExists($mac)) {
-    $data['mac_err'] = 'هذا الـ MAC مسجل مسبقًا على جهاز آخر';
-    $data['asset_err'] = 'تحقق من البيانات المدخلة';
-  }
-}
-  // ✅ ensure we have a tag (for UI/log). final tag will be AST-xxxxxx after insert
-if (empty($data['asset_tag'])) {
-  $data['asset_tag'] = $this->generateUniqueAssetTag();
-}
+    // ✅ GET: يولّد Tag جاهز للفورم
+    $data = [
+      'asset_tag'   => $this->generateUniqueAssetTag(),
+      'serial_no'   => '',
+      'brand'       => '',
+      'model'       => '',
+      'type'        => '',
+      'location_id' => '',
+      'assigned_to' => '',
+      'users_list'  => $users_list,
+      'locations'   => $locationsForAdd,
+      'asset_err'   => ''
+    ];
 
-    // ✅ محاولة إدخال مع معالجة duplicate asset_tag (اختياري لكن مفيد)
-    for ($try = 0; $try < 5; $try++) {
-      try {
-        if ($try > 0) {
-          $data['asset_tag'] = $this->generateUniqueAssetTag();
-        }
-
-        $newId = $this->assetModel->add($data);
-      if ($newId) {
-        $created = $this->assetModel->getAssetById((int)$newId);
-$finalTag = $created->asset_tag ?? ($data['asset_tag'] ?? '');
-
-$details = "إضافة جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
-$this->logAssetAction((int)$newId, 'create', $details);
-
-  redirect('index.php?page=assets/show&id=' . (int)$newId);
-  return;
-}
-
-
-        $data['asset_err'] = 'حدث خطأ أثناء الإضافة في قاعدة البيانات';
-        $this->view('assets/add', $data);
-        return;
-
-      } catch (Throwable $e) {
-        $msg = $e->getMessage();
-        if (stripos($msg, 'Duplicate entry') !== false && stripos($msg, 'asset_tag') !== false) {
-          continue;
-        }
-        throw $e;
-      }
-    }
-
-    $data['asset_err'] = 'تعذر توليد Tag فريد، حاول مرة أخرى';
     $this->view('assets/add', $data);
-    return;
   }
-
-  // ✅ GET: يولّد Tag جاهز للفورم
-  $data = [
-    'asset_tag'   => $this->generateUniqueAssetTag(),
-    'serial_no'   => '',
-    'brand'       => '',
-    'model'       => '',
-    'type'        => '',
-    'location_id' => '',
-    'assigned_to' => '',
-    'users_list'  => $users_list,
-    'locations'   => $locationsForAdd,
-    'asset_err'   => ''
-  ];
-
-  $this->view('assets/add', $data);
-}
-
   
 public function show($id = null)
 {
+  requireCan('assets.view', 'dashboard/index');
   if (empty($id)) {
     $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
   }
@@ -359,7 +361,9 @@ $data = [
   $this->view('assets/show', $data);
 }
 
-  public function edit($id = null){
+  public function edit($id = null)
+  {
+    requireCan('assets.edit', 'assets/index');
     if (empty($id)) {
       $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     }
@@ -389,6 +393,10 @@ $data = [
 
     $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
 
+    $canAssignCustody = (function_exists('isSuperAdmin') && isSuperAdmin())
+      || (function_exists('can') && can('assets.assign'))
+      || in_array($role, ['super_admin', 'superadmin', 'manager'], true);
+
     $addableLocationIds = $this->getAddableLocationIdsForUser();
     if (is_array($addableLocationIds)) {
       $addableLocationIds = $this->expandIdsWithDescendants($addableLocationIds, $childrenMap);
@@ -402,7 +410,7 @@ $data = [
     }
 
     $users_list = [];
-    if (in_array($role, ['superadmin', 'manager'], true) && method_exists($this->userModel, 'getUsers')) {
+    if ($canAssignCustody && method_exists($this->userModel, 'getUsers')) {
       $users_list = $this->userModel->getUsers();
     }
 
@@ -432,9 +440,11 @@ $data = [
         return;
       }
 
-      $assignedTo = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : 0;
-      if (!in_array($role, ['superadmin', 'manager'], true)) {
-        $assignedTo = (int)($_SESSION['user_id'] ?? 0);
+      if ($canAssignCustody) {
+        $assignedTo = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : 0;
+      } else {
+        // الحفاظ على المستلم الحالي للجهاز إذا لم يملك المستخدم صلاحية تعيين/تغيير العهدة
+        $assignedTo = (int)($asset->assigned_to ?? 0);
       }
 
       $postedTag = trim((string)($_POST['asset_tag'] ?? ''));
@@ -531,9 +541,9 @@ $data = [
 
     $this->view('assets/edit', $data);
   }
-
   public function delete()
   {
+    requireCan('assets.delete', 'assets/index');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       flash('asset_msg', 'طريقة طلب غير صحيحة للحذف', 'alert alert-danger');
       redirect('index.php?page=assets/index');
@@ -582,6 +592,7 @@ if ($this->assetModel->delete($id)) {
 
   public function my_assets()
   {
+    requireCan('assets.view', 'dashboard/index');
     $userId = (int)($_SESSION['user_id'] ?? 0);
     $myAssets = method_exists($this->assetModel, 'getAssetsByUserId') ? $this->assetModel->getAssetsByUserId($userId) : [];
     $data = ['assets' => $myAssets];
@@ -594,6 +605,7 @@ if ($this->assetModel->delete($id)) {
 
   public function print_list()
   {
+    requireCan('assets.view', 'dashboard/index');
     $filters = [
       'location_id'      => isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0,
       'q'                => trim($_GET['q'] ?? ''),
@@ -711,6 +723,7 @@ $details = "تسليم الجهاز للموظف: {$empName} | AssetID={$assetId
 
 public function unassign()
 {
+  requireCan('assets.assign', 'assets/index');
   requireLogin();
 
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -749,6 +762,7 @@ public function unassign()
 
 public function exportXlsx()
 {
+  requireCan('reports.export', 'assets/index');
   // Debug مؤقت
   ini_set('display_errors', 1);
   error_reporting(E_ALL);
@@ -806,9 +820,25 @@ public function exportXlsx()
 
   private function getAddableLocationIdsForUser()
   {
-    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-    if (in_array($role, ['superadmin', 'manager'], true)) return null;
+    if (function_exists('isSuperAdmin') && isSuperAdmin()) return null;
 
+    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
+    if (in_array($role, ['super_admin', 'superadmin', 'manager'], true)) return null;
+
+    // 1) التحقق أولاً من نطاق المواقع في نظام الصلاحيات الجديد (RBAC)
+    if (function_exists('getAllowedLocationIds')) {
+      $allowedLocs = getAllowedLocationIds();
+      // null تعني أن الدور مصرح له بكل المواقع (scope_mode = all)
+      if ($allowedLocs === null) {
+        return null;
+      }
+      // إذا كان للدور مواقع محددة في المصفوفة (scope_mode = locations)
+      if (is_array($allowedLocs) && !empty($allowedLocs)) {
+        return array_values(array_unique(array_map('intval', $allowedLocs)));
+      }
+    }
+
+    // 2) التوافق العكسي مع جدول locations_permissions القديم إن وجدت صلاحيات مخصصة عليه
     if (!class_exists('Database')) return [];
 
     $uid = (int)($_SESSION['user_id'] ?? 0);
@@ -820,16 +850,18 @@ public function exportXlsx()
         SELECT DISTINCT location_id
         FROM locations_permissions
         WHERE (user_id = :uid OR role = :role)
-          AND (can_manage=1 OR can_add_children=1)
+          AND (can_manage = 1 OR can_add_children = 1)
       ");
       $db->bind(':uid', $uid);
       $db->bind(':role', $role);
-      $rows = $db->resultSet();
+      $rows = $db->resultSet() ?: [];
 
       $ids = [];
-      foreach ($rows as $r) $ids[] = (int)$r->location_id;
+      foreach ($rows as $r) {
+        $ids[] = (int)$r->location_id;
+      }
       return array_values(array_unique($ids));
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
       return [];
     }
   }
@@ -849,16 +881,30 @@ public function exportXlsx()
     $locationId = (int)$locationId;
     if ($locationId <= 0) return false;
 
-    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-    if (in_array($role, ['superadmin', 'manager'], true)) return true;
+    if (function_exists('isSuperAdmin') && isSuperAdmin()) return true;
 
+    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
+    if (in_array($role, ['super_admin', 'superadmin', 'manager'], true)) return true;
+
+    // 1) التحقق عبر نطاق المواقع في نظام الصلاحيات الجديد (RBAC)
+    if (function_exists('getAllowedLocationIds')) {
+      $allowedLocs = getAllowedLocationIds();
+      // null تعني أن الدور مصرح له بكل المواقع
+      if ($allowedLocs === null) {
+        return true;
+      }
+      if (is_array($allowedLocs) && !empty($allowedLocs)) {
+        return in_array($locationId, array_map('intval', $allowedLocs), true);
+      }
+    }
+
+    // 2) التوافق العكسي مع صلاحيات المواقع القديمة إن وجدت
     if (function_exists('canManageLocation')) {
       if (canManageLocation($locationId, 'add') || canManageLocation($locationId, 'manage')) return true;
 
       foreach ($this->getAncestors($locationId, $parentMap) as $anc) {
         if (canManageLocation($anc, 'add') || canManageLocation($anc, 'manage')) return true;
       }
-      return false;
     }
 
     return false;
@@ -869,9 +915,24 @@ public function exportXlsx()
     $locationId = (int)$locationId;
     if ($locationId <= 0) return false;
 
-    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-    if (in_array($role, ['superadmin', 'manager'], true)) return true;
+    if (function_exists('isSuperAdmin') && isSuperAdmin()) return true;
 
+    $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
+    if (in_array($role, ['super_admin', 'superadmin', 'manager'], true)) return true;
+
+    // 1) التحقق عبر نطاق المواقع في نظام الصلاحيات الجديد (RBAC)
+    if (function_exists('getAllowedLocationIds')) {
+      $allowedLocs = getAllowedLocationIds();
+      // null تعني أن الدور مصرح له بكل المواقع
+      if ($allowedLocs === null) {
+        return true;
+      }
+      if (is_array($allowedLocs) && !empty($allowedLocs)) {
+        return in_array($locationId, array_map('intval', $allowedLocs), true);
+      }
+    }
+
+    // 2) التوافق العكسي مع صلاحيات المواقع القديمة إن وجدت
     if (function_exists('canManageLocation')) {
       if (canManageLocation($locationId, 'edit') || canManageLocation($locationId, 'manage')) return true;
 
@@ -879,9 +940,9 @@ public function exportXlsx()
         if (canManageLocation($anc, 'edit') || canManageLocation($anc, 'manage')) return true;
       }
     }
+
     return false;
   }
-
   private function canDeleteAssetAtLocation($locationId, $parentMap)
   {
     $locationId = (int)$locationId;
@@ -1089,6 +1150,7 @@ private function buildAssetUpdateDetails($oldAsset, array $newData, array $locat
 
 public function exportCsv()
 {
+  requireCan('reports.export', 'assets/index');
     // لو عندك requireLogin استخدمه
     if (function_exists('requireLogin')) {
         requireLogin();

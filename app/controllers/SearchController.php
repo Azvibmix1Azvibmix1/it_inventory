@@ -25,42 +25,46 @@ class SearchController extends Controller
             exit;
         }
 
-        $role    = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-        $isAdmin = in_array(mb_strtolower(trim($role)), ['superadmin', 'super_admin', 'manager'], true);
+        $canCheck = fn(string $perm): bool => function_exists('can')
+            ? can($perm)
+            : (function_exists('isSuperAdmin') && isSuperAdmin());
 
         $groups = [];
 
-if (can('assets.view')) {
+        // 1) الأصول والأجهزة
+        if ($canCheck('assets.view')) {
             $assets = $this->searchAssets($q);
             if (!empty($assets)) {
                 $groups[] = ['title' => 'الأصول والأجهزة', 'icon' => 'bi-pc-display', 'items' => $assets];
             }
-        }        
-// 2) قطع الغيار
-        if (can('spare_parts.view')) {
+        }
+
+        // 2) قطع الغيار
+        if ($canCheck('spare_parts.view')) {
             $parts = $this->searchSpareParts($q);
             if (!empty($parts)) {
                 $groups[] = ['title' => 'قطع الغيار', 'icon' => 'bi-tools', 'items' => $parts];
             }
         }
 
-// 3) التذاكر
-        if (can('tickets.view')) {
+        // 3) التذاكر
+        if ($canCheck('tickets.view')) {
             $tickets = $this->searchTickets($q);
             if (!empty($tickets)) {
                 $groups[] = ['title' => 'تذاكر الدعم الفني', 'icon' => 'bi-ticket-perforated', 'items' => $tickets];
             }
         }
-        
-// 4) المواقع
-        if (can('locations.view')) {
+
+        // 4) المواقع
+        if ($canCheck('locations.view')) {
             $locations = $this->searchLocations($q);
             if (!empty($locations)) {
                 $groups[] = ['title' => 'المواقع والمعامل', 'icon' => 'bi-geo-alt', 'items' => $locations];
             }
         }
-// 5) الموظفون
-        if (can('users.view')) {
+
+        // 5) الموظفون
+        if ($canCheck('users.view')) {
             $users = $this->searchUsers($q);
             if (!empty($users)) {
                 $groups[] = ['title' => 'الموظفين', 'icon' => 'bi-people', 'items' => $users];
@@ -78,13 +82,26 @@ if (can('assets.view')) {
             $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
             $uid         = (int)($_SESSION['user_id'] ?? 0);
             $scopeSql    = '';
+            $bindUid     = false;
 
             if (is_array($allowedLocs)) {
-                if (empty($allowedLocs)) {
-                    $scopeSql = " AND assigned_to = {$uid} ";
+                $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
+                if (empty($cleanLocs)) {
+                    // نطاق own: عهدة الموظف فقط
+                    if ($uid <= 0) {
+                        return [];
+                    }
+                    $scopeSql = " AND assigned_to = :rb_uid ";
+                    $bindUid  = true;
                 } else {
-                    $idsCsv   = implode(',', array_map('intval', $allowedLocs));
-                    $scopeSql = " AND (location_id IN ({$idsCsv}) OR assigned_to = {$uid}) ";
+                    // نطاق locations: المواقع المحددة وفروعها + عهدة الموظف الشخصية
+                    $idsCsv = implode(',', $cleanLocs);
+                    if ($uid > 0) {
+                        $scopeSql = " AND (location_id IN ({$idsCsv}) OR assigned_to = :rb_uid) ";
+                        $bindUid  = true;
+                    } else {
+                        $scopeSql = " AND location_id IN ({$idsCsv}) ";
+                    }
                 }
             }
 
@@ -106,6 +123,9 @@ if (can('assets.view')) {
             $this->db->bind(':q4', $kw);
             $this->db->bind(':q5', $kw);
             $this->db->bind(':q6', $kw);
+            if ($bindUid) {
+                $this->db->bind(':rb_uid', $uid);
+            }
 
             foreach ($this->db->resultSet() ?: [] as $a) {
                 $name = trim(($a->brand ?? '') . ' ' . ($a->model ?? '')) ?: ($a->type ?? 'جهاز');
@@ -156,19 +176,66 @@ if (can('assets.view')) {
         $items = [];
         try {
             $this->db->query("SHOW COLUMNS FROM `tickets`");
-            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
-            $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
+
+            $titleCol   = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
+            $hasLocCol  = in_array('location_id', $cols, true);
+            $hasAssetId = in_array('asset_id', $cols, true);
+
+            $ownerCols = array_values(array_intersect(['created_by', 'user_id', 'assigned_to'], $cols));
+
+            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+            $uid         = (int)($_SESSION['user_id'] ?? 0);
+            $scopeSql    = '';
+            $scopeBinds  = [];
+
+            if (is_array($allowedLocs)) {
+                $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
+
+                $ownerParts = [];
+                if ($uid > 0) {
+                    foreach ($ownerCols as $idx => $oCol) {
+                        $pKey              = ':rb_tu' . $idx;
+                        $ownerParts[]      = "t.`{$oCol}` = {$pKey}";
+                        $scopeBinds[$pKey] = $uid;
+                    }
+                }
+                $ownerExpr = !empty($ownerParts) ? '(' . implode(' OR ', $ownerParts) . ')' : '1=0';
+
+                if (empty($cleanLocs)) {
+                    // نطاق own: التذاكر الخاصة بالموظف أو المسندة إليه فقط
+                    $scopeSql = " AND {$ownerExpr} ";
+                } else {
+                    // نطاق locations: تذاكر المواقع المحددة وفروعها أو التذاكر الخاصة به
+                    $idsCsv   = implode(',', $cleanLocs);
+                    $locParts = [];
+                    if ($hasLocCol) {
+                        $locParts[] = "t.location_id IN ({$idsCsv})";
+                    }
+                    if ($hasAssetId) {
+                        $locParts[] = "a.location_id IN ({$idsCsv})";
+                    }
+                    $locExpr  = !empty($locParts) ? '(' . implode(' OR ', $locParts) . ')' : '1=0';
+                    $scopeSql = " AND ({$locExpr} OR {$ownerExpr}) ";
+                }
+            }
 
             $cleanId = (int)ltrim($q, '#');
             $kw      = '%' . $q . '%';
+            $joinSql = $hasAssetId ? "LEFT JOIN assets a ON a.id = t.asset_id" : "";
 
-            $this->db->query("SELECT id, `{$titleCol}` AS subj, status
-                              FROM tickets
-                              WHERE `{$titleCol}` LIKE :q1 OR id = :tid
-                              ORDER BY id DESC
+            $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status
+                              FROM tickets t
+                              {$joinSql}
+                              WHERE (t.`{$titleCol}` LIKE :q1 OR t.id = :tid)
+                                {$scopeSql}
+                              ORDER BY t.id DESC
                               LIMIT 6");
             $this->db->bind(':q1', $kw);
             $this->db->bind(':tid', $cleanId);
+            foreach ($scopeBinds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
 
             foreach ($this->db->resultSet() ?: [] as $t) {
                 $items[] = [
@@ -186,15 +253,27 @@ if (can('assets.view')) {
     {
         $items = [];
         try {
+            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+            $scopeSql    = '';
+
+            if (is_array($allowedLocs)) {
+                $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
+                if (empty($cleanLocs)) {
+                    return [];
+                }
+                $idsCsv   = implode(',', $cleanLocs);
+                $scopeSql = " AND id IN ({$idsCsv}) ";
+            }
+
             $this->db->query("SHOW COLUMNS FROM `locations`");
-            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+            $cols    = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
             $nameCol = in_array('name_ar', $cols, true) ? 'name_ar' : 'name';
             $hasEn   = in_array('name_en', $cols, true);
 
-            $kw = '%' . $q . '%';
+            $kw  = '%' . $q . '%';
             $sql = $hasEn
-                ? "SELECT id, `{$nameCol}` AS loc_name, name_en FROM locations WHERE `{$nameCol}` LIKE :q1 OR name_en LIKE :q2 LIMIT 5"
-                : "SELECT id, `{$nameCol}` AS loc_name FROM locations WHERE `{$nameCol}` LIKE :q1 LIMIT 5";
+                ? "SELECT id, `{$nameCol}` AS loc_name, name_en FROM locations WHERE (`{$nameCol}` LIKE :q1 OR name_en LIKE :q2) {$scopeSql} LIMIT 5"
+                : "SELECT id, `{$nameCol}` AS loc_name FROM locations WHERE `{$nameCol}` LIKE :q1 {$scopeSql} LIMIT 5";
 
             $this->db->query($sql);
             $this->db->bind(':q1', $kw);
@@ -202,12 +281,16 @@ if (can('assets.view')) {
                 $this->db->bind(':q2', $kw);
             }
 
+            $canEditLoc = function_exists('can') ? can('locations.edit') : (function_exists('isSuperAdmin') && isSuperAdmin());
+
             foreach ($this->db->resultSet() ?: [] as $l) {
                 $items[] = [
                     'title'    => (string)($l->loc_name ?? ('موقع #' . $l->id)),
                     'subtitle' => (string)($l->name_en ?? 'موقع / معمل'),
                     'badge'    => 'موقع',
-                    'url'      => 'index.php?page=locations/edit&id=' . (int)$l->id,
+                    'url'      => $canEditLoc
+                        ? 'index.php?page=locations/edit&id=' . (int)$l->id
+                        : 'index.php?page=locations/index',
                 ];
             }
         } catch (Throwable $e) {}
@@ -227,12 +310,16 @@ if (can('assets.view')) {
             $this->db->bind(':q1', $kw);
             $this->db->bind(':q2', $kw);
 
+            $canEditUser = function_exists('can') ? can('users.edit') : (function_exists('isSuperAdmin') && isSuperAdmin());
+
             foreach ($this->db->resultSet() ?: [] as $u) {
                 $items[] = [
                     'title'    => (string)($u->name ?? 'مستخدم'),
                     'subtitle' => (string)($u->email ?? ''),
                     'badge'    => (string)($u->role ?? ''),
-                    'url'      => 'index.php?page=users/edit&id=' . (int)$u->id,
+                    'url'      => $canEditUser
+                        ? 'index.php?page=users/edit&id=' . (int)$u->id
+                        : 'index.php?page=users/index',
                 ];
             }
         } catch (Throwable $e) {}

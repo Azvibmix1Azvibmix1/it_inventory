@@ -14,9 +14,14 @@ class LicensesController extends Controller
 
     public function __construct()
     {
-        if (function_exists('requireLogin')) {
+        if (function_exists('requireCan')) {
+            requireCan('licenses.view', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('licenses.view', 'dashboard/index');
+        } elseif (function_exists('requireLogin')) {
             requireLogin();
         }
+
         $this->licenseModel = new License();
         $this->assetModel   = $this->model('Asset');
     }
@@ -52,6 +57,7 @@ class LicensesController extends Controller
 
     public function add()
     {
+        requireCan('licenses.create', 'licenses/index');
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
                 verify_csrf('index.php?page=licenses/index');
@@ -101,6 +107,7 @@ class LicensesController extends Controller
 
     public function edit($id = null)
     {
+        requireCan('licenses.edit', 'licenses/index');
         $id = (int)($id ?? $_GET['id'] ?? 0);
         $license = $this->licenseModel->getById($id);
         if (!$license) {
@@ -174,6 +181,7 @@ class LicensesController extends Controller
 
     public function assign()
     {
+        requireCan('licenses.assign', 'licenses/index');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=licenses/index');
             return;
@@ -213,6 +221,7 @@ class LicensesController extends Controller
 
     public function unassign()
     {
+        requireCan('licenses.assign', 'licenses/index');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=licenses/index');
             return;
@@ -248,6 +257,7 @@ class LicensesController extends Controller
 
     public function delete()
     {
+        requireCan('licenses.delete', 'licenses/index');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=licenses/index');
             return;

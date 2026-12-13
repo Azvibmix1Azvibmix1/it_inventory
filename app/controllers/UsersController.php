@@ -76,10 +76,23 @@ class UsersController extends Controller
             }
             if ($data['password'] === '') $data['password_err'] = 'الرجاء إدخال كلمة المرور';
 
-            $allowedRoles = ['user', 'manager', 'super_admin'];
-            if (!in_array($data['role'], $allowedRoles, true)) {
-                $data['role'] = 'user';
-            }
+            $rolesList  = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
+        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
+        foreach ($rolesList as $rObj) {
+            $validSlugs[] = (string)$rObj->slug;
+        }
+        $validSlugs = array_values(array_unique($validSlugs));
+
+        // عند التحقق من POST في add():
+        $rawRole = trim((string)($_POST['role'] ?? 'user'));
+        if (!in_array($rawRole, $validSlugs, true)) {
+            $rawRole = 'user';
+        }
+        $newNorm = class_exists('RolePermission') ? RolePermission::normalizeRoleSlug($rawRole) : $rawRole;
+        if ($newNorm === 'superadmin') {
+            $rawRole = isSuperAdmin() ? 'super_admin' : 'user';
+        }
+        $data['role'] = $rawRole;
 
             if ($data['email'] !== '' && $this->userModel->findUserByEmail($data['email'])) {
                 $data['email_err'] = 'هذا البريد مسجل مسبقاً';

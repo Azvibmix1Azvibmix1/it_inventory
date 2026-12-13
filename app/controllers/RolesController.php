@@ -15,10 +15,11 @@ class RolesController extends Controller
 
     public function __construct()
     {
-        $page = strtolower((string)($_GET['page'] ?? ''));
+        $rawPage  = urldecode((string)($_GET['page'] ?? ''));
+        $normPage = trim(strtolower(str_replace('\\', '/', $rawPage)), "/ \t\n\r\0\x0B");
 
-        // السماح بإنهاء وضع المعاينة حتى لو كان الحساب المُعايَن لا يملك صلاحية settings.roles
-        if ($page === 'roles/stop_preview' && !empty($_SESSION['impersonator'])) {
+        // السماح بإنهاء وضع المعاينة بشرط وجود جلسة impersonator نشطة (دون طلب settings.roles)
+        if (in_array($normPage, ['roles/stop_preview', 'roles/stoppreview'], true) && !empty($_SESSION['impersonator'])) {
             $this->rpModel = new RolePermission();
             $this->db      = new Database();
             return;
@@ -62,9 +63,9 @@ class RolesController extends Controller
             $users = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {}
 
-        $selectedUserId   = (int)($_GET['user_id'] ?? 0);
-        $selectedUser     = null;
-        $userEffective    = null;
+        $selectedUserId = (int)($_GET['user_id'] ?? 0);
+        $selectedUser   = null;
+        $userEffective  = null;
 
         if ($selectedUserId <= 0 && !empty($users)) {
             $selectedUserId = (int)$users[0]->id;
@@ -404,7 +405,7 @@ class RolesController extends Controller
                 'action_type' => 'update',
                 'item_id'     => $targetUserId,
                 'item_name'   => 'استثناء صلاحية للموظف: ' . $targetUser->name,
-                'note'        => "{$effLabel} ({$permKey}) | الانتهاء: {$expLabel}" . ($reason !== '' ? " | السبب: {$reason}" : ''),
+                'note'        => "{$effLabel} ({$permKey}) - الانتهاء: {$expLabel}" . ($reason !== '' ? " - السبب: {$reason}" : ''),
             ]);
         }
 
@@ -530,6 +531,15 @@ class RolesController extends Controller
         if (empty($_SESSION['impersonator']) || !is_array($_SESSION['impersonator'])) {
             redirect('index.php?page=dashboard/index');
             return;
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=dashboard/index');
+            return;
+        }
+
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=dashboard/index');
         }
 
         $orig        = $_SESSION['impersonator'];

@@ -70,6 +70,37 @@ if (!function_exists('flash')) {
 }
 
 // -------------------------
+// Read-Only Guard during Impersonation (حارس القراءة فقط أثناء المعاينة)
+// -------------------------
+if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
+  $previewRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? ''))), "/ \t\n\r\0\x0B"));
+  $allowedDuringPreview = ['roles/stop_preview', 'roles/stoppreview', 'logout', 'auth/logout', 'users/logout'];
+
+  $reqMethod        = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+  $isMutationMethod = !in_array($reqMethod, ['GET', 'HEAD'], true);
+  $isDestructiveGet = (bool)preg_match('#/(delete|approve|reject|assign|unassign|complete|commit|clear|rollback)$#', $previewRoute);
+
+  if (($isMutationMethod || $isDestructiveGet) && !in_array($previewRoute, $allowedDuringPreview, true)) {
+    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+              || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+
+    if ($isAjax) {
+      header('Content-Type: application/json; charset=utf-8', true, 403);
+      echo json_encode([
+        'ok'      => false,
+        'message' => 'وضع المعاينة للقراءة فقط: لا يمكن تنفيذ تعديلات أثناء معاينة حساب موظف.',
+      ], JSON_UNESCAPED_UNICODE);
+      exit;
+    }
+
+    flash('app_msg', 'وضع المعاينة للقراءة فقط: لا يمكن إضافة أو تعديل أو حذف البيانات أثناء معاينة حساب موظف. أنهِ المعاينة أولاً.', 'alert alert-warning');
+    $back = !empty($_SERVER['HTTP_REFERER']) ? (string)$_SERVER['HTTP_REFERER'] : 'index.php?page=dashboard/index';
+    redirect($back);
+    exit;
+  }
+}
+
+// -------------------------
 // Autoloader
 // -------------------------
 spl_autoload_register(function (string $class): void {

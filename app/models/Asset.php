@@ -13,16 +13,37 @@ class Asset
    * Dashboard helpers
    * ========================= */
 
-  public function getCounts()
+  public function getCounts(bool $applyScope = true)
   {
-    $this->db->query("SELECT COUNT(*) as total FROM assets");
+    $params = [];
+    $sql = "SELECT COUNT(*) as total FROM assets WHERE 1=1";
+    if ($applyScope && function_exists('rbacAssetScopeSql')) {
+      $sql .= rbacAssetScopeSql('assets', $params, 'ast_cnt');
+    }
+
+    $this->db->query($sql);
+    foreach ($params as $k => $v) {
+      $this->db->bind($k, $v);
+    }
+
     $row = $this->db->single();
     return $row ? (int)$row->total : 0;
   }
 
-  public function getAssetStats()
+  public function getAssetStats(bool $applyScope = true)
   {
-    $this->db->query("SELECT status, COUNT(*) as count FROM assets GROUP BY status");
+    $params = [];
+    $sql = "SELECT status, COUNT(*) as count FROM assets WHERE 1=1";
+    if ($applyScope && function_exists('rbacAssetScopeSql')) {
+      $sql .= rbacAssetScopeSql('assets', $params, 'ast_st');
+    }
+    $sql .= " GROUP BY status";
+
+    $this->db->query($sql);
+    foreach ($params as $k => $v) {
+      $this->db->bind($k, $v);
+    }
+
     return $this->db->resultSet();
   }
 
@@ -30,8 +51,13 @@ class Asset
    * Queries
    * ========================= */
 
-  public function getAllAssets()
+  public function getAllAssets(bool $applyScope = true)
   {
+    $params = [];
+    $scopeSql = ($applyScope && function_exists('rbacAssetScopeSql'))
+      ? rbacAssetScopeSql('assets', $params, 'ast_all')
+      : '';
+
     $sql = "
       SELECT assets.*,
              locations.name_ar as location_name,
@@ -40,37 +66,51 @@ class Asset
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
+      WHERE 1=1 {$scopeSql}
       ORDER BY assets.created_at DESC, assets.id DESC
     ";
+
     $this->db->query($sql);
+    foreach ($params as $k => $v) {
+      $this->db->bind($k, $v);
+    }
+
     return $this->db->resultSet();
   }
 
   /**
-   * فلترة + صلاحيات مواقع
+   * فلترة + صلاحيات مواقع (RBAC)
    * $filters:
    * - location_id (int)
+   * - location_ids (array)
    * - q (string)
-   * - include_children (مستقبلاً)
    *
    * $allowedLocationIds:
-   * - null => الكل (سوبر/مانجر)
-   * - [] => لا شيء
-   * - [1,2,3] => مواقع محددة
+   * - null => يُجلب تلقائياً من getAllowedLocationIds() (وإذا كان null فهذا يعني كل المواقع)
+   * - [] => نطاق شخصي (own): عهدة الموظف فقط
+   * - [1,2,3] => نطاق مواقع محددة وفروعها + عهدة الموظف
    */
   public function getAssetsFiltered($filters = [], $allowedLocationIds = null)
   {
     $locationId  = (int)($filters['location_id'] ?? 0);
-$locationIds = $filters['location_ids'] ?? []; // ✅ جديد: يشمل التوابع
-$q = trim($filters['q'] ?? '');
+    $locationIds = $filters['location_ids'] ?? [];
+    $q           = trim((string)($filters['q'] ?? ''));
 
-// نظّف locationIds
-if (!is_array($locationIds)) $locationIds = [];
-$locationIds = array_values(array_unique(array_filter(array_map('intval', $locationIds), fn($v)=>$v>0)));
+    // تنظيف locationIds
+    if (!is_array($locationIds)) {
+      $locationIds = [];
+    }
+    $locationIds = array_values(array_unique(array_filter(array_map('intval', $locationIds), fn($v) => $v > 0)));
 
+    // جلب نطاق المواقع تلقائياً من نظام الصلاحيات إذا لم يُمرَّر صراحةً
+    if ($allowedLocationIds === null && function_exists('getAllowedLocationIds')) {
+      $allowedLocationIds = getAllowedLocationIds();
+    }
 
-    // لو ما عنده أي موقع مسموح -> رجّع فاضي بسرعة
-    if (is_array($allowedLocationIds) && count($allowedLocationIds) === 0) {
+    $uid = (int)($_SESSION['user_id'] ?? 0);
+
+    // إذا كان النطاق شخصياً (own) ولا يوجد مستخدم مسجل -> أرجع مصفوفة فارغة
+    if (is_array($allowedLocationIds) && count($allowedLocationIds) === 0 && $uid <= 0) {
       return [];
     }
 
@@ -84,43 +124,54 @@ $locationIds = array_values(array_unique(array_filter(array_map('intval', $locat
       LEFT JOIN users ON assets.assigned_to = users.id
     ";
 
-    $where = [];
+    $where  = [];
+    $bindRb = false;
 
-    // صلاحيات المواقع
+    // 1) تطبيق قيود نطاق الصلاحيات (RBAC Scope)
     if (is_array($allowedLocationIds)) {
-      $placeholders = [];
-      $i = 0;
-      foreach ($allowedLocationIds as $lid) {
-        $key = ':loc' . $i;
-        $placeholders[] = $key;
-        $i++;
+      $cleanAllowed = array_values(array_unique(array_filter(array_map('intval', $allowedLocationIds), fn($v) => $v > 0)));
+
+      if (empty($cleanAllowed)) {
+        // نطاق own: عهدة المستخدم الحالية فقط
+        $where[] = "assets.assigned_to = :rb_uid";
+        $bindRb  = true;
+      } else {
+        // نطاق locations: المواقع المحددة وفروعها أو عهدة المستخدم الشخصية
+        $placeholders = [];
+        foreach ($cleanAllowed as $i => $lid) {
+          $placeholders[] = ':loc' . $i;
+        }
+        if ($uid > 0) {
+          $where[] = "(assets.location_id IN (" . implode(',', $placeholders) . ") OR assets.assigned_to = :rb_uid)";
+          $bindRb  = true;
+        } else {
+          $where[] = "assets.location_id IN (" . implode(',', $placeholders) . ")";
+        }
       }
-      $where[] = "assets.location_id IN (" . implode(',', $placeholders) . ")";
     }
 
-// ✅ فلتر موقع (يدعم include_children)
-if (!empty($locationIds)) {
-  $ph = [];
-  foreach ($locationIds as $i => $lid) {
-    $ph[] = ':f_loc' . $i;
-  }
-  $where[] = "assets.location_id IN (" . implode(',', $ph) . ")";
-} elseif ($locationId > 0) {
-  $where[] = "assets.location_id = :filter_loc";
-}
+    // 2) فلتر الموقع من واجهة البحث (يدعم التوابع)
+    if (!empty($locationIds)) {
+      $ph = [];
+      foreach ($locationIds as $i => $lid) {
+        $ph[] = ':f_loc' . $i;
+      }
+      $where[] = "assets.location_id IN (" . implode(',', $ph) . ")";
+    } elseif ($locationId > 0) {
+      $where[] = "assets.location_id = :filter_loc";
+    }
 
-
-    // بحث
+    // 3) فلتر البحث النصي
     if ($q !== '') {
       $where[] = "(
-        assets.asset_tag LIKE :q
-        OR assets.serial_no LIKE :q
-        OR assets.mac_address LIKE :q
-        OR assets.host_name LIKE :q
-        OR assets.brand LIKE :q
-        OR assets.model LIKE :q
-        OR assets.type LIKE :q
-        OR assets.notes LIKE :q
+        assets.asset_tag LIKE :q1
+        OR assets.serial_no LIKE :q2
+        OR assets.mac_address LIKE :q3
+        OR assets.host_name LIKE :q4
+        OR assets.brand LIKE :q5
+        OR assets.model LIKE :q6
+        OR assets.type LIKE :q7
+        OR assets.notes LIKE :q8
       )";
     }
 
@@ -134,27 +185,31 @@ if (!empty($locationIds)) {
 
     // bind صلاحيات المواقع
     if (is_array($allowedLocationIds)) {
-      $i = 0;
-      foreach ($allowedLocationIds as $lid) {
+      $cleanAllowed = array_values(array_unique(array_filter(array_map('intval', $allowedLocationIds), fn($v) => $v > 0)));
+      foreach ($cleanAllowed as $i => $lid) {
         $this->db->bind(':loc' . $i, (int)$lid);
-        $i++;
       }
     }
 
-    // bind فلتر موقع
-    // bind فلتر موقع
-if (!empty($locationIds)) {
-  foreach ($locationIds as $i => $lid) {
-    $this->db->bind(':f_loc' . $i, (int)$lid);
-  }
-} elseif ($locationId > 0) {
-  $this->db->bind(':filter_loc', $locationId);
-}
+    if ($bindRb) {
+      $this->db->bind(':rb_uid', $uid);
+    }
 
+    // bind فلتر الموقع
+    if (!empty($locationIds)) {
+      foreach ($locationIds as $i => $lid) {
+        $this->db->bind(':f_loc' . $i, (int)$lid);
+      }
+    } elseif ($locationId > 0) {
+      $this->db->bind(':filter_loc', $locationId);
+    }
 
-    // bind بحث
+    // bind البحث النصي
     if ($q !== '') {
-      $this->db->bind(':q', '%' . $q . '%');
+      $like = '%' . $q . '%';
+      for ($qi = 1; $qi <= 8; $qi++) {
+        $this->db->bind(':q' . $qi, $like);
+      }
     }
 
     return $this->db->resultSet();
@@ -204,105 +259,106 @@ if (!empty($locationIds)) {
    * ========================= */
 
   public function add($data)
-{
-  // جهّز TAG مؤقت لو ما انرسل
-  $assetTag = trim($data['asset_tag'] ?? '');
-  if ($assetTag === '') {
-    $assetTag = 'TMP-' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
+  {
+    // جهّز TAG مؤقت لو ما انرسل
+    $assetTag = trim($data['asset_tag'] ?? '');
+    if ($assetTag === '') {
+      $assetTag = 'TMP-' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
+    }
+
+    // Normalize MAC
+    $mac = trim($data['mac_address'] ?? ($data['mac'] ?? ''));
+    $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $mac));
+    if ($mac !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
+      $mac = '';
+    }
+
+    try {
+      $this->db->beginTransaction();
+
+      $sql = "INSERT INTO assets (
+        asset_tag, serial_no, mac_address, host_name,
+        model, brand, type,
+        purchase_date, warranty_expiry,
+        status, location_id, assigned_to,
+        notes, created_by
+      ) VALUES (
+        :asset_tag, :serial_no, :mac_address, :host_name,
+        :model, :brand, :type,
+        :purchase_date, :warranty_expiry,
+        :status, :location_id, :assigned_to,
+        :notes, :created_by
+      )";
+
+      $this->db->query($sql);
+
+      $this->db->bind(':asset_tag', $assetTag);
+      $this->db->bind(':serial_no', trim($data['serial_no'] ?? ''));
+      $this->db->bind(':mac_address', $mac !== '' ? $mac : null);
+      $this->db->bind(':host_name', !empty($data['host_name']) ? trim($data['host_name']) : null);
+
+      $this->db->bind(':model', trim($data['model'] ?? ''));
+      $this->db->bind(':brand', trim($data['brand'] ?? ''));
+      $this->db->bind(':type', trim($data['type'] ?? ''));
+
+      $this->db->bind(':purchase_date', !empty($data['purchase_date']) ? $data['purchase_date'] : null);
+      $this->db->bind(':warranty_expiry', !empty($data['warranty_expiry']) ? $data['warranty_expiry'] : null);
+
+      $this->db->bind(':status', $data['status'] ?? 'Active');
+      $this->db->bind(':location_id', !empty($data['location_id']) ? (int)$data['location_id'] : null);
+      $this->db->bind(':assigned_to', !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null);
+      $this->db->bind(':notes', $data['notes'] ?? null);
+      $this->db->bind(':created_by', !empty($data['created_by']) ? (int)$data['created_by'] : null);
+
+      if (!$this->db->execute()) {
+        $this->db->rollBack();
+        return false;
+      }
+
+      $newId = (int)$this->db->lastInsertId();
+
+      // Tag نهائي
+      $finalTag = 'AST-' . str_pad((string)$newId, 6, '0', STR_PAD_LEFT);
+      $this->db->query("UPDATE assets SET asset_tag = :tag WHERE id = :id");
+      $this->db->bind(':tag', $finalTag);
+      $this->db->bind(':id', $newId);
+
+      if (!$this->db->execute()) {
+        $this->db->rollBack();
+        return false;
+      }
+
+      $this->db->commit();
+      return $newId;
+
+    } catch (Throwable $e) {
+      error_log('[Asset::add] ' . $e->getMessage());
+      try {
+        $this->db->rollBack();
+      } catch (Throwable $t) {}
+      return false;
+    }
   }
 
-  // Normalize MAC
-  $mac = trim($data['mac_address'] ?? ($data['mac'] ?? ''));
-  $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $mac));
-  if ($mac !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
-    $mac = '';
-  }
+  public function macExists(string $mac, int $excludeId = 0): bool
+  {
+    $mac = strtoupper(trim($mac));
+    $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $mac));
+    if ($mac === '') return false;
 
-  try {
-    $this->db->beginTransaction();
-
-    $sql = "INSERT INTO assets (
-      asset_tag, serial_no, mac_address, host_name,
-      model, brand, type,
-      purchase_date, warranty_expiry,
-      status, location_id, assigned_to,
-      notes, created_by
-    ) VALUES (
-      :asset_tag, :serial_no, :mac_address, :host_name,
-      :model, :brand, :type,
-      :purchase_date, :warranty_expiry,
-      :status, :location_id, :assigned_to,
-      :notes, :created_by
-    )";
+    $sql = "SELECT 1 FROM assets WHERE mac_address = :mac";
+    if ($excludeId > 0) $sql .= " AND id <> :id";
+    $sql .= " LIMIT 1";
 
     $this->db->query($sql);
+    $this->db->bind(':mac', $mac);
+    if ($excludeId > 0) $this->db->bind(':id', $excludeId);
 
-    $this->db->bind(':asset_tag', $assetTag);
-    $this->db->bind(':serial_no', trim($data['serial_no'] ?? ''));
-    $this->db->bind(':mac_address', $mac !== '' ? $mac : null);
-    $this->db->bind(':host_name', !empty($data['host_name']) ? trim($data['host_name']) : null);
-
-    $this->db->bind(':model', trim($data['model'] ?? ''));
-    $this->db->bind(':brand', trim($data['brand'] ?? ''));
-    $this->db->bind(':type', trim($data['type'] ?? ''));
-
-    $this->db->bind(':purchase_date', !empty($data['purchase_date']) ? $data['purchase_date'] : null);
-    $this->db->bind(':warranty_expiry', !empty($data['warranty_expiry']) ? $data['warranty_expiry'] : null);
-
-    $this->db->bind(':status', $data['status'] ?? 'Active');
-    $this->db->bind(':location_id', !empty($data['location_id']) ? (int)$data['location_id'] : null);
-    $this->db->bind(':assigned_to', !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null);
-    $this->db->bind(':notes', $data['notes'] ?? null);
-    $this->db->bind(':created_by', !empty($data['created_by']) ? (int)$data['created_by'] : null);
-
-    if (!$this->db->execute()) {
-      $this->db->rollBack();
-      return false;
-    }
-
-    $newId = (int)$this->db->lastInsertId();
-
-    // Tag نهائي
-    $finalTag = 'AST-' . str_pad((string)$newId, 6, '0', STR_PAD_LEFT);
-    $this->db->query("UPDATE assets SET asset_tag = :tag WHERE id = :id");
-    $this->db->bind(':tag', $finalTag);
-    $this->db->bind(':id', $newId);
-
-    if (!$this->db->execute()) {
-      $this->db->rollBack();
-      return false;
-    }
-
-    $this->db->commit();
-    return $newId;
-
-  } catch (Throwable $e) {
-    // لا تخلي الخطأ يختفي
-    error_log('[Asset::add] ' . $e->getMessage());
-    try { $this->db->rollBack(); } catch (Throwable $t) {}
-    return false;
+    $row = $this->db->single();
+    return !empty($row);
   }
-}
 
-public function macExists(string $mac, int $excludeId = 0): bool
-{
-  $mac = strtoupper(trim($mac));
-  $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $mac));
-  if ($mac === '') return false;
-
-  $sql = "SELECT 1 FROM assets WHERE mac_address = :mac";
-  if ($excludeId > 0) $sql .= " AND id <> :id";
-  $sql .= " LIMIT 1";
-
-  $this->db->query($sql);
-  $this->db->bind(':mac', $mac);
-  if ($excludeId > 0) $this->db->bind(':id', $excludeId);
-
-  $row = $this->db->single();
-  return !empty($row);
-}
-
-public function update($data)
+  public function update($data)
   {
     // Backward compatibility
     if (empty($data['serial_no']) && !empty($data['serial_number'])) {
@@ -357,7 +413,6 @@ public function update($data)
     return $this->db->execute();
   }
 
-
   public function delete($id)
   {
     $this->db->query('DELETE FROM assets WHERE id = :id');
@@ -373,56 +428,56 @@ public function update($data)
     return $this->db->execute();
   }
 
-public function assetTagExists(string $tag): bool
-{
-  $this->db->query("SELECT 1 FROM assets WHERE asset_tag = :tag LIMIT 1");
-  $this->db->bind(':tag', $tag);
-  $row = $this->db->single();
-  return !empty($row);
-}
-public function getById(int $id)
-{
-  $sql = "SELECT a.*,
-                 l.name_ar AS location_name
-          FROM assets a
-          LEFT JOIN locations l ON l.id = a.location_id
-          WHERE a.id = :id
-          LIMIT 1";
-  $this->db->query($sql);
-  $this->db->bind(':id', $id);
-  return $this->db->single();
-}
-
-public function getByIds(array $ids)
-{
-  if (empty($ids)) return [];
-
-  $placeholders = implode(',', array_fill(0, count($ids), '?'));
-
-  $sql = "SELECT a.*, l.name_ar AS location_name
-          FROM assets a
-          LEFT JOIN locations l ON l.id = a.location_id
-          WHERE a.id IN ($placeholders)
-          ORDER BY a.id ASC";
-
-  $this->db->query($sql);
-
-  // bind بالترتيب
-  $i = 1;
-  foreach ($ids as $id) {
-    $this->db->bind($i, (int)$id);
-    $i++;
+  public function assetTagExists(string $tag): bool
+  {
+    $this->db->query("SELECT 1 FROM assets WHERE asset_tag = :tag LIMIT 1");
+    $this->db->bind(':tag', $tag);
+    $row = $this->db->single();
+    return !empty($row);
   }
 
-  return $this->db->resultSet();
-}
+  public function getById(int $id)
+  {
+    $sql = "SELECT a.*,
+                   l.name_ar AS location_name
+            FROM assets a
+            LEFT JOIN locations l ON l.id = a.location_id
+            WHERE a.id = :id
+            LIMIT 1";
+    $this->db->query($sql);
+    $this->db->bind(':id', $id);
+    return $this->db->single();
+  }
 
-public static function countAll()
-{
+  public function getByIds(array $ids)
+  {
+    if (empty($ids)) return [];
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+    $sql = "SELECT a.*, l.name_ar AS location_name
+            FROM assets a
+            LEFT JOIN locations l ON l.id = a.location_id
+            WHERE a.id IN ($placeholders)
+            ORDER BY a.id ASC";
+
+    $this->db->query($sql);
+
+    // bind بالترتيب
+    $i = 1;
+    foreach ($ids as $id) {
+      $this->db->bind($i, (int)$id);
+      $i++;
+    }
+
+    return $this->db->resultSet();
+  }
+
+  public static function countAll()
+  {
     $db = new Database();
     $db->query('SELECT COUNT(*) AS cnt FROM assets');
     $row = $db->single();
     return (int)($row->cnt ?? 0);
-}
-
+  }
 }

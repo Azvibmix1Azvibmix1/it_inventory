@@ -92,4 +92,148 @@ if (!function_exists('canAccessLocation')) {
         }
         return in_array((int)$locationId, $allowed, true);
     }
+    if (!function_exists('getAllowedLocationIds')) {
+    /**
+     * ترجع:
+     * null  => كل المواقع (all أو superadmin)
+     * []    => أصوله وتذاكره الشخصية فقط (own)
+     * [1,2] => المواقع المحددة وفروعها (locations)
+     */
+    function getAllowedLocationIds(): ?array
+    {
+        if (function_exists('isSuperAdmin') && isSuperAdmin()) {
+            return null;
+        }
+        if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
+        }
+        if (!class_exists('RolePermission')) {
+            return null;
+        }
+
+        $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
+        $rp   = new RolePermission();
+        return $rp->getExpandedLocationIdsForRole((string)$role);
+    }
+}
+
+if (!function_exists('rbacAssetScopeSql')) {
+    /**
+     * توليد شرط SQL لتقييد الأصول حسب نطاق المواقع أو العهدة الشخصية
+     */
+    function rbacAssetScopeSql(string $alias = 'a', array &$params = [], string $prefix = 'rb_a'): string
+    {
+        $allowedLocs = getAllowedLocationIds();
+        if ($allowedLocs === null) {
+            return '';
+        }
+
+        $uid   = (int)($_SESSION['user_id'] ?? 0);
+        $pUser = ':' . $prefix . '_uid';
+        $params[$pUser] = $uid;
+
+        if (empty($allowedLocs)) {
+            return " AND {$alias}.assigned_to = {$pUser} ";
+        }
+
+        $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
+        return " AND ({$alias}.location_id IN ({$idsCsv}) OR {$alias}.assigned_to = {$pUser}) ";
+    }
+}
+
+if (!function_exists('rbacTicketScopeSql')) {
+    /**
+     * توليد شرط SQL لتقييد التذاكر (يدعم location_id في التذكرة أو عبر الجهاز المرتبط asset_id)
+     */
+    function rbacTicketScopeSql(
+        string $ticketAlias = 't',
+        array &$params = [],
+        string $prefix = 'rb_t',
+        bool $assetJoined = false,
+        string $assetAlias = 'a',
+        bool $ticketHasLocationCol = false
+    ): string {
+        $allowedLocs = getAllowedLocationIds();
+        if ($allowedLocs === null) {
+            return '';
+        }
+
+        $uid   = (int)($_SESSION['user_id'] ?? 0);
+        $pUid1 = ':' . $prefix . '_u1';
+        $pUid2 = ':' . $prefix . '_u2';
+        $params[$pUid1] = $uid;
+        $params[$pUid2] = $uid;
+
+        // فحص أعمدة التذاكر المتاحة (created_by أو user_id)
+        $ownerExpr = "({$ticketAlias}.created_by = {$pUid1} OR {$ticketAlias}.assigned_to = {$pUid2})";
+
+        if (empty($allowedLocs)) {
+            return " AND {$ownerExpr} ";
+        }
+
+        $idsCsv   = implode(',', array_unique(array_map('intval', $allowedLocs)));
+        $locConds = [];
+
+        if ($ticketHasLocationCol) {
+            $locConds[] = "{$ticketAlias}.location_id IN ({$idsCsv})";
+        }
+        if ($assetJoined) {
+            $locConds[] = "{$assetAlias}.location_id IN ({$idsCsv})";
+        } else {
+            $locConds[] = "EXISTS (SELECT 1 FROM assets _rba WHERE _rba.id = {$ticketAlias}.asset_id AND _rba.location_id IN ({$idsCsv}))";
+        }
+
+        $locSql = implode(' OR ', $locConds);
+        return " AND ({$locSql} OR {$ownerExpr}) ";
+    }
+}
+
+if (!function_exists('canAccessAssetRow')) {
+    /**
+     * التحقق من أحقية عرض/فتح سجل جهاز واحد
+     */
+    function canAccessAssetRow($asset): bool
+    {
+        if (!$asset) return false;
+        $allowedLocs = getAllowedLocationIds();
+        if ($allowedLocs === null) return true;
+
+        $uid        = (int)($_SESSION['user_id'] ?? 0);
+        $assignedTo = (int)(is_object($asset) ? ($asset->assigned_to ?? 0) : ($asset['assigned_to'] ?? 0));
+        $locId      = (int)(is_object($asset) ? ($asset->location_id ?? 0) : ($asset['location_id'] ?? 0));
+
+        if ($uid > 0 && $assignedTo === $uid) {
+            return true;
+        }
+        if (!empty($allowedLocs) && $locId > 0 && in_array($locId, array_map('intval', $allowedLocs), true)) {
+            return true;
+        }
+        return false;
+    }
+}
+
+if (!function_exists('canAccessTicketRow')) {
+    /**
+     * التحقق من أحقية عرض/فتح تذكرة واحدة
+     */
+    function canAccessTicketRow($ticket): bool
+    {
+        if (!$ticket) return false;
+        $allowedLocs = getAllowedLocationIds();
+        if ($allowedLocs === null) return true;
+
+        $uid        = (int)($_SESSION['user_id'] ?? 0);
+        $createdBy  = (int)(is_object($ticket) ? ($ticket->created_by ?? ($ticket->user_id ?? 0)) : ($ticket['created_by'] ?? ($ticket['user_id'] ?? 0)));
+        $assignedTo = (int)(is_object($ticket) ? ($ticket->assigned_to ?? 0) : ($ticket['assigned_to'] ?? 0));
+        $locId      = (int)(is_object($ticket) ? ($ticket->location_id ?? ($ticket->asset_location_id ?? 0)) : ($ticket['location_id'] ?? ($ticket['asset_location_id'] ?? 0)));
+
+        if ($uid > 0 && ($createdBy === $uid || $assignedTo === $uid)) {
+            return true;
+        }
+        if (!empty($allowedLocs) && $locId > 0 && in_array($locId, array_map('intval', $allowedLocs), true)) {
+            return true;
+        }
+        return false;
+    }
+}
 }

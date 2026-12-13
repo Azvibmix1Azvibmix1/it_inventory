@@ -10,34 +10,84 @@ class Ticket
     }
 
     /**
+     * بناء شرط نطاق المواقع والصلاحيات (RBAC) للتذاكر
+     * يفترض وجود الجدول tickets بالاسم المستعار t والجدول assets بالاسم المستعار a
+     */
+    private function buildRbacScopeSql(array &$binds, string $prefix = 'rb_t'): string
+    {
+        if (!function_exists('getAllowedLocationIds')) {
+            return '';
+        }
+
+        $allowedLocs = getAllowedLocationIds();
+        // null => كل المواقع (all أو superadmin)
+        if ($allowedLocs === null) {
+            return '';
+        }
+
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return ' AND 1=0 ';
+        }
+
+        $u1 = ':' . $prefix . '_u1';
+        $u2 = ':' . $prefix . '_u2';
+        $u3 = ':' . $prefix . '_u3';
+        $binds[$u1] = $uid;
+        $binds[$u2] = $uid;
+        $binds[$u3] = $uid;
+
+        $ownExpr = "(t.created_by = {$u1} OR t.requested_for_user_id = {$u2} OR t.assigned_to = {$u3})";
+
+        $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
+
+        // [] => نطاق شخصي (own): التذاكر التي أنشأها أو طُلبت له أو أُسندت إليه فقط
+        if (empty($cleanLocs)) {
+            return " AND {$ownExpr} ";
+        }
+
+        // [1,2,...] => نطاق مواقع محددة وفروعها + التذاكر المرتبطة بالموظف شخصياً
+        $locPlaceholders = [];
+        foreach ($cleanLocs as $idx => $lid) {
+            $pKey              = ':' . $prefix . '_loc' . $idx;
+            $locPlaceholders[] = $pKey;
+            $binds[$pKey]      = $lid;
+        }
+        $inList = implode(',', $locPlaceholders);
+
+        return " AND (a.location_id IN ({$inList}) OR {$ownExpr}) ";
+    }
+
+    /**
      * استعلام موحد لكل القوائم والتفاصيل
-     * يرجع: اسم المنشئ، اسم المطلوب له، اسم المسؤول، ومعلومات الأصل
+     * يرجع: اسم المنشئ، اسم المطلوب له، اسم المسؤول، ومعلومات الأصل وموقعه
      */
     private function baseSelectSql(): string
-{
-  return "
-    SELECT
-      t.*,
-      u.name AS user_name,
-      u.email AS user_email,
-      rf.name AS requested_for_name,
-      au.name AS assigned_to_name,
-      a.asset_tag,
-      a.brand,
-      a.model,
+    {
+        return "
+            SELECT
+              t.*,
+              u.name AS user_name,
+              u.email AS user_email,
+              rf.name AS requested_for_name,
+              au.name AS assigned_to_name,
+              a.asset_tag,
+              a.brand,
+              a.model,
+              a.location_id AS asset_location_id,
 
-      /* عدّادات السجل/المرفقات */
-      (SELECT COUNT(*) FROM ticket_updates tu WHERE tu.ticket_id = t.id) AS updates_count,
-      (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id) AS attachments_count
+              /* عدّادات السجل/المرفقات */
+              (SELECT COUNT(*) FROM ticket_updates tu WHERE tu.ticket_id = t.id) AS updates_count,
+              (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id) AS attachments_count
 
-    FROM tickets t
-    JOIN users u ON t.created_by = u.id
-    LEFT JOIN users rf ON t.requested_for_user_id = rf.id
-    LEFT JOIN users au ON t.assigned_to = au.id
-    LEFT JOIN assets a ON t.asset_id = a.id
-  ";
-}
-
+            FROM tickets t
+            JOIN users u ON t.created_by = u.id
+            LEFT JOIN users rf ON t.requested_for_user_id = rf.id
+            LEFT JOIN users au ON t.assigned_to = au.id
+            LEFT JOIN assets a ON t.asset_id = a.id
+            WHERE 1=1
+        ";
+    }
 
     private function baseFromSql(): string
     {
@@ -47,6 +97,7 @@ class Ticket
             LEFT JOIN users rf ON t.requested_for_user_id = rf.id
             LEFT JOIN users au ON t.assigned_to = au.id
             LEFT JOIN assets a ON t.asset_id = a.id
+            WHERE 1=1
         ";
     }
 
@@ -87,11 +138,7 @@ class Ticket
         }
 
         if (!empty($where)) {
-            if (stripos($baseSql, ' where ') !== false) {
-                $baseSql .= " AND " . implode(" AND ", $where);
-            } else {
-                $baseSql .= " WHERE " . implode(" AND ", $where);
-            }
+            $baseSql .= " AND " . implode(" AND ", $where);
         }
 
         return $baseSql;
@@ -109,29 +156,46 @@ class Ticket
 
     // ---------------- Basic ----------------
 
-    public function getAll()
+    public function getAll(bool $applyScope = true)
     {
-        $sql = $this->baseSelectSql() . " ORDER BY t.created_at DESC";
+        $binds = [];
+        $scope = $applyScope ? $this->buildRbacScopeSql($binds, 'rb_all') : '';
+        $sql   = $this->baseSelectSql() . $scope . " ORDER BY t.created_at DESC";
+
         $this->db->query($sql);
+        foreach ($binds as $k => $v) {
+            $this->db->bind($k, $v);
+        }
         return $this->db->resultSet();
     }
 
-    public function getAllTickets()
+    public function getAllTickets(bool $applyScope = true)
     {
-        return $this->getAll();
+        return $this->getAll($applyScope);
     }
 
-    public function getCount()
+    public function getCount(bool $applyScope = true)
     {
-        $this->db->query("SELECT COUNT(*) as count FROM tickets");
+        $binds = [];
+        $scope = $applyScope ? $this->buildRbacScopeSql($binds, 'rb_cnt') : '';
+        $this->db->query("SELECT COUNT(*) as count FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id WHERE 1=1 {$scope}");
+        foreach ($binds as $k => $v) {
+            $this->db->bind($k, $v);
+        }
         $result = $this->db->single();
         return (int)($result->count ?? 0);
     }
 
-    public function getRecentTickets()
+    public function getRecentTickets(bool $applyScope = true)
     {
-        $sql = $this->baseSelectSql() . " ORDER BY t.created_at DESC LIMIT 5";
+        $binds = [];
+        $scope = $applyScope ? $this->buildRbacScopeSql($binds, 'rb_rec') : '';
+        $sql   = $this->baseSelectSql() . $scope . " ORDER BY t.created_at DESC LIMIT 5";
+
         $this->db->query($sql);
+        foreach ($binds as $k => $v) {
+            $this->db->bind($k, $v);
+        }
         return $this->db->resultSet();
     }
 
@@ -198,9 +262,11 @@ class Ticket
     public function getTicketsByUserId($user_id)
     {
         $sql = $this->baseSelectSql() . "
-            WHERE t.created_by = :uid
-               OR t.requested_for_user_id = :uid
-               OR t.assigned_to = :uid
+            AND (
+                t.created_by = :uid
+                OR t.requested_for_user_id = :uid
+                OR t.assigned_to = :uid
+            )
             ORDER BY t.created_at DESC
         ";
         $this->db->query($sql);
@@ -210,8 +276,10 @@ class Ticket
 
     public function getTicketsByManagerId($manager_id)
     {
-        $sql = $this->baseSelectSql() . "
-            WHERE (
+        $binds = [':mid' => (int)$manager_id];
+        $scope = $this->buildRbacScopeSql($binds, 'rb_mgr');
+        $sql   = $this->baseSelectSql() . "
+            AND (
                 t.created_by = :mid
                 OR t.requested_for_user_id = :mid
                 OR t.assigned_to = :mid
@@ -219,16 +287,19 @@ class Ticket
                 OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
                 OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
             )
+            {$scope}
             ORDER BY t.created_at DESC
         ";
         $this->db->query($sql);
-        $this->db->bind(':mid', (int)$manager_id);
+        foreach ($binds as $k => $v) {
+            $this->db->bind($k, $v);
+        }
         return $this->db->resultSet();
     }
 
     public function getTicketById($id)
     {
-        $sql = $this->baseSelectSql() . " WHERE t.id = :id";
+        $sql = $this->baseSelectSql() . " AND t.id = :id LIMIT 1";
         $this->db->query($sql);
         $this->db->bind(':id', (int)$id);
         return $this->db->single();
@@ -276,16 +347,14 @@ class Ticket
         return $teams;
     }
 
-
-
-
     // ---------------- Filters + Pagination ----------------
 
     public function countSearchAll(array $filters = []): int
     {
         $binds = [];
-        $sql = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql();
-        $sql = $this->applyFiltersToSql($sql, $filters, $binds);
+        $scope = $this->buildRbacScopeSql($binds, 'rb_csa');
+        $sql   = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . $scope;
+        $sql   = $this->applyFiltersToSql($sql, $filters, $binds);
 
         $this->db->query($sql);
         foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -296,8 +365,9 @@ class Ticket
     public function countSearchByManagerId(int $managerId, array $filters = []): int
     {
         $binds = [':mid' => $managerId];
-        $sql = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . "
-            WHERE (
+        $scope = $this->buildRbacScopeSql($binds, 'rb_csm');
+        $sql   = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . "
+            AND (
                 t.created_by = :mid
                 OR t.requested_for_user_id = :mid
                 OR t.assigned_to = :mid
@@ -305,6 +375,7 @@ class Ticket
                 OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
                 OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
             )
+            {$scope}
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
 
@@ -318,7 +389,7 @@ class Ticket
     {
         $binds = [':uid' => $userId];
         $sql = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . "
-            WHERE (
+            AND (
                 t.created_by = :uid
                 OR t.requested_for_user_id = :uid
                 OR t.assigned_to = :uid
@@ -332,13 +403,14 @@ class Ticket
         return (int)($row->cnt ?? 0);
     }
 
-        public function searchAllPaged(array $filters = [], int $limit = 15, int $offset = 0)
-        {
+    public function searchAllPaged(array $filters = [], int $limit = 15, int $offset = 0)
+    {
         $binds = [];
-        $sql = $this->baseSelectSql();
-        $sql = $this->applyFiltersToSql($sql, $filters, $binds);
-        $sql .= " ORDER BY t.created_at DESC";
-        $sql = $this->applyLimitOffset($sql, $limit, $offset, $binds);
+        $scope = $this->buildRbacScopeSql($binds, 'rb_sap');
+        $sql   = $this->baseSelectSql() . $scope;
+        $sql   = $this->applyFiltersToSql($sql, $filters, $binds);
+        $sql  .= " ORDER BY t.created_at DESC";
+        $sql   = $this->applyLimitOffset($sql, $limit, $offset, $binds);
 
         $this->db->query($sql);
         foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -348,8 +420,9 @@ class Ticket
     public function searchByManagerIdPaged(int $managerId, array $filters = [], int $limit = 15, int $offset = 0)
     {
         $binds = [':mid' => $managerId];
-        $sql = $this->baseSelectSql() . "
-            WHERE (
+        $scope = $this->buildRbacScopeSql($binds, 'rb_smp');
+        $sql   = $this->baseSelectSql() . "
+            AND (
                 t.created_by = :mid
                 OR t.requested_for_user_id = :mid
                 OR t.assigned_to = :mid
@@ -357,6 +430,7 @@ class Ticket
                 OR t.assigned_to IN (SELECT id FROM users WHERE manager_id = :mid)
                 OR t.requested_for_user_id IN (SELECT id FROM users WHERE manager_id = :mid)
             )
+            {$scope}
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
         $sql .= " ORDER BY t.created_at DESC";
@@ -371,7 +445,7 @@ class Ticket
     {
         $binds = [':uid' => $userId];
         $sql = $this->baseSelectSql() . "
-            WHERE (
+            AND (
                 t.created_by = :uid
                 OR t.requested_for_user_id = :uid
                 OR t.assigned_to = :uid
@@ -385,81 +459,78 @@ class Ticket
         foreach ($binds as $k => $v) $this->db->bind($k, $v);
         return $this->db->resultSet();
     }
-   
 
     // ---------------- Timeline (Updates) ----------------
 
     public function getUpdatesByTicketId(int $ticketId): array
-{
-    try {
-        $this->db->query("
-            SELECT
-              tu.*,
-              u.name AS user_name,
-              tu.new_status AS status
-            FROM ticket_updates tu
-            LEFT JOIN users u ON tu.user_id = u.id
-            WHERE tu.ticket_id = :tid
-            ORDER BY tu.created_at DESC
-        ");
-        $this->db->bind(':tid', $ticketId);
-        return $this->db->resultSet();
-    } catch (Throwable $e) {
-        return [];
+    {
+        try {
+            $this->db->query("
+                SELECT
+                  tu.*,
+                  u.name AS user_name,
+                  tu.new_status AS status
+                FROM ticket_updates tu
+                LEFT JOIN users u ON tu.user_id = u.id
+                WHERE tu.ticket_id = :tid
+                ORDER BY tu.created_at DESC
+            ");
+            $this->db->bind(':tid', $ticketId);
+            return $this->db->resultSet();
+        } catch (Throwable $e) {
+            return [];
+        }
     }
-}
-
 
     public function addUpdate(array $data): bool
-{
-    try {
-        $ticketId = (int)($data['ticket_id'] ?? 0);
-        $userId   = (int)($data['user_id'] ?? 0);
+    {
+        try {
+            $ticketId = (int)($data['ticket_id'] ?? 0);
+            $userId   = (int)($data['user_id'] ?? 0);
 
-        $oldStatus = $data['old_status'] ?? null;
-        $newStatus = $data['new_status'] ?? ($data['status'] ?? null);
+            $oldStatus = $data['old_status'] ?? null;
+            $newStatus = $data['new_status'] ?? ($data['status'] ?? null);
 
-        $oldAssignee = !empty($data['old_assignee_id']) ? (int)$data['old_assignee_id'] : null;
-        $newAssignee = !empty($data['new_assignee_id']) ? (int)$data['new_assignee_id'] : null;
+            $oldAssignee = !empty($data['old_assignee_id']) ? (int)$data['old_assignee_id'] : null;
+            $newAssignee = !empty($data['new_assignee_id']) ? (int)$data['new_assignee_id'] : null;
 
-        $comment = (string)($data['comment'] ?? '');
+            $comment = (string)($data['comment'] ?? '');
 
-        // تحديد نوع الحركة
-        $action = 'update';
-        if ($oldStatus !== null && $newStatus !== null && $oldStatus !== $newStatus) $action = 'status_change';
-        if ($oldAssignee !== null && $newAssignee !== null && $oldAssignee !== $newAssignee) $action = 'assign_change';
-        if ($comment !== '') $action = ($action === 'update') ? 'comment' : ($action . '+comment');
+            // تحديد نوع الحركة
+            $action = 'update';
+            if ($oldStatus !== null && $newStatus !== null && $oldStatus !== $newStatus) $action = 'status_change';
+            if ($oldAssignee !== null && $newAssignee !== null && $oldAssignee !== $newAssignee) $action = 'assign_change';
+            if ($comment !== '') $action = ($action === 'update') ? 'comment' : ($action . '+comment');
 
-        $this->db->query("
-            INSERT INTO ticket_updates
-              (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id)
-            VALUES
-              (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id)
-        ");
+            $this->db->query("
+                INSERT INTO ticket_updates
+                  (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id)
+                VALUES
+                  (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id)
+            ");
 
-        $this->db->bind(':ticket_id', $ticketId);
-        $this->db->bind(':user_id', $userId);
-        $this->db->bind(':action', $action);
-        $this->db->bind(':comment', $comment !== '' ? $comment : null);
-        $this->db->bind(':old_status', $oldStatus);
-        $this->db->bind(':new_status', $newStatus);
-        $this->db->bind(':old_assignee_id', $oldAssignee);
-        $this->db->bind(':new_assignee_id', $newAssignee);
+            $this->db->bind(':ticket_id', $ticketId);
+            $this->db->bind(':user_id', $userId);
+            $this->db->bind(':action', $action);
+            $this->db->bind(':comment', $comment !== '' ? $comment : null);
+            $this->db->bind(':old_status', $oldStatus);
+            $this->db->bind(':new_status', $newStatus);
+            $this->db->bind(':old_assignee_id', $oldAssignee);
+            $this->db->bind(':new_assignee_id', $newAssignee);
 
-        $ok = $this->db->execute();
+            $ok = $this->db->execute();
 
-        if ($ok) {
-            $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
-            $this->db->bind(':id', $ticketId);
-            $this->db->execute();
+            if ($ok) {
+                $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
+                $this->db->bind(':id', $ticketId);
+                $this->db->execute();
+            }
+
+            return (bool)$ok;
+        } catch (Throwable $e) {
+            return false;
         }
-
-        return (bool)$ok;
-    } catch (Throwable $e) {
-        return false;
     }
-}
-
 
     // ---------------- Attachments ----------------
 
@@ -480,46 +551,44 @@ class Ticket
         }
     }
 
-   
-
-
-
-
-
-
-public function addAttachment(array $data): bool
-{
-    try {
-        $this->db->query("
-            INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by)
-            VALUES (:ticket_id, :file_path, :original_name, :uploaded_by)
-        ");
-        $this->db->bind(':ticket_id', (int)($data['ticket_id'] ?? 0));
-        $this->db->bind(':file_path', (string)($data['file_path'] ?? ''));
-        $this->db->bind(':original_name', (string)($data['original_name'] ?? ''));
-        $this->db->bind(':uploaded_by', (int)($data['uploaded_by'] ?? 0));
-
-        $ok = $this->db->execute();
-
-        if ($ok) {
-            $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
-            $this->db->bind(':id', (int)($data['ticket_id'] ?? 0));
-            $this->db->execute();
-        }
-
-        return (bool)$ok;
-    } catch (Throwable $e) {
-        return false;
-    }
-}
-
-
-// في نموذج Ticket (أو مكان مناسب)
-public static function countOpen(): int
+    public function addAttachment(array $data): bool
     {
-        $db = new Database();
-        $db->query("SELECT COUNT(*) AS cnt FROM tickets WHERE status = 'Open'");
-        $row = $db->single();
+        try {
+            $this->db->query("
+                INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by)
+                VALUES (:ticket_id, :file_path, :original_name, :uploaded_by)
+            ");
+            $this->db->bind(':ticket_id', (int)($data['ticket_id'] ?? 0));
+            $this->db->bind(':file_path', (string)($data['file_path'] ?? ''));
+            $this->db->bind(':original_name', (string)($data['original_name'] ?? ''));
+            $this->db->bind(':uploaded_by', (int)($data['uploaded_by'] ?? 0));
+
+            $ok = $this->db->execute();
+
+            if ($ok) {
+                $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
+                $this->db->bind(':id', (int)($data['ticket_id'] ?? 0));
+                $this->db->execute();
+            }
+
+            return (bool)$ok;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    // ---------------- Static Dashboard Counters ----------------
+
+    public static function countOpen(): int
+    {
+        $inst  = new self();
+        $binds = [];
+        $scope = $inst->buildRbacScopeSql($binds, 'rb_co');
+        $inst->db->query("SELECT COUNT(*) AS cnt FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id WHERE t.status = 'Open' {$scope}");
+        foreach ($binds as $k => $v) {
+            $inst->db->bind($k, $v);
+        }
+        $row = $inst->db->single();
         return (int)($row->cnt ?? 0);
     }
 
@@ -533,11 +602,14 @@ public static function countOpen(): int
 
     public static function countAll(): int
     {
-        $db = new Database();
-        $db->query("SELECT COUNT(*) AS cnt FROM tickets");
-        $row = $db->single();
+        $inst  = new self();
+        $binds = [];
+        $scope = $inst->buildRbacScopeSql($binds, 'rb_ca');
+        $inst->db->query("SELECT COUNT(*) AS cnt FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id WHERE 1=1 {$scope}");
+        foreach ($binds as $k => $v) {
+            $inst->db->bind($k, $v);
+        }
+        $row = $inst->db->single();
         return (int)($row->cnt ?? 0);
     }
-
-
 }

@@ -75,8 +75,11 @@ function redirect($location)
 
 
 
-function currentRole(): string {
-  return normalizeRole($_SESSION['user_role'] ?? 'user');
+if (!function_exists('currentRole')) {
+    function currentRole(): string
+    {
+        return normalizeRole($_SESSION['user_role'] ?? 'user');
+    }
 }
 
 
@@ -108,61 +111,6 @@ function syncSessionRole()
 /**
  * ✅ صلاحيات عامة
  */
-function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=dashboard/index')
-{
-  requireLogin();
-  syncSessionRole();
-  $role = currentRole();
-
-  // 1) Array roles
-  if (is_array($permissionOrRoles)) {
-    $allowed = array_map('normalizeRole', $permissionOrRoles);
-    if (!in_array($role, $allowed, true)) {
-      flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة', 'alert alert-danger');
-      redirect($redirectTo);
-    }
-    return;
-  }
-
-  // 2) Permission key
-  $permission = (string)$permissionOrRoles;
-
-  $map = [
-    // Users
-    'users.view'   => ['super_admin', 'manager'],
-    'users.manage' => ['super_admin'],
-
-    // Locations (عام)
-    'locations.view'   => ['super_admin', 'manager', 'user'],
-    'locations.add'    => ['super_admin', 'manager'],
-    'locations.edit'   => ['super_admin', 'manager'],
-    'locations.delete' => ['super_admin'],
-    'locations.manage' => ['super_admin'],
-
-    // Assets
-    'assets.manage'    => ['super_admin', 'manager'],
-    'assets.assign'    => ['super_admin', 'manager'],
-    'assets.edit'      => ['super_admin', 'manager'],
-    'assets.delete'    => ['super_admin'],
-
-    // Spare parts
-    'spareparts.manage'=> ['super_admin', 'manager'],
-
-    // Tickets
-    'tickets.add'      => ['super_admin', 'manager', 'user'],
-    'tickets.assign'   => ['super_admin', 'manager'],
-    'tickets.escalate' => ['super_admin', 'manager'],
-    'tickets.manage'   => ['super_admin', 'manager'],
-  ];
-
-  $allowed = $map[$permission] ?? ['super_admin'];
-  $allowed = array_map('normalizeRole', $allowed);
-
-  if (!in_array($role, $allowed, true)) {
-    flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة', 'alert alert-danger');
-    redirect($redirectTo);
-  }
-}
 
 function requireManageUsers($redirectTo = 'index.php?page=dashboard'): void {
     requirePermission('users.manage', $redirectTo);
@@ -336,28 +284,132 @@ function requireLogin() {
   }
 }
 
-function normalizeRole($role): string {
-  $r = strtolower(trim((string)($role ?? 'user')));
-
-  // وحّد كل الصيغ لقيم DB
-  if ($r === 'superadmin') return 'super_admin';
-  if ($r === 'super_admin') return 'super_admin';
-
-  if ($r === 'admin') return 'manager'; // إذا عندك بقايا admin قديم
-  if ($r === 'manager') return 'manager';
-
+function normalizeRole(?string $role): string
+{
+  $r = mb_strtolower(trim((string)$role));
+  if ($r === '' || $r === 'employee') {
+    return 'user';
+  }
+  if ($r === 'superadmin' || $r === 'super_admin') {
+    return 'super_admin';
+  }
+  // الحفاظ على الأدوار الجاهزة والمخصصة (technician, storekeeper, stock_auditor, auditor, role_xxx)
+  if (preg_match('/^[a-z0-9_]{2,60}$/', $r)) {
+    return $r;
+  }
   return 'user';
 }
 
+function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=dashboard/index')
+{
+  requireLogin();
+  if (function_exists('syncSessionRole')) {
+    syncSessionRole();
+  }
 
-function isManager(): bool {
-  return currentRole() === 'manager';
+  if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
+    require_once APPROOT . '/helpers/rbac_helper.php';
+  }
+
+  $targetUrl = trim((string)$redirectTo);
+  if ($targetUrl === '') {
+    $targetUrl = 'index.php?page=dashboard/index';
+  } elseif (!str_starts_with($targetUrl, 'index.php') && !str_starts_with($targetUrl, 'http') && !str_starts_with($targetUrl, '/')) {
+    $targetUrl = 'index.php?page=' . ltrim($targetUrl, '/');
+  }
+
+  $role = currentRole();
+
+  // 1) Array roles (توافق مع الاستدعاءات التي تمرر مصفوفة أدوار)
+  if (is_array($permissionOrRoles)) {
+    if (function_exists('isSuperAdmin') && isSuperAdmin()) {
+      return;
+    }
+
+    $allowed = array_map(function ($r) {
+      $nr = normalizeRole((string)$r);
+      return ($nr === 'superadmin') ? 'super_admin' : $nr;
+    }, $permissionOrRoles);
+
+    $cur = ($role === 'superadmin') ? 'super_admin' : $role;
+    if (!in_array($cur, $allowed, true)) {
+      flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة', 'alert alert-danger');
+      redirect($targetUrl);
+      exit;
+    }
+    return;
+  }
+
+  // 2) ترجمة المفاتيح القديمة إلى مفاتيح مصفوفة الصلاحيات في قاعدة البيانات
+  $permission = trim((string)$permissionOrRoles);
+
+  $legacyMap = [
+    // Users
+    'users.view'         => 'users.view',
+    'users.add'          => 'users.create',
+    'users.edit'         => 'users.edit',
+    'users.delete'       => 'users.delete',
+    'users.manage'       => 'users.edit',
+
+    // Locations
+    'locations.view'     => 'locations.view',
+    'locations.add'      => 'locations.create',
+    'locations.edit'     => 'locations.edit',
+    'locations.delete'   => 'locations.delete',
+    'locations.manage'   => 'locations.edit',
+
+    // Assets
+    'assets.view'        => 'assets.view',
+    'assets.add'         => 'assets.create',
+    'assets.edit'        => 'assets.edit',
+    'assets.delete'      => 'assets.delete',
+    'assets.assign'      => 'assets.assign',
+    'assets.manage'      => 'assets.edit',
+
+    // Spare parts (توحيد spareparts.* مع spare_parts.*)
+    'spareparts.view'    => 'spare_parts.view',
+    'spareparts.add'     => 'spare_parts.create',
+    'spareparts.edit'    => 'spare_parts.edit',
+    'spareparts.delete'  => 'spare_parts.delete',
+    'spareparts.adjust'  => 'spare_parts.adjust',
+    'spareparts.manage'  => 'spare_parts.edit',
+    'spare_parts.manage' => 'spare_parts.edit',
+
+    // Tickets
+    'tickets.view'       => 'tickets.view',
+    'tickets.add'        => 'tickets.create',
+    'tickets.edit'       => 'tickets.edit',
+    'tickets.delete'     => 'tickets.delete',
+    'tickets.assign'     => 'tickets.assign',
+    'tickets.escalate'   => 'tickets.assign',
+    'tickets.manage'     => 'tickets.edit',
+  ];
+
+  $permKey = $legacyMap[$permission] ?? $permission;
+  $allowed = function_exists('can') ? can($permKey) : isSuperAdmin();
+
+  if (!$allowed) {
+    flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة (' . $permKey . ')', 'alert alert-danger');
+    redirect($targetUrl);
+    exit;
+  }
+}
+
+
+if (!function_exists('isManager')) {
+    function isManager(): bool
+    {
+        return in_array(currentRole(), ['manager', 'super_admin', 'superadmin'], true);
+    }
 }
 
 
 
-function isSuperAdmin(): bool {
-  return currentRole() === 'super_admin';
+if (!function_exists('isSuperAdmin')) {
+    function isSuperAdmin(): bool
+    {
+        return in_array(currentRole(), ['super_admin', 'superadmin'], true);
+    }
 }
 
 // ===== XSS Escape Helper =====

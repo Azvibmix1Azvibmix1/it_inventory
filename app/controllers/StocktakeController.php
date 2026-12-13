@@ -14,6 +14,10 @@ class StocktakeController extends Controller
 
     public function __construct()
     {
+        requireCan('stocktake.view', 'dashboard/index');
+        $this->stocktakeModel = $this->model('Stocktake');
+        $this->locationModel  = $this->model('Location');
+
         if (function_exists('requireLogin')) {
             requireLogin();
         }
@@ -34,6 +38,8 @@ class StocktakeController extends Controller
 
     public function create()
     {
+        
+        requireCan('stocktake.create', 'stocktake/index');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=stocktake/index');
             return;
@@ -63,6 +69,7 @@ class StocktakeController extends Controller
 
     public function scan($id = null)
     {
+        requireCan('stocktake.view', 'stocktake/index');
         $id = (int)($id ?? $_GET['id'] ?? 0);
         if ($id <= 0) {
             redirect('index.php?page=stocktake/index');
@@ -86,6 +93,12 @@ class StocktakeController extends Controller
 
     public function processScan()
     {
+
+    if (!can('stocktake.edit')) {
+            header('Content-Type: application/json; charset=utf-8', true, 403);
+            echo json_encode(['ok' => false, 'message' => 'لا تملك صلاحية مسح الأجهزة في الجرد (stocktake.edit)'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         if (ob_get_level() > 0) {
             ob_end_clean();
         }
@@ -115,6 +128,7 @@ class StocktakeController extends Controller
 
     public function complete()
     {
+        requireCan('stocktake.complete', 'stocktake/index');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=stocktake/index');
             return;

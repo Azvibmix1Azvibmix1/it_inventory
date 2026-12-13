@@ -16,7 +16,9 @@ $locations = $data['locations'] ?? [];
 
 <?php if (function_exists('flash')) { flash('stocktake_msg'); } ?>
 
+<?php if (can('stocktake.create')) { ?>
 <!-- بدء جلسة جرد جديدة -->
+ <?php } ?>
 <div class="cardx p-4 mb-4">
   <h6 class="fw-bold mb-3"><i class="bi bi-plus-circle text-primary ms-1"></i> بدء جلسة جرد جديدة</h6>
   <form method="POST" action="index.php?page=stocktake/create" class="row g-3 align-items-end">

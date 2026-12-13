@@ -495,7 +495,70 @@ aside,
   }
 ?>
 
-<?php if (function_exists('can') && can('settings.roles')) { ?>
+<?php if (can('assets.view')) { ?>
+  <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول والعهد">
+    <div class="l"><i class="bi bi-pc-display"></i><span>الأصول والعُهد</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('tickets.view')) { ?>
+  <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر">
+    <div class="l"><i class="bi bi-ticket-perforated"></i><span>التذاكر</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('spare_parts.view')) { ?>
+  <a class="<?= activeClass('spare_parts') ?>" href="index.php?page=spare_parts/index" data-label="قطع الغيار">
+    <div class="l"><i class="bi bi-tools"></i><span>قطع الغيار</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('licenses.view')) { ?>
+  <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="التراخيص">
+    <div class="l"><i class="bi bi-patch-check"></i><span>التراخيص</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('stocktake.view')) { ?>
+  <a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد">
+    <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالمسح</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('import.view')) { ?>
+  <a class="<?= activeClass('import') ?>" href="index.php?page=import/assets" data-label="الاستيراد الجماعي">
+    <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span>الاستيراد الجماعي</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('reports.view')) { ?>
+  <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
+    <div class="l"><i class="bi bi-bar-chart-line"></i><span>التقارير</span></div>
+  </a>
+  <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات">
+    <div class="l"><i class="bi bi-journal-text"></i><span>سجل الإجراءات</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('locations.view')) { ?>
+  <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع">
+    <div class="l"><i class="bi bi-geo-alt"></i><span>المواقع والمعامل</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('users.view')) { ?>
+  <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="المستخدمون">
+    <div class="l"><i class="bi bi-people"></i><span>المستخدمون</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('settings.view')) { ?>
+  <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات">
+    <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
+  </a>
+<?php } ?>
+
+<?php if (can('settings.roles')) { ?>
   <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
     <div class="l"><i class="bi bi-shield-lock"></i><span>الصلاحيات والأدوار</span></div>
   </a>
