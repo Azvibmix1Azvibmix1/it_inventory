@@ -146,6 +146,16 @@ class RolesController extends Controller
         if (class_exists('ActionLog')) {
             $added   = array_values(array_diff($newPerms, $oldPerms));
             $removed = array_values(array_diff($oldPerms, $newPerms));
+            $permLabel = function (string $key): string {
+                foreach (RolePermission::modulesCatalog() as $mod => $def) {
+                    foreach (array_merge($def['crud'] ?? [], $def['special'] ?? []) as $act => $lbl) {
+                        if ($key === $mod . '.' . $act) {
+                            return $def['label'] . ': ' . $lbl;
+                        }
+                    }
+                }
+                return $key;
+            };
 
             ActionLog::record([
                 'module'      => 'roles',
@@ -158,11 +168,11 @@ class RolesController extends Controller
                     '_role_slug'     => $slug,
                     '_perms'         => $oldPerms,
                     'عدد الصلاحيات'  => count($oldPerms) . ' صلاحية',
-                    'المسحوبة'       => !empty($removed) ? implode(', ', $removed) : 'لا يوجد',
+                    'المسحوبة'       => !empty($removed) ? implode('، ', array_map($permLabel, $removed)) : 'لا يوجد',
                 ],
                 'after_data' => [
                     'عدد الصلاحيات'  => count($newPerms) . ' صلاحية',
-                    'المضافة'        => !empty($added) ? implode(', ', $added) : 'لا يوجد',
+                    'المضافة'        => !empty($added) ? implode('، ', array_map($permLabel, $added)) : 'لا يوجد',
                 ],
             ]);
         }
