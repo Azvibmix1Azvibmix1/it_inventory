@@ -2,6 +2,9 @@
 if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
   require_once APPROOT . '/helpers/rbac_helper.php';
 }
+if (!function_exists('t') && defined('APPROOT') && is_file(APPROOT . '/helpers/lang_helper.php')) {
+  require_once APPROOT . '/helpers/lang_helper.php';
+}
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
@@ -85,21 +88,21 @@ if (!function_exists('activeClass')) {
 if (!function_exists('currentSectionTitle')) {
   function currentSectionTitle(): string {
     $k = pageKey();
-    if (strpos($k, 'dashboard') === 0)  return 'لوحة المعلومات والملخص التنفيذي';
-    if (strpos($k, 'assets') === 0)     return 'إدارة الأصول والأجهزة التقنية';
-    if (strpos($k, 'spareparts') === 0 || strpos($k, 'spare_parts') === 0) return 'إدارة مخزون قطع الغيار';
-    if (strpos($k, 'tickets') === 0)    return 'نظام التذاكر والدعم الفني';
-    if (strpos($k, 'licenses') === 0)   return 'إدارة التراخيص والبرمجيات';
-    if (strpos($k, 'stocktake') === 0)  return 'الجرد الميداني بالـ QR';
-    if (strpos($k, 'import') === 0)     return 'الاستيراد الجماعي للأصول';
-    if (strpos($k, 'locations') === 0)  return 'الهيكل التنظيمي والمواقع';
-    if (strpos($k, 'actions') === 0)    return 'سجل الإجراءات والتدقيق';
-    if (strpos($k, 'reports') === 0)    return 'التقارير والإحصائيات';
-    if (strpos($k, 'users') === 0)      return 'إدارة الموظفين والحسابات';
-    if (strpos($k, 'roles') === 0)      return 'إدارة الصلاحيات والأدوار';
-    if (strpos($k, 'settings') === 0)   return 'إعدادات النظام';
-    if (strpos($k, 'help') === 0)       return 'المساعدة والدعم';
-    return 'بوابة موظفي جامعة جدة';
+    if (strpos($k, 'dashboard') === 0)  return t('section.dashboard');
+    if (strpos($k, 'assets') === 0)     return t('section.assets');
+    if (strpos($k, 'spareparts') === 0 || strpos($k, 'spare_parts') === 0) return t('section.spare_parts');
+    if (strpos($k, 'tickets') === 0)    return t('section.tickets');
+    if (strpos($k, 'licenses') === 0)   return t('section.licenses');
+    if (strpos($k, 'stocktake') === 0)  return t('section.stocktake');
+    if (strpos($k, 'import') === 0)     return t('section.import');
+    if (strpos($k, 'locations') === 0)  return t('section.locations');
+    if (strpos($k, 'actions') === 0)    return t('section.actions');
+    if (strpos($k, 'reports') === 0)    return t('section.reports');
+    if (strpos($k, 'users') === 0)      return t('section.users');
+    if (strpos($k, 'roles') === 0)      return t('section.roles');
+    if (strpos($k, 'settings') === 0)   return t('section.settings');
+    if (strpos($k, 'help') === 0)       return t('section.help');
+    return t('section.default');
   }
 }
 
@@ -128,7 +131,7 @@ if ($logged && ($userName === '' || $rawAvatar === '') && class_exists('User')) 
 }
 
 if ($userName === '') {
-  $userName = $userEmail ?: 'حسابي';
+  $userName = $userEmail ?: t('nav.my_account');
 }
 
 $publicDir = defined('PUBLICROOT')
@@ -178,14 +181,14 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 }
 ?>
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?php echo defined('SITENAME') ? SITENAME : 'نظام إدارة العهد'; ?></title>
 
   <!-- Bootstrap CSS -->
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/<?= currentLang() === 'ar' ? 'bootstrap.rtl.min.css' : 'bootstrap.min.css' ?>" rel="stylesheet">
   <!-- Bootstrap Icons -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <!-- خط عربي -->
@@ -352,57 +355,57 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
     <aside class="app-rail" aria-label="Sidebar rail">
       <div class="rail-logo" title="IT Inventory">UJ</div>
 
-      <button class="rail-btn<?= activeClass('dashboard') ?>" title="لوحة التحكم" onclick="location.href='index.php?page=dashboard/index'">
+      <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='index.php?page=dashboard/index'">
         <i class="bi bi-grid"></i>
       </button>
 
       <?php if ($canAssets): ?>
-        <button class="rail-btn<?= activeClass('assets') ?>" title="الأصول/الأجهزة" onclick="location.href='index.php?page=assets/index'">
+        <button class="rail-btn<?= activeClass('assets') ?>" title="<?= t('nav.assets_rail') ?>" onclick="location.href='index.php?page=assets/index'">
           <i class="bi bi-pc-display"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canSpareParts): ?>
-        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="قطع الغيار" onclick="location.href='index.php?page=spareParts/index'">
+        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="<?= t('nav.spare_parts') ?>" onclick="location.href='index.php?page=spareParts/index'">
           <i class="bi bi-tools"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canTickets): ?>
-        <button class="rail-btn<?= activeClass('tickets') ?>" title="التذاكر" onclick="location.href='index.php?page=tickets/index'">
+        <button class="rail-btn<?= activeClass('tickets') ?>" title="<?= t('nav.tickets') ?>" onclick="location.href='index.php?page=tickets/index'">
           <i class="bi bi-ticket-perforated"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLicenses): ?>
-        <button class="rail-btn<?= activeClass('licenses') ?>" title="التراخيص" onclick="location.href='index.php?page=licenses/index'">
+        <button class="rail-btn<?= activeClass('licenses') ?>" title="<?= t('nav.licenses') ?>" onclick="location.href='index.php?page=licenses/index'">
           <i class="bi bi-patch-check"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canStocktake): ?>
-        <button class="rail-btn<?= activeClass('stocktake') ?>" title="الجرد بالـ QR" onclick="location.href='index.php?page=stocktake/index'">
+        <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick="location.href='index.php?page=stocktake/index'">
           <i class="bi bi-qr-code-scan"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canImport): ?>
-        <button class="rail-btn<?= activeClass('import') ?>" title="الاستيراد الجماعي" onclick="location.href='index.php?page=import/assets'">
+        <button class="rail-btn<?= activeClass('import') ?>" title="<?= t('nav.import') ?>" onclick="location.href='index.php?page=import/assets'">
           <i class="bi bi-file-earmark-spreadsheet"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLocations): ?>
-        <button class="rail-btn<?= activeClass('locations') ?>" title="المواقع" onclick="location.href='index.php?page=locations/index'">
+        <button class="rail-btn<?= activeClass('locations') ?>" title="<?= t('nav.locations_rail') ?>" onclick="location.href='index.php?page=locations/index'">
           <i class="bi bi-geo-alt"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canReports): ?>
-        <button class="rail-btn<?= activeClass('actions') ?>" title="الإجراءات" onclick="location.href='index.php?page=actions/index'">
+        <button class="rail-btn<?= activeClass('actions') ?>" title="<?= t('nav.actions_rail') ?>" onclick="location.href='index.php?page=actions/index'">
           <i class="bi bi-clock-history"></i>
         </button>
-        <button class="rail-btn<?= activeClass('reports') ?>" title="التقارير" onclick="location.href='index.php?page=reports/index'">
+        <button class="rail-btn<?= activeClass('reports') ?>" title="<?= t('nav.reports') ?>" onclick="location.href='index.php?page=reports/index'">
           <i class="bi bi-bar-chart"></i>
         </button>
       <?php endif; ?>
@@ -412,7 +415,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
           $curPage = (string)($_GET['page'] ?? '');
           $isUsersActive = in_array($curPage, ['users', 'users/index', 'users/add', 'users/edit'], true) ? ' active' : '';
         ?>
-        <button class="rail-btn<?= $isUsersActive ?>" title="الموظفين" onclick="location.href='index.php?page=users/index'">
+        <button class="rail-btn<?= $isUsersActive ?>" title="<?= t('nav.users_rail') ?>" onclick="location.href='index.php?page=users/index'">
           <i class="bi bi-people"></i>
         </button>
       <?php endif; ?>
@@ -420,7 +423,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
         <?php $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : ''; ?>
         <button class="rail-btn<?= $isReqActive ?> position-relative"
-                title="طلبات التسجيل<?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"
+                title="<?= t('nav.requests') ?><?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"
                 onclick="location.href='index.php?page=users/requests'">
           <i class="bi bi-person-check"></i>
           <?php if ($navPending > 0): ?>
@@ -433,28 +436,32 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       <?php endif; ?>
 
       <?php if ($canRoles): ?>
-        <button class="rail-btn<?= activeClass('roles') ?>" title="الصلاحيات والأدوار" onclick="location.href='index.php?page=roles/index'">
+        <button class="rail-btn<?= activeClass('roles') ?>" title="<?= t('nav.roles') ?>" onclick="location.href='index.php?page=roles/index'">
           <i class="bi bi-shield-lock"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canSettings): ?>
-        <button class="rail-btn<?= activeClass('settings') ?>" title="الإعدادات" onclick="location.href='index.php?page=settings/index'">
+        <button class="rail-btn<?= activeClass('settings') ?>" title="<?= t('nav.settings') ?>" onclick="location.href='index.php?page=settings/index'">
           <i class="bi bi-gear"></i>
         </button>
       <?php endif; ?>
 
       <div class="rail-spacer"></div>
 
+      <button class="rail-btn" title="<?= t('nav.language') ?>" onclick="location.href='<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>'" style="font-size:0.72rem;font-weight:800;">
+        <?= currentLang() === 'ar' ? 'EN' : 'عربي' ?>
+      </button>
+
       <?php if ($logged): ?>
-        <button class="rail-btn" id="railThemeToggle" title="الوضع الليلي">
+        <button class="rail-btn" id="railThemeToggle" title="<?= t('nav.theme') ?>">
           <i class="bi bi-moon-stars"></i>
         </button>
-        <button class="rail-btn" title="تسجيل خروج" onclick="location.href='index.php?page=users/logout'">
+        <button class="rail-btn" title="<?= t('nav.logout') ?>" onclick="location.href='index.php?page=users/logout'">
           <i class="bi bi-box-arrow-right"></i>
         </button>
       <?php else: ?>
-        <button class="rail-btn" title="دخول" onclick="location.href='index.php?page=login'">
+        <button class="rail-btn" title="<?= t('nav.login') ?>" onclick="location.href='index.php?page=login'">
           <i class="bi bi-box-arrow-in-left"></i>
         </button>
       <?php endif; ?>
@@ -467,30 +474,30 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
           <div class="dot"><i class="bi bi-snow"></i></div>
           <div class="txt">
             <div class="t1"><?php echo defined('SITENAME') ? SITENAME : 'نظام إدارة العهد'; ?></div>
-            <div class="t2">جامعة جدة</div>
+            <div class="t2"><?= t('nav.university') ?></div>
           </div>
         </div>
 
-        <button class="panel-close" id="panelCloseBtn" type="button" title="إغلاق" style="border-radius:12px;">
+        <button class="panel-close" id="panelCloseBtn" type="button" title="<?= t('nav.close') ?>" style="border-radius:12px;">
           <i class="bi bi-x-lg"></i>
         </button>
       </div>
 
       <div class="panel-search">
         <i class="bi bi-search"></i>
-        <input id="menuSearch" type="text" placeholder="بحث سريع..." autocomplete="off">
+        <input id="menuSearch" type="text" placeholder="<?= t('nav.menu_search') ?>" autocomplete="off">
       </div>
 
-      <div class="panel-sec-title">القائمة</div>
+      <div class="panel-sec-title"><?= t('nav.menu') ?></div>
       <div class="menu" id="menuList">
         <a class="<?= activeClass('dashboard') ?>" href="index.php?page=dashboard/index" data-label="لوحة التحكم داشبورد">
-          <div class="l"><i class="bi bi-grid"></i><span>لوحة التحكم</span></div>
+          <div class="l"><i class="bi bi-grid"></i><span><?= t('nav.dashboard') ?></span></div>
         </a>
 
         <?php if ($canAssets): ?>
           <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
             <div class="l">
-              <i class="bi bi-pc-display"></i><span>الأصول والعُهد</span>
+              <i class="bi bi-pc-display"></i><span><?= t('nav.assets') ?></span>
               <?php if (!empty($assetsCount)): ?>
                 <span class="badge bg-primary ms-auto"><?= htmlspecialchars((string)$assetsCount) ?></span>
               <?php endif; ?>
@@ -501,7 +508,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <?php if ($canSpareParts): ?>
           <a class="<?= activeClass('spareparts') . activeClass('spare_parts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
             <div class="l">
-              <i class="bi bi-tools"></i><span>قطع الغيار</span>
+              <i class="bi bi-tools"></i><span><?= t('nav.spare_parts') ?></span>
               <?php if (!empty($lowStockSpareCount)): ?>
                 <span class="badge bg-warning text-dark ms-auto"><?= htmlspecialchars((string)$lowStockSpareCount) ?></span>
               <?php endif; ?>
@@ -512,7 +519,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <?php if ($canTickets): ?>
           <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر الدعم الفني">
             <div class="l">
-              <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
+              <i class="bi bi-ticket-perforated"></i><span><?= t('nav.tickets') ?></span>
               <?php if (!empty($openTicketsCount)): ?>
                 <span class="badge bg-danger ms-auto"><?= htmlspecialchars((string)$openTicketsCount) ?></span>
               <?php endif; ?>
@@ -522,32 +529,32 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
         <?php if ($canLicenses): ?>
           <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج">
-            <div class="l"><i class="bi bi-patch-check"></i><span>التراخيص</span></div>
+            <div class="l"><i class="bi bi-patch-check"></i><span><?= t('nav.licenses') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canStocktake): ?>
           <a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد الميداني QR">
-            <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالـ QR</span></div>
+            <div class="l"><i class="bi bi-qr-code-scan"></i><span><?= t('nav.stocktake') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canImport): ?>
           <a class="<?= activeClass('import') ?>" href="index.php?page=import/assets" data-label="الاستيراد الجماعي">
-            <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span>الاستيراد الجماعي</span></div>
+            <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span><?= t('nav.import') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canLocations): ?>
           <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع المعامل">
-            <div class="l"><i class="bi bi-geo-alt"></i><span>المواقع والمعامل</span></div>
+            <div class="l"><i class="bi bi-geo-alt"></i><span><?= t('nav.locations') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canUsers): ?>
           <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="المستخدمون الموظفين">
             <div class="l">
-              <i class="bi bi-people"></i><span>المستخدمون</span>
+              <i class="bi bi-people"></i><span><?= t('nav.users') ?></span>
               <?php if (!empty($usersCount)): ?>
                 <span class="badge bg-success ms-auto"><?= htmlspecialchars((string)$usersCount) ?></span>
               <?php endif; ?>
@@ -558,7 +565,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
           <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="index.php?page=users/requests" data-label="طلبات التسجيل">
             <div class="l">
-              <i class="bi bi-person-check"></i><span>طلبات التسجيل</span>
+              <i class="bi bi-person-check"></i><span><?= t('nav.requests') ?></span>
               <?php if (!empty($navPending)): ?>
                 <span class="badge bg-warning text-dark ms-auto"><?= (int)$navPending ?></span>
               <?php endif; ?>
@@ -568,36 +575,39 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
         <?php if ($canReports): ?>
           <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
-            <div class="l"><i class="bi bi-clock-history"></i><span>سجل الإجراءات</span></div>
+            <div class="l"><i class="bi bi-clock-history"></i><span><?= t('nav.actions') ?></span></div>
           </a>
 
           <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
-            <div class="l"><i class="bi bi-bar-chart-line"></i><span>التقارير</span></div>
+            <div class="l"><i class="bi bi-bar-chart-line"></i><span><?= t('nav.reports') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canRoles): ?>
           <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
-            <div class="l"><i class="bi bi-shield-lock"></i><span>الصلاحيات والأدوار</span></div>
+            <div class="l"><i class="bi bi-shield-lock"></i><span><?= t('nav.roles') ?></span></div>
           </a>
         <?php endif; ?>
       </div>
 
-      <div class="panel-sec-title">التفضيلات</div>
+      <div class="panel-sec-title"><?= t('nav.preferences') ?></div>
       <div class="menu">
         <a class="<?= activeClass('users/profile') ?>" href="index.php?page=users/profile" data-label="الملف الشخصي">
-          <div class="l"><i class="bi bi-person"></i><span>ملفي الشخصي</span></div>
+          <div class="l"><i class="bi bi-person"></i><span><?= t('nav.profile') ?></span></div>
         </a>
         <?php if ($canSettings): ?>
           <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات">
-            <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
+            <div class="l"><i class="bi bi-gear"></i><span><?= t('nav.settings') ?></span></div>
           </a>
         <?php endif; ?>
         <a href="#" id="themeToggle" data-label="الوضع الليلي">
-          <div class="l"><i class="bi bi-moon-stars"></i><span>الوضع الليلي</span></div>
+          <div class="l"><i class="bi bi-moon-stars"></i><span><?= t('nav.theme') ?></span></div>
         </a>
         <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة">
-          <div class="l"><i class="bi bi-question-circle"></i><span>المساعدة</span></div>
+          <div class="l"><i class="bi bi-question-circle"></i><span><?= t('nav.help') ?></span></div>
+        </a>
+        <a href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>" data-label="اللغة language english">
+          <div class="l"><i class="bi bi-translate"></i><span><?= t('nav.language') ?></span></div>
         </a>
       </div>
 
@@ -626,13 +636,13 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
             <ul class="dropdown-menu dropdown-menu-start">
               <li>
                 <a class="dropdown-item" href="index.php?page=users/profile">
-                  <i class="bi bi-person me-2"></i> ملفي الشخصي
+                  <i class="bi bi-person me-2"></i> <?= t('nav.profile') ?>
                 </a>
               </li>
               <li><hr class="dropdown-divider"></li>
               <li>
                 <a class="dropdown-item text-danger" href="index.php?page=users/logout">
-                  <i class="bi bi-box-arrow-right me-2"></i> تسجيل خروج
+                  <i class="bi bi-box-arrow-right me-2"></i> <?= t('nav.logout') ?>
                 </a>
               </li>
             </ul>
@@ -646,7 +656,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       <div class="app-topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
-            <button class="toggle-panel" id="panelToggleBtn" type="button" title="القائمة">
+            <button class="toggle-panel" id="panelToggleBtn" type="button" title="<?= t('nav.menu') ?>">
               <i class="bi bi-list"></i>
             </button>
 
@@ -661,12 +671,12 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
               <!-- كبسولة اسم وصورة المستخدم -->
               <a class="topbar-user-chip<?= isActive('users/profile') ? ' active' : '' ?> no-print"
                  href="index.php?page=users/profile"
-                 title="الملف الشخصي">
+                 title="<?= t('nav.profile_title') ?>">
                 <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
                      alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
                      class="topbar-user-avatar">
                 <span class="topbar-user-greeting d-none d-sm-inline">
-                  أهلاً، <strong><?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?></strong>
+                  <?= t('nav.greeting', ['name' => '<strong>' . htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') . '</strong>']) ?>
                 </span>
               </a>
 
@@ -676,9 +686,9 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                       style="border-radius:14px;"
                       data-bs-toggle="modal"
                       data-bs-target="#globalSearchModal"
-                      title="بحث شامل سريع (Ctrl+K)">
+                      title="<?= t('nav.quick_search_title') ?>">
                 <i class="bi bi-search"></i>
-                <span class="d-none d-md-inline small text-muted">بحث سريع...</span>
+                <span class="d-none d-md-inline small text-muted"><?= t('nav.quick_search') ?></span>
                 <kbd class="d-none d-lg-inline bg-secondary-subtle text-body border px-1 rounded" style="font-size: 0.7rem;">Ctrl+K</kbd>
               </button>
 
@@ -717,7 +727,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                           data-bs-toggle="dropdown"
                           aria-expanded="false"
                           style="border-radius:14px;"
-                          title="مركز التنبيهات والإشعارات">
+                          title="<?= t('nav.notifications') ?>">
                     <i class="bi bi-bell"></i>
                     <?php if ($navUnread > 0): ?>
                       <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill <?= $hasDanger ? 'bg-danger' : 'bg-warning text-dark' ?>"
@@ -785,7 +795,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
               <?php endif; ?>
 
               <!-- زر الرجوع للوحة التحكم -->
-              <a class="btn btn-light border no-print" style="border-radius:14px;" href="index.php?page=dashboard/index" title="الرجوع للوحة التحكم">
+              <a class="btn btn-light border no-print" style="border-radius:14px;" href="index.php?page=dashboard/index" title="<?= t('nav.back_dashboard') ?>">
                 <i class="bi bi-house"></i>
               </a>
             <?php endif; ?>
