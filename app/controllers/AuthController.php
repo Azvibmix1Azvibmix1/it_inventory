@@ -28,6 +28,158 @@ class AuthController extends Controller
     $this->view('users/register', $data);
   }
 
+
+  // ---------- Account lockout (قفل الحساب) ----------
+  private function lockoutSettings(): array
+  {
+    $max = function_exists('suiteSetting') ? (int)suiteSetting('lockout_max_attempts', '5') : 5;
+    $minutes = function_exists('suiteSetting') ? (int)suiteSetting('lockout_minutes', '15') : 15;
+    return [max(0, min(50, $max)), max(1, min(1440, $minutes))];
+  }
+
+  private function clientIp(): string
+  {
+    return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+  }
+
+  private function ensureLoginAttemptsTable($db): void
+  {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $db->query("CREATE TABLE IF NOT EXISTS `login_attempts` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `email` VARCHAR(190) NOT NULL,
+        `ip_address` VARCHAR(45) NOT NULL DEFAULT '',
+        `attempts` INT NOT NULL DEFAULT 0,
+        `locked_until` DATETIME NULL,
+        `last_attempt_at` DATETIME NULL,
+        UNIQUE KEY `uq_email_ip` (`email`, `ip_address`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->execute();
+  }
+
+  /** الدقائق المتبقية للقفل، أو 0 إن لم يكن مقفلاً */
+  private function lockoutRemainingMinutes(string $email): int
+  {
+    [$max] = $this->lockoutSettings();
+    if ($max <= 0 || $email === '') return 0;
+    try {
+      $db = new Database();
+      $this->ensureLoginAttemptsTable($db);
+      $db->query("SELECT locked_until FROM login_attempts WHERE email = :email AND ip_address = :ip LIMIT 1");
+      $db->bind(':email', mb_strtolower($email));
+      $db->bind(':ip', $this->clientIp());
+      $row = $db->single();
+      if ($row && !empty($row->locked_until)) {
+        $remaining = strtotime((string)$row->locked_until) - time();
+        if ($remaining > 0) {
+          return max(1, (int)ceil($remaining / 60));
+        }
+      }
+    } catch (Throwable $e) {
+      error_log('[AuthController::lockoutRemaining] ' . $e->getMessage());
+    }
+    return 0;
+  }
+
+  private function recordFailedLogin(string $email): void
+  {
+    [$max, $minutes] = $this->lockoutSettings();
+    if ($max <= 0 || $email === '') return;
+    try {
+      $db = new Database();
+      $this->ensureLoginAttemptsTable($db);
+      $emailKey = mb_strtolower($email);
+      $ip = $this->clientIp();
+
+      $db->query("SELECT attempts FROM login_attempts WHERE email = :email AND ip_address = :ip LIMIT 1");
+      $db->bind(':email', $emailKey);
+      $db->bind(':ip', $ip);
+      $row = $db->single();
+      $attempts = ($row ? (int)$row->attempts : 0) + 1;
+
+      if ($attempts >= $max) {
+        $lockedUntil = date('Y-m-d H:i:s', time() + $minutes * 60);
+        $db->query("INSERT INTO login_attempts (email, ip_address, attempts, locked_until, last_attempt_at)
+                    VALUES (:email, :ip, 0, :locked, NOW())
+                    ON DUPLICATE KEY UPDATE attempts = 0, locked_until = :locked2, last_attempt_at = NOW()");
+        $db->bind(':email', $emailKey);
+        $db->bind(':ip', $ip);
+        $db->bind(':locked', $lockedUntil);
+        $db->bind(':locked2', $lockedUntil);
+        $db->execute();
+
+        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+          require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+          ActionLog::record([
+            'module'      => 'users',
+            'action_type' => 'update',
+            'item_id'     => 0,
+            'item_name'   => 'قفل محاولات الدخول',
+            'note'        => 'تم قفل محاولات الدخول مؤقتاً (' . $minutes . ' دقيقة) للبريد: ' . $emailKey . ' من العنوان: ' . $ip,
+          ]);
+        }
+      } else {
+        $db->query("INSERT INTO login_attempts (email, ip_address, attempts, locked_until, last_attempt_at)
+                    VALUES (:email, :ip, :attempts, NULL, NOW())
+                    ON DUPLICATE KEY UPDATE attempts = :attempts2, last_attempt_at = NOW()");
+        $db->bind(':email', $emailKey);
+        $db->bind(':ip', $ip);
+        $db->bind(':attempts', $attempts);
+        $db->bind(':attempts2', $attempts);
+        $db->execute();
+      }
+    } catch (Throwable $e) {
+      error_log('[AuthController::recordFailedLogin] ' . $e->getMessage());
+    }
+  }
+
+  private function clearFailedLogins(string $email): void
+  {
+    if ($email === '') return;
+    try {
+      $db = new Database();
+      $this->ensureLoginAttemptsTable($db);
+      $db->query("DELETE FROM login_attempts WHERE email = :email AND ip_address = :ip");
+      $db->bind(':email', mb_strtolower($email));
+      $db->bind(':ip', $this->clientIp());
+      $db->execute();
+    } catch (Throwable $e) {
+      error_log('[AuthController::clearFailedLogins] ' . $e->getMessage());
+    }
+  }
+
+  // ---------- Session ping (إبقاء الجلسة عند النشاط) ----------
+  public function ping()
+  {
+    header('Content-Type: application/json; charset=utf-8');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      http_response_code(405);
+      echo json_encode(['ok' => false]);
+      return;
+    }
+    if (!function_exists('isLoggedIn') || !isLoggedIn()) {
+      http_response_code(401);
+      echo json_encode(['ok' => false]);
+      return;
+    }
+    $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+    $postToken    = (string)($_POST['csrf_token'] ?? '');
+    if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
+      http_response_code(403);
+      echo json_encode(['ok' => false]);
+      return;
+    }
+    $_SESSION['last_activity'] = time();
+    echo json_encode([
+      'ok' => true,
+      'idle_minutes' => function_exists('suiteSetting') ? (int)suiteSetting('session_idle_minutes', '0') : 0,
+    ]);
+  }
+
   // ---------- Login ----------
   public function login()
   {
@@ -51,9 +203,21 @@ class AuthController extends Controller
         $data['password_err'] = t('msg_user_password_enter');
       }
 
+      $lockedMinutes = ($data['email'] !== '' && $data['password'] !== '')
+        ? $this->lockoutRemainingMinutes($data['email'])
+        : 0;
+      if ($lockedMinutes > 0) {
+        $data['password_err'] = t('msg_auth_locked', ['minutes' => $lockedMinutes]);
+        $this->viewLogin($data);
+        return;
+      }
+
       if ($data['email_err'] === '' && method_exists($this->userModel, 'findUserByEmail')) {
         if (!$this->userModel->findUserByEmail($data['email'])) {
           $data['email_err'] = t('msg_auth_email_not_registered');
+          if ($data['password'] !== '') {
+            $this->recordFailedLogin($data['email']);
+          }
         }
       }
 
@@ -73,11 +237,16 @@ class AuthController extends Controller
         }
 
         if ($loggedInUser) {
+          $this->clearFailedLogins($data['email']);
           $this->createUserSession($loggedInUser);
           return;
         }
 
-        $data['password_err'] = t('msg_auth_password_wrong');
+        $this->recordFailedLogin($data['email']);
+        $lockedNow = $this->lockoutRemainingMinutes($data['email']);
+        $data['password_err'] = $lockedNow > 0
+          ? t('msg_auth_locked', ['minutes' => $lockedNow])
+          : t('msg_auth_password_wrong');
       }
 
       $this->viewLogin($data);
@@ -205,6 +374,7 @@ class AuthController extends Controller
     $_SESSION['user_email'] = $user->email ?? '';
     $_SESSION['user_name']  = $user->username ?? ($user->name ?? '');
     $_SESSION['user_role']  = $normalizedRole;
+    $_SESSION['last_activity'] = time();
 
     session_write_close();
 

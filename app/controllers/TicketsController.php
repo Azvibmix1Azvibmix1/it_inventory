@@ -96,6 +96,24 @@ class TicketsController extends Controller
         return false;
     }
 
+    /** تطبيع كود القسم مقابل القائمة المهيأة (حفظ صيغة الكود المهيأة) */
+    private function normalizeDepartment(string $code): ?string
+    {
+        $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
+        foreach ($departments as $dept) {
+            if (mb_strtolower((string)$dept['code']) === mb_strtolower(trim($code))) {
+                return (string)$dept['code'];
+            }
+        }
+        return null;
+    }
+
+    private function firstDepartmentCode(): string
+    {
+        $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
+        return (string)($departments[0]['code'] ?? 'IT');
+    }
+
     // ---------------- Actions ----------------
 
     public function index()
@@ -111,6 +129,19 @@ class TicketsController extends Controller
         $teams = method_exists($this->ticketModel, 'getDistinctTeams')
             ? $this->ticketModel->getDistinctTeams()
             : [];
+        // اتحاد الأقسام المهيأة مع القيم الموجودة فعلياً (أقسام محذوفة تبقى قابلة للفلترة)
+        $configuredCodes = function_exists('ticketDepartments')
+            ? array_map(fn($d) => (string)$d['code'], ticketDepartments())
+            : [];
+        $seenTeams = array_map(fn($c) => mb_strtolower((string)$c), $configuredCodes);
+        foreach ((array)$teams as $existingTeam) {
+            $existingCode = is_object($existingTeam) ? (string)($existingTeam->team ?? '') : (string)$existingTeam;
+            if ($existingCode !== '' && !in_array(mb_strtolower($existingCode), $seenTeams, true)) {
+                $configuredCodes[] = $existingCode;
+                $seenTeams[] = mb_strtolower($existingCode);
+            }
+        }
+        $teams = $configuredCodes;
 
         $usersForFilter = $this->getUsersForForm();
 
@@ -197,7 +228,7 @@ class TicketsController extends Controller
                 'requested_for_user_id' => $requestedFor,
                 'assigned_to'           => $assignedTo,
                 'asset_id'              => !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null,
-                'team'                  => trim((string)($_POST['team'] ?? 'field_it')),
+                'team'                  => $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode(),
                 'priority'              => trim((string)($_POST['priority'] ?? 'Medium')),
                 'subject'               => trim((string)($_POST['subject'] ?? '')),
                 'description'           => trim((string)($_POST['description'] ?? '')),
@@ -252,7 +283,7 @@ class TicketsController extends Controller
         $this->view('tickets/add', [
             'assets'                => $this->getAssetsForCurrentUser(),
             'users'                 => $this->getUsersForForm(),
-            'team'                  => 'field_it',
+            'team'                  => $this->firstDepartmentCode(),
             'priority'              => 'Medium',
             'asset_id'              => '',
             'subject'               => '',
@@ -433,7 +464,7 @@ class TicketsController extends Controller
         }
 
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
-        $team     = trim((string)($_POST['team'] ?? ''));
+        $team     = $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? '';
         $comment  = trim((string)($_POST['comment'] ?? ''));
 
         if ($ticketId <= 0 || $team === '') {

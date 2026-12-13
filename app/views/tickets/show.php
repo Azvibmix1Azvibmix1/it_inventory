@@ -54,17 +54,7 @@ if (!function_exists('ticketPriorityUi')) {
 
 if (!function_exists('ticketTeamLabel')) {
   function ticketTeamLabel(string $team): string {
-    $key = strtolower(trim($team));
-    $map = [
-      'it'          => t('tickets_team_it_field'),
-      'field_it'    => t('tickets_team_field_it'),
-      'network'     => t('tickets_team_network'),
-      'security'    => t('tickets_team_cybersecurity'),
-      'electricity' => t('tickets_team_electricity_maintenance'),
-      'maintenance' => t('tickets_team_maintenance'),
-      'support'     => t('tickets_team_support'),
-    ];
-    return $map[$key] ?? ($team !== '' ? $team : '—');
+    return function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel($team) : ($team !== '' ? $team : '—');
   }
 }
 
@@ -433,10 +423,9 @@ $statusOptions = [
               <label class="form-label fw-bold small"><?= t('tickets_escalate_to_team') ?></label>
               <select class="form-select select-soft" name="team" required>
                 <option value=""><?= t('tickets_choose_team') ?></option>
-                <option value="IT"><?= t('tickets_team_it_support') ?></option>
-                <option value="network"><?= t('tickets_team_network') ?></option>
-                <option value="security"><?= t('tickets_team_cybersecurity') ?></option>
-                <option value="electricity"><?= t('tickets_team_electricity_maintenance') ?></option>
+                <?php foreach ((function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : []) as $deptCode => $deptLabel): ?>
+                  <option value="<?= h($deptCode) ?>" <?= mb_strtolower($team) === mb_strtolower((string)$deptCode) ? 'selected' : '' ?>><?= h($deptLabel) ?></option>
+                <?php endforeach; ?>
               </select>
             </div>
 

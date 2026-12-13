@@ -47,6 +47,7 @@ $helpers = [
   APPROOT . '/helpers/session_helper.php',
   APPROOT . '/helpers/lang_helper.php',
   APPROOT . '/helpers/site_helper.php',
+  APPROOT . '/helpers/settings_suite_helper.php',
   APPROOT . '/helpers/url_helper.php',
   APPROOT . '/helpers/flash_helper.php',
   APPROOT . '/helpers/rbac_helper.php',
@@ -120,6 +121,76 @@ spl_autoload_register(function (string $class): void {
   }
 });
 
+
+
+// -------------------------
+// Operations & security guard (الصيانة + خمول الجلسة)
+// يعمل بعد تحميل المساعدات والأوتولودر وقبل التوجيه، وأي خطأ لا يكسر الموقع.
+// -------------------------
+try {
+  $suiteRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? 'dashboard/index'))), "/ \t\n\r\0\x0B"));
+  $suiteRoute = preg_replace('#/+#', '/', $suiteRoute) ?? $suiteRoute;
+  if ($suiteRoute === '') $suiteRoute = 'dashboard/index';
+
+  // 5) خروج تلقائي بعد الخمول
+  if (!empty($_SESSION['user_id']) && $suiteRoute !== 'session/ping'
+      && !in_array($suiteRoute, ['login', 'auth/login', 'users/login', 'logout', 'auth/logout', 'users/logout'], true)) {
+    $idleMinutes = (int)(function_exists('suiteSetting') ? suiteSetting('session_idle_minutes', '0') : 0);
+    if ($idleMinutes > 0) {
+      $now = time();
+      $lastActivity = (int)($_SESSION['last_activity'] ?? 0);
+      if ($lastActivity > 0 && ($now - $lastActivity) > $idleMinutes * 60) {
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+          $params = session_get_cookie_params();
+          setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+        }
+        session_destroy();
+        session_start();
+        flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تم تسجيل خروجك تلقائياً بسبب الخمول.', 'alert alert-warning');
+        redirect('index.php?page=login');
+        exit;
+      }
+      $_SESSION['last_activity'] = $now;
+    }
+  }
+
+  // 4) وضع الصيانة: الجميع ما عدا المشرف العام، وصفحة الدخول/الخروج متاحة دائماً
+  if (function_exists('suiteSetting') && suiteSetting('maintenance_enabled', '0') === '1'
+      && !in_array($suiteRoute, ['login', 'auth/login', 'users/login', 'logout', 'auth/logout', 'users/logout'], true)
+      && !(function_exists('isSuperAdminSession') && isSuperAdminSession())) {
+    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+              || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')
+              || preg_match('#^(api|search|notifications|session)/#', $suiteRoute);
+    if ($isAjax) {
+      header('Content-Type: application/json; charset=utf-8', true, 503);
+      header('Retry-After: 3600');
+      echo json_encode([
+        'ok'      => false,
+        'message' => function_exists('maintenanceMessage') ? maintenanceMessage() : 'الموقع تحت الصيانة.',
+      ], JSON_UNESCAPED_UNICODE);
+      exit;
+    }
+    http_response_code(503);
+    header('Retry-After: 3600');
+    $maintenanceView = APPROOT . '/views/maintenance.php';
+    if (is_file($maintenanceView)) {
+      require $maintenanceView;
+    } else {
+      echo '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>'
+        . htmlspecialchars(function_exists('t') ? t('maintenance_title') : 'الموقع تحت الصيانة', ENT_QUOTES, 'UTF-8')
+        . '</title><body style="font-family:sans-serif;text-align:center;padding:60px 20px;"><h1>'
+        . htmlspecialchars(function_exists('t') ? t('maintenance_title') : 'الموقع تحت الصيانة', ENT_QUOTES, 'UTF-8')
+        . '</h1><p>' . htmlspecialchars(function_exists('maintenanceMessage') ? maintenanceMessage() : '', ENT_QUOTES, 'UTF-8')
+        . '</p><p><a href="index.php?page=login">'
+        . htmlspecialchars(function_exists('t') ? t('maintenance_login_link') : 'تسجيل دخول المشرف', ENT_QUOTES, 'UTF-8')
+        . '</a></p></body></html>';
+    }
+    exit;
+  }
+} catch (Throwable $e) {
+  error_log('[settings suite guard] ' . $e->getMessage());
+}
 
 // -------------------------
 // Automatic daily DB backup (نسخة احتياطية يومية تلقائية)
@@ -281,6 +352,9 @@ $routes = [
   'settings/backup_save'         => [SettingsController::class, 'backupSaveSettings'],
   'settings/identity_save'       => [SettingsController::class, 'identitySave'],
   'settings/identity_delete_logo'=> [SettingsController::class, 'identityDeleteLogo'],
+  'settings/suite_save'          => [SettingsController::class, 'suiteSave'],
+  'settings/departments_save'    => [SettingsController::class, 'departmentsSave'],
+  'session/ping'                 => [AuthController::class, 'ping'],
 
   // Global Search
   'search/global' => [SearchController::class, 'global'],

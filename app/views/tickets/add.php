@@ -18,12 +18,20 @@ $selectedTeam     = (string)($data['team'] ?? 'IT');
 $selectedPriority = (string)($data['priority'] ?? 'Medium');
 $selectedAsset    = (int)($data['asset_id'] ?? 0);
 
-$teamOptions = [
+$teamOptions = function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : [
   'IT'          => t('tickets_team_it_field'),
   'network'     => t('tickets_team_network'),
   'security'    => t('tickets_team_cybersecurity'),
   'electricity' => t('tickets_team_electricity'),
 ];
+if (!isset($teamOptions[$selectedTeam])) {
+  // مطابقة غير حساسة لحالة الأحرف، وإلا أول قسم مهيأ
+  $matchedTeam = null;
+  foreach (array_keys($teamOptions) as $optCode) {
+    if (mb_strtolower((string)$optCode) === mb_strtolower($selectedTeam)) { $matchedTeam = (string)$optCode; break; }
+  }
+  $selectedTeam = $matchedTeam ?? (string)(array_key_first($teamOptions) ?? 'IT');
+}
 
 $priorityOptions = [
   'Low'      => t('tickets_priority_low'),

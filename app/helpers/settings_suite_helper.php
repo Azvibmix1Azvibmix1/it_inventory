@@ -1,0 +1,226 @@
+<?php
+// app/helpers/settings_suite_helper.php
+// إعدادات التشغيل والأمان: الصيانة، خمول الجلسة، الإعلان، أقسام التذاكر، SLA.
+
+if (!function_exists('suiteSettings')) {
+    /** كل إعدادات النظام مع كاش ثابت لكل طلب (Setting نفسه يكاش أيضاً) */
+    function suiteSettings(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $cache = [];
+        try {
+            if (!class_exists('Setting') && defined('APPROOT') && is_file(APPROOT . '/models/Setting.php')) {
+                if (!class_exists('Database') && is_file(APPROOT . '/libraries/Database.php')) {
+                    require_once APPROOT . '/libraries/Database.php';
+                }
+                require_once APPROOT . '/models/Setting.php';
+            }
+            if (class_exists('Setting')) {
+                $cache = (new Setting())->all();
+            }
+        } catch (Throwable $e) {
+            $cache = [];
+        }
+        return $cache;
+    }
+}
+
+if (!function_exists('suiteSetting')) {
+    function suiteSetting(string $key, string $default = ''): string
+    {
+        $s = suiteSettings();
+        return array_key_exists($key, $s) ? (string)$s[$key] : $default;
+    }
+}
+
+if (!function_exists('isSuperAdminSession')) {
+    /**
+     * هل الجلسة الحالية لمشرف عام؟
+     * يشمل المشرف أثناء معاينة حساب موظف حتى لا يُحبس بوضع الصيانة.
+     */
+    function isSuperAdminSession(): bool
+    {
+        if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
+            $origRole = (string)($_SESSION['impersonator']['user_role'] ?? 'super_admin');
+            $orig = function_exists('normalizeRole') ? normalizeRole($origRole) : mb_strtolower(trim($origRole));
+            if (in_array($orig, ['super_admin', 'superadmin'], true)) {
+                return true;
+            }
+        }
+        if (empty($_SESSION['user_id'])) {
+            return false;
+        }
+        $role = function_exists('currentRole')
+            ? currentRole()
+            : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+        return in_array($role, ['super_admin', 'superadmin'], true);
+    }
+}
+
+if (!function_exists('maintenanceMessage')) {
+    function maintenanceMessage(): string
+    {
+        $lang = function_exists('currentLang') ? currentLang() : 'ar';
+        $primary  = trim(suiteSetting($lang === 'en' ? 'maintenance_message_en' : 'maintenance_message_ar'));
+        $fallback = trim(suiteSetting($lang === 'en' ? 'maintenance_message_ar' : 'maintenance_message_en'));
+        if ($primary !== '') return $primary;
+        if ($fallback !== '') return $fallback;
+        return function_exists('t') ? t('maintenance_default_message') : 'الموقع متوقف مؤقتاً للصيانة.';
+    }
+}
+
+if (!function_exists('announcementData')) {
+    /** بيانات شريط الإعلان إن كان مفعّلاً وغير منتهٍ، وإلا null */
+    function announcementData(): ?array
+    {
+        if (suiteSetting('announcement_enabled', '0') !== '1') {
+            return null;
+        }
+        $until = trim(suiteSetting('announcement_until'));
+        if ($until !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $until) && $until < date('Y-m-d')) {
+            return null;
+        }
+        $lang = function_exists('currentLang') ? currentLang() : 'ar';
+        $primary  = trim(suiteSetting($lang === 'en' ? 'announcement_text_en' : 'announcement_text_ar'));
+        $fallback = trim(suiteSetting($lang === 'en' ? 'announcement_text_ar' : 'announcement_text_en'));
+        $text = $primary !== '' ? $primary : $fallback;
+        if ($text === '') {
+            return null;
+        }
+        return [
+            'text'  => $text,
+            'until' => $until,
+            // بصمة للإغلاق: يتغير الإعلان أو تاريخه = يظهر من جديد
+            'key'   => substr(hash('sha256', suiteSetting('announcement_text_ar') . '|' . suiteSetting('announcement_text_en') . '|' . $until), 0, 16),
+        ];
+    }
+}
+
+if (!function_exists('defaultTicketDepartments')) {
+    /** الأقسام الافتراضية الحالية (نفس أكواد نموذج فتح التذكرة) */
+    function defaultTicketDepartments(): array
+    {
+        return [
+            ['code' => 'IT',          'ar' => 'الدعم الميداني (IT)', 'en' => 'Field Support (IT)'],
+            ['code' => 'network',     'ar' => 'الشبكات',             'en' => 'Network'],
+            ['code' => 'security',    'ar' => 'الأمن السيبراني',      'en' => 'Cybersecurity'],
+            ['code' => 'electricity', 'ar' => 'الكهرباء',            'en' => 'Electricity'],
+        ];
+    }
+}
+
+if (!function_exists('ticketDepartments')) {
+    /** قائمة أقسام التذاكر من الإعدادات (JSON) مع رجوع آمن للافتراضية */
+    function ticketDepartments(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $cache = defaultTicketDepartments();
+        try {
+            $raw = trim(suiteSetting('ticket_departments'));
+            if ($raw !== '') {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded)) {
+                    $clean = [];
+                    $seen  = [];
+                    foreach ($decoded as $row) {
+                        if (!is_array($row)) continue;
+                        $code = trim((string)($row['code'] ?? ''));
+                        $ar   = trim((string)($row['ar'] ?? ''));
+                        $en   = trim((string)($row['en'] ?? ''));
+                        if ($code === '' || ($ar === '' && $en === '')) continue;
+                        $seenKey = mb_strtolower($code);
+                        if (isset($seen[$seenKey])) continue;
+                        $seen[$seenKey] = true;
+                        $clean[] = [
+                            'code' => $code,
+                            'ar'   => $ar !== '' ? $ar : $en,
+                            'en'   => $en !== '' ? $en : $ar,
+                        ];
+                    }
+                    if (!empty($clean)) {
+                        $cache = $clean;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // تبقى الافتراضية
+        }
+        return $cache;
+    }
+}
+
+if (!function_exists('ticketDepartmentLabel')) {
+    /** اسم القسم بلغة الواجهة، مع تسميات الأكواد القديمة كاحتياط */
+    function ticketDepartmentLabel(string $code): string
+    {
+        $code = trim($code);
+        if ($code === '') {
+            return '—';
+        }
+        $lang = function_exists('currentLang') ? currentLang() : 'ar';
+        foreach (ticketDepartments() as $dept) {
+            if (mb_strtolower($dept['code']) === mb_strtolower($code)) {
+                return $lang === 'en' ? $dept['en'] : $dept['ar'];
+            }
+        }
+        // أكواد قديمة غير موجودة بالقائمة الحالية (تذاكر سابقة)
+        $legacy = [
+            'field_it'    => 'tickets_team_field_it',
+            'maintenance' => 'tickets_team_maintenance',
+            'software'    => 'tickets_team_software',
+            'hardware'    => 'tickets_team_hardware',
+            'support'     => 'tickets_team_support',
+            'it'          => 'tickets_team_it',
+            'network'     => 'tickets_team_network',
+            'security'    => 'tickets_team_security',
+            'electricity' => 'tickets_team_electricity',
+        ];
+        $key = $legacy[mb_strtolower($code)] ?? null;
+        if ($key !== null && function_exists('t')) {
+            return t($key);
+        }
+        return $code;
+    }
+}
+
+if (!function_exists('ticketDepartmentOptions')) {
+    /** خيارات القائمة المنسدلة: code => label بلغة الواجهة */
+    function ticketDepartmentOptions(): array
+    {
+        $lang = function_exists('currentLang') ? currentLang() : 'ar';
+        $options = [];
+        foreach (ticketDepartments() as $dept) {
+            $options[$dept['code']] = $lang === 'en' ? $dept['en'] : $dept['ar'];
+        }
+        return $options;
+    }
+}
+
+if (!function_exists('slaHoursForPriority')) {
+    /** ساعات SLA حسب أولوية التذكرة (عربي/إنجليزي) مع رجوع للإعداد العام */
+    function slaHoursForPriority(?string $priority, ?array $settings = null): int
+    {
+        $s = $settings ?? suiteSettings();
+        $fallback = max(1, (int)($s['sla_hours'] ?? 24));
+        $p = mb_strtolower(trim((string)$priority));
+        $map = [
+            'critical' => 'sla_hours_critical', 'حرجة' => 'sla_hours_critical', 'عاجلة' => 'sla_hours_critical', 'urgent' => 'sla_hours_critical',
+            'high'     => 'sla_hours_high',     'عالية' => 'sla_hours_high',
+            'medium'   => 'sla_hours_medium',   'متوسطة' => 'sla_hours_medium', 'normal' => 'sla_hours_medium',
+            'low'      => 'sla_hours_low',      'منخفضة' => 'sla_hours_low', 'منخفض' => 'sla_hours_low',
+        ];
+        $key = $map[$p] ?? null;
+        if ($key === null) {
+            return $fallback;
+        }
+        $defaults = ['sla_hours_critical' => 4, 'sla_hours_high' => 24, 'sla_hours_medium' => 72, 'sla_hours_low' => 168];
+        $val = (int)($s[$key] ?? 0);
+        return $val > 0 ? max(1, min(2160, $val)) : $defaults[$key];
+    }
+}

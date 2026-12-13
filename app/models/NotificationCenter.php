@@ -31,8 +31,7 @@ class NotificationCenter
         }
 
         if (($this->settings['notify_sla'] ?? '1') === '1') {
-            $hours = max(1, (int)($this->settings['sla_hours'] ?? 24));
-            $alerts = array_merge($alerts, $this->checkTicketsSla($hours));
+            $alerts = array_merge($alerts, $this->checkTicketsSla());
         }
 
         if (($this->settings['notify_warranty'] ?? '1') === '1') {
@@ -104,7 +103,7 @@ class NotificationCenter
     /**
      * 2) فحص التذاكر المفتوحة التي اقتربت أو تجاوزت وقت SLA
      */
-    private function checkTicketsSla(int $slaHours): array
+    private function checkTicketsSla(): array
     {
         $out = [];
         try {
@@ -114,7 +113,14 @@ class NotificationCenter
             $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
             $hasPrio  = in_array('priority', $cols, true);
 
-            $warnThreshold = max(1, (int)floor($slaHours * 0.75)); // تنبيه عند 75% من وقت SLA
+            // أضيق حد تحذير بين الأولويات لجلب المرشحين، ثم يُحسب الحد لكل تذكرة حسب أولويتها
+            $allSla = [
+                max(1, (int)($this->settings['sla_hours_critical'] ?? 4)),
+                max(1, (int)($this->settings['sla_hours_high'] ?? ($this->settings['sla_hours'] ?? 24))),
+                max(1, (int)($this->settings['sla_hours_medium'] ?? 72)),
+                max(1, (int)($this->settings['sla_hours_low'] ?? 168)),
+            ];
+            $warnThreshold = max(1, (int)floor(min($allSla) * 0.75)); // تنبيه عند 75% من وقت SLA
 
             $selectPrio = $hasPrio ? "priority" : "'normal' AS priority";
             $this->db->query("SELECT id, `{$titleCol}` AS subj, status, {$selectPrio}, created_at,
@@ -123,12 +129,18 @@ class NotificationCenter
                               WHERE LOWER(COALESCE(status, '')) IN ('open', 'new', 'pending', 'in_progress', 'in progress', 'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل')
                                 AND TIMESTAMPDIFF(HOUR, created_at, NOW()) >= :warn_h
                               ORDER BY elapsed_hours DESC
-                              LIMIT 25");
+                              LIMIT 100");
             $this->db->bind(':warn_h', $warnThreshold);
             $rows = $this->db->resultSet() ?: [];
 
             foreach ($rows as $t) {
                 $elapsed  = (int)($t->elapsed_hours ?? 0);
+                $slaHours = function_exists('slaHoursForPriority')
+                    ? slaHoursForPriority((string)($t->priority ?? ''), $this->settings)
+                    : max(1, (int)($this->settings['sla_hours'] ?? 24));
+                if ($elapsed < max(1, (int)floor($slaHours * 0.75))) {
+                    continue;
+                }
                 $exceeded = ($elapsed >= $slaHours);
 
                 $out[] = [
@@ -141,6 +153,7 @@ class NotificationCenter
                     'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
                 ];
             }
+            $out = array_slice($out, 0, 25);
         } catch (Throwable $e) {}
         return $out;
     }
