@@ -12,12 +12,12 @@ if (!function_exists('h')) {
 $locId = (int)($data['id'] ?? 0);
 
 $typeLabels = [
-  'College'    => 'كلية / فرع رئيسي',
-  'Building'   => 'مبنى',
-  'Department' => 'قسم',
-  'Lab'        => 'معمل',
-  'Office'     => 'مكتب',
-  'Other'      => 'أخرى',
+  'College'    => t('locations_type_college'),
+  'Building'   => t('locations_type_building'),
+  'Department' => t('locations_type_department'),
+  'Lab'        => t('locations_type_lab'),
+  'Office'     => t('locations_type_office'),
+  'Other'      => t('locations_type_other'),
 ];
 
 $rolePerms = $data['rolePerms'] ?? [];
@@ -49,17 +49,17 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-geo-alt text-primary ms-2"></i> تعديل الموقع
+        <i class="bi bi-geo-alt text-primary ms-2"></i> <?= t('locations_edit_title') ?>
       </h1>
       <div class="page-sub d-flex align-items-center flex-wrap gap-2 mt-1">
-        <span>أنت تعدّل: <strong><?= h($data['name_ar'] ?? '') ?></strong></span>
+        <span><?= t('locations_editing_you') ?> <strong><?= h($data['name_ar'] ?? '') ?></strong></span>
         <span class="badgex info"><?= h($typeLabels[$currentType] ?? $currentType) ?></span>
       </div>
     </div>
 
     <div class="page-actions no-print">
       <a href="index.php?page=locations/index" class="btn btn-light border btn-soft">
-        <i class="bi bi-arrow-right ms-1"></i> رجوع للهيكل التنظيمي
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('locations_back_to_tree') ?>
       </a>
     </div>
   </div>
@@ -81,7 +81,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
       <div class="cardx">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-info-circle text-primary"></i>
-          <span>بيانات الموقع الأساسية</span>
+          <span><?= t('locations_basic_data') ?></span>
         </div>
 
         <div class="cardx-body">
@@ -91,19 +91,19 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
 
             <div class="row g-3">
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">الاسم (عربي) <span class="text-danger">*</span></label>
+                <label class="form-label fw-bold"><?= t('locations_name_ar') ?> <span class="text-danger">*</span></label>
                 <input class="form-control input-soft" name="name_ar"
                        value="<?= h($data['name_ar'] ?? '') ?>" required>
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">الاسم (إنجليزي) (اختياري)</label>
+                <label class="form-label fw-bold"><?= t('locations_name_en_optional') ?></label>
                 <input class="form-control input-soft ltr-input" name="name_en"
-                       value="<?= h($data['name_en'] ?? '') ?>" placeholder="Ex: IT Building A">
+                       value="<?= h($data['name_en'] ?? '') ?>" placeholder="<?= t('locations_name_en_placeholder_edit') ?>">
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">نوع المكان</label>
+                <label class="form-label fw-bold"><?= t('locations_type_label') ?></label>
                 <select class="form-select select-soft" name="type">
                   <?php foreach ($typeLabels as $val => $label): ?>
                     <option value="<?= h($val) ?>" <?= ($currentType === $val) ? 'selected' : '' ?>>
@@ -114,23 +114,23 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">يتبع لـ (الموقع الأب)</label>
+                <label class="form-label fw-bold"><?= t('locations_parent_label') ?></label>
                 <select class="form-select select-soft" name="parent_id">
-                  <option value="">— لا يوجد (مستوى أعلى) —</option>
+                  <option value=""><?= t('locations_parent_none') ?></option>
                   <?php foreach (($data['locations'] ?? []) as $l): ?>
                     <?php if ((int)$l->id === $locId) continue; ?>
                     <option value="<?= (int)$l->id ?>" <?= ((string)($data['parent_id'] ?? '') === (string)$l->id) ? 'selected' : '' ?>>
-                      <?= h($l->name_ar ?? ('موقع #' . $l->id)) ?>
+                      <?= h($l->name_ar ?? t('locations_fallback', ['id' => $l->id])) ?>
                     </option>
                   <?php endforeach; ?>
                 </select>
-                <div class="help">الكلية أو الفرع الرئيسي هو أعلى مستوى.</div>
+                <div class="help"><?= t('locations_parent_top_hint') ?></div>
               </div>
             </div>
 
             <div class="mt-3 pt-3 border-top">
               <button class="btn btn-primary btn-soft" type="submit">
-                <i class="bi bi-check2-circle ms-1"></i> حفظ بيانات الموقع
+                <i class="bi bi-check2-circle ms-1"></i> <?= t('locations_save_data') ?>
               </button>
             </div>
           </form>
@@ -142,12 +142,12 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-box-seam text-primary"></i>
-            <span>قطع الغيار في هذا الموقع</span>
+            <span><?= t('locations_spare_title') ?></span>
           </div>
 
           <a class="btn btn-sm btn-primary btn-soft no-print"
              href="index.php?page=spareparts/add&location_id=<?= $locId ?>">
-            <i class="bi bi-plus-lg ms-1"></i> إضافة قطعة لهذا الموقع
+            <i class="bi bi-plus-lg ms-1"></i> <?= t('locations_add_spare') ?>
           </a>
         </div>
 
@@ -156,25 +156,25 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
           <div class="row g-2 mb-3">
             <div class="col-6 col-sm-3">
               <div class="stat-tile">
-                <div class="td-muted small fw-semibold">إجمالي الأصناف</div>
+                <div class="td-muted small fw-semibold"><?= t('locations_spare_total_items') ?></div>
                 <div class="fs-5 fw-bold mt-1" dir="ltr"><?= $sp_items ?></div>
               </div>
             </div>
             <div class="col-6 col-sm-3">
               <div class="stat-tile">
-                <div class="td-muted small fw-semibold">إجمالي الكمية</div>
+                <div class="td-muted small fw-semibold"><?= t('locations_spare_total_qty') ?></div>
                 <div class="fs-5 fw-bold mt-1 text-primary" dir="ltr"><?= $sp_total ?></div>
               </div>
             </div>
             <div class="col-6 col-sm-3">
               <div class="stat-tile">
-                <div class="td-muted small fw-semibold">تحت الحد</div>
+                <div class="td-muted small fw-semibold"><?= t('locations_spare_below_min') ?></div>
                 <div class="fs-5 fw-bold mt-1 text-warning" dir="ltr"><?= $sp_low ?></div>
               </div>
             </div>
             <div class="col-6 col-sm-3">
               <div class="stat-tile">
-                <div class="td-muted small fw-semibold">نفد (0)</div>
+                <div class="td-muted small fw-semibold"><?= t('locations_spare_out_zero') ?></div>
                 <div class="fs-5 fw-bold mt-1 text-danger" dir="ltr"><?= $sp_zero ?></div>
               </div>
             </div>
@@ -183,7 +183,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
           <?php if (empty($spareStocks)): ?>
             <div class="text-center td-muted py-4">
               <i class="bi bi-box-seam fs-2 d-block mb-2 opacity-50"></i>
-              لا يوجد مخزون قطع غيار مربوط بهذا الموقع حالياً.
+              <?= t('locations_spare_empty') ?>
             </div>
           <?php else: ?>
             <div class="table-responsive">
@@ -191,11 +191,11 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>القطعة</th>
-                    <th>الكمية</th>
-                    <th>الحد الأدنى</th>
-                    <th>الحالة</th>
-                    <th class="text-center no-print">إجراءات سريعة</th>
+                    <th><?= t('locations_col_part') ?></th>
+                    <th><?= t('locations_col_qty') ?></th>
+                    <th><?= t('locations_col_min') ?></th>
+                    <th><?= t('locations_col_status') ?></th>
+                    <th class="text-center no-print"><?= t('locations_col_quick_actions') ?></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -208,11 +208,11 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                       $min  = (int)($sp->min_quantity ?? 0);
 
                       if ($qty <= 0) {
-                        $stCls = 'danger'; $stLbl = 'نفد';
+                        $stCls = 'danger'; $stLbl = t('locations_spare_status_out');
                       } elseif ($qty <= $min) {
-                        $stCls = 'warn';   $stLbl = 'تحت الحد';
+                        $stCls = 'warn';   $stLbl = t('locations_spare_below_min');
                       } else {
-                        $stCls = 'ok';     $stLbl = 'متوفر';
+                        $stCls = 'ok';     $stLbl = t('locations_spare_status_available');
                       }
                     ?>
                     <tr>
@@ -237,7 +237,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                             <input type="hidden" name="delta" value="1">
                             <input type="hidden" name="location_id" value="<?= $locId ?>">
                             <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                            <button type="submit" class="btn btn-sm btn-success" title="توريد +1">
+                            <button type="submit" class="btn btn-sm btn-success" title="<?= t('locations_spare_restock_one') ?>">
                               <i class="bi bi-plus-lg"></i>
                             </button>
                           </form>
@@ -249,23 +249,23 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                             <input type="hidden" name="delta" value="-1">
                             <input type="hidden" name="location_id" value="<?= $locId ?>">
                             <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                            <button type="submit" class="btn btn-sm btn-warning text-dark" title="صرف -1">
+                            <button type="submit" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_spare_issue_one') ?>">
                               <i class="bi bi-dash-lg"></i>
                             </button>
                           </form>
 
                           <!-- تعديل -->
-                          <a class="icon-btn text-primary" href="index.php?page=spareparts/edit&id=<?= $pid ?>" title="تعديل">
+                          <a class="icon-btn text-primary" href="index.php?page=spareparts/edit&id=<?= $pid ?>" title="<?= t('locations_edit_action') ?>">
                             <i class="bi bi-pencil"></i>
                           </a>
 
                           <!-- حذف -->
                           <form method="post" action="index.php?page=spareparts/delete" class="d-inline m-0"
-                                onsubmit="return confirm('متأكد تبغى تحذف القطعة؟');">
+                                onsubmit="return confirm(<?= json_encode(t('locations_spare_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                             <input type="hidden" name="id" value="<?= $pid ?>">
                             <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                            <button type="submit" class="icon-btn text-danger" title="حذف">
+                            <button type="submit" class="icon-btn text-danger" title="<?= t('locations_delete_action') ?>">
                               <i class="bi bi-trash"></i>
                             </button>
                           </form>
@@ -285,26 +285,26 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-arrow-left-right text-primary"></i>
-            <span>سجل حركات المخزون</span>
+            <span><?= t('locations_movements_title') ?></span>
           </div>
-          <span class="td-muted small">آخر 20 حركة على هذا الموقع</span>
+          <span class="td-muted small"><?= t('locations_movements_last20') ?></span>
         </div>
 
         <div class="cardx-body p-0">
           <?php if (empty($movements)): ?>
-            <div class="p-4 text-center td-muted">لا توجد حركات مسجلة حتى الآن.</div>
+            <div class="p-4 text-center td-muted"><?= t('locations_movements_empty') ?></div>
           <?php else: ?>
             <div class="table-responsive">
               <table class="table table-sm table-hover tablex align-middle mb-0">
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>القطعة</th>
-                    <th>الحركة</th>
-                    <th>الكمية</th>
-                    <th>المستخدم</th>
-                    <th>الوقت</th>
-                    <th>ملاحظة</th>
+                    <th><?= t('locations_col_part') ?></th>
+                    <th><?= t('locations_col_movement') ?></th>
+                    <th><?= t('locations_col_qty') ?></th>
+                    <th><?= t('locations_col_user') ?></th>
+                    <th><?= t('locations_col_time') ?></th>
+                    <th><?= t('locations_col_note') ?></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -315,16 +315,16 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                       $qtyAbs   = abs($delta);
                       $userName = trim((string)($m->user_name ?? ''));
                       $username = trim((string)($m->username ?? ''));
-                      $who      = $userName !== '' ? $userName : ($username !== '' ? $username : 'غير معروف');
+                      $who      = $userName !== '' ? $userName : ($username !== '' ? $username : t('locations_unknown_user'));
                     ?>
                     <tr>
                       <td class="td-muted small" dir="ltr"><?= (int)($m->id ?? 0) ?></td>
                       <td class="fw-bold"><?= h($m->part_name ?? '—') ?></td>
                       <td>
                         <?php if ($isIn): ?>
-                          <span class="badgex ok">توريد</span>
+                          <span class="badgex ok"><?= t('locations_movement_in') ?></span>
                         <?php else: ?>
-                          <span class="badgex warn">صرف</span>
+                          <span class="badgex warn"><?= t('locations_movement_out') ?></span>
                         <?php endif; ?>
                       </td>
                       <td class="fw-bold <?= $isIn ? 'text-success' : 'text-warning' ?>" dir="ltr">
@@ -347,14 +347,14 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
         <div class="card-header d-flex align-items-center justify-content-between">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-layers text-primary"></i>
-            <span>المواقع التابعة لهذا الموقع</span>
+            <span><?= t('locations_children_title') ?></span>
           </div>
           <span class="badgex muted"><?= count($children) ?></span>
         </div>
 
         <div class="cardx-body">
           <?php if (empty($children)): ?>
-            <div class="td-muted text-center py-2">لا توجد مواقع تابعة لهذا الموقع حالياً.</div>
+            <div class="td-muted text-center py-2"><?= t('locations_children_empty') ?></div>
           <?php else: ?>
             <div class="d-flex flex-column gap-2">
               <?php foreach ($children as $c): ?>
@@ -370,7 +370,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
             </div>
           <?php endif; ?>
           <div class="help mt-2">
-            <i class="bi bi-info-circle ms-1"></i> إضافة مواقع تابعة تتم من صفحة الهيكل التنظيمي الرئيسية عبر زر (+).
+            <i class="bi bi-info-circle ms-1"></i> <?= t('locations_children_hint') ?>
           </div>
         </div>
       </div>
@@ -380,22 +380,22 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
         <div class="card-header d-flex align-items-center justify-content-between">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-clock-history text-primary"></i>
-            <span>سجل آخر التعديلات</span>
+            <span><?= t('locations_audit_title') ?></span>
           </div>
-          <span class="td-muted small">آخر 20 عملية</span>
+          <span class="td-muted small"><?= t('locations_audit_last20') ?></span>
         </div>
 
         <div class="cardx-body p-0">
           <?php if (empty($audit)): ?>
-            <div class="p-4 text-center td-muted">لا يوجد سجل تعديلات حتى الآن.</div>
+            <div class="p-4 text-center td-muted"><?= t('locations_audit_empty') ?></div>
           <?php else: ?>
             <div class="table-responsive">
               <table class="table table-sm table-hover tablex mb-0">
                 <thead>
                   <tr>
-                    <th>الوقت</th>
-                    <th>المستخدم</th>
-                    <th>الإجراء</th>
+                    <th><?= t('locations_col_time') ?></th>
+                    <th><?= t('locations_col_user') ?></th>
+                    <th><?= t('locations_col_action') ?></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -421,17 +421,17 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
       <div class="cardx">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-shield-lock text-primary"></i>
-          <span>صلاحيات إدارة هذا الموقع</span>
+          <span><?= t('locations_perms_title') ?></span>
         </div>
 
         <div class="cardx-body">
           <?php if (!$canManage): ?>
             <div class="alert alert-warning mb-0">
-              <i class="bi bi-exclamation-triangle ms-1"></i> ليس لديك صلاحية لإدارة صلاحيات هذا الموقع.
+              <i class="bi bi-exclamation-triangle ms-1"></i> <?= t('locations_perms_no_access') ?>
             </div>
           <?php else: ?>
             <div class="help mt-0 mb-3">
-              حدّد من يملك صلاحية إدارة هذا الموقع (تحكم كامل، إضافة مواقع تابعة، تعديل، أو حذف).
+              <?= t('locations_perms_hint') ?>
             </div>
 
             <form method="post" action="index.php?page=locations/edit&id=<?= $locId ?>">
@@ -439,12 +439,12 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
               <input type="hidden" name="save_permissions" value="1">
 
               <div class="mb-3">
-                <div class="fw-bold mb-2">صلاحيات حسب الدور (Role)</div>
+                <div class="fw-bold mb-2"><?= t('locations_perms_by_role') ?></div>
 
                 <?php
                   $rolesUI = [
-                    'manager' => 'مدير (Manager)',
-                    'user'    => 'موظف (User)',
+                    'manager' => t('locations_role_manager_label'),
+                    'user'    => t('locations_role_user_label'),
                   ];
                   foreach ($rolesUI as $role => $label):
                 ?>
@@ -458,25 +458,25 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                       <div class="col-6">
                         <label class="form-check">
                           <input class="form-check-input" type="checkbox" name="role_<?= $role ?>_manage" <?= $getRole($role, 'can_manage') ? 'checked' : '' ?>>
-                          <span class="form-check-label small">تحكم كامل</span>
+                          <span class="form-check-label small"><?= t('locations_perm_manage') ?></span>
                         </label>
                       </div>
                       <div class="col-6">
                         <label class="form-check">
                           <input class="form-check-input" type="checkbox" name="role_<?= $role ?>_add" <?= $getRole($role, 'can_add_children') ? 'checked' : '' ?>>
-                          <span class="form-check-label small">إضافة مواقع تابعة</span>
+                          <span class="form-check-label small"><?= t('locations_perm_add_children') ?></span>
                         </label>
                       </div>
                       <div class="col-6">
                         <label class="form-check">
                           <input class="form-check-input" type="checkbox" name="role_<?= $role ?>_edit" <?= $getRole($role, 'can_edit') ? 'checked' : '' ?>>
-                          <span class="form-check-label small">تعديل</span>
+                          <span class="form-check-label small"><?= t('locations_edit_action') ?></span>
                         </label>
                       </div>
                       <div class="col-6">
                         <label class="form-check">
                           <input class="form-check-input" type="checkbox" name="role_<?= $role ?>_delete" <?= $getRole($role, 'can_delete') ? 'checked' : '' ?>>
-                          <span class="form-check-label small">حذف</span>
+                          <span class="form-check-label small"><?= t('locations_delete_action') ?></span>
                         </label>
                       </div>
                     </div>
@@ -486,15 +486,15 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
 
               <hr class="my-3">
 
-              <div class="fw-bold mb-2">إضافة / تحديث صلاحية لمستخدم معيّن</div>
+              <div class="fw-bold mb-2"><?= t('locations_perms_user_title') ?></div>
               <div class="row g-2 align-items-end">
                 <div class="col-12">
-                  <label class="form-label fw-bold small">اختر المستخدم (اختياري)</label>
+                  <label class="form-label fw-bold small"><?= t('locations_perms_choose_user_label') ?></label>
                   <select class="form-select select-soft" name="target_user_id">
-                    <option value="">— اختر المستخدم —</option>
+                    <option value=""><?= t('locations_perms_choose_user') ?></option>
                     <?php foreach ($users as $u): ?>
                       <?php
-                        $uLabel  = (string)($u->name ?? $u->username ?? $u->email ?? ('User #' . $u->id));
+                        $uLabel  = (string)($u->name ?? $u->username ?? $u->email ?? t('locations_user_fallback', ['id' => $u->id]));
                         $roleTxt = (string)($u->role ?? '');
                       ?>
                       <option value="<?= (int)$u->id ?>">
@@ -507,58 +507,58 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                 <div class="col-6">
                   <label class="form-check">
                     <input class="form-check-input" type="checkbox" name="user_manage">
-                    <span class="form-check-label small">تحكم كامل</span>
+                    <span class="form-check-label small"><?= t('locations_perm_manage') ?></span>
                   </label>
                 </div>
                 <div class="col-6">
                   <label class="form-check">
                     <input class="form-check-input" type="checkbox" name="user_add">
-                    <span class="form-check-label small">إضافة مواقع تابعة</span>
+                    <span class="form-check-label small"><?= t('locations_perm_add_children') ?></span>
                   </label>
                 </div>
                 <div class="col-6">
                   <label class="form-check">
                     <input class="form-check-input" type="checkbox" name="user_edit">
-                    <span class="form-check-label small">تعديل</span>
+                    <span class="form-check-label small"><?= t('locations_edit_action') ?></span>
                   </label>
                 </div>
                 <div class="col-6">
                   <label class="form-check">
                     <input class="form-check-input" type="checkbox" name="user_delete">
-                    <span class="form-check-label small">حذف</span>
+                    <span class="form-check-label small"><?= t('locations_delete_action') ?></span>
                   </label>
                 </div>
               </div>
 
               <div class="mt-3">
                 <button class="btn btn-primary btn-soft w-100" type="submit">
-                  <i class="bi bi-check2-circle ms-1"></i> حفظ إعدادات الصلاحيات
+                  <i class="bi bi-check2-circle ms-1"></i> <?= t('locations_perms_save') ?>
                 </button>
               </div>
 
               <hr class="my-3">
 
-              <div class="fw-bold mb-2">الصلاحيات المخصّصة للمستخدمين</div>
+              <div class="fw-bold mb-2"><?= t('locations_perms_custom_title') ?></div>
 
               <?php if (empty($userPerms)): ?>
-                <div class="td-muted small">لا توجد صلاحيات مخصّصة لمستخدمين حتى الآن.</div>
+                <div class="td-muted small"><?= t('locations_perms_custom_empty') ?></div>
               <?php else: ?>
                 <div class="table-responsive">
                   <table class="table table-sm table-hover tablex align-middle mb-0">
                     <thead>
                       <tr>
-                        <th>المستخدم</th>
-                        <th class="text-center" title="تحكم كامل">إدارة</th>
-                        <th class="text-center" title="إضافة تابع">إضافة</th>
-                        <th class="text-center" title="تعديل">تعديل</th>
-                        <th class="text-center" title="حذف">حذف</th>
+                        <th><?= t('locations_col_user') ?></th>
+                        <th class="text-center" title="<?= t('locations_perm_manage') ?>"><?= t('locations_perms_col_manage') ?></th>
+                        <th class="text-center" title="<?= t('locations_perms_col_add_title') ?>"><?= t('locations_perms_col_add') ?></th>
+                        <th class="text-center" title="<?= t('locations_edit_action') ?>"><?= t('locations_edit_action') ?></th>
+                        <th class="text-center" title="<?= t('locations_delete_action') ?>"><?= t('locations_delete_action') ?></th>
                         <th class="text-center"></th>
                       </tr>
                     </thead>
                     <tbody>
                       <?php foreach ($userPerms as $p): ?>
                         <?php
-                          $pName = (string)($p->name ?? $p->username ?? $p->email ?? ('User #' . $p->user_id));
+                          $pName = (string)($p->name ?? $p->username ?? $p->email ?? t('locations_user_fallback', ['id' => $p->user_id]));
                           $pSub  = (string)($p->email ?? $p->username ?? '');
                           $permIcon = function ($v): string {
                             return !empty($v)
@@ -582,8 +582,8 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                                     type="submit"
                                     name="remove_user_id"
                                     value="<?= (int)$p->user_id ?>"
-                                    title="حذف صلاحية المستخدم"
-                                    onclick="return confirm('حذف الصلاحية المخصّصة لهذا المستخدم؟');">
+                                    title="<?= t('locations_perms_remove_title') ?>"
+                                    onclick="return confirm(<?= json_encode(t('locations_perms_remove_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                               <i class="bi bi-trash"></i>
                             </button>
                           </td>

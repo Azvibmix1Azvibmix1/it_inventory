@@ -15,12 +15,12 @@
   }
 
   $typeLabels = [
-    'College'     => 'كلية / فرع رئيسي',
-    'Building'    => 'مبنى',
-    'Department'  => 'قسم',
-    'Lab'         => 'معمل',
-    'Office'      => 'مكتب',
-    'Other'       => 'أخرى',
+    'College'     => t('locations_type_college'),
+    'Building'    => t('locations_type_building'),
+    'Department'  => t('locations_type_department'),
+    'Lab'         => t('locations_type_lab'),
+    'Office'      => t('locations_type_office'),
+    'Other'       => t('locations_type_other'),
   ];
 
   $locations  = $data['locations'] ?? [];
@@ -37,12 +37,12 @@
 
   <div class="alert alert-info d-flex align-items-center justify-content-between flex-wrap gap-2">
     <div>
-      <strong>إضافة موقع جديد</strong>
-      <div class="hint mt-1">قم بإنشاء كلية/مبنى/قسم/معمل وربطه بموقع أب عند الحاجة.</div>
+      <strong><?= t('locations_add_title') ?></strong>
+      <div class="hint mt-1"><?= t('locations_add_subtitle') ?></div>
     </div>
 
     <a class="btn btn-outline-secondary" href="index.php?page=locations/index">
-      <i class="bi bi-arrow-right"></i> رجوع
+      <i class="bi bi-arrow-right"></i> <?= t('locations_back') ?>
     </a>
   </div>
 
@@ -50,7 +50,7 @@
     <div class="col-12 col-lg-8">
       <div class="card shadow-sm">
         <div class="card-header bg-dark text-white">
-          <i class="bi bi-geo-alt"></i> بيانات الموقع
+          <i class="bi bi-geo-alt"></i> <?= t('locations_data_title') ?>
         </div>
 
         <div class="card-body">
@@ -60,13 +60,13 @@
             <div class="row g-3">
 
               <div class="col-12 col-md-6">
-                <label class="form-label">الاسم (عربي) <span class="text-danger">*</span></label>
+                <label class="form-label"><?= t('locations_name_ar') ?> <span class="text-danger">*</span></label>
                 <input
                   type="text"
                   name="name_ar"
                   class="form-control <?php echo (!empty($name_err)) ? 'is-invalid' : ''; ?>"
                   value="<?php echo htmlspecialchars($name_ar); ?>"
-                  placeholder="مثال: كلية الحاسب"
+                  placeholder="<?= t('locations_name_ar_placeholder') ?>"
                   required
                 >
                 <?php if (!empty($name_err)): ?>
@@ -75,19 +75,19 @@
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label">الاسم (إنجليزي) (اختياري)</label>
+                <label class="form-label"><?= t('locations_name_en_optional') ?></label>
                 <input
                   type="text"
                   name="name_en"
                   class="form-control"
                   value="<?php echo htmlspecialchars($name_en); ?>"
-                  placeholder="Ex: Computer College"
+                  placeholder="<?= t('locations_name_en_placeholder') ?>"
                   style="direction:ltr;"
                 >
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label">نوع المكان</label>
+                <label class="form-label"><?= t('locations_type_label') ?></label>
                 <select name="type" class="form-select">
                   <?php foreach ($typeLabels as $k => $label): ?>
                     <option value="<?php echo htmlspecialchars($k); ?>" <?php echo ($type === $k) ? 'selected' : ''; ?>>
@@ -98,14 +98,14 @@
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label">يتبع لـ (الموقع الأب)</label>
+                <label class="form-label"><?= t('locations_parent_label') ?></label>
                 <select name="parent_id" class="form-select">
-                  <option value="">— بدون (مستوى أعلى) —</option>
+                  <option value=""><?= t('locations_parent_none_top') ?></option>
                   <?php foreach ($locations as $l): ?>
                     <?php
                       $id = (int)($l->id ?? 0);
                       if ($id <= 0) continue;
-                      $label = $l->name_ar ?? ($l->name ?? ('موقع #'.$id));
+                      $label = $l->name_ar ?? ($l->name ?? t('locations_fallback', ['id' => $id]));
                       $sel = ((string)$parent_id === (string)$id) ? 'selected' : '';
                     ?>
                     <option value="<?php echo $id; ?>" <?php echo $sel; ?>>
@@ -115,16 +115,16 @@
                 </select>
 
                 <div class="hint mt-2">
-                  اتركه “بدون” إذا كان هذا مستوى أعلى (مثل كلية/فرع رئيسي)، أو اختر موقعًا ليكون هذا الموقع تابعًا له.
+                  <?= t('locations_parent_hint') ?>
                 </div>
               </div>
 
             </div>
 
             <div class="d-flex gap-2 justify-content-end mt-4">
-              <a class="btn btn-outline-dark" href="index.php?page=locations/index">إلغاء</a>
+              <a class="btn btn-outline-dark" href="index.php?page=locations/index"><?= t('locations_cancel') ?></a>
               <button class="btn btn-success btn-save" type="submit">
-                <i class="bi bi-check2-circle"></i> حفظ الموقع
+                <i class="bi bi-check2-circle"></i> <?= t('locations_save') ?>
               </button>
             </div>
 

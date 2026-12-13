@@ -5,36 +5,36 @@
     <div class="col-md-4 mb-4">
         <div class="card shadow-sm">
             <div class="card-header bg-primary text-white">
-                <i class="fa fa-map-marker-alt"></i> إضافة موقع جديد
+                <i class="fa fa-map-marker-alt"></i> <?= t('locations_add_title') ?>
             </div>
             <div class="card-body">
                 <form action="<?php echo URLROOT; ?>/index.php?page=locations/add" method="post">
                     
                     <div class="mb-3">
-                        <label>الاسم (English)</label>
-                        <input type="text" name="name_en" class="form-control" placeholder="e.g. College of Science" required>
+                        <label><?= t('locations_admin_name_en') ?></label>
+                        <input type="text" name="name_en" class="form-control" placeholder="<?= t('locations_admin_name_en_placeholder') ?>" required>
                     </div>
 
                     <div class="mb-3">
-                        <label>الاسم (عربي)</label>
-                        <input type="text" name="name_ar" class="form-control text-end" placeholder="مثال: كلية العلوم" required>
+                        <label><?= t('locations_name_ar') ?></label>
+                        <input type="text" name="name_ar" class="form-control text-end" placeholder="<?= t('locations_admin_name_ar_placeholder') ?>" required>
                     </div>
 
                     <div class="mb-3">
-                        <label>النوع</label>
+                        <label><?= t('locations_admin_type_label') ?></label>
                         <select name="type" class="form-select">
-                            <option value="college">College (كلية)</option>
-                            <option value="branch">Branch (فرع)</option>
-                            <option value="building">Building (مبنى)</option>
-                            <option value="lab">Lab (معمل)</option>
-                            <option value="office">Office (مكتب)</option>
+                            <option value="college"><?= t('locations_admin_type_college') ?></option>
+                            <option value="branch"><?= t('locations_admin_type_branch') ?></option>
+                            <option value="building"><?= t('locations_admin_type_building') ?></option>
+                            <option value="lab"><?= t('locations_admin_type_lab') ?></option>
+                            <option value="office"><?= t('locations_admin_type_office') ?></option>
                         </select>
                     </div>
 
                     <div class="mb-3">
-                        <label>تابع لـ (الموقع الرئيسي)</label>
+                        <label><?= t('locations_admin_parent_label') ?></label>
                         <select name="parent_id" class="form-select">
-                            <option value="">-- مستوى رئيسي --</option>
+                            <option value=""><?= t('locations_admin_parent_none') ?></option>
                             <?php if(!empty($data['locations'])): ?>
                                 <?php foreach($data['locations'] as $loc): ?>
                                     <?php if($loc['type'] == 'college' || $loc['type'] == 'branch' || $loc['type'] == 'building'): ?>
@@ -48,7 +48,7 @@
                     </div>
 
                     <div class="d-grid">
-                        <button type="submit" class="btn btn-success">حفظ الموقع</button>
+                        <button type="submit" class="btn btn-success"><?= t('locations_save') ?></button>
                     </div>
                 </form>
             </div>
@@ -61,18 +61,18 @@
 
         <div class="card shadow-sm">
             <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-                <span><i class="fa fa-sitemap"></i> هيكلية المواقع</span>
-                <span class="badge bg-light text-dark"><?php echo count($data['locations']); ?> مواقع</span>
+                <span><i class="fa fa-sitemap"></i> <?= t('locations_admin_tree_title') ?></span>
+                <span class="badge bg-light text-dark"><?php echo t('locations_admin_count', ['count' => count($data['locations'])]); ?></span>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
                     <table class="table table-hover align-middle">
                         <thead class="table-light">
                             <tr>
-                                <th>اسم الموقع</th>
-                                <th>النوع</th>
-                                <th>تابع لـ</th>
-                                <th class="text-center">إجراءات</th>
+                                <th><?= t('locations_admin_col_name') ?></th>
+                                <th><?= t('locations_admin_type_label') ?></th>
+                                <th><?= t('locations_admin_col_parent') ?></th>
+                                <th class="text-center"><?= t('locations_admin_col_actions') ?></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -98,14 +98,14 @@
                                     
                                     <td class="text-center">
                                         <div class="btn-group" role="group">
-                                            <a href="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo $loc['id']; ?>" class="btn btn-sm btn-warning text-dark" title="تعديل">
+                                            <a href="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo $loc['id']; ?>" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_edit_action') ?>">
                                                 <i class="fa fa-edit"></i>
                                             </a>
                                             
                                             <a href="<?php echo URLROOT; ?>/index.php?page=locations/delete&id=<?php echo $loc['id']; ?>" 
                                                class="btn btn-sm btn-danger" 
-                                               onclick="return confirm('هل أنت متأكد من حذف هذا الموقع؟\nتحذير: لا يمكن حذف موقع يحتوي على أجهزة أو مواقع فرعية.');"
-                                               title="حذف">
+                                               onclick="return confirm(<?= json_encode(t('locations_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);"
+                                               title="<?= t('locations_delete_action') ?>">
                                                 <i class="fa fa-trash"></i>
                                             </a>
                                         </div>
@@ -115,7 +115,7 @@
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="4" class="text-center text-muted py-3">لا توجد مواقع مضافة بعد.</td>
+                                    <td colspan="4" class="text-center text-muted py-3"><?= t('locations_admin_empty') ?></td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>

@@ -52,12 +52,12 @@ $rootsCount     = count($kids[0] ?? []);
 
 // ===== Type labels, icons & badge styles =====
 $typeLabels = [
-  'College'    => 'كلية / فرع رئيسي',
-  'Building'   => 'مبنى',
-  'Department' => 'قسم',
-  'Lab'        => 'معمل',
-  'Office'     => 'مكتب',
-  'Other'      => 'أخرى',
+  'College'    => t('locations_type_college'),
+  'Building'   => t('locations_type_building'),
+  'Department' => t('locations_type_department'),
+  'Lab'        => t('locations_type_lab'),
+  'Office'     => t('locations_type_office'),
+  'Other'      => t('locations_type_other'),
 ];
 
 $typeIcons = [
@@ -106,7 +106,7 @@ $renderNode = function (int $id, int $depth = 0) use (
   $hasKids  = !empty($childIds);
 
   $name = trim((string)($loc->name_ar ?? ''));
-  if ($name === '') $name = 'موقع #' . $id;
+  if ($name === '') $name = t('locations_fallback', ['id' => $id]);
 
   $type = trim((string)($loc->type ?? 'Other'));
   if ($type === '') $type = 'Other';
@@ -137,7 +137,7 @@ $renderNode = function (int $id, int $depth = 0) use (
           data-bs-target="#<?= h($collapseId) ?>"
           aria-expanded="false"
           aria-controls="<?= h($collapseId) ?>"
-          title="<?= $hasKids ? 'عرض/إخفاء المواقع التابعة' : '' ?>"
+          title="<?= $hasKids ? t('locations_toggle_children') : '' ?>"
           <?= $hasKids ? '' : 'tabindex="-1" aria-hidden="true"' ?>
         >
           <i class="bi bi-chevron-down"></i>
@@ -155,7 +155,7 @@ $renderNode = function (int $id, int $depth = 0) use (
             <span class="td-muted small" dir="ltr">ID: <?= (int)$id ?></span>
             <span class="badgex <?= h($badgeCls) ?>"><?= h($typeLabel) ?></span>
             <?php if ($hasKids): ?>
-              <span class="td-muted small">(<?= count($childIds) ?> تابع)</span>
+              <span class="td-muted small"><?= t('locations_children_count', ['count' => count($childIds)]) ?></span>
             <?php endif; ?>
           </div>
         </div>
@@ -166,7 +166,7 @@ $renderNode = function (int $id, int $depth = 0) use (
           <button
             class="icon-btn text-success"
             type="button"
-            title="إضافة موقع تابع"
+            title="<?= t('locations_add_child') ?>"
             data-set-parent="<?= (int)$id ?>"
           >
             <i class="bi bi-plus-lg"></i>
@@ -174,16 +174,16 @@ $renderNode = function (int $id, int $depth = 0) use (
         <?php endif; ?>
 
         <?php if ($canEdit): ?>
-          <a class="icon-btn text-primary" title="تعديل" href="<?= h(buildUrl('locations/edit', ['id' => $id])) ?>">
+          <a class="icon-btn text-primary" title="<?= t('locations_edit_action') ?>" href="<?= h(buildUrl('locations/edit', ['id' => $id])) ?>">
             <i class="bi bi-pencil"></i>
           </a>
         <?php endif; ?>
 
         <?php if ($canDelete): ?>
           <form method="post" action="<?= h(buildUrl('locations/delete', ['id' => $id])) ?>" class="m-0 d-inline"
-                onsubmit="return confirm('تأكيد حذف الموقع؟');">
+                onsubmit="return confirm(<?= json_encode(t('locations_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-            <button class="icon-btn text-danger" type="submit" title="حذف">
+            <button class="icon-btn text-danger" type="submit" title="<?= t('locations_delete_action') ?>">
               <i class="bi bi-trash"></i>
             </button>
           </form>
@@ -209,22 +209,22 @@ $renderNode = function (int $id, int $depth = 0) use (
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-geo-alt text-primary ms-2"></i> إدارة الهيكل التنظيمي والمواقع
+        <i class="bi bi-geo-alt text-primary ms-2"></i> <?= t('locations_index_title') ?>
       </h1>
-      <div class="page-sub">قم ببناء الهيكل: أضف الكليات ثم المباني التابعة لها، ثم الأقسام والمعامل والمكاتب.</div>
+      <div class="page-sub"><?= t('locations_index_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <button class="btn btn-light border btn-soft" type="button" onclick="openAll()">
-        <i class="bi bi-arrows-expand ms-1"></i> فتح الكل
+        <i class="bi bi-arrows-expand ms-1"></i> <?= t('locations_expand_all') ?>
       </button>
       <button class="btn btn-light border btn-soft" type="button" onclick="closeAll()">
-        <i class="bi bi-arrows-collapse ms-1"></i> إغلاق الكل
+        <i class="bi bi-arrows-collapse ms-1"></i> <?= t('locations_collapse_all') ?>
       </button>
 
       <?php if ($canAddRoot): ?>
         <a class="btn btn-primary btn-soft" href="#addForm">
-          <i class="bi bi-plus-lg ms-1"></i> إضافة موقع جديد
+          <i class="bi bi-plus-lg ms-1"></i> <?= t('locations_add_title') ?>
         </a>
       <?php endif; ?>
     </div>
@@ -240,19 +240,19 @@ $renderNode = function (int $id, int $depth = 0) use (
   <?php if (!empty($flash)): ?>
     <div class="alert alert-info alert-dismissible fade show" role="alert">
       <?= h($flash) ?>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= t('locations_close') ?>"></button>
     </div>
   <?php endif; ?>
 
   <?php if (!empty($errors) && is_array($errors)): ?>
     <div class="alert alert-danger alert-dismissible fade show" role="alert">
-      <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle ms-1"></i> يوجد أخطاء:</div>
+      <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle ms-1"></i> <?= t('locations_errors_title') ?></div>
       <ul class="m-0">
         <?php foreach ($errors as $e): ?>
           <li><?= h($e) ?></li>
         <?php endforeach; ?>
       </ul>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= t('locations_close') ?>"></button>
     </div>
   <?php endif; ?>
 
@@ -261,10 +261,10 @@ $renderNode = function (int $id, int $depth = 0) use (
     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-plus-circle text-primary"></i>
-        <span>إضافة موقع جديد</span>
+        <span><?= t('locations_add_title') ?></span>
       </div>
       <?php if (!$canAddRoot): ?>
-        <span class="td-muted small">إضافة مستوى أعلى (بدون أب) للمدير/السوبر أدمن فقط.</span>
+        <span class="td-muted small"><?= t('locations_add_root_note') ?></span>
       <?php endif; ?>
     </div>
 
@@ -274,12 +274,12 @@ $renderNode = function (int $id, int $depth = 0) use (
 
         <div class="row g-3 align-items-end">
           <div class="col-lg-4 col-md-6">
-            <label class="form-label fw-bold" for="parent_id">يتبع لـ (الموقع الأب)</label>
+            <label class="form-label fw-bold" for="parent_id"><?= t('locations_parent_label') ?></label>
             <select id="parent_id" name="parent_id" class="form-select select-soft">
               <?php if ($canAddRoot): ?>
-                <option value="0">— لا يوجد (مستوى أعلى) —</option>
+                <option value="0"><?= t('locations_parent_none') ?></option>
               <?php else: ?>
-                <option value="">— اختر الموقع الأب —</option>
+                <option value=""><?= t('locations_parent_choose') ?></option>
               <?php endif; ?>
 
               <?php foreach ($flat as $row): ?>
@@ -287,7 +287,7 @@ $renderNode = function (int $id, int $depth = 0) use (
                   [$pid, $depth] = $row;
                   $p     = $byId[$pid] ?? null;
                   $pName = $p ? trim((string)($p->name_ar ?? '')) : '';
-                  if ($pName === '') $pName = 'موقع #' . (int)$pid;
+                  if ($pName === '') $pName = t('locations_fallback', ['id' => (int)$pid]);
                   $pref = str_repeat('— ', (int)$depth);
                 ?>
                 <option value="<?= (int)$pid ?>">
@@ -295,11 +295,11 @@ $renderNode = function (int $id, int $depth = 0) use (
                 </option>
               <?php endforeach; ?>
             </select>
-            <div class="td-muted small mt-1">الكلية أو الفرع الرئيسي هو أعلى مستوى.</div>
+            <div class="td-muted small mt-1"><?= t('locations_parent_top_hint') ?></div>
           </div>
 
           <div class="col-lg-3 col-md-6">
-            <label class="form-label fw-bold">نوع المكان</label>
+            <label class="form-label fw-bold"><?= t('locations_type_label') ?></label>
             <select name="type" class="form-select select-soft">
               <?php foreach ($typeLabels as $k => $label): ?>
                 <option value="<?= h($k) ?>"><?= h($label) ?></option>
@@ -308,18 +308,18 @@ $renderNode = function (int $id, int $depth = 0) use (
           </div>
 
           <div class="col-lg-3 col-md-6">
-            <label class="form-label fw-bold">الاسم (عربي) <span class="text-danger">*</span></label>
-            <input name="name_ar" class="form-control input-soft" required placeholder="مثال: كلية الحاسب">
+            <label class="form-label fw-bold"><?= t('locations_name_ar') ?> <span class="text-danger">*</span></label>
+            <input name="name_ar" class="form-control input-soft" required placeholder="<?= t('locations_name_ar_placeholder') ?>">
           </div>
 
           <div class="col-lg-2 col-md-6">
-            <label class="form-label fw-bold">الاسم (إنجليزي)</label>
-            <input name="name_en" class="form-control input-soft" dir="ltr" placeholder="Optional">
+            <label class="form-label fw-bold"><?= t('locations_name_en') ?></label>
+            <input name="name_en" class="form-control input-soft" dir="ltr" placeholder="<?= t('locations_name_en_optional_placeholder') ?>">
           </div>
 
           <div class="col-12">
             <button class="btn btn-primary btn-soft" type="submit">
-              <i class="bi bi-check2-circle ms-1"></i> حفظ الموقع
+              <i class="bi bi-check2-circle ms-1"></i> <?= t('locations_save') ?>
             </button>
           </div>
         </div>
@@ -332,23 +332,23 @@ $renderNode = function (int $id, int $depth = 0) use (
     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-diagram-3 text-primary"></i>
-        <span>شجرة الهيكل التنظيمي</span>
+        <span><?= t('locations_tree_title') ?></span>
       </div>
       <div class="d-flex gap-2">
-        <span class="badgex info">المستويات الرئيسية: <?= $rootsCount ?></span>
-        <span class="badgex muted">إجمالي المواقع: <?= $totalLocations ?></span>
+        <span class="badgex info"><?= t('locations_roots_count', ['count' => $rootsCount]) ?></span>
+        <span class="badgex muted"><?= t('locations_total_count', ['count' => $totalLocations]) ?></span>
       </div>
     </div>
 
     <div class="cardx-body">
       <div class="td-muted small mb-3">
-        <i class="bi bi-info-circle ms-1"></i> اضغط السهم لعرض أو إخفاء المواقع التابعة، أو زر (+) لإضافة موقع فرعي مباشرة.
+        <i class="bi bi-info-circle ms-1"></i> <?= t('locations_tree_hint') ?>
       </div>
 
       <?php if (empty($kids[0])): ?>
         <div class="text-center td-muted py-5">
           <i class="bi bi-geo-alt fs-1 d-block mb-2 opacity-50"></i>
-          لا توجد مواقع مضافة حتى الآن.
+          <?= t('locations_empty') ?>
         </div>
       <?php else: ?>
         <?php foreach ($kids[0] as $rootId): ?>
