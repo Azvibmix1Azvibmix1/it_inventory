@@ -89,7 +89,7 @@ class DashboardController extends Controller
     }
 
     $data = [
-      'title'            => 'لوحة التحكم',
+      'title'            => function_exists('t') ? t('nav.dashboard') : 'لوحة التحكم',
       'assets_count'     => $assets_count,
       'tickets_count'    => $open_tickets,
       'users_count'      => $users_count,
