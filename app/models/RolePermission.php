@@ -25,12 +25,26 @@ class RolePermission
         return $r !== '' ? $r : 'user';
     }
 
+    /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
+    private const SCHEMA_VERSION = '2';
+
     public function ensureTablesAndSeed(): void
     {
         if (self::$bootstrapped) {
             return;
         }
         self::$bootstrapped = true;
+
+        // طريق مختصر: إذا البنية محدّثة، تخطَّ كل فحوصات DDL والتنظيف
+        try {
+            $this->db->query("SELECT setting_value FROM system_settings WHERE setting_key = 'rbac_schema_version' LIMIT 1");
+            $row = $this->db->single();
+            if ($row && (string)($row->setting_value ?? '') === self::SCHEMA_VERSION) {
+                return;
+            }
+        } catch (Throwable $e) {
+            // جدول الإعدادات غير موجود بعد — أكمل التهيئة الكاملة
+        }
 
         try {
             // 1) إنشاء الجداول بالبنية الحديثة إن لم تكن موجودة أصلاً
@@ -99,6 +113,20 @@ class RolePermission
             if ($legacyFound || $rpCount === 0) {
                 $this->seedDefaultRolePermissions();
             }
+
+            // ختم نسخة البنية حتى لا يتكرر الفحص مع كل طلب
+            try {
+                $this->db->query("CREATE TABLE IF NOT EXISTS `system_settings` (
+                    `setting_key` VARCHAR(100) PRIMARY KEY,
+                    `setting_value` TEXT NULL,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $this->db->execute();
+                $this->db->query("INSERT INTO system_settings (setting_key, setting_value) VALUES ('rbac_schema_version', :v)
+                                  ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+                $this->db->bind(':v', self::SCHEMA_VERSION);
+                $this->db->execute();
+            } catch (Throwable $e) {}
         } catch (Throwable $e) {
             error_log('[RolePermission::ensureTablesAndSeed] ' . $e->getMessage());
         }
