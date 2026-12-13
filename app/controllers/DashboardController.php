@@ -108,7 +108,7 @@ class DashboardController extends Controller
   public function add_announcement()
   {
     if (function_exists('requireCan')) {
-      requireCan('settings.manage', 'dashboard/index');
+      requireCan('settings.edit', 'dashboard/index');
     }
   }
 }

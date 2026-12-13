@@ -315,7 +315,7 @@ class ImportController extends Controller
     public function commit()
     {
         if (function_exists('requireCan')) {
-            requireCan('import.approve', 'import/assets');
+            requireCan('import.commit', 'import/assets');
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

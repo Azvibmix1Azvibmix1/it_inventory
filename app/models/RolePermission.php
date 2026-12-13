@@ -61,7 +61,7 @@ class RolePermission
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            $this->db->query("CREATE TABLE IF NOT EXISTS `role_locations` (
+            $this->db->query("CREATE TABLE IF NOT EXISTS `role_location_scopes` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 `role_slug` VARCHAR(64) NOT NULL,
                 `location_id` INT NOT NULL,
@@ -92,10 +92,11 @@ class RolePermission
                 $this->seedDefaults();
             }
 
-            // 4) إعادة تعبئة role_permissions بشكل مستقل إذا أصبح فارغاً بعد الترحيل
+            // 4) تنظيف مفاتيح قديمة خارج الكتالوج + إعادة زراعة الأدوار الجاهزة كاملة
+            $legacyFound = $this->cleanupLegacyPermissionKeys();
             $this->db->query("SELECT COUNT(*) AS cnt FROM `role_permissions`");
             $rpCount = (int)($this->db->single()->cnt ?? 0);
-            if ($rpCount === 0) {
+            if ($legacyFound || $rpCount === 0) {
                 $this->seedDefaultRolePermissions();
             }
         } catch (Throwable $e) {
@@ -286,16 +287,48 @@ class RolePermission
     }
 
     /**
+     * حذف صفوف role_permissions ذات مفاتيح قديمة خارج الكتالوج الحالي.
+     * يرجع true إذا وُجدت مفاتيح قديمة (تستدعي إعادة زراعة كاملة).
+     */
+    private function cleanupLegacyPermissionKeys(): bool
+    {
+        try {
+            $this->db->query("SELECT DISTINCT perm_key FROM `role_permissions`");
+            $rows = $this->db->resultSet() ?: [];
+            $valid = self::allPermissionKeys();
+            $legacy = [];
+            foreach ($rows as $r) {
+                $k = (string)(is_object($r) ? ($r->perm_key ?? '') : ($r['perm_key'] ?? ''));
+                if ($k !== '' && !in_array($k, $valid, true)) {
+                    $legacy[] = $k;
+                }
+            }
+            if (!$legacy) {
+                return false;
+            }
+            $placeholders = [];
+            foreach ($legacy as $i => $k) {
+                $placeholders[] = ':lk' . $i;
+            }
+            $this->db->query("DELETE FROM `role_permissions` WHERE perm_key IN (" . implode(',', $placeholders) . ")");
+            foreach ($legacy as $i => $k) {
+                $this->db->bind(':lk' . $i, $k);
+            }
+            $this->db->execute();
+            self::$permCache = [];
+            return true;
+        } catch (Throwable $e) {
+            error_log('[RolePermission cleanupLegacy] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * زراعة الصلاحيات الافتراضية للأدوار الجاهزة السبعة إذا كان جدول role_permissions فارغاً
      */
     public function seedDefaultRolePermissions(): void
     {
-        $allKeys = [];
-        foreach (self::modulesCatalog() as $modKey => $mod) {
-            foreach (array_keys($mod['perms'] ?? []) as $actionKey) {
-                $allKeys[] = "{$modKey}.{$actionKey}";
-            }
-        }
+        $allKeys = self::allPermissionKeys();
 
         $defaultsMap = [
             'superadmin' => $allKeys,
@@ -469,39 +502,8 @@ class RolePermission
             $this->db->execute();
         }
 
-        // 3) زراعة صلاحيات كل دور جاهز
-        $allKeys = self::allPermissionKeys();
-        $rolePermsMap = [
-            'superadmin' => $allKeys,
-            'manager' => array_values(array_filter($allKeys, fn($k) => $k !== 'settings.roles')),
-            'technician' => [
-                'assets.view', 'assets.edit',
-                'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
-                'spare_parts.view', 'spare_parts.adjust',
-                'licenses.view',
-                'stocktake.view', 'stocktake.edit',
-            ],
-            'storekeeper' => [
-                'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
-                'assets.view', 'reports.view', 'reports.export',
-            ],
-            'stock_auditor' => [
-                'assets.view',
-                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete',
-                'reports.view', 'reports.export',
-            ],
-            'auditor' => [
-                'assets.view', 'tickets.view', 'spare_parts.view', 'licenses.view',
-                'stocktake.view', 'reports.view', 'reports.export', 'locations.view', 'users.view',
-            ],
-            'user' => [
-                'assets.view', 'tickets.view', 'tickets.create',
-            ],
-        ];
-
-        foreach ($rolePermsMap as $slug => $perms) {
-            $this->replaceRolePermissions($slug, $perms);
-        }
+        // 3) زراعة صلاحيات كل دور جاهز (خريطة واحدة موحدة)
+        $this->seedDefaultRolePermissions();
     }
 
     public function getRoles(): array
