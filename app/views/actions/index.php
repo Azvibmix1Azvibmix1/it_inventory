@@ -181,14 +181,16 @@ $actionLabels = [
         <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
 
-      <div class="modal-body p-0">
-        <div class="table-responsive">
-          <table class="table table-bordered align-middle mb-0">
+      <div class="modal-body">
+        <div id="diffSummary" class="d-flex flex-wrap gap-2 mb-3"></div>
+        <div id="diffLists" class="row g-3"></div>
+        <div class="table-responsive mt-3" id="diffTableWrap">
+          <table class="table table-bordered align-middle mb-0 small">
             <thead>
               <tr>
                 <th style="width: 26%;">الحقل المعدّل</th>
-                <th style="width: 37%;" class="text-danger">القيمة السابقة (قبل)</th>
-                <th style="width: 37%;" class="text-success">القيمة الجديدة (بعد)</th>
+                <th style="width: 37%;" class="text-danger">قبل</th>
+                <th style="width: 37%;" class="text-success">بعد</th>
               </tr>
             </thead>
             <tbody id="diffTableBody"></tbody>
@@ -235,14 +237,49 @@ document.addEventListener('DOMContentLoaded', function () {
 
     metaEl.textContent = `${item} — بواسطة: ${user} (${time})`;
 
-    const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
-    tbodyEl.innerHTML = keys.map(k => `
-      <tr>
-        <td class="fw-bold">${esc(k)}</td>
-        <td class="bg-danger-subtle text-danger-emphasis">${esc(before[k] ?? '—')}</td>
-        <td class="bg-success-subtle text-success-emphasis fw-bold">${esc(after[k] ?? '—')}</td>
-      </tr>
-    `).join('');
+    const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
+      .filter(k => !k.startsWith('_') && !['المضافة', 'المسحوبة'].includes(k));
+
+    const splitList = v => (!v || v === 'لا يوجد') ? [] : String(v).split(/[,،]/).map(x => x.trim()).filter(Boolean);
+    const added = splitList(after['المضافة']);
+    const removed = splitList(before['المسحوبة']);
+
+    const summaryEl = document.getElementById('diffSummary');
+    const listsEl = document.getElementById('diffLists');
+    summaryEl.innerHTML = [
+      before['عدد الصلاحيات'] ? `<span class="badge bg-danger-subtle text-danger border">قبل: ${esc(before['عدد الصلاحيات'])}</span>` : '',
+      after['عدد الصلاحيات'] ? `<span class="badge bg-success-subtle text-success border">بعد: ${esc(after['عدد الصلاحيات'])}</span>` : '',
+      added.length ? `<span class="badge bg-success">+${added.length} مضافة</span>` : '',
+      removed.length ? `<span class="badge bg-danger">-${removed.length} مسحوبة</span>` : '',
+      (!added.length && !removed.length) ? '<span class="badge bg-secondary-subtle text-body border">بدون تغيير بالصلاحيات</span>' : ''
+    ].join('');
+
+    const listCard = (title, items, cls, icon) => items.length ? `
+      <div class="col-md-6"><div class="border rounded-3 p-2 h-100">
+        <div class="fw-bold small mb-2 ${cls}"><i class="bi ${icon} ms-1"></i>${title} (${items.length})</div>
+        <div class="d-flex flex-wrap gap-1">${items.map(i => `<span class="badge ${cls === 'text-success' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'} border">${esc(i)}</span>`).join('')}</div>
+      </div></div>` : '';
+    listsEl.innerHTML = listCard('صلاحيات مضافة', added, 'text-success', 'bi-plus-circle')
+                      + listCard('صلاحيات مسحوبة', removed, 'text-danger', 'bi-dash-circle');
+
+    // لباقي أقسام الموقع: بطاقة لكل حقل تغيّر، قبل بالأحمر وبعد بالأخضر
+    const changed = keys.filter(k => String(before[k] ?? '') !== String(after[k] ?? ''));
+    if (!added.length && !removed.length) {
+      summaryEl.innerHTML = changed.length
+        ? `<span class="badge bg-primary">${changed.length} حقل تغيّر</span>`
+        : '<span class="badge bg-secondary-subtle text-body border">بدون تغييرات مسجلة</span>';
+      listsEl.innerHTML = changed.map(k => `
+        <div class="col-md-6"><div class="border rounded-3 p-2 h-100">
+          <div class="fw-bold small mb-2">${esc(k)}</div>
+          <div class="d-flex flex-wrap align-items-center gap-1 small">
+            <span class="badge bg-danger-subtle text-danger border text-wrap text-start">${esc(before[k] ?? '—')}</span>
+            <i class="bi bi-arrow-left text-muted"></i>
+            <span class="badge bg-success-subtle text-success border text-wrap text-start fw-bold">${esc(after[k] ?? '—')}</span>
+          </div>
+        </div></div>`).join('');
+    }
+    document.getElementById('diffTableWrap').style.display = 'none';
+    tbodyEl.innerHTML = '';
 
     if (window.bootstrap && bootstrap.Modal) {
       bootstrap.Modal.getOrCreateInstance(modalEl).show();
