@@ -104,9 +104,9 @@ class SettingsController extends Controller
                 );
             }
 
-            flash('settings_msg', 'تم حفظ إعدادات الإشعارات والتنبيهات بنجاح');
+            flash('settings_msg', t('msg_settings_saved'));
         } else {
-            flash('settings_msg', 'حدث خطأ أثناء حفظ الإعدادات', 'alert alert-danger');
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
         redirect('index.php?page=settings/index');
@@ -130,7 +130,7 @@ class SettingsController extends Controller
         }
 
         if (!class_exists('NotificationCenter')) {
-            flash('settings_msg', 'ملف NotificationCenter.php غير موجود في مجلد models', 'alert alert-danger');
+            flash('settings_msg', t('msg_settings_center_missing'), 'alert alert-danger');
             redirect('index.php?page=settings/index');
             return;
         }

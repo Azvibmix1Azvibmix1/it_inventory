@@ -153,7 +153,7 @@ class AssetsController extends Controller
       $locationId = !empty($_POST['location_id']) ? (int)$_POST['location_id'] : 0;
 
       if (!$this->canAddAssetToLocation($locationId, $childrenMap, $parentMap)) {
-        flash('asset_msg', 'ليس لديك صلاحية لإضافة جهاز لهذا الموقع', 'alert alert-danger');
+        flash('asset_msg', t('msg_asset_no_perm_add_location'), 'alert alert-danger');
         redirect('index.php?page=assets/index');
         return;
       }
@@ -184,7 +184,7 @@ class AssetsController extends Controller
       ];
 
       if (empty($data['type']) || empty($locationId)) {
-        $data['asset_err'] = 'الرجاء تعبئة الحقول الأساسية (النوع/الموقع)';
+        $data['asset_err'] = t('msg_asset_fill_basic');
       }
 
       if (!empty($data['asset_err'])) {
@@ -196,13 +196,13 @@ class AssetsController extends Controller
       $mac = strtoupper(str_replace([' ', ':'], ['', '-'], trim((string)($data['mac_address'] ?? ''))));
 
       if ($mac !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
-        $data['mac_err']   = 'صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)';
-        $data['asset_err'] = 'تحقق من البيانات المدخلة';
+        $data['mac_err']   = t('msg_asset_mac_format');
+        $data['asset_err'] = t('msg_check_input');
       } else {
         $data['mac_address'] = $mac;
         if ($mac !== '' && $this->assetModel->macExists($mac)) {
-          $data['mac_err']   = 'هذا الـ MAC مسجل مسبقًا على جهاز آخر';
-          $data['asset_err'] = 'تحقق من البيانات المدخلة';
+          $data['mac_err']   = t('msg_asset_mac_duplicate');
+          $data['asset_err'] = t('msg_check_input');
         }
       }
 
@@ -233,7 +233,7 @@ class AssetsController extends Controller
             return;
           }
 
-          $data['asset_err'] = 'حدث خطأ أثناء الإضافة في قاعدة البيانات';
+          $data['asset_err'] = t('msg_asset_add_db_error');
           $this->view('assets/add', $data);
           return;
         } catch (Throwable $e) {
@@ -245,7 +245,7 @@ class AssetsController extends Controller
         }
       }
 
-      $data['asset_err'] = 'تعذر توليد Tag فريد، حاول مرة أخرى';
+      $data['asset_err'] = t('msg_asset_tag_failed');
       $this->view('assets/add', $data);
       return;
     }
@@ -278,14 +278,14 @@ class AssetsController extends Controller
     $assetId = (int)$id;
 
     if ($assetId <= 0) {
-      flash('asset_msg', 'معرّف الجهاز غير صحيح', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_invalid_id'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$asset) {
-      flash('asset_msg', 'الجهاز غير موجود', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -295,7 +295,7 @@ class AssetsController extends Controller
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
-      flash('asset_msg', 'ليس لديك صلاحية لعرض هذا الجهاز', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_no_perm_view'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -361,7 +361,7 @@ class AssetsController extends Controller
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$asset) {
-      flash('asset_msg', 'الجهاز غير موجود', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -371,7 +371,7 @@ class AssetsController extends Controller
 
     // التحقق من أحقية الوصول لهذا الجهاز ضمن النطاق
     if (!$this->canAccessAsset($asset, $childrenMap)) {
-      flash('asset_msg', 'ليس لديك صلاحية لتعديل هذا الجهاز', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_no_perm_edit'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -418,7 +418,7 @@ class AssetsController extends Controller
       $newLocationId = !empty($_POST['location_id']) ? (int)$_POST['location_id'] : 0;
 
       if (!$this->canAddAssetToLocation($newLocationId, $childrenMap, $parentMap)) {
-        flash('asset_msg', 'لا يمكنك نقل/تعديل جهاز إلى هذا الموقع (صلاحيات غير كافية)', 'alert alert-danger');
+        flash('asset_msg', t('msg_asset_no_perm_move_location'), 'alert alert-danger');
         redirect('index.php?page=assets/edit&id=' . $assetId);
         return;
       }
@@ -504,7 +504,7 @@ class AssetsController extends Controller
           );
         }
 
-        flash('asset_msg', 'تم تحديث بيانات الجهاز');
+        flash('asset_msg', t('msg_asset_updated'));
         redirect('index.php?page=assets/index');
         return;
       } else {
@@ -540,7 +540,7 @@ class AssetsController extends Controller
     requireCan('assets.delete', 'assets/index');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      flash('asset_msg', 'طريقة طلب غير صحيحة للحذف', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_invalid_delete_request'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -548,14 +548,14 @@ class AssetsController extends Controller
 
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
     if ($id <= 0) {
-      flash('asset_msg', 'معرّف جهاز غير صالح', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_invalid_id2'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($id) : null;
     if (!$asset) {
-      flash('asset_msg', 'الجهاز غير موجود', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -564,7 +564,7 @@ class AssetsController extends Controller
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
-      flash('asset_msg', 'ليس لديك صلاحية لحذف هذا الجهاز', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_no_perm_delete'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -575,9 +575,9 @@ class AssetsController extends Controller
       $details = "حذف جهاز نهائياً | Tag: {$tag} | النوع: {$type}";
       $this->logAssetAction((int)$id, 'delete', $details, $asset);
 
-      flash('asset_msg', 'تم حذف الجهاز');
+      flash('asset_msg', t('msg_asset_deleted'));
     } else {
-      flash('asset_msg', 'فشل الحذف، حاول مرة أخرى', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_delete_failed'), 'alert alert-danger');
     }
 
     redirect('index.php?page=assets/index');
@@ -701,14 +701,14 @@ class AssetsController extends Controller
     $userId  = (int)($_POST['user_id'] ?? 0);
 
     if ($assetId <= 0 || $userId <= 0) {
-      flash('asset_msg', 'بيانات غير صحيحة', 'alert alert-danger');
+      flash('asset_msg', t('msg_invalid_data'), 'alert alert-danger');
       redirect('index.php?page=assets/show&id=' . $assetId);
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$asset) {
-      flash('asset_msg', 'الجهاز غير موجود', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -717,7 +717,7 @@ class AssetsController extends Controller
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
-      flash('asset_msg', 'ليس لديك صلاحية لتسليم هذا الجهاز', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_no_perm_assign'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -744,9 +744,9 @@ class AssetsController extends Controller
       $details = "تسليم الجهاز للموظف: {$empName} | AssetID={$assetId} | UserID={$userId}";
       $this->logAssetAction($assetId, 'assign', $details);
 
-      flash('asset_msg', 'تم تسليم الجهاز');
+      flash('asset_msg', t('msg_asset_assigned'));
     } else {
-      flash('asset_msg', 'فشل تسليم الجهاز', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_assign_failed'), 'alert alert-danger');
     }
 
     redirect('index.php?page=assets/show&id=' . $assetId);
@@ -773,7 +773,7 @@ class AssetsController extends Controller
 
     $oldAsset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$oldAsset) {
-      flash('asset_msg', 'الجهاز غير موجود', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -782,7 +782,7 @@ class AssetsController extends Controller
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
     if (!$this->canAccessAsset($oldAsset, $childrenMap)) {
-      flash('asset_msg', 'ليس لديك صلاحية لإلغاء تسليم هذا الجهاز', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_no_perm_unassign'), 'alert alert-danger');
       redirect('index.php?page=assets/index');
       return;
     }
@@ -813,9 +813,9 @@ class AssetsController extends Controller
       $details = "إخلاء عهدة وإلغاء تسليم الجهاز{$prevUser}";
       $this->logAssetAction($assetId, 'unassign', $details, $oldAsset);
 
-      flash('asset_msg', 'تم إلغاء تسليم الجهاز');
+      flash('asset_msg', t('msg_asset_unassigned'));
     } else {
-      flash('asset_msg', 'فشل إلغاء التسليم', 'alert alert-danger');
+      flash('asset_msg', t('msg_asset_unassign_failed'), 'alert alert-danger');
     }
 
     redirect('index.php?page=assets/show&id=' . $assetId);

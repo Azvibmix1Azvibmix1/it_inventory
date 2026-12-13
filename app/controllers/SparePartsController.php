@@ -234,7 +234,7 @@ class SparePartsController extends Controller
       ];
 
       if (empty($data['name'])) {
-        $data['name_err'] = 'الرجاء كتابة اسم القطعة';
+        $data['name_err'] = t('msg_part_name_required');
       }
 
       if (empty($data['name_err'])) {
@@ -255,7 +255,7 @@ class SparePartsController extends Controller
             ]);
           }
 
-          flash('part_message', 'تم إضافة قطعة الغيار بنجاح');
+          flash('part_message', t('msg_part_added'));
           redirect('index.php?page=SpareParts/index');
           return;
         }
@@ -293,7 +293,7 @@ class SparePartsController extends Controller
     $id = (int)$id;
 
     if ($id <= 0) {
-      flash('part_message', 'معرّف القطعة غير صحيح', 'alert alert-danger');
+      flash('part_message', t('msg_part_invalid_id'), 'alert alert-danger');
       redirect('index.php?page=SpareParts/index');
       return;
     }
@@ -324,7 +324,7 @@ class SparePartsController extends Controller
       ];
 
       if (empty($data['name'])) {
-        $data['name_err'] = 'الرجاء كتابة اسم القطعة';
+        $data['name_err'] = t('msg_part_name_required');
         $this->view('spare_parts/edit', $data);
         return;
       }
@@ -355,7 +355,7 @@ class SparePartsController extends Controller
           ]);
         }
 
-        flash('part_message', 'تم تحديث قطعة الغيار بنجاح');
+        flash('part_message', t('msg_part_updated'));
         redirect('index.php?page=SpareParts/index');
         return;
       }
@@ -369,7 +369,7 @@ class SparePartsController extends Controller
       : null;
 
     if (!$part) {
-      flash('part_message', 'القطعة غير موجودة', 'alert alert-danger');
+      flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
       redirect('index.php?page=SpareParts/index');
       return;
     }
@@ -410,7 +410,7 @@ class SparePartsController extends Controller
     $id = (int)$id;
 
     if ($id <= 0) {
-      flash('part_message', 'معرّف غير صحيح', 'alert alert-danger');
+      flash('part_message', t('msg_invalid_id'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareparts/index');
       return;
     }
@@ -437,12 +437,12 @@ class SparePartsController extends Controller
         ]);
       }
 
-      flash('part_message', 'تم حذف القطعة');
+      flash('part_message', t('msg_part_deleted'));
       redirect($returnTo ?: 'index.php?page=spareparts/index');
       return;
     }
 
-    flash('part_message', 'فشل حذف القطعة', 'alert alert-danger');
+    flash('part_message', t('msg_part_delete_failed'), 'alert alert-danger');
     redirect($returnTo ?: 'index.php?page=spareparts/index');
   }
 
@@ -474,7 +474,7 @@ class SparePartsController extends Controller
     $note       = trim((string)($_POST['note'] ?? ''));
 
     if ($id <= 0 || $delta === 0) {
-      flash('part_message', 'بيانات غير صحيحة', 'alert alert-danger');
+      flash('part_message', t('msg_invalid_data'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
     }
@@ -484,7 +484,7 @@ class SparePartsController extends Controller
       : null;
 
     if (!$part) {
-      flash('part_message', 'القطعة غير موجودة', 'alert alert-danger');
+      flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
     }
@@ -526,9 +526,9 @@ class SparePartsController extends Controller
         ]);
       }
 
-      flash('part_message', 'تم تحديث الكمية بنجاح');
+      flash('part_message', t('msg_part_qty_updated'));
     } else {
-      flash('part_message', 'فشل تحديث الكمية', 'alert alert-danger');
+      flash('part_message', t('msg_part_qty_update_failed'), 'alert alert-danger');
     }
 
     if ($returnTo !== '') {
@@ -576,21 +576,21 @@ class SparePartsController extends Controller
     $returnTo     = trim((string)($_POST['return_to'] ?? ''));
 
     if ($id <= 0 || $toLocationId <= 0) {
-      flash('part_message', 'بيانات غير صحيحة', 'alert alert-danger');
+      flash('part_message', t('msg_invalid_data'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
     }
 
     $part = method_exists($this->spareModel, 'getPartById') ? $this->spareModel->getPartById($id) : null;
     if (!$part) {
-      flash('part_message', 'القطعة غير موجودة', 'alert alert-danger');
+      flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
     }
 
     $fromLocId = (int)($part->location_id ?? 0);
     if ($fromLocId > 0 && $toLocationId === $fromLocId) {
-      flash('part_message', 'اختر موقع مختلف للنقل', 'alert alert-warning');
+      flash('part_message', t('msg_part_choose_other_location'), 'alert alert-warning');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
     }
@@ -631,9 +631,9 @@ class SparePartsController extends Controller
         ]);
       }
 
-      flash('part_message', 'تم نقل القطعة بنجاح');
+      flash('part_message', t('msg_part_moved'));
     } else {
-      flash('part_message', 'فشل نقل القطعة', 'alert alert-danger');
+      flash('part_message', t('msg_part_move_failed'), 'alert alert-danger');
     }
 
     redirect($returnTo ?: 'index.php?page=spareParts/index');
@@ -651,7 +651,7 @@ class SparePartsController extends Controller
 
     $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
     if ($id <= 0) {
-      echo json_encode(['ok' => false, 'message' => 'معرّف القطعة غير صحيح'], JSON_UNESCAPED_UNICODE);
+      echo json_encode(['ok' => false, 'message' => t('msg_part_invalid_id')], JSON_UNESCAPED_UNICODE);
       exit;
     }
 
@@ -685,11 +685,11 @@ class SparePartsController extends Controller
       if (!empty($m->move)) {
         $moveLabel = (string)$m->move;
       } elseif ($delta > 0) {
-        $moveLabel = "توريد +{$delta}";
+        $moveLabel = t('msg_part_move_in', ['delta' => $delta]);
       } elseif ($delta < 0) {
-        $moveLabel = "صرف {$delta}";
+        $moveLabel = t('msg_part_move_out', ['delta' => $delta]);
       } else {
-        $moveLabel = 'نقل / تعديل';
+        $moveLabel = t('msg_part_move_adjust');
       }
 
       $rows[] = [

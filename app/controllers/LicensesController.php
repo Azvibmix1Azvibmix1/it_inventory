@@ -111,7 +111,7 @@ class LicensesController extends Controller
             ];
 
             if ($data['name'] === '') {
-                flash('license_msg', 'الرجاء إدخال اسم البرنامج أو الترخيص', 'alert alert-danger');
+                flash('license_msg', t('msg_license_name_enter'), 'alert alert-danger');
                 $this->view('licenses/form', ['mode' => 'add', 'license' => (object)$data]);
                 return;
             }
@@ -127,12 +127,12 @@ class LicensesController extends Controller
                         'note'        => "إضافة ترخيص برنامج بعدد ({$data['total_seats']}) مقعد" . ($data['expiry_date'] ? " — ينتهي {$data['expiry_date']}" : ''),
                     ]);
                 }
-                flash('license_msg', 'تم إضافة الترخيص بنجاح');
+                flash('license_msg', t('msg_license_added'));
                 redirect('index.php?page=licenses/show&id=' . $newId);
                 return;
             }
 
-            flash('license_msg', 'حدث خطأ أثناء حفظ الترخيص', 'alert alert-danger');
+            flash('license_msg', t('msg_license_save_error'), 'alert alert-danger');
         }
 
         $this->view('licenses/form', [
@@ -150,7 +150,7 @@ class LicensesController extends Controller
         $id = (int)($id ?? $_GET['id'] ?? 0);
         $license = $this->licenseModel->getById($id);
         if (!$license) {
-            flash('license_msg', 'الترخيص غير موجود', 'alert alert-danger');
+            flash('license_msg', t('msg_license_not_found'), 'alert alert-danger');
             redirect('index.php?page=licenses/index');
             return;
         }
@@ -171,7 +171,7 @@ class LicensesController extends Controller
             ];
 
             if ($data['name'] === '') {
-                flash('license_msg', 'اسم الترخيص مطلوب', 'alert alert-danger');
+                flash('license_msg', t('msg_license_name_required'), 'alert alert-danger');
                 $this->view('licenses/form', ['mode' => 'edit', 'license' => (object)array_merge((array)$license, $data)]);
                 return;
             }
@@ -186,7 +186,7 @@ class LicensesController extends Controller
                         'note'        => "تحديث بيانات الترخيص (المقاعد: {$data['total_seats']})",
                     ]);
                 }
-                flash('license_msg', 'تم تحديث بيانات الترخيص');
+                flash('license_msg', t('msg_license_updated'));
                 redirect('index.php?page=licenses/show&id=' . $id);
                 return;
             }
@@ -203,7 +203,7 @@ class LicensesController extends Controller
         $id = (int)($id ?? $_GET['id'] ?? 0);
         $license = $this->licenseModel->getById($id);
         if (!$license) {
-            flash('license_msg', 'الترخيص غير موجود', 'alert alert-danger');
+            flash('license_msg', t('msg_license_not_found'), 'alert alert-danger');
             redirect('index.php?page=licenses/index');
             return;
         }
@@ -244,7 +244,7 @@ class LicensesController extends Controller
         $uid       = (int)($_SESSION['user_id'] ?? 0);
 
         if ($licenseId <= 0 || $assetId <= 0) {
-            flash('license_msg', 'الرجاء اختيار الجهاز أولاً', 'alert alert-danger');
+            flash('license_msg', t('msg_license_choose_device'), 'alert alert-danger');
             redirect('index.php?page=licenses/show&id=' . $licenseId);
             return;
         }
@@ -254,7 +254,7 @@ class LicensesController extends Controller
             : null;
 
         if (!$asset || !$this->isAssetInScope($asset)) {
-            flash('license_msg', 'هذا الجهاز غير موجود أو خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+            flash('license_msg', t('msg_license_device_scope'), 'alert alert-danger');
             redirect('index.php?page=licenses/show&id=' . $licenseId);
             return;
         }
@@ -306,7 +306,7 @@ class LicensesController extends Controller
                         ? $this->assetModel->getAssetById($asgAssetId)
                         : null;
                     if ($asgAsset && !$this->isAssetInScope($asgAsset)) {
-                        flash('license_msg', 'لا تملك صلاحية سحب ترخيص من جهاز خارج نطاق مواقعك', 'alert alert-danger');
+                        flash('license_msg', t('msg_license_no_perm_revoke_scope'), 'alert alert-danger');
                         redirect('index.php?page=licenses/show&id=' . $licenseId);
                         return;
                     }
@@ -333,9 +333,9 @@ class LicensesController extends Controller
                     'note'        => "إلغاء ربط الترخيص من الجهاز [{$aTag}] واستعادة المقعد",
                 ]);
             }
-            flash('license_msg', 'تم فك ارتباط الترخيص واستعادة المقعد بنجاح');
+            flash('license_msg', t('msg_license_unlinked'));
         } else {
-            flash('license_msg', 'تعذر إلغاء الربط', 'alert alert-danger');
+            flash('license_msg', t('msg_license_unlink_failed'), 'alert alert-danger');
         }
 
         redirect('index.php?page=licenses/show&id=' . $licenseId);
@@ -369,7 +369,7 @@ class LicensesController extends Controller
                     'note'        => 'حذف ترخيص البرنامج وجميع ارتباطاته',
                 ]);
             }
-            flash('license_msg', 'تم حذف الترخيص');
+            flash('license_msg', t('msg_license_deleted'));
         }
 
         redirect('index.php?page=licenses/index');

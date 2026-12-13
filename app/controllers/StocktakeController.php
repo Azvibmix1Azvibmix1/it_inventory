@@ -120,12 +120,12 @@ class StocktakeController extends Controller
         if (is_array($allowedLocs)) {
             $cleanAllowed = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
             if (empty($cleanAllowed)) {
-                flash('stocktake_msg', 'نطاق صلاحياتك الشخصي لا يسمح بإنشاء جلسات جرد للمواقع', 'alert alert-danger');
+                flash('stocktake_msg', t('msg_stocktake_own_scope'), 'alert alert-danger');
                 redirect('index.php?page=stocktake/index');
                 return;
             }
             if ($locId <= 0 || !in_array($locId, $cleanAllowed, true)) {
-                flash('stocktake_msg', 'يجب اختيار موقع محدد ضمن نطاق المواقع المصرح لك بها', 'alert alert-danger');
+                flash('stocktake_msg', t('msg_stocktake_choose_location'), 'alert alert-danger');
                 redirect('index.php?page=stocktake/index');
                 return;
             }
@@ -152,7 +152,7 @@ class StocktakeController extends Controller
             return;
         }
 
-        flash('stocktake_msg', 'تعذر إنشاء جلسة الجرد', 'alert alert-danger');
+        flash('stocktake_msg', t('msg_stocktake_create_failed'), 'alert alert-danger');
         redirect('index.php?page=stocktake/index');
     }
 
@@ -170,13 +170,13 @@ class StocktakeController extends Controller
 
         $session = $this->stocktakeModel->getSessionById($id);
         if (!$session) {
-            flash('stocktake_msg', 'جلسة الجرد غير موجودة', 'alert alert-danger');
+            flash('stocktake_msg', t('msg_stocktake_not_found'), 'alert alert-danger');
             redirect('index.php?page=stocktake/index');
             return;
         }
 
         if (!$this->canAccessSession($session)) {
-            flash('stocktake_msg', 'جلسة الجرد هذه خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+            flash('stocktake_msg', t('msg_stocktake_out_of_scope'), 'alert alert-danger');
             redirect('index.php?page=stocktake/index');
             return;
         }
@@ -204,7 +204,7 @@ class StocktakeController extends Controller
             echo json_encode([
                 'ok'      => false,
                 'type'    => 'error',
-                'message' => 'لا تملك صلاحية مسح الأجهزة في الجرد (stocktake.edit)'
+                'message' => t('msg_stocktake_no_perm_scan')
             ], JSON_UNESCAPED_UNICODE);
             exit;
         }
@@ -216,7 +216,7 @@ class StocktakeController extends Controller
         $uid       = (int)($_SESSION['user_id'] ?? 0);
 
         if ($sessionId <= 0 || $code === '') {
-            echo json_encode(['ok' => false, 'type' => 'error', 'message' => 'بيانات المسح ناقصة'], JSON_UNESCAPED_UNICODE);
+            echo json_encode(['ok' => false, 'type' => 'error', 'message' => t('msg_stocktake_scan_incomplete')], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -226,7 +226,7 @@ class StocktakeController extends Controller
             echo json_encode([
                 'ok'      => false,
                 'type'    => 'error',
-                'message' => 'جلسة الجرد غير موجودة أو خارج نطاق مواقعك'
+                'message' => t('msg_stocktake_session_scope')
             ], JSON_UNESCAPED_UNICODE);
             exit;
         }
@@ -267,7 +267,7 @@ class StocktakeController extends Controller
         }
 
         if (!$this->canAccessSession($session)) {
-            flash('stocktake_msg', 'لا تملك صلاحية اعتماد جلسة جرد خارج نطاق مواقعك', 'alert alert-danger');
+            flash('stocktake_msg', t('msg_stocktake_no_perm_complete_scope'), 'alert alert-danger');
             redirect('index.php?page=stocktake/index');
             return;
         }
@@ -288,7 +288,7 @@ class StocktakeController extends Controller
                 ]);
             }
 
-            flash('stocktake_msg', 'تم اعتماد وإغلاق جلسة الجرد بنجاح وتسجيلها في صفحة الإجراءات');
+            flash('stocktake_msg', t('msg_stocktake_completed'));
         }
 
         redirect('index.php?page=stocktake/scan&id=' . $sessionId);
