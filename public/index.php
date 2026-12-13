@@ -119,6 +119,31 @@ spl_autoload_register(function (string $class): void {
   }
 });
 
+
+// -------------------------
+// Automatic daily DB backup (نسخة احتياطية يومية تلقائية)
+// أول تحميل صفحة (GET) لمستخدم مسجل في اليوم؛ الفحص مخزّن في الجلسة
+// فلا يكلّف شيئاً في بقية الطلبات، وأي خطأ لا يكسر الصفحة.
+// -------------------------
+if (
+  strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET'
+  && !empty($_SESSION['user_id'])
+  && empty($_SESSION['impersonator'])
+  && php_sapi_name() !== 'cli'
+) {
+  $backupHookRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? ''))), "/ \t\n\r\0\x0B"));
+  if (!preg_match('#^(api|search|notifications)/#', $backupHookRoute)
+      && $backupHookRoute !== 'settings/backup_download') {
+    try {
+      if (class_exists('Backup')) {
+        Backup::maybeAutoBackup();
+      }
+    } catch (Throwable $e) {
+      error_log('[backup hook] ' . $e->getMessage());
+    }
+  }
+}
+
 // -------------------------
 // Routing utilities
 // -------------------------
@@ -249,6 +274,10 @@ $routes = [
   'settings/index'               => [SettingsController::class, 'index'],
   'settings/save'                => [SettingsController::class, 'save'],
   'settings/test_email'          => [SettingsController::class, 'testEmail'],
+  'settings/backup_create'       => [SettingsController::class, 'backupCreate'],
+  'settings/backup_download'     => [SettingsController::class, 'backupDownload'],
+  'settings/backup_delete'       => [SettingsController::class, 'backupDelete'],
+  'settings/backup_save'         => [SettingsController::class, 'backupSaveSettings'],
 
   // Global Search
   'search/global' => [SearchController::class, 'global'],
