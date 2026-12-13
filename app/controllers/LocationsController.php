@@ -1,6 +1,10 @@
 <?php
 // app/controllers/LocationsController.php
 
+if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+  require_once APPROOT . '/models/ActionLog.php';
+}
+
 class LocationsController extends Controller
 {
   private $locationModel;
@@ -8,29 +12,72 @@ class LocationsController extends Controller
 
   public function __construct()
   {
-    $this->locationModel = $this->model('Location');
-    $this->spareModel = $this->model('SparePart');
-
-    if (function_exists('requireLogin')) {
+    if (function_exists('requireCan')) {
+      requireCan('locations.view', 'dashboard/index');
+    } elseif (function_exists('requirePermission')) {
+      requirePermission('locations.view', 'dashboard/index');
+    } elseif (function_exists('requireLogin')) {
       requireLogin();
     }
+
+    $this->locationModel = $this->model('Location');
+    $this->spareModel    = $this->model('SparePart');
+  }
+
+  /**
+   * جلب المواقع المسموح بها للدور الحالي حسب نطاق المواقع (all / locations / own)
+   */
+  private function getScopedLocations(): array
+  {
+    $all = method_exists($this->locationModel, 'getAll') ? ($this->locationModel->getAll() ?: []) : [];
+    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+
+    if (is_array($allowedLocs)) {
+      if (empty($allowedLocs)) {
+        return [];
+      }
+      $clean = array_map('intval', $allowedLocs);
+      return array_values(array_filter($all, fn($l) => in_array((int)($l->id ?? 0), $clean, true)));
+    }
+
+    return $all;
+  }
+
+  /**
+   * التحقق من أن الموقع يقع ضمن نطاق المواقع المصرح بها للمستخدم الحالي
+   */
+  private function isLocationInScope(int $locId): bool
+  {
+    if ($locId <= 0) {
+      return false;
+    }
+    if (function_exists('isSuperAdmin') && isSuperAdmin()) {
+      return true;
+    }
+
+    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if ($allowedLocs === null) {
+      return true;
+    }
+
+    if (empty($allowedLocs)) {
+      return false;
+    }
+
+    return in_array($locId, array_map('intval', $allowedLocs), true);
   }
 
   public function index()
   {
-    if (function_exists('requireLocationsAccess')) {
-      requireLocationsAccess('index.php?page=dashboard/index');
-    }
-
-    $locations = $this->locationModel->getAll();
+    $locations = $this->getScopedLocations();
 
     $data = [
       'locations' => $locations,
-      'name_ar' => '',
-      'name_en' => '',
-      'type' => 'College',
+      'name_ar'   => '',
+      'name_en'   => '',
+      'type'      => 'College',
       'parent_id' => '',
-      'name_err' => '',
+      'name_err'  => '',
     ];
 
     $this->view('locations/index', $data);
@@ -38,12 +85,38 @@ class LocationsController extends Controller
 
   public function add()
   {
+    if (function_exists('requireCan')) {
+      requireCan('locations.create', 'locations/index');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect('index.php?page=locations/index');
       return;
     }
-    verify_csrf('index.php?page=locations/index');
- $parentId = !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null;
+
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=locations/index');
+    }
+
+    $parentId    = !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null;
+    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+
+    // التحقق من نطاق المواقع عند الإضافة
+    if ($parentId !== null) {
+      if (!$this->isLocationInScope($parentId)) {
+        flash('access_denied', 'الموقع الأب المختار خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+        redirect('index.php?page=locations/index');
+        return;
+      }
+    } else {
+      // إضافة موقع رئيسي (بدون أب) تتطلب أن يكون نطاق الدور "كل المواقع"
+      if (is_array($allowedLocs)) {
+        flash('access_denied', 'إضافة موقع في المستوى الأعلى متاحة فقط للأدوار ذات النطاق الشامل', 'alert alert-danger');
+        redirect('index.php?page=locations/index');
+        return;
+      }
+    }
+
     $data = [
       'name_ar'   => trim((string)($_POST['name_ar'] ?? '')),
       'name_en'   => trim((string)($_POST['name_en'] ?? '')),
@@ -52,32 +125,12 @@ class LocationsController extends Controller
       'name_err'  => '',
     ];
 
-    // صلاحية الإضافة
-    if ($parentId) {
-      requireLocationPermission($parentId, 'add', 'index.php?page=locations/index');
-    } else {
-      $role = function_exists('currentRole') ? currentRole() : '';
-      if (!in_array($role, ['super_admin', 'superadmin', 'manager'], true)) {
-        flash('access_denied', 'إضافة مستوى أعلى مسموحة للمدير/السوبر أدمن فقط', 'alert alert-danger');
-        redirect('index.php?page=locations/index');
-        return;
-      }
-    }
-
-    $data = [
-      'name_ar' => trim($_POST['name_ar'] ?? ''),
-      'name_en' => trim($_POST['name_en'] ?? ''),
-      'type' => trim($_POST['type'] ?? 'Building'),
-      'parent_id' => $parentId,
-      'name_err' => '',
-    ];
-
-    if (empty($data['name_ar'])) {
+    if ($data['name_ar'] === '') {
       $data['name_err'] = 'الاسم العربي مطلوب';
     }
 
     if (!empty($data['name_err'])) {
-      $data['locations'] = $this->locationModel->getAll();
+      $data['locations'] = $this->getScopedLocations();
       $this->view('locations/index', $data);
       return;
     }
@@ -86,6 +139,17 @@ class LocationsController extends Controller
       if (method_exists($this->locationModel, 'audit')) {
         $this->locationModel->audit($parentId ?: 0, $_SESSION['user_id'] ?? null, 'add_location', json_encode($data, JSON_UNESCAPED_UNICODE));
       }
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module'      => 'assets',
+          'action_type' => 'create',
+          'item_id'     => 0,
+          'item_name'   => 'موقع: ' . $data['name_ar'],
+          'location_id' => $parentId,
+          'note'        => 'إضافة موقع / معمل جديد (' . $data['type'] . ')',
+        ]);
+      }
+
       flash('location_msg', 'تم إضافة الموقع بنجاح');
       redirect('index.php?page=locations/index');
       return;
@@ -96,6 +160,10 @@ class LocationsController extends Controller
 
   public function edit($id = null)
   {
+    if (function_exists('requireCan')) {
+      requireCan('locations.edit', 'locations/index');
+    }
+
     if (empty($id)) {
       $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     }
@@ -107,7 +175,11 @@ class LocationsController extends Controller
       return;
     }
 
-    requireLocationPermission($id, 'edit', 'index.php?page=locations/index');
+    if (!$this->isLocationInScope($id)) {
+      flash('access_denied', 'هذا الموقع خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+      redirect('index.php?page=locations/index');
+      return;
+    }
 
     $location = $this->locationModel->getLocationById($id);
     if (!$location) {
@@ -118,11 +190,15 @@ class LocationsController extends Controller
 
     // POST actions
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-      verify_csrf("index.php?page=locations/edit&id=$id");
-     // حفظ بيانات الموقع
+      if (function_exists('verify_csrf')) {
+        verify_csrf("index.php?page=locations/edit&id=$id");
+      }
+
+      // 1) حفظ بيانات الموقع
       if (isset($_POST['save_location'])) {
         $newParentId = !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null;
         $oldParentId = !empty($location->parent_id) ? (int)$location->parent_id : null;
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
 
         // منع جعل الموقع أباً لنفسه أو لأحد أبنائه/أحفاده
         if ($newParentId !== null && ($newParentId === $id || $this->isDescendant($id, $newParentId))) {
@@ -131,14 +207,17 @@ class LocationsController extends Controller
           return;
         }
 
-        // إذا تغيّر الموقع الأب: تحقق من صلاحية الإضافة في الأب الجديد
+        // إذا تغيّر الموقع الأب: تحقق من نطاق الصلاحيات
         if ($newParentId !== $oldParentId) {
           if ($newParentId !== null) {
-            requireLocationPermission($newParentId, 'add', "index.php?page=locations/edit&id=$id");
+            if (!$this->isLocationInScope($newParentId)) {
+              flash('access_denied', 'الموقع الأب الجديد خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+              redirect("index.php?page=locations/edit&id=$id");
+              return;
+            }
           } else {
-            $role = function_exists('currentRole') ? currentRole() : '';
-            if (!in_array($role, ['super_admin', 'manager'], true)) {
-              flash('access_denied', 'نقل الموقع للمستوى الأعلى مسموح للمدير/السوبر أدمن فقط', 'alert alert-danger');
+            if (is_array($allowedLocs)) {
+              flash('access_denied', 'نقل الموقع للمستوى الأعلى متاح فقط للأدوار ذات النطاق الشامل', 'alert alert-danger');
               redirect("index.php?page=locations/edit&id=$id");
               return;
             }
@@ -163,38 +242,23 @@ class LocationsController extends Controller
           if (method_exists($this->locationModel, 'audit')) {
             $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'update_location', json_encode($payload, JSON_UNESCAPED_UNICODE));
           }
-          flash('location_msg', 'تم تحديث بيانات الموقع بنجاح');
-        } else {
-          flash('location_msg', 'حدث خطأ أثناء تحديث بيانات الموقع', 'alert alert-danger');
-        }
-
-        redirect("index.php?page=locations/edit&id=$id");
-        return;
-      }
-
-      // حفظ بيانات الموقع
-      if (isset($_POST['save_location'])) {
-        $payload = [
-          'id' => $id,
-          'name_ar' => trim($_POST['name_ar'] ?? ''),
-          'name_en' => trim($_POST['name_en'] ?? ''),
-          'type' => trim($_POST['type'] ?? 'Other'),
-          'parent_id' => !empty($_POST['parent_id']) ? (int)$_POST['parent_id'] : null,
-        ];
-
-        if (!empty($payload['parent_id']) && (int)$payload['parent_id'] === $id) {
-          $payload['parent_id'] = null;
-        }
-
-        if (empty($payload['name_ar'])) {
-          flash('location_msg', 'الاسم العربي مطلوب', 'alert alert-danger');
-          redirect("index.php?page=locations/edit&id=$id");
-          return;
-        }
-
-        if ($this->locationModel->update($payload)) {
-          if (method_exists($this->locationModel, 'audit')) {
-            $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'update_location', json_encode($payload, JSON_UNESCAPED_UNICODE));
+          if (class_exists('ActionLog')) {
+            ActionLog::recordDiff(
+              [
+                'module'      => 'assets',
+                'action_type' => 'update',
+                'item_id'     => $id,
+                'item_name'   => 'موقع: ' . $payload['name_ar'],
+                'location_id' => $id,
+              ],
+              $location,
+              $payload,
+              [
+                'name_ar' => 'الاسم العربي',
+                'name_en' => 'الاسم الإنجليزي',
+                'type'    => 'النوع',
+              ]
+            );
           }
           flash('location_msg', 'تم تحديث بيانات الموقع بنجاح');
         } else {
@@ -205,17 +269,19 @@ class LocationsController extends Controller
         return;
       }
 
-      // حفظ الصلاحيات
+      // 2) حفظ الصلاحيات الفرعية على مستوى الموقع
       if (isset($_POST['save_permissions'])) {
-        requireLocationPermission($id, 'manage', "index.php?page=locations/edit&id=$id");
+        if (function_exists('requireCan')) {
+          requireCan('settings.roles', "locations/edit&id=$id");
+        }
 
         $roles = ['manager', 'user'];
         foreach ($roles as $role) {
           $perms = [
-            'can_manage' => isset($_POST["role_{$role}_manage"]) ? 1 : 0,
+            'can_manage'       => isset($_POST["role_{$role}_manage"]) ? 1 : 0,
             'can_add_children' => isset($_POST["role_{$role}_add"]) ? 1 : 0,
-            'can_edit' => isset($_POST["role_{$role}_edit"]) ? 1 : 0,
-            'can_delete' => isset($_POST["role_{$role}_delete"]) ? 1 : 0,
+            'can_edit'         => isset($_POST["role_{$role}_edit"]) ? 1 : 0,
+            'can_delete'       => isset($_POST["role_{$role}_delete"]) ? 1 : 0,
           ];
           $this->locationModel->saveRolePerms($id, $role, $perms);
         }
@@ -223,10 +289,10 @@ class LocationsController extends Controller
         $targetUser = !empty($_POST['target_user_id']) ? (int)$_POST['target_user_id'] : 0;
         if ($targetUser > 0) {
           $uPerms = [
-            'can_manage' => isset($_POST["user_manage"]) ? 1 : 0,
+            'can_manage'       => isset($_POST["user_manage"]) ? 1 : 0,
             'can_add_children' => isset($_POST["user_add"]) ? 1 : 0,
-            'can_edit' => isset($_POST["user_edit"]) ? 1 : 0,
-            'can_delete' => isset($_POST["user_delete"]) ? 1 : 0,
+            'can_edit'         => isset($_POST["user_edit"]) ? 1 : 0,
+            'can_delete'       => isset($_POST["user_delete"]) ? 1 : 0,
           ];
           $this->locationModel->addOrUpdateUserPerm($id, $targetUser, $uPerms);
         }
@@ -249,14 +315,14 @@ class LocationsController extends Controller
     }
 
     // GET data (edit page)
-    $locations = $this->locationModel->getAll();
-    $children = method_exists($this->locationModel, 'getChildren') ? $this->locationModel->getChildren($id) : [];
+    $locations = $this->getScopedLocations();
+    $children  = method_exists($this->locationModel, 'getChildren') ? $this->locationModel->getChildren($id) : [];
     $rolePerms = method_exists($this->locationModel, 'getRolePerms') ? $this->locationModel->getRolePerms($id) : [];
     $userPerms = method_exists($this->locationModel, 'getUserPerms') ? $this->locationModel->getUserPerms($id) : [];
-    $users = method_exists($this->locationModel, 'getUsersLite') ? $this->locationModel->getUsersLite() : [];
-    $audit = method_exists($this->locationModel, 'getAudit') ? $this->locationModel->getAudit($id, 20) : [];
+    $users     = method_exists($this->locationModel, 'getUsersLite') ? $this->locationModel->getUsersLite() : [];
+    $audit     = method_exists($this->locationModel, 'getAudit') ? $this->locationModel->getAudit($id, 20) : [];
 
-    // ✅ قطع الغيار بالموقع
+    // قطع الغيار بالموقع
     $spareSummary = null;
     if (method_exists($this->spareModel, 'getSpareStockSummary')) {
       $spareSummary = $this->spareModel->getSpareStockSummary($id);
@@ -271,42 +337,46 @@ class LocationsController extends Controller
       $spareStocks = $this->locationModel->getSpareStocksByLocation($id);
     }
 
-    // ✅ سجل الحركات (مين صرف/ورد)
+    // سجل الحركات
     $movements = method_exists($this->spareModel, 'getMovementsByLocation')
       ? $this->spareModel->getMovementsByLocation($id, 20)
       : [];
 
     $data = [
-      'id' => $location->id,
-      'name_ar' => $location->name_ar,
-      'name_en' => $location->name_en,
-      'type' => $location->type,
-      'parent_id' => $location->parent_id,
-
-      'locations' => $locations,
-      'children' => $children,
-      'rolePerms' => $rolePerms,
-      'userPerms' => $userPerms,
-      'users' => $users,
-      'audit' => $audit,
-
-      // جديد
+      'id'           => $location->id,
+      'name_ar'      => $location->name_ar,
+      'name_en'      => $location->name_en,
+      'type'         => $location->type,
+      'parent_id'    => $location->parent_id,
+      'locations'    => $locations,
+      'children'     => $children,
+      'rolePerms'    => $rolePerms,
+      'userPerms'    => $userPerms,
+      'users'        => $users,
+      'audit'        => $audit,
       'spareSummary' => $spareSummary,
-      'spareStocks' => $spareStocks,
-      'movements' => $movements,
+      'spareStocks'  => $spareStocks,
+      'movements'    => $movements,
     ];
 
     $this->view('locations/edit', $data);
   }
 
-public function delete($id = null)
+  public function delete($id = null)
   {
+    if (function_exists('requireCan')) {
+      requireCan('locations.delete', 'locations/index');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       flash('location_msg', 'طريقة طلب غير صحيحة للحذف', 'alert alert-danger');
       redirect('index.php?page=locations/index');
       return;
     }
-    verify_csrf('index.php?page=locations/index');
+
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=locations/index');
+    }
 
     if (empty($id)) {
       $id = $_POST['id']
@@ -323,11 +393,26 @@ public function delete($id = null)
       return;
     }
 
-    requireLocationPermission($id, 'delete', 'index.php?page=locations/index');
+    if (!$this->isLocationInScope($id)) {
+      flash('access_denied', 'هذا الموقع خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+      redirect('index.php?page=locations/index');
+      return;
+    }
+
+    $loc = $this->locationModel->getLocationById($id);
 
     if ($this->locationModel->delete($id)) {
       if (method_exists($this->locationModel, 'audit')) {
         $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'delete_location', 'Deleted');
+      }
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module'      => 'assets',
+          'action_type' => 'delete',
+          'item_id'     => $id,
+          'item_name'   => 'موقع: ' . ($loc->name_ar ?? "#{$id}"),
+          'note'        => 'حذف الموقع من النظام',
+        ]);
       }
       flash('location_msg', 'تم حذف الموقع');
     } else {
@@ -336,6 +421,7 @@ public function delete($id = null)
 
     redirect('index.php?page=locations/index');
   }
+
   /**
    * التحقق مما إذا كان $candidateParentId هو أحد أبناء/أحفاد $locationId
    * لمنع الحلقات المفرغة في الشجرة
@@ -346,14 +432,14 @@ public function delete($id = null)
       return false;
     }
 
-    $all = $this->locationModel->getAll();
+    $all       = $this->locationModel->getAll();
     $parentMap = [];
     foreach ($all as $loc) {
       $parentMap[(int)$loc->id] = (int)($loc->parent_id ?? 0);
     }
 
     $current = $candidateParentId;
-    $guard = 0;
+    $guard   = 0;
     while ($current > 0 && $guard < 50) {
       if ($current === $locationId) {
         return true;

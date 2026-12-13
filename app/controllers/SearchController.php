@@ -1,5 +1,9 @@
 <?php
 
+if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
+    require_once APPROOT . '/helpers/rbac_helper.php';
+}
+
 class SearchController extends Controller
 {
     private $db;
@@ -55,7 +59,15 @@ class SearchController extends Controller
             }
         }
 
-        // 4) المواقع
+        // 4) التراخيص
+        if ($canCheck('licenses.view')) {
+            $licenses = $this->searchLicenses($q);
+            if (!empty($licenses)) {
+                $groups[] = ['title' => 'التراخيص والبرمجيات', 'icon' => 'bi-patch-check', 'items' => $licenses];
+            }
+        }
+
+        // 5) المواقع
         if ($canCheck('locations.view')) {
             $locations = $this->searchLocations($q);
             if (!empty($locations)) {
@@ -63,7 +75,7 @@ class SearchController extends Controller
             }
         }
 
-        // 5) الموظفون
+        // 6) الموظفون
         if ($canCheck('users.view')) {
             $users = $this->searchUsers($q);
             if (!empty($users)) {
@@ -249,6 +261,35 @@ class SearchController extends Controller
         return $items;
     }
 
+    private function searchLicenses(string $q): array
+    {
+        $items = [];
+        try {
+            $kw = '%' . $q . '%';
+            $this->db->query("SELECT id, name, vendor, total_seats, expiry_date
+                              FROM licenses
+                              WHERE name LIKE :q1 OR vendor LIKE :q2 OR license_key LIKE :q3
+                              ORDER BY id DESC
+                              LIMIT 5");
+            $this->db->bind(':q1', $kw);
+            $this->db->bind(':q2', $kw);
+            $this->db->bind(':q3', $kw);
+
+            foreach ($this->db->resultSet() ?: [] as $lic) {
+                $vendor = !empty($lic->vendor) ? (string)$lic->vendor . ' — ' : '';
+                $seats  = (int)($lic->total_seats ?? 0);
+
+                $items[] = [
+                    'title'    => (string)($lic->name ?? 'ترخيص'),
+                    'subtitle' => $vendor . "المقاعد: {$seats}",
+                    'badge'    => !empty($lic->expiry_date) ? (string)$lic->expiry_date : 'ترخيص',
+                    'url'      => 'index.php?page=licenses/show&id=' . (int)$lic->id,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $items;
+    }
+
     private function searchLocations(string $q): array
     {
         $items = [];
@@ -301,6 +342,17 @@ class SearchController extends Controller
     {
         $items = [];
         try {
+            $roleLabels = [
+                'super_admin'   => 'مشرف عام',
+                'superadmin'    => 'مشرف عام',
+                'manager'       => 'مدير تقنية',
+                'technician'    => 'فني دعم',
+                'storekeeper'   => 'أمين مخزن',
+                'stock_auditor' => 'مسؤول جرد',
+                'auditor'       => 'مدقق',
+                'user'          => 'موظف مستفيد',
+            ];
+
             $kw = '%' . $q . '%';
             $this->db->query("SELECT id, name, email, role
                               FROM users
@@ -313,10 +365,11 @@ class SearchController extends Controller
             $canEditUser = function_exists('can') ? can('users.edit') : (function_exists('isSuperAdmin') && isSuperAdmin());
 
             foreach ($this->db->resultSet() ?: [] as $u) {
+                $rawRole = (string)($u->role ?? 'user');
                 $items[] = [
                     'title'    => (string)($u->name ?? 'مستخدم'),
                     'subtitle' => (string)($u->email ?? ''),
-                    'badge'    => (string)($u->role ?? ''),
+                    'badge'    => $roleLabels[$rawRole] ?? $rawRole,
                     'url'      => $canEditUser
                         ? 'index.php?page=users/edit&id=' . (int)$u->id
                         : 'index.php?page=users/index',

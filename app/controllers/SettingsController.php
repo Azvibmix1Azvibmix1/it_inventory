@@ -16,15 +16,12 @@ class SettingsController extends Controller
 
     public function __construct()
     {
-        if (function_exists('requireLogin')) {
+        if (function_exists('requireCan')) {
+            requireCan('settings.view', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('settings.view', 'dashboard/index');
+        } elseif (function_exists('requireLogin')) {
             requireLogin();
-        }
-
-        $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-        if (!in_array(mb_strtolower(trim($role)), ['superadmin', 'super_admin', 'manager'], true)) {
-            flash('access_denied', 'صفحة الإعدادات متاحة للمديرين فقط', 'alert alert-danger');
-            redirect('index.php?page=dashboard/index');
-            exit;
         }
 
         $this->settingModel = new Setting();
@@ -45,6 +42,12 @@ class SettingsController extends Controller
 
     public function save()
     {
+        if (function_exists('requireCan')) {
+            requireCan('settings.edit', 'settings/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('settings.edit', 'settings/index');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=settings/index');
             return;
@@ -111,6 +114,12 @@ class SettingsController extends Controller
 
     public function testEmail()
     {
+        if (function_exists('requireCan')) {
+            requireCan('settings.edit', 'settings/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('settings.edit', 'settings/index');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=settings/index');
             return;
@@ -129,5 +138,10 @@ class SettingsController extends Controller
         $res = (new NotificationCenter())->sendEmailDigest(true);
         flash('settings_msg', $res['message'], $res['ok'] ? 'alert alert-success' : 'alert alert-warning');
         redirect('index.php?page=settings/index');
+    }
+
+    public function test_email()
+    {
+        $this->testEmail();
     }
 }

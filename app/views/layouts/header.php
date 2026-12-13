@@ -1,52 +1,69 @@
 <?php
+if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
+  require_once APPROOT . '/helpers/rbac_helper.php';
+}
+
+// ===== صلاحيات القائمة الجانبية (RBAC) =====
+$logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
+$canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
+$canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
+$canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
+$canLicenses   = $logged && (function_exists('can') ? can('licenses.view') : false);
+$canStocktake  = $logged && (function_exists('can') ? can('stocktake.view') : false);
+$canImport     = $logged && (function_exists('can') ? can('import.view') : false);
+$canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
+$canReports    = $logged && (function_exists('can') ? can('reports.view') : false);
+$canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
+$canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
+$canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
+
 // ===== Sidebar Badges (Global) =====
 if (!isset($openTicketsCount)) {
-  try {
-    if (class_exists('Ticket') && method_exists('Ticket', 'countOpen')) {
-      $openTicketsCount = Ticket::countOpen();
-    } else {
-      $openTicketsCount = 0;
-    }
-  } catch (Throwable $e) { $openTicketsCount = 0; }
+  $openTicketsCount = 0;
+  if ($canTickets) {
+    try {
+      if (class_exists('Ticket') && method_exists('Ticket', 'countOpen')) {
+        $openTicketsCount = Ticket::countOpen();
+      }
+    } catch (Throwable $e) { $openTicketsCount = 0; }
+  }
 }
 
 if (!isset($assetsCount)) {
-  try {
-    if (class_exists('Asset') && method_exists('Asset', 'countAll')) {
-      $assetsCount = Asset::countAll();
-    } else {
-      $assetsCount = 0;
-    }
-  } catch (Throwable $e) { $assetsCount = 0; }
+  $assetsCount = 0;
+  if ($canAssets) {
+    try {
+      if (class_exists('Asset') && method_exists('Asset', 'countAll')) {
+        $assetsCount = Asset::countAll();
+      }
+    } catch (Throwable $e) { $assetsCount = 0; }
+  }
 }
 
 if (!isset($lowStockSpareCount)) {
-  try {
-    if (class_exists('SparePart') && method_exists('SparePart', 'countLowStock')) {
-      $lowStockSpareCount = SparePart::countLowStock();
-    } else {
-      $lowStockSpareCount = 0;
-    }
-  } catch (Throwable $e) { $lowStockSpareCount = 0; }
+  $lowStockSpareCount = 0;
+  if ($canSpareParts) {
+    try {
+      if (class_exists('SparePart') && method_exists('SparePart', 'countLowStock')) {
+        $lowStockSpareCount = SparePart::countLowStock();
+      }
+    } catch (Throwable $e) { $lowStockSpareCount = 0; }
+  }
 }
 
 if (!isset($usersCount)) {
-  try {
-    if (class_exists('User')) {
-      $u = new User();
-      if (method_exists($u, 'getUserCount')) {
-        $usersCount = (int)$u->getUserCount();
-      } else {
-        $usersCount = 0;
+  $usersCount = 0;
+  if ($canUsers) {
+    try {
+      if (class_exists('User')) {
+        $u = new User();
+        if (method_exists($u, 'getUserCount')) {
+          $usersCount = (int)$u->getUserCount();
+        }
       }
-    } else {
-      $usersCount = 0;
-    }
-  } catch (Throwable $e) { $usersCount = 0; }
+    } catch (Throwable $e) { $usersCount = 0; }
+  }
 }
-
-$canLocations = function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false;
-$logged       = function_exists('isLoggedIn') ? isLoggedIn() : false;
 
 if (!function_exists('pageKey')) {
   function pageKey(): string {
@@ -72,9 +89,14 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'assets') === 0)     return 'إدارة الأصول والأجهزة التقنية';
     if (strpos($k, 'spareparts') === 0 || strpos($k, 'spare_parts') === 0) return 'إدارة مخزون قطع الغيار';
     if (strpos($k, 'tickets') === 0)    return 'نظام التذاكر والدعم الفني';
+    if (strpos($k, 'licenses') === 0)   return 'إدارة التراخيص والبرمجيات';
+    if (strpos($k, 'stocktake') === 0)  return 'الجرد الميداني بالـ QR';
+    if (strpos($k, 'import') === 0)     return 'الاستيراد الجماعي للأصول';
     if (strpos($k, 'locations') === 0)  return 'الهيكل التنظيمي والمواقع';
-    if (strpos($k, 'users') === 0)      return 'إدارة الموظفين والصلاحيات';
+    if (strpos($k, 'actions') === 0)    return 'سجل الإجراءات والتدقيق';
     if (strpos($k, 'reports') === 0)    return 'التقارير والإحصائيات';
+    if (strpos($k, 'users') === 0)      return 'إدارة الموظفين والحسابات';
+    if (strpos($k, 'roles') === 0)      return 'إدارة الصلاحيات والأدوار';
     if (strpos($k, 'settings') === 0)   return 'إعدادات النظام';
     if (strpos($k, 'help') === 0)       return 'المساعدة والدعم';
     return 'بوابة موظفي جامعة جدة';
@@ -82,9 +104,9 @@ if (!function_exists('currentSectionTitle')) {
 }
 
 // ===== بيانات المستخدم والصورة الشخصية =====
-$userName       = trim((string)($_SESSION['user_name'] ?? ''));
-$userEmail      = (string)($_SESSION['user_email'] ?? '');
-$rawAvatar      = trim((string)($_SESSION['user_avatar'] ?? ''));
+$userName  = trim((string)($_SESSION['user_name'] ?? ''));
+$userEmail = (string)($_SESSION['user_email'] ?? '');
+$rawAvatar = trim((string)($_SESSION['user_avatar'] ?? ''));
 
 if ($logged && ($userName === '' || $rawAvatar === '') && class_exists('User')) {
   try {
@@ -114,8 +136,8 @@ $publicDir = defined('PUBLICROOT')
   : (defined('APPROOT') ? dirname(APPROOT) . '/public' : __DIR__ . '/../../../public');
 $urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
 
-$hasAvatar     = false;
-$topAvatarWeb  = '';
+$hasAvatar    = false;
+$topAvatarWeb = '';
 
 if ($rawAvatar !== '' && basename($rawAvatar) !== 'default.png') {
   $cleanRel = ltrim(str_replace('\\', '/', $rawAvatar), '/');
@@ -184,7 +206,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
   <!-- ملف التصميم الموحّد -->
   <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=8' : 'css/app.css?V=8' ?>">
 
- <style>
+  <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
     .topbar-user-chip {
       display: inline-flex !important;
@@ -237,8 +259,6 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       }
     }
 
-    
-
     .app-shell > .app-content {
       flex: 1 1 auto !important;
       min-width: 0 !important;
@@ -261,47 +281,47 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       margin-top: 0 !important;
       margin-bottom: 0 !important;
       padding-top: 1.25rem !important;
-}
-/* تفعيل السكرول الداخلي للقائمة الجانبية مهما زادت العناصر */
-aside,
-.app-sidebar,
-.sidebar-panel {
-  height: 100vh !important;
-  max-height: 100vh !important;
-  display: flex !important;
-  flex-direction: column !important;
-  overflow: hidden !important;
-}
+    }
 
-#menuList,
-.sidebar-menu,
-.panel-body {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  padding-bottom: 24px !important;
-}
+    /* تفعيل السكرول الداخلي للقائمة الجانبية مهما زادت العناصر */
+    aside,
+    .app-sidebar,
+    .sidebar-panel {
+      height: 100vh !important;
+      max-height: 100vh !important;
+      display: flex !important;
+      flex-direction: column !important;
+      overflow: hidden !important;
+    }
 
-/* تخفيف المسافات الرأسية شوية عشان تكفي عناصر أكثر بدون زحمة */
-#menuList a {
-  padding-top: 8px !important;
-  padding-bottom: 8px !important;
-}
+    #menuList,
+    .sidebar-menu,
+    .panel-body {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+      padding-bottom: 24px !important;
+    }
 
-/* شكل شريط تمرير (Scrollbar) نحيف وأنيق */
-#menuList::-webkit-scrollbar {
-  width: 5px;
-}
-#menuList::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
-  border-radius: 10px;
-}
-#menuList::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.6);
-}
+    /* تخفيف المسافات الرأسية شوية عشان تكفي عناصر أكثر بدون زحمة */
+    #menuList a {
+      padding-top: 8px !important;
+      padding-bottom: 8px !important;
+    }
+
+    /* شكل شريط تمرير (Scrollbar) نحيف وأنيق */
+    #menuList::-webkit-scrollbar {
+      width: 5px;
+    }
+    #menuList::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 10px;
+    }
+    #menuList::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.6);
+    }
   </style>
-
 </head>
 
 <body>
@@ -323,6 +343,7 @@ aside,
     </div>
   </div>
 <?php } ?>
+
   <div class="backdrop" id="sbBackdrop"></div>
 
   <div class="app-shell">
@@ -335,36 +356,58 @@ aside,
         <i class="bi bi-grid"></i>
       </button>
 
-      <button class="rail-btn<?= activeClass('assets') ?>" title="الأصول/الأجهزة" onclick="location.href='index.php?page=assets/index'">
-        <i class="bi bi-pc-display"></i>
-      </button>
+      <?php if ($canAssets): ?>
+        <button class="rail-btn<?= activeClass('assets') ?>" title="الأصول/الأجهزة" onclick="location.href='index.php?page=assets/index'">
+          <i class="bi bi-pc-display"></i>
+        </button>
+      <?php endif; ?>
 
-      <button class="rail-btn<?= activeClass('spareparts') ?>" title="قطع الغيار" onclick="location.href='index.php?page=spareParts/index'">
-        <i class="bi bi-tools"></i>
-      </button>
+      <?php if ($canSpareParts): ?>
+        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="قطع الغيار" onclick="location.href='index.php?page=spareParts/index'">
+          <i class="bi bi-tools"></i>
+        </button>
+      <?php endif; ?>
 
-      <button class="rail-btn<?= activeClass('tickets') ?>" title="التذاكر" onclick="location.href='index.php?page=tickets/index'">
-        <i class="bi bi-ticket-perforated"></i>
-      </button>
+      <?php if ($canTickets): ?>
+        <button class="rail-btn<?= activeClass('tickets') ?>" title="التذاكر" onclick="location.href='index.php?page=tickets/index'">
+          <i class="bi bi-ticket-perforated"></i>
+        </button>
+      <?php endif; ?>
 
-        <?php if ($logged && $canLocations): ?>
+      <?php if ($canLicenses): ?>
+        <button class="rail-btn<?= activeClass('licenses') ?>" title="التراخيص" onclick="location.href='index.php?page=licenses/index'">
+          <i class="bi bi-patch-check"></i>
+        </button>
+      <?php endif; ?>
+
+      <?php if ($canStocktake): ?>
+        <button class="rail-btn<?= activeClass('stocktake') ?>" title="الجرد بالـ QR" onclick="location.href='index.php?page=stocktake/index'">
+          <i class="bi bi-qr-code-scan"></i>
+        </button>
+      <?php endif; ?>
+
+      <?php if ($canImport): ?>
+        <button class="rail-btn<?= activeClass('import') ?>" title="الاستيراد الجماعي" onclick="location.href='index.php?page=import/assets'">
+          <i class="bi bi-file-earmark-spreadsheet"></i>
+        </button>
+      <?php endif; ?>
+
+      <?php if ($canLocations): ?>
         <button class="rail-btn<?= activeClass('locations') ?>" title="المواقع" onclick="location.href='index.php?page=locations/index'">
           <i class="bi bi-geo-alt"></i>
         </button>
       <?php endif; ?>
 
-      <button class="rail-btn<?= activeClass('actions') ?>" title="الإجراءات" onclick="location.href='index.php?page=actions/index'">
-  <i class="bi bi-clock-history"></i>
-</button>
-      <!-- Added Reports button -->
-      <button class="rail-btn<?= activeClass('reports') ?>" title="التقارير"
-              onclick="location.href='index.php?page=reports/index'">
-        <i class="bi bi-bar-chart"></i>
-      </button>
+      <?php if ($canReports): ?>
+        <button class="rail-btn<?= activeClass('actions') ?>" title="الإجراءات" onclick="location.href='index.php?page=actions/index'">
+          <i class="bi bi-clock-history"></i>
+        </button>
+        <button class="rail-btn<?= activeClass('reports') ?>" title="التقارير" onclick="location.href='index.php?page=reports/index'">
+          <i class="bi bi-bar-chart"></i>
+        </button>
+      <?php endif; ?>
 
-    
-
-      <?php if ($logged && function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())): ?>
+      <?php if ($canUsers): ?>
         <?php
           $curPage = (string)($_GET['page'] ?? '');
           $isUsersActive = in_array($curPage, ['users', 'users/index', 'users/add', 'users/edit'], true) ? ' active' : '';
@@ -389,6 +432,18 @@ aside,
         </button>
       <?php endif; ?>
 
+      <?php if ($canRoles): ?>
+        <button class="rail-btn<?= activeClass('roles') ?>" title="الصلاحيات والأدوار" onclick="location.href='index.php?page=roles/index'">
+          <i class="bi bi-shield-lock"></i>
+        </button>
+      <?php endif; ?>
+
+      <?php if ($canSettings): ?>
+        <button class="rail-btn<?= activeClass('settings') ?>" title="الإعدادات" onclick="location.href='index.php?page=settings/index'">
+          <i class="bi bi-gear"></i>
+        </button>
+      <?php endif; ?>
+
       <div class="rail-spacer"></div>
 
       <?php if ($logged): ?>
@@ -403,10 +458,9 @@ aside,
           <i class="bi bi-box-arrow-in-left"></i>
         </button>
       <?php endif; ?>
-
     </aside>
 
-<!-- Panel (القائمة) -->
+    <!-- Panel (القائمة) -->
     <aside class="app-panel" aria-label="Sidebar panel" id="sbPanel">
       <div class="panel-head">
         <div class="brand">
@@ -427,19 +481,13 @@ aside,
         <input id="menuSearch" type="text" placeholder="بحث سريع..." autocomplete="off">
       </div>
 
-      <?php
-        if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
-          require_once APPROOT . '/helpers/rbac_helper.php';
-        }
-      ?>
-
       <div class="panel-sec-title">القائمة</div>
       <div class="menu" id="menuList">
         <a class="<?= activeClass('dashboard') ?>" href="index.php?page=dashboard/index" data-label="لوحة التحكم داشبورد">
           <div class="l"><i class="bi bi-grid"></i><span>لوحة التحكم</span></div>
         </a>
 
-        <?php if (can('assets.view')): ?>
+        <?php if ($canAssets): ?>
           <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
             <div class="l">
               <i class="bi bi-pc-display"></i><span>الأصول والعُهد</span>
@@ -450,7 +498,7 @@ aside,
           </a>
         <?php endif; ?>
 
-        <?php if (can('spare_parts.view')): ?>
+        <?php if ($canSpareParts): ?>
           <a class="<?= activeClass('spareparts') . activeClass('spare_parts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
             <div class="l">
               <i class="bi bi-tools"></i><span>قطع الغيار</span>
@@ -461,7 +509,7 @@ aside,
           </a>
         <?php endif; ?>
 
-        <?php if (can('tickets.view')): ?>
+        <?php if ($canTickets): ?>
           <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر الدعم الفني">
             <div class="l">
               <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
@@ -472,31 +520,31 @@ aside,
           </a>
         <?php endif; ?>
 
-        <?php if (can('licenses.view')): ?>
+        <?php if ($canLicenses): ?>
           <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج">
             <div class="l"><i class="bi bi-patch-check"></i><span>التراخيص</span></div>
           </a>
         <?php endif; ?>
 
-        <?php if (can('stocktake.view')): ?>
+        <?php if ($canStocktake): ?>
           <a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد الميداني QR">
             <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالـ QR</span></div>
           </a>
         <?php endif; ?>
 
-        <?php if (can('import.view')): ?>
+        <?php if ($canImport): ?>
           <a class="<?= activeClass('import') ?>" href="index.php?page=import/assets" data-label="الاستيراد الجماعي">
             <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span>الاستيراد الجماعي</span></div>
           </a>
         <?php endif; ?>
 
-        <?php if (can('locations.view')): ?>
+        <?php if ($canLocations): ?>
           <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع المعامل">
             <div class="l"><i class="bi bi-geo-alt"></i><span>المواقع والمعامل</span></div>
           </a>
         <?php endif; ?>
 
-        <?php if (can('users.view')): ?>
+        <?php if ($canUsers): ?>
           <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="المستخدمون الموظفين">
             <div class="l">
               <i class="bi bi-people"></i><span>المستخدمون</span>
@@ -518,7 +566,7 @@ aside,
           </a>
         <?php endif; ?>
 
-        <?php if (can('reports.view')): ?>
+        <?php if ($canReports): ?>
           <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
             <div class="l"><i class="bi bi-clock-history"></i><span>سجل الإجراءات</span></div>
           </a>
@@ -528,7 +576,7 @@ aside,
           </a>
         <?php endif; ?>
 
-        <?php if (can('settings.roles')): ?>
+        <?php if ($canRoles): ?>
           <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
             <div class="l"><i class="bi bi-shield-lock"></i><span>الصلاحيات والأدوار</span></div>
           </a>
@@ -537,12 +585,14 @@ aside,
 
       <div class="panel-sec-title">التفضيلات</div>
       <div class="menu">
-        <a href="index.php?page=users/profile" data-label="الملف الشخصي">
+        <a class="<?= activeClass('users/profile') ?>" href="index.php?page=users/profile" data-label="الملف الشخصي">
           <div class="l"><i class="bi bi-person"></i><span>ملفي الشخصي</span></div>
         </a>
-        <a href="index.php?page=settings/index" data-label="الإعدادات">
-          <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
-        </a>
+        <?php if ($canSettings): ?>
+          <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات">
+            <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
+          </a>
+        <?php endif; ?>
         <a href="#" id="themeToggle" data-label="الوضع الليلي">
           <div class="l"><i class="bi bi-moon-stars"></i><span>الوضع الليلي</span></div>
         </a>
@@ -620,7 +670,7 @@ aside,
                 </span>
               </a>
 
-              <!-- ✅ زر البحث الشامل السريع (Ctrl + K) -->
+              <!-- زر البحث الشامل السريع (Ctrl + K) -->
               <button type="button"
                       class="btn btn-light border d-flex align-items-center gap-2 no-print"
                       style="border-radius:14px;"
@@ -708,11 +758,13 @@ aside,
                       </div>
                     <?php endif; ?>
 
-                    <div class="p-2 border-top text-center">
-                      <a href="index.php?page=settings/index" class="small text-decoration-none fw-bold">
-                        <i class="bi bi-gear ms-1"></i> إعدادات الإشعارات
-                      </a>
-                    </div>
+                    <?php if ($canSettings): ?>
+                      <div class="p-2 border-top text-center">
+                        <a href="index.php?page=settings/index" class="small text-decoration-none fw-bold">
+                          <i class="bi bi-gear ms-1"></i> إعدادات الإشعارات
+                        </a>
+                      </div>
+                    <?php endif; ?>
                   </div>
                 </div>
               <?php endif; ?>

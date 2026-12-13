@@ -1,4 +1,4 @@
--<?php
+<?php
 
 if (!class_exists('License') && defined('APPROOT') && is_file(APPROOT . '/models/License.php')) {
     require_once APPROOT . '/models/License.php';
@@ -24,6 +24,39 @@ class LicensesController extends Controller
 
         $this->licenseModel = new License();
         $this->assetModel   = $this->model('Asset');
+    }
+
+    /**
+     * التحقق من أن الجهاز يقع ضمن نطاق المواقع المصرح بها للمستخدم الحالي
+     */
+    private function isAssetInScope($asset): bool
+    {
+        if (!$asset) {
+            return false;
+        }
+        if (function_exists('isSuperAdmin') && isSuperAdmin()) {
+            return true;
+        }
+        if (function_exists('canAccessAssetRow')) {
+            return canAccessAssetRow($asset);
+        }
+
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowedLocs === null) {
+            return true;
+        }
+
+        $uid        = (int)($_SESSION['user_id'] ?? 0);
+        $assignedTo = (int)(is_object($asset) ? ($asset->assigned_to ?? 0) : ($asset['assigned_to'] ?? 0));
+        $locId      = (int)(is_object($asset) ? ($asset->location_id ?? 0) : ($asset['location_id'] ?? 0));
+
+        if ($uid > 0 && $assignedTo === $uid) {
+            return true;
+        }
+        if (!empty($allowedLocs) && $locId > 0 && in_array($locId, array_map('intval', $allowedLocs), true)) {
+            return true;
+        }
+        return false;
     }
 
     public function index()
@@ -57,7 +90,10 @@ class LicensesController extends Controller
 
     public function add()
     {
-        requireCan('licenses.create', 'licenses/index');
+        if (function_exists('requireCan')) {
+            requireCan('licenses.create', 'licenses/index');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
                 verify_csrf('index.php?page=licenses/index');
@@ -107,7 +143,10 @@ class LicensesController extends Controller
 
     public function edit($id = null)
     {
-        requireCan('licenses.edit', 'licenses/index');
+        if (function_exists('requireCan')) {
+            requireCan('licenses.edit', 'licenses/index');
+        }
+
         $id = (int)($id ?? $_GET['id'] ?? 0);
         $license = $this->licenseModel->getById($id);
         if (!$license) {
@@ -170,7 +209,13 @@ class LicensesController extends Controller
         }
 
         $assignments     = $this->licenseModel->getAssignments($id);
-        $availableAssets = $this->licenseModel->getUnassignedAssets($id);
+        $availableAssets = $this->licenseModel->getUnassignedAssets($id) ?: [];
+
+        // تصفية قائمة الأجهزة المتاحة للتفعيل حسب نطاق المواقع المسموح به للمستخدم
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowedLocs !== null) {
+            $availableAssets = array_values(array_filter($availableAssets, fn($a) => $this->isAssetInScope($a)));
+        }
 
         $this->view('licenses/show', [
             'license'          => $license,
@@ -181,7 +226,10 @@ class LicensesController extends Controller
 
     public function assign()
     {
-        requireCan('licenses.assign', 'licenses/index');
+        if (function_exists('requireCan')) {
+            requireCan('licenses.assign', 'licenses/index');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=licenses/index');
             return;
@@ -201,16 +249,26 @@ class LicensesController extends Controller
             return;
         }
 
+        $asset = method_exists($this->assetModel, 'getAssetById')
+            ? $this->assetModel->getAssetById($assetId)
+            : null;
+
+        if (!$asset || !$this->isAssetInScope($asset)) {
+            flash('license_msg', 'هذا الجهاز غير موجود أو خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+            redirect('index.php?page=licenses/show&id=' . $licenseId);
+            return;
+        }
+
         $res = $this->licenseModel->assignToAsset($licenseId, $assetId, $uid);
         if ($res['ok'] && class_exists('ActionLog')) {
-            $lic   = $this->licenseModel->getById($licenseId);
-            $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
-            $aTag  = $asset->asset_tag ?? "#{$assetId}";
+            $lic  = $this->licenseModel->getById($licenseId);
+            $aTag = $asset->asset_tag ?? "#{$assetId}";
             ActionLog::record([
                 'module'      => 'assets',
                 'action_type' => 'transfer',
                 'item_id'     => $licenseId,
                 'item_name'   => 'ترخيص: ' . ($lic->name ?? "#{$licenseId}"),
+                'location_id' => !empty($asset->location_id) ? (int)$asset->location_id : null,
                 'note'        => "تفعيل مقعد ترخيص على الجهاز [{$aTag}]",
             ]);
         }
@@ -221,7 +279,10 @@ class LicensesController extends Controller
 
     public function unassign()
     {
-        requireCan('licenses.assign', 'licenses/index');
+        if (function_exists('requireCan')) {
+            requireCan('licenses.assign', 'licenses/index');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=licenses/index');
             return;
@@ -234,16 +295,41 @@ class LicensesController extends Controller
         $assignmentId = (int)($_POST['assignment_id'] ?? 0);
         $licenseId    = (int)($_POST['license_id'] ?? 0);
 
+        // التحقق من نطاق المواقع للجهاز المرتبط قبل سحب المقعد
+        $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowedLocs !== null && $assignmentId > 0) {
+            $assignments = $this->licenseModel->getAssignments($licenseId) ?: [];
+            foreach ($assignments as $asg) {
+                if ((int)($asg->id ?? 0) === $assignmentId) {
+                    $asgAssetId = (int)($asg->asset_id ?? 0);
+                    $asgAsset   = ($asgAssetId > 0 && method_exists($this->assetModel, 'getAssetById'))
+                        ? $this->assetModel->getAssetById($asgAssetId)
+                        : null;
+                    if ($asgAsset && !$this->isAssetInScope($asgAsset)) {
+                        flash('license_msg', 'لا تملك صلاحية سحب ترخيص من جهاز خارج نطاق مواقعك', 'alert alert-danger');
+                        redirect('index.php?page=licenses/show&id=' . $licenseId);
+                        return;
+                    }
+                    break;
+                }
+            }
+        }
+
         $removed = $this->licenseModel->unassign($assignmentId);
         if ($removed) {
             if (class_exists('ActionLog')) {
-                $lic  = $this->licenseModel->getById($licenseId);
-                $aTag = $removed->asset_tag ?? "#{$removed->asset_id}";
+                $lic      = $this->licenseModel->getById($licenseId);
+                $aTag     = $removed->asset_tag ?? "#{$removed->asset_id}";
+                $remAsset = (!empty($removed->asset_id) && method_exists($this->assetModel, 'getAssetById'))
+                    ? $this->assetModel->getAssetById((int)$removed->asset_id)
+                    : null;
+
                 ActionLog::record([
                     'module'      => 'assets',
                     'action_type' => 'transfer',
                     'item_id'     => $licenseId,
                     'item_name'   => 'ترخيص: ' . ($lic->name ?? "#{$licenseId}"),
+                    'location_id' => !empty($remAsset->location_id) ? (int)$remAsset->location_id : null,
                     'note'        => "إلغاء ربط الترخيص من الجهاز [{$aTag}] واستعادة المقعد",
                 ]);
             }
@@ -257,7 +343,10 @@ class LicensesController extends Controller
 
     public function delete()
     {
-        requireCan('licenses.delete', 'licenses/index');
+        if (function_exists('requireCan')) {
+            requireCan('licenses.delete', 'licenses/index');
+        }
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=licenses/index');
             return;

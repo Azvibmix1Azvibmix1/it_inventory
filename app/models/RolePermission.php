@@ -3,7 +3,7 @@
 class RolePermission
 {
     private $db;
-    private static bool $booted = false;
+    private static bool $bootstrapped = false;
     private static array $permCache = [];
     private static array $scopeCache = [];
 
