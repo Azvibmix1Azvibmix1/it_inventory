@@ -251,7 +251,7 @@ class SparePartsController extends Controller
 
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['اسم القطعة', 'رقم القطعة', 'الكمية', 'الحد الأدنى', 'الموقع', 'الحالة'], ';');
+    fputcsv($out, ['اسم القطعة', 'رقم القطعة', 'الكمية', 'الحد الأدنى', 'الموقع', 'الحالة'], ';', '"', '');
 
     foreach ($parts as $part) {
       $qty = (int)($part->quantity ?? 0);
@@ -268,7 +268,7 @@ class SparePartsController extends Controller
         $min,
         $locName,
         $status,
-      ], ';');
+      ], ';', '"', '');
     }
 
     fclose($out);
