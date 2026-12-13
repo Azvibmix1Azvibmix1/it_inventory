@@ -6,7 +6,7 @@ $canManageUsers = in_array($sessionRole, ['super_admin', 'superadmin'], true);
 
 if (!$canManageUsers) {
   if (function_exists('flash')) {
-    flash('access_denied', 'ليس لديك صلاحية لتعديل المستخدمين', 'alert alert-danger');
+    flash('access_denied', t('users_edit_no_permission'), 'alert alert-danger');
   }
   if (function_exists('redirect')) {
     redirect('index.php?page=users/index');
@@ -40,17 +40,17 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-person-gear text-primary ms-2"></i> تعديل بيانات المستخدم
+        <i class="bi bi-person-gear text-primary ms-2"></i> <?= t('users_edit_title') ?>
         <?php if ($targetId > 0): ?>
           <span class="td-muted fs-5 fw-bold" dir="ltr">#<?= $targetId ?></span>
         <?php endif; ?>
       </h1>
-      <div class="page-sub">حدّث بيانات الموظف والصلاحية. اترك كلمة المرور فارغة إذا لا ترغب في تغييرها.</div>
+      <div class="page-sub"><?= t('users_edit_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
-        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('users_back_to_list') ?>
       </a>
     </div>
   </div>
@@ -62,11 +62,11 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-person-vcard text-primary"></i>
-        <span>بيانات الحساب</span>
+        <span><?= t('users_account_data') ?></span>
       </div>
       <?php if ($isSelf): ?>
         <span class="badgex warn">
-          <i class="bi bi-info-circle"></i> حسابك الحالي
+          <i class="bi bi-info-circle"></i> <?= t('users_current_account') ?>
         </span>
       <?php endif; ?>
     </div>
@@ -80,7 +80,7 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
 
           <!-- اسم المستخدم -->
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">اسم المستخدم (Username) <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('users_username_label') ?> <span class="text-danger">*</span></label>
             <input type="text"
                    name="username"
                    class="form-control input-soft ltr-input <?= !empty($data['username_err']) ? 'is-invalid' : '' ?>"
@@ -93,7 +93,7 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
 
           <!-- الاسم الكامل -->
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">الاسم الكامل <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('users_full_name') ?> <span class="text-danger">*</span></label>
             <input type="text"
                    name="name"
                    class="form-control input-soft <?= !empty($data['name_err']) ? 'is-invalid' : '' ?>"
@@ -106,7 +106,7 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
 
           <!-- البريد الإلكتروني -->
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">البريد الإلكتروني <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('users_email') ?> <span class="text-danger">*</span></label>
             <input type="email"
                    name="email"
                    class="form-control input-soft ltr-input <?= !empty($data['email_err']) ? 'is-invalid' : '' ?>"
@@ -115,33 +115,33 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
             <?php if (!empty($data['email_err'])): ?>
               <div class="invalid-feedback d-block"><?= h($data['email_err']) ?></div>
             <?php else: ?>
-              <div class="help">تأكد أن البريد الإلكتروني صحيح وغير مكرر.</div>
+              <div class="help"><?= t('users_email_help') ?></div>
             <?php endif; ?>
           </div>
 
           <!-- كلمة المرور الجديدة -->
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">كلمة المرور الجديدة</label>
+            <label class="form-label fw-bold"><?= t('users_new_password') ?></label>
             <div class="d-flex gap-2 align-items-center">
               <input type="password"
                      name="password"
                      class="form-control input-soft ltr-input <?= !empty($data['password_err']) ? 'is-invalid' : '' ?>"
                      value=""
                      placeholder="********">
-              <button class="btn btn-light border btn-soft px-3" type="button" onclick="togglePass(this)" title="إظهار / إخفاء كلمة المرور">
+              <button class="btn btn-light border btn-soft px-3" type="button" onclick="togglePass(this)" title="<?= t('users_toggle_password') ?>">
                 <i class="bi bi-eye"></i>
               </button>
             </div>
             <?php if (!empty($data['password_err'])): ?>
               <div class="invalid-feedback d-block"><?= h($data['password_err']) ?></div>
             <?php else: ?>
-              <div class="help">اختياري — إذا تركتها فارغة لن تتغير كلمة المرور الحالية.</div>
+              <div class="help"><?= t('users_password_optional_help') ?></div>
             <?php endif; ?>
           </div>
 
           <!-- الدور -->
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">الدور (الصلاحية) <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('users_role_label_edit') ?> <span class="text-danger">*</span></label>
             <?php
               $rolesList = $data['roles_list'] ?? (class_exists('RolePermission') ? (new RolePermission())->getRoles() : []);
               $curRoleNorm = class_exists('RolePermission')
@@ -174,14 +174,14 @@ if ($currentRoleVal === 'superadmin') {
       </option>
     <?php endforeach; ?>
   <?php else: ?>
-    <option value="user" <?= $currentRoleVal === 'user' ? 'selected' : '' ?>>موظف مستفيد</option>
-    <option value="technician" <?= $currentRoleVal === 'technician' ? 'selected' : '' ?>>فني دعم</option>
-    <option value="storekeeper" <?= $currentRoleVal === 'storekeeper' ? 'selected' : '' ?>>أمين مخزن</option>
-    <option value="stock_auditor" <?= $currentRoleVal === 'stock_auditor' ? 'selected' : '' ?>>مسؤول جرد</option>
-    <option value="auditor" <?= $currentRoleVal === 'auditor' ? 'selected' : '' ?>>مدقق</option>
-    <option value="manager" <?= $currentRoleVal === 'manager' ? 'selected' : '' ?>>مدير تقنية</option>
+    <option value="user" <?= $currentRoleVal === 'user' ? 'selected' : '' ?>><?= t('users_role_user_fallback') ?></option>
+    <option value="technician" <?= $currentRoleVal === 'technician' ? 'selected' : '' ?>><?= t('users_role_technician') ?></option>
+    <option value="storekeeper" <?= $currentRoleVal === 'storekeeper' ? 'selected' : '' ?>><?= t('users_role_storekeeper') ?></option>
+    <option value="stock_auditor" <?= $currentRoleVal === 'stock_auditor' ? 'selected' : '' ?>><?= t('users_role_stock_auditor') ?></option>
+    <option value="auditor" <?= $currentRoleVal === 'auditor' ? 'selected' : '' ?>><?= t('users_role_auditor') ?></option>
+    <option value="manager" <?= $currentRoleVal === 'manager' ? 'selected' : '' ?>><?= t('users_role_manager_it') ?></option>
     <?php if (function_exists('isSuperAdmin') && isSuperAdmin()): ?>
-      <option value="super_admin" <?= $currentRoleVal === 'super_admin' ? 'selected' : '' ?>>مشرف عام</option>
+      <option value="super_admin" <?= $currentRoleVal === 'super_admin' ? 'selected' : '' ?>><?= t('users_role_super_general') ?></option>
     <?php endif; ?>
   <?php endif; ?>
 </select>
@@ -198,10 +198,10 @@ if ($currentRoleVal === 'superadmin') {
                   </option>
                 <?php endforeach; ?>
               <?php else: ?>
-                <option value="user"        <?= ($roleVal ?? '') === 'user'        ? 'selected' : '' ?>>موظف (User)</option>
-                <option value="manager"     <?= ($roleVal ?? '') === 'manager'     ? 'selected' : '' ?>>مدير (Manager)</option>
+                <option value="user"        <?= ($roleVal ?? '') === 'user'        ? 'selected' : '' ?>><?= t('users_role_user_paren') ?></option>
+                <option value="manager"     <?= ($roleVal ?? '') === 'manager'     ? 'selected' : '' ?>><?= t('users_role_manager_paren') ?></option>
                 <?php if ($canAssignSuper || $curRoleNorm === 'superadmin'): ?>
-                  <option value="super_admin" <?= $curRoleNorm === 'superadmin' ? 'selected' : '' ?>>سوبر أدمن (Super Admin)</option>
+                  <option value="super_admin" <?= $curRoleNorm === 'superadmin' ? 'selected' : '' ?>><?= t('users_role_super_paren') ?></option>
                 <?php endif; ?>
               <?php endif; ?>
             </select>
@@ -212,7 +212,7 @@ if ($currentRoleVal === 'superadmin') {
 
             <?php if ($isSelf): ?>
               <div class="help text-warning">
-                <i class="bi bi-exclamation-triangle ms-1"></i> لا يمكنك تغيير دور حسابك الحالي من هذه الصفحة.
+                <i class="bi bi-exclamation-triangle ms-1"></i> <?= t('users_cannot_change_own_role') ?>
               </div>
               <input type="hidden" name="role" value="<?= h($roleVal) ?>">
             <?php endif; ?>
@@ -222,10 +222,10 @@ if ($currentRoleVal === 'superadmin') {
 
         <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
           <button type="submit" class="btn btn-primary btn-soft">
-            <i class="bi bi-check2-circle ms-1"></i> تحديث البيانات
+            <i class="bi bi-check2-circle ms-1"></i> <?= t('users_update_data') ?>
           </button>
           <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
-            إلغاء
+            <?= t('users_cancel') ?>
           </a>
         </div>
 

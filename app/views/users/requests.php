@@ -20,15 +20,15 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-person-check text-primary ms-2"></i> طلبات التسجيل الجديدة
-        <span class="badgex warn ms-2"><?= count($requests) ?> طلب</span>
+        <i class="bi bi-person-check text-primary ms-2"></i> <?= t('users_requests_title') ?>
+        <span class="badgex warn ms-2"><?= t('users_requests_count', ['count' => count($requests)]) ?></span>
       </h1>
-      <div class="page-sub">راجع طلبات الانضمام، اختر الصلاحية المناسبة، وفَعّل الحساب لإرسال رسالة تأكيد على بريد الموظف.</div>
+      <div class="page-sub"><?= t('users_requests_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
-        <i class="bi bi-people ms-1"></i> قائمة المستخدمين
+        <i class="bi bi-people ms-1"></i> <?= t('users_list_title') ?>
       </a>
     </div>
   </div>
@@ -39,7 +39,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
     <div class="card-header d-flex align-items-center justify-content-between">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-hourglass-split text-warning"></i>
-        <span>الطلبات بانتظار الموافقة</span>
+        <span><?= t('users_requests_pending_title') ?></span>
       </div>
     </div>
 
@@ -48,11 +48,11 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
         <thead>
           <tr>
             <th class="ps-3">#</th>
-            <th>الاسم</th>
-            <th>البريد الإلكتروني</th>
-            <th>اسم المستخدم</th>
-            <th>تاريخ الطلب</th>
-            <th style="min-width: 320px;">تحديد الصلاحية والإجراء</th>
+            <th><?= t('users_col_name') ?></th>
+            <th><?= t('users_email') ?></th>
+            <th><?= t('users_requests_col_username') ?></th>
+            <th><?= t('users_requests_col_request_date') ?></th>
+            <th style="min-width: 320px;"><?= t('users_requests_col_role_action') ?></th>
           </tr>
         </thead>
         <tbody>
@@ -60,7 +60,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
             <tr>
               <td colspan="6" class="text-center py-5 td-muted">
                 <i class="bi bi-check2-all fs-1 d-block mb-2 opacity-50"></i>
-                لا توجد طلبات تسجيل معلّقة حالياً.
+                <?= t('users_requests_empty') ?>
               </td>
             </tr>
           <?php else: ?>
@@ -82,12 +82,12 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                       <input type="hidden" name="id" value="<?= $rid ?>">
 
                       <select name="role" class="form-select form-select-sm select-soft" style="width: 150px;">
-                        <option value="user" selected>موظف (User)</option>
-                        <option value="manager">مدير (Manager)</option>
+                        <option value="user" selected><?= t('users_role_user_paren') ?></option>
+                        <option value="manager"><?= t('users_role_manager_paren') ?></option>
                       </select>
 
                       <button type="submit" class="btn btn-primary btn-sm btn-soft text-nowrap">
-                        <i class="bi bi-check-lg ms-1"></i> قبول وتفعيل
+                        <i class="bi bi-check-lg ms-1"></i> <?= t('users_requests_approve') ?>
                       </button>
                     </form>
 
@@ -95,11 +95,11 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                     <form method="post"
                           action="<?= h($urlRoot . '/index.php?page=users/reject') ?>"
                           class="m-0"
-                          onsubmit="return confirm('متأكد تبي ترفض وتحذف طلب هذا المستخدم؟');">
+                          onsubmit="return confirm(<?= json_encode(t('users_requests_reject_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="id" value="<?= $rid ?>">
                       <button type="submit" class="btn btn-outline-danger btn-sm btn-soft text-nowrap">
-                        <i class="bi bi-x-lg"></i> رفض
+                        <i class="bi bi-x-lg"></i> <?= t('users_requests_reject') ?>
                       </button>
                     </form>
                   </div>

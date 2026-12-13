@@ -28,7 +28,7 @@ try {
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
   );
 } catch (PDOException $e) {
-  $dbErr = 'تعذر الاتصال بقاعدة البيانات: ' . $e->getMessage();
+  $dbErr = t('users_profile_db_connect_error', ['error' => $e->getMessage()]);
 }
 
 // ===== 2) المسارات =====
@@ -52,7 +52,7 @@ if ($pdo) {
     $stmt->execute([$user_id]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
   } catch (PDOException $e) {
-    $errors[] = 'خطأ أثناء جلب بيانات الحساب: ' . $e->getMessage();
+    $errors[] = t('users_profile_fetch_error', ['error' => $e->getMessage()]);
   }
 }
 
@@ -74,13 +74,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
 
     if ($upErr !== UPLOAD_ERR_OK) {
       $errMap = [
-        UPLOAD_ERR_INI_SIZE   => 'حجم الصورة أكبر من الحد المسموح في إعدادات السيرفر (upload_max_filesize).',
-        UPLOAD_ERR_FORM_SIZE  => 'حجم الصورة أكبر من الحد المسموح في النموذج.',
-        UPLOAD_ERR_PARTIAL    => 'تم رفع جزء من الصورة فقط، حاول مرة ثانية.',
-        UPLOAD_ERR_NO_TMP_DIR => 'مجلد الملفات المؤقتة (tmp) غير موجود في السيرفر.',
-        UPLOAD_ERR_CANT_WRITE => 'تعذر كتابة الصورة على القرص، تأكد من صلاحيات المجلد.',
+        UPLOAD_ERR_INI_SIZE   => t('users_profile_upload_ini_size'),
+        UPLOAD_ERR_FORM_SIZE  => t('users_profile_upload_form_size'),
+        UPLOAD_ERR_PARTIAL    => t('users_profile_upload_partial'),
+        UPLOAD_ERR_NO_TMP_DIR => t('users_profile_upload_no_tmp'),
+        UPLOAD_ERR_CANT_WRITE => t('users_profile_upload_cant_write'),
       ];
-      $errors[] = $errMap[$upErr] ?? ('فشل رفع الصورة (كود الخطأ: ' . $upErr . ').');
+      $errors[] = $errMap[$upErr] ?? t('users_profile_upload_failed', ['code' => $upErr]);
     } else {
       $maxSize = 5 * 1024 * 1024; // 5MB
       $tmpPath = (string)$_FILES['avatar']['tmp_name'];
@@ -90,9 +90,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
       $allowed = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 
       if ($size > $maxSize) {
-        $errors[] = 'حجم الصورة كبير، الحد الأقصى 5 ميجابايت.';
+        $errors[] = t('users_profile_upload_too_large');
       } elseif (!in_array($ext, $allowed, true)) {
-        $errors[] = 'صيغة الصورة غير مدعومة. الصيغ المسموحة: JPG, PNG, GIF, WEBP.';
+        $errors[] = t('users_profile_upload_bad_format');
       } else {
         // فحص نوع الملف الفعلي للأمان
         $mimeOk = true;
@@ -107,12 +107,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
         }
 
         if (!$mimeOk) {
-          $errors[] = 'الملف المرفوع ليس صورة صالحة.';
+          $errors[] = t('users_profile_upload_not_image');
         } else {
           if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0775, true)) {
-            $errors[] = 'تعذر إنشاء مجلد الصور: ' . $uploadDir;
+            $errors[] = t('users_profile_upload_mkdir_error', ['dir' => $uploadDir]);
           } elseif (!is_writable($uploadDir)) {
-            $errors[] = 'مجلد الصور غير قابل للكتابة: ' . $uploadDir;
+            $errors[] = t('users_profile_upload_dir_not_writable', ['dir' => $uploadDir]);
           } else {
             $newName = 'user_' . $user_id . '_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
             $dest    = $uploadDir . $newName;
@@ -128,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
                 }
               }
             } else {
-              $errors[] = 'فشل نقل الصورة لمجلد الحفظ. تأكد من صلاحيات: ' . $uploadDir;
+              $errors[] = t('users_profile_upload_move_failed', ['dir' => $uploadDir]);
             }
           }
         }
@@ -141,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
     try {
       if ($newPass !== '') {
         if (mb_strlen($newPass) < 6) {
-          $errors[] = 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.';
+          $errors[] = t('users_profile_password_too_short');
         } else {
           $hashed = password_hash($newPass, PASSWORD_DEFAULT);
           $sql    = 'UPDATE users SET name=?, email=?, phone=?, avatar=?, lang=?, dark_mode=?, password=? WHERE id=?';
@@ -166,10 +166,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
         $stmt->execute([$user_id]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC) ?: $user;
 
-        $success = 'تم حفظ بياناتك وصورتك الشخصية بنجاح.';
+        $success = t('users_profile_saved');
       }
     } catch (PDOException $e) {
-      $errors[] = 'خطأ أثناء الحفظ في قاعدة البيانات: ' . $e->getMessage();
+      $errors[] = t('users_profile_save_error', ['error' => $e->getMessage()]);
     }
   }
 }
@@ -207,14 +207,14 @@ if (defined('APPROOT')) {
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-person-circle text-primary ms-2"></i> الملف الشخصي
+        <i class="bi bi-person-circle text-primary ms-2"></i> <?= t('users_profile_title') ?>
       </h1>
-      <div class="page-sub">إدارة بيانات حسابك، صورتك الشخصية، وتفضيلات النظام.</div>
+      <div class="page-sub"><?= t('users_profile_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <a href="<?= h($backUrl) ?>" class="btn btn-light border btn-soft">
-        <i class="bi bi-arrow-right ms-1"></i> رجوع للوحة التحكم
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('users_profile_back_dashboard') ?>
       </a>
     </div>
   </div>
@@ -223,7 +223,7 @@ if (defined('APPROOT')) {
     <div class="alert alert-danger alert-dismissible fade show flash-banner" role="alert">
       <i class="bi bi-exclamation-octagon-fill flash-ico"></i>
       <div class="flex-grow-1"><?= h($dbErr) ?></div>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= t('users_close') ?>"></button>
     </div>
   <?php endif; ?>
 
@@ -235,7 +235,7 @@ if (defined('APPROOT')) {
           <div><?= h($err) ?></div>
         <?php endforeach; ?>
       </div>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= t('users_close') ?>"></button>
     </div>
   <?php endif; ?>
 
@@ -243,7 +243,7 @@ if (defined('APPROOT')) {
     <div class="alert alert-success alert-dismissible fade show flash-banner" role="alert">
       <i class="bi bi-check-circle-fill flash-ico"></i>
       <div class="flex-grow-1"><?= h($success) ?></div>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= t('users_close') ?>"></button>
     </div>
   <?php endif; ?>
 
@@ -261,7 +261,7 @@ if (defined('APPROOT')) {
 
             <div class="position-relative mb-3" style="width: 148px; height: 148px;">
               <img src="<?= h($avatarSrc) ?>"
-                   alt="الصورة الشخصية"
+                   alt="<?= t('users_profile_avatar_alt') ?>"
                    id="previewImg"
                    class="rounded-circle object-fit-cover w-100 h-100"
                    style="border: 4px solid var(--border); box-shadow: var(--shadow2);">
@@ -269,7 +269,7 @@ if (defined('APPROOT')) {
               <label for="avatarUpload"
                      class="btn btn-primary rounded-circle position-absolute bottom-0 end-0 d-grid p-0"
                      style="width: 40px; height: 40px; place-items: center; cursor: pointer; box-shadow: var(--shadow2);"
-                     title="تغيير الصورة الشخصية">
+                     title="<?= t('users_profile_change_avatar') ?>">
                 <i class="bi bi-camera-fill"></i>
               </label>
 
@@ -281,16 +281,16 @@ if (defined('APPROOT')) {
                      onchange="previewFile(this)">
             </div>
 
-            <h5 class="fw-bold mb-1"><?= h($user['name'] ?? 'مستخدم') ?></h5>
+            <h5 class="fw-bold mb-1"><?= h($user['name'] ?? t('users_profile_default_name')) ?></h5>
             <div class="td-muted small mb-2" dir="ltr"><?= h($user['email'] ?? '') ?></div>
 
             <span class="badgex ok mb-3">
               <i class="bi bi-person-badge"></i>
-              <?= h($user['job_title'] ?? ($user['role'] ?? 'موظف IT')) ?>
+              <?= h($user['job_title'] ?? ($user['role'] ?? t('users_profile_default_job'))) ?>
             </span>
 
             <div class="help text-center" id="avatarHint">
-              اضغط أيقونة الكاميرا لاختيار صورة (JPG, PNG, WEBP — حتى 5MB)، ثم اضغط «حفظ التغييرات».
+              <?= t('users_profile_avatar_hint') ?>
             </div>
 
           </div>
@@ -302,50 +302,50 @@ if (defined('APPROOT')) {
         <div class="cardx">
           <div class="card-header d-flex align-items-center gap-2">
             <i class="bi bi-person-lines-fill text-primary"></i>
-            <span>المعلومات الأساسية</span>
+            <span><?= t('users_profile_basic_info') ?></span>
           </div>
 
           <div class="cardx-body">
             <div class="row g-3 mb-4">
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">الاسم الكامل</label>
+                <label class="form-label fw-bold"><?= t('users_full_name') ?></label>
                 <input type="text" name="name" class="form-control input-soft"
                        value="<?= h($user['name'] ?? '') ?>" required>
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">البريد الإلكتروني</label>
+                <label class="form-label fw-bold"><?= t('users_email') ?></label>
                 <input type="email" name="email" class="form-control input-soft ltr-input"
                        value="<?= h($user['email'] ?? '') ?>" required>
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">رقم الهاتف</label>
+                <label class="form-label fw-bold"><?= t('users_profile_phone') ?></label>
                 <input type="text" name="phone" class="form-control input-soft ltr-input"
                        placeholder="05xxxxxxxx"
                        value="<?= h($user['phone'] ?? '') ?>">
               </div>
 
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">اللغة المفضلة</label>
+                <label class="form-label fw-bold"><?= t('users_profile_language') ?></label>
                 <select name="lang" class="form-select select-soft">
-                  <option value="ar" <?= ($user['lang'] ?? 'ar') === 'ar' ? 'selected' : '' ?>>العربية</option>
-                  <option value="en" <?= ($user['lang'] ?? 'ar') === 'en' ? 'selected' : '' ?>>English</option>
+                  <option value="ar" <?= ($user['lang'] ?? 'ar') === 'ar' ? 'selected' : '' ?>><?= t('users_profile_lang_ar') ?></option>
+                  <option value="en" <?= ($user['lang'] ?? 'ar') === 'en' ? 'selected' : '' ?>><?= t('users_profile_lang_en') ?></option>
                 </select>
               </div>
             </div>
 
             <div class="border-top pt-3 mb-3 d-flex align-items-center gap-2 fw-bold">
               <i class="bi bi-shield-lock text-primary"></i>
-              <span>الأمان والمظهر</span>
+              <span><?= t('users_profile_security_appearance') ?></span>
             </div>
 
             <div class="row g-3 align-items-center">
               <div class="col-12 col-md-6">
-                <label class="form-label fw-bold">كلمة المرور الجديدة</label>
+                <label class="form-label fw-bold"><?= t('users_new_password') ?></label>
                 <input type="password" name="new_password" class="form-control input-soft ltr-input"
-                       placeholder="for example : Password">
-                <div class="help">6 أحرف على الأقل عند التغيير.</div>
+                       placeholder="<?= t('users_profile_password_placeholder') ?>">
+                <div class="help"><?= t('users_profile_password_help') ?></div>
               </div>
 
               <div class="col-12 col-md-6">
@@ -357,7 +357,7 @@ if (defined('APPROOT')) {
                          <?= !empty($user['dark_mode']) ? 'checked' : '' ?>
                          style="width: 3em; height: 1.5em; cursor: pointer;">
                   <label class="form-check-label fw-bold" for="darkModeSwitch" style="cursor: pointer;">
-                    <i class="bi bi-moon-stars ms-1 text-warning"></i> تفعيل الوضع الليلي
+                    <i class="bi bi-moon-stars ms-1 text-warning"></i> <?= t('users_profile_dark_mode') ?>
                   </label>
                 </div>
               </div>
@@ -365,7 +365,7 @@ if (defined('APPROOT')) {
 
             <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
               <button type="submit" name="save_profile" value="1" class="btn btn-primary btn-soft">
-                <i class="bi bi-check2-circle ms-1"></i> حفظ التغييرات
+                <i class="bi bi-check2-circle ms-1"></i> <?= t('users_profile_save') ?>
               </button>
             </div>
           </div>
@@ -388,7 +388,7 @@ function previewFile(input) {
   reader.onload = function (e) {
     preview.src = e.target.result;
     if (hint) {
-      hint.innerHTML = '<span class="text-primary fw-bold"><i class="bi bi-info-circle ms-1"></i> تم اختيار الصورة — اضغط «حفظ التغييرات» لتثبيتها.</span>';
+      hint.innerHTML = '<span class="text-primary fw-bold"><i class="bi bi-info-circle ms-1"></i> ' + <?= json_encode(t('users_profile_js_avatar_selected'), JSON_UNESCAPED_UNICODE) ?> + '</span>';
     }
   };
   reader.readAsDataURL(file);

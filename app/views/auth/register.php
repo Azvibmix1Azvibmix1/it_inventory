@@ -21,8 +21,8 @@ if (!is_array($data)) $data = [];
       <i class="bi bi-person-plus"></i>
     </div>
 
-    <h1 class="login-heading">طلب إنشاء حساب</h1>
-    <p class="login-sub">قدّم بياناتك وسيقوم مسؤول النظام بمراجعة الطلب وتفعيل حسابك</p>
+    <h1 class="login-heading"><?= t('auth_register_title') ?></h1>
+    <p class="login-sub"><?= t('auth_register_subtitle') ?></p>
 
     <?php
       if (function_exists('flash')) {
@@ -36,12 +36,12 @@ if (!is_array($data)) $data = [];
 
       <!-- الاسم الكامل -->
       <div class="mb-3">
-        <label class="auth-label" for="regName">الاسم الكامل <span class="text-danger">*</span></label>
+        <label class="auth-label" for="regName"><?= t('auth_full_name') ?> <span class="text-danger">*</span></label>
         <input type="text"
                id="regName"
                name="name"
                class="form-control auth-input <?= !empty($data['name_err']) ? 'is-invalid' : '' ?>"
-               placeholder="مثال: عبدالعزيز فلاتة"
+               placeholder="<?= t('auth_name_placeholder') ?>"
                value="<?= h($data['name'] ?? '') ?>"
                required
                autofocus>
@@ -52,7 +52,7 @@ if (!is_array($data)) $data = [];
 
       <!-- البريد الإلكتروني -->
       <div class="mb-3">
-        <label class="auth-label" for="regEmail">البريد الإلكتروني <span class="text-danger">*</span></label>
+        <label class="auth-label" for="regEmail"><?= t('auth_email') ?> <span class="text-danger">*</span></label>
         <input type="email"
                id="regEmail"
                name="email"
@@ -67,12 +67,12 @@ if (!is_array($data)) $data = [];
 
       <!-- اسم المستخدم (اختياري) -->
       <div class="mb-3">
-        <label class="auth-label" for="regUsername">اسم المستخدم (اختياري)</label>
+        <label class="auth-label" for="regUsername"><?= t('auth_username_optional') ?></label>
         <input type="text"
                id="regUsername"
                name="username"
                class="form-control auth-input ltr-input <?= !empty($data['username_err']) ? 'is-invalid' : '' ?>"
-               placeholder="يُنشأ تلقائياً من البريد لو تركته فارغاً"
+               placeholder="<?= t('auth_username_placeholder') ?>"
                value="<?= h($data['username'] ?? '') ?>">
         <?php if (!empty($data['username_err'])): ?>
           <div class="invalid-feedback d-block"><?= h($data['username_err']) ?></div>
@@ -81,15 +81,15 @@ if (!is_array($data)) $data = [];
 
       <!-- كلمة المرور -->
       <div class="mb-3">
-        <label class="auth-label" for="regPassword">كلمة المرور <span class="text-danger">*</span></label>
+        <label class="auth-label" for="regPassword"><?= t('auth_password') ?> <span class="text-danger">*</span></label>
         <div class="auth-pass-wrap">
           <input type="password"
                  id="regPassword"
                  name="password"
                  class="form-control auth-input ltr-input <?= !empty($data['password_err']) ? 'is-invalid' : '' ?>"
-                 placeholder="6 أحرف على الأقل"
+                 placeholder="<?= t('auth_password_placeholder') ?>"
                  required>
-          <button class="auth-pass-eye" type="button" onclick="toggleAuthPass('regPassword', this)" title="إظهار / إخفاء">
+          <button class="auth-pass-eye" type="button" onclick="toggleAuthPass('regPassword', this)" title="<?= t('auth_toggle_password') ?>">
             <i class="bi bi-eye-slash"></i>
           </button>
         </div>
@@ -100,15 +100,15 @@ if (!is_array($data)) $data = [];
 
       <!-- تأكيد كلمة المرور -->
       <div class="mb-4">
-        <label class="auth-label" for="regConfirm">تأكيد كلمة المرور <span class="text-danger">*</span></label>
+        <label class="auth-label" for="regConfirm"><?= t('auth_confirm_password') ?> <span class="text-danger">*</span></label>
         <div class="auth-pass-wrap">
           <input type="password"
                  id="regConfirm"
                  name="confirm_password"
                  class="form-control auth-input ltr-input <?= !empty($data['confirm_password_err']) ? 'is-invalid' : '' ?>"
-                 placeholder="أعد كتابة كلمة المرور"
+                 placeholder="<?= t('auth_confirm_password_placeholder') ?>"
                  required>
-          <button class="auth-pass-eye" type="button" onclick="toggleAuthPass('regConfirm', this)" title="إظهار / إخفاء">
+          <button class="auth-pass-eye" type="button" onclick="toggleAuthPass('regConfirm', this)" title="<?= t('auth_toggle_password') ?>">
             <i class="bi bi-eye-slash"></i>
           </button>
         </div>
@@ -118,13 +118,13 @@ if (!is_array($data)) $data = [];
       </div>
 
       <button class="btn login-submit-btn" type="submit">
-        إرسال طلب التسجيل
+        <?= t('auth_register_submit') ?>
       </button>
     </form>
 
-    <div class="login-divider">لديك حساب بالفعل؟</div>
+    <div class="login-divider"><?= t('auth_have_account') ?></div>
     <p class="login-help-note">
-      <a href="index.php?page=login" class="fw-bold text-decoration-none">العودة لتسجيل الدخول</a>
+      <a href="index.php?page=login" class="fw-bold text-decoration-none"><?= t('auth_back_to_login') ?></a>
     </p>
 
   </div>
