@@ -10,35 +10,35 @@ $dFrom   = (string)($filters['date_from'] ?? ($_GET['date_from'] ?? ''));
 $dTo     = (string)($filters['date_to'] ?? ($_GET['date_to'] ?? ''));
 
 $moduleLabels = [
-    'spare_parts' => ['قطع الغيار', 'bg-warning-subtle text-warning-emphasis border'],
-    'assets'      => ['الأصول والعُهد', 'bg-primary-subtle text-primary border'],
-    'tickets'     => ['التذاكر', 'bg-info-subtle text-info-emphasis border'],
-    'locations'   => ['المواقع', 'bg-secondary-subtle text-body border'],
-    'users'       => ['الموظفين', 'bg-dark-subtle text-body border'],
-    'settings'    => ['الإعدادات', 'bg-danger-subtle text-danger border'],
-    'roles'       => ['الصلاحيات والأدوار', 'bg-danger-subtle text-danger border'],
-    'licenses'    => ['التراخيص', 'bg-info-subtle text-info-emphasis border'],
-    'stocktake'   => ['الجرد', 'bg-warning-subtle text-warning-emphasis border'],
-    'import'      => ['الاستيراد', 'bg-secondary-subtle text-body border'],
-    'inventory'   => ['المخزون', 'bg-success-subtle text-success border'],
+    'spare_parts' => [t('actions_mod_spare_parts'), 'bg-warning-subtle text-warning-emphasis border'],
+    'assets'      => [t('actions_mod_assets'), 'bg-primary-subtle text-primary border'],
+    'tickets'     => [t('actions_mod_tickets'), 'bg-info-subtle text-info-emphasis border'],
+    'locations'   => [t('actions_mod_locations'), 'bg-secondary-subtle text-body border'],
+    'users'       => [t('actions_mod_users'), 'bg-dark-subtle text-body border'],
+    'settings'    => [t('actions_mod_settings'), 'bg-danger-subtle text-danger border'],
+    'roles'       => [t('actions_mod_roles'), 'bg-danger-subtle text-danger border'],
+    'licenses'    => [t('actions_mod_licenses'), 'bg-info-subtle text-info-emphasis border'],
+    'stocktake'   => [t('actions_mod_stocktake'), 'bg-warning-subtle text-warning-emphasis border'],
+    'import'      => [t('actions_mod_import'), 'bg-secondary-subtle text-body border'],
+    'inventory'   => [t('actions_mod_inventory'), 'bg-success-subtle text-success border'],
 ];
 
 $actionLabels = [
-    'create'   => ['إضافة', 'bg-success-subtle text-success border'],
-    'update'   => ['تعديل', 'bg-primary-subtle text-primary border'],
-    'delete'   => ['حذف', 'bg-danger-subtle text-danger border'],
-    'transfer' => ['نقل / عهدة', 'bg-info-subtle text-info-emphasis border'],
-    'in'       => ['توريد (+)', 'bg-success-subtle text-success border'],
-    'out'      => ['صرف (-)', 'bg-warning-subtle text-warning-emphasis border'],
+    'create'   => [t('actions_type_create'), 'bg-success-subtle text-success border'],
+    'update'   => [t('actions_type_update'), 'bg-primary-subtle text-primary border'],
+    'delete'   => [t('actions_type_delete'), 'bg-danger-subtle text-danger border'],
+    'transfer' => [t('actions_type_transfer'), 'bg-info-subtle text-info-emphasis border'],
+    'in'       => [t('actions_type_in'), 'bg-success-subtle text-success border'],
+    'out'      => [t('actions_type_out'), 'bg-warning-subtle text-warning-emphasis border'],
 ];
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <h3 class="fw-bold mb-1">
-      <i class="bi bi-clock-history text-primary ms-2"></i>سجل التدقيق والإجراءات (قبل / بعد)
+      <i class="bi bi-clock-history text-primary ms-2"></i><?= t('actions_title') ?>
     </h3>
-    <p class="text-muted small mb-0">مراقبة شاملة لكل حركات الإضافة والتعديل والحذف والتوريد مع مقارنة القيم قبل وبعد التعديل.</p>
+    <p class="text-muted small mb-0"><?= t('actions_subtitle') ?></p>
   </div>
 </div>
 
@@ -48,16 +48,16 @@ $actionLabels = [
     <input type="hidden" name="page" value="actions/index">
 
     <div class="col-md-3">
-      <label class="form-label small fw-bold">بحث</label>
+      <label class="form-label small fw-bold"><?= t('actions_search') ?></label>
       <input type="text" name="q" class="form-control"
              value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
-             placeholder="اسم العنصر، الموظف، أو تفاصيل...">
+             placeholder="<?= t('actions_search_ph') ?>">
     </div>
 
     <div class="col-md-2">
-      <label class="form-label small fw-bold">القسم</label>
+      <label class="form-label small fw-bold"><?= t('actions_module') ?></label>
       <select name="module" class="form-select">
-        <option value="">كل الأقسام</option>
+        <option value=""><?= t('actions_all_modules') ?></option>
         <?php foreach ($moduleLabels as $k => $info) { ?>
           <option value="<?= $k ?>" <?= $mod === $k ? 'selected' : '' ?>><?= $info[0] ?></option>
         <?php } ?>
@@ -65,9 +65,9 @@ $actionLabels = [
     </div>
 
     <div class="col-md-2">
-      <label class="form-label small fw-bold">نوع الإجراء</label>
+      <label class="form-label small fw-bold"><?= t('actions_type') ?></label>
       <select name="action_type" class="form-select">
-        <option value="">كل الإجراءات</option>
+        <option value=""><?= t('actions_all_types') ?></option>
         <?php foreach ($actionLabels as $k => $info) { ?>
           <option value="<?= $k ?>" <?= $act === $k ? 'selected' : '' ?>><?= $info[0] ?></option>
         <?php } ?>
@@ -75,18 +75,18 @@ $actionLabels = [
     </div>
 
     <div class="col-md-2">
-      <label class="form-label small fw-bold">من تاريخ</label>
+      <label class="form-label small fw-bold"><?= t('actions_date_from') ?></label>
       <input type="date" name="date_from" class="form-control" value="<?= htmlspecialchars($dFrom, ENT_QUOTES, 'UTF-8') ?>">
     </div>
 
     <div class="col-md-2">
-      <label class="form-label small fw-bold">إلى تاريخ</label>
+      <label class="form-label small fw-bold"><?= t('actions_date_to') ?></label>
       <input type="date" name="date_to" class="form-control" value="<?= htmlspecialchars($dTo, ENT_QUOTES, 'UTF-8') ?>">
     </div>
 
     <div class="col-md-1 d-flex gap-1">
-      <button type="submit" class="btn btn-primary w-100" title="تطبيق"><i class="bi bi-search"></i></button>
-      <a href="index.php?page=actions/index" class="btn btn-light border" title="مسح"><i class="bi bi-x-lg"></i></a>
+      <button type="submit" class="btn btn-primary w-100" title="<?= t('actions_apply') ?>"><i class="bi bi-search"></i></button>
+      <a href="index.php?page=actions/index" class="btn btn-light border" title="<?= t('actions_clear') ?>"><i class="bi bi-x-lg"></i></a>
     </div>
   </form>
 </div>
@@ -94,22 +94,22 @@ $actionLabels = [
 <!-- جدول السجل -->
 <div class="cardx">
   <div class="card-header d-flex justify-content-between align-items-center">
-    <span class="fw-bold"><i class="bi bi-shield-check text-primary ms-1"></i> سجل الحركات</span>
-    <span class="text-muted small">عدد السجلات: <?= count($actions) ?></span>
+    <span class="fw-bold"><i class="bi bi-shield-check text-primary ms-1"></i> <?= t('actions_log_title') ?></span>
+    <span class="text-muted small"><?= t('actions_records_count') ?> <?= count($actions) ?></span>
   </div>
 
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0 small">
       <thead>
         <tr>
-          <th class="text-nowrap">التاريخ والوقت</th>
-          <th>القسم</th>
-          <th>الإجراء</th>
-          <th>العنصر</th>
-          <th>الموقع</th>
-          <th>التفاصيل / التغيير</th>
-          <th class="text-center">تدقيق قبل/بعد</th>
-          <th>المستخدم</th>
+          <th class="text-nowrap"><?= t('actions_col_datetime') ?></th>
+          <th><?= t('actions_col_module') ?></th>
+          <th><?= t('actions_col_action') ?></th>
+          <th><?= t('actions_col_item') ?></th>
+          <th><?= t('actions_col_location') ?></th>
+          <th><?= t('actions_col_details') ?></th>
+          <th class="text-center"><?= t('actions_col_diff') ?></th>
+          <th><?= t('actions_col_user') ?></th>
         </tr>
       </thead>
       <tbody>
@@ -117,7 +117,7 @@ $actionLabels = [
           <tr>
             <td colspan="8" class="text-center py-5 text-muted">
               <i class="bi bi-journal-text fs-1 d-block mb-2 opacity-50"></i>
-              لا توجد إجراءات مسجلة مطابقة للفلاتر الحالية.
+              <?= t('actions_empty') ?>
             </td>
           </tr>
         <?php } else { ?>
@@ -125,8 +125,8 @@ $actionLabels = [
             <?php
               $mKey   = (string)($row->module ?? '');
               $aKey   = (string)($row->action_type ?? '');
-              $mBadge = $moduleLabels[$mKey] ?? [$mKey ?: 'عام', 'bg-secondary-subtle text-body border'];
-              $aBadge = $actionLabels[$aKey] ?? [$aKey ?: 'حركة', 'bg-secondary-subtle text-body border'];
+              $mBadge = $moduleLabels[$mKey] ?? [$mKey ?: t('actions_general'), 'bg-secondary-subtle text-body border'];
+              $aBadge = $actionLabels[$aKey] ?? [$aKey ?: t('actions_movement'), 'bg-secondary-subtle text-body border'];
 
               $hasDiff = !empty($row->before_data) && !empty($row->after_data);
             ?>
@@ -154,13 +154,13 @@ $actionLabels = [
                           data-time="<?= htmlspecialchars((string)($row->created_at ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                           data-before="<?= htmlspecialchars((string)$row->before_data, ENT_QUOTES, 'UTF-8') ?>"
                           data-after="<?= htmlspecialchars((string)$row->after_data, ENT_QUOTES, 'UTF-8') ?>">
-                    <i class="bi bi-arrow-left-right ms-1"></i> قبل / بعد
+                    <i class="bi bi-arrow-left-right ms-1"></i> <?= t('actions_before_after') ?>
                   </button>
                 <?php } else { ?>
                   <span class="text-muted opacity-50">—</span>
                 <?php } ?>
               </td>
-              <td class="fw-semibold"><?= htmlspecialchars((string)($row->user_name ?? 'النظام'), ENT_QUOTES, 'UTF-8') ?></td>
+              <td class="fw-semibold"><?= htmlspecialchars((string)($row->user_name ?? t('actions_system')), ENT_QUOTES, 'UTF-8') ?></td>
             </tr>
           <?php } ?>
         <?php } ?>
@@ -175,7 +175,7 @@ $actionLabels = [
     <div class="modal-content shadow-lg" style="border-radius: 16px;">
       <div class="modal-header">
         <div>
-          <h5 class="modal-title fw-bold mb-0"><i class="bi bi-arrow-left-right text-primary ms-1"></i> تفاصيل التعديل (قبل / بعد)</h5>
+          <h5 class="modal-title fw-bold mb-0"><i class="bi bi-arrow-left-right text-primary ms-1"></i> <?= t('actions_diff_title') ?></h5>
           <div class="small text-muted" id="diffMeta"></div>
         </div>
         <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -188,9 +188,9 @@ $actionLabels = [
           <table class="table table-bordered align-middle mb-0 small">
             <thead>
               <tr>
-                <th style="width: 26%;">الحقل المعدّل</th>
-                <th style="width: 37%;" class="text-danger">قبل</th>
-                <th style="width: 37%;" class="text-success">بعد</th>
+                <th style="width: 26%;"><?= t('actions_diff_field') ?></th>
+                <th style="width: 37%;" class="text-danger"><?= t('actions_before') ?></th>
+                <th style="width: 37%;" class="text-success"><?= t('actions_after') ?></th>
               </tr>
             </thead>
             <tbody id="diffTableBody"></tbody>
@@ -199,7 +199,7 @@ $actionLabels = [
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">إغلاق</button>
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('actions_close') ?></button>
       </div>
     </div>
   </div>
@@ -235,35 +235,76 @@ document.addEventListener('DOMContentLoaded', function () {
     try { before = JSON.parse(btn.getAttribute('data-before') || '{}'); } catch (err) {}
     try { after  = JSON.parse(btn.getAttribute('data-after') || '{}'); } catch (err) {}
 
-    metaEl.textContent = `${item} — بواسطة: ${user} (${time})`;
+    metaEl.textContent = `${item} — ${L.by} ${user} (${time})`;
 
     const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
-      .filter(k => !k.startsWith('_') && !['المضافة', 'المسحوبة'].includes(k));
+      .filter(k => !k.startsWith('_') && !['المضافة', 'المسحوبة', L.addedKey, L.removedKey].includes(k));
 
-    const permLabels = {
-      'assets.view':'الأصول: عرض','assets.create':'الأصول: إضافة','assets.edit':'الأصول: تعديل','assets.delete':'الأصول: حذف','assets.assign':'الأصول: تعيين عهدة',
-      'tickets.view':'التذاكر: عرض','tickets.create':'التذاكر: إضافة','tickets.edit':'التذاكر: تعديل','tickets.delete':'التذاكر: حذف','tickets.assign':'التذاكر: إسناد وإغلاق',
-      'spare_parts.view':'قطع الغيار: عرض','spare_parts.create':'قطع الغيار: إضافة','spare_parts.edit':'قطع الغيار: تعديل','spare_parts.delete':'قطع الغيار: حذف','spare_parts.adjust':'قطع الغيار: صرف وتوريد',
-      'licenses.view':'التراخيص: عرض','licenses.create':'التراخيص: إضافة','licenses.edit':'التراخيص: تعديل','licenses.delete':'التراخيص: حذف','licenses.assign':'التراخيص: تفعيل وسحب مقعد',
-      'stocktake.view':'الجرد: عرض','stocktake.create':'الجرد: بدء جلسة','stocktake.edit':'الجرد: مسح QR','stocktake.delete':'الجرد: حذف','stocktake.complete':'الجرد: إكمال واعتماد',
-      'import.view':'الاستيراد: عرض','import.create':'الاستيراد: رفع ومعاينة','import.commit':'الاستيراد: اعتماد',
-      'reports.view':'التقارير: عرض والسجل','reports.export':'التقارير: تصدير Excel',
-      'locations.view':'المواقع: عرض','locations.create':'المواقع: إضافة','locations.edit':'المواقع: تعديل','locations.delete':'المواقع: حذف',
-      'users.view':'المستخدمون: عرض','users.create':'المستخدمون: إضافة','users.edit':'المستخدمون: تعديل','users.delete':'المستخدمون: حذف',
-      'settings.view':'الإعدادات: عرض','settings.edit':'الإعدادات: تعديل','settings.roles':'الإعدادات: إدارة الأدوار والصلاحيات'
-    };
-    const splitList = v => (!v || v === 'لا يوجد') ? [] : String(v).split(/[,،]/).map(x => x.trim()).filter(Boolean).map(x => permLabels[x] || x);
-    const added = splitList(after['المضافة']);
-    const removed = splitList(before['المسحوبة']);
+    const permLabels = <?= json_encode([
+      'assets.view' => t('actions_perm_assets_view'),
+      'assets.create' => t('actions_perm_assets_create'),
+      'assets.edit' => t('actions_perm_assets_edit'),
+      'assets.delete' => t('actions_perm_assets_delete'),
+      'assets.assign' => t('actions_perm_assets_assign'),
+      'tickets.view' => t('actions_perm_tickets_view'),
+      'tickets.create' => t('actions_perm_tickets_create'),
+      'tickets.edit' => t('actions_perm_tickets_edit'),
+      'tickets.delete' => t('actions_perm_tickets_delete'),
+      'tickets.assign' => t('actions_perm_tickets_assign'),
+      'spare_parts.view' => t('actions_perm_spare_parts_view'),
+      'spare_parts.create' => t('actions_perm_spare_parts_create'),
+      'spare_parts.edit' => t('actions_perm_spare_parts_edit'),
+      'spare_parts.delete' => t('actions_perm_spare_parts_delete'),
+      'spare_parts.adjust' => t('actions_perm_spare_parts_adjust'),
+      'licenses.view' => t('actions_perm_licenses_view'),
+      'licenses.create' => t('actions_perm_licenses_create'),
+      'licenses.edit' => t('actions_perm_licenses_edit'),
+      'licenses.delete' => t('actions_perm_licenses_delete'),
+      'licenses.assign' => t('actions_perm_licenses_assign'),
+      'stocktake.view' => t('actions_perm_stocktake_view'),
+      'stocktake.create' => t('actions_perm_stocktake_create'),
+      'stocktake.edit' => t('actions_perm_stocktake_edit'),
+      'stocktake.delete' => t('actions_perm_stocktake_delete'),
+      'stocktake.complete' => t('actions_perm_stocktake_complete'),
+      'import.view' => t('actions_perm_import_view'),
+      'import.create' => t('actions_perm_import_create'),
+      'import.commit' => t('actions_perm_import_commit'),
+      'reports.view' => t('actions_perm_reports_view'),
+      'reports.export' => t('actions_perm_reports_export'),
+      'locations.view' => t('actions_perm_locations_view'),
+      'locations.create' => t('actions_perm_locations_create'),
+      'locations.edit' => t('actions_perm_locations_edit'),
+      'locations.delete' => t('actions_perm_locations_delete'),
+      'users.view' => t('actions_perm_users_view'),
+      'users.create' => t('actions_perm_users_create'),
+      'users.edit' => t('actions_perm_users_edit'),
+      'users.delete' => t('actions_perm_users_delete'),
+      'settings.view' => t('actions_perm_settings_view'),
+      'settings.edit' => t('actions_perm_settings_edit'),
+      'settings.roles' => t('actions_perm_settings_roles'),
+    ], JSON_UNESCAPED_UNICODE) ?>;
+    const L = <?= json_encode([
+      'by' => t('actions_by'), 'none' => t('actions_none'),
+      'addedKey' => t('actions_added'), 'removedKey' => t('actions_removed'),
+      'permCountKey' => t('actions_perm_count'),
+      'before' => t('actions_before'), 'after' => t('actions_after'),
+      'addedCount' => t('actions_added_count'), 'removedCount' => t('actions_removed_count'),
+      'noPermChange' => t('actions_no_perm_change'),
+      'addedPerms' => t('actions_added_perms'), 'removedPerms' => t('actions_removed_perms'),
+      'fieldsChanged' => t('actions_fields_changed'), 'noChanges' => t('actions_no_changes'),
+    ], JSON_UNESCAPED_UNICODE) ?>;
+    const splitList = v => (!v || v === 'لا يوجد' || v === L.none) ? [] : String(v).split(/[,،]/).map(x => x.trim()).filter(Boolean).map(x => permLabels[x] || x);
+    const added = splitList(after['المضافة'] ?? after[L.addedKey]);
+    const removed = splitList(before['المسحوبة'] ?? before[L.removedKey]);
 
     const summaryEl = document.getElementById('diffSummary');
     const listsEl = document.getElementById('diffLists');
     summaryEl.innerHTML = [
-      before['عدد الصلاحيات'] ? `<span class="badge bg-danger-subtle text-danger border">قبل: ${esc(before['عدد الصلاحيات'])}</span>` : '',
-      after['عدد الصلاحيات'] ? `<span class="badge bg-success-subtle text-success border">بعد: ${esc(after['عدد الصلاحيات'])}</span>` : '',
-      added.length ? `<span class="badge bg-success">+${added.length} مضافة</span>` : '',
-      removed.length ? `<span class="badge bg-danger">-${removed.length} مسحوبة</span>` : '',
-      (!added.length && !removed.length) ? '<span class="badge bg-secondary-subtle text-body border">بدون تغيير بالصلاحيات</span>' : ''
+      (before['عدد الصلاحيات'] ?? before[L.permCountKey]) ? `<span class="badge bg-danger-subtle text-danger border">${esc(L.before)}: ${esc(before['عدد الصلاحيات'] ?? before[L.permCountKey])}</span>` : '',
+      (after['عدد الصلاحيات'] ?? after[L.permCountKey]) ? `<span class="badge bg-success-subtle text-success border">${esc(L.after)}: ${esc(after['عدد الصلاحيات'] ?? after[L.permCountKey])}</span>` : '',
+      added.length ? `<span class="badge bg-success">+${added.length} ${esc(L.addedCount)}</span>` : '',
+      removed.length ? `<span class="badge bg-danger">-${removed.length} ${esc(L.removedCount)}</span>` : '',
+      (!added.length && !removed.length) ? `<span class="badge bg-secondary-subtle text-body border">${esc(L.noPermChange)}</span>` : ''
     ].join('');
 
     const listCard = (title, items, cls, icon) => items.length ? `
@@ -271,15 +312,15 @@ document.addEventListener('DOMContentLoaded', function () {
         <div class="fw-bold small mb-2 ${cls}"><i class="bi ${icon} ms-1"></i>${title} (${items.length})</div>
         <div class="d-flex flex-wrap gap-1">${items.map(i => `<span class="badge ${cls === 'text-success' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'} border">${esc(i)}</span>`).join('')}</div>
       </div></div>` : '';
-    listsEl.innerHTML = listCard('صلاحيات مضافة', added, 'text-success', 'bi-plus-circle')
-                      + listCard('صلاحيات مسحوبة', removed, 'text-danger', 'bi-dash-circle');
+    listsEl.innerHTML = listCard(L.addedPerms, added, 'text-success', 'bi-plus-circle')
+                      + listCard(L.removedPerms, removed, 'text-danger', 'bi-dash-circle');
 
     // لباقي أقسام الموقع: بطاقة لكل حقل تغيّر، قبل بالأحمر وبعد بالأخضر
     const changed = keys.filter(k => String(before[k] ?? '') !== String(after[k] ?? ''));
     if (!added.length && !removed.length) {
       summaryEl.innerHTML = changed.length
-        ? `<span class="badge bg-primary">${changed.length} حقل تغيّر</span>`
-        : '<span class="badge bg-secondary-subtle text-body border">بدون تغييرات مسجلة</span>';
+        ? `<span class="badge bg-primary">${changed.length} ${esc(L.fieldsChanged)}</span>`
+        : `<span class="badge bg-secondary-subtle text-body border">${esc(L.noChanges)}</span>`;
       listsEl.innerHTML = changed.map(k => `
         <div class="col-md-6"><div class="border rounded-3 p-2 h-100">
           <div class="fw-bold small mb-2">${esc(k)}</div>
