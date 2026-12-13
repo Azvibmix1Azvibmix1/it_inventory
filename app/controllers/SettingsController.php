@@ -76,7 +76,12 @@ class SettingsController extends Controller
             'warranty_days'         => (string)max(1, min(365, (int)($_POST['warranty_days'] ?? 30))),
             'notify_low_stock'      => isset($_POST['notify_low_stock']) ? '1' : '0',
             'notify_sla'            => isset($_POST['notify_sla']) ? '1' : '0',
-            'sla_hours'             => (string)max(1, min(720, (int)($_POST['sla_hours'] ?? 24))),
+            'sla_hours_critical'    => (string)max(1, min(2160, (int)($_POST['sla_hours_critical'] ?? 4))),
+            'sla_hours_high'        => (string)max(1, min(2160, (int)($_POST['sla_hours_high'] ?? ($_POST['sla_hours'] ?? 24)))),
+            'sla_hours_medium'      => (string)max(1, min(2160, (int)($_POST['sla_hours_medium'] ?? 72))),
+            'sla_hours_low'         => (string)max(1, min(2160, (int)($_POST['sla_hours_low'] ?? 168))),
+            // توافق خلفي: الإعداد العام يتبع أولوية «عالية»
+            'sla_hours'             => (string)max(1, min(2160, (int)($_POST['sla_hours_high'] ?? ($_POST['sla_hours'] ?? 24)))),
             'notify_email_enabled'  => isset($_POST['notify_email_enabled']) ? '1' : '0',
             'notify_email_to'       => trim((string)($_POST['notify_email_to'] ?? '')),
         ];
@@ -100,7 +105,10 @@ class SettingsController extends Controller
                         'warranty_days'         => 'أيام تنبيه الضمان',
                         'notify_low_stock'      => 'تنبيه نقص قطع الغيار',
                         'notify_sla'            => 'تنبيه SLA للتذاكر',
-                        'sla_hours'             => 'ساعات SLA',
+                        'sla_hours_critical'    => 'SLA حرجة (ساعات)',
+                        'sla_hours_high'        => 'SLA عالية (ساعات)',
+                        'sla_hours_medium'      => 'SLA متوسطة (ساعات)',
+                        'sla_hours_low'         => 'SLA منخفضة (ساعات)',
                         'notify_email_enabled'  => 'إرسال ملخص البريد',
                         'notify_email_to'       => 'البريد المستلم',
                     ],
@@ -463,6 +471,176 @@ class SettingsController extends Controller
                 ]);
             }
             flash('settings_msg', t('msg_identity_logo_deleted'));
+        } else {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+        }
+
+        redirect('index.php?page=settings/index');
+    }
+
+
+    /** حفظ إعدادات التشغيل والأمان: الصيانة/الجلسة/القفل/الإعلان (POST + CSRF) */
+    public function suiteSave()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        $oldSettings = $this->settingModel->all();
+        $announcementUntil = trim((string)($_POST['announcement_until'] ?? ''));
+        if ($announcementUntil !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $announcementUntil)) {
+            $announcementUntil = '';
+        }
+
+        $payload = [
+            'maintenance_enabled'    => isset($_POST['maintenance_enabled']) ? '1' : '0',
+            'maintenance_message_ar' => mb_substr(trim((string)($_POST['maintenance_message_ar'] ?? '')), 0, 1000),
+            'maintenance_message_en' => mb_substr(trim((string)($_POST['maintenance_message_en'] ?? '')), 0, 1000),
+            'session_idle_minutes'   => (string)max(0, min(1440, (int)($_POST['session_idle_minutes'] ?? 0))),
+            'lockout_max_attempts'   => (string)max(0, min(50, (int)($_POST['lockout_max_attempts'] ?? 5))),
+            'lockout_minutes'        => (string)max(1, min(1440, (int)($_POST['lockout_minutes'] ?? 15))),
+            'announcement_enabled'   => isset($_POST['announcement_enabled']) ? '1' : '0',
+            'announcement_text_ar'   => mb_substr(trim((string)($_POST['announcement_text_ar'] ?? '')), 0, 500),
+            'announcement_text_en'   => mb_substr(trim((string)($_POST['announcement_text_en'] ?? '')), 0, 500),
+            'announcement_until'     => $announcementUntil,
+        ];
+
+        if ($this->settingModel->setMany($payload)) {
+            // بدء احتساب الخمول من لحظة التفعيل حتى لا يُطرد المستخدم فوراً
+            $_SESSION['last_activity'] = time();
+            if (class_exists('ActionLog')) {
+                $boolMap = ['1' => 'مفعّل', '0' => 'مطفأ'];
+                ActionLog::recordDiff(
+                    [
+                        'module'      => 'settings',
+                        'action_type' => 'update',
+                        'item_id'     => 1,
+                        'item_name'   => 'إعدادات التشغيل والأمان',
+                    ],
+                    $oldSettings,
+                    $payload,
+                    [
+                        'maintenance_enabled'    => 'وضع الصيانة',
+                        'maintenance_message_ar' => 'رسالة الصيانة (عربي)',
+                        'maintenance_message_en' => 'رسالة الصيانة (إنجليزي)',
+                        'session_idle_minutes'   => 'دقائق خمول الجلسة',
+                        'lockout_max_attempts'   => 'محاولات قبل قفل الحساب',
+                        'lockout_minutes'        => 'دقائق قفل الحساب',
+                        'announcement_enabled'   => 'الإعلان العام',
+                        'announcement_text_ar'   => 'نص الإعلان (عربي)',
+                        'announcement_text_en'   => 'نص الإعلان (إنجليزي)',
+                        'announcement_until'     => 'انتهاء الإعلان',
+                    ],
+                    [
+                        'maintenance_enabled'  => $boolMap,
+                        'announcement_enabled' => $boolMap,
+                    ]
+                );
+            }
+            flash('settings_msg', t('msg_suite_saved'));
+        } else {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+        }
+
+        redirect('index.php?page=settings/index');
+    }
+
+    /** حفظ أقسام التذاكر: تعديل/حذف الصفوف الحالية وإضافة قسم جديد (POST + CSRF) */
+    public function departmentsSave()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        $codes   = is_array($_POST['dept_code'] ?? null) ? $_POST['dept_code'] : [];
+        $namesAr = is_array($_POST['dept_ar'] ?? null) ? $_POST['dept_ar'] : [];
+        $namesEn = is_array($_POST['dept_en'] ?? null) ? $_POST['dept_en'] : [];
+        $delete  = is_array($_POST['dept_delete'] ?? null) ? $_POST['dept_delete'] : [];
+
+        $departments = [];
+        $seen = [];
+        foreach ($codes as $i => $rawCode) {
+            if (!empty($delete[$i])) {
+                continue;
+            }
+            $code = mb_substr((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', trim((string)$rawCode)), 0, 50);
+            $ar   = mb_substr(trim((string)($namesAr[$i] ?? '')), 0, 120);
+            $en   = mb_substr(trim((string)($namesEn[$i] ?? '')), 0, 120);
+            if ($code === '' || ($ar === '' && $en === '')) {
+                continue;
+            }
+            $seenKey = mb_strtolower($code);
+            if (isset($seen[$seenKey])) {
+                flash('settings_msg', t('msg_departments_duplicate', ['code' => $code]), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+            $seen[$seenKey] = true;
+            $departments[] = [
+                'code' => $code,
+                'ar'   => $ar !== '' ? $ar : $en,
+                'en'   => $en !== '' ? $en : $ar,
+            ];
+        }
+
+        // قسم جديد (اختياري)
+        $newAr   = mb_substr(trim((string)($_POST['new_dept_ar'] ?? '')), 0, 120);
+        $newEn   = mb_substr(trim((string)($_POST['new_dept_en'] ?? '')), 0, 120);
+        $newCode = trim((string)($_POST['new_dept_code'] ?? ''));
+        if ($newAr !== '' || $newEn !== '' || $newCode !== '') {
+            if ($newCode === '') {
+                $slug = mb_strtolower(trim((string)preg_replace('/[^A-Za-z0-9]+/', '_', $newEn), '_'));
+                $newCode = $slug !== '' ? $slug : 'dept_' . substr(bin2hex(random_bytes(4)), 0, 8);
+            }
+            $newCode = mb_substr((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', $newCode), 0, 60);
+            if (isset($seen[mb_strtolower($newCode)])) {
+                flash('settings_msg', t('msg_departments_duplicate', ['code' => $newCode]), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+            $departments[] = [
+                'code' => $newCode,
+                'ar'   => $newAr !== '' ? $newAr : $newEn,
+                'en'   => $newEn !== '' ? $newEn : $newAr,
+            ];
+        }
+
+        if (empty($departments)) {
+            flash('settings_msg', t('msg_departments_empty'), 'alert alert-danger');
+            redirect('index.php?page=settings/index');
+            return;
+        }
+
+        $oldSettings = $this->settingModel->all();
+        $payload = ['ticket_departments' => json_encode($departments, JSON_UNESCAPED_UNICODE)];
+        if ($this->settingModel->setMany($payload)) {
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'settings',
+                    'action_type' => 'update',
+                    'item_id'     => 1,
+                    'item_name'   => 'أقسام التذاكر',
+                    'note'        => 'تم تحديث أقسام التذاكر: ' . implode('، ', array_map(
+                        fn($d) => $d['ar'] . ' (' . $d['code'] . ')',
+                        $departments
+                    )),
+                    'before_data' => ['الأقسام' => (string)($oldSettings['ticket_departments'] ?? '')],
+                    'after_data'  => ['الأقسام' => $payload['ticket_departments']],
+                ]);
+            }
+            flash('settings_msg', t('msg_departments_saved'));
         } else {
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }

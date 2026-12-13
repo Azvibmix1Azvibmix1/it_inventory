@@ -66,6 +66,21 @@ class Setting
             'org_name_ar'          => '',    // اسم الجهة/الإدارة بالعربي (فارغ = نص الترويسة الافتراضي)
             'org_name_en'          => '',    // اسم الجهة/الإدارة بالإنجليزي
             'site_logo'            => '',    // اسم ملف الشعار في public/uploads/logo
+            'maintenance_enabled'  => '0',   // وضع الصيانة
+            'maintenance_message_ar' => '',  // رسالة الصيانة بالعربي
+            'maintenance_message_en' => '',  // رسالة الصيانة بالإنجليزي
+            'session_idle_minutes' => '0',   // خروج تلقائي بعد خمول (0 = مطفأ)
+            'lockout_max_attempts' => '5',   // محاولات دخول فاشلة قبل القفل (0 = مطفأ)
+            'lockout_minutes'      => '15',  // مدة قفل الحساب بالدقائق
+            'announcement_enabled' => '0',   // شريط الإعلان العام
+            'announcement_text_ar' => '',    // نص الإعلان بالعربي
+            'announcement_text_en' => '',    // نص الإعلان بالإنجليزي
+            'announcement_until'   => '',    // تاريخ انتهاء الإعلان (Y-m-d)
+            'sla_hours_critical'   => '4',   // SLA الأولوية الحرجة
+            'sla_hours_high'       => '24',  // SLA الأولوية العالية
+            'sla_hours_medium'     => '72',  // SLA الأولوية المتوسطة
+            'sla_hours_low'        => '168', // SLA الأولوية المنخفضة
+            'ticket_departments'   => '[{"code":"IT","ar":"الدعم الميداني (IT)","en":"Field Support (IT)"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الكهرباء","en":"Electricity"}]',
         ];
     }
 

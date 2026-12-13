@@ -8,6 +8,9 @@ if (!function_exists('t') && defined('APPROOT') && is_file(APPROOT . '/helpers/l
 if (!function_exists('siteName') && defined('APPROOT') && is_file(APPROOT . '/helpers/site_helper.php')) {
   require_once APPROOT . '/helpers/site_helper.php';
 }
+if (!function_exists('announcementData') && defined('APPROOT') && is_file(APPROOT . '/helpers/settings_suite_helper.php')) {
+  require_once APPROOT . '/helpers/settings_suite_helper.php';
+}
 $siteNameText = function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : 'نظام إدارة العهد');
 $siteLogoUrl  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
 
@@ -352,6 +355,86 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
       </form>
     </div>
   </div>
+<?php } ?>
+
+
+<?php
+  // شريط الإعلان العام + تنبيه خمول الجلسة
+  $announcement = ($logged && function_exists('announcementData')) ? announcementData() : null;
+  $idleMinutes  = $logged && function_exists('suiteSetting') ? (int)suiteSetting('session_idle_minutes', '0') : 0;
+?>
+<?php if ($announcement) { ?>
+  <div id="announcementBar" class="bg-info text-white py-2 px-3 shadow-sm no-print" style="position: sticky; top: 0; z-index: 1079; display:none;">
+    <div class="container-fluid d-flex justify-content-between align-items-center gap-2">
+      <div class="small fw-bold">
+        <i class="bi bi-megaphone-fill ms-1"></i>
+        <?= htmlspecialchars($announcement['text'], ENT_QUOTES, 'UTF-8') ?>
+      </div>
+      <button type="button" id="announcementDismiss" class="btn btn-sm btn-light fw-bold px-2 py-0"
+              style="border-radius: 8px;" title="<?= htmlspecialchars(t('announcement_dismiss'), ENT_QUOTES, 'UTF-8') ?>"
+              aria-label="<?= htmlspecialchars(t('announcement_dismiss'), ENT_QUOTES, 'UTF-8') ?>">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var bar = document.getElementById('announcementBar');
+    var key = 'uj_announcement_dismissed_<?= htmlspecialchars($announcement['key'], ENT_QUOTES, 'UTF-8') ?>';
+    try {
+      if (localStorage.getItem(key) !== '1') bar.style.display = '';
+    } catch (e) { bar.style.display = ''; }
+    document.getElementById('announcementDismiss').addEventListener('click', function () {
+      bar.style.display = 'none';
+      try { localStorage.setItem(key, '1'); } catch (e) {}
+    });
+  })();
+  </script>
+<?php } ?>
+
+<?php if ($idleMinutes > 0) { ?>
+  <div id="idleWarning" class="alert alert-warning shadow no-print" role="alert"
+       style="position: fixed; bottom: 18px; inset-inline: 18px; z-index: 1090; display:none; max-width: 560px; margin-inline: auto;">
+    <i class="bi bi-hourglass-split ms-1"></i> <?= htmlspecialchars(t('session_idle_warning'), ENT_QUOTES, 'UTF-8') ?>
+  </div>
+  <script>
+  (function () {
+    var idleMs = <?= (int)$idleMinutes ?> * 60 * 1000;
+    var warnAtMs = Math.max(1000, idleMs - 60000);
+    var lastActivity = Date.now();
+    var lastPing = Date.now();
+    var warned = false;
+    var box = document.getElementById('idleWarning');
+
+    function ping() {
+      lastPing = Date.now();
+      var body = new FormData();
+      body.append('csrf_token', <?= json_encode(function_exists('csrf_token') ? csrf_token() : '') ?>);
+      fetch('index.php?page=session/ping', { method: 'POST', body: body, credentials: 'same-origin' })
+        .then(function (r) { if (r.status === 401) window.location.href = 'index.php?page=login'; })
+        .catch(function () {});
+    }
+    function onActivity() {
+      var now = Date.now();
+      var wasWarned = warned;
+      lastActivity = now;
+      if (warned) { warned = false; box.style.display = 'none'; }
+      if (wasWarned || now - lastPing >= 30000) ping();
+    }
+    ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach(function (ev) {
+      document.addEventListener(ev, onActivity, { passive: true });
+    });
+    setInterval(function () {
+      var elapsed = Date.now() - lastActivity;
+      if (elapsed >= idleMs) {
+        window.location.href = 'index.php?page=dashboard/index';
+      } else if (elapsed >= warnAtMs && !warned) {
+        warned = true;
+        box.style.display = '';
+      }
+    }, 1000);
+  })();
+  </script>
 <?php } ?>
 
   <div class="backdrop" id="sbBackdrop"></div>

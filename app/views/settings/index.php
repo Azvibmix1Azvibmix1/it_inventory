@@ -111,9 +111,28 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           </div>
         </div>
         <p class="small text-muted"><?= t('settings_sla_desc') ?></p>
-        <label class="form-label small fw-bold"><?= t('settings_sla_hours') ?></label>
-        <input type="number" name="sla_hours" class="form-control" min="1" max="720"
-               value="<?= (int)($s['sla_hours'] ?? 24) ?>">
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_sla_critical') ?></label>
+            <input type="number" name="sla_hours_critical" class="form-control" min="1" max="2160"
+                   value="<?= (int)($s['sla_hours_critical'] ?? 4) ?>">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_sla_high') ?></label>
+            <input type="number" name="sla_hours_high" class="form-control" min="1" max="2160"
+                   value="<?= (int)($s['sla_hours_high'] ?? ($s['sla_hours'] ?? 24)) ?>">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_sla_medium') ?></label>
+            <input type="number" name="sla_hours_medium" class="form-control" min="1" max="2160"
+                   value="<?= (int)($s['sla_hours_medium'] ?? 72) ?>">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_sla_low') ?></label>
+            <input type="number" name="sla_hours_low" class="form-control" min="1" max="2160"
+                   value="<?= (int)($s['sla_hours_low'] ?? 168) ?>">
+          </div>
+        </div>
       </div>
     </div>
 
@@ -151,6 +170,201 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     </div>
   </div>
 </form>
+
+
+<!-- بطاقة التشغيل والأمان: الصيانة / الجلسة / القفل / الإعلان -->
+<div class="cardx p-4 mb-4">
+  <div class="mb-3">
+    <h6 class="fw-bold mb-1"><i class="bi bi-shield-lock text-primary ms-2"></i><?= t('settings_suite_title') ?></h6>
+    <div class="text-muted small"><?= t('settings_suite_desc') ?></div>
+  </div>
+
+  <?php if ($canEditSettings) { ?>
+  <form method="POST" action="index.php?page=settings/suite_save">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+
+    <!-- وضع الصيانة -->
+    <div class="border rounded p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <div class="fw-bold small"><i class="bi bi-tools text-warning ms-1"></i><?= t('settings_maintenance_title') ?></div>
+          <div class="text-muted small"><?= t('settings_maintenance_desc') ?></div>
+        </div>
+        <div class="form-check form-switch fs-5">
+          <input class="form-check-input" type="checkbox" role="switch" name="maintenance_enabled" value="1"
+                 <?= (($s['maintenance_enabled'] ?? '0') === '1') ? 'checked' : '' ?>>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label small fw-bold"><?= t('settings_maintenance_message_ar') ?></label>
+          <textarea name="maintenance_message_ar" class="form-control" rows="2" maxlength="1000"
+                    placeholder="<?= htmlspecialchars(t('maintenance_default_message'), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)($s['maintenance_message_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold"><?= t('settings_maintenance_message_en') ?></label>
+          <textarea name="maintenance_message_en" class="form-control" rows="2" maxlength="1000" dir="ltr"
+                    placeholder="<?= htmlspecialchars(langStrings('en')['maintenance_default_message'] ?? '', ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)($s['maintenance_message_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <!-- مدة الجلسة -->
+      <div class="col-md-6">
+        <div class="border rounded p-3 h-100">
+          <div class="fw-bold small mb-1"><i class="bi bi-hourglass-split text-primary ms-1"></i><?= t('settings_session_title') ?></div>
+          <div class="text-muted small mb-2"><?= t('settings_session_desc') ?></div>
+          <label class="form-label small fw-bold"><?= t('settings_session_minutes') ?></label>
+          <input type="number" name="session_idle_minutes" class="form-control" min="0" max="1440"
+                 value="<?= max(0, min(1440, (int)($s['session_idle_minutes'] ?? 0))) ?>">
+        </div>
+      </div>
+      <!-- قفل الحساب -->
+      <div class="col-md-6">
+        <div class="border rounded p-3 h-100">
+          <div class="fw-bold small mb-1"><i class="bi bi-person-lock text-danger ms-1"></i><?= t('settings_lockout_title') ?></div>
+          <div class="text-muted small mb-2"><?= t('settings_lockout_desc') ?></div>
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label small fw-bold"><?= t('settings_lockout_max') ?></label>
+              <input type="number" name="lockout_max_attempts" class="form-control" min="0" max="50"
+                     value="<?= max(0, min(50, (int)($s['lockout_max_attempts'] ?? 5))) ?>">
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-bold"><?= t('settings_lockout_minutes') ?></label>
+              <input type="number" name="lockout_minutes" class="form-control" min="1" max="1440"
+                     value="<?= max(1, min(1440, (int)($s['lockout_minutes'] ?? 15))) ?>">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- الإعلان العام -->
+    <div class="border rounded p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <div class="fw-bold small"><i class="bi bi-megaphone text-info ms-1"></i><?= t('settings_announcement_title') ?></div>
+          <div class="text-muted small"><?= t('settings_announcement_desc') ?></div>
+        </div>
+        <div class="form-check form-switch fs-5">
+          <input class="form-check-input" type="checkbox" role="switch" name="announcement_enabled" value="1"
+                 <?= (($s['announcement_enabled'] ?? '0') === '1') ? 'checked' : '' ?>>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-5">
+          <label class="form-label small fw-bold"><?= t('settings_announcement_text_ar') ?></label>
+          <input type="text" name="announcement_text_ar" class="form-control" maxlength="500"
+                 value="<?= htmlspecialchars((string)($s['announcement_text_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small fw-bold"><?= t('settings_announcement_text_en') ?></label>
+          <input type="text" name="announcement_text_en" class="form-control" maxlength="500" dir="ltr"
+                 value="<?= htmlspecialchars((string)($s['announcement_text_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-bold"><?= t('settings_announcement_until') ?></label>
+          <input type="date" name="announcement_until" class="form-control"
+                 value="<?= htmlspecialchars((string)($s['announcement_until'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+        </div>
+      </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
+      <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_suite_save') ?>
+    </button>
+  </form>
+  <?php } else { ?>
+  <div class="small text-muted">
+    <?= t('settings_maintenance_title') ?>: <?= (($s['maintenance_enabled'] ?? '0') === '1') ? '✓' : '—' ?> ·
+    <?= t('settings_session_title') ?>: <?= (int)($s['session_idle_minutes'] ?? 0) ?> ·
+    <?= t('settings_announcement_title') ?>: <?= (($s['announcement_enabled'] ?? '0') === '1') ? '✓' : '—' ?>
+  </div>
+  <?php } ?>
+</div>
+
+<!-- بطاقة أقسام التذاكر -->
+<div class="cardx p-4 mb-4">
+  <div class="mb-3">
+    <h6 class="fw-bold mb-1"><i class="bi bi-diagram-3 text-primary ms-2"></i><?= t('settings_departments_title') ?></h6>
+    <div class="text-muted small"><?= t('settings_departments_desc') ?></div>
+  </div>
+
+  <?php $ticketDepts = function_exists('ticketDepartments') ? ticketDepartments() : []; ?>
+  <?php if ($canEditSettings) { ?>
+  <form method="POST" action="index.php?page=settings/departments_save">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+    <div class="table-responsive mb-3">
+      <table class="table align-middle mb-0 small">
+        <thead>
+          <tr>
+            <th style="width: 18%;"><?= t('settings_departments_code') ?></th>
+            <th><?= t('settings_departments_name_ar') ?></th>
+            <th><?= t('settings_departments_name_en') ?></th>
+            <th style="width: 90px;" class="text-center"><?= t('settings_departments_delete') ?></th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($ticketDepts as $di => $dept) { ?>
+          <tr>
+            <td>
+              <input type="text" name="dept_code[]" class="form-control form-control-sm" dir="ltr" readonly
+                     value="<?= htmlspecialchars((string)$dept['code'], ENT_QUOTES, 'UTF-8') ?>">
+            </td>
+            <td>
+              <input type="text" name="dept_ar[]" class="form-control form-control-sm" maxlength="120"
+                     value="<?= htmlspecialchars((string)$dept['ar'], ENT_QUOTES, 'UTF-8') ?>">
+            </td>
+            <td>
+              <input type="text" name="dept_en[]" class="form-control form-control-sm" maxlength="120" dir="ltr"
+                     value="<?= htmlspecialchars((string)$dept['en'], ENT_QUOTES, 'UTF-8') ?>">
+            </td>
+            <td class="text-center">
+              <input class="form-check-input" type="checkbox" name="dept_delete[<?= (int)$di ?>]" value="1"
+                     title="<?= htmlspecialchars(t('settings_departments_delete'), ENT_QUOTES, 'UTF-8') ?>">
+            </td>
+          </tr>
+          <?php } ?>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="border rounded p-3 mb-3">
+      <div class="fw-bold small mb-2"><?= t('settings_departments_add_title') ?></div>
+      <div class="row g-2">
+        <div class="col-md-3">
+          <label class="form-label small fw-bold"><?= t('settings_departments_code') ?></label>
+          <input type="text" name="new_dept_code" class="form-control" dir="ltr" maxlength="60" placeholder="applications">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-bold"><?= t('settings_departments_name_ar') ?></label>
+          <input type="text" name="new_dept_ar" class="form-control" maxlength="120">
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small fw-bold"><?= t('settings_departments_name_en') ?></label>
+          <input type="text" name="new_dept_en" class="form-control" maxlength="120" dir="ltr">
+        </div>
+      </div>
+      <div class="text-muted small mt-1"><?= t('settings_departments_add_code_hint') ?></div>
+    </div>
+
+    <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
+      <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_departments_save') ?>
+    </button>
+  </form>
+  <?php } else { ?>
+  <div class="d-flex flex-wrap gap-2">
+    <?php foreach ($ticketDepts as $dept) { ?>
+      <span class="badge bg-secondary-subtle text-body border">
+        <?= htmlspecialchars((string)(currentLang() === 'en' ? $dept['en'] : $dept['ar']), ENT_QUOTES, 'UTF-8') ?>
+        <span class="text-muted" dir="ltr">(<?= htmlspecialchars((string)$dept['code'], ENT_QUOTES, 'UTF-8') ?>)</span>
+      </span>
+    <?php } ?>
+  </div>
+  <?php } ?>
+</div>
 
 <!-- بطاقة هوية الموقع -->
 <div class="cardx p-4 mb-4">

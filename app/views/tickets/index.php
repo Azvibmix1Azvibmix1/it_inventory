@@ -64,19 +64,7 @@ if (!function_exists('priorityUi')) {
 
 if (!function_exists('teamLabel')) {
   function teamLabel(string $team): string {
-    $key = strtolower(trim($team));
-    $map = [
-      'network'     => t('tickets_team_network'),
-      'field_it'    => t('tickets_team_field_it'),
-      'electricity' => t('tickets_team_electricity'),
-      'maintenance' => t('tickets_team_maintenance'),
-      'software'    => t('tickets_team_software'),
-      'hardware'    => t('tickets_team_hardware'),
-      'security'    => t('tickets_team_security'),
-      'support'     => t('tickets_team_support'),
-      'it'          => t('tickets_team_it'),
-    ];
-    return $map[$key] ?? ($team !== '' ? $team : '—');
+    return function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel($team) : ($team !== '' ? $team : '—');
   }
 }
 
