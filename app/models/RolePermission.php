@@ -27,112 +27,314 @@ class RolePermission
 
     public function ensureTablesAndSeed(): void
     {
-        if (self::$booted) {
+        if (self::$bootstrapped) {
             return;
         }
-        self::$booted = true;
+        self::$bootstrapped = true;
 
         try {
-            // 1) جدول الأدوار
+            // 1) إنشاء الجداول بالبنية الحديثة إن لم تكن موجودة أصلاً
             $this->db->query("CREATE TABLE IF NOT EXISTS `roles` (
-                `id` INT AUTO_INCREMENT PRIMARY KEY,
-                `slug` VARCHAR(60) NOT NULL,
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `slug` VARCHAR(64) NOT NULL UNIQUE,
                 `name_ar` VARCHAR(120) NOT NULL,
                 `description` VARCHAR(255) NULL,
-                `scope_mode` VARCHAR(20) NOT NULL DEFAULT 'all',
                 `is_system` TINYINT(1) NOT NULL DEFAULT 0,
-                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE KEY `uniq_role_slug` (`slug`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+                `scope_mode` ENUM('all','locations','own') NOT NULL DEFAULT 'all',
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            // 2) جدول تعريف الصلاحيات (ترقية آمنة إن كان موجوداً مسبقاً)
             $this->db->query("CREATE TABLE IF NOT EXISTS `permissions` (
-                `id` INT AUTO_INCREMENT PRIMARY KEY,
-                `perm_key` VARCHAR(100) NOT NULL,
-                `module` VARCHAR(60) NOT NULL,
-                `action_key` VARCHAR(60) NOT NULL,
-                `label_ar` VARCHAR(120) NOT NULL,
-                `is_dangerous` TINYINT(1) NOT NULL DEFAULT 0,
-                UNIQUE KEY `uniq_perm_key` (`perm_key`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `perm_key` VARCHAR(100) NOT NULL UNIQUE,
+                `module` VARCHAR(64) NOT NULL DEFAULT '',
+                `label_ar` VARCHAR(150) NOT NULL DEFAULT ''
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            $this->ensureColumn('permissions', 'perm_key', "VARCHAR(100) NULL");
-            $this->ensureColumn('permissions', 'module', "VARCHAR(60) NULL");
-            $this->ensureColumn('permissions', 'action_key', "VARCHAR(60) NULL");
-            $this->ensureColumn('permissions', 'label_ar', "VARCHAR(120) NULL");
-            $this->ensureColumn('permissions', 'is_dangerous', "TINYINT(1) NOT NULL DEFAULT 0");
-
-            // 3) جدول ربط الدور بالصلاحيات
             $this->db->query("CREATE TABLE IF NOT EXISTS `role_permissions` (
-                `id` INT AUTO_INCREMENT PRIMARY KEY,
-                `role_slug` VARCHAR(60) NOT NULL,
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `role_slug` VARCHAR(64) NOT NULL,
                 `perm_key` VARCHAR(100) NOT NULL,
-                UNIQUE KEY `uniq_role_perm` (`role_slug`, `perm_key`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+                UNIQUE KEY `uq_role_perm` (`role_slug`, `perm_key`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            $this->ensureColumn('role_permissions', 'role_slug', "VARCHAR(60) NULL");
-            $this->ensureColumn('role_permissions', 'perm_key', "VARCHAR(100) NULL");
+            $this->db->query("CREATE TABLE IF NOT EXISTS `role_locations` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `role_slug` VARCHAR(64) NOT NULL,
+                `location_id` INT NOT NULL,
+                UNIQUE KEY `uq_role_loc` (`role_slug`, `location_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
 
-            // 4) جدول الاستثناءات الفردية للمستخدمين
             $this->db->query("CREATE TABLE IF NOT EXISTS `user_permissions` (
-                `id` INT AUTO_INCREMENT PRIMARY KEY,
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 `user_id` INT NOT NULL,
                 `perm_key` VARCHAR(100) NOT NULL,
                 `effect` ENUM('allow','deny') NOT NULL DEFAULT 'allow',
                 `expires_at` DATETIME NULL,
                 `reason` VARCHAR(255) NULL,
                 `granted_by` INT NULL,
-                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE KEY `uniq_user_perm` (`user_id`, `perm_key`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY `uq_user_perm` (`user_id`, `perm_key`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            $this->ensureColumn('user_permissions', 'perm_key', "VARCHAR(100) NULL");
-            $this->ensureColumn('user_permissions', 'effect', "VARCHAR(10) NOT NULL DEFAULT 'allow'");
-            $this->ensureColumn('user_permissions', 'expires_at', "DATETIME NULL");
-            $this->ensureColumn('user_permissions', 'reason', "VARCHAR(255) NULL");
+            // 2) ترحيل آمن من البنية القديمة إلى البنية الحديثة (يعمل فقط عند اكتشاف الأعمدة القديمة)
+            $this->migrateLegacySchemaIfNeeded();
 
-            // 5) جدول نطاق المواقع لكل دور
-            $this->db->query("CREATE TABLE IF NOT EXISTS `role_location_scopes` (
-                `id` INT AUTO_INCREMENT PRIMARY KEY,
-                `role_slug` VARCHAR(60) NOT NULL,
-                `location_id` INT NOT NULL,
-                UNIQUE KEY `uniq_role_loc` (`role_slug`, `location_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
-            $this->db->execute();
-
-            // توحيد ترميز الجداول الخمسة إلى utf8mb4_general_ci لتتطابق مع جدول users وبقية جداول النظام
-            foreach (['roles', 'permissions', 'role_permissions', 'user_permissions', 'role_location_scopes'] as $tbl) {
-                try {
-                    $this->db->query("ALTER TABLE `{$tbl}` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
-                    $this->db->execute();
-                } catch (Throwable $e) {}
-            }
-
-            // زراعة الصلاحيات والأدوار الافتراضية مرة واحدة عند التهيئة
+            // 3) زراعة الأدوار الافتراضية السبعة إذا كان جدول roles فارغاً
             $this->db->query("SELECT COUNT(*) AS cnt FROM `roles`");
-            $rCnt = (int)($this->db->single()->cnt ?? 0);
-            if ($rCnt === 0) {
+            $rolesCount = (int)($this->db->single()->cnt ?? 0);
+            if ($rolesCount === 0) {
                 $this->seedDefaults();
             }
-        } catch (Throwable $e) {}
-    }
 
-    private function ensureColumn(string $table, string $col, string $definition): void
-    {
-        try {
-            $this->db->query("SHOW COLUMNS FROM `{$table}`");
-            $cols = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
-            if (!in_array($col, $cols, true)) {
-                $this->db->query("ALTER TABLE `{$table}` ADD COLUMN `{$col}` {$definition}");
-                $this->db->execute();
+            // 4) إعادة تعبئة role_permissions بشكل مستقل إذا أصبح فارغاً بعد الترحيل
+            $this->db->query("SELECT COUNT(*) AS cnt FROM `role_permissions`");
+            $rpCount = (int)($this->db->single()->cnt ?? 0);
+            if ($rpCount === 0) {
+                $this->seedDefaultRolePermissions();
             }
-        } catch (Throwable $e) {}
+        } catch (Throwable $e) {
+            error_log('[RolePermission::ensureTablesAndSeed] ' . $e->getMessage());
+        }
     }
 
+    /**
+     * ترحيل آمن للبنية القديمة (users.role ENUM + role_permissions + permissions + user_permissions)
+     */
+    private function migrateLegacySchemaIfNeeded(): void
+    {
+        $execSafe = function (string $sql): void {
+            try {
+                $this->db->query($sql);
+                $this->db->execute();
+            } catch (Throwable $e) {
+                error_log('[RolePermission Migration] ' . $e->getMessage() . ' | SQL: ' . $sql);
+            }
+        };
+
+        $getCols = function (string $table): array {
+            try {
+                $this->db->query("SHOW COLUMNS FROM `{$table}`");
+                $rows = $this->db->resultSet() ?: [];
+                $map  = [];
+                foreach ($rows as $r) {
+                    $f = is_object($r) ? ($r->Field ?? '') : ($r['Field'] ?? '');
+                    if ($f !== '') {
+                        $map[$f] = $r;
+                    }
+                }
+                return $map;
+            } catch (Throwable $e) {
+                return [];
+            }
+        };
+
+        $hasFk = function (string $table, string $fkName): bool {
+            try {
+                $this->db->query("SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t
+                                    AND CONSTRAINT_NAME = :fk AND CONSTRAINT_TYPE = 'FOREIGN KEY'");
+                $this->db->bind(':t', $table);
+                $this->db->bind(':fk', $fkName);
+                return ((int)($this->db->single()->cnt ?? 0)) > 0;
+            } catch (Throwable $e) {
+                return false;
+            }
+        };
+
+        $hasIndex = function (string $table, string $idxName): bool {
+            try {
+                $this->db->query("SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.STATISTICS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND INDEX_NAME = :idx");
+                $this->db->bind(':t', $table);
+                $this->db->bind(':idx', $idxName);
+                return ((int)($this->db->single()->cnt ?? 0)) > 0;
+            } catch (Throwable $e) {
+                return false;
+            }
+        };
+
+        // 1) ترحيل users.role من ENUM إلى VARCHAR(60)
+        $userCols = $getCols('users');
+        if (isset($userCols['role'])) {
+            $typeStr = strtolower((string)(is_object($userCols['role']) ? ($userCols['role']->Type ?? '') : ($userCols['role']['Type'] ?? '')));
+            if (str_starts_with($typeStr, 'enum')) {
+                $execSafe("ALTER TABLE `users` MODIFY COLUMN `role` VARCHAR(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'user'");
+            }
+        }
+
+        // 2) ترحيل permissions (إزالة العمود القديم code وضمان perm_key)
+        $permCols = $getCols('permissions');
+        if (isset($permCols['code'])) {
+            if (!isset($permCols['perm_key'])) {
+                $execSafe("ALTER TABLE `permissions` ADD COLUMN `perm_key` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL AFTER `id`");
+            }
+            $execSafe("UPDATE `permissions` SET `perm_key` = `code` WHERE (`perm_key` IS NULL OR `perm_key` = '') AND `code` IS NOT NULL");
+
+            // إسقاط أي فهرس فريد قديم على code
+            try {
+                $this->db->query("SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'permissions'
+                                    AND COLUMN_NAME = 'code' AND INDEX_NAME <> 'PRIMARY'");
+                foreach ($this->db->resultSet() ?: [] as $idxRow) {
+                    $idxName = is_object($idxRow) ? $idxRow->INDEX_NAME : ($idxRow['INDEX_NAME'] ?? '');
+                    if ($idxName !== '') {
+                        $execSafe("ALTER TABLE `permissions` DROP INDEX `{$idxName}`");
+                    }
+                }
+            } catch (Throwable $e) {}
+
+            $execSafe("ALTER TABLE `permissions` DROP COLUMN `code`");
+            $execSafe("ALTER TABLE `permissions` MODIFY COLUMN `perm_key` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+            if (!$hasIndex('permissions', 'uq_permissions_perm_key')) {
+                $execSafe("ALTER TABLE `permissions` ADD UNIQUE KEY `uq_permissions_perm_key` (`perm_key`)");
+            }
+        }
+
+        // 3) ترحيل role_permissions (إزالة fk_rp_perm + role + permission_code وإضافة id + uq_role_perm)
+        $rpCols = $getCols('role_permissions');
+        if (isset($rpCols['role']) || isset($rpCols['permission_code']) || !isset($rpCols['id'])) {
+            if ($hasFk('role_permissions', 'fk_rp_perm')) {
+                $execSafe("ALTER TABLE `role_permissions` DROP FOREIGN KEY `fk_rp_perm`");
+            }
+            if (!isset($rpCols['role_slug'])) {
+                $execSafe("ALTER TABLE `role_permissions` ADD COLUMN `role_slug` VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+            }
+            if (!isset($rpCols['perm_key'])) {
+                $execSafe("ALTER TABLE `role_permissions` ADD COLUMN `perm_key` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+            }
+            if (isset($rpCols['role']) && isset($rpCols['permission_code'])) {
+                $execSafe("UPDATE `role_permissions`
+                           SET `role_slug` = IF(LOWER(REPLACE(`role`,'_','')) = 'superadmin', 'superadmin', `role`),
+                               `perm_key`  = `permission_code`
+                           WHERE (`role_slug` IS NULL OR `role_slug` = '') AND `role` IS NOT NULL");
+            }
+            if (!isset($rpCols['id'])) {
+                $execSafe("ALTER TABLE `role_permissions` DROP PRIMARY KEY");
+            }
+            if (isset($rpCols['role'])) {
+                $execSafe("ALTER TABLE `role_permissions` DROP COLUMN `role`");
+            }
+            if (isset($rpCols['permission_code'])) {
+                $execSafe("ALTER TABLE `role_permissions` DROP COLUMN `permission_code`");
+            }
+            if (!isset($rpCols['id'])) {
+                $execSafe("ALTER TABLE `role_permissions` ADD COLUMN `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST");
+            }
+            $execSafe("DELETE FROM `role_permissions` WHERE `role_slug` IS NULL OR `role_slug` = '' OR `perm_key` IS NULL OR `perm_key` = ''");
+            $execSafe("ALTER TABLE `role_permissions`
+                       MODIFY COLUMN `role_slug` VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                       MODIFY COLUMN `perm_key`  VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+            if (!$hasIndex('role_permissions', 'uq_role_perm')) {
+                $execSafe("ALTER TABLE `role_permissions` ADD UNIQUE KEY `uq_role_perm` (`role_slug`, `perm_key`)");
+            }
+        }
+
+        // 4) ترحيل user_permissions (إزالة fk_up_perm + permission_code + allowed وإضافة id + granted_by + created_at)
+        $upCols = $getCols('user_permissions');
+        if (isset($upCols['permission_code']) || isset($upCols['allowed']) || !isset($upCols['id'])) {
+            if ($hasFk('user_permissions', 'fk_up_perm')) {
+                $execSafe("ALTER TABLE `user_permissions` DROP FOREIGN KEY `fk_up_perm`");
+            }
+            if (!isset($upCols['perm_key'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `perm_key` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+            }
+            if (!isset($upCols['effect'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `effect` ENUM('allow','deny') NOT NULL DEFAULT 'allow'");
+            }
+            if (isset($upCols['permission_code'])) {
+                $execSafe("UPDATE `user_permissions` SET `perm_key` = `permission_code` WHERE (`perm_key` IS NULL OR `perm_key` = '') AND `permission_code` IS NOT NULL");
+            }
+            if (isset($upCols['allowed'])) {
+                $execSafe("UPDATE `user_permissions` SET `effect` = IF(`allowed` = 0, 'deny', 'allow')");
+            }
+            if (!isset($upCols['id'])) {
+                $execSafe("ALTER TABLE `user_permissions` DROP PRIMARY KEY");
+            }
+            if (isset($upCols['permission_code'])) {
+                $execSafe("ALTER TABLE `user_permissions` DROP COLUMN `permission_code`");
+            }
+            if (isset($upCols['allowed'])) {
+                $execSafe("ALTER TABLE `user_permissions` DROP COLUMN `allowed`");
+            }
+            if (!isset($upCols['id'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST");
+            }
+            if (!isset($upCols['expires_at'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `expires_at` DATETIME NULL");
+            }
+            if (!isset($upCols['reason'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `reason` VARCHAR(255) NULL");
+            }
+            if (!isset($upCols['granted_by'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `granted_by` INT NULL");
+            }
+            if (!isset($upCols['created_at'])) {
+                $execSafe("ALTER TABLE `user_permissions` ADD COLUMN `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+            }
+            $execSafe("DELETE FROM `user_permissions` WHERE `perm_key` IS NULL OR `perm_key` = ''");
+            $execSafe("ALTER TABLE `user_permissions` MODIFY COLUMN `perm_key` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+            if (!$hasIndex('user_permissions', 'uq_user_perm')) {
+                $execSafe("ALTER TABLE `user_permissions` ADD UNIQUE KEY `uq_user_perm` (`user_id`, `perm_key`)");
+            }
+        }
+    }
+
+    /**
+     * زراعة الصلاحيات الافتراضية للأدوار الجاهزة السبعة إذا كان جدول role_permissions فارغاً
+     */
+    public function seedDefaultRolePermissions(): void
+    {
+        $allKeys = [];
+        foreach (self::modulesCatalog() as $modKey => $mod) {
+            foreach (array_keys($mod['perms'] ?? []) as $actionKey) {
+                $allKeys[] = "{$modKey}.{$actionKey}";
+            }
+        }
+
+        $defaultsMap = [
+            'superadmin' => $allKeys,
+            'manager' => array_values(array_filter($allKeys, fn($k) => !in_array($k, ['settings.roles'], true))),
+            'technician' => [
+                'assets.view', 'assets.create', 'assets.edit', 'assets.assign',
+                'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
+                'spare_parts.view', 'spare_parts.adjust',
+                'licenses.view', 'licenses.assign',
+                'stocktake.view', 'stocktake.edit',
+                'locations.view',
+            ],
+            'storekeeper' => [
+                'assets.view', 'assets.create', 'assets.edit',
+                'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
+                'stocktake.view', 'stocktake.create', 'stocktake.edit',
+                'locations.view',
+            ],
+            'stock_auditor' => [
+                'assets.view',
+                'spare_parts.view',
+                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete',
+                'reports.view', 'reports.export',
+                'locations.view',
+            ],
+            'auditor' => [
+                'assets.view', 'tickets.view', 'spare_parts.view', 'licenses.view',
+                'stocktake.view', 'reports.view', 'reports.export', 'locations.view', 'users.view',
+            ],
+            'user' => [
+                'assets.view',
+                'tickets.view', 'tickets.create',
+            ],
+        ];
+
+        foreach ($defaultsMap as $slug => $permList) {
+            $this->replaceRolePermissions($slug, $permList);
+        }
+    }
     /**
      * تعريف وحدات النظام وصلاحياتها القياسية والخاصة
      */

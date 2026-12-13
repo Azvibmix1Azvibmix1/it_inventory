@@ -139,7 +139,39 @@ if ($currentRoleVal === 'superadmin') {
     $currentRoleVal = 'super_admin';
 }
 ?>
-<select name="role" id="role" class="form-select" required>
+<?php
+if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+    require_once APPROOT . '/models/RolePermission.php';
+}
+$rolesList = $data['roles_list'] ?? (class_exists('RolePermission') ? (new RolePermission())->getRoles() : []);
+$selectedRole = (string)($data['role'] ?? 'user');
+if ($selectedRole === 'superadmin') {
+    $selectedRole = 'super_admin';
+}
+?>
+<div class="mb-3">
+  <label for="role" class="form-label fw-semibold">الدور والصلاحيات <span class="text-danger">*</span></label>
+  <select name="role" id="role" class="form-select <?= !empty($data['role_err']) ? 'is-invalid' : '' ?>" required>
+    <?php foreach ($rolesList as $rObj): ?>
+      <?php
+        $optSlug = ($rObj->slug === 'superadmin') ? 'super_admin' : (string)$rObj->slug;
+        if ($optSlug === 'super_admin' && (!function_exists('isSuperAdmin') || !isSuperAdmin())) {
+            continue;
+        }
+        $isSel = ($selectedRole === $optSlug || ($selectedRole === 'super_admin' && $rObj->slug === 'superadmin'));
+      ?>
+      <option value="<?= htmlspecialchars($optSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $isSel ? 'selected' : '' ?>>
+        <?= htmlspecialchars((string)$rObj->name_ar, ENT_QUOTES, 'UTF-8') ?>
+        <?php if (!empty($rObj->description)): ?>
+          — <?= htmlspecialchars((string)$rObj->description, ENT_QUOTES, 'UTF-8') ?>
+        <?php endif; ?>
+      </option>
+    <?php endforeach; ?>
+  </select>
+  <?php if (!empty($data['role_err'])): ?>
+    <div class="invalid-feedback"><?= htmlspecialchars($data['role_err'], ENT_QUOTES, 'UTF-8') ?></div>
+  <?php endif; ?>
+</div>
   <?php if (!empty($dynamicRoles)): ?>
     <?php foreach ($dynamicRoles as $rObj): ?>
       <?php
