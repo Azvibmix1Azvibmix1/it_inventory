@@ -141,9 +141,15 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
   <div class="official-header">
     <div class="row align-items-center g-3">
       <div class="col-md-5">
+        <?php $reportLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+        <?php if ($reportLogoUrl) { ?>
+          <img src="<?= htmlspecialchars($reportLogoUrl, ENT_QUOTES, 'UTF-8') ?>"
+               alt="<?= htmlspecialchars(function_exists('siteName') ? siteName() : '', ENT_QUOTES, 'UTF-8') ?>"
+               style="max-height:56px;max-width:160px;object-fit:contain;" class="mb-2">
+        <?php } ?>
         <div class="small text-muted fw-bold"><?= t('reports_kingdom') ?></div>
         <div class="fs-5 fw-black"><?= t('reports_university') ?></div>
-        <div class="small text-muted"><?= t('reports_department') ?></div>
+        <div class="small text-muted"><?= htmlspecialchars(function_exists('orgName') ? orgName() : t('reports_department'), ENT_QUOTES, 'UTF-8') ?></div>
       </div>
 
       <div class="col-md-3 text-md-center">

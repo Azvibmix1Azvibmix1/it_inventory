@@ -53,6 +53,7 @@ $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_st
   .letterhead .kingdom { font-size: 10pt; font-weight: 600; }
   .letterhead .university { font-size: 17pt; font-weight: 800; line-height: 1.3; }
   .letterhead .department { font-size: 10pt; }
+  .letterhead .logo img { max-height: 64px; max-width: 160px; object-fit: contain; }
   .letterhead .meta { font-size: 10pt; white-space: nowrap; }
   .badge { display: inline-block; border: 1.5px solid #000; border-radius: 999px;
     padding: 2px 14px; font-weight: 800; font-size: 10.5pt; margin-bottom: 8px; }
@@ -89,10 +90,14 @@ $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_st
 
 <div class="sheet">
   <div class="letterhead">
+    <?php $reportLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+    <?php if ($reportLogoUrl) { ?>
+      <div class="logo"><img src="<?= htmlspecialchars($reportLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars(function_exists('siteName') ? siteName() : '', ENT_QUOTES, 'UTF-8') ?>"></div>
+    <?php } ?>
     <div>
       <div class="kingdom"><?= htmlspecialchars(t('reports_kingdom'), ENT_QUOTES, 'UTF-8') ?></div>
       <div class="university"><?= htmlspecialchars(t('reports_university'), ENT_QUOTES, 'UTF-8') ?></div>
-      <div class="department"><?= htmlspecialchars(t('reports_department'), ENT_QUOTES, 'UTF-8') ?></div>
+      <div class="department"><?= htmlspecialchars(function_exists('orgName') ? orgName() : t('reports_department'), ENT_QUOTES, 'UTF-8') ?></div>
     </div>
     <div class="meta">
       <div class="badge"><?= htmlspecialchars(t('reports_official_badge'), ENT_QUOTES, 'UTF-8') ?></div>
