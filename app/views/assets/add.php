@@ -23,7 +23,7 @@ if (!function_exists('buildLocationPath')) {
   {
     if (!$loc || empty($loc->id)) return '';
 
-    $parts = [ (string)($loc->name_ar ?? $loc->name ?? ('موقع#'.$loc->id)) ];
+    $parts = [ (string)($loc->name_ar ?? $loc->name ?? (t('assets_location_fallback_nospace', ['id' => $loc->id]))) ];
     $cur = $loc;
     $guard = 0;
 
@@ -33,7 +33,7 @@ if (!function_exists('buildLocationPath')) {
       if ($pid <= 0 || !isset($locById[$pid])) break;
 
       $cur = $locById[$pid];
-      array_unshift($parts, (string)($cur->name_ar ?? $cur->name ?? ('موقع#'.$cur->id)));
+      array_unshift($parts, (string)($cur->name_ar ?? $cur->name ?? (t('assets_location_fallback_nospace', ['id' => $cur->id]))));
     }
 
     return implode(' › ', $parts);
@@ -224,14 +224,14 @@ if ($currentLoc && isset($locById[$currentLoc])) {
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-plus-circle text-primary ms-2"></i> إضافة جهاز جديد
+        <i class="bi bi-plus-circle text-primary ms-2"></i> <?= t('assets_add_title') ?>
       </h1>
-      <div class="page-sub">املأ البيانات الأساسية للجهاز ثم اختر النوع والموقع عبر البحث السريع.</div>
+      <div class="page-sub"><?= t('assets_add_subtitle') ?></div>
     </div>
 
     <div class="page-actions">
       <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn btn-light border btn-soft">
-        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('assets_back_to_list') ?>
       </a>
     </div>
   </div>
@@ -251,21 +251,21 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
         <div class="grid-2">
           <div class="form-group">
-            <label class="form-label">الرقم التسلسلي — Serial (اختياري)</label>
+            <label class="form-label"><?= t('assets_serial_optional') ?></label>
             <input type="text" name="serial_no" class="form-control ltr-input"
                    value="<?= htmlspecialchars((string)($data['serial_no'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-            <div class="help">رقم السيريال للجهاز (إن وجد).</div>
+            <div class="help"><?= t('assets_serial_help') ?></div>
           </div>
 
           <div class="form-group">
-            <label class="form-label">العنوان الفيزيائي — MAC Address</label>
+            <label class="form-label"><?= t('assets_mac_label') ?></label>
             <input type="text" name="mac_address" dir="ltr"
                    class="form-control js-mac ltr-input"
                    placeholder="AA-BB-CC-DD-EE-FF"
                    value="<?= htmlspecialchars((string)($data['mac_address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-            <div class="help">ينسّق تلقائياً بصيغة MAC عند الكتابة.</div>
+            <div class="help"><?= t('assets_mac_help') ?></div>
             <div id="macClientErr" class="invalid-feedback d-block" style="display:none;">
-              صيغة MAC غير صحيحة (مثال: AA-BB-CC-DD-EE-FF)
+              <?= t('assets_mac_invalid') ?>
             </div>
             <?php if (!empty($data['mac_err'])): ?>
               <span class="invalid-feedback d-block"><?= htmlspecialchars((string)$data['mac_err'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -273,32 +273,32 @@ if ($currentLoc && isset($locById[$currentLoc])) {
           </div>
 
           <div class="form-group">
-            <label class="form-label">رقم الأصل — Asset Tag</label>
+            <label class="form-label"><?= t('assets_tag_field') ?></label>
             <div class="d-flex gap-2 align-items-center">
               <input type="text" name="asset_tag" id="assetTagInput" class="form-control ltr-input" readonly
                      placeholder="AST-000001"
                      value="<?= htmlspecialchars((string)($data['asset_tag'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
               <button type="button" id="regenTagBtn" class="btn btn-light border btn-soft text-nowrap">
-                <i class="bi bi-arrow-clockwise ms-1"></i> تحديث
+                <i class="bi bi-arrow-clockwise ms-1"></i> <?= t('assets_refresh') ?>
               </button>
             </div>
-            <div class="help">يتولّد تلقائياً، والتاج النهائي سيكون بصيغة AST-xxxxxx بعد الحفظ.</div>
+            <div class="help"><?= t('assets_tag_help') ?></div>
           </div>
 
           <div class="form-group">
-            <label class="form-label">اسم الجهاز على الشبكة — Host Name (اختياري)</label>
+            <label class="form-label"><?= t('assets_host_optional') ?></label>
             <input type="text" name="host_name" dir="ltr" class="form-control ltr-input"
                    placeholder="PC-IT-001"
                    value="<?= htmlspecialchars((string)($data['host_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-            <div class="help">اسم الجهاز على الشبكة (Computer Name).</div>
+            <div class="help"><?= t('assets_host_help') ?></div>
           </div>
         </div>
 
         <!-- نوع الجهاز (Type Cards) -->
         <div class="form-group mt-3">
           <div class="d-flex align-items-center gap-2">
-            <label class="form-label mb-0">النوع <span class="text-danger">*</span></label>
-            <span id="typeReqBadge" class="req-badge">اختر نوع</span>
+            <label class="form-label mb-0"><?= t('assets_field_type') ?> <span class="text-danger">*</span></label>
+            <span id="typeReqBadge" class="req-badge"><?= t('assets_choose_type_badge') ?></span>
           </div>
 
           <input type="hidden" name="type" id="typeHidden" value="<?= htmlspecialchars($currentType, ENT_QUOTES, 'UTF-8'); ?>">
@@ -316,13 +316,13 @@ if ($currentLoc && isset($locById[$currentLoc])) {
                   'Other'   => 'bi-box-seam',
                 ];
                 $typeArabic = [
-                  'Laptop'  => 'لابتوب',
-                  'Desktop' => 'مكتبي',
-                  'Printer' => 'طابعة',
-                  'Monitor' => 'شاشة',
-                  'Server'  => 'خادم',
-                  'Network' => 'شبكة',
-                  'Other'   => 'أخرى',
+                  'Laptop'  => t('assets_type_laptop'),
+                  'Desktop' => t('assets_type_desktop'),
+                  'Printer' => t('assets_type_printer'),
+                  'Monitor' => t('assets_type_monitor'),
+                  'Server'  => t('assets_type_server'),
+                  'Network' => t('assets_type_network'),
+                  'Other'   => t('assets_type_other'),
                 ];
                 foreach ($allowedTypes as $t):
                   $isActive = ($currentType === $t);
@@ -347,30 +347,30 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
         <div class="grid-2 mt-3">
           <div class="form-group">
-            <label class="form-label">الماركة (اختياري)</label>
+            <label class="form-label"><?= t('assets_brand_optional') ?></label>
             <input type="text" name="brand" class="form-control"
-                   placeholder="مثال: Dell / HP / Lenovo"
+                   placeholder="<?= t('assets_brand_placeholder') ?>"
                    value="<?= htmlspecialchars((string)($data['brand'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
 
           <div class="form-group">
-            <label class="form-label">الموديل (اختياري)</label>
+            <label class="form-label"><?= t('assets_model_optional') ?></label>
             <input type="text" name="model" class="form-control"
-                   placeholder="مثال: OptiPlex 7090"
+                   placeholder="<?= t('assets_model_placeholder') ?>"
                    value="<?= htmlspecialchars((string)($data['model'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
         </div>
 
         <div class="grid-2 mt-3">
           <div class="form-group">
-            <label class="form-label">تاريخ الشراء (اختياري)</label>
+            <label class="form-label"><?= t('assets_purchase_optional') ?></label>
             <input type="text" name="purchase_date" class="form-control js-date ltr-input"
                    placeholder="YYYY-MM-DD"
                    value="<?= htmlspecialchars((string)($data['purchase_date'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
 
           <div class="form-group">
-            <label class="form-label">انتهاء الضمان (اختياري)</label>
+            <label class="form-label"><?= t('assets_warranty_optional') ?></label>
             <input type="text" name="warranty_expiry" class="form-control js-date ltr-input"
                    placeholder="YYYY-MM-DD"
                    value="<?= htmlspecialchars((string)($data['warranty_expiry'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
@@ -379,14 +379,14 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
         <div class="grid-2 mt-3">
           <div class="form-group">
-            <label class="form-label">الحالة</label>
+            <label class="form-label"><?= t('assets_col_status') ?></label>
             <select name="status" class="form-select">
               <?php
                 $status = (string)($data['status'] ?? 'Active');
                 $opts   = [
-                  'Active'      => 'نشط (Active)',
-                  'Inactive'    => 'غير نشط (Inactive)',
-                  'Maintenance' => 'صيانة (Maintenance)',
+                  'Active'      => t('assets_status_active_opt'),
+                  'Inactive'    => t('assets_status_inactive_opt'),
+                  'Maintenance' => t('assets_status_maintenance_opt'),
                 ];
                 foreach ($opts as $k => $v):
               ?>
@@ -400,8 +400,8 @@ if ($currentLoc && isset($locById[$currentLoc])) {
           <!-- LOCATION (modal picker) -->
           <div class="form-group">
             <div class="d-flex align-items-center gap-2">
-              <label class="form-label mb-0">الموقع <span class="text-danger">*</span></label>
-              <span id="locReqBadge" class="req-badge">اختر موقع</span>
+              <label class="form-label mb-0"><?= t('assets_field_location') ?> <span class="text-danger">*</span></label>
+              <span id="locReqBadge" class="req-badge"><?= t('assets_choose_location_badge') ?></span>
             </div>
 
             <input type="hidden" name="location_id" id="locationHidden" value="<?= $currentLoc > 0 ? (int)$currentLoc : '' ?>">
@@ -409,24 +409,24 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
             <div class="loc-field mt-2">
               <input id="locationDisplay" type="text" class="form-control" readonly
-       placeholder="اختر موقع الجهاز..."
+       placeholder="<?= t('assets_location_placeholder') ?>"
        value="<?= htmlspecialchars($currentLocLabel, ENT_QUOTES, 'UTF-8'); ?>">
-              <button id="openLocPicker" type="button" class="loc-btn">اختيار</button>
+              <button id="openLocPicker" type="button" class="loc-btn"><?= t('assets_choose') ?></button>
             </div>
 
-            <div class="help">بحث سريع + آخر استخدام + مفضلة ⭐ (بدون قوائم طويلة).</div>
+            <div class="help"><?= t('assets_location_help') ?></div>
             <span class="invalid-feedback d-block"><?= $data['location_err'] ?? ''; ?></span>
           </div>
         </div>
 
         <div class="form-group mt-3">
-          <label class="form-label">ملاحظات (اختياري)</label>
+          <label class="form-label"><?= t('assets_notes_optional') ?></label>
           <textarea name="notes" class="form-control" rows="4"><?= htmlspecialchars($data['notes'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
         </div>
 
         <div class="actions-row">
-          <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn-soft">إلغاء</a>
-          <button type="submit" class="btn-primary-soft">حفظ الجهاز</button>
+          <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn-soft"><?= t('assets_cancel') ?></a>
+          <button type="submit" class="btn-primary-soft"><?= t('assets_save_device') ?></button>
         </div>
       </form>
 
@@ -438,7 +438,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 <div id="locModal" class="loc-modal" aria-hidden="true">
   <div class="loc-card">
     <div class="loc-head">
-      <h5>اختيار موقع الجهاز</h5>
+      <h5><?= t('assets_loc_picker_title') ?></h5>
       <button id="closeLocPicker" class="loc-close" type="button">×</button>
     </div>
 
@@ -446,32 +446,32 @@ if ($currentLoc && isset($locById[$currentLoc])) {
       <!-- Left: Search + Results/Recent -->
       <div class="loc-panel">
         <div class="loc-searchbar">
-          <button type="button" id="clearLocSearch" class="mini-btn">مسح</button>
+          <button type="button" id="clearLocSearch" class="mini-btn"><?= t('assets_clear') ?></button>
           <input id="locSearchInput" type="text" class="form-control"
-                 placeholder="ابحث عن موقع... (مثال: مبنى 8، معمل 1)" autocomplete="off">
+                 placeholder="<?= t('assets_loc_search_placeholder') ?>" autocomplete="off">
         </div>
 
         <div class="section-title">
-          <span>النتائج</span>
-          <span class="mini-note">تظهر أولاً</span>
+          <span><?= t('assets_loc_results') ?></span>
+          <span class="mini-note"><?= t('assets_loc_results_first') ?></span>
         </div>
 
         <div id="allLocList" class="loc-list">
-          <div class="p-3 mini-note">اكتب حرفين أو أكثر للبحث، أو اختر من "آخر استخدام".</div>
+          <div class="p-3 mini-note"><?= t('assets_loc_search_hint') ?></div>
         </div>
       </div>
 
       <!-- Right: Favorites -->
       <div class="loc-panel">
         <div class="section-title">
-          <span>المفضلة ⭐</span>
+          <span><?= t('assets_loc_favorites') ?></span>
         </div>
 
         <div id="favLocList" class="loc-list">
-          <div class="p-3 mini-note">لا يوجد مفضلة بعد. اضغط ★ على أي موقع.</div>
+          <div class="p-3 mini-note"><?= t('assets_loc_no_favorites') ?></div>
         </div>
 
-        <div class="mini-note mt-2">تلميح: اضغط ⭐ لإضافة الموقع للمفضلة. يتم حفظها على جهازك.</div>
+        <div class="mini-note mt-2"><?= t('assets_loc_fav_tip') ?></div>
       </div>
     </div>
   </div>
@@ -550,7 +550,7 @@ function setLS(key, val){ try { localStorage.setItem(key, JSON.stringify(val)); 
 
 function normalizeItem(x){
   const id = Number(x?.id || 0);
-  const name = String(x?.name ?? x?.name_ar ?? ('موقع#'+id));
+  const name = String(x?.name ?? x?.name_ar ?? (<?= json_encode(t('assets_location_fallback_nospace', ['id' => '{id}'])) ?>.replace('{id}', id)));
   const path = String(x?.path ?? x?.full_path ?? x?.label ?? name);
   const ts = Number(x?.ts || Date.now());
   return { id, name, path, ts };
@@ -622,7 +622,7 @@ function itemRow(item){
       <div class="loc-path">${escapeHtml(item.path)}</div>
     </div>
     <div class="loc-actions">
-      <button type="button" class="star-btn ${isFavActive?'active':''}" title="مفضلة">★</button>
+      <button type="button" class="star-btn ${isFavActive?'active':''}" title="<?= t('assets_loc_favorite') ?>">★</button>
     </div>
   `;
 
@@ -639,7 +639,7 @@ function renderFav(){
   const fav = getFavList();
   favLocList.innerHTML = '';
   if (!fav.length){
-    favLocList.innerHTML = `<div class="p-3 mini-note">لا يوجد مفضلة بعد. اضغط ★ على أي موقع.</div>`;
+    favLocList.innerHTML = `<div class="p-3 mini-note"><?= t('assets_loc_no_favorites') ?></div>`;
     return;
   }
   fav.forEach(it=> favLocList.appendChild(itemRow(it)));
@@ -666,7 +666,7 @@ function renderResults(q, results){
   if (!q || q.length < 2){
     const rec = getRecentList();
     if (!rec.length){
-      allLocList.innerHTML = `<div class="p-3 mini-note">اكتب حرفين أو أكثر للبحث، أو اختر من آخر استخدام.</div>`;
+      allLocList.innerHTML = `<div class="p-3 mini-note"><?= t('assets_loc_search_hint_js') ?></div>`;
       return;
     }
     rec.forEach(it=> allLocList.appendChild(itemRow(it)));
@@ -675,7 +675,7 @@ function renderResults(q, results){
   }
 
   if (!results.length){
-    allLocList.innerHTML = `<div class="p-3 mini-note">لا توجد نتائج مطابقة.</div>`;
+    allLocList.innerHTML = `<div class="p-3 mini-note"><?= t('assets_loc_no_results') ?></div>`;
     return;
   }
 
@@ -705,7 +705,7 @@ async function doSearch(q){
   allLocList.innerHTML = `
     <div class="p-3 mini-note d-flex align-items-center gap-2">
       <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-      جاري البحث...
+      <?= t('assets_loc_searching') ?>
     </div>
   `;
 
@@ -721,7 +721,7 @@ async function doSearch(q){
     // عرض النتائج مع meta
     allLocList.innerHTML = '';
     if (!items.length){
-      allLocList.innerHTML = `<div class="p-3 mini-note">لا توجد نتائج مطابقة.</div>`;
+      allLocList.innerHTML = `<div class="p-3 mini-note"><?= t('assets_loc_no_results') ?></div>`;
       activeIndex = -1;
       return;
     }
@@ -737,7 +737,7 @@ async function doSearch(q){
           <div class="mini-note" style="margin-top:4px;">ID: ${it.id}${it.type ? ' • ' + escapeHtml(it.type) : ''}</div>
         </div>
         <div class="loc-actions">
-          <button type="button" class="star-btn ${new Set(getFavList().map(x=>x.id)).has(it.id) ? 'active':''}" title="مفضلة">★</button>
+          <button type="button" class="star-btn ${new Set(getFavList().map(x=>x.id)).has(it.id) ? 'active':''}" title="<?= t('assets_loc_favorite') ?>">★</button>
         </div>
       `;
 
@@ -754,7 +754,7 @@ async function doSearch(q){
 
   } catch(e){
     if (e?.name === 'AbortError') return;
-    allLocList.innerHTML = `<div class="p-3 mini-note">تعذر جلب النتائج. تأكد من api/locations</div>`;
+    allLocList.innerHTML = `<div class="p-3 mini-note"><?= t('assets_loc_fetch_error') ?></div>`;
   }
 }
 
