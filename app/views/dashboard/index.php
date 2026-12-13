@@ -14,14 +14,14 @@
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-graph-up-arrow text-primary ms-2"></i> لوحة المعلومات
+        <i class="bi bi-graph-up-arrow text-primary ms-2"></i> <?= t('dash_title') ?>
       </h1>
-      <div class="page-sub">نظرة عامة على حالة النظام والأصول والتذاكر</div>
+      <div class="page-sub"><?= t('dash_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <button type="button" class="btn btn-outline-secondary btn-soft btn-sm" onclick="window.print()">
-        <i class="bi bi-printer ms-1"></i> طباعة تقرير
+        <i class="bi bi-printer ms-1"></i> <?= t('dash_print_report') ?>
       </button>
     </div>
   </div>
@@ -33,7 +33,7 @@
       <div class="card kpi-stat kpi-accent-primary h-100">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
-            <div class="small fw-bold text-primary mb-1">إجمالي الأصول</div>
+            <div class="small fw-bold text-primary mb-1"><?= t('dash_total_assets') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $assetsCount ?></div>
           </div>
           <div class="icon-circle bg-primary-soft">
@@ -47,7 +47,7 @@
       <div class="card kpi-stat kpi-accent-danger h-100">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
-            <div class="small fw-bold text-danger mb-1">تذاكر الدعم المفتوحة</div>
+            <div class="small fw-bold text-danger mb-1"><?= t('dash_open_tickets') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $ticketsCount ?></div>
           </div>
           <div class="icon-circle bg-danger-soft">
@@ -61,7 +61,7 @@
       <div class="card kpi-stat kpi-accent-warning h-100">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
-            <div class="small fw-bold text-warning mb-1">تنبيهات المخزون</div>
+            <div class="small fw-bold text-warning mb-1"><?= t('dash_stock_alerts') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $lowStock ?></div>
           </div>
           <div class="icon-circle bg-warning-soft">
@@ -75,7 +75,7 @@
       <div class="card kpi-stat kpi-accent-success h-100">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
-            <div class="small fw-bold text-success mb-1">الموظفين المسجلين</div>
+            <div class="small fw-bold text-success mb-1"><?= t('dash_registered_employees') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $usersCount ?></div>
           </div>
           <div class="icon-circle bg-success-soft">
@@ -94,7 +94,7 @@
       <div class="card h-100">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-pie-chart text-primary"></i>
-          <span>توزيع الأصول حسب النوع</span>
+          <span><?= t('dash_assets_by_type') ?></span>
         </div>
         <div class="card-body d-flex align-items-center justify-content-center">
           <div class="chart-container" style="position: relative; height: 260px; width: 100%;">
@@ -109,10 +109,10 @@
         <div class="card-header d-flex justify-content-between align-items-center gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-clock-history text-primary"></i>
-            <span>آخر التذاكر والطلبات</span>
+            <span><?= t('dash_recent_tickets') ?></span>
           </div>
           <a href="<?= URLROOT ?>/index.php?page=tickets/index" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
-            عرض الكل <i class="bi bi-arrow-left me-1"></i>
+            <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
           </a>
         </div>
 
@@ -121,10 +121,10 @@
             <thead>
               <tr>
                 <th class="ps-3">#</th>
-                <th>الموضوع</th>
-                <th>بواسطة</th>
-                <th>الحالة</th>
-                <th>التاريخ</th>
+                <th><?= t('dash_col_subject') ?></th>
+                <th><?= t('dash_col_by') ?></th>
+                <th><?= t('dash_col_status') ?></th>
+                <th><?= t('dash_col_date') ?></th>
               </tr>
             </thead>
             <tbody>
@@ -134,16 +134,16 @@
                     $stRaw = strtolower(trim((string)($ticket->status ?? '')));
                     if ($stRaw === 'open' || $stRaw === 'new') {
                       $stClass = 'danger';
-                      $stLabel = 'مفتوحة';
+                      $stLabel = t('dash_status_open');
                     } elseif ($stRaw === 'in progress' || $stRaw === 'in_progress' || $stRaw === 'pending') {
                       $stClass = 'warn';
-                      $stLabel = 'قيد المعالجة';
+                      $stLabel = t('dash_status_in_progress');
                     } elseif ($stRaw === 'resolved') {
                       $stClass = 'ok';
-                      $stLabel = 'تم الحل';
+                      $stLabel = t('dash_status_resolved');
                     } else {
                       $stClass = 'muted';
-                      $stLabel = 'مغلقة';
+                      $stLabel = t('dash_status_closed');
                     }
                   ?>
                   <tr>
@@ -151,7 +151,7 @@
                     <td class="fw-bold"><?= htmlspecialchars((string)($ticket->subject ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
                     <td class="small td-muted">
                       <i class="bi bi-person-circle ms-1"></i>
-                      <?= htmlspecialchars((string)($ticket->user_name ?? 'غير محدد'), ENT_QUOTES, 'UTF-8') ?>
+                      <?= htmlspecialchars((string)($ticket->user_name ?? t('dash_unknown_user')), ENT_QUOTES, 'UTF-8') ?>
                     </td>
                     <td>
                       <span class="badgex <?= $stClass ?>"><?= $stLabel ?></span>
@@ -165,7 +165,7 @@
                 <tr>
                   <td colspan="5" class="text-center py-5 td-muted">
                     <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
-                    لا توجد تذاكر حديثة للعرض
+                    <?= t('dash_no_recent_tickets') ?>
                   </td>
                 </tr>
               <?php endif; ?>
@@ -199,7 +199,7 @@
   const myPieChart = new Chart(ctx, {
     type: 'doughnut',
     data: {
-      labels: ['لابتوب', 'مكتبي', 'شاشة', 'طابعة', 'أخرى'],
+      labels: <?= json_encode([t('dash_chart_laptop'), t('dash_chart_desktop'), t('dash_chart_monitor'), t('dash_chart_printer'), t('dash_chart_other')], JSON_UNESCAPED_UNICODE) ?>,
       datasets: [{
         data: [
           <?= (int)($chartData['Laptop'] ?? 0) ?>,
