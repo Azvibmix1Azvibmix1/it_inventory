@@ -9,3 +9,6 @@ composer.phar
 app/config/config.php
 .env
 vendor/
+
+# مجلد النسخ الاحتياطية المحلية
+backups/

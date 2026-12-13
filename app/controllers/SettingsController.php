@@ -34,9 +34,19 @@ class SettingsController extends Controller
             ? (new NotificationCenter())->getActiveAlerts()
             : [];
 
+        $backups = [];
+        try {
+            if (class_exists('Backup')) {
+                $backups = Backup::listBackups();
+            }
+        } catch (Throwable $e) {
+            $backups = [];
+        }
+
         $this->view('settings/index', [
             'settings'     => $settings,
             'alerts_count' => count($alerts),
+            'backups'      => $backups,
         ]);
     }
 
@@ -143,5 +153,165 @@ class SettingsController extends Controller
     public function test_email()
     {
         $this->testEmail();
+    }
+
+    /** التحقق من صلاحية تعديل الإعدادات (إنشاء/تنزيل/حذف النسخ) */
+    private function requireBackupEdit(): void
+    {
+        if (function_exists('requireCan')) {
+            requireCan('settings.edit', 'settings/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('settings.edit', 'settings/index');
+        }
+    }
+
+    /** إنشاء نسخة احتياطية الآن (POST + CSRF) */
+    public function backupCreate()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        try {
+            $settings = $this->settingModel->all();
+            $keep = max(1, min(30, (int)($settings['backup_keep'] ?? 7)));
+            $info = Backup::create($keep);
+            $this->settingModel->setMany(['backup_last_date' => date('Y-m-d')]);
+
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'settings',
+                    'action_type' => 'create',
+                    'item_id'     => 0,
+                    'item_name'   => 'نسخة احتياطية يدوية',
+                    'note'        => 'تم إنشاء نسخة احتياطية: ' . $info['name'],
+                ]);
+            }
+            flash('settings_msg', t('msg_backup_created', ['name' => $info['name']]));
+        } catch (Throwable $e) {
+            error_log('[SettingsController::backupCreate] ' . $e->getMessage());
+            flash('settings_msg', t('msg_backup_create_error'), 'alert alert-danger');
+        }
+
+        redirect('index.php?page=settings/index');
+    }
+
+    /** تنزيل نسخة احتياطية (GET + صلاحية، اسم ملف مُتحقق منه) */
+    public function backupDownload()
+    {
+        $this->requireBackupEdit();
+
+        $name = basename((string)($_GET['file'] ?? ''));
+        $path = class_exists('Backup') ? Backup::pathFor($name) : null;
+        if ($path === null) {
+            flash('settings_msg', t('msg_backup_not_found'), 'alert alert-danger');
+            redirect('index.php?page=settings/index');
+            return;
+        }
+
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'settings',
+                'action_type' => 'update',
+                'item_id'     => 0,
+                'item_name'   => 'تنزيل نسخة احتياطية',
+                'note'        => 'تم تنزيل النسخة الاحتياطية: ' . $name,
+            ]);
+        }
+
+        if (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/sql; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('Content-Length: ' . filesize($path));
+        header('Pragma: no-cache');
+        header('Expires: 0');
+        readfile($path);
+        exit;
+    }
+
+    /** حذف نسخة احتياطية (POST + CSRF) */
+    public function backupDelete()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        $name = basename((string)($_POST['file'] ?? ''));
+        if (class_exists('Backup') && Backup::delete($name)) {
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'settings',
+                    'action_type' => 'delete',
+                    'item_id'     => 0,
+                    'item_name'   => 'حذف نسخة احتياطية',
+                    'note'        => 'تم حذف النسخة الاحتياطية: ' . $name,
+                ]);
+            }
+            flash('settings_msg', t('msg_backup_deleted', ['name' => $name]));
+        } else {
+            flash('settings_msg', t('msg_backup_not_found'), 'alert alert-danger');
+        }
+
+        redirect('index.php?page=settings/index');
+    }
+
+    /** حفظ إعدادات النسخ الاحتياطي: التلقائي وعدد النسخ المحفوظة (POST + CSRF) */
+    public function backupSaveSettings()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        $payload = [
+            'backup_auto' => isset($_POST['backup_auto']) ? '1' : '0',
+            'backup_keep' => (string)max(1, min(30, (int)($_POST['backup_keep'] ?? 7))),
+        ];
+
+        if ($this->settingModel->setMany($payload)) {
+            // إعادة الفحص اليومي في هذه الجلسة بعد تغيير الإعداد
+            unset($_SESSION['backup_checked_date']);
+            try {
+                if (class_exists('Backup')) {
+                    Backup::prune((int)$payload['backup_keep']);
+                }
+            } catch (Throwable $e) {
+                error_log('[SettingsController::backupSaveSettings] ' . $e->getMessage());
+            }
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'settings',
+                    'action_type' => 'update',
+                    'item_id'     => 0,
+                    'item_name'   => 'إعدادات النسخ الاحتياطي',
+                    'note'        => 'التلقائي: ' . ($payload['backup_auto'] === '1' ? 'مفعّل' : 'مطفأ')
+                        . '، عدد النسخ المحفوظة: ' . $payload['backup_keep'],
+                ]);
+            }
+            flash('settings_msg', t('msg_backup_settings_saved'));
+        } else {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+        }
+
+        redirect('index.php?page=settings/index');
     }
 }
