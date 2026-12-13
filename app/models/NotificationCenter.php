@@ -120,7 +120,7 @@ class NotificationCenter
             $this->db->query("SELECT id, `{$titleCol}` AS subj, status, {$selectPrio}, created_at,
                                      TIMESTAMPDIFF(HOUR, created_at, NOW()) AS elapsed_hours
                               FROM tickets
-                              WHERE LOWER(COALESCE(status, '')) IN ('open', 'new', 'pending', 'in_progress', 'مفتوحة', 'جديدة', 'قيد المعالجة')
+                              WHERE LOWER(COALESCE(status, '')) IN ('open', 'new', 'pending', 'in_progress', 'in progress', 'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل')
                                 AND TIMESTAMPDIFF(HOUR, created_at, NOW()) >= :warn_h
                               ORDER BY elapsed_hours DESC
                               LIMIT 25");
@@ -157,8 +157,8 @@ class NotificationCenter
                               FROM assets
                               WHERE warranty_expiry IS NOT NULL
                                 AND warranty_expiry != ''
-                                AND LOWER(COALESCE(status, '')) NOT IN ('retired', 'مكهن')
-                                AND DATEDIFF(warranty_expiry, CURDATE()) <= :days
+                                AND LOWER(COALESCE(status, '')) NOT IN ('retired', 'مكهن', 'inactive', 'disposed', 'مستبعد')
+                                AND DATEDIFF(warranty_expiry, CURDATE()) BETWEEN -30 AND :days
                               ORDER BY warranty_expiry ASC
                               LIMIT 25");
             $this->db->bind(':days', $days);
