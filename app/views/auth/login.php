@@ -21,9 +21,19 @@ $passwordErr = (string)($data['password_err'] ?? '');
   <div class="login-card">
 
     <!-- الشعار العلوي -->
-    <div class="login-logo-box">
-      <i class="bi bi-pc-display-horizontal"></i>
+    <?php $loginLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+    <div class="login-logo-box"<?= $loginLogoUrl ? ' style="background:#fff;"' : '' ?>>
+      <?php if ($loginLogoUrl) { ?>
+        <img src="<?= h($loginLogoUrl) ?>" alt="<?= h(function_exists('siteName') ? siteName() : '') ?>"
+             style="max-width:44px;max-height:44px;object-fit:contain;">
+      <?php } else { ?>
+        <i class="bi bi-pc-display-horizontal"></i>
+      <?php } ?>
     </div>
+    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : '')) ?></div>
+    <?php if (function_exists('hasCustomOrgName') && hasCustomOrgName()) { ?>
+      <div class="text-muted small text-center mb-2"><?= h(orgName()) ?></div>
+    <?php } ?>
 
     <h1 class="login-heading"><?= t('login.welcome') ?></h1>
     <p class="login-sub"><?= t('login.subtitle') ?></p>

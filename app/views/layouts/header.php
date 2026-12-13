@@ -5,6 +5,11 @@ if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers
 if (!function_exists('t') && defined('APPROOT') && is_file(APPROOT . '/helpers/lang_helper.php')) {
   require_once APPROOT . '/helpers/lang_helper.php';
 }
+if (!function_exists('siteName') && defined('APPROOT') && is_file(APPROOT . '/helpers/site_helper.php')) {
+  require_once APPROOT . '/helpers/site_helper.php';
+}
+$siteNameText = function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : 'نظام إدارة العهد');
+$siteLogoUrl  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
@@ -185,7 +190,8 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?php echo defined('SITENAME') ? SITENAME : 'نظام إدارة العهد'; ?></title>
+  <title><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></title>
+  <?php if ($siteLogoUrl) { ?><link rel="icon" href="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>"><?php } ?>
 
   <!-- Bootstrap CSS -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/<?= currentLang() === 'ar' ? 'bootstrap.rtl.min.css' : 'bootstrap.min.css' ?>" rel="stylesheet">
@@ -354,7 +360,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
     <!-- Rail (أيقونات) -->
     <aside class="app-rail" aria-label="Sidebar rail">
-      <div class="rail-logo" title="IT Inventory">UJ</div>
+      <div class="rail-logo" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="max-width:36px;max-height:36px;object-fit:contain;"><?php } else { ?>UJ<?php } ?></div>
 
       <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='index.php?page=dashboard/index'">
         <i class="bi bi-grid"></i>
@@ -474,8 +480,8 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <div class="brand">
           <div class="dot"><i class="bi bi-snow"></i></div>
           <div class="txt">
-            <div class="t1"><?php echo defined('SITENAME') ? SITENAME : 'نظام إدارة العهد'; ?></div>
-            <div class="t2"><?= t('nav.university') ?></div>
+            <div class="t1"><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></div>
+            <div class="t2"><?= htmlspecialchars((function_exists('hasCustomOrgName') && hasCustomOrgName()) ? orgName() : t('nav.university'), ENT_QUOTES, 'UTF-8') ?></div>
           </div>
         </div>
 
@@ -662,7 +668,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
             </button>
 
             <div class="topbar-title">
-              <div class="h"><?php echo defined('SITENAME') ? SITENAME : 'نظام إدارة العهد'; ?></div>
+              <div class="h"><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></div>
               <div class="s"><?php echo htmlspecialchars(currentSectionTitle(), ENT_QUOTES, 'UTF-8'); ?></div>
             </div>
           </div>

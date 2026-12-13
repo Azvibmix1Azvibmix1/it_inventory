@@ -46,6 +46,7 @@ if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
 $helpers = [
   APPROOT . '/helpers/session_helper.php',
   APPROOT . '/helpers/lang_helper.php',
+  APPROOT . '/helpers/site_helper.php',
   APPROOT . '/helpers/url_helper.php',
   APPROOT . '/helpers/flash_helper.php',
   APPROOT . '/helpers/rbac_helper.php',
@@ -278,6 +279,8 @@ $routes = [
   'settings/backup_download'     => [SettingsController::class, 'backupDownload'],
   'settings/backup_delete'       => [SettingsController::class, 'backupDelete'],
   'settings/backup_save'         => [SettingsController::class, 'backupSaveSettings'],
+  'settings/identity_save'       => [SettingsController::class, 'identitySave'],
+  'settings/identity_delete_logo'=> [SettingsController::class, 'identityDeleteLogo'],
 
   // Global Search
   'search/global' => [SearchController::class, 'global'],

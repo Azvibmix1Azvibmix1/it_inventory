@@ -152,6 +152,92 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   </div>
 </form>
 
+<!-- بطاقة هوية الموقع -->
+<div class="cardx p-4 mb-4">
+  <div class="mb-3">
+    <h6 class="fw-bold mb-1"><i class="bi bi-palette text-primary ms-2"></i><?= t('settings_identity_title') ?></h6>
+    <div class="text-muted small"><?= t('settings_identity_desc') ?></div>
+  </div>
+
+  <?php $identityLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+  <div class="d-flex align-items-center gap-3 mb-3">
+    <?php if ($identityLogoUrl) { ?>
+      <img src="<?= htmlspecialchars($identityLogoUrl, ENT_QUOTES, 'UTF-8') ?>"
+           alt="<?= htmlspecialchars(t('settings_identity_logo_current'), ENT_QUOTES, 'UTF-8') ?>"
+           style="max-height:64px;max-width:180px;object-fit:contain;border:1px solid var(--border,#e2e8f0);border-radius:12px;padding:6px;background:#fff;">
+      <div>
+        <div class="small fw-bold"><?= t('settings_identity_logo_current') ?></div>
+        <?php if ($canEditSettings) { ?>
+        <form method="POST" action="index.php?page=settings/identity_delete_logo" class="m-0 mt-1"
+              onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('settings_identity_logo_delete_confirm')), ENT_QUOTES, 'UTF-8') ?>);">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">
+            <i class="bi bi-trash ms-1"></i> <?= t('settings_identity_logo_delete') ?>
+          </button>
+        </form>
+        <?php } ?>
+      </div>
+    <?php } else { ?>
+      <div class="small text-muted border rounded p-2">
+        <i class="bi bi-image ms-1"></i> <?= t('settings_identity_logo_none') ?>
+      </div>
+    <?php } ?>
+  </div>
+
+  <?php if ($canEditSettings) { ?>
+  <form method="POST" action="index.php?page=settings/identity_save" enctype="multipart/form-data">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label small fw-bold"><?= t('settings_identity_name_ar') ?></label>
+        <input type="text" name="site_name_ar" class="form-control" maxlength="120"
+               placeholder="<?= htmlspecialchars(defined('SITENAME') ? (string)SITENAME : 'نظام إدارة العهد', ENT_QUOTES, 'UTF-8') ?>"
+               value="<?= htmlspecialchars((string)($s['site_name_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold"><?= t('settings_identity_name_en') ?></label>
+        <input type="text" name="site_name_en" class="form-control" maxlength="120" dir="ltr"
+               placeholder="<?= htmlspecialchars(defined('SITENAME') ? (string)SITENAME : 'IT Inventory', ENT_QUOTES, 'UTF-8') ?>"
+               value="<?= htmlspecialchars((string)($s['site_name_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold"><?= t('settings_identity_org_ar') ?></label>
+        <input type="text" name="org_name_ar" class="form-control" maxlength="190"
+               placeholder="<?= htmlspecialchars(langStrings('ar')['reports_department'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+               value="<?= htmlspecialchars((string)($s['org_name_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold"><?= t('settings_identity_org_en') ?></label>
+        <input type="text" name="org_name_en" class="form-control" maxlength="190" dir="ltr"
+               placeholder="<?= htmlspecialchars(langStrings('en')['reports_department'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+               value="<?= htmlspecialchars((string)($s['org_name_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+      </div>
+      <div class="col-md-8">
+        <label class="form-label small fw-bold"><?= t('settings_identity_logo') ?></label>
+        <input type="file" name="site_logo" class="form-control" accept="image/png,image/jpeg,image/webp">
+        <div class="text-muted small mt-1"><?= t('settings_identity_logo_hint') ?></div>
+      </div>
+      <div class="col-md-4 d-flex align-items-end">
+        <button type="submit" class="btn btn-primary w-100" style="border-radius: 12px;">
+          <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_identity_save') ?>
+        </button>
+      </div>
+    </div>
+  </form>
+  <?php } else { ?>
+  <div class="row g-3 small">
+    <div class="col-md-6"><span class="fw-bold"><?= t('settings_identity_name_ar') ?>:</span>
+      <?= htmlspecialchars((string)($s['site_name_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+    <div class="col-md-6"><span class="fw-bold"><?= t('settings_identity_name_en') ?>:</span>
+      <?= htmlspecialchars((string)($s['site_name_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+    <div class="col-md-6"><span class="fw-bold"><?= t('settings_identity_org_ar') ?>:</span>
+      <?= htmlspecialchars((string)($s['org_name_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+    <div class="col-md-6"><span class="fw-bold"><?= t('settings_identity_org_en') ?>:</span>
+      <?= htmlspecialchars((string)($s['org_name_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+  </div>
+  <?php } ?>
+</div>
+
 <!-- بطاقة النسخ الاحتياطي لقاعدة البيانات -->
 <div class="cardx p-4 mb-4">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">

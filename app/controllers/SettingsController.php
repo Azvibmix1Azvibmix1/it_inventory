@@ -314,4 +314,160 @@ class SettingsController extends Controller
 
         redirect('index.php?page=settings/index');
     }
+    /** حفظ هوية الموقع: الاسم والجهة والشعار (POST + CSRF) */
+    public function identitySave()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        $oldSettings = $this->settingModel->all();
+        $payload = [
+            'site_name_ar' => mb_substr(trim((string)($_POST['site_name_ar'] ?? '')), 0, 120),
+            'site_name_en' => mb_substr(trim((string)($_POST['site_name_en'] ?? '')), 0, 120),
+            'org_name_ar'  => mb_substr(trim((string)($_POST['org_name_ar'] ?? '')), 0, 190),
+            'org_name_en'  => mb_substr(trim((string)($_POST['org_name_en'] ?? '')), 0, 190),
+        ];
+
+        $newLogoFile = '';
+        if (isset($_FILES['site_logo']) && (int)($_FILES['site_logo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upErr   = (int)$_FILES['site_logo']['error'];
+            $tmpPath = (string)($_FILES['site_logo']['tmp_name'] ?? '');
+            $size    = (int)($_FILES['site_logo']['size'] ?? 0);
+
+            if ($upErr === UPLOAD_ERR_INI_SIZE || $upErr === UPLOAD_ERR_FORM_SIZE || $size > 2 * 1024 * 1024) {
+                flash('settings_msg', t('msg_identity_logo_too_large'), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+            if ($upErr !== UPLOAD_ERR_OK || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
+                flash('settings_msg', t('msg_identity_logo_upload_error'), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+
+            $info = @getimagesize($tmpPath);
+            $mimeMap = [
+                'image/png'  => 'png',
+                'image/jpeg' => 'jpg',
+                'image/webp' => 'webp',
+            ];
+            $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+            if (!isset($mimeMap[$mime])) {
+                flash('settings_msg', t('msg_identity_logo_invalid'), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+
+            $dir = function_exists('siteLogoDir')
+                ? siteLogoDir()
+                : dirname(APPROOT) . '/public/uploads/logo/';
+            if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+                flash('settings_msg', t('msg_identity_logo_upload_error'), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+            if (!is_file($dir . 'index.html')) {
+                @file_put_contents($dir . 'index.html', '');
+            }
+            if (!is_file($dir . '.htaccess')) {
+                @file_put_contents($dir . '.htaccess', "<FilesMatch \"\\.(php|phtml|phar)$\">\n    Require all denied\n</FilesMatch>\n");
+            }
+
+            $newLogoFile = 'logo_' . bin2hex(random_bytes(8)) . '.' . $mimeMap[$mime];
+            if (!move_uploaded_file($tmpPath, $dir . $newLogoFile)) {
+                flash('settings_msg', t('msg_identity_logo_upload_error'), 'alert alert-danger');
+                redirect('index.php?page=settings/index');
+                return;
+            }
+            $payload['site_logo'] = $newLogoFile;
+        }
+
+        if (!$this->settingModel->setMany($payload)) {
+            if ($newLogoFile !== '') {
+                $dir = function_exists('siteLogoDir') ? siteLogoDir() : dirname(APPROOT) . '/public/uploads/logo/';
+                @unlink($dir . $newLogoFile);
+            }
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+            redirect('index.php?page=settings/index');
+            return;
+        }
+
+        // حذف ملف الشعار القديم بعد نجاح الحفظ
+        if ($newLogoFile !== '') {
+            $oldLogo = basename((string)($oldSettings['site_logo'] ?? ''));
+            if ($oldLogo !== '' && $oldLogo !== $newLogoFile
+                && preg_match('/^logo_[a-f0-9]+\.(png|jpg|webp)$/', $oldLogo)) {
+                $dir = function_exists('siteLogoDir') ? siteLogoDir() : dirname(APPROOT) . '/public/uploads/logo/';
+                @unlink($dir . $oldLogo);
+            }
+        }
+
+        if (class_exists('ActionLog')) {
+            ActionLog::recordDiff(
+                [
+                    'module'      => 'settings',
+                    'action_type' => 'update',
+                    'item_id'     => 1,
+                    'item_name'   => 'هوية الموقع',
+                ],
+                $oldSettings,
+                $payload,
+                [
+                    'site_name_ar' => 'اسم الموقع (عربي)',
+                    'site_name_en' => 'اسم الموقع (إنجليزي)',
+                    'org_name_ar'  => 'اسم الجهة (عربي)',
+                    'org_name_en'  => 'اسم الجهة (إنجليزي)',
+                    'site_logo'    => 'الشعار',
+                ]
+            );
+        }
+
+        flash('settings_msg', t('msg_identity_saved'));
+        redirect('index.php?page=settings/index');
+    }
+
+    /** حذف الشعار والرجوع للنص الافتراضي (POST + CSRF) */
+    public function identityDeleteLogo()
+    {
+        $this->requireBackupEdit();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=settings/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=settings/index');
+        }
+
+        $settings = $this->settingModel->all();
+        $oldLogo  = basename((string)($settings['site_logo'] ?? ''));
+        if ($this->settingModel->setMany(['site_logo' => ''])) {
+            if ($oldLogo !== '' && preg_match('/^logo_[a-f0-9]+\.(png|jpg|webp)$/', $oldLogo)) {
+                $dir = function_exists('siteLogoDir') ? siteLogoDir() : dirname(APPROOT) . '/public/uploads/logo/';
+                @unlink($dir . $oldLogo);
+            }
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'settings',
+                    'action_type' => 'delete',
+                    'item_id'     => 1,
+                    'item_name'   => 'هوية الموقع',
+                    'note'        => 'تم حذف شعار الموقع والرجوع للشعار النصي الافتراضي',
+                ]);
+            }
+            flash('settings_msg', t('msg_identity_logo_deleted'));
+        } else {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+        }
+
+        redirect('index.php?page=settings/index');
+    }
+
 }
