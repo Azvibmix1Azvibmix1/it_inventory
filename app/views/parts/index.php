@@ -1,8 +1,8 @@
 <?php require_once APPROOT . '/views/layouts/header.php'; ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1>Spare Parts & Inventory</h1>
-    <a href="?page=parts/add" class="btn btn-primary"><i class="fa fa-plus"></i> Add New Part</a>
+    <h1><?= t('parts_legacy_title') ?></h1>
+    <a href="?page=parts/add" class="btn btn-primary"><i class="fa fa-plus"></i> <?= t('parts_add_new') ?></a>
 </div>
 
 <?php flash('part_msg'); ?>
@@ -12,12 +12,12 @@
         <table class="table table-bordered text-center">
             <thead class="table-light">
                 <tr>
-                    <th>Item Name</th>
-                    <th>Category</th>
-                    <th>In Stock</th>
-                    <th>Min Level</th>
-                    <th>Status</th>
-                    <th>Action</th>
+                    <th><?= t('parts_item_name') ?></th>
+                    <th><?= t('parts_category') ?></th>
+                    <th><?= t('parts_in_stock') ?></th>
+                    <th><?= t('parts_min_level') ?></th>
+                    <th><?= t('parts_status') ?></th>
+                    <th><?= t('parts_action') ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -31,16 +31,16 @@
                         <td><?php echo $part['min_stock']; ?></td>
                         <td>
                             <?php if($isLow): ?>
-                                <span class="badge bg-danger">Low Stock!</span>
+                                <span class="badge bg-danger"><?= t('parts_low_stock_alert') ?></span>
                             <?php else: ?>
-                                <span class="badge bg-success">Good</span>
+                                <span class="badge bg-success"><?= t('parts_good') ?></span>
                             <?php endif; ?>
                         </td>
                         <td>
                             <form action="?page=parts/update_stock" method="post" class="d-flex gap-1 justify-content-center">
                                 <input type="hidden" name="id" value="<?php echo $part['id']; ?>">
                                 <input type="number" name="quantity" value="<?php echo $part['quantity']; ?>" class="form-control form-control-sm" style="width: 70px;">
-                                <button type="submit" class="btn btn-sm btn-secondary">Update</button>
+                                <button type="submit" class="btn btn-sm btn-secondary"><?= t('parts_update') ?></button>
                             </form>
                         </td>
                     </tr>

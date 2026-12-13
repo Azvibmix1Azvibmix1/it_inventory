@@ -1,6 +1,6 @@
 <?php require_once '../app/views/layouts/header.php'; ?>
 
-<h2>Ongoing Inventory Session</h2>
+<h2><?= t('inventory_ongoing_title') ?></h2>
 <?php flash('inv_msg'); ?>
 
 <form action="?page=inventory/conduct&id=<?php echo $data['session_id']; ?>" method="post">
@@ -8,10 +8,10 @@
         <table class="table table-striped table-bordered">
             <thead>
                 <tr>
-                    <th>Found?</th>
-                    <th>Asset Tag</th>
-                    <th>Device</th>
-                    <th>Serial</th>
+                    <th><?= t('inventory_found') ?></th>
+                    <th><?= t('inventory_asset_tag') ?></th>
+                    <th><?= t('inventory_device') ?></th>
+                    <th><?= t('inventory_serial') ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -32,8 +32,8 @@
     </div>
     
     <div class="d-flex justify-content-between mt-3">
-        <button type="submit" name="save" class="btn btn-primary">Save Progress</button>
-        <button type="submit" name="finish" class="btn btn-danger" onclick="return confirm('Finish session?');">Finalize & Close</button>
+        <button type="submit" name="save" class="btn btn-primary"><?= t('inventory_save_progress') ?></button>
+        <button type="submit" name="finish" class="btn btn-danger" onclick="return confirm(<?= json_encode(t('inventory_finish_confirm'), JSON_UNESCAPED_UNICODE) ?>);"><?= t('inventory_finalize') ?></button>
     </div>
 </form>
 
