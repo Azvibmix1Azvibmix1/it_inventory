@@ -8,6 +8,15 @@ $missing  = $summary['missing'] ?? [];
 $expected = (int)($summary['expected_count'] ?? 0);
 $isActive = (($session->status ?? '') === 'active');
 $sid      = (int)$session->id;
+// Display-only labels for raw asset status values (matching logic unchanged)
+$assetStatusLabels = [
+    'active' => t('stocktake_asset_status_active'), 'نشط' => t('stocktake_asset_status_active'),
+    'repair' => t('stocktake_asset_status_repair'), 'maintenance' => t('stocktake_asset_status_repair'), 'صيانة' => t('stocktake_asset_status_repair'),
+    'inactive' => t('stocktake_asset_status_inactive'), 'retired' => t('stocktake_asset_status_inactive'), 'غير نشط' => t('stocktake_asset_status_inactive'),
+    'lost' => t('stocktake_asset_status_lost'), 'مفقود' => t('stocktake_asset_status_lost'),
+    'broken' => t('stocktake_asset_status_broken'), 'معطّل' => t('stocktake_asset_status_broken'),
+    'disposed' => t('stocktake_asset_status_disposed'), 'مستبعد' => t('stocktake_asset_status_disposed'),
+];
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
@@ -19,21 +28,21 @@ $sid      = (int)$session->id;
       <h4 class="fw-bold mb-0"><?= htmlspecialchars((string)$session->title, ENT_QUOTES, 'UTF-8') ?></h4>
     </div>
     <p class="text-muted small mb-0">
-      الموقع: <strong><?= htmlspecialchars((string)($session->location_name ?? 'جميع المواقع'), ENT_QUOTES, 'UTF-8') ?></strong>
-      &nbsp;|&nbsp; الحالة:
+      <?= t('stocktake_location_colon') ?> <strong><?= htmlspecialchars((string)($session->location_name ?? t('stocktake_all_locations')), ENT_QUOTES, 'UTF-8') ?></strong>
+      &nbsp;|&nbsp; <?= t('stocktake_status_colon') ?>
       <span class="badge <?= $isActive ? 'bg-success' : 'bg-secondary' ?>">
-        <?= $isActive ? 'نشطة' : 'مغلقة' ?>
+        <?= $isActive ? t('stocktake_status_active') : t('stocktake_status_closed') ?>
       </span>
     </p>
   </div>
 
   <?php if ($isActive) { ?>
     <form method="POST" action="index.php?page=stocktake/complete"
-          onsubmit="return confirm('متأكد تبغى تعتمد وتغلق جلسة الجرد؟ لن تتمكن من إضافة مسحات جديدة بعدها.');">
+          onsubmit="return confirm(<?= json_encode(t('stocktake_complete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="session_id" value="<?= $sid ?>">
       <button type="submit" class="btn btn-success px-4" style="border-radius: 12px;">
-        <i class="bi bi-check2-all ms-1"></i> اعتماد وإغلاق الجرد
+        <i class="bi bi-check2-all ms-1"></i> <?= t('stocktake_complete') ?>
       </button>
     </form>
   <?php } ?>
@@ -45,19 +54,19 @@ $sid      = (int)$session->id;
 <div class="row g-3 mb-4">
   <div class="col-4">
     <div class="cardx p-3 text-center">
-      <div class="small text-muted fw-bold">المتوقع بالموقع</div>
+      <div class="small text-muted fw-bold"><?= t('stocktake_expected') ?></div>
       <div class="h3 fw-bold mb-0 text-primary" id="cntExpected" dir="ltr"><?= $expected ?></div>
     </div>
   </div>
   <div class="col-4">
     <div class="cardx p-3 text-center">
-      <div class="small text-muted fw-bold">تم مسحه</div>
+      <div class="small text-muted fw-bold"><?= t('stocktake_scanned_label') ?></div>
       <div class="h3 fw-bold mb-0 text-success" id="cntScanned" dir="ltr"><?= count($scanned) ?></div>
     </div>
   </div>
   <div class="col-4">
     <div class="cardx p-3 text-center">
-      <div class="small text-muted fw-bold">متبقي / غير ممسوح</div>
+      <div class="small text-muted fw-bold"><?= t('stocktake_missing_label') ?></div>
       <div class="h3 fw-bold mb-0 text-danger" id="cntMissing" dir="ltr"><?= count($missing) ?></div>
     </div>
   </div>
@@ -69,13 +78,13 @@ $sid      = (int)$session->id;
     <div class="col-lg-6">
       <div class="cardx p-3 h-100">
         <div class="d-flex justify-content-between align-items-center mb-2">
-          <h6 class="fw-bold mb-0"><i class="bi bi-camera text-primary ms-1"></i> ماسح الكاميرا المباشر</h6>
+          <h6 class="fw-bold mb-0"><i class="bi bi-camera text-primary ms-1"></i> <?= t('stocktake_camera_title') ?></h6>
           <button type="button" id="toggleCamBtn" class="btn btn-sm btn-primary" style="border-radius: 10px;">
-            <i class="bi bi-play-fill ms-1"></i> تشغيل الكاميرا
+            <i class="bi bi-play-fill ms-1"></i> <?= t('stocktake_start_camera') ?>
           </button>
         </div>
         <div id="qrReaderBox" style="width: 100%; border-radius: 12px; overflow: hidden; background: #111; min-height: 220px;" class="d-flex align-items-center justify-content-center text-white-50 small">
-          اضغط «تشغيل الكاميرا» ووجّه الجوال على ملصق الـ QR
+          <?= t('stocktake_camera_hint') ?>
         </div>
       </div>
     </div>
@@ -83,18 +92,18 @@ $sid      = (int)$session->id;
     <div class="col-lg-6">
       <div class="cardx p-3 h-100 d-flex flex-column justify-content-between">
         <div>
-          <h6 class="fw-bold mb-2"><i class="bi bi-upc-scan text-primary ms-1"></i> إدخال يدوي أو قارئ باركود USB</h6>
-          <p class="small text-muted">تقدر تمسح بقارئ الباركود اليدوي أو تكتب رمز الأصل (`AST-...`) أو السيريال وتضغط Enter.</p>
+          <h6 class="fw-bold mb-2"><i class="bi bi-upc-scan text-primary ms-1"></i> <?= t('stocktake_manual_title') ?></h6>
+          <p class="small text-muted"><?= t('stocktake_manual_hint') ?></p>
 
           <form id="manualScanForm" class="d-flex gap-2 mb-3">
             <input type="text" id="manualCodeInput" class="form-control" dir="ltr"
-                   placeholder="AST-2026... أو Serial أو رابط QR" autofocus>
-            <button type="submit" class="btn btn-primary px-4">تسجيل</button>
+                   placeholder="<?= t('stocktake_manual_placeholder') ?>" autofocus>
+            <button type="submit" class="btn btn-primary px-4"><?= t('stocktake_record') ?></button>
           </form>
         </div>
 
         <div id="scanFeedback" class="alert alert-light border mb-0 small">
-          بانتظار مسح أول ملصق...
+          <?= t('stocktake_waiting') ?>
         </div>
       </div>
     </div>
@@ -107,12 +116,12 @@ $sid      = (int)$session->id;
     <ul class="nav nav-tabs card-header-tabs" role="tablist">
       <li class="nav-item">
         <button class="nav-link active fw-bold" data-bs-toggle="tab" data-bs-target="#tabScanned" type="button">
-          <i class="bi bi-check-circle text-success ms-1"></i> تم مسحها (<span id="tabCntScanned"><?= count($scanned) ?></span>)
+          <i class="bi bi-check-circle text-success ms-1"></i> <?= t('stocktake_tab_scanned') ?> (<span id="tabCntScanned"><?= count($scanned) ?></span>)
         </button>
       </li>
       <li class="nav-item">
         <button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tabMissing" type="button">
-          <i class="bi bi-exclamation-circle text-danger ms-1"></i> لم تُمسح بعد (<span id="tabCntMissing"><?= count($missing) ?></span>)
+          <i class="bi bi-exclamation-circle text-danger ms-1"></i> <?= t('stocktake_tab_missing') ?> (<span id="tabCntMissing"><?= count($missing) ?></span>)
         </button>
       </li>
     </ul>
@@ -126,30 +135,30 @@ $sid      = (int)$session->id;
           <thead>
             <tr>
               <th>Tag</th>
-              <th>الجهاز</th>
+              <th><?= t('stocktake_col_device') ?></th>
               <th>Serial</th>
-              <th>الموقع المسجل</th>
-              <th>وقت المسح</th>
+              <th><?= t('stocktake_col_registered_location') ?></th>
+              <th><?= t('stocktake_col_scan_time') ?></th>
             </tr>
           </thead>
           <tbody id="scannedTableBody">
             <?php if (empty($scanned)) { ?>
               <tr id="emptyScannedRow">
-                <td colspan="5" class="text-center py-4 text-muted">لم يتم مسح أي جهاز في هذه الجلسة بعد.</td>
+                <td colspan="5" class="text-center py-4 text-muted"><?= t('stocktake_no_scans') ?></td>
               </tr>
             <?php } else { ?>
               <?php foreach ($scanned as $item) { ?>
-                <?php $gName = trim(($item->brand ?? '') . ' ' . ($item->model ?? '')) ?: ($item->type ?? 'جهاز'); ?>
+                <?php $gName = trim(($item->brand ?? '') . ' ' . ($item->model ?? '')) ?: ($item->type ?? t('stocktake_device_fallback')); ?>
                 <tr class="<?= !empty($item->is_misplaced) ? 'table-warning' : '' ?>">
                   <td class="fw-bold" dir="ltr"><?= htmlspecialchars((string)($item->asset_tag ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
                   <td>
                     <?= htmlspecialchars($gName, ENT_QUOTES, 'UTF-8') ?>
                     <?php if (!empty($item->is_misplaced)) { ?>
-                      <span class="badge bg-warning text-dark ms-1">منقول من موقع آخر</span>
+                      <span class="badge bg-warning text-dark ms-1"><?= t('stocktake_misplaced') ?></span>
                     <?php } ?>
                   </td>
                   <td class="text-muted" dir="ltr"><?= htmlspecialchars((string)($item->serial_no ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
-                  <td><?= htmlspecialchars((string)($item->location_name ?? 'غير محدد'), ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= htmlspecialchars((string)($item->location_name ?? t('stocktake_unspecified')), ENT_QUOTES, 'UTF-8') ?></td>
                   <td class="text-muted small" dir="ltr"><?= htmlspecialchars((string)($item->scanned_at ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
                 </tr>
               <?php } ?>
@@ -166,30 +175,34 @@ $sid      = (int)$session->id;
           <thead>
             <tr>
               <th>Tag</th>
-              <th>الجهاز</th>
+              <th><?= t('stocktake_col_device') ?></th>
               <th>Serial</th>
-              <th>الحالة</th>
-              <th>صفحة الجهاز</th>
+              <th><?= t('stocktake_col_status') ?></th>
+              <th><?= t('stocktake_col_device_page') ?></th>
             </tr>
           </thead>
           <tbody>
             <?php if (empty($missing)) { ?>
               <tr>
                 <td colspan="5" class="text-center py-4 text-success fw-bold">
-                  ممتاز! جميع الأجهزة المسجلة تم جردها بالكامل.
+                  <?= t('stocktake_all_scanned') ?>
                 </td>
               </tr>
             <?php } else { ?>
               <?php foreach ($missing as $m) { ?>
-                <?php $mName = trim(($m->brand ?? '') . ' ' . ($m->model ?? '')) ?: ($m->type ?? 'جهاز'); ?>
+                <?php
+                      $mName = trim(($m->brand ?? '') . ' ' . ($m->model ?? '')) ?: ($m->type ?? t('stocktake_device_fallback'));
+                      $rawStatus = trim((string)($m->status ?? '-'));
+                      $statusLabel = $assetStatusLabels[strtolower($rawStatus)] ?? $rawStatus;
+                    ?>
                 <tr>
                   <td class="fw-bold" dir="ltr"><?= htmlspecialchars((string)($m->asset_tag ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
                   <td><?= htmlspecialchars($mName, ENT_QUOTES, 'UTF-8') ?></td>
                   <td class="text-muted" dir="ltr"><?= htmlspecialchars((string)($m->serial_no ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
-                  <td><span class="badge bg-secondary-subtle text-body border"><?= htmlspecialchars((string)($m->status ?? '-'), ENT_QUOTES, 'UTF-8') ?></span></td>
+                  <td><span class="badge bg-secondary-subtle text-body border"><?= htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8') ?></span></td>
                   <td>
                     <a href="index.php?page=assets/show&id=<?= (int)$m->id ?>" target="_blank" class="btn btn-sm btn-light border">
-                      فتح
+                      <?= t('stocktake_open') ?>
                     </a>
                   </td>
                 </tr>
@@ -283,10 +296,10 @@ document.addEventListener('DOMContentLoaded', function () {
           if (a.is_misplaced) tr.className = 'table-warning';
           tr.innerHTML = `
             <td class="fw-bold" dir="ltr">${esc(a.tag || '-')}</td>
-            <td>${esc(a.name)} ${a.is_misplaced ? '<span class="badge bg-warning text-dark ms-1">منقول من موقع آخر</span>' : ''}</td>
+            <td>${esc(a.name)} ${a.is_misplaced ? '<span class="badge bg-warning text-dark ms-1">' + <?= json_encode(t('stocktake_misplaced'), JSON_UNESCAPED_UNICODE) ?> + '</span>' : ''}</td>
             <td class="text-muted" dir="ltr">${esc(a.serial)}</td>
             <td>${esc(a.location_name)}</td>
-            <td class="text-muted small" dir="ltr">الآن</td>
+            <td class="text-muted small" dir="ltr">${<?= json_encode(t('stocktake_js_now'), JSON_UNESCAPED_UNICODE) ?>}</td>
           `;
           tbodyEl.prepend(tr);
         }
@@ -297,12 +310,12 @@ document.addEventListener('DOMContentLoaded', function () {
       } else {
         playBeep(false);
         feedbackEl.className = 'alert alert-danger mb-0 small fw-bold';
-        feedbackEl.textContent = data.message || 'رمز غير معروف';
+        feedbackEl.textContent = data.message || <?= json_encode(t('stocktake_js_unknown_code'), JSON_UNESCAPED_UNICODE) ?>;
       }
     } catch (e) {
       playBeep(false);
       feedbackEl.className = 'alert alert-danger mb-0 small';
-      feedbackEl.textContent = 'خطأ في الاتصال بالسيرفر';
+      feedbackEl.textContent = <?= json_encode(t('stocktake_js_server_error'), JSON_UNESCAPED_UNICODE) ?>;
     }
   }
 
@@ -316,7 +329,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   toggleBtn.addEventListener('click', async function () {
     if (!window.Html5Qrcode) {
-      alert('تعذر تحميل مكتبة الكاميرا، تأكد من اتصال الإنترنت.');
+      alert(<?= json_encode(t('stocktake_js_camera_lib_error'), JSON_UNESCAPED_UNICODE) ?>);
       return;
     }
 
@@ -331,15 +344,15 @@ document.addEventListener('DOMContentLoaded', function () {
         );
         camRunning = true;
         toggleBtn.className = 'btn btn-sm btn-danger';
-        toggleBtn.innerHTML = '<i class="bi bi-stop-fill ms-1"></i> إيقاف الكاميرا';
+        toggleBtn.innerHTML = '<i class="bi bi-stop-fill ms-1"></i> ' + <?= json_encode(t('stocktake_stop_camera'), JSON_UNESCAPED_UNICODE) ?>;
       } catch (err) {
-        alert('تعذر فتح الكاميرا (تأكد من منح صلاحية الكاميرا للمتصفح أو استخدام HTTPS / localhost).');
+        alert(<?= json_encode(t('stocktake_js_camera_open_error'), JSON_UNESCAPED_UNICODE) ?>);
       }
     } else {
       await html5Qr.stop();
       camRunning = false;
       toggleBtn.className = 'btn btn-sm btn-primary';
-      toggleBtn.innerHTML = '<i class="bi bi-play-fill ms-1"></i> تشغيل الكاميرا';
+      toggleBtn.innerHTML = '<i class="bi bi-play-fill ms-1"></i> ' + <?= json_encode(t('stocktake_start_camera'), JSON_UNESCAPED_UNICODE) ?>;
     }
   });
 });

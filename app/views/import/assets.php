@@ -8,17 +8,17 @@ $preview   = $data['preview'] ?? null;
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <h3 class="fw-bold mb-1">
-      <i class="bi bi-file-earmark-spreadsheet text-success ms-2"></i>الاستيراد الجماعي للأصول من Excel
+      <i class="bi bi-file-earmark-spreadsheet text-success ms-2"></i><?= t('import_title') ?>
     </h3>
-    <p class="text-muted small mb-0">ارفع ملف الأجهزة لمعاينتها واكتشاف الأرقام التسلسلية المكررة تلقائياً قبل اعتماد الحفظ.</p>
+    <p class="text-muted small mb-0"><?= t('import_subtitle') ?></p>
   </div>
 
   <div class="d-flex gap-2">
     <a href="index.php?page=import/template" class="btn btn-outline-success" style="border-radius: 12px;">
-      <i class="bi bi-download ms-1"></i> تحميل نموذج Excel جاهز
+      <i class="bi bi-download ms-1"></i> <?= t('import_download_template') ?>
     </a>
     <a href="index.php?page=assets/index" class="btn btn-light border" style="border-radius: 12px;">
-      <i class="bi bi-arrow-right ms-1"></i> رجوع للأصول
+      <i class="bi bi-arrow-right ms-1"></i> <?= t('import_back_to_assets') ?>
     </a>
   </div>
 </div>
@@ -31,17 +31,17 @@ $preview   = $data['preview'] ?? null;
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
     <div class="col-md-5">
-      <label class="form-label small fw-bold">اختر ملف البيانات (Excel أو CSV)</label>
+      <label class="form-label small fw-bold"><?= t('import_choose_file') ?></label>
       <input type="file" name="import_file" class="form-control" accept=".xlsx,.xls,.csv" required>
     </div>
 
     <div class="col-md-4">
-      <label class="form-label small fw-bold">الموقع الافتراضي (للصفوف غير المحددة في الملف)</label>
+      <label class="form-label small fw-bold"><?= t('import_default_location') ?></label>
       <select name="default_location_id" class="form-select">
-        <option value="0">-- حسب العمود داخل الملف --</option>
+        <option value="0"><?= t('import_location_from_file') ?></option>
         <?php foreach ($locations as $loc) { ?>
           <option value="<?= (int)$loc->id ?>">
-            <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name ?? ('موقع #' . $loc->id)), ENT_QUOTES, 'UTF-8') ?>
+            <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name ?? t('import_location_fallback', ['id' => $loc->id])), ENT_QUOTES, 'UTF-8') ?>
           </option>
         <?php } ?>
       </select>
@@ -49,7 +49,7 @@ $preview   = $data['preview'] ?? null;
 
     <div class="col-md-3">
       <button type="submit" class="btn btn-primary w-100" style="border-radius: 12px;">
-        <i class="bi bi-search ms-1"></i> فحص ومعاينة الملف
+        <i class="bi bi-search ms-1"></i> <?= t('import_preview_btn') ?>
       </button>
     </div>
   </form>
@@ -64,21 +64,21 @@ $preview   = $data['preview'] ?? null;
   <div class="cardx mb-4">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div>
-        <span class="fw-bold">معاينة الملف: <?= htmlspecialchars((string)$preview['file_name'], ENT_QUOTES, 'UTF-8') ?></span>
-        <span class="badge bg-success ms-2">جاهز للاستيراد: <?= $validCnt ?></span>
-        <span class="badge bg-danger ms-1">مكرر / به ملاحظات: <?= $errorCnt ?></span>
+        <span class="fw-bold"><?= t('import_preview_file', ['file' => htmlspecialchars((string)$preview['file_name'], ENT_QUOTES, 'UTF-8')]) ?></span>
+        <span class="badge bg-success ms-2"><?= t('import_ready_count', ['count' => $validCnt]) ?></span>
+        <span class="badge bg-danger ms-1"><?= t('import_error_count', ['count' => $errorCnt]) ?></span>
       </div>
 
       <div class="d-flex gap-2">
         <a href="index.php?page=import/clear" class="btn btn-sm btn-light border" style="border-radius: 10px;">
-          إلغاء المعاينة
+          <?= t('import_cancel_preview') ?>
         </a>
 
         <?php if ($validCnt > 0) { ?>
           <form method="POST" action="index.php?page=import/commit" class="d-inline">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <button type="submit" class="btn btn-sm btn-success px-3 fw-bold" style="border-radius: 10px;">
-              <i class="bi bi-check2-circle ms-1"></i> اعتماد واستيراد (<?= $validCnt ?>) جهاز صالح
+              <i class="bi bi-check2-circle ms-1"></i> <?= t('import_commit', ['count' => $validCnt]) ?>
             </button>
           </form>
         <?php } ?>
@@ -89,14 +89,14 @@ $preview   = $data['preview'] ?? null;
       <table class="table table-hover align-middle mb-0 small">
         <thead>
           <tr>
-            <th>صف #</th>
-            <th>الحالة</th>
-            <th>النوع</th>
-            <th>الماركة والموديل</th>
+            <th><?= t('import_col_row') ?></th>
+            <th><?= t('import_col_status') ?></th>
+            <th><?= t('import_col_type') ?></th>
+            <th><?= t('import_col_brand_model') ?></th>
             <th>Serial</th>
             <th>MAC</th>
-            <th>الموقع</th>
-            <th>انتهاء الضمان</th>
+            <th><?= t('import_col_location') ?></th>
+            <th><?= t('import_col_warranty_expiry') ?></th>
           </tr>
         </thead>
         <tbody>
@@ -107,7 +107,7 @@ $preview   = $data['preview'] ?? null;
               <td>
                 <?php if ($ok) { ?>
                   <span class="badge bg-success-subtle text-success border border-success-subtle">
-                    <i class="bi bi-check-circle ms-1"></i> جاهز
+                    <i class="bi bi-check-circle ms-1"></i> <?= t('import_row_ready') ?>
                   </span>
                 <?php } else { ?>
                   <span class="badge bg-danger">
