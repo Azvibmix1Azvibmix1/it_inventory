@@ -249,9 +249,6 @@ $routes = [
   'settings/index'               => [SettingsController::class, 'index'],
   'settings/save'                => [SettingsController::class, 'save'],
   'settings/test_email'          => [SettingsController::class, 'testEmail'],
-  'settings/send_scheduled_now'  => [SettingsController::class, 'sendScheduledNow'],
-  'settings/download_report_csv' => [SettingsController::class, 'downloadReportCsv'],
-  'settings/cron_report'         => [SettingsController::class, 'cronReport'],
 
   // Global Search
   'search/global' => [SearchController::class, 'global'],

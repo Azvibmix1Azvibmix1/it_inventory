@@ -59,7 +59,7 @@ class SparePartsController extends Controller
     return $all;
   }
 
-  public function index()
+  private function buildPartsData(bool $allRows = false): array
   {
     // اجلب كل القطع
     $allParts = method_exists($this->spareModel, 'getParts')
@@ -164,7 +164,7 @@ class SparePartsController extends Controller
     });
 
     // ====== PAGINATION ======
-    $perPage = 10;
+    $perPage = $allRows ? max(1, count($parts)) : 10;
     $pageNum = (int)($_GET['p'] ?? 1);
     if ($pageNum < 1) {
       $pageNum = 1;
@@ -206,7 +206,73 @@ class SparePartsController extends Controller
       'locations'    => $locations,
     ];
 
+    return $data;
+  }
+
+  public function index()
+  {
+    $this->view('spare_parts/index', $this->buildPartsData(false));
+  }
+
+  public function printList()
+  {
+    $data = $this->buildPartsData(true);
+    $data['print_mode'] = true;
     $this->view('spare_parts/index', $data);
+  }
+
+  public function exportExcel()
+  {
+    if (function_exists('requireCan')) {
+      requireCan('reports.export', 'spareparts/index');
+    } elseif (function_exists('requirePermission')) {
+      requirePermission('reports.export', 'spareparts/index');
+    }
+
+    $data  = $this->buildPartsData(true);
+    $parts = $data['parts'] ?? [];
+
+    if (class_exists('ActionLog')) {
+      ActionLog::record([
+        'module'      => 'spare_parts',
+        'action_type' => 'update',
+        'item_id'     => 0,
+        'item_name'   => 'تصدير قطع الغيار (CSV)',
+        'location_id' => !empty($data['filters']['location_id']) ? (int)$data['filters']['location_id'] : null,
+        'note'        => 'تصدير ملف CSV يحتوي على (' . count($parts) . ') قطعة',
+      ]);
+    }
+
+    $filename = 'spare_parts_' . date('Ymd') . '.csv';
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['اسم القطعة', 'رقم القطعة', 'الكمية', 'الحد الأدنى', 'الموقع', 'الحالة'], ';');
+
+    foreach ($parts as $part) {
+      $qty = (int)($part->quantity ?? 0);
+      $min = (int)($part->min_quantity ?? 0);
+      $status = $qty <= 0 ? 'نافذ' : ($qty <= $min ? 'منخفض' : 'متوفر');
+      $locName = (string)($part->location_name_ar ?? ($part->location_name ?? ''));
+      if ($locName === '' && !empty($part->location_id)) {
+        $locName = (string)($this->resolveLocationName((int)$part->location_id) ?? '');
+      }
+      fputcsv($out, [
+        $part->name ?? '',
+        $part->part_number ?? '',
+        $qty,
+        $min,
+        $locName,
+        $status,
+      ], ';');
+    }
+
+    fclose($out);
+    exit;
   }
 
   public function add()
