@@ -566,4 +566,188 @@ class RolePermission
 
         return ['ok' => true, 'message' => 'تم حذف الدور بنجاح'];
     }
+
+    /**
+     * جلب جميع الاستثناءات الفردية لموظف محدد (السارية والمنتهية)
+     */
+    public function getUserOverrides(int $userId): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+
+        try {
+            $this->db->query("SELECT up.*,
+                                     p.label_ar AS perm_label,
+                                     p.module AS perm_module,
+                                     g.name AS granted_by_name,
+                                     CASE
+                                       WHEN up.expires_at IS NOT NULL AND up.expires_at <= NOW() THEN 1
+                                       ELSE 0
+                                     END AS is_expired
+                              FROM user_permissions up
+                              LEFT JOIN permissions p
+                                ON p.perm_key COLLATE utf8mb4_general_ci = up.perm_key COLLATE utf8mb4_general_ci
+                              LEFT JOIN users g ON g.id = up.granted_by
+                              WHERE up.user_id = :uid
+                              ORDER BY is_expired ASC, up.id DESC");
+            $this->db->bind(':uid', $userId);
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * جلب كافة التفويضات والاستثناءات السارية حالياً على مستوى النظام
+     */
+    public function getAllActiveOverrides(): array
+    {
+        try {
+            $this->db->query("SELECT up.*,
+                                     u.name AS user_name,
+                                     u.role AS user_role,
+                                     p.label_ar AS perm_label,
+                                     p.module AS perm_module
+                              FROM user_permissions up
+                              INNER JOIN users u ON u.id = up.user_id
+                              LEFT JOIN permissions p
+                                ON p.perm_key COLLATE utf8mb4_general_ci = up.perm_key COLLATE utf8mb4_general_ci
+                              WHERE up.expires_at IS NULL OR up.expires_at > NOW()
+                              ORDER BY up.id DESC");
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * حفظ أو تحديث استثناء فردي لموظف
+     */
+    public function saveUserOverride(
+        int $userId,
+        string $permKey,
+        string $effect,
+        ?string $expiresAt,
+        string $reason,
+        int $grantedBy
+    ): array {
+        $permKey = trim($permKey);
+        $effect  = ($effect === 'deny') ? 'deny' : 'allow';
+        $reason  = trim($reason);
+
+        if ($userId <= 0 || !in_array($permKey, self::allPermissionKeys(), true)) {
+            return ['ok' => false, 'message' => 'بيانات الموظف أو مفتاح الصلاحية غير صحيح'];
+        }
+
+        $formattedExpiry = null;
+        if ($expiresAt !== null && trim($expiresAt) !== '') {
+            $ts = strtotime(str_replace('T', ' ', trim($expiresAt)));
+            if ($ts === false) {
+                return ['ok' => false, 'message' => 'صيغة تاريخ الانتهاء غير صحيحة'];
+            }
+            if ($ts <= time()) {
+                return ['ok' => false, 'message' => 'تاريخ انتهاء التفويض يجب أن يكون في المستقبل'];
+            }
+            $formattedExpiry = date('Y-m-d H:i:s', $ts);
+        }
+
+        try {
+            $this->db->query("INSERT INTO user_permissions (user_id, perm_key, effect, expires_at, reason, granted_by)
+                              VALUES (:uid, :pk, :eff, :exp, :rsn, :gby)
+                              ON DUPLICATE KEY UPDATE
+                                effect = VALUES(effect),
+                                expires_at = VALUES(expires_at),
+                                reason = VALUES(reason),
+                                granted_by = VALUES(granted_by),
+                                created_at = CURRENT_TIMESTAMP");
+            $this->db->bind(':uid', $userId);
+            $this->db->bind(':pk', $permKey);
+            $this->db->bind(':eff', $effect);
+            $this->db->bind(':exp', $formattedExpiry);
+            $this->db->bind(':rsn', $reason !== '' ? $reason : null);
+            $this->db->bind(':gby', $grantedBy > 0 ? $grantedBy : null);
+            $this->db->execute();
+
+            return ['ok' => true, 'message' => 'تم حفظ الاستثناء الفردي بنجاح'];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'message' => 'تعذر حفظ الاستثناء الفردي'];
+        }
+    }
+
+    /**
+     * إلغاء استثناء فردي وإرجاع بياناته لتسجيلها في سجل التدقيق
+     */
+    public function revokeUserOverride(int $overrideId)
+    {
+        if ($overrideId <= 0) {
+            return null;
+        }
+        try {
+            $this->db->query("SELECT up.*, u.name AS user_name
+                              FROM user_permissions up
+                              LEFT JOIN users u ON u.id = up.user_id
+                              WHERE up.id = :id LIMIT 1");
+            $this->db->bind(':id', $overrideId);
+            $row = $this->db->single();
+            if (!$row) {
+                return null;
+            }
+
+            $this->db->query("DELETE FROM user_permissions WHERE id = :id");
+            $this->db->bind(':id', $overrideId);
+            $this->db->execute();
+
+            return $row;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * حساب مصفوفة الصلاحيات الفعلية النهائية لموظف مع بيان مصدر كل صلاحية
+     */
+    public function getUserEffectiveDetails(int $userId, string $roleSlug): array
+    {
+        $slug      = self::normalizeRoleSlug($roleSlug);
+        $rolePerms = $this->getRolePermissionKeys($slug);
+        $overrides = $this->getUserOverrides($userId);
+
+        $activeMap = [];
+        foreach ($overrides as $ov) {
+            if ((int)($ov->is_expired ?? 0) === 0) {
+                $activeMap[(string)$ov->perm_key] = $ov;
+            }
+        }
+
+        $effective = [];
+        foreach (self::allPermissionKeys() as $pk) {
+            if ($slug === 'superadmin') {
+                $effective[$pk] = ['allowed' => true, 'source' => 'superadmin'];
+                continue;
+            }
+
+            if (isset($activeMap[$pk])) {
+                $isAllow = ($activeMap[$pk]->effect === 'allow');
+                $effective[$pk] = [
+                    'allowed'    => $isAllow,
+                    'source'     => $isAllow ? 'override_allow' : 'override_deny',
+                    'expires_at' => $activeMap[$pk]->expires_at,
+                    'reason'     => $activeMap[$pk]->reason,
+                ];
+            } else {
+                $inRole = in_array($pk, $rolePerms, true);
+                $effective[$pk] = [
+                    'allowed' => $inRole,
+                    'source'  => $inRole ? 'role' : 'none',
+                ];
+            }
+        }
+
+        return [
+            'role_perms' => $rolePerms,
+            'overrides'  => $overrides,
+            'effective'  => $effective,
+        ];
+    }
 }

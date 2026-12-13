@@ -15,6 +15,15 @@ class RolesController extends Controller
 
     public function __construct()
     {
+        $page = strtolower((string)($_GET['page'] ?? ''));
+
+        // السماح بإنهاء وضع المعاينة حتى لو كان الحساب المُعايَن لا يملك صلاحية settings.roles
+        if ($page === 'roles/stop_preview' && !empty($_SESSION['impersonator'])) {
+            $this->rpModel = new RolePermission();
+            $this->db      = new Database();
+            return;
+        }
+
         requireCan('settings.roles', 'dashboard/index');
         $this->rpModel       = new RolePermission();
         $this->locationModel = $this->model('Location');
@@ -37,31 +46,60 @@ class RolesController extends Controller
         $roleScope = $this->rpModel->getRoleScope($selectedSlug);
         $locations = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
 
-        // سجل تغييرات الصلاحيات (التبويب 4)
+        // سجل تغييرات الصلاحيات (التبويب 3)
         $auditLogs = [];
         try {
             $this->db->query("SELECT * FROM system_actions WHERE module = 'roles' ORDER BY id DESC LIMIT 50");
             $auditLogs = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {}
 
-        // المستخدمون وصلاحياتهم الفعلية (التبويب 2)
+        // المستخدمون وصلاحياتهم الفعلية واستثناءاتهم (التبويب 4)
         $users = [];
         try {
-            $this->db->query("SELECT id, name, email, role FROM users ORDER BY name ASC");
+            $this->db->query("SELECT id, username, name, email, role, COALESCE(is_active,1) AS is_active
+                              FROM users
+                              ORDER BY name ASC");
             $users = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {}
 
+        $selectedUserId   = (int)($_GET['user_id'] ?? 0);
+        $selectedUser     = null;
+        $userEffective    = null;
+
+        if ($selectedUserId <= 0 && !empty($users)) {
+            $selectedUserId = (int)$users[0]->id;
+        }
+
+        foreach ($users as $u) {
+            if ((int)$u->id === $selectedUserId) {
+                $selectedUser = $u;
+                break;
+            }
+        }
+
+        if ($selectedUser) {
+            $userEffective = $this->rpModel->getUserEffectiveDetails(
+                (int)$selectedUser->id,
+                (string)($selectedUser->role ?? 'user')
+            );
+        }
+
+        $allActiveOverrides = $this->rpModel->getAllActiveOverrides();
+
         $this->view('roles/index', [
-            'roles'         => $roles,
-            'selected_role' => $selectedRole,
-            'selected_slug' => $selectedSlug,
-            'active_tab'    => $activeTab,
-            'catalog'       => RolePermission::modulesCatalog(),
-            'role_perms'    => $rolePerms,
-            'role_scope'    => $roleScope,
-            'locations'     => $locations,
-            'audit_logs'    => $auditLogs,
-            'users'         => $users,
+            'roles'                => $roles,
+            'selected_role'        => $selectedRole,
+            'selected_slug'        => $selectedSlug,
+            'active_tab'           => $activeTab,
+            'catalog'              => RolePermission::modulesCatalog(),
+            'role_perms'           => $rolePerms,
+            'role_scope'           => $roleScope,
+            'locations'            => $locations,
+            'audit_logs'           => $auditLogs,
+            'users'                => $users,
+            'selected_user'        => $selectedUser,
+            'user_effective'       => $userEffective,
+            'all_active_overrides' => $allActiveOverrides,
         ]);
     }
 
@@ -83,14 +121,12 @@ class RolesController extends Controller
             return;
         }
 
-        // حماية 1: المشرف العام ثابت لا يُعدّل
         if ($slug === 'superadmin') {
             flash('roles_msg', 'صلاحيات المشرف العام محمية وثابتة ولا يمكن تقليصها', 'alert alert-warning');
             redirect('index.php?page=roles/index&role=' . urlencode($slug));
             return;
         }
 
-        // حماية 2: منع المدير من تعديل صلاحيات دوره الشخصي (منع تصعيد الصلاحيات)
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', 'حماية أمنية: لا يمكنك تعديل صلاحيات دورك الشخصي', 'alert alert-danger');
             redirect('index.php?page=roles/index&role=' . urlencode($slug));
@@ -100,14 +136,12 @@ class RolesController extends Controller
         $oldPerms = $this->rpModel->getRolePermissionKeys($slug);
         $newPerms = array_values(array_unique(array_map('strval', $_POST['perms'] ?? [])));
 
-        // حماية 3: غير المشرف العام لا يمكنه منح صلاحية لا يملكها هو أصلاً
         if (!isSuperAdmin()) {
             $newPerms = array_values(array_filter($newPerms, fn($pk) => can($pk)));
         }
 
         $this->rpModel->replaceRolePermissions($slug, $newPerms);
 
-        // تسجيل قبل / بعد مع بيانات التراجع
         if (class_exists('ActionLog')) {
             $added   = array_values(array_diff($newPerms, $oldPerms));
             $removed = array_values(array_diff($oldPerms, $newPerms));
@@ -251,9 +285,6 @@ class RolesController extends Controller
         redirect('index.php?page=roles/index');
     }
 
-    /**
-     * التراجع الفوري (Rollback) عن تغيير صلاحيات من سجل التغييرات
-     */
     public function rollback()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -303,5 +334,227 @@ class RolesController extends Controller
         }
 
         redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+    }
+
+    /**
+     * ==================== المرحلة الثانية: الاستثناءات الفردية ====================
+     */
+    public function saveOverride()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=roles/index&tab=users');
+        }
+
+        $targetUserId = (int)($_POST['user_id'] ?? 0);
+        $permKey      = trim((string)($_POST['perm_key'] ?? ''));
+        $effect       = ((string)($_POST['effect'] ?? 'allow')) === 'deny' ? 'deny' : 'allow';
+        $expiresAt    = trim((string)($_POST['expires_at'] ?? ''));
+        $reason       = trim((string)($_POST['reason'] ?? ''));
+        $actorId      = (int)($_SESSION['user_id'] ?? 0);
+
+        $redirectUrl = 'index.php?page=roles/index&tab=users&user_id=' . $targetUserId;
+
+        if ($targetUserId <= 0) {
+            flash('roles_msg', 'الرجاء اختيار الموظف أولاً', 'alert alert-danger');
+            redirect($redirectUrl);
+            return;
+        }
+
+        // حماية 1: منع تعديل استثناءات حسابك الشخصي
+        if ($targetUserId === $actorId) {
+            flash('roles_msg', 'حماية أمنية: لا يمكنك منح أو سحب استثناءات لحسابك الشخصي', 'alert alert-danger');
+            redirect($redirectUrl);
+            return;
+        }
+
+        // جلب بيانات الموظف المستهدف
+        $this->db->query("SELECT id, name, role FROM users WHERE id = :id LIMIT 1");
+        $this->db->bind(':id', $targetUserId);
+        $targetUser = $this->db->single();
+        if (!$targetUser) {
+            flash('roles_msg', 'الموظف غير موجود', 'alert alert-danger');
+            redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+
+        // حماية 2: المشرف العام يمتلك كل الصلاحيات
+        if (RolePermission::normalizeRoleSlug((string)$targetUser->role) === 'superadmin') {
+            flash('roles_msg', 'حساب المشرف العام يمتلك كافة الصلاحيات بشكل دائم', 'alert alert-warning');
+            redirect($redirectUrl);
+            return;
+        }
+
+        // حماية 3: منع غير المشرف العام من منح صلاحية لا يملكها
+        if ($effect === 'allow' && !isSuperAdmin() && !can($permKey)) {
+            flash('roles_msg', 'حماية أمنية: لا يمكنك تفويض صلاحية لا تمتلكها أصلاً', 'alert alert-danger');
+            redirect($redirectUrl);
+            return;
+        }
+
+        $res = $this->rpModel->saveUserOverride($targetUserId, $permKey, $effect, $expiresAt, $reason, $actorId);
+        if ($res['ok'] && class_exists('ActionLog')) {
+            $effLabel = $effect === 'allow' ? 'منح استثنائي' : 'سحب استثنائي';
+            $expLabel = $expiresAt !== '' ? str_replace('T', ' ', $expiresAt) : 'دائم';
+            ActionLog::record([
+                'module'      => 'roles',
+                'action_type' => 'update',
+                'item_id'     => $targetUserId,
+                'item_name'   => 'استثناء صلاحية للموظف: ' . $targetUser->name,
+                'note'        => "{$effLabel} ({$permKey}) | الانتهاء: {$expLabel}" . ($reason !== '' ? " | السبب: {$reason}" : ''),
+            ]);
+        }
+
+        flash('roles_msg', $res['message'], $res['ok'] ? 'alert alert-success' : 'alert alert-danger');
+        redirect($redirectUrl);
+    }
+
+    public function revokeOverride()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=roles/index&tab=users');
+        }
+
+        $overrideId   = (int)($_POST['override_id'] ?? 0);
+        $targetUserId = (int)($_POST['user_id'] ?? 0);
+
+        $deleted = $this->rpModel->revokeUserOverride($overrideId);
+        if ($deleted) {
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'roles',
+                    'action_type' => 'delete',
+                    'item_id'     => (int)$deleted->user_id,
+                    'item_name'   => 'إلغاء استثناء للموظف: ' . ($deleted->user_name ?? "#{$deleted->user_id}"),
+                    'note'        => "إلغاء الاستثناء ({$deleted->perm_key})",
+                ]);
+            }
+            flash('roles_msg', 'تم إلغاء الاستثناء الفردي بنجاح');
+        } else {
+            flash('roles_msg', 'تعذر العثور على الاستثناء المطلوب', 'alert alert-danger');
+        }
+
+        redirect('index.php?page=roles/index&tab=users&user_id=' . ($deleted ? (int)$deleted->user_id : $targetUserId));
+    }
+
+    /**
+     * ==================== المرحلة الثانية: المعاينة الحية «كأنك هذا المستخدم» ====================
+     */
+    public function startPreview()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=roles/index&tab=users');
+        }
+
+        if (!empty($_SESSION['impersonator'])) {
+            flash('roles_msg', 'أنت بالفعل في وضع المعاينة، قم بإنهاء المعاينة الحالية أولاً', 'alert alert-warning');
+            redirect('index.php?page=dashboard/index');
+            return;
+        }
+
+        $targetUserId = (int)($_POST['user_id'] ?? 0);
+        $realUserId   = (int)($_SESSION['user_id'] ?? 0);
+
+        if ($targetUserId <= 0 || $targetUserId === $realUserId) {
+            flash('roles_msg', 'لا يمكنك معاينة حسابك الشخصي', 'alert alert-warning');
+            redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+
+        $this->db->query("SELECT id, name, email, role, COALESCE(is_active,1) AS is_active FROM users WHERE id = :id LIMIT 1");
+        $this->db->bind(':id', $targetUserId);
+        $target = $this->db->single();
+
+        if (!$target) {
+            flash('roles_msg', 'الموظف المطلوب غير موجود', 'alert alert-danger');
+            redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+
+        $targetNorm = RolePermission::normalizeRoleSlug((string)($target->role ?? 'user'));
+        if ($targetNorm === 'superadmin' && !isSuperAdmin()) {
+            flash('roles_msg', 'حماية أمنية: لا يمكنك معاينة حساب مشرف عام', 'alert alert-danger');
+            redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
+            return;
+        }
+
+        $realName = (string)($_SESSION['user_name'] ?? $_SESSION['name'] ?? 'المشرف');
+        $realRole = (string)($_SESSION['user_role'] ?? 'superadmin');
+
+        // حفظ هوية المشرف الحقيقية في الجلسة
+        $_SESSION['impersonator'] = [
+            'user_id'    => $realUserId,
+            'user_name'  => $realName,
+            'user_role'  => $realRole,
+            'user_email' => (string)($_SESSION['user_email'] ?? ''),
+            'started_at' => date('Y-m-d H:i:s'),
+        ];
+
+        // تسجيل بدء المعاينة باسم المشرف الحقيقي
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'roles',
+                'action_type' => 'update',
+                'item_id'     => (int)$target->id,
+                'item_name'   => 'معاينة بصلاحيات: ' . $target->name,
+                'user_id'     => $realUserId,
+                'user_name'   => $realName,
+                'note'        => "بدء معاينة النظام كأنك الموظف ({$target->name}) بدور ({$targetNorm})",
+            ]);
+        }
+
+        // تبديل الجلسة المؤقتة إلى الموظف المستهدف
+        $_SESSION['user_id']    = (int)$target->id;
+        $_SESSION['user_name']  = (string)$target->name;
+        $_SESSION['name']       = (string)$target->name;
+        $_SESSION['user_email'] = (string)$target->email;
+        $_SESSION['user_role']  = (string)$target->role;
+
+        flash('app_msg', 'أنت الآن في وضع المعاينة بصلاحيات ونطاق: ' . $target->name, 'alert alert-info');
+        redirect('index.php?page=dashboard/index');
+    }
+
+    public function stopPreview()
+    {
+        if (empty($_SESSION['impersonator']) || !is_array($_SESSION['impersonator'])) {
+            redirect('index.php?page=dashboard/index');
+            return;
+        }
+
+        $orig        = $_SESSION['impersonator'];
+        $previewedAs = (string)($_SESSION['user_name'] ?? '');
+        $previewedId = (int)($_SESSION['user_id'] ?? 0);
+
+        // استعادة الجلسة الأصلية للمشرف
+        $_SESSION['user_id']    = (int)$orig['user_id'];
+        $_SESSION['user_name']  = (string)$orig['user_name'];
+        $_SESSION['name']       = (string)$orig['user_name'];
+        $_SESSION['user_email'] = (string)($orig['user_email'] ?? '');
+        $_SESSION['user_role']  = (string)$orig['user_role'];
+        unset($_SESSION['impersonator']);
+
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'roles',
+                'action_type' => 'update',
+                'item_id'     => $previewedId,
+                'item_name'   => 'إنهاء معاينة: ' . $previewedAs,
+                'note'        => "إنهاء وضع المعاينة والعودة لحساب ({$orig['user_name']})",
+            ]);
+        }
+
+        flash('roles_msg', 'تم إنهاء وضع المعاينة والعودة إلى حسابك بنجاح');
+        redirect('index.php?page=roles/index&tab=users&user_id=' . $previewedId);
     }
 }

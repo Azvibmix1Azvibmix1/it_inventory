@@ -36,10 +36,9 @@ class ActionLog
                 `before_data` LONGTEXT NULL,
                 `after_data` LONGTEXT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
             $this->db->execute();
 
-            // ترقية الجدول الحالي بإضافة أعمدة قبل/بعد إن لم تكن موجودة
             $this->db->query("SHOW COLUMNS FROM `system_actions`");
             $cols = array_map(
                 fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''),
@@ -57,14 +56,11 @@ class ActionLog
         } catch (Throwable $e) {}
     }
 
-    /**
-     * تسجيل حركة عامة في سجل التدقيق
-     */
     public static function record(array $data): bool
     {
         try {
-            $inst = new self();
-            $uid  = $data['user_id'] ?? (!empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
+            $inst  = new self();
+            $uid   = $data['user_id'] ?? (!empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
             $uName = $data['user_name'] ?? ($_SESSION['user_name'] ?? ($_SESSION['name'] ?? 'النظام'));
 
             $beforeJson = null;
@@ -108,15 +104,11 @@ class ActionLog
         }
     }
 
-    /**
-     * مقارنة تلقائية وتسجيل التعديلات بنظام (قبل / بعد)
-     *
-     * @param array        $meta        ['module', 'action_type', 'item_id', 'item_name', 'location_id', 'location_name']
-     * @param object|array $oldRecord   السجل القديم من قاعدة البيانات قبل التحديث
-     * @param array        $newData     البيانات الجديدة بعد التحديث
-     * @param array        $fieldLabels خريطة أسماء الحقول بالعربي ['status' => 'الحالة', ...]
-     * @param array        $valueMaps   اختياري: تحويل الأرقام لأسماء ['location_id' => [1 => 'معمل 1']]
-     */
+    public static function log(array $data): bool
+    {
+        return self::record($data);
+    }
+
     public static function recordDiff(
         array $meta,
         $oldRecord,
@@ -135,17 +127,13 @@ class ActionLog
                 continue;
             }
 
-            $rawOld = $oldArr[$key] ?? '';
-            $rawNew = $newData[$key] ?? '';
-
-            $strOld = trim((string)$rawOld);
-            $strNew = trim((string)$rawNew);
+            $strOld = trim((string)($oldArr[$key] ?? ''));
+            $strNew = trim((string)($newData[$key] ?? ''));
 
             if ($strOld === $strNew) {
-                continue; // لم يتغير هذا الحقل
+                continue;
             }
 
-            // استبدال المعرفات بأسماء مقروءة إن وُجدت
             if (isset($valueMaps[$key])) {
                 $dispOld = $valueMaps[$key][$strOld] ?? ($valueMaps[$key][(int)$strOld] ?? ($strOld !== '' ? $strOld : 'فارغ'));
                 $dispNew = $valueMaps[$key][$strNew] ?? ($valueMaps[$key][(int)$strNew] ?? ($strNew !== '' ? $strNew : 'فارغ'));
@@ -160,7 +148,7 @@ class ActionLog
         }
 
         if (empty($beforeDiff)) {
-            return false; // ما صار أي تغيير فعلي يستدعي التسجيل
+            return false;
         }
 
         $meta['note']        = $meta['note'] ?? implode(' | ', $summary);
@@ -183,6 +171,19 @@ class ActionLog
             if (!empty($filters['action_type'])) {
                 $sql .= " AND action_type = :act";
                 $params[':act'] = $filters['action_type'];
+            }
+            if (!empty($filters['user_id'])) {
+                $sql .= " AND user_id = :uid";
+                $params[':uid'] = (int)$filters['user_id'];
+            }
+            if (!empty($filters['location_ids']) && is_array($filters['location_ids'])) {
+                $idsCsv = implode(',', array_map('intval', $filters['location_ids']));
+                $ownUid = (int)($filters['own_user_id'] ?? 0);
+                if ($idsCsv !== '') {
+                    $sql .= $ownUid > 0
+                        ? " AND (location_id IN ({$idsCsv}) OR user_id = {$ownUid})"
+                        : " AND location_id IN ({$idsCsv})";
+                }
             }
             if (!empty($filters['q'])) {
                 $sql .= " AND (item_name LIKE :q1 OR note LIKE :q2 OR user_name LIKE :q3 OR location_name LIKE :q4)";
@@ -208,6 +209,116 @@ class ActionLog
                 $this->db->bind($k, $v);
             }
             return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * توافق كامل مع استدعاء ActionsController::index($filters, $role, $userId)
+     */
+    public function getFilteredActions($filters = [], $roleOrLimit = '', int $userId = 0): array
+    {
+        $limit = 150;
+        $role  = '';
+
+        if (is_int($roleOrLimit)) {
+            $limit = $roleOrLimit;
+        } elseif (is_string($roleOrLimit)) {
+            $role = trim($roleOrLimit);
+        }
+
+        if (!is_array($filters)) {
+            $filters = [
+                'module'      => (string)$filters,
+                'action_type' => $role,
+            ];
+            $role = '';
+        }
+
+        if (empty($filters['action_type']) && !empty($filters['action'])) {
+            $filters['action_type'] = $filters['action'];
+        }
+        if (empty($filters['q']) && !empty($filters['search'])) {
+            $filters['q'] = $filters['search'];
+        }
+        if (empty($filters['date_from']) && !empty($filters['from'])) {
+            $filters['date_from'] = $filters['from'];
+        }
+        if (empty($filters['date_to']) && !empty($filters['to'])) {
+            $filters['date_to'] = $filters['to'];
+        }
+
+        // تقييد السجلات حسب نطاق الدور إذا لم يكن مشرفاً عاماً أو مديراً أو مدققاً
+        if ($role !== '') {
+            $normRole = class_exists('RolePermission')
+                ? RolePermission::normalizeRoleSlug($role)
+                : mb_strtolower($role);
+
+            if (!in_array($normRole, ['superadmin', 'super_admin', 'manager', 'auditor'], true)) {
+                if (function_exists('getAllowedLocationIds')) {
+                    $allowedLocs = getAllowedLocationIds();
+                    if (is_array($allowedLocs)) {
+                        if (empty($allowedLocs) && $userId > 0) {
+                            $filters['user_id'] = $userId;
+                        } elseif (!empty($allowedLocs)) {
+                            $filters['location_ids'] = $allowedLocs;
+                            $filters['own_user_id']  = $userId;
+                        }
+                    }
+                } elseif ($userId > 0) {
+                    $filters['user_id'] = $userId;
+                }
+            }
+        }
+
+        return $this->getFiltered($filters, $limit);
+    }
+    /**
+     * جلب قائمة المستخدمين لفلتر صفحة الإجراءات (متوافق مع id/name و user_id/user_name)
+     */
+    public function getUsersForFilter($role = '', int $userId = 0): array
+    {
+        try {
+            $this->db->query("SELECT DISTINCT
+                                user_id AS id,
+                                COALESCE(NULLIF(TRIM(user_name), ''), CONCAT('مستخدم #', user_id)) AS name,
+                                user_id,
+                                COALESCE(NULLIF(TRIM(user_name), ''), CONCAT('مستخدم #', user_id)) AS user_name
+                              FROM system_actions
+                              WHERE user_id IS NOT NULL AND user_id > 0
+                              ORDER BY name ASC");
+            $rows = $this->db->resultSet() ?: [];
+
+            if (empty($rows)) {
+                $this->db->query("SELECT id, name, id AS user_id, name AS user_name FROM users ORDER BY name ASC");
+                $rows = $this->db->resultSet() ?: [];
+            }
+
+            return $rows;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * دوال مساعدة إضافية للفلاتر في حال استدعائها من الكنترولر
+     */
+    public function getModulesForFilter(): array
+    {
+        try {
+            $this->db->query("SELECT DISTINCT module FROM system_actions WHERE module IS NOT NULL AND module != '' ORDER BY module ASC");
+            return array_map(fn($r) => (string)$r->module, $this->db->resultSet() ?: []);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    public function getActionTypesForFilter(): array
+    {
+        try {
+            $this->db->query("SELECT DISTINCT action_type FROM system_actions WHERE action_type IS NOT NULL AND action_type != '' ORDER BY action_type ASC");
+            return array_map(fn($r) => (string)$r->action_type, $this->db->resultSet() ?: []);
         } catch (Throwable $e) {
             return [];
         }
