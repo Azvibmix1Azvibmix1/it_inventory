@@ -9,19 +9,19 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <h3 class="fw-bold mb-1">
-      <i class="bi bi-gear-wide-connected text-primary ms-2"></i>إعدادات النظام والتنبيهات
+      <i class="bi bi-gear-wide-connected text-primary ms-2"></i><?= t('settings_title') ?>
     </h3>
-    <p class="text-muted small mb-0">التحكم في تشغيل وإطفاء مركز الإشعارات، وضبط تنبيهات الضمان والمخزون ووقت SLA.</p>
+    <p class="text-muted small mb-0"><?= t('settings_subtitle') ?></p>
   </div>
 
   <div>
     <?php if ($isEnabled) { ?>
       <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill">
-        <i class="bi bi-bell-fill ms-1"></i> مركز الإشعارات مفعّل (<?= $alertsCount ?> تنبيه نشط)
+        <i class="bi bi-bell-fill ms-1"></i> <?= t('settings_center_on', ['count' => $alertsCount]) ?>
       </span>
     <?php } else { ?>
       <span class="badge bg-secondary-subtle text-secondary border px-3 py-2 rounded-pill">
-        <i class="bi bi-bell-slash ms-1"></i> مركز الإشعارات مطفأ حالياً
+        <i class="bi bi-bell-slash ms-1"></i> <?= t('settings_center_off') ?>
       </span>
     <?php } ?>
   </div>
@@ -36,8 +36,8 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <div class="cardx p-4 mb-4">
     <div class="d-flex justify-content-between align-items-center">
       <div>
-        <h5 class="fw-bold mb-1">تفعيل مركز الإشعارات والتنبيهات</h5>
-        <div class="text-muted small">عند إطفاء هذا الخيار ستتوقف جميع التنبيهات الداخلية وأيقونة الجرس في الشريط العلوي.</div>
+        <h5 class="fw-bold mb-1"><?= t('settings_master_title') ?></h5>
+        <div class="text-muted small"><?= t('settings_master_desc') ?></div>
       </div>
       <div class="form-check form-switch fs-4">
         <input class="form-check-input" type="checkbox" role="switch" id="masterSwitch"
@@ -55,15 +55,15 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <div class="d-flex justify-content-between align-items-start mb-3">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-shield-exclamation fs-4 text-warning"></i>
-            <h6 class="fw-bold mb-0">انتهاء ضمان الأجهزة</h6>
+            <h6 class="fw-bold mb-0"><?= t('settings_warranty_title') ?></h6>
           </div>
           <div class="form-check form-switch">
             <input class="form-check-input" type="checkbox" role="switch" name="notify_warranty" value="1"
                    <?= (($s['notify_warranty'] ?? '1') === '1') ? 'checked' : '' ?>>
           </div>
         </div>
-        <p class="small text-muted">ينبّهك بالأجهزة اللي انتهى ضمانها أو قرب ينتهي.</p>
-        <label class="form-label small fw-bold">التنبيه قبل الانتهاء بـ (يوم):</label>
+        <p class="small text-muted"><?= t('settings_warranty_desc') ?></p>
+        <label class="form-label small fw-bold"><?= t('settings_warranty_days') ?></label>
         <input type="number" name="warranty_days" class="form-control" min="1" max="365"
                value="<?= (int)($s['warranty_days'] ?? 30) ?>">
       </div>
@@ -75,16 +75,16 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <div class="d-flex justify-content-between align-items-start mb-3">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-tools fs-4 text-danger"></i>
-            <h6 class="fw-bold mb-0">نقص مخزون قطع الغيار</h6>
+            <h6 class="fw-bold mb-0"><?= t('settings_low_stock_title') ?></h6>
           </div>
           <div class="form-check form-switch">
             <input class="form-check-input" type="checkbox" role="switch" name="notify_low_stock" value="1"
                    <?= (($s['notify_low_stock'] ?? '1') === '1') ? 'checked' : '' ?>>
           </div>
         </div>
-        <p class="small text-muted">ينبّهك تلقائياً أول ما تنزل كمية أي قطعة غيار عن الحد الأدنى المحدد لها (min_quantity) أو تنفد.</p>
+        <p class="small text-muted"><?= t('settings_low_stock_desc') ?></p>
         <div class="small text-muted border rounded p-2 mt-auto">
-          <i class="bi bi-info-circle ms-1"></i> يعتمد على الحد الأدنى المسجل لكل قطعة.
+          <i class="bi bi-info-circle ms-1"></i> <?= t('settings_low_stock_note') ?>
         </div>
       </div>
     </div>
@@ -95,15 +95,15 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <div class="d-flex justify-content-between align-items-start mb-3">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-alarm fs-4 text-primary"></i>
-            <h6 class="fw-bold mb-0">تجاوز وقت SLA للتذاكر</h6>
+            <h6 class="fw-bold mb-0"><?= t('settings_sla_title') ?></h6>
           </div>
           <div class="form-check form-switch">
             <input class="form-check-input" type="checkbox" role="switch" name="notify_sla" value="1"
                    <?= (($s['notify_sla'] ?? '1') === '1') ? 'checked' : '' ?>>
           </div>
         </div>
-        <p class="small text-muted">ينبّهك عند اقتراب أو تجاوز التذاكر المفتوحة للمدة الزمنية المحددة.</p>
-        <label class="form-label small fw-bold">مدة SLA المسموحة (بالساعات):</label>
+        <p class="small text-muted"><?= t('settings_sla_desc') ?></p>
+        <label class="form-label small fw-bold"><?= t('settings_sla_hours') ?></label>
         <input type="number" name="sla_hours" class="form-control" min="1" max="720"
                value="<?= (int)($s['sla_hours'] ?? 24) ?>">
       </div>
@@ -115,8 +115,8 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <div class="cardx p-4 mb-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
       <div>
-        <h6 class="fw-bold mb-1"><i class="bi bi-envelope-at text-primary ms-2"></i>إرسال ملخص التنبيهات بالبريد الإلكتروني</h6>
-        <div class="text-muted small">إرسال جدول بالتنبيهات النشطة يومياً لبريد الإدارة باستخدام إعدادات البريد في النظام.</div>
+        <h6 class="fw-bold mb-1"><i class="bi bi-envelope-at text-primary ms-2"></i><?= t('settings_email_title') ?></h6>
+        <div class="text-muted small"><?= t('settings_email_desc') ?></div>
       </div>
       <div class="form-check form-switch fs-5">
         <input class="form-check-input" type="checkbox" role="switch" name="notify_email_enabled" value="1"
@@ -126,18 +126,18 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 
     <div class="row g-3 align-items-end">
       <div class="col-md-6">
-        <label class="form-label small fw-bold">البريد الإلكتروني المستلم للتنبيهات</label>
+        <label class="form-label small fw-bold"><?= t('settings_email_to') ?></label>
         <input type="email" name="notify_email_to" class="form-control" dir="ltr"
                placeholder="admin@uj.edu.sa"
                value="<?= htmlspecialchars((string)($s['notify_email_to'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       </div>
       <div class="col-md-6 d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
-          <i class="bi bi-check2-circle ms-1"></i> حفظ الإعدادات
+          <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_save') ?>
         </button>
 
         <button type="submit" formaction="index.php?page=settings/test_email" class="btn btn-outline-secondary" style="border-radius: 12px;">
-          <i class="bi bi-send ms-1"></i> إرسال ملخص التنبيهات الآن للإيميل
+          <i class="bi bi-send ms-1"></i> <?= t('settings_send_now') ?>
         </button>
       </div>
     </div>
