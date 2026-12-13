@@ -234,6 +234,7 @@ $routes = [
   'reports'        => [ReportsController::class, 'index'],
   'reports/index'  => [ReportsController::class, 'index'],
   'reports/export' => [ReportsController::class, 'export'],
+  'reports/print'  => [ReportsController::class, 'printReport'],
 
   // Actions (صفحة الإجراءات)
   'actions'       => [ActionsController::class, 'index'],

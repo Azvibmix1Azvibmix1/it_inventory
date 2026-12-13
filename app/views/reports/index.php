@@ -9,6 +9,7 @@ $currentUserName = $_SESSION['user_name'] ?? t('reports_system_user');
 $reportRef       = 'UJ-TKT-' . date('Ymd');
 
 $exportQuery = http_build_query(array_merge(['page' => 'reports/export'], array_filter($filters)));
+$printQuery  = http_build_query(array_merge(['page' => 'reports/print'], array_filter($filters, fn($v) => is_scalar($v) && $v !== '')));
 
 $periodLabel = t('reports_period_all');
 if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
@@ -82,9 +83,9 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
     <a href="index.php?<?= htmlspecialchars($exportQuery, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-success" style="border-radius: 12px;">
       <i class="bi bi-file-earmark-excel me-1"></i> <?= t('reports_export_excel') ?>
     </a>
-    <button type="button" onclick="window.print()" class="btn btn-primary" style="border-radius: 12px;">
+    <a href="index.php?<?= htmlspecialchars($printQuery, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-primary" style="border-radius: 12px;">
       <i class="bi bi-printer me-1"></i> <?= t('reports_print') ?>
-    </button>
+    </a>
   </div>
 </div>
 

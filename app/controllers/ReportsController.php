@@ -204,6 +204,20 @@ class ReportsController extends Controller
         ]);
     }
 
+    public function printReport()
+    {
+        $filters    = $this->buildScopedFilters();
+        $locations  = $this->getScopedLocationsList();
+        $reportData = $this->reportModel->getTicketsReport($filters);
+        $reportData = $this->applyScopeToReportData($reportData, $locations);
+
+        $this->view('reports/print', [
+            'filters' => $filters,
+            'summary' => $reportData['summary'],
+            'rows'    => $reportData['rows'],
+        ]);
+    }
+
     public function export()
     {
         if (function_exists('requireCan')) {
