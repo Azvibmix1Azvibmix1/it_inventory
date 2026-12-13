@@ -333,14 +333,15 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
     <div class="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="small fw-bold">
         <i class="bi bi-eye-fill ms-1"></i>
-        وضع المعاينة النشط: أنت تتصفح النظام الآن بصلاحيات ونطاق رؤية
-        <span class="badge bg-dark text-warning mx-1"><?= htmlspecialchars((string)($_SESSION['user_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
-        (<?= htmlspecialchars((string)($_SESSION['user_role'] ?? ''), ENT_QUOTES, 'UTF-8') ?>)
+        <?= t('header_preview_active', [
+          'name' => '<span class="badge bg-dark text-warning mx-1">' . htmlspecialchars((string)($_SESSION['user_name'] ?? ''), ENT_QUOTES, 'UTF-8') . '</span>',
+          'role' => htmlspecialchars((string)($_SESSION['user_role'] ?? ''), ENT_QUOTES, 'UTF-8'),
+        ]) ?>
       </div>
       <form method="POST" action="index.php?page=roles/stop_preview" class="m-0">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <button type="submit" class="btn btn-sm btn-dark fw-bold px-3" style="border-radius: 10px;">
-          <i class="bi bi-box-arrow-right ms-1"></i> إنهاء المعاينة والعودة لحساب (<?= htmlspecialchars((string)($_SESSION['impersonator']['user_name'] ?? 'المشرف'), ENT_QUOTES, 'UTF-8') ?>)
+          <i class="bi bi-box-arrow-right ms-1"></i> <?= t('header_end_preview', ['name' => htmlspecialchars((string)($_SESSION['impersonator']['user_name'] ?? t('header_admin')), ENT_QUOTES, 'UTF-8')]) ?>
         </button>
       </form>
     </div>
@@ -720,6 +721,41 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                 }
               ?>
 
+              <?php
+                // ترجمة عنوان/رسالة التنبيه عند العرض فقط (بدون لمس الموديل أو مفاتيح القراءة)
+                $alertText = function (array $al): array {
+                  $title = (string)($al['title'] ?? '');
+                  $msg   = (string)($al['message'] ?? '');
+                  if (currentLang() === 'ar') return [$title, $msg];
+                  $key = (string)($al['key'] ?? '');
+                  $danger = (($al['level'] ?? '') === 'danger');
+                  if (strpos($key, 'part_') === 0) {
+                    $name = preg_replace('/^[^:]+:\s*/u', '', $title);
+                    if (preg_match_all('/\d+/', $msg, $m) && count($m[0]) >= 2) {
+                      return $danger
+                        ? [t('notif_part_out_title', ['name' => $name]), t('notif_part_out_msg', ['min' => $m[0][1]])]
+                        : [t('notif_part_low_title', ['name' => $name]), t('notif_part_low_msg', ['qty' => $m[0][0], 'min' => $m[0][1]])];
+                    }
+                  } elseif (strpos($key, 'ticket_') === 0) {
+                    $id = substr($key, 7);
+                    if (preg_match('/^(.*) — .*?(\d+).*?\((?:[^)]*?)(\d+)/u', $msg, $m)) {
+                      return [
+                        t($danger ? 'notif_ticket_over_title' : 'notif_ticket_near_title', ['id' => $id]),
+                        t('notif_ticket_msg', ['subject' => $m[1], 'elapsed' => $m[2], 'sla' => $m[3]]),
+                      ];
+                    }
+                  } elseif (strpos($key, 'asset_w_') === 0) {
+                    $name = preg_replace('/^[^:]+:\s*/u', '', $title);
+                    if ($danger && preg_match('/(\d{4}-\d{2}-\d{2})/', $msg, $m)) {
+                      return [t('notif_warranty_expired_title', ['name' => $name]), t('notif_warranty_expired_msg', ['date' => $m[1]])];
+                    }
+                    if (!$danger && preg_match('/(\d+).*?(\d{4}-\d{2}-\d{2})/u', $msg, $m)) {
+                      return [t('notif_warranty_soon_title', ['name' => $name]), t('notif_warranty_soon_msg', ['days' => $m[1], 'date' => $m[2]])];
+                    }
+                  }
+                  return [$title, $msg];
+                };
+              ?>
               <?php if ($notifActive): ?>
                 <div class="dropdown no-print">
                   <button class="btn btn-light border position-relative"
@@ -741,7 +777,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                        style="width: min(350px, 90vw); max-height: 420px; overflow-y: auto; border-radius: 16px;">
                     <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
                       <span class="fw-bold small">
-                        <i class="bi bi-bell-fill text-primary ms-1"></i> مركز التنبيهات
+                        <i class="bi bi-bell-fill text-primary ms-1"></i> <?= t('notif_center') ?>
                       </span>
                       <span class="d-flex align-items-center gap-2">
                         <span class="badge bg-primary rounded-pill"><?= $navUnread ?></span>
@@ -749,7 +785,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                           <form method="POST" action="index.php?page=notifications/mark_all_read" class="m-0">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                             <input type="hidden" name="back" value="index.php?page=<?= htmlspecialchars((string)($_GET['page'] ?? 'dashboard/index'), ENT_QUOTES, 'UTF-8') ?>">
-                            <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 0.72rem; border-radius: 8px;">علّم الكل كمقروء</button>
+                            <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 0.72rem; border-radius: 8px;"><?= t('notif_mark_all') ?></button>
                           </form>
                         <?php endif; ?>
                       </span>
@@ -758,7 +794,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                     <?php if (empty($navAlerts)): ?>
                       <div class="p-4 text-center text-muted small">
                         <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
-                        أمورك طيبة! ما في أي تنبيهات حالياً.
+                        <?= t('notif_empty') ?>
                       </div>
                     <?php else: ?>
                       <div class="list-group list-group-flush">
@@ -771,9 +807,9 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                               <span class="d-flex align-items-start gap-2">
                                 <i class="bi <?= htmlspecialchars($al['icon'], ENT_QUOTES, 'UTF-8') ?> text-<?= $al['level'] ?> mt-1"></i>
                                 <span class="small">
-                                  <span class="fw-bold d-block"><?= htmlspecialchars($al['title'], ENT_QUOTES, 'UTF-8') ?><?= empty($al['is_read']) ? ' <span class="badge bg-primary" style="font-size:0.6rem;">جديد</span>' : '' ?></span>
+                                  <span class="fw-bold d-block"><?php [$alTitle, $alMsg] = $alertText($al); ?><?= htmlspecialchars($alTitle, ENT_QUOTES, 'UTF-8') ?><?= empty($al['is_read']) ? ' <span class="badge bg-primary" style="font-size:0.6rem;">' . t('notif_new') . '</span>' : '' ?></span>
                                   <span class="text-muted d-block" style="font-size: 0.78rem;">
-                                    <?= htmlspecialchars($al['message'], ENT_QUOTES, 'UTF-8') ?>
+                                    <?= htmlspecialchars($alMsg, ENT_QUOTES, 'UTF-8') ?>
                                   </span>
                                 </span>
                               </span>
@@ -786,7 +822,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                     <?php if ($canSettings): ?>
                       <div class="p-2 border-top text-center">
                         <a href="index.php?page=settings/index" class="small text-decoration-none fw-bold">
-                          <i class="bi bi-gear ms-1"></i> إعدادات الإشعارات
+                          <i class="bi bi-gear ms-1"></i> <?= t('notif_settings') ?>
                         </a>
                       </div>
                     <?php endif; ?>
@@ -815,20 +851,20 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <input type="text"
                id="globalSearchInput"
                class="form-control border-0 shadow-none fs-6"
-               placeholder="ابحث برقم الأصل، السيريال، اسم قطعة، رقم تذكرة، موقع، أو موظف..."
+               placeholder="<?= t('search_placeholder') ?>"
                autocomplete="off">
         <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
 
       <div class="modal-body p-0" id="globalSearchResults" style="max-height: 440px;">
         <div class="p-4 text-center text-muted small">
-          اكتب حرفين على الأقل للبحث الفوري في كامل النظام...
+          <?= t('search_hint_initial') ?>
         </div>
       </div>
 
       <div class="modal-footer py-2 px-3 border-top d-flex justify-content-between small text-muted">
-        <span><kbd>↑</kbd> <kbd>↓</kbd> للتنقل &nbsp;|&nbsp; <kbd>Enter</kbd> للفتح</span>
-        <span><kbd>Esc</kbd> للإغلاق</span>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> <?= t('search_nav_hint') ?> &nbsp;|&nbsp; <kbd>Enter</kbd> <?= t('search_open_hint') ?></span>
+        <span><kbd>Esc</kbd> <?= t('search_close_hint') ?></span>
       </div>
     </div>
   </div>
@@ -844,6 +880,37 @@ document.addEventListener('DOMContentLoaded', function () {
   if (modalEl.parentElement !== document.body) {
     document.body.appendChild(modalEl);
   }
+
+  const L = {
+    hintShort: <?= json_encode(t('search_hint_short'), JSON_UNESCAPED_UNICODE) ?>,
+    searching: <?= json_encode(t('search_searching'), JSON_UNESCAPED_UNICODE) ?>,
+    noResults: <?= json_encode(t('search_no_results'), JSON_UNESCAPED_UNICODE) ?>,
+    error: <?= json_encode(t('search_error'), JSON_UNESCAPED_UNICODE) ?>,
+    ticketPrefix: <?= json_encode(t('search_ticket_prefix'), JSON_UNESCAPED_UNICODE) ?>,
+    groups: {
+      'الأصول والأجهزة': <?= json_encode(t('search_group_assets'), JSON_UNESCAPED_UNICODE) ?>,
+      'قطع الغيار': <?= json_encode(t('search_group_parts'), JSON_UNESCAPED_UNICODE) ?>,
+      'تذاكر الدعم الفني': <?= json_encode(t('search_group_tickets'), JSON_UNESCAPED_UNICODE) ?>,
+      'التراخيص والبرمجيات': <?= json_encode(t('search_group_licenses'), JSON_UNESCAPED_UNICODE) ?>,
+      'المواقع والمعامل': <?= json_encode(t('search_group_locations'), JSON_UNESCAPED_UNICODE) ?>,
+      'الموظفين': <?= json_encode(t('search_group_users'), JSON_UNESCAPED_UNICODE) ?>
+    },
+    badges: {
+      'نافذ': <?= json_encode(t('search_badge_out'), JSON_UNESCAPED_UNICODE) ?>,
+      'متوفر': <?= json_encode(t('search_badge_available'), JSON_UNESCAPED_UNICODE) ?>,
+      'ترخيص': <?= json_encode(t('search_badge_license'), JSON_UNESCAPED_UNICODE) ?>,
+      'موقع': <?= json_encode(t('search_badge_location'), JSON_UNESCAPED_UNICODE) ?>
+    },
+    subs: [
+      ['المتوفر: ', <?= json_encode(t('search_sub_available'), JSON_UNESCAPED_UNICODE) ?>],
+      ['الحالة: ', <?= json_encode(t('search_sub_status'), JSON_UNESCAPED_UNICODE) ?>],
+      ['المقاعد: ', <?= json_encode(t('search_sub_seats'), JSON_UNESCAPED_UNICODE) ?>]
+    ]
+  };
+  const trGroup = t => L.groups[t] || t;
+  const trBadge = b => L.badges[b] || b;
+  const trSub = s => { let r = String(s ?? ''); L.subs.forEach(([a, b]) => { r = r.replace(a, b); }); return r; };
+  const trTitle = t => String(t ?? '').replace(/^تذكرة #/, L.ticketPrefix);
 
   let timer = null;
   let controller = null;
@@ -904,7 +971,7 @@ document.addEventListener('DOMContentLoaded', function () {
     activeIdx = -1;
 
     if (q.length < 1) {
-      resEl.innerHTML = '<div class="p-4 text-center text-muted small">اكتب حرفاً أو رقماً للبحث الفوري في كامل النظام...</div>';
+      resEl.innerHTML = '<div class="p-4 text-center text-muted small">' + esc(L.hintShort) + '</div>';
       return;
     }
 
@@ -912,7 +979,7 @@ document.addEventListener('DOMContentLoaded', function () {
       if (controller) controller.abort();
       controller = new AbortController();
 
-      resEl.innerHTML = '<div class="p-4 text-center text-muted small">جاري البحث...</div>';
+      resEl.innerHTML = '<div class="p-4 text-center text-muted small">' + esc(L.searching) + '</div>';
 
       try {
         const res  = await fetch('index.php?page=search/global&q=' + encodeURIComponent(q), {
@@ -922,23 +989,23 @@ document.addEventListener('DOMContentLoaded', function () {
         const data = await res.json();
 
         if (!data || !data.ok || !data.groups || !data.groups.length) {
-          resEl.innerHTML = '<div class="p-4 text-center text-muted small">ما لقينا نتائج مطابقة لـ "' + esc(q) + '"</div>';
+          resEl.innerHTML = '<div class="p-4 text-center text-muted small">' + esc(L.noResults.replace('{q}', q)) + '</div>';
           return;
         }
 
         let html = '';
         data.groups.forEach(function (g) {
           html += `<div class="px-3 py-2 bg-body-tertiary border-bottom small fw-bold text-primary">
-                     <i class="bi ${esc(g.icon)} ms-1"></i> ${esc(g.title)}
+                     <i class="bi ${esc(g.icon)} ms-1"></i> ${esc(trGroup(g.title))}
                    </div>
                    <div class="list-group list-group-flush">`;
           g.items.forEach(function (it) {
             html += `<a href="${esc(it.url)}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 gs-item">
                        <div>
-                         <div class="fw-bold small">${esc(it.title)}</div>
-                         <div class="text-muted" style="font-size: 0.78rem;">${esc(it.subtitle)}</div>
+                         <div class="fw-bold small">${esc(trTitle(it.title))}</div>
+                         <div class="text-muted" style="font-size: 0.78rem;">${esc(trSub(it.subtitle))}</div>
                        </div>
-                       ${it.badge ? `<span class="badge bg-secondary-subtle text-body border">${esc(it.badge)}</span>` : ''}
+                       ${it.badge ? `<span class="badge bg-secondary-subtle text-body border">${esc(trBadge(it.badge))}</span>` : ''}
                      </a>`;
           });
           html += '</div>';
@@ -947,7 +1014,7 @@ document.addEventListener('DOMContentLoaded', function () {
         resEl.innerHTML = html;
       } catch (err) {
         if (err.name !== 'AbortError') {
-          resEl.innerHTML = '<div class="p-4 text-center text-danger small">تعذر إتمام البحث حالياً</div>';
+          resEl.innerHTML = '<div class="p-4 text-center text-danger small">' + esc(L.error) + '</div>';
         }
       }
     }, 220);
