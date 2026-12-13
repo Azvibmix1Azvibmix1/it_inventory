@@ -1,3 +1,11 @@
-app/helpers/mail_helper.php
 public/uploads/avatars/*
 !public/uploads/avatars/.gitkeep
+# نسخ قاعدة البيانات لا تُرفع إلى المستودع
+*.sql
+backup_*
+*.rar
+*.zip
+composer.phar
+app/config/config.php
+.env
+vendor/
