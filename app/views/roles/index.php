@@ -48,18 +48,37 @@ $roleNamesMap = [];
 foreach ($roles as $rItem) {
     $roleNamesMap[$rItem->slug] = $rItem->name_ar;
 }
+
+// تسميات كتالوج الصلاحيات حسب اللغة (الموديل يحتفظ بالتسميات العربية)
+$permModLabel = function (string $modKey, string $fallback): string {
+    $v = t('roles_mod_' . $modKey);
+    return $v === 'roles_mod_' . $modKey ? $fallback : $v;
+};
+$permActLabel = function (string $modKey, string $actKey, string $fallback): string {
+    $v = t('roles_act_' . $modKey . '_' . $actKey);
+    return $v === 'roles_act_' . $modKey . '_' . $actKey ? $fallback : $v;
+};
+$permFullLabel = function (string $permKey, string $fallback) use ($catalog, $permModLabel, $permActLabel): string {
+    $parts = explode('.', $permKey, 2);
+    if (count($parts) === 2 && isset($catalog[$parts[0]])) {
+        $def = $catalog[$parts[0]];
+        $actFallback = $def['crud'][$parts[1]] ?? $def['special'][$parts[1]] ?? $fallback;
+        return $permModLabel($parts[0], (string)($def['label'] ?? $parts[0])) . ' — ' . $permActLabel($parts[0], $parts[1], (string)$actFallback);
+    }
+    return $fallback;
+};
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <h3 class="fw-bold mb-1">
-      <i class="bi bi-shield-lock text-primary ms-2"></i>إدارة الصلاحيات والأدوار
+      <i class="bi bi-shield-lock text-primary ms-2"></i><?= t('roles_title') ?>
     </h3>
-    <p class="text-muted small mb-0">التحكم الدقيق في صلاحيات الوحدات، نطاق المواقع الشجري، التفويضات الفردية المؤقتة، وسجل التغييرات.</p>
+    <p class="text-muted small mb-0"><?= t('roles_subtitle') ?></p>
   </div>
 
   <button type="button" class="btn btn-primary px-4" style="border-radius: 12px;" data-bs-toggle="modal" data-bs-target="#newRoleModal">
-    <i class="bi bi-plus-lg ms-1"></i> إنشاء / نسخ دور جديد
+    <i class="bi bi-plus-lg ms-1"></i> <?= t('roles_create_clone') ?>
   </button>
 </div>
 
@@ -84,11 +103,11 @@ foreach ($roles as $rItem) {
     </div>
 
     <?php if ($selectedRole && (int)($selectedRole->is_system ?? 0) === 0) { ?>
-      <form method="POST" action="index.php?page=roles/delete_role" onsubmit="return confirm('متأكد من حذف هذا الدور؟');">
+      <form method="POST" action="index.php?page=roles/delete_role" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
         <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">
-          <i class="bi bi-trash ms-1"></i> حذف الدور
+          <i class="bi bi-trash ms-1"></i> <?= t('roles_delete_role') ?>
         </button>
       </form>
     <?php } ?>
@@ -108,28 +127,28 @@ foreach ($roles as $rItem) {
     <a class="nav-link <?= $activeTab === 'matrix' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
        href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=matrix">
-      <i class="bi bi-grid-3x3-gap ms-1"></i> 1. مصفوفة الأدوار
+      <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('roles_tab_matrix') ?>
     </a>
   </li>
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'scope' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
        href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=scope">
-      <i class="bi bi-diagram-3 ms-1"></i> 2. نطاق المواقع
+      <i class="bi bi-diagram-3 ms-1"></i> <?= t('roles_tab_scope') ?>
     </a>
   </li>
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'audit' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
        href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=audit">
-      <i class="bi bi-clock-history ms-1"></i> 3. سجل التغييرات والتراجع
+      <i class="bi bi-clock-history ms-1"></i> <?= t('roles_tab_audit') ?>
     </a>
   </li>
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'users' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
        href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=users">
-      <i class="bi bi-person-badge ms-1"></i> 4. المستخدمون والتفويضات المؤقتة
+      <i class="bi bi-person-badge ms-1"></i> <?= t('roles_tab_users') ?>
       <?php if (!empty($allOverrides)) { ?>
         <span class="badge bg-warning text-dark ms-1"><?= count($allOverrides) ?></span>
       <?php } ?>
@@ -146,19 +165,19 @@ foreach ($roles as $rItem) {
     <div class="cardx">
       <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
         <h5 class="fw-bold mb-0">
-          صلاحيات دور: <span class="text-primary"><?= htmlspecialchars((string)($selectedRole->name_ar ?? $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span>
+          <?= t('roles_matrix_title') ?> <span class="text-primary"><?= htmlspecialchars((string)($selectedRole->name_ar ?? $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span>
         </h5>
 
         <?php if (!$isLocked) { ?>
           <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-sm btn-primary fw-bold px-3" style="border-radius: 10px;" id="btnSelectAll">
-              <i class="bi bi-lightning-charge-fill ms-1"></i> كل شيء
+              <i class="bi bi-lightning-charge-fill ms-1"></i> <?= t('roles_select_all') ?>
             </button>
             <button type="button" class="btn btn-sm btn-outline-secondary px-3" style="border-radius: 10px;" id="btnClearAll">
-              إلغاء الكل
+              <?= t('roles_clear_all') ?>
             </button>
             <button type="button" class="btn btn-sm btn-outline-info px-3" style="border-radius: 10px;" id="btnViewOnly">
-              عرض فقط
+              <?= t('roles_view_only') ?>
             </button>
           </div>
         <?php } ?>
@@ -166,30 +185,30 @@ foreach ($roles as $rItem) {
 
       <?php if ($isSuperRole) { ?>
         <div class="alert alert-info m-3 mb-0 small">
-          <i class="bi bi-shield-check ms-1"></i> المشرف العام يمتلك كافة الصلاحيات بشكل دائم ومحصّن ضد التعديل لضمان عدم فقدان الوصول للنظام.
+          <i class="bi bi-shield-check ms-1"></i> <?= t('roles_super_note') ?>
         </div>
       <?php } elseif ($isSelfRole) { ?>
         <div class="alert alert-warning m-3 mb-0 small">
-          <i class="bi bi-lock ms-1"></i> وضع القراءة فقط: لا يمكنك تعديل صلاحيات دورك الشخصي لمنع تصعيد الصلاحيات.
+          <i class="bi bi-lock ms-1"></i> <?= t('roles_self_note') ?>
         </div>
       <?php } ?>
 
       <div class="alert alert-danger m-3 mb-0 small d-none" id="dangerPermBanner">
         <i class="bi bi-exclamation-triangle-fill ms-1"></i>
-        <strong>تنبيه أمني:</strong> هذا الدور يمتلك صلاحيات حساسة (حذف سجلات، تعديل الإعدادات، أو اعتماد الاستيراد الجماعي). تأكد من منحها للمصرح لهم فقط.
+        <strong><?= t('roles_danger_title') ?></strong> <?= t('roles_danger_body') ?>
       </div>
 
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 roles-matrix-table">
           <thead>
             <tr>
-              <th style="min-width: 175px;">الوحدة</th>
-              <th class="text-center">عرض</th>
-              <th class="text-center">إضافة</th>
-              <th class="text-center">تعديل</th>
-              <th class="text-center">حذف</th>
-              <th>صلاحيات خاصة</th>
-              <th class="text-center">تحديد الصف</th>
+              <th style="min-width: 175px;"><?= t('roles_col_module') ?></th>
+              <th class="text-center"><?= t('roles_col_view') ?></th>
+              <th class="text-center"><?= t('roles_col_create') ?></th>
+              <th class="text-center"><?= t('roles_col_edit') ?></th>
+              <th class="text-center"><?= t('roles_col_delete') ?></th>
+              <th><?= t('roles_col_special') ?></th>
+              <th class="text-center"><?= t('roles_col_row') ?></th>
             </tr>
           </thead>
           <tbody>
@@ -201,7 +220,7 @@ foreach ($roles as $rItem) {
               <tr data-module-row="<?= htmlspecialchars($modKey, ENT_QUOTES, 'UTF-8') ?>">
                 <td class="fw-bold text-nowrap">
                   <i class="bi <?= htmlspecialchars($def['icon'], ENT_QUOTES, 'UTF-8') ?> text-primary ms-2"></i>
-                  <?= htmlspecialchars($def['label'], ENT_QUOTES, 'UTF-8') ?>
+                  <?= htmlspecialchars($permModLabel($modKey, (string)$def['label']), ENT_QUOTES, 'UTF-8') ?>
                 </td>
 
                 <?php foreach ($crudCols as $act) { ?>
@@ -248,7 +267,7 @@ foreach ($roles as $rItem) {
                                  data-action="<?= $sAct ?>"
                                  <?= $checked ? 'checked' : '' ?>
                                  <?= $isLocked ? 'disabled' : '' ?>>
-                          <span><?= htmlspecialchars($sLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                          <span><?= htmlspecialchars($permActLabel($modKey, $sAct, (string)$sLabel), ENT_QUOTES, 'UTF-8') ?></span>
                         </label>
                       <?php } ?>
                     </div>
@@ -258,7 +277,7 @@ foreach ($roles as $rItem) {
                 <td class="text-center">
                   <?php if (!$isLocked) { ?>
                     <button type="button" class="btn btn-sm btn-outline-secondary btn-row-all text-nowrap" style="border-radius: 10px;">
-                      كل شيء
+                      <?= t('roles_select_all') ?>
                     </button>
                   <?php } else { ?>
                     <span class="text-muted small">—</span>
@@ -272,12 +291,12 @@ foreach ($roles as $rItem) {
 
       <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
         <div class="small text-muted fw-bold">
-          الصلاحيات المفعّلة: <span class="text-primary fs-6" id="activePermsCount"><?= count($rolePerms) ?></span> من <span dir="ltr"><?= $totalKeys ?></span>
+          <?= t('roles_active_perms') ?> <span class="text-primary fs-6" id="activePermsCount"><?= count($rolePerms) ?></span> <?= t('roles_of') ?> <span dir="ltr"><?= $totalKeys ?></span>
         </div>
 
         <?php if (!$isLocked) { ?>
           <button type="submit" class="btn btn-success px-4 fw-bold" style="border-radius: 12px;">
-            <i class="bi bi-check2-circle ms-1"></i> حفظ مصفوفة الصلاحيات
+            <i class="bi bi-check2-circle ms-1"></i> <?= t('roles_save_matrix') ?>
           </button>
         <?php } ?>
       </div>
@@ -291,8 +310,8 @@ foreach ($roles as $rItem) {
     <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
 
     <div class="cardx p-4">
-      <h5 class="fw-bold mb-1">نطاق رؤية المواقع لدور: <span class="text-primary"><?= htmlspecialchars((string)($selectedRole->name_ar ?? $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span></h5>
-      <p class="text-muted small mb-4">يُطبّق هذا النطاق تلقائياً على قوائم الأصول، التذاكر، ونتائج البحث الشامل (Ctrl+K).</p>
+      <h5 class="fw-bold mb-1"><?= t('roles_scope_title') ?> <span class="text-primary"><?= htmlspecialchars((string)($selectedRole->name_ar ?? $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span></h5>
+      <p class="text-muted small mb-4"><?= t('roles_scope_desc') ?></p>
 
       <?php $curMode = (string)($roleScope['mode'] ?? 'all'); ?>
       <div class="row g-3 mb-4">
@@ -301,9 +320,9 @@ foreach ($roles as $rItem) {
             <div class="form-check">
               <input class="form-check-input scope-radio" type="radio" name="scope_mode" value="all"
                      <?= $curMode === 'all' ? 'checked' : '' ?> <?= $isLocked ? 'disabled' : '' ?>>
-              <span class="fw-bold">كل المواقع في النظام</span>
+              <span class="fw-bold"><?= t('roles_scope_all') ?></span>
             </div>
-            <div class="small text-muted mt-1">يرى كافة المباني والمعامل والأقسام بلا قيود.</div>
+            <div class="small text-muted mt-1"><?= t('roles_scope_all_desc') ?></div>
           </label>
         </div>
 
@@ -312,9 +331,9 @@ foreach ($roles as $rItem) {
             <div class="form-check">
               <input class="form-check-input scope-radio" type="radio" name="scope_mode" value="locations"
                      <?= $curMode === 'locations' ? 'checked' : '' ?> <?= $isLocked ? 'disabled' : '' ?>>
-              <span class="fw-bold">مواقع محددة (تشمل فروعها)</span>
+              <span class="fw-bold"><?= t('roles_scope_locations') ?></span>
             </div>
-            <div class="small text-muted mt-1">عند اختيار مبنى أو كلية، تُشمل جميع معاملها وغرفها تلقائياً.</div>
+            <div class="small text-muted mt-1"><?= t('roles_scope_locations_desc') ?></div>
           </label>
         </div>
 
@@ -323,15 +342,15 @@ foreach ($roles as $rItem) {
             <div class="form-check">
               <input class="form-check-input scope-radio" type="radio" name="scope_mode" value="own"
                      <?= $curMode === 'own' ? 'checked' : '' ?> <?= $isLocked ? 'disabled' : '' ?>>
-              <span class="fw-bold">أصوله وتذاكره الشخصية فقط</span>
+              <span class="fw-bold"><?= t('roles_scope_own') ?></span>
             </div>
-            <div class="small text-muted mt-1">لا يرى إلا الأجهزة المسجلة كعهدة باسمه والتذاكر الخاصة به.</div>
+            <div class="small text-muted mt-1"><?= t('roles_scope_own_desc') ?></div>
           </label>
         </div>
       </div>
 
       <div id="locationsTreeBox" class="border rounded-4 p-3 mb-4 <?= $curMode === 'locations' ? '' : 'd-none' ?>">
-        <div class="fw-bold small mb-3"><i class="bi bi-diagram-3 text-primary ms-1"></i> حدد المواقع المصرح بها:</div>
+        <div class="fw-bold small mb-3"><i class="bi bi-diagram-3 text-primary ms-1"></i> <?= t('roles_scope_pick') ?></div>
         <div class="row g-2">
           <?php
             $savedLocs = array_map('intval', $roleScope['location_ids'] ?? []);
@@ -346,7 +365,7 @@ foreach ($roles as $rItem) {
                        <?= $chk ? 'checked' : '' ?> <?= $isLocked ? 'disabled' : '' ?>>
                 <span class="small fw-semibold">
                   <?= $pid > 0 ? '<i class="bi bi-arrow-return-left text-muted ms-1"></i>' : '' ?>
-                  <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name ?? "موقع #{$lid}"), ENT_QUOTES, 'UTF-8') ?>
+                  <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name ?? t('roles_location_fallback', ['id' => $lid])), ENT_QUOTES, 'UTF-8') ?>
                 </span>
               </label>
             </div>
@@ -356,7 +375,7 @@ foreach ($roles as $rItem) {
 
       <?php if (!$isLocked) { ?>
         <button type="submit" class="btn btn-primary px-4 fw-bold" style="border-radius: 12px;">
-          <i class="bi bi-check2-circle ms-1"></i> حفظ نطاق المواقع
+          <i class="bi bi-check2-circle ms-1"></i> <?= t('roles_save_scope') ?>
         </button>
       <?php } ?>
     </div>
@@ -366,24 +385,24 @@ foreach ($roles as $rItem) {
   <!-- ==================== التبويب 3: سجل التغييرات والتراجع ==================== -->
   <div class="cardx">
     <div class="card-header d-flex justify-content-between align-items-center">
-      <span class="fw-bold"><i class="bi bi-clock-history text-primary ms-1"></i> سجل تغييرات الصلاحيات والأدوار والتفويضات</span>
-      <span class="text-muted small">العدد: <?= count($auditLogs) ?></span>
+      <span class="fw-bold"><i class="bi bi-clock-history text-primary ms-1"></i> <?= t('roles_audit_title') ?></span>
+      <span class="text-muted small"><?= t('roles_count') ?> <?= count($auditLogs) ?></span>
     </div>
 
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0 small">
         <thead>
           <tr>
-            <th>التاريخ</th>
-            <th>العنصر</th>
-            <th>التفاصيل</th>
-            <th>بواسطة</th>
-            <th class="text-center">تراجع (Rollback)</th>
+            <th><?= t('roles_audit_date') ?></th>
+            <th><?= t('roles_audit_item') ?></th>
+            <th><?= t('roles_audit_details') ?></th>
+            <th><?= t('roles_audit_by') ?></th>
+            <th class="text-center"><?= t('roles_audit_rollback_col') ?></th>
           </tr>
         </thead>
         <tbody>
           <?php if (empty($auditLogs)) { ?>
-            <tr><td colspan="5" class="text-center py-4 text-muted">لا توجد تغييرات مسجلة على الصلاحيات بعد.</td></tr>
+            <tr><td colspan="5" class="text-center py-4 text-muted"><?= t('roles_audit_empty') ?></td></tr>
           <?php } else { ?>
             <?php foreach ($auditLogs as $log) { ?>
               <?php
@@ -398,11 +417,11 @@ foreach ($roles as $rItem) {
                 <td class="text-center">
                   <?php if ($canRollback) { ?>
                     <form method="POST" action="index.php?page=roles/rollback" class="d-inline"
-                          onsubmit="return confirm('هل تريد التراجع واستعادة الصلاحيات السابقة لهذا التعديل؟');">
+                          onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_rollback_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="log_id" value="<?= (int)$log->id ?>">
                       <button type="submit" class="btn btn-sm btn-outline-warning" style="border-radius: 10px;">
-                        <i class="bi bi-arrow-counterclockwise ms-1"></i> تراجع
+                        <i class="bi bi-arrow-counterclockwise ms-1"></i> <?= t('roles_rollback') ?>
                       </button>
                     </form>
                   <?php } else { ?>
@@ -424,7 +443,7 @@ foreach ($roles as $rItem) {
     <div class="col-lg-4">
       <div class="cardx p-3 mb-3">
         <label class="form-label small fw-bold mb-2">
-          <i class="bi bi-person-search text-primary ms-1"></i> اختر الموظف لإدارة تفويضاته أو معاينة حسابه:
+          <i class="bi bi-person-search text-primary ms-1"></i> <?= t('roles_pick_user') ?>
         </label>
         <form method="GET" action="index.php">
           <input type="hidden" name="page" value="roles/index">
@@ -467,38 +486,38 @@ foreach ($roles as $rItem) {
 
           <div class="d-flex flex-wrap gap-2 mb-3">
             <span class="badge bg-primary-subtle text-primary border px-3 py-2">
-              الدور الأساسي: <?= htmlspecialchars((string)$selRoleName, ENT_QUOTES, 'UTF-8') ?>
+              <?= t('roles_base_role') ?> <?= htmlspecialchars((string)$selRoleName, ENT_QUOTES, 'UTF-8') ?>
             </span>
             <a href="index.php?page=roles/index&role=<?= urlencode($selRoleSlug) ?>&tab=matrix"
                class="badge bg-light text-body border text-decoration-none px-3 py-2">
-              تعديل الدور الأساسي <i class="bi bi-arrow-up-left"></i>
+              <?= t('roles_edit_base_role') ?> <i class="bi bi-arrow-up-left"></i>
             </a>
           </div>
 
           <?php if ($canPreview) { ?>
             <form method="POST" action="index.php?page=roles/start_preview"
-                  onsubmit="return confirm('ستتصفح النظام الآن بصلاحيات ونطاق رؤية (<?= htmlspecialchars((string)$selectedUser->name, ENT_QUOTES, 'UTF-8') ?>). يمكنك العودة لحسابك في أي لحظة من الشريط العلوي. متابعة؟');">
+                  onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_preview_confirm', ['name' => (string)$selectedUser->name]), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="user_id" value="<?= $selUid ?>">
               <button type="submit" class="btn btn-warning w-100 fw-bold py-2" style="border-radius: 12px;">
-                <i class="bi bi-eye-fill ms-1"></i> معاينة النظام «كأنك هذا المستخدم»
+                <i class="bi bi-eye-fill ms-1"></i> <?= t('roles_preview_btn') ?>
               </button>
             </form>
             <div class="form-text small mt-2 text-center">
-              تتيح لك التحقق الفوري من القوائم، نطاق المواقع، ونتائج البحث التي يراها هذا الموظف.
+              <?= t('roles_preview_hint') ?>
             </div>
           <?php } elseif ($isSelSelf) { ?>
-            <div class="alert alert-light border small mb-0 text-center">هذا هو حسابك الحالي.</div>
+            <div class="alert alert-light border small mb-0 text-center"><?= t('roles_this_is_you') ?></div>
           <?php } ?>
         </div>
 
         <!-- ملخص كافة التفويضات السارية في النظام -->
         <div class="cardx p-3">
           <h6 class="fw-bold small mb-2">
-            <i class="bi bi-hourglass-split text-warning ms-1"></i> التفويضات السارية حالياً في النظام (<?= count($allOverrides) ?>)
+            <i class="bi bi-hourglass-split text-warning ms-1"></i> <?= t('roles_active_overrides') ?> (<?= count($allOverrides) ?>)
           </h6>
           <?php if (empty($allOverrides)) { ?>
-            <div class="text-muted small py-2">لا توجد استثناءات فردية نشطة حالياً.</div>
+            <div class="text-muted small py-2"><?= t('roles_no_active_overrides') ?></div>
           <?php } else { ?>
             <div class="list-group list-group-flush small">
               <?php foreach ($allOverrides as $ao) { ?>
@@ -507,13 +526,13 @@ foreach ($roles as $rItem) {
                   <div class="d-flex justify-content-between align-items-center">
                     <span class="fw-bold"><?= htmlspecialchars((string)$ao->user_name, ENT_QUOTES, 'UTF-8') ?></span>
                     <span class="badge <?= $ao->effect === 'allow' ? 'bg-success' : 'bg-danger' ?>">
-                      <?= $ao->effect === 'allow' ? 'منح' : 'سحب' ?>
+                      <?= $ao->effect === 'allow' ? t('roles_allow') : t('roles_deny') ?>
                     </span>
                   </div>
                   <div class="text-muted">
-                    <?= htmlspecialchars((string)($ao->perm_label ?: $ao->perm_key), ENT_QUOTES, 'UTF-8') ?>
+                    <?= htmlspecialchars($permFullLabel((string)$ao->perm_key, (string)($ao->perm_label ?: $ao->perm_key)), ENT_QUOTES, 'UTF-8') ?>
                     <?php if (!empty($ao->expires_at)) { ?>
-                      • ينتهي: <span dir="ltr"><?= htmlspecialchars((string)$ao->expires_at) ?></span>
+                      • <?= t('roles_expires') ?> <span dir="ltr"><?= htmlspecialchars((string)$ao->expires_at) ?></span>
                     <?php } ?>
                   </div>
                 </a>
@@ -539,14 +558,14 @@ foreach ($roles as $rItem) {
         <!-- 1) نموذج منح أو سحب صلاحية فردية -->
         <div class="cardx p-4 mb-4">
           <h6 class="fw-bold mb-1">
-            <i class="bi bi-sliders text-primary ms-1"></i> منح أو سحب صلاحية فردية (تفويض مؤقت أو دائم)
+            <i class="bi bi-sliders text-primary ms-1"></i> <?= t('roles_override_title') ?>
           </h6>
-          <p class="text-muted small mb-3">يُطبّق الاستثناء الفردي فوق صلاحيات الدور الأساسي للموظف، وينتهي تلقائياً عند حلول موعد الانتهاء.</p>
+          <p class="text-muted small mb-3"><?= t('roles_override_desc') ?></p>
 
           <?php if ($isSelSuper) { ?>
-            <div class="alert alert-info small mb-0">المشرف العام يمتلك جميع الصلاحيات تلقائياً ولا يحتاج لاستثناءات فردية.</div>
+            <div class="alert alert-info small mb-0"><?= t('roles_super_no_override') ?></div>
           <?php } elseif ($isSelSelf) { ?>
-            <div class="alert alert-warning small mb-0">حماية أمنية: لا يمكنك إضافة استثناءات لحسابك الشخصي.</div>
+            <div class="alert alert-warning small mb-0"><?= t('roles_self_no_override') ?></div>
           <?php } else { ?>
             <form method="POST" action="index.php?page=roles/save_override">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
@@ -554,14 +573,14 @@ foreach ($roles as $rItem) {
 
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">الصلاحية المطلوبة *</label>
+                  <label class="form-label small fw-bold"><?= t('roles_perm_required') ?></label>
                   <select name="perm_key" class="form-select" required>
                     <?php foreach ($catalog as $mKey => $mDef) { ?>
-                      <optgroup label="<?= htmlspecialchars($mDef['label'], ENT_QUOTES, 'UTF-8') ?>">
+                      <optgroup label="<?= htmlspecialchars($permModLabel($mKey, (string)$mDef['label']), ENT_QUOTES, 'UTF-8') ?>">
                         <?php foreach (array_merge($mDef['crud'], $mDef['special']) as $aKey => $aLbl) { ?>
                           <?php $fullPk = "{$mKey}.{$aKey}"; ?>
                           <option value="<?= htmlspecialchars($fullPk, ENT_QUOTES, 'UTF-8') ?>">
-                            <?= htmlspecialchars($mDef['label'] . ' — ' . $aLbl, ENT_QUOTES, 'UTF-8') ?> (<?= $fullPk ?>)
+                            <?= htmlspecialchars($permModLabel($mKey, (string)$mDef['label']) . ' — ' . $permActLabel($mKey, $aKey, (string)$aLbl), ENT_QUOTES, 'UTF-8') ?> (<?= $fullPk ?>)
                           </option>
                         <?php } ?>
                       </optgroup>
@@ -570,33 +589,33 @@ foreach ($roles as $rItem) {
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">نوع الإجراء *</label>
+                  <label class="form-label small fw-bold"><?= t('roles_effect_required') ?></label>
                   <select name="effect" class="form-select">
-                    <option value="allow">✅ منح صلاحية إضافية (Allow)</option>
-                    <option value="deny">🚫 سحب وحظر صلاحية (Deny)</option>
+                    <option value="allow"><?= t('roles_effect_allow') ?></option>
+                    <option value="deny"><?= t('roles_effect_deny') ?></option>
                   </select>
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">تاريخ ووقت انتهاء التفويض (اتركه فارغاً للدائم)</label>
+                  <label class="form-label small fw-bold"><?= t('roles_expiry_label') ?></label>
                   <input type="datetime-local" name="expires_at" id="overrideExpiryInput" class="form-control" dir="ltr">
                   <div class="d-flex flex-wrap gap-1 mt-2">
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="24">24 ساعة</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="72">3 أيام</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="168">أسبوع</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="0">دائم</button>
+                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="24"><?= t('roles_24h') ?></button>
+                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="72"><?= t('roles_3days') ?></button>
+                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="168"><?= t('roles_week') ?></button>
+                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small quick-exp-btn" data-hours="0"><?= t('roles_permanent') ?></button>
                   </div>
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">سبب الاستثناء / التفويض</label>
-                  <input type="text" name="reason" class="form-control" placeholder="مثال: تفويض مهام الجرد السنوي أثناء إجازة الزميل">
+                  <label class="form-label small fw-bold"><?= t('roles_reason_label') ?></label>
+                  <input type="text" name="reason" class="form-control" placeholder="<?= t('roles_reason_placeholder') ?>">
                 </div>
               </div>
 
               <div class="mt-3 text-start">
                 <button type="submit" class="btn btn-primary px-4 fw-bold" style="border-radius: 12px;">
-                  <i class="bi bi-plus-circle ms-1"></i> حفظ الاستثناء الفردي
+                  <i class="bi bi-plus-circle ms-1"></i> <?= t('roles_save_override') ?>
                 </button>
               </div>
             </form>
@@ -606,43 +625,43 @@ foreach ($roles as $rItem) {
         <!-- 2) جدول الاستثناءات الفردية المسجلة لهذا الموظف -->
         <div class="cardx mb-4">
           <div class="card-header d-flex justify-content-between align-items-center">
-            <span class="fw-bold"><i class="bi bi-list-check text-primary ms-1"></i> الاستثناءات الفردية للموظف</span>
-            <span class="text-muted small">العدد: <?= count($overrides) ?></span>
+            <span class="fw-bold"><i class="bi bi-list-check text-primary ms-1"></i> <?= t('roles_user_overrides') ?></span>
+            <span class="text-muted small"><?= t('roles_count') ?> <?= count($overrides) ?></span>
           </div>
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0 small">
               <thead>
                 <tr>
-                  <th>الصلاحية</th>
-                  <th>النوع</th>
-                  <th>تاريخ الانتهاء</th>
-                  <th>السبب</th>
-                  <th class="text-center">إلغاء</th>
+                  <th><?= t('roles_col_perm') ?></th>
+                  <th><?= t('roles_col_type') ?></th>
+                  <th><?= t('roles_col_expiry') ?></th>
+                  <th><?= t('roles_col_reason') ?></th>
+                  <th class="text-center"><?= t('roles_col_revoke') ?></th>
                 </tr>
               </thead>
               <tbody>
                 <?php if (empty($overrides)) { ?>
-                  <tr><td colspan="5" class="text-center py-3 text-muted">لا توجد استثناءات فردية لهذا الموظف (يعمل بصلاحيات دوره الأساسي فقط).</td></tr>
+                  <tr><td colspan="5" class="text-center py-3 text-muted"><?= t('roles_no_user_overrides') ?></td></tr>
                 <?php } else { ?>
                   <?php foreach ($overrides as $ov) { ?>
                     <?php $expired = ((int)($ov->is_expired ?? 0) === 1); ?>
                     <tr class="<?= $expired ? 'opacity-50' : '' ?>">
                       <td>
-                        <div class="fw-bold"><?= htmlspecialchars((string)($ov->perm_label ?: $ov->perm_key), ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="fw-bold"><?= htmlspecialchars($permFullLabel((string)$ov->perm_key, (string)($ov->perm_label ?: $ov->perm_key)), ENT_QUOTES, 'UTF-8') ?></div>
                         <code class="small"><?= htmlspecialchars((string)$ov->perm_key, ENT_QUOTES, 'UTF-8') ?></code>
                       </td>
                       <td>
                         <?php if ($ov->effect === 'allow') { ?>
-                          <span class="badge bg-success-subtle text-success border">منح استثنائي</span>
+                          <span class="badge bg-success-subtle text-success border"><?= t('roles_allow_badge') ?></span>
                         <?php } else { ?>
-                          <span class="badge bg-danger-subtle text-danger border">سحب استثنائي</span>
+                          <span class="badge bg-danger-subtle text-danger border"><?= t('roles_deny_badge') ?></span>
                         <?php } ?>
                       </td>
                       <td dir="ltr">
                         <?php if (empty($ov->expires_at)) { ?>
-                          <span class="badge bg-secondary-subtle text-body border">دائم</span>
+                          <span class="badge bg-secondary-subtle text-body border"><?= t('roles_permanent') ?></span>
                         <?php } elseif ($expired) { ?>
-                          <span class="badge bg-warning text-dark">منتهي (<?= htmlspecialchars((string)$ov->expires_at) ?>)</span>
+                          <span class="badge bg-warning text-dark"><?= t('roles_expired') ?> (<?= htmlspecialchars((string)$ov->expires_at) ?>)</span>
                         <?php } else { ?>
                           <span class="text-primary fw-bold"><?= htmlspecialchars((string)$ov->expires_at) ?></span>
                         <?php } ?>
@@ -650,7 +669,7 @@ foreach ($roles as $rItem) {
                       <td><?= htmlspecialchars((string)($ov->reason ?: '—'), ENT_QUOTES, 'UTF-8') ?></td>
                       <td class="text-center">
                         <form method="POST" action="index.php?page=roles/revoke_override" class="d-inline"
-                              onsubmit="return confirm('إلغاء هذا الاستثناء الفردي؟');">
+                              onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_revoke_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
                           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                           <input type="hidden" name="override_id" value="<?= (int)$ov->id ?>">
                           <input type="hidden" name="user_id" value="<?= $selUid ?>">
@@ -670,7 +689,7 @@ foreach ($roles as $rItem) {
         <!-- 3) الصلاحيات الفعلية النهائية للموظف -->
         <div class="cardx">
           <div class="card-header">
-            <span class="fw-bold"><i class="bi bi-shield-check text-success ms-1"></i> ملخص الصلاحيات الفعلية النهائية للموظف</span>
+            <span class="fw-bold"><i class="bi bi-shield-check text-success ms-1"></i> <?= t('roles_effective_title') ?></span>
           </div>
           <div class="card-body">
             <div class="row g-3">
@@ -679,7 +698,7 @@ foreach ($roles as $rItem) {
                   <div class="border rounded-3 p-3 h-100">
                     <div class="fw-bold small mb-2">
                       <i class="bi <?= htmlspecialchars($mDef['icon'], ENT_QUOTES, 'UTF-8') ?> text-primary ms-1"></i>
-                      <?= htmlspecialchars($mDef['label'], ENT_QUOTES, 'UTF-8') ?>
+                      <?= htmlspecialchars($permModLabel($mKey, (string)$mDef['label']), ENT_QUOTES, 'UTF-8') ?>
                     </div>
                     <div class="d-flex flex-wrap gap-1">
                       <?php foreach (array_merge($mDef['crud'], $mDef['special']) as $aKey => $aLbl) { ?>
@@ -701,7 +720,7 @@ foreach ($roles as $rItem) {
                               $prefix   = '';
                           }
                         ?>
-                        <span class="badge <?= $badgeCls ?> small"><?= $prefix . htmlspecialchars($aLbl, ENT_QUOTES, 'UTF-8') ?></span>
+                        <span class="badge <?= $badgeCls ?> small"><?= $prefix . htmlspecialchars($permActLabel($mKey, $aKey, (string)$aLbl), ENT_QUOTES, 'UTF-8') ?></span>
                       <?php } ?>
                     </div>
                   </div>
@@ -721,33 +740,33 @@ foreach ($roles as $rItem) {
     <form method="POST" action="index.php?page=roles/create_role" class="modal-content" style="border-radius: 18px;">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
-        <h5 class="modal-title fw-bold">إنشاء دور جديد</h5>
+        <h5 class="modal-title fw-bold"><?= t('roles_new_title') ?></h5>
         <button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
-          <label class="form-label small fw-bold">اسم الدور الجديد *</label>
-          <input type="text" name="name_ar" class="form-control" required placeholder="مثال: مشرف معامل الحاسب">
+          <label class="form-label small fw-bold"><?= t('roles_new_name') ?></label>
+          <input type="text" name="name_ar" class="form-control" required placeholder="<?= t('roles_new_name_ph') ?>">
         </div>
         <div class="mb-3">
-          <label class="form-label small fw-bold">نسخ الصلاحيات من دور جاهز (نقطة بداية)</label>
+          <label class="form-label small fw-bold"><?= t('roles_clone_label') ?></label>
           <select name="clone_from" class="form-select">
-            <option value="">-- دور فارغ (بدون صلاحيات) --</option>
+            <option value=""><?= t('roles_clone_empty') ?></option>
             <?php foreach ($roles as $r) { ?>
               <option value="<?= htmlspecialchars((string)$r->slug, ENT_QUOTES, 'UTF-8') ?>">
-                نسخ من: <?= htmlspecialchars((string)$r->name_ar, ENT_QUOTES, 'UTF-8') ?>
+                <?= t('roles_clone_from') ?> <?= htmlspecialchars((string)$r->name_ar, ENT_QUOTES, 'UTF-8') ?>
               </option>
             <?php } ?>
           </select>
         </div>
         <div class="mb-0">
-          <label class="form-label small fw-bold">وصف مختصر للدور</label>
-          <input type="text" name="description" class="form-control" placeholder="مهام ومسؤوليات هذا الدور...">
+          <label class="form-label small fw-bold"><?= t('roles_desc_label') ?></label>
+          <input type="text" name="description" class="form-control" placeholder="<?= t('roles_desc_ph') ?>">
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">إلغاء</button>
-        <button type="submit" class="btn btn-primary px-4">إنشاء الدور</button>
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('roles_cancel') ?></button>
+        <button type="submit" class="btn btn-primary px-4"><?= t('roles_create') ?></button>
       </div>
     </form>
   </div>
