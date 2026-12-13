@@ -40,20 +40,20 @@
   $baseUrl = $data['baseUrl'] ?? '';
 ?>
 
-<div class="container py-3 no-print" dir="rtl">
+<div class="container py-3 no-print" dir="<?= langDir() ?>">
   <div class="d-flex justify-content-between align-items-center">
-    <a class="btn btn-outline-secondary" href="index.php?page=assets/index">رجوع</a>
-    <button class="btn btn-primary" onclick="window.print()">طباعة الملصقات</button>
+    <a class="btn btn-outline-secondary" href="index.php?page=assets/index"><?= t('assets_back') ?></a>
+    <button class="btn btn-primary" onclick="window.print()"><?= t('assets_print_labels') ?></button>
   </div>
 </div>
 
-<div class="sheet" dir="rtl">
+<div class="sheet" dir="<?= langDir() ?>">
   <div class="labels">
     <?php foreach ($assets as $a): ?>
       <?php
         $id = (int)($a->id ?? 0);
         $tag = (string)($a->asset_tag ?? '');
-        $loc = (string)($a->location_name ?? ('موقع #' . (int)($a->location_id ?? 0)));
+        $loc = (string)($a->location_name ?? (t('assets_location_fallback', ['id' => (int)($a->location_id ?? 0)])));
 
         // ✅ رابط صفحة التفاصيل (QR يفتحها)
         $url = $baseUrl . '/index.php?page=assets/show&id=' . $id;

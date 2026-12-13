@@ -23,13 +23,13 @@
 
     if (!function_exists('buildLocationPath')) {
       function buildLocationPath($loc, $locById) {
-        $parts = [ $loc->name_ar ?? ('موقع#'.$loc->id) ];
+        $parts = [ $loc->name_ar ?? (t('assets_location_fallback_nospace', ['id' => $loc->id])) ];
         $current = $loc;
         $guard = 0;
         while ($guard < 30 && !empty($current->parent_id) && isset($locById[(int)$current->parent_id])) {
           $guard++;
           $current = $locById[(int)$current->parent_id];
-          array_unshift($parts, $current->name_ar ?? ('موقع#'.$current->id));
+          array_unshift($parts, $current->name_ar ?? (t('assets_location_fallback_nospace', ['id' => $current->id])));
         }
         return implode(' › ', $parts);
       }
@@ -41,9 +41,9 @@
   ?>
 
   <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-    <h4 class="m-0 fw-bold"><i class="bi bi-pencil"></i> تعديل جهاز (#<?= $assetId ?>)</h4>
+    <h4 class="m-0 fw-bold"><i class="bi bi-pencil"></i> <?= t('assets_edit_title') ?> (#<?= $assetId ?>)</h4>
     <a class="btn btn-outline-secondary btn-round" href="index.php?page=assets/index">
-      <i class="bi bi-arrow-right"></i> رجوع
+      <i class="bi bi-arrow-right"></i> <?= t('assets_back') ?>
     </a>
   </div>
 
@@ -55,7 +55,7 @@
         <div class="row g-3">
 
           <div class="col-12 col-lg-4">
-            <label class="form-label">Tag (رقم الجهاز)</label>
+            <label class="form-label"><?= t('assets_field_tag_device') ?></label>
             <input class="form-control ltr-input bg-light" name="asset_tag" readonly
                    value="<?= e($data['asset_tag'] ?? '') ?>">
           </div>
@@ -67,12 +67,12 @@
           </div>
 
           <div class="col-12 col-lg-4">
-            <label class="form-label">النوع <span class="text-danger">*</span></label>
+            <label class="form-label"><?= t('assets_field_type') ?> <span class="text-danger">*</span></label>
             <select class="form-select" name="type" required>
-              <option value="">— اختر النوع —</option>
+              <option value=""><?= t('assets_choose_type') ?></option>
               <?php foreach ($allowedTypes as $t): ?>
                 <option value="<?= e($t) ?>" <?= (($data['type'] ?? '') === $t) ? 'selected' : '' ?>>
-                  <?= e($t) ?>
+                  <?= e(t('assets_type_' . strtolower($t))) ?>
                 </option>
               <?php endforeach; ?>
             </select>
@@ -91,33 +91,33 @@
           </div>
 
           <div class="col-12 col-lg-6">
-            <label class="form-label">الماركة</label>
+            <label class="form-label"><?= t('assets_field_brand') ?></label>
             <input class="form-control" name="brand"
                    value="<?= e($data['brand'] ?? '') ?>">
           </div>
 
           <div class="col-12 col-lg-6">
-            <label class="form-label">الموديل</label>
+            <label class="form-label"><?= t('assets_field_model') ?></label>
             <input class="form-control" name="model"
                    value="<?= e($data['model'] ?? '') ?>">
           </div>
 
           <div class="col-12 col-lg-6">
-            <label class="form-label">تاريخ الشراء</label>
+            <label class="form-label"><?= t('assets_field_purchase') ?></label>
             <input type="date" class="form-control" name="purchase_date"
                    value="<?= e($data['purchase_date'] ?? '') ?>">
           </div>
 
           <div class="col-12 col-lg-6">
-            <label class="form-label">انتهاء الضمان</label>
+            <label class="form-label"><?= t('assets_field_warranty_expiry') ?></label>
             <input type="date" class="form-control" name="warranty_expiry"
                    value="<?= e($data['warranty_expiry'] ?? '') ?>">
           </div>
 
           <div class="col-12">
-            <label class="form-label">الموقع <span class="text-danger">*</span></label>
+            <label class="form-label"><?= t('assets_field_location') ?> <span class="text-danger">*</span></label>
             <select class="form-select" name="location_id" required>
-              <option value="">— اختر موقع الجهاز —</option>
+              <option value=""><?= t('assets_choose_location') ?></option>
               <?php foreach ($locations as $loc): ?>
                 <?php
                   $label = buildLocationPath($loc, $locById);
@@ -132,9 +132,9 @@
 
           <?php if (in_array($role, ['super_admin', 'manager'], true)): ?>
             <div class="col-12">
-              <label class="form-label">الموظف المستلم (اختياري)</label>
+              <label class="form-label"><?= t('assets_assigned_employee') ?></label>
               <select class="form-select" name="assigned_to">
-                <option value="">— بدون تعيين / في المخزن —</option>
+                <option value=""><?= t('assets_unassigned') ?></option>
                 <?php foreach ($users as $u): ?>
                   <?php
                     $name = $u->name ?? $u->username ?? $u->email ?? ('User#'.$u->id);
@@ -149,18 +149,18 @@
           <?php endif; ?>
 
           <div class="col-12 col-lg-4">
-            <label class="form-label">الحالة</label>
+            <label class="form-label"><?= t('assets_col_status') ?></label>
             <select class="form-select" name="status">
               <?php foreach ($statuses as $s): ?>
                 <option value="<?= e($s) ?>" <?= (($data['status'] ?? 'Active') === $s) ? 'selected' : '' ?>>
-                  <?= e($s) ?>
+                  <?= e(t('assets_status_' . strtolower($s) . '_opt') !== 'assets_status_' . strtolower($s) . '_opt' ? t('assets_status_' . strtolower($s) . '_opt') : (t('assets_status_' . strtolower($s)) !== 'assets_status_' . strtolower($s) ? t('assets_status_' . strtolower($s)) : $s)) ?>
                 </option>
               <?php endforeach; ?>
             </select>
           </div>
 
           <div class="col-12">
-            <label class="form-label">ملاحظات</label>
+            <label class="form-label"><?= t('assets_field_notes') ?></label>
             <textarea class="form-control" name="notes" rows="3"><?= e($data['notes'] ?? '') ?></textarea>
           </div>
 
@@ -170,15 +170,15 @@
       <!-- الأزرار بعد إغلاق نموذج التعديل لمنع تداخل النماذج -->
       <div class="mt-3 d-flex gap-2 flex-wrap">
         <button class="btn btn-success btn-round" type="submit" form="assetEditForm">
-          <i class="bi bi-save"></i> حفظ التعديلات
+          <i class="bi bi-save"></i> <?= t('assets_save_changes') ?>
         </button>
 
         <form method="post" action="index.php?page=assets/delete"
-              onsubmit="return confirm('متأكد من حذف هذا الجهاز؟');">
+              onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm')) ?>);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="id" value="<?= $assetId ?>">
           <button class="btn btn-outline-danger btn-round" type="submit">
-            <i class="bi bi-trash"></i> حذف الجهاز
+            <i class="bi bi-trash"></i> <?= t('assets_delete_device') ?>
           </button>
         </form>
       </div>

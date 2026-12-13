@@ -46,11 +46,11 @@ if (!function_exists('warrantyMeta')) {
 if (!function_exists('warrantyBadgeUi')) {
   function warrantyBadgeUi($dateStr): array {
     $m = warrantyMeta($dateStr);
-    if (!$m) return ['cls' => 'muted', 'text' => 'غير محدد', 'icon' => 'bi-dash-circle'];
+    if (!$m) return ['cls' => 'muted', 'text' => t('assets_warranty_unspecified'), 'icon' => 'bi-dash-circle'];
     $days = (int)$m['days'];
-    if ($days < 0)   return ['cls' => 'danger', 'text' => 'منتهي',          'icon' => 'bi-x-circle'];
-    if ($days <= 30) return ['cls' => 'warn',   'text' => "قريب ($days يوم)", 'icon' => 'bi-exclamation-triangle'];
-    return ['cls' => 'ok', 'text' => "سليم ($days يوم)", 'icon' => 'bi-shield-check'];
+    if ($days < 0)   return ['cls' => 'danger', 'text' => t('assets_warranty_expired'),          'icon' => 'bi-x-circle'];
+    if ($days <= 30) return ['cls' => 'warn',   'text' => t('assets_warranty_soon_days', ['days' => $days]), 'icon' => 'bi-exclamation-triangle'];
+    return ['cls' => 'ok', 'text' => t('assets_warranty_ok_days', ['days' => $days]), 'icon' => 'bi-shield-check'];
   }
 }
 
@@ -58,16 +58,16 @@ if (!function_exists('assetStatusUi')) {
   function assetStatusUi(string $st): array {
     $sLower = strtolower(trim($st));
     if (in_array($sLower, ['active', 'نشط'], true)) {
-      return ['ok', 'نشط', 'bi-check-circle'];
+      return ['ok', t('assets_status_active'), 'bi-check-circle'];
     }
     if (in_array($sLower, ['repair', 'maintenance', 'صيانة'], true)) {
-      return ['warn', 'صيانة', 'bi-tools'];
+      return ['warn', t('assets_status_repair'), 'bi-tools'];
     }
     if (in_array($sLower, ['inactive', 'retired', 'غير نشط'], true)) {
-      return ['muted', 'غير نشط', 'bi-pause-circle'];
+      return ['muted', t('assets_status_inactive'), 'bi-pause-circle'];
     }
     if (in_array($sLower, ['lost', 'مفقود'], true)) {
-      return ['danger', 'مفقود', 'bi-exclamation-octagon'];
+      return ['danger', t('assets_status_lost'), 'bi-exclamation-octagon'];
     }
     return ['muted', ($st !== '' ? $st : '—'), 'bi-circle'];
   }
@@ -116,10 +116,10 @@ unset($q2['page']);
 $exportHref = 'index.php?page=assets/exportcsv' . (!empty($q2) ? '&' . http_build_query($q2) : '');
 
 $statusOptions = [
-  'Active'   => 'نشط',
-  'Repair'   => 'صيانة',
-  'Inactive' => 'غير نشط',
-  'Lost'     => 'مفقود',
+  'Active'   => t('assets_status_active'),
+  'Repair'   => t('assets_status_repair'),
+  'Inactive' => t('assets_status_inactive'),
+  'Lost'     => t('assets_status_lost'),
 ];
 ?>
 
@@ -129,31 +129,31 @@ $statusOptions = [
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-pc-display text-primary ms-2"></i> الأصول والأجهزة
+        <i class="bi bi-pc-display text-primary ms-2"></i> <?= t('assets_index_title') ?>
       </h1>
-      <div class="page-sub">النتائج الحالية: <strong><?= $resultsCount ?></strong> جهاز</div>
+      <div class="page-sub"><?= t('assets_index_results') ?> <strong><?= $resultsCount ?></strong> <?= t('assets_index_devices') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <?php if ($canCreateAssets): ?>
         <a href="index.php?page=assets/add" class="btn btn-primary btn-soft">
-          <i class="bi bi-plus-lg ms-1"></i> إضافة أصل
+          <i class="bi bi-plus-lg ms-1"></i> <?= t('assets_add_asset') ?>
         </a>
       <?php endif; ?>
 
       <?php if ($canImportAssets): ?>
         <a href="index.php?page=import/assets" class="btn btn-outline-success btn-soft">
-          <i class="bi bi-file-earmark-arrow-up ms-1"></i> استيراد Excel
+          <i class="bi bi-file-earmark-arrow-up ms-1"></i> <?= t('assets_import_excel') ?>
         </a>
       <?php endif; ?>
 
       <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" class="btn btn-light border btn-soft">
-        <i class="bi bi-printer ms-1"></i> طباعة
+        <i class="bi bi-printer ms-1"></i> <?= t('assets_print') ?>
       </a>
 
       <?php if ($canExportAssets): ?>
         <a href="<?= h($exportHref) ?>" class="btn btn-success btn-soft">
-          <i class="bi bi-file-earmark-excel ms-1"></i> تصدير Excel
+          <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('assets_export_excel') ?>
         </a>
       <?php endif; ?>
     </div>
@@ -165,17 +165,17 @@ $statusOptions = [
   <div class="d-flex flex-wrap gap-2 mb-3 no-print">
     <a class="btn btn-sm btn-soft <?= $warranty === '' ? 'btn-primary' : 'btn-light border' ?>"
        href="<?= h(buildAssetsUrl(['warranty' => null])) ?>">
-      <i class="bi bi-grid ms-1"></i> عرض الكل
+      <i class="bi bi-grid ms-1"></i> <?= t('assets_show_all') ?>
     </a>
 
     <a class="btn btn-sm btn-soft <?= $warranty === 'soon' ? 'btn-warning text-dark' : 'btn-light border' ?>"
        href="<?= h(buildAssetsUrl(['warranty' => 'soon'])) ?>">
-      <i class="bi bi-exclamation-triangle ms-1"></i> قرب انتهاء الضمان
+      <i class="bi bi-exclamation-triangle ms-1"></i> <?= t('assets_warranty_soon') ?>
     </a>
 
     <a class="btn btn-sm btn-soft <?= $warranty === 'expired' ? 'btn-danger' : 'btn-light border' ?>"
        href="<?= h(buildAssetsUrl(['warranty' => 'expired'])) ?>">
-      <i class="bi bi-x-circle ms-1"></i> منتهي الضمان
+      <i class="bi bi-x-circle ms-1"></i> <?= t('assets_warranty_expired_filter') ?>
     </a>
   </div>
 
@@ -183,7 +183,7 @@ $statusOptions = [
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
       <div class="cardx-title">
-        <i class="bi bi-funnel text-primary ms-1"></i> بحث وفلترة
+        <i class="bi bi-funnel text-primary ms-1"></i> <?= t('assets_search_filter') ?>
       </div>
 
       <form method="get" action="index.php" class="filters">
@@ -194,10 +194,10 @@ $statusOptions = [
 
         <input type="text" class="form-control input-soft" name="q"
                value="<?= h($q) ?>"
-               placeholder="بحث (Tag / Serial / MAC / Brand / Model)">
+               placeholder="<?= t('assets_search_placeholder') ?>">
 
         <select class="form-select select-soft" name="status">
-          <option value="">كل الحالات</option>
+          <option value=""><?= t('assets_all_statuses') ?></option>
           <?php foreach ($statusOptions as $val => $lbl): ?>
             <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
               <?= h($lbl) ?>
@@ -207,13 +207,13 @@ $statusOptions = [
 
         <input type="text" class="form-control input-soft" name="type"
                value="<?= h($type) ?>"
-               placeholder="النوع (مثال: Laptop)">
+               placeholder="<?= t('assets_type_placeholder') ?>">
 
         <select class="form-select select-soft" name="location_id">
-          <option value="0">كل المواقع</option>
+          <option value="0"><?= t('assets_all_locations') ?></option>
           <?php foreach ($locations as $loc):
             $lid   = (int)($loc->id ?? 0);
-            $label = (string)($loc->name_ar ?? ($loc->name ?? ('موقع #' . $lid)));
+            $label = (string)($loc->name_ar ?? ($loc->name ?? (t('assets_location_fallback', ['id' => $lid]))));
           ?>
             <option value="<?= $lid ?>" <?= $locationId === $lid ? 'selected' : '' ?>>
               <?= h($label) ?>
@@ -223,10 +223,10 @@ $statusOptions = [
 
         <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
           <button class="btn btn-primary btn-soft" type="submit">
-            <i class="bi bi-search ms-1"></i> تطبيق
+            <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
           </button>
           <a class="btn btn-light border btn-soft" href="index.php?page=assets/index">
-            <i class="bi bi-x-circle ms-1"></i> مسح
+            <i class="bi bi-x-circle ms-1"></i> <?= t('assets_clear') ?>
           </a>
         </div>
       </form>
@@ -241,15 +241,15 @@ $statusOptions = [
           <thead>
             <tr>
               <th style="width: 55px">#</th>
-              <th>رقم الأصل (Tag)</th>
-              <th>الرقم التسلسلي</th>
+              <th><?= t('assets_col_tag') ?></th>
+              <th><?= t('assets_col_serial') ?></th>
               <th>MAC</th>
-              <th>النوع</th>
-              <th>الشركة / الموديل</th>
-              <th>الموقع</th>
-              <th>الضمان</th>
-              <th>الحالة</th>
-              <th class="text-center no-print">إجراءات</th>
+              <th><?= t('assets_col_type') ?></th>
+              <th><?= t('assets_brand_model') ?></th>
+              <th><?= t('assets_col_location') ?></th>
+              <th><?= t('assets_col_warranty') ?></th>
+              <th><?= t('assets_col_status') ?></th>
+              <th class="text-center no-print"><?= t('assets_col_actions') ?></th>
             </tr>
           </thead>
           <tbody>
@@ -257,7 +257,7 @@ $statusOptions = [
               <tr>
                 <td colspan="10" class="text-center py-5 td-muted">
                   <i class="bi bi-pc-display fs-1 d-block mb-2 opacity-50"></i>
-                  لا توجد أجهزة مطابقة للفلاتر الحالية.
+                  <?= t('assets_index_empty') ?>
                 </td>
               </tr>
             <?php else: ?>
@@ -289,7 +289,7 @@ $statusOptions = [
                   <td class="td-muted text-nowrap small" dir="ltr"><?= h($mac !== '' ? $mac : '—') ?></td>
                   <td class="text-nowrap"><?= h($typeV !== '' ? $typeV : '—') ?></td>
                   <td><?= h($bm !== '' ? $bm : '—') ?></td>
-                  <td class="td-muted text-nowrap"><?= h($loc !== '' ? $loc : 'غير محدد') ?></td>
+                  <td class="td-muted text-nowrap"><?= h($loc !== '' ? $loc : t('assets_unspecified')) ?></td>
 
                   <td>
                     <span class="badgex <?= h($wb['cls']) ?>">
@@ -305,21 +305,21 @@ $statusOptions = [
 
                   <td class="text-center text-nowrap no-print">
                     <div class="d-inline-flex gap-1 align-items-center">
-                      <a class="icon-btn" href="index.php?page=assets/show&id=<?= $id ?>" title="عرض التفاصيل">
+                      <a class="icon-btn" href="index.php?page=assets/show&id=<?= $id ?>" title="<?= t('assets_view_details') ?>">
                         <i class="bi bi-eye"></i>
                       </a>
 
                       <?php if ($canEditThisRow): ?>
-                        <a class="icon-btn text-primary" href="index.php?page=assets/edit&id=<?= $id ?>" title="تعديل">
+                        <a class="icon-btn text-primary" href="index.php?page=assets/edit&id=<?= $id ?>" title="<?= t('assets_edit') ?>">
                           <i class="bi bi-pencil"></i>
                         </a>
                       <?php endif; ?>
 
-                      <a class="icon-btn" target="_blank" href="index.php?page=assets/print&id=<?= $id ?>" title="طباعة بطاقة الأصل">
+                      <a class="icon-btn" target="_blank" href="index.php?page=assets/print&id=<?= $id ?>" title="<?= t('assets_print_card') ?>">
                         <i class="bi bi-printer"></i>
                       </a>
 
-                      <a class="icon-btn text-success" target="_blank" href="<?= h($qrImg) ?>" title="رمز QR">
+                      <a class="icon-btn text-success" target="_blank" href="<?= h($qrImg) ?>" title="<?= t('assets_qr_code') ?>">
                         <i class="bi bi-qr-code"></i>
                       </a>
                     </div>
@@ -333,7 +333,7 @@ $statusOptions = [
     </div>
 
     <div class="cardx-body border-top td-muted small no-print">
-      <i class="bi bi-info-circle ms-1"></i> ملاحظة: زر «طباعة» بالأعلى يطبع النتائج الحالية حسب الفلاتر المطبّقة.
+      <i class="bi bi-info-circle ms-1"></i> <?= t('assets_index_note') ?>
     </div>
   </div>
 
