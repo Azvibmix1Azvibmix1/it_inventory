@@ -32,11 +32,11 @@ if (!function_exists('fmt_dt')) {
 if (!function_exists('ticketStatusUi')) {
   function ticketStatusUi(string $st): array {
     $st = trim($st);
-    if ($st === 'Open')        return ['info',   'مفتوحة',       'bi-circle-fill'];
-    if ($st === 'In Progress') return ['warn',   'قيد المعالجة',  'bi-arrow-repeat'];
-    if ($st === 'Resolved')    return ['ok',     'تم الحل',       'bi-check2-circle'];
-    if ($st === 'Closed')      return ['muted',  'مغلقة',         'bi-lock-fill'];
-    if ($st === 'Escalated')   return ['danger', 'تم التصعيد',    'bi-exclamation-diamond-fill'];
+    if ($st === 'Open')        return ['info',   t('tickets_status_open'),        'bi-circle-fill'];
+    if ($st === 'In Progress') return ['warn',   t('tickets_status_in_progress'), 'bi-arrow-repeat'];
+    if ($st === 'Resolved')    return ['ok',     t('tickets_status_resolved'),    'bi-check2-circle'];
+    if ($st === 'Closed')      return ['muted',  t('tickets_status_closed'),      'bi-lock-fill'];
+    if ($st === 'Escalated')   return ['danger', t('tickets_status_escalated'),   'bi-exclamation-diamond-fill'];
     return ['info', ($st !== '' ? $st : '—'), 'bi-circle-fill'];
   }
 }
@@ -44,10 +44,10 @@ if (!function_exists('ticketStatusUi')) {
 if (!function_exists('ticketPriorityUi')) {
   function ticketPriorityUi(string $pr): array {
     $pr = trim($pr);
-    if ($pr === 'Critical') return ['urgent', 'حرجة',   'bi-fire'];
-    if ($pr === 'High')     return ['high',   'عالية',  'bi-exclamation-triangle-fill'];
-    if ($pr === 'Medium')   return ['medium', 'متوسطة', 'bi-dash-circle'];
-    if ($pr === 'Low')      return ['muted',  'منخفضة', 'bi-arrow-down-circle'];
+    if ($pr === 'Critical') return ['urgent', t('tickets_priority_critical'), 'bi-fire'];
+    if ($pr === 'High')     return ['high',   t('tickets_priority_high'),     'bi-exclamation-triangle-fill'];
+    if ($pr === 'Medium')   return ['medium', t('tickets_priority_medium'),   'bi-dash-circle'];
+    if ($pr === 'Low')      return ['muted',  t('tickets_priority_low'),      'bi-arrow-down-circle'];
     return ['muted', ($pr !== '' ? $pr : '—'), 'bi-dash-circle'];
   }
 }
@@ -56,13 +56,13 @@ if (!function_exists('ticketTeamLabel')) {
   function ticketTeamLabel(string $team): string {
     $key = strtolower(trim($team));
     $map = [
-      'it'          => 'الدعم الميداني (IT)',
-      'field_it'    => 'الدعم الميداني',
-      'network'     => 'الشبكات',
-      'security'    => 'الأمن السيبراني',
-      'electricity' => 'الكهرباء والصيانة',
-      'maintenance' => 'الصيانة',
-      'support'     => 'الدعم الفني',
+      'it'          => t('tickets_team_it_field'),
+      'field_it'    => t('tickets_team_field_it'),
+      'network'     => t('tickets_team_network'),
+      'security'    => t('tickets_team_cybersecurity'),
+      'electricity' => t('tickets_team_electricity_maintenance'),
+      'maintenance' => t('tickets_team_maintenance'),
+      'support'     => t('tickets_team_support'),
     ];
     return $map[$key] ?? ($team !== '' ? $team : '—');
   }
@@ -81,8 +81,8 @@ $prefix  = urlroot_prefix();
 $backUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/index' : 'index.php?page=tickets/index');
 
 if (!$ticket) {
-  echo '<div class="page-wrap"><div class="alert alert-danger">لم يتم العثور على بيانات التذكرة المطلوبة.</div>'
-     . '<a class="btn btn-light border btn-soft" href="' . h($backUrl) . '"><i class="bi bi-arrow-right ms-1"></i> عودة للقائمة</a></div>';
+  echo '<div class="page-wrap"><div class="alert alert-danger">' . t('tickets_not_found') . '</div>'
+     . '<a class="btn btn-light border btn-soft" href="' . h($backUrl) . '"><i class="bi bi-arrow-right ms-1"></i> ' . t('tickets_back_to_list_short') . '</a></div>';
   if (defined('APPROOT')) {
     require_once APPROOT . '/views/layouts/footer.php';
   } else {
@@ -111,17 +111,17 @@ $team      = (string)($ticket->team ?? '');
 
 $requester = (string)($ticket->user_name ?? $ticket->requester_name ?? '—');
 $forName   = (string)($ticket->requested_for_name ?? '—');
-$assignee  = (string)($ticket->assigned_to_name ?? 'غير مسند');
+$assignee  = (string)($ticket->assigned_to_name ?? t('tickets_unassigned'));
 
 $createdAt = $ticket->created_at ?? null;
 $closedAt  = $ticket->closed_at ?? null;
 $assetTag  = (string)($ticket->asset_tag ?? (!empty($ticket->asset_id) ? ('ID: ' . (int)$ticket->asset_id) : '—'));
 
 $statusOptions = [
-  'Open'        => 'مفتوحة (Open)',
-  'In Progress' => 'قيد المعالجة (In Progress)',
-  'Resolved'    => 'تم الحل (Resolved)',
-  'Closed'      => 'مغلقة (Closed)',
+  'Open'        => t('tickets_status_open_opt'),
+  'In Progress' => t('tickets_status_in_progress_opt'),
+  'Resolved'    => t('tickets_status_resolved_opt'),
+  'Closed'      => t('tickets_status_closed_opt'),
 ];
 ?>
 
@@ -131,18 +131,18 @@ $statusOptions = [
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-ticket-perforated text-primary ms-2"></i> تفاصيل التذكرة #<?= $ticketId ?>
+        <i class="bi bi-ticket-perforated text-primary ms-2"></i> <?= t('tickets_details_title', ['id' => $ticketId]) ?>
         <span class="td-muted fs-6 fw-bold" dir="ltr">(<?= h($ticketNo) ?>)</span>
       </h1>
-      <div class="page-sub">عرض كامل التفاصيل، سجل التحديثات، المرفقات، وإجراءات المعالجة.</div>
+      <div class="page-sub"><?= t('tickets_show_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <button type="button" class="btn btn-light border btn-soft" onclick="window.print()">
-        <i class="bi bi-printer ms-1"></i> طباعة
+        <i class="bi bi-printer ms-1"></i> <?= t('tickets_print') ?>
       </button>
       <a class="btn btn-light border btn-soft" href="<?= h($backUrl) ?>">
-        <i class="bi bi-arrow-right ms-1"></i> عودة للقائمة
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('tickets_back_to_list_short') ?>
       </a>
     </div>
   </div>
@@ -159,7 +159,7 @@ $statusOptions = [
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-info-circle text-primary"></i>
-            <span>بيانات التذكرة</span>
+            <span><?= t('tickets_data_label') ?></span>
           </div>
 
           <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -177,35 +177,35 @@ $statusOptions = [
 
           <div>
             <div class="kv">
-              <div class="k">صاحب الطلب</div>
+              <div class="k"><?= t('tickets_col_requester') ?></div>
               <div class="v"><?= h($requester) ?></div>
             </div>
             <div class="kv">
-              <div class="k">المطلوبة لـ</div>
+              <div class="k"><?= t('tickets_col_requested_for') ?></div>
               <div class="v"><?= h($forName) ?></div>
             </div>
             <div class="kv">
-              <div class="k">المسؤول</div>
+              <div class="k"><?= t('tickets_col_assignee') ?></div>
               <div class="v"><?= h($assignee) ?></div>
             </div>
             <div class="kv">
-              <div class="k">القسم</div>
+              <div class="k"><?= t('tickets_col_team') ?></div>
               <div class="v"><?= h(ticketTeamLabel($team)) ?></div>
             </div>
             <div class="kv">
-              <div class="k">تاريخ الإنشاء</div>
+              <div class="k"><?= t('tickets_created_at') ?></div>
               <div class="v" dir="ltr" style="text-align:right;"><?= h(fmt_dt($createdAt)) ?></div>
             </div>
             <div class="kv">
-              <div class="k">تاريخ الإغلاق</div>
+              <div class="k"><?= t('tickets_closed_at') ?></div>
               <div class="v" dir="ltr" style="text-align:right;"><?= h($closedAt ? fmt_dt($closedAt) : '—') ?></div>
             </div>
             <div class="kv">
-              <div class="k">معلومات التواصل</div>
+              <div class="k"><?= t('tickets_contact_label') ?></div>
               <div class="v" dir="ltr" style="text-align:right;"><?= h($contact) ?></div>
             </div>
             <div class="kv">
-              <div class="k">الأصل المرتبط</div>
+              <div class="k"><?= t('tickets_related_asset') ?></div>
               <div class="v" dir="ltr" style="text-align:right;">
                 <?php if (!empty($ticket->asset_id)): ?>
                   <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=assets/show&id=' . (int)$ticket->asset_id) ?>" class="text-decoration-none">
@@ -219,7 +219,7 @@ $statusOptions = [
           </div>
 
           <div class="mt-3 pt-3 border-top">
-            <div class="td-muted small fw-bold mb-2">وصف المشكلة</div>
+            <div class="td-muted small fw-bold mb-2"><?= t('tickets_description_label') ?></div>
             <div class="stat-tile" style="white-space: pre-wrap; line-height: 1.8;">
               <?= h($desc) ?>
             </div>
@@ -232,16 +232,16 @@ $statusOptions = [
         <div class="card-header d-flex align-items-center justify-content-between">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-chat-dots text-primary"></i>
-            <span>سجل التحديثات</span>
+            <span><?= t('tickets_updates_log') ?></span>
           </div>
-          <span class="badgex muted"><?= count($updates) ?> تحديث</span>
+          <span class="badgex muted"><?= t('tickets_updates_count', ['count' => count($updates)]) ?></span>
         </div>
 
         <div class="cardx-body">
           <?php if (empty($updates)): ?>
             <div class="text-center td-muted py-3">
               <i class="bi bi-chat-square-text fs-3 d-block mb-1 opacity-50"></i>
-              لا توجد تحديثات مسجلة حتى الآن.
+              <?= t('tickets_no_updates') ?>
             </div>
           <?php else: ?>
             <div class="d-flex flex-column gap-2">
@@ -283,16 +283,16 @@ $statusOptions = [
         <div class="card-header d-flex align-items-center justify-content-between">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-paperclip text-primary"></i>
-            <span>المرفقات</span>
+            <span><?= t('tickets_attachments') ?></span>
           </div>
-          <span class="badgex muted"><?= count($attachments) ?> ملف</span>
+          <span class="badgex muted"><?= t('tickets_files_count', ['count' => count($attachments)]) ?></span>
         </div>
 
         <div class="cardx-body">
           <?php if (empty($attachments)): ?>
             <div class="text-center td-muted py-3">
               <i class="bi bi-folder2-open fs-3 d-block mb-1 opacity-50"></i>
-              لا توجد مرفقات مرفوعة لهذه التذكرة.
+              <?= t('tickets_no_attachments') ?>
             </div>
           <?php else: ?>
             <div class="attach-grid">
@@ -322,7 +322,7 @@ $statusOptions = [
                       <div class="td-muted small text-truncate" dir="ltr" style="font-size: 11px;"><?= h(strtoupper($ext ?: 'FILE')) ?></div>
                     </div>
                     <a class="btn btn-light border btn-soft btn-sm text-nowrap" href="<?= h($url) ?>" target="_blank" rel="noopener">
-                      <i class="bi bi-box-arrow-up-left"></i> فتح
+                      <i class="bi bi-box-arrow-up-left"></i> <?= t('tickets_open_file') ?>
                     </a>
                   </div>
                 </div>
@@ -341,26 +341,26 @@ $statusOptions = [
       <div class="cardx mb-3">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-activity text-primary"></i>
-          <span>ملخص الحالة</span>
+          <span><?= t('tickets_status_summary') ?></span>
         </div>
 
         <div class="cardx-body d-flex flex-column gap-3">
           <div class="d-flex align-items-center justify-content-between">
-            <span class="td-muted small fw-bold">الحالة الحالية</span>
+            <span class="td-muted small fw-bold"><?= t('tickets_current_status') ?></span>
             <span class="badgex <?= h($stCls) ?>">
               <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
             </span>
           </div>
 
           <div class="d-flex align-items-center justify-content-between">
-            <span class="td-muted small fw-bold">الأولوية</span>
+            <span class="td-muted small fw-bold"><?= t('tickets_col_priority') ?></span>
             <span class="badgex <?= h($prCls) ?>">
               <i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?>
             </span>
           </div>
 
           <div class="d-flex align-items-center justify-content-between">
-            <span class="td-muted small fw-bold">المسؤول</span>
+            <span class="td-muted small fw-bold"><?= t('tickets_col_assignee') ?></span>
             <span class="fw-bold"><?= h($assignee) ?></span>
           </div>
         </div>
@@ -370,7 +370,7 @@ $statusOptions = [
       <div class="cardx mb-3">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-pencil-square text-primary"></i>
-          <span>تحديث التذكرة</span>
+          <span><?= t('tickets_update_ticket') ?></span>
         </div>
 
         <div class="cardx-body">
@@ -379,9 +379,9 @@ $statusOptions = [
             <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
 
             <div class="mb-2">
-              <label class="form-label fw-bold small">تعيين إلى موظف (اختياري)</label>
+              <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
               <select class="form-select select-soft" name="assigned_to">
-                <option value="">— غير مسند —</option>
+                <option value=""><?= t('tickets_unassigned_opt') ?></option>
                 <?php foreach ($users as $u): ?>
                   <?php
                     $uid = (int)($u->id ?? 0);
@@ -394,7 +394,7 @@ $statusOptions = [
             </div>
 
             <div class="mb-2">
-              <label class="form-label fw-bold small">تغيير الحالة</label>
+              <label class="form-label fw-bold small"><?= t('tickets_change_status') ?></label>
               <select class="form-select select-soft" name="status" required>
                 <?php foreach ($statusOptions as $val => $lbl): ?>
                   <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
@@ -405,13 +405,13 @@ $statusOptions = [
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-bold small">تعليق (اختياري)</label>
+              <label class="form-label fw-bold small"><?= t('tickets_comment_optional') ?></label>
               <textarea class="form-control input-soft" name="comment" rows="3"
-                        placeholder="اكتب ملاحظة أو تفاصيل الإجراء المتخذ..."></textarea>
+                        placeholder="<?= t('tickets_comment_placeholder') ?>"></textarea>
             </div>
 
             <button class="btn btn-primary btn-soft w-100" type="submit">
-              <i class="bi bi-check2-circle ms-1"></i> حفظ التغييرات
+              <i class="bi bi-check2-circle ms-1"></i> <?= t('tickets_save_changes') ?>
             </button>
           </form>
         </div>
@@ -421,7 +421,7 @@ $statusOptions = [
       <div class="cardx mb-3">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-arrow-up-right-circle text-warning"></i>
-          <span>تصعيد التذكرة</span>
+          <span><?= t('tickets_escalate_title') ?></span>
         </div>
 
         <div class="cardx-body">
@@ -430,24 +430,24 @@ $statusOptions = [
             <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
 
             <div class="mb-2">
-              <label class="form-label fw-bold small">التصعيد إلى القسم</label>
+              <label class="form-label fw-bold small"><?= t('tickets_escalate_to_team') ?></label>
               <select class="form-select select-soft" name="team" required>
-                <option value="">— اختر القسم —</option>
-                <option value="IT">الدعم الفني (IT)</option>
-                <option value="network">الشبكات</option>
-                <option value="security">الأمن السيبراني</option>
-                <option value="electricity">الكهرباء والصيانة</option>
+                <option value=""><?= t('tickets_choose_team') ?></option>
+                <option value="IT"><?= t('tickets_team_it_support') ?></option>
+                <option value="network"><?= t('tickets_team_network') ?></option>
+                <option value="security"><?= t('tickets_team_cybersecurity') ?></option>
+                <option value="electricity"><?= t('tickets_team_electricity_maintenance') ?></option>
               </select>
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-bold small">سبب التصعيد / ملاحظة (اختياري)</label>
+              <label class="form-label fw-bold small"><?= t('tickets_escalate_reason') ?></label>
               <textarea class="form-control input-soft" name="comment" rows="3"
-                        placeholder="سبب التصعيد أو ملاحظات للفريق المختص..."></textarea>
+                        placeholder="<?= t('tickets_escalate_placeholder') ?>"></textarea>
             </div>
 
             <button class="btn btn-light border btn-soft w-100" type="submit">
-              <i class="bi bi-arrow-up-right-circle ms-1"></i> تنفيذ التصعيد
+              <i class="bi bi-arrow-up-right-circle ms-1"></i> <?= t('tickets_escalate_submit') ?>
             </button>
           </form>
         </div>
@@ -457,7 +457,7 @@ $statusOptions = [
       <div class="cardx">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-upload text-primary"></i>
-          <span>رفع مرفقات</span>
+          <span><?= t('tickets_upload_attachments') ?></span>
         </div>
 
         <div class="cardx-body">
@@ -466,16 +466,16 @@ $statusOptions = [
             <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
 
             <div class="mb-2">
-              <label class="form-label fw-bold small">اختر الملفات</label>
+              <label class="form-label fw-bold small"><?= t('tickets_choose_files') ?></label>
               <input class="form-control input-soft" type="file" name="files[]" multiple required>
             </div>
 
             <div class="help mb-3">
-              مسموح: صور + PDF / Word / Excel / TXT / ZIP
+              <?= t('tickets_upload_allowed') ?>
             </div>
 
             <button class="btn btn-light border btn-soft w-100" type="submit">
-              <i class="bi bi-cloud-arrow-up ms-1"></i> رفع المرفقات
+              <i class="bi bi-cloud-arrow-up ms-1"></i> <?= t('tickets_upload_submit') ?>
             </button>
           </form>
         </div>

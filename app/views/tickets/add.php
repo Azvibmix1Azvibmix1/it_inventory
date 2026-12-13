@@ -19,17 +19,17 @@ $selectedPriority = (string)($data['priority'] ?? 'Medium');
 $selectedAsset    = (int)($data['asset_id'] ?? 0);
 
 $teamOptions = [
-  'IT'          => 'الدعم الميداني (IT)',
-  'network'     => 'الشبكات',
-  'security'    => 'الأمن السيبراني',
-  'electricity' => 'الكهرباء',
+  'IT'          => t('tickets_team_it_field'),
+  'network'     => t('tickets_team_network'),
+  'security'    => t('tickets_team_cybersecurity'),
+  'electricity' => t('tickets_team_electricity'),
 ];
 
 $priorityOptions = [
-  'Low'      => 'منخفضة',
-  'Medium'   => 'متوسطة',
-  'High'     => 'عالية',
-  'Critical' => 'حرجة',
+  'Low'      => t('tickets_priority_low'),
+  'Medium'   => t('tickets_priority_medium'),
+  'High'     => t('tickets_priority_high'),
+  'Critical' => t('tickets_priority_critical'),
 ];
 ?>
 
@@ -39,14 +39,14 @@ $priorityOptions = [
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-ticket-perforated text-primary ms-2"></i> فتح تذكرة دعم فني جديدة
+        <i class="bi bi-ticket-perforated text-primary ms-2"></i> <?= t('tickets_add_title') ?>
       </h1>
-      <div class="page-sub">أدخل تفاصيل المشكلة بدقة ليتم توجيه الطلب للقسم المختص ومعالجته بسرعة.</div>
+      <div class="page-sub"><?= t('tickets_add_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <a href="<?= h($urlRoot . '/index.php?page=tickets/index') ?>" class="btn btn-light border btn-soft">
-        <i class="bi bi-arrow-right ms-1"></i> عودة لقائمة التذاكر
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('tickets_back_to_list') ?>
       </a>
     </div>
   </div>
@@ -57,7 +57,7 @@ $priorityOptions = [
   <div class="cardx">
     <div class="card-header d-flex align-items-center gap-2">
       <i class="bi bi-plus-circle text-primary"></i>
-      <span>بيانات التذكرة</span>
+      <span><?= t('tickets_data_label') ?></span>
     </div>
 
     <div class="cardx-body">
@@ -67,31 +67,31 @@ $priorityOptions = [
         <div class="row g-3">
 
           <div class="col-12 col-md-4">
-            <label class="form-label fw-bold">تاريخ الطلب</label>
+            <label class="form-label fw-bold"><?= t('tickets_request_date') ?></label>
             <input type="text" class="form-control input-soft ltr-input"
                    value="<?= date('Y-m-d H:i') ?>" readonly>
           </div>
 
           <div class="col-12 col-md-8">
-            <label class="form-label fw-bold">معلومات الاتصال <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('tickets_contact_info') ?> <span class="text-danger">*</span></label>
             <input type="text"
                    name="contact_info"
                    class="form-control input-soft <?= !empty($data['contact_err']) ? 'is-invalid' : '' ?>"
-                   placeholder="رقم الجوال أو التحويلة"
+                   placeholder="<?= t('tickets_contact_placeholder') ?>"
                    value="<?= h($data['contact_info'] ?? '') ?>"
                    required>
             <?php if (!empty($data['contact_err'])): ?>
               <div class="invalid-feedback d-block"><?= h($data['contact_err']) ?></div>
             <?php else: ?>
-              <div class="help">لسرعة التواصل معك في حال عدم تواجدك بالمكتب.</div>
+              <div class="help"><?= t('tickets_contact_help') ?></div>
             <?php endif; ?>
           </div>
 
           <?php if ($canAssign && !empty($data['users'])): ?>
             <div class="col-12 col-md-6">
-              <label class="form-label fw-bold">فتح التذكرة لـ (اختياري)</label>
+              <label class="form-label fw-bold"><?= t('tickets_open_for_optional') ?></label>
               <select name="requested_for_user_id" class="form-select select-soft">
-                <option value="">— لنفسي (افتراضي) —</option>
+                <option value=""><?= t('tickets_for_myself') ?></option>
                 <?php foreach ($data['users'] as $u): ?>
                   <?php
                     $uid   = (int)($u->id ?? 0);
@@ -102,13 +102,13 @@ $priorityOptions = [
                   </option>
                 <?php endforeach; ?>
               </select>
-              <div class="help">يمكن للمدير فتح تذكرة نيابةً عن أحد موظفي فريقه.</div>
+              <div class="help"><?= t('tickets_open_for_help') ?></div>
             </div>
 
             <div class="col-12 col-md-6">
-              <label class="form-label fw-bold">تعيين التذكرة لموظف (اختياري)</label>
+              <label class="form-label fw-bold"><?= t('tickets_assign_optional') ?></label>
               <select name="assigned_to" class="form-select select-soft">
-                <option value="">— بدون تعيين الآن —</option>
+                <option value=""><?= t('tickets_no_assign_now') ?></option>
                 <?php foreach ($data['users'] as $u): ?>
                   <?php
                     $uid   = (int)($u->id ?? 0);
@@ -119,12 +119,12 @@ $priorityOptions = [
                   </option>
                 <?php endforeach; ?>
               </select>
-              <div class="help">لتحديد الفني أو المسؤول عن المعالجة مباشرة.</div>
+              <div class="help"><?= t('tickets_assign_help') ?></div>
             </div>
           <?php endif; ?>
 
           <div class="col-12 col-md-4">
-            <label class="form-label fw-bold">القسم / التصنيف</label>
+            <label class="form-label fw-bold"><?= t('tickets_team_category') ?></label>
             <select name="team" class="form-select select-soft">
               <?php foreach ($teamOptions as $val => $lbl): ?>
                 <option value="<?= h($val) ?>" <?= $selectedTeam === $val ? 'selected' : '' ?>>
@@ -132,11 +132,11 @@ $priorityOptions = [
                 </option>
               <?php endforeach; ?>
             </select>
-            <div class="help">اختر الأقرب للمشكلة (يمكن التصعيد لاحقاً).</div>
+            <div class="help"><?= t('tickets_team_help') ?></div>
           </div>
 
           <div class="col-12 col-md-4">
-            <label class="form-label fw-bold">الأولوية / الأهمية</label>
+            <label class="form-label fw-bold"><?= t('tickets_priority_importance') ?></label>
             <select name="priority" class="form-select select-soft">
               <?php foreach ($priorityOptions as $val => $lbl): ?>
                 <option value="<?= h($val) ?>" <?= $selectedPriority === $val ? 'selected' : '' ?>>
@@ -147,9 +147,9 @@ $priorityOptions = [
           </div>
 
           <div class="col-12 col-md-4">
-            <label class="form-label fw-bold">الجهاز المرتبط (اختياري)</label>
+            <label class="form-label fw-bold"><?= t('tickets_related_asset_optional') ?></label>
             <select name="asset_id" class="form-select select-soft">
-              <option value="">— لا يوجد / مشكلة عامة —</option>
+              <option value=""><?= t('tickets_no_asset_general') ?></option>
               <?php if (!empty($data['assets'])): ?>
                 <?php foreach ($data['assets'] as $asset): ?>
                   <?php
@@ -165,11 +165,11 @@ $priorityOptions = [
           </div>
 
           <div class="col-12">
-            <label class="form-label fw-bold">عنوان المشكلة <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('tickets_subject_label') ?> <span class="text-danger">*</span></label>
             <input type="text"
                    name="subject"
                    class="form-control input-soft <?= !empty($data['subject_err']) ? 'is-invalid' : '' ?>"
-                   placeholder="مثال: تعطل طابعة مكتب 204 أو انقطاع الشبكة في معمل 1"
+                   placeholder="<?= t('tickets_subject_placeholder') ?>"
                    value="<?= h($data['subject'] ?? '') ?>"
                    required>
             <?php if (!empty($data['subject_err'])): ?>
@@ -178,11 +178,11 @@ $priorityOptions = [
           </div>
 
           <div class="col-12">
-            <label class="form-label fw-bold">وصف المشكلة <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('tickets_description_label') ?> <span class="text-danger">*</span></label>
             <textarea name="description"
                       class="form-control input-soft <?= !empty($data['description_err']) ? 'is-invalid' : '' ?>"
                       rows="5"
-                      placeholder="اشرح تفاصيل المشكلة ومتى بدأت وأي رسالة خطأ ظهرت..."
+                      placeholder="<?= t('tickets_description_placeholder') ?>"
                       required><?= h($data['description'] ?? '') ?></textarea>
             <?php if (!empty($data['description_err'])): ?>
               <div class="invalid-feedback d-block"><?= h($data['description_err']) ?></div>
@@ -193,10 +193,10 @@ $priorityOptions = [
 
         <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
           <button type="submit" class="btn btn-primary btn-soft">
-            <i class="bi bi-send ms-1"></i> إرسال التذكرة
+            <i class="bi bi-send ms-1"></i> <?= t('tickets_submit') ?>
           </button>
           <a href="<?= h($urlRoot . '/index.php?page=tickets/index') ?>" class="btn btn-light border btn-soft">
-            إلغاء
+            <?= t('tickets_cancel') ?>
           </a>
         </div>
 

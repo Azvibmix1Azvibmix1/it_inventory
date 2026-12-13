@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>تقييم خدمة الدعم الفني</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css" rel="stylesheet">
+  <title><?= t('surveys_rate_title') ?></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap<?= currentLang() === 'ar' ? '.rtl' : '' ?>.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <style>
     body {
@@ -57,30 +57,30 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
 <div class="survey-card text-center">
   <?php if ($invalid) { ?>
     <div class="text-danger fs-1 mb-2"><i class="bi bi-exclamation-octagon"></i></div>
-    <h4 class="fw-bold mb-2">رابط التقييم غير صالح</h4>
-    <p class="text-muted small mb-4">تأكد من فتح الرابط الصحيح المرسل إليك عبر البريد الإلكتروني أو من صفحة التذكرة.</p>
-    <a href="index.php" class="btn btn-primary px-4" style="border-radius: 12px;">العودة للنظام</a>
+    <h4 class="fw-bold mb-2"><?= t('surveys_rate_invalid_title') ?></h4>
+    <p class="text-muted small mb-4"><?= t('surveys_rate_invalid_text') ?></p>
+    <a href="index.php" class="btn btn-primary px-4" style="border-radius: 12px;"><?= t('surveys_rate_back') ?></a>
   <?php } else { ?>
     <div class="mb-3">
       <span class="badge bg-primary-subtle text-primary border px-3 py-2 rounded-pill">
-        <i class="bi bi-ticket-perforated ms-1"></i> تذكرة رقم #<?= (int)$survey->ticket_id ?>
+        <i class="bi bi-ticket-perforated ms-1"></i> <?= t('surveys_rate_ticket_no', ['id' => (int)$survey->ticket_id]) ?>
       </span>
     </div>
 
-    <h4 class="fw-bold mb-1">كيف كانت تجربتك مع الدعم الفني؟</h4>
+    <h4 class="fw-bold mb-1"><?= t('surveys_rate_question') ?></h4>
     <p class="text-muted small mb-4">
-      بخصوص: <strong><?= htmlspecialchars((string)($survey->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
+      <?= t('surveys_rate_about') ?> <strong><?= htmlspecialchars((string)($survey->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
     </p>
 
     <?php if ($saved) { ?>
       <div class="alert alert-success rounded-4 py-3 mb-4">
         <i class="bi bi-check-circle-fill fs-3 d-block mb-1"></i>
-        <strong>شكراً لك! تم استلام تقييمك بنجاح.</strong>
-        <div class="small mt-1">ملاحظاتك تساعدنا نرفع جودة الخدمة باستمرار.</div>
+        <strong><?= t('surveys_rate_saved_title') ?></strong>
+        <div class="small mt-1"><?= t('surveys_rate_saved_text') ?></div>
       </div>
     <?php } elseif ($survey->rating !== null) { ?>
       <div class="alert alert-info rounded-4 py-2 small mb-3">
-        <i class="bi bi-star-fill text-warning ms-1"></i> تم تسجيل تقييمك بـ <strong><?= (int)$survey->rating ?> من 5</strong> — يمكنك إضافة ملاحظة أو تعديل تقييمك أدناه:
+        <i class="bi bi-star-fill text-warning ms-1"></i> <?= t('surveys_rate_recorded') ?> <strong><?= t('surveys_rate_of_5', ['rating' => (int)$survey->rating]) ?></strong> <?= t('surveys_rate_recorded_tail') ?>
       </div>
     <?php } ?>
 
@@ -105,13 +105,13 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
       <div class="small fw-bold text-primary mb-4" id="ratingText" style="min-height: 20px;"></div>
 
       <div class="text-end mb-4">
-        <label class="form-label small fw-bold">ملاحظات أو مقترحات إضافية (اختياري)</label>
+        <label class="form-label small fw-bold"><?= t('surveys_rate_notes_label') ?></label>
         <textarea name="comment" class="form-control" rows="3" style="border-radius: 12px;"
-                  placeholder="اكتب رأيك في سرعة الاستجابة أو تعامل الفني..."><?= htmlspecialchars((string)($survey->comment ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
+                  placeholder="<?= t('surveys_rate_notes_placeholder') ?>"><?= htmlspecialchars((string)($survey->comment ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
       </div>
 
       <button type="submit" class="btn btn-primary w-100 py-2 fw-bold" style="border-radius: 12px;">
-        <i class="bi bi-send-check ms-1"></i> اعتماد التقييم
+        <i class="bi bi-send-check ms-1"></i> <?= t('surveys_rate_submit') ?>
       </button>
     </form>
   <?php } ?>
@@ -125,11 +125,11 @@ document.addEventListener('DOMContentLoaded', function () {
   if (!btns.length || !input) return;
 
   const names = {
-    1: '1 / 5 — غير راضٍ أبداً',
-    2: '2 / 5 — غير راضٍ',
-    3: '3 / 5 — مقبول',
-    4: '4 / 5 — جيد جداً',
-    5: '5 / 5 — ممتاز وخدمة رائعة'
+    1: <?= json_encode(t('surveys_rate_1'), JSON_UNESCAPED_UNICODE) ?>,
+    2: <?= json_encode(t('surveys_rate_2'), JSON_UNESCAPED_UNICODE) ?>,
+    3: <?= json_encode(t('surveys_rate_3'), JSON_UNESCAPED_UNICODE) ?>,
+    4: <?= json_encode(t('surveys_rate_4'), JSON_UNESCAPED_UNICODE) ?>,
+    5: <?= json_encode(t('surveys_rate_5'), JSON_UNESCAPED_UNICODE) ?>
   };
 
   function render(val) {
@@ -137,7 +137,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const v = parseInt(b.getAttribute('data-val'), 10);
       b.classList.toggle('active', v <= val);
     });
-    if (label) label.textContent = names[val] || 'اختر عدد النجوم';
+    if (label) label.textContent = names[val] || <?= json_encode(t('surveys_rate_choose'), JSON_UNESCAPED_UNICODE) ?>;
   }
 
   btns.forEach(b => {

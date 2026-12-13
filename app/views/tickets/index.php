@@ -43,10 +43,10 @@ if (!function_exists('buildTicketsUrl')) {
 if (!function_exists('statusUi')) {
   function statusUi(string $st): array {
     $st = trim($st);
-    if ($st === 'Open')        return ['info',  'مفتوحة',       'bi-circle-fill'];
-    if ($st === 'In Progress') return ['warn',  'قيد المعالجة',  'bi-arrow-repeat'];
-    if ($st === 'Resolved')    return ['ok',    'تم الحل',       'bi-check2-circle'];
-    if ($st === 'Closed')      return ['muted', 'مغلقة',         'bi-lock-fill'];
+    if ($st === 'Open')        return ['info',  t('tickets_status_open'),        'bi-circle-fill'];
+    if ($st === 'In Progress') return ['warn',  t('tickets_status_in_progress'), 'bi-arrow-repeat'];
+    if ($st === 'Resolved')    return ['ok',    t('tickets_status_resolved'),    'bi-check2-circle'];
+    if ($st === 'Closed')      return ['muted', t('tickets_status_closed'),      'bi-lock-fill'];
     return ['info', ($st ?: '—'), 'bi-circle-fill'];
   }
 }
@@ -54,10 +54,10 @@ if (!function_exists('statusUi')) {
 if (!function_exists('priorityUi')) {
   function priorityUi(string $pr): array {
     $pr = trim($pr);
-    if ($pr === 'Critical') return ['urgent', 'حرجة',   'bi-fire'];
-    if ($pr === 'High')     return ['high',   'عالية',  'bi-exclamation-triangle-fill'];
-    if ($pr === 'Medium')   return ['medium', 'متوسطة', 'bi-dash-circle'];
-    if ($pr === 'Low')      return ['muted',  'منخفضة', 'bi-arrow-down-circle'];
+    if ($pr === 'Critical') return ['urgent', t('tickets_priority_critical'), 'bi-fire'];
+    if ($pr === 'High')     return ['high',   t('tickets_priority_high'),     'bi-exclamation-triangle-fill'];
+    if ($pr === 'Medium')   return ['medium', t('tickets_priority_medium'),   'bi-dash-circle'];
+    if ($pr === 'Low')      return ['muted',  t('tickets_priority_low'),      'bi-arrow-down-circle'];
     return ['muted', ($pr ?: '—'), 'bi-dash-circle'];
   }
 }
@@ -66,15 +66,15 @@ if (!function_exists('teamLabel')) {
   function teamLabel(string $team): string {
     $key = strtolower(trim($team));
     $map = [
-      'network'     => 'الشبكات',
-      'field_it'    => 'الدعم الميداني',
-      'electricity' => 'الكهرباء',
-      'maintenance' => 'الصيانة',
-      'software'    => 'البرمجيات',
-      'hardware'    => 'العتاد والأجهزة',
-      'security'    => 'أمن المعلومات',
-      'support'     => 'الدعم الفني',
-      'it'          => 'تقنية المعلومات',
+      'network'     => t('tickets_team_network'),
+      'field_it'    => t('tickets_team_field_it'),
+      'electricity' => t('tickets_team_electricity'),
+      'maintenance' => t('tickets_team_maintenance'),
+      'software'    => t('tickets_team_software'),
+      'hardware'    => t('tickets_team_hardware'),
+      'security'    => t('tickets_team_security'),
+      'support'     => t('tickets_team_support'),
+      'it'          => t('tickets_team_it'),
     ];
     return $map[$key] ?? ($team !== '' ? $team : '—');
   }
@@ -101,17 +101,17 @@ $total = (int)($pagination['total'] ?? 0);
 
 // Options (القيمة بالإنجليزية للخلفية والعرض بالعربية)
 $statusOptions = [
-  'Open'        => 'مفتوحة',
-  'In Progress' => 'قيد المعالجة',
-  'Resolved'    => 'تم الحل',
-  'Closed'      => 'مغلقة',
+  'Open'        => t('tickets_status_open'),
+  'In Progress' => t('tickets_status_in_progress'),
+  'Resolved'    => t('tickets_status_resolved'),
+  'Closed'      => t('tickets_status_closed'),
 ];
 
 $priorityOptions = [
-  'Critical' => 'حرجة',
-  'High'     => 'عالية',
-  'Medium'   => 'متوسطة',
-  'Low'      => 'منخفضة',
+  'Critical' => t('tickets_priority_critical'),
+  'High'     => t('tickets_priority_high'),
+  'Medium'   => t('tickets_priority_medium'),
+  'Low'      => t('tickets_priority_low'),
 ];
 
 // URLs
@@ -124,14 +124,14 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-ticket-perforated text-primary ms-2"></i> التذاكر والدعم الفني
+        <i class="bi bi-ticket-perforated text-primary ms-2"></i> <?= t('tickets_index_title') ?>
       </h1>
-      <div class="page-sub">متابعة الطلبات، المسؤولين، والمرفقات بشكل سريع.</div>
+      <div class="page-sub"><?= t('tickets_index_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <a class="btn btn-primary btn-soft" href="<?= h($addUrl) ?>">
-        <i class="bi bi-plus-lg ms-1"></i> فتح تذكرة جديدة
+        <i class="bi bi-plus-lg ms-1"></i> <?= t('tickets_new') ?>
       </a>
     </div>
   </div>
@@ -142,7 +142,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
       <div class="cardx-title">
-        <i class="bi bi-funnel text-primary ms-1"></i> بحث وفلترة
+        <i class="bi bi-funnel text-primary ms-1"></i> <?= t('tickets_search_filter') ?>
       </div>
 
       <form method="get" class="filters">
@@ -150,10 +150,10 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
         <input type="hidden" name="p" value="1">
 
         <input class="form-control input-soft" name="q" value="<?= h($q) ?>"
-               placeholder="بحث (رقم/عنوان/وصف/أصل/اسم)">
+               placeholder="<?= t('tickets_search_placeholder') ?>">
 
         <select class="form-select select-soft" name="status">
-          <option value="">كل الحالات</option>
+          <option value=""><?= t('tickets_all_statuses') ?></option>
           <?php foreach ($statusOptions as $val => $lbl): ?>
             <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
               <?= h($lbl) ?>
@@ -162,7 +162,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
         </select>
 
         <select class="form-select select-soft" name="priority">
-          <option value="">كل الأولويات</option>
+          <option value=""><?= t('tickets_all_priorities') ?></option>
           <?php foreach ($priorityOptions as $val => $lbl): ?>
             <option value="<?= h($val) ?>" <?= $priority === $val ? 'selected' : '' ?>>
               <?= h($lbl) ?>
@@ -171,7 +171,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
         </select>
 
         <select class="form-select select-soft" name="team">
-          <option value="">كل الأقسام</option>
+          <option value=""><?= t('tickets_all_teams') ?></option>
           <?php foreach ($teamsList as $t): ?>
             <?php
               $val = is_object($t) ? (string)($t->team ?? $t->name ?? '') : (string)$t;
@@ -184,7 +184,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
         </select>
 
         <select class="form-select select-soft" name="assigned_to">
-          <option value="">كل المسؤولين</option>
+          <option value=""><?= t('tickets_all_assignees') ?></option>
           <?php foreach ($usersList as $u): ?>
             <?php
               $uid  = is_object($u) ? (string)($u->id ?? '') : (string)($u['id'] ?? '');
@@ -199,11 +199,11 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
         <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
           <button class="btn btn-primary btn-soft" type="submit">
-            <i class="bi bi-search ms-1"></i> تطبيق
+            <i class="bi bi-search ms-1"></i> <?= t('tickets_apply') ?>
           </button>
           <a class="btn btn-light border btn-soft"
              href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'p' => 1])) ?>">
-            <i class="bi bi-x-circle ms-1"></i> مسح
+            <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
           </a>
         </div>
       </form>
@@ -217,19 +217,19 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
         <table class="table table-hover tablex mb-0">
           <thead>
             <tr>
-              <th>رقم</th>
-              <th>الموضوع</th>
-              <th>صاحب الطلب</th>
-              <th>المطلوبة لـ</th>
-              <th>المسؤول</th>
-              <th>الأصل</th>
-              <th>القسم</th>
-              <th>الحالة</th>
-              <th>الأولوية</th>
-              <th class="text-center"><i class="bi bi-chat-dots ms-1"></i>تحديثات</th>
-              <th class="text-center"><i class="bi bi-paperclip ms-1"></i>مرفقات</th>
-              <th>آخر تحديث</th>
-              <th class="text-center no-print">إجراءات</th>
+              <th><?= t('tickets_col_number') ?></th>
+              <th><?= t('tickets_col_subject') ?></th>
+              <th><?= t('tickets_col_requester') ?></th>
+              <th><?= t('tickets_col_requested_for') ?></th>
+              <th><?= t('tickets_col_assignee') ?></th>
+              <th><?= t('tickets_col_asset') ?></th>
+              <th><?= t('tickets_col_team') ?></th>
+              <th><?= t('tickets_col_status') ?></th>
+              <th><?= t('tickets_col_priority') ?></th>
+              <th class="text-center"><i class="bi bi-chat-dots ms-1"></i><?= t('tickets_col_updates') ?></th>
+              <th class="text-center"><i class="bi bi-paperclip ms-1"></i><?= t('tickets_col_attachments') ?></th>
+              <th><?= t('tickets_col_last_update') ?></th>
+              <th class="text-center no-print"><?= t('tickets_col_actions') ?></th>
             </tr>
           </thead>
           <tbody>
@@ -237,7 +237,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
               <tr>
                 <td colspan="13" class="text-center td-muted py-5">
                   <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
-                  لا توجد تذاكر حالياً.
+                  <?= t('tickets_empty') ?>
                 </td>
               </tr>
             <?php else: ?>
@@ -251,7 +251,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
                   $requester = (string)($ticket->user_name ?? $ticket->requester_name ?? '—');
                   $forName   = (string)($ticket->requested_for_name ?? '—');
-                  $assigned  = (string)($ticket->assigned_to_name ?? 'غير مسند');
+                  $assigned  = (string)($ticket->assigned_to_name ?? t('tickets_unassigned'));
 
                   $dept     = (string)($ticket->department ?? ($ticket->team ?? ''));
                   $assetTag = (string)($ticket->asset_tag ?? '—');
@@ -308,7 +308,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
                   <td class="td-muted text-nowrap small" dir="ltr"><?= h($dt) ?></td>
 
                   <td class="text-center no-print">
-                    <a class="icon-btn" href="<?= h($showUrl) ?>" title="عرض التفاصيل">
+                    <a class="icon-btn" href="<?= h($showUrl) ?>" title="<?= t('tickets_view_details') ?>">
                       <i class="bi bi-eye"></i>
                     </a>
                   </td>
@@ -323,7 +323,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
     <!-- Pagination -->
     <div class="cardx-body border-top d-flex align-items-center justify-content-between flex-wrap gap-2 no-print">
       <div class="td-muted fw-bold small">
-        الإجمالي: <?= $total ?> — صفحة <?= $page ?> من <?= $pages ?>
+        <?= t('tickets_pagination', ['total' => $total, 'page' => $page, 'pages' => $pages]) ?>
       </div>
 
       <div class="d-flex gap-2">
@@ -332,12 +332,12 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
         <a class="btn btn-light border btn-soft btn-sm <?= $page <= 1 ? 'disabled' : '' ?>"
            href="<?= h(buildTicketsUrl(['p' => $prev])) ?>">
-          <i class="bi bi-chevron-right ms-1"></i> السابق
+          <i class="bi bi-chevron-right ms-1"></i> <?= t('tickets_prev') ?>
         </a>
 
         <a class="btn btn-light border btn-soft btn-sm <?= $page >= $pages ? 'disabled' : '' ?>"
            href="<?= h(buildTicketsUrl(['p' => $next])) ?>">
-          التالي <i class="bi bi-chevron-left me-1"></i>
+          <?= t('tickets_next') ?> <i class="bi bi-chevron-left me-1"></i>
         </a>
       </div>
     </div>
