@@ -267,9 +267,13 @@ class Backup
 
         // بثّ الصفوف بدون تحميلها كلها في الذاكرة
         $buffered = null;
-        if (defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY')) {
-            $buffered = $pdo->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
-            $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+        // PHP 8.5+: الثابت انتقل إلى Pdo\Mysql، والقديم يعطي تحذير إهمال
+        $bufferedAttr = defined('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY')
+            ? constant('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY')
+            : (defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY') ? PDO::MYSQL_ATTR_USE_BUFFERED_QUERY : null);
+        if ($bufferedAttr !== null) {
+            $buffered = $pdo->getAttribute($bufferedAttr);
+            $pdo->setAttribute($bufferedAttr, false);
         }
 
         try {
@@ -302,8 +306,8 @@ class Backup
                 $write($prefix . implode(",\n", $batch) . ";\n");
             }
         } finally {
-            if ($buffered !== null) {
-                $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $buffered);
+            if ($buffered !== null && $bufferedAttr !== null) {
+                $pdo->setAttribute($bufferedAttr, $buffered);
             }
         }
 
