@@ -240,7 +240,19 @@ document.addEventListener('DOMContentLoaded', function () {
     const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
       .filter(k => !k.startsWith('_') && !['المضافة', 'المسحوبة'].includes(k));
 
-    const splitList = v => (!v || v === 'لا يوجد') ? [] : String(v).split(/[,،]/).map(x => x.trim()).filter(Boolean);
+    const permLabels = {
+      'assets.view':'الأصول: عرض','assets.create':'الأصول: إضافة','assets.edit':'الأصول: تعديل','assets.delete':'الأصول: حذف','assets.assign':'الأصول: تعيين عهدة',
+      'tickets.view':'التذاكر: عرض','tickets.create':'التذاكر: إضافة','tickets.edit':'التذاكر: تعديل','tickets.delete':'التذاكر: حذف','tickets.assign':'التذاكر: إسناد وإغلاق',
+      'spare_parts.view':'قطع الغيار: عرض','spare_parts.create':'قطع الغيار: إضافة','spare_parts.edit':'قطع الغيار: تعديل','spare_parts.delete':'قطع الغيار: حذف','spare_parts.adjust':'قطع الغيار: صرف وتوريد',
+      'licenses.view':'التراخيص: عرض','licenses.create':'التراخيص: إضافة','licenses.edit':'التراخيص: تعديل','licenses.delete':'التراخيص: حذف','licenses.assign':'التراخيص: تفعيل وسحب مقعد',
+      'stocktake.view':'الجرد: عرض','stocktake.create':'الجرد: بدء جلسة','stocktake.edit':'الجرد: مسح QR','stocktake.delete':'الجرد: حذف','stocktake.complete':'الجرد: إكمال واعتماد',
+      'import.view':'الاستيراد: عرض','import.create':'الاستيراد: رفع ومعاينة','import.commit':'الاستيراد: اعتماد',
+      'reports.view':'التقارير: عرض والسجل','reports.export':'التقارير: تصدير Excel',
+      'locations.view':'المواقع: عرض','locations.create':'المواقع: إضافة','locations.edit':'المواقع: تعديل','locations.delete':'المواقع: حذف',
+      'users.view':'المستخدمون: عرض','users.create':'المستخدمون: إضافة','users.edit':'المستخدمون: تعديل','users.delete':'المستخدمون: حذف',
+      'settings.view':'الإعدادات: عرض','settings.edit':'الإعدادات: تعديل','settings.roles':'الإعدادات: إدارة الأدوار والصلاحيات'
+    };
+    const splitList = v => (!v || v === 'لا يوجد') ? [] : String(v).split(/[,،]/).map(x => x.trim()).filter(Boolean).map(x => permLabels[x] || x);
     const added = splitList(after['المضافة']);
     const removed = splitList(before['المسحوبة']);
 
