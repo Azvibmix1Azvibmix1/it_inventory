@@ -45,15 +45,33 @@ class ActionLog
                 $this->db->resultSet() ?: []
             );
 
-            if (!in_array('before_data', $cols, true)) {
-                $this->db->query("ALTER TABLE `system_actions` ADD COLUMN `before_data` LONGTEXT NULL AFTER `note`");
-                $this->db->execute();
+            // إكمال أي أعمدة ناقصة لو الجدول موجود من نسخة قديمة ببنية مختلفة
+            $wanted = [
+                'module' => "VARCHAR(50) NOT NULL DEFAULT 'system'",
+                'action_type' => "VARCHAR(50) NOT NULL DEFAULT 'update'",
+                'item_id' => 'INT NULL',
+                'item_name' => 'VARCHAR(255) NULL',
+                'qty_before' => 'INT NULL',
+                'qty_after' => 'INT NULL',
+                'qty_delta' => 'INT NULL',
+                'location_id' => 'INT NULL',
+                'location_name' => 'VARCHAR(190) NULL',
+                'user_id' => 'INT NULL',
+                'user_name' => 'VARCHAR(190) NULL',
+                'note' => 'TEXT NULL',
+                'before_data' => 'LONGTEXT NULL',
+                'after_data' => 'LONGTEXT NULL',
+                'created_at' => 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
+            ];
+            foreach ($wanted as $col => $def) {
+                if (!in_array($col, $cols, true)) {
+                    $this->db->query("ALTER TABLE `system_actions` ADD COLUMN `{$col}` {$def}");
+                    $this->db->execute();
+                }
             }
-            if (!in_array('after_data', $cols, true)) {
-                $this->db->query("ALTER TABLE `system_actions` ADD COLUMN `after_data` LONGTEXT NULL AFTER `before_data`");
-                $this->db->execute();
-            }
-        } catch (Throwable $e) {}
+        } catch (Throwable $e) {
+            error_log('[ActionLog::ensureTable] ' . $e->getMessage());
+        }
     }
 
     public static function record(array $data): bool
@@ -100,6 +118,7 @@ class ActionLog
 
             return (bool)$inst->db->execute();
         } catch (Throwable $e) {
+            error_log('[ActionLog::record] ' . $e->getMessage());
             return false;
         }
     }
@@ -210,6 +229,7 @@ class ActionLog
             }
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
+            error_log('[ActionLog::getFiltered] ' . $e->getMessage());
             return [];
         }
     }
