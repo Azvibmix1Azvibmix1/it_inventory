@@ -683,7 +683,15 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
                      alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
                      class="topbar-user-avatar">
                 <span class="topbar-user-greeting d-none d-sm-inline">
-                  <?= t('nav.greeting', ['name' => '<strong>' . htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') . '</strong>']) ?>
+                  <?php
+                    // الاسم الأول فقط في التحية (مع مراعاة الأسماء المركبة مثل عبد العزيز)
+                    $nameParts = preg_split('/\s+/u', trim((string)$userName)) ?: [];
+                    $firstName = $nameParts[0] ?? (string)$userName;
+                    if (in_array($firstName, ['عبد', 'عبدال'], true) && isset($nameParts[1])) {
+                        $firstName .= ' ' . $nameParts[1];
+                    }
+                  ?>
+                  <?= t('nav.greeting', ['name' => '<strong>' . htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8') . '</strong>']) ?>
                 </span>
               </a>
 
