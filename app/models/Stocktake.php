@@ -93,15 +93,15 @@ class Stocktake
     {
         $session = $this->getSessionById($sessionId);
         if (!$session) {
-            return ['ok' => false, 'type' => 'error', 'message' => 'جلسة الجرد غير موجودة'];
+            return ['ok' => false, 'type' => 'error', 'message' => (function_exists('t') ? t('msg_stocktake_not_found') : 'جلسة الجرد غير موجودة')];
         }
         if (($session->status ?? '') !== 'active') {
-            return ['ok' => false, 'type' => 'error', 'message' => 'هذه الجلسة مغلقة ومعتمدة مسبقاً'];
+            return ['ok' => false, 'type' => 'error', 'message' => (function_exists('t') ? t('msg_stocktake_session_closed') : 'هذه الجلسة مغلقة ومعتمدة مسبقاً')];
         }
 
         $code = trim($rawCode);
         if ($code === '') {
-            return ['ok' => false, 'type' => 'error', 'message' => 'الرمز الممسوح فارغ'];
+            return ['ok' => false, 'type' => 'error', 'message' => (function_exists('t') ? t('msg_stocktake_code_empty') : 'الرمز الممسوح فارغ')];
         }
 
         // 1) استخراج ID إذا كان الرمز عبارة عن رابط QR من ملصقات النظام (?page=assets/show&id=15)
@@ -136,12 +136,12 @@ class Stocktake
             return [
                 'ok'      => false,
                 'type'    => 'error',
-                'message' => 'لم يتم العثور على أي جهاز مطابق للرمز: ' . $code,
+                'message' => (function_exists('t') ? t('msg_stocktake_device_not_found_code', ['code' => $code]) : 'لم يتم العثور على أي جهاز مطابق للرمز: ' . $code),
             ];
         }
 
         $assetId    = (int)$asset->id;
-        $assetName  = trim(($asset->brand ?? '') . ' ' . ($asset->model ?? '')) ?: ($asset->type ?? 'جهاز');
+        $assetName  = trim(($asset->brand ?? '') . ' ' . ($asset->model ?? '')) ?: ($asset->type ?? (function_exists('t') ? t('msg_stocktake_device') : 'جهاز'));
         $assetTag   = (string)($asset->asset_tag ?? '');
         $assetLocId = (int)($asset->location_id ?? 0);
         $sessLocId  = (int)($session->location_id ?? 0);
@@ -157,13 +157,13 @@ class Stocktake
             return [
                 'ok'      => true,
                 'type'    => 'duplicate',
-                'message' => "تم مسح هذا الجهاز مسبقاً: {$assetName} [{$assetTag}]",
+                'message' => (function_exists('t') ? t('msg_stocktake_already_scanned', ['name' => $assetName, 'tag' => $assetTag]) : "تم مسح هذا الجهاز مسبقاً: {$assetName} [{$assetTag}]"),
                 'asset'   => [
                     'id'            => $assetId,
                     'name'          => $assetName,
                     'tag'           => $assetTag,
                     'serial'        => (string)($asset->serial_no ?? '-'),
-                    'location_name' => (string)($asset->location_name ?? 'غير محدد'),
+                    'location_name' => (string)($asset->location_name ?? (function_exists('t') ? t('msg_stocktake_unspecified') : 'غير محدد')),
                     'is_misplaced'  => $isMisplaced,
                 ],
             ];
@@ -180,8 +180,8 @@ class Stocktake
         $this->db->execute();
 
         $msg = $isMisplaced
-            ? "تم المسح ⚠️ (تنبيه: الجهاز مسجل في موقع آخر: " . ($asset->location_name ?? 'غير محدد') . ")"
-            : "تم تسجيل الجهاز بنجاح: {$assetName}";
+            ? (function_exists('t') ? t('msg_stocktake_scanned_wrong_location', ['location' => ($asset->location_name ?? t('msg_stocktake_unspecified'))]) : "تم المسح ⚠️ (تنبيه: الجهاز مسجل في موقع آخر: " . ($asset->location_name ?? 'غير محدد') . ")")
+            : (function_exists('t') ? t('msg_stocktake_scanned_ok', ['name' => $assetName]) : "تم تسجيل الجهاز بنجاح: {$assetName}");
 
         return [
             'ok'      => true,
@@ -192,7 +192,7 @@ class Stocktake
                 'name'          => $assetName,
                 'tag'           => $assetTag,
                 'serial'        => (string)($asset->serial_no ?? '-'),
-                'location_name' => (string)($asset->location_name ?? 'غير محدد'),
+                'location_name' => (string)($asset->location_name ?? (function_exists('t') ? t('msg_stocktake_unspecified') : 'غير محدد')),
                 'is_misplaced'  => $isMisplaced,
             ],
         ];

@@ -29,7 +29,7 @@ class UsersController extends Controller
         } elseif ($role === 'manager') {
             $users = $this->userModel->getUsersByManager((int)($_SESSION['user_id'] ?? 0));
         } else {
-            flash('access_denied', 'ليس لديك صلاحية لعرض المستخدمين', 'alert alert-danger');
+            flash('access_denied', t('msg_user_no_perm_view'), 'alert alert-danger');
             redirect('index.php?page=dashboard');
             exit;
         }
@@ -96,27 +96,27 @@ class UsersController extends Controller
                 $data['username'] = $base ?: ('user_' . time());
             }
 
-            if ($data['username'] === '') $data['username_err'] = 'اسم المستخدم مطلوب';
-            if ($data['name'] === '')     $data['name_err']     = 'الرجاء إدخال الاسم';
-            if ($data['email'] === '')    $data['email_err']    = 'الرجاء إدخال البريد الإلكتروني';
+            if ($data['username'] === '') $data['username_err'] = t('msg_user_username_required');
+            if ($data['name'] === '')     $data['name_err']     = t('msg_user_name_enter');
+            if ($data['email'] === '')    $data['email_err']    = t('msg_user_email_enter');
             if ($data['email_err'] === '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-                $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
+                $data['email_err'] = t('msg_user_email_format');
             }
-            if ($data['password'] === '') $data['password_err'] = 'الرجاء إدخال كلمة المرور';
+            if ($data['password'] === '') $data['password_err'] = t('msg_user_password_enter');
 
             if ($data['email'] !== '' && $this->userModel->findUserByEmail($data['email'])) {
-                $data['email_err'] = 'هذا البريد مسجل مسبقاً';
+                $data['email_err'] = t('msg_user_email_exists');
             }
 
             if ($data['password'] !== '' && strlen($data['password']) < 6) {
-                $data['password_err'] = 'كلمة المرور لازم تكون 6 أحرف على الأقل';
+                $data['password_err'] = t('msg_user_password_min6');
             }
 
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
                 $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
 
                 if ($this->userModel->register($data)) {
-                    flash('register_success', 'تم إضافة المستخدم بنجاح');
+                    flash('register_success', t('msg_user_added'));
                     redirect('index.php?page=users/index');
                     exit;
                 }
@@ -198,7 +198,7 @@ class UsersController extends Controller
 
         // حماية 1: منع غير المشرف العام من تعديل حساب مشرف عام
         if ($targetIsSuper && !$actorIsSuper) {
-            flash('access_denied', 'لا يمكنك تعديل حساب مشرف عام', 'alert alert-danger');
+            flash('access_denied', t('msg_user_edit_superadmin'), 'alert alert-danger');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -236,15 +236,15 @@ class UsersController extends Controller
                 'password_err' => ''
             ];
 
-            if ($data['username'] === '') $data['username_err'] = 'اسم المستخدم مطلوب';
-            if ($data['name'] === '')     $data['name_err']     = 'الاسم مطلوب';
-            if ($data['email'] === '')    $data['email_err']    = 'البريد مطلوب';
+            if ($data['username'] === '') $data['username_err'] = t('msg_user_username_required');
+            if ($data['name'] === '')     $data['name_err']     = t('msg_user_name_required');
+            if ($data['email'] === '')    $data['email_err']    = t('msg_user_email_required');
             if ($data['email_err'] === '' && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-                $data['email_err'] = 'صيغة البريد الإلكتروني غير صحيحة';
+                $data['email_err'] = t('msg_user_email_format');
             }
 
             if ($data['email_err'] === '' && $this->userModel->emailExistsForOtherUser($data['email'], $id)) {
-                $data['email_err'] = 'هذا البريد مسجل لمستخدم آخر';
+                $data['email_err'] = t('msg_user_email_exists_other');
             }
 
             if (!in_array($data['role'], $validSlugs, true)) {
@@ -267,7 +267,7 @@ class UsersController extends Controller
 
             // حماية 3: منع غير المشرف العام من منح صلاحية مشرف عام
             if (!$actorIsSuper && in_array($newNorm, ['superadmin', 'super_admin'], true)) {
-                flash('access_denied', 'حماية أمنية: لا يمكنك منح صلاحية المشرف العام', 'alert alert-danger');
+                flash('access_denied', t('msg_user_grant_superadmin'), 'alert alert-danger');
                 redirect('index.php?page=users/edit&id=' . $id);
                 exit;
             }
@@ -278,14 +278,14 @@ class UsersController extends Controller
                 $db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(REPLACE(COALESCE(role,''),'_','')) = 'superadmin'");
                 $superCount = (int)($db->single()->cnt ?? 0);
                 if ($superCount <= 1) {
-                    flash('user_message', 'حماية أمنية: لا يمكن تخفيض صلاحيات آخر مشرف عام في النظام', 'alert alert-danger');
+                    flash('user_message', t('msg_user_demote_last_superadmin'), 'alert alert-danger');
                     redirect('index.php?page=users/edit&id=' . $id);
                     exit;
                 }
             }
 
             if ($data['password'] !== '' && strlen($data['password']) < 6) {
-                $data['password_err'] = 'كلمة المرور لازم تكون 6 أحرف على الأقل';
+                $data['password_err'] = t('msg_user_password_min6');
             }
 
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
@@ -326,7 +326,7 @@ class UsersController extends Controller
                         $_SESSION['user_email'] = $data['email'];
                     }
 
-                    flash('user_message', 'تم تحديث البيانات بنجاح');
+                    flash('user_message', t('msg_user_updated'));
                     redirect('index.php?page=users/index');
                     exit;
                 }
@@ -368,7 +368,7 @@ class UsersController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            flash('user_message', 'طريقة الطلب غير صحيحة', 'alert alert-danger');
+            flash('user_message', t('msg_user_invalid_request'), 'alert alert-danger');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -385,7 +385,7 @@ class UsersController extends Controller
         }
 
         if ($id === (int)($_SESSION['user_id'] ?? 0)) {
-            flash('user_message', 'لا يمكنك تعطيل حسابك الشخصي', 'alert alert-warning');
+            flash('user_message', t('msg_user_disable_self'), 'alert alert-warning');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -411,7 +411,7 @@ class UsersController extends Controller
 
         // حماية 1: منع غير المشرف العام من تعطيل أو تفعيل حساب مشرف عام
         if ($targetIsSuper && !$actorIsSuper) {
-            flash('user_message', 'حماية أمنية: لا يمكنك تعطيل أو تعديل حالة حساب مشرف عام', 'alert alert-danger');
+            flash('user_message', t('msg_user_disable_superadmin'), 'alert alert-danger');
             redirect('index.php?page=users/index');
             exit;
         }
@@ -427,7 +427,7 @@ class UsersController extends Controller
                           AND COALESCE(is_active, 1) = 1");
             $activeSupers = (int)($db->single()->cnt ?? 0);
             if ($activeSupers <= 1) {
-                flash('user_message', 'حماية أمنية: لا يمكن تعطيل آخر مشرف عام نشط في النظام', 'alert alert-danger');
+                flash('user_message', t('msg_user_disable_last_superadmin'), 'alert alert-danger');
                 redirect('index.php?page=users/index');
                 exit;
             }
@@ -453,7 +453,7 @@ class UsersController extends Controller
                 );
             }
 
-            flash('user_message', $newVal ? 'تم تفعيل المستخدم بنجاح' : 'تم تعطيل المستخدم بنجاح');
+            flash('user_message', $newVal ? t('msg_user_activated') : t('msg_user_deactivated'));
             redirect('index.php?page=users/index');
             exit;
         }
@@ -496,13 +496,13 @@ class UsersController extends Controller
 
         $user = $id > 0 ? $this->userModel->getUserById($id) : null;
         if (!$user || (int)($user->is_active ?? 0) !== 2) {
-            flash('user_message', 'الطلب غير موجود أو تمت معالجته مسبقاً.', 'alert alert-warning');
+            flash('user_message', t('msg_user_request_gone'), 'alert alert-warning');
             redirect('index.php?page=users/requests');
             exit;
         }
 
         if ($this->userModel->approveUser($id, $role)) {
-            $roleAr   = ($role === 'manager') ? 'مدير' : 'موظف';
+            $roleAr   = ($role === 'manager') ? t('msg_user_role_manager') : t('msg_user_role_employee');
             $mailNote = '';
 
             $mailHelper = APPROOT . '/helpers/mail_helper.php';
@@ -515,16 +515,16 @@ class UsersController extends Controller
                         $role
                     );
                     if (!empty($res['ok'])) {
-                        $mailNote = ' وتم إرسال رسالة التفعيل إلى بريده الإلكتروني.';
+                        $mailNote = t('msg_user_mail_sent_note');
                     } else {
-                        $mailNote = ' (تم التفعيل، لكن لم يُرسل الإيميل: ' . ($res['error'] ?? '') . ')';
+                        $mailNote = t('msg_user_mail_failed_note', ['error' => ($res['error'] ?? '')]);
                     }
                 }
             }
 
-            flash('user_message', "تم قبول طلب «{$user->name}» ومنحه صلاحية ({$roleAr}).{$mailNote}", 'alert alert-success');
+            flash('user_message', t('msg_user_request_approved', ['name' => $user->name, 'role' => $roleAr, 'mail' => $mailNote]), 'alert alert-success');
         } else {
-            flash('user_message', 'حدث خطأ أثناء تفعيل الحساب.', 'alert alert-danger');
+            flash('user_message', t('msg_user_approve_error'), 'alert alert-danger');
         }
 
         redirect('index.php?page=users/requests');
@@ -547,9 +547,9 @@ class UsersController extends Controller
 
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0 && $this->userModel->rejectPendingUser($id)) {
-            flash('user_message', 'تم رفض الطلب وحذفه بنجاح.', 'alert alert-info');
+            flash('user_message', t('msg_user_request_rejected'), 'alert alert-info');
         } else {
-            flash('user_message', 'تعذر العثور على الطلب.', 'alert alert-warning');
+            flash('user_message', t('msg_user_request_not_found'), 'alert alert-warning');
         }
 
         redirect('index.php?page=users/requests');

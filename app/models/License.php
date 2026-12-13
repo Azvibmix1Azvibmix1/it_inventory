@@ -200,20 +200,20 @@ class License
     {
         $lic = $this->getById($licenseId);
         if (!$lic) {
-            return ['ok' => false, 'message' => 'الترخيص غير موجود'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_not_found') : 'الترخيص غير موجود')];
         }
 
         $used  = (int)($lic->used_seats ?? 0);
         $total = (int)($lic->total_seats ?? 1);
         if ($used >= $total) {
-            return ['ok' => false, 'message' => "اكتملت جميع مقاعد الترخيص ({$used}/{$total})، قم بفك مقعد من جهاز آخر أولاً"];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_seats_full', ['used' => $used, 'total' => $total]) : "اكتملت جميع مقاعد الترخيص ({$used}/{$total})، قم بفك مقعد من جهاز آخر أولاً")];
         }
 
         $this->db->query("SELECT id FROM license_assignments WHERE license_id = :lid AND asset_id = :aid LIMIT 1");
         $this->db->bind(':lid', $licenseId);
         $this->db->bind(':aid', $assetId);
         if ($this->db->single()) {
-            return ['ok' => false, 'message' => 'هذا الجهاز مربوط بنفس الترخيص مسبقاً'];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_device_already_linked') : 'هذا الجهاز مربوط بنفس الترخيص مسبقاً')];
         }
 
         $this->db->query("INSERT INTO license_assignments (license_id, asset_id, assigned_by)
@@ -223,9 +223,9 @@ class License
         $this->db->bind(':uid', ($userId && $userId > 0) ? $userId : null);
 
         if ($this->db->execute()) {
-            return ['ok' => true, 'message' => 'تم ربط الترخيص بالجهاز بنجاح'];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_license_linked') : 'تم ربط الترخيص بالجهاز بنجاح')];
         }
-        return ['ok' => false, 'message' => 'تعذر ربط الترخيص بالجهاز'];
+        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_link_failed') : 'تعذر ربط الترخيص بالجهاز')];
     }
 
     public function unassign(int $assignmentId)
