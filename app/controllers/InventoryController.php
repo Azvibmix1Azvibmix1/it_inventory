@@ -37,7 +37,7 @@ class LocationsController {
             ];
 
             if($this->locationModel->add($data)){
-                flash('location_msg', 'تم إضافة الموقع للهيكل التنظيمي');
+                flash('location_msg', t('msg_location_added_tree'));
                 redirect('index.php?page=locations');
             }
         } else {
@@ -49,7 +49,7 @@ class LocationsController {
         if($_SESSION['user_role'] != 'admin'){ redirect('index.php?page=locations'); }
         if(isset($_GET['id'])){
             if($this->locationModel->delete($_GET['id'])){
-                flash('location_msg', 'تم الحذف');
+                flash('location_msg', t('msg_deleted'));
                 redirect('index.php?page=locations');
             }
         }

@@ -136,7 +136,7 @@ class ImportController extends Controller
         }
 
         if (empty($_FILES['import_file']['tmp_name']) || !is_uploaded_file($_FILES['import_file']['tmp_name'])) {
-            flash('import_msg', 'الرجاء اختيار ملف Excel أو CSV أولاً', 'alert alert-danger');
+            flash('import_msg', t('msg_import_choose_file'), 'alert alert-danger');
             redirect('index.php?page=import/assets');
             return;
         }
@@ -147,14 +147,14 @@ class ImportController extends Controller
         $defaultLoc = (int)($_POST['default_location_id'] ?? 0);
 
         if (!in_array($ext, ['csv', 'xlsx', 'xls'], true)) {
-            flash('import_msg', 'صيغة الملف غير مدعومة. الصيغ المسموحة: xlsx, xls, csv', 'alert alert-danger');
+            flash('import_msg', t('msg_import_unsupported_format'), 'alert alert-danger');
             redirect('index.php?page=import/assets');
             return;
         }
 
         $rawRows = $this->parseSpreadsheetFile($tmpPath, $ext);
         if (count($rawRows) < 2) {
-            flash('import_msg', 'الملف فارغ أو لا يحتوي على صفوف بيانات تحت العناوين', 'alert alert-warning');
+            flash('import_msg', t('msg_import_empty_file'), 'alert alert-warning');
             redirect('index.php?page=import/assets');
             return;
         }
@@ -244,31 +244,31 @@ class ImportController extends Controller
             // فحص صحة الصف والتكرار ونطاق المواقع
             $issues = [];
             if ($type === '') {
-                $issues[] = 'نوع الجهاز (type) مطلوب';
+                $issues[] = t('msg_import_issue_type_required');
             }
             if ($resolvedLocId <= 0) {
-                $issues[] = 'الموقع غير محدد أو غير موجود';
+                $issues[] = t('msg_import_issue_location_missing');
             } elseif (is_array($cleanAllowedLocs) && !in_array($resolvedLocId, $cleanAllowedLocs, true)) {
-                $issues[] = 'الموقع خارج نطاق المواقع المصرح لك بها';
+                $issues[] = t('msg_import_issue_location_scope');
             }
 
             if ($serial !== '') {
                 $sKey = mb_strtolower($serial);
                 if (isset($existingSerials[$sKey])) {
-                    $issues[] = 'الرقم التسلسلي مسجل مسبقاً في النظام';
+                    $issues[] = t('msg_import_issue_serial_exists');
                 } elseif (isset($seenSerialsInFile[$sKey])) {
-                    $issues[] = 'الرقم التسلسلي مكرر داخل نفس الملف';
+                    $issues[] = t('msg_import_issue_serial_duplicate_file');
                 }
                 $seenSerialsInFile[$sKey] = true;
             }
 
             if ($mac !== '') {
                 if (!preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
-                    $issues[] = 'صيغة MAC غير صحيحة';
+                    $issues[] = t('msg_import_issue_mac_format');
                 } elseif (isset($existingMacs[$mac])) {
-                    $issues[] = 'عنوان MAC مسجل مسبقاً في النظام';
+                    $issues[] = t('msg_import_issue_mac_exists');
                 } elseif (isset($seenMacsInFile[$mac])) {
-                    $issues[] = 'عنوان MAC مكرر داخل نفس الملف';
+                    $issues[] = t('msg_import_issue_mac_duplicate_file');
                 }
                 $seenMacsInFile[$mac] = true;
             }
@@ -329,7 +329,7 @@ class ImportController extends Controller
 
         $preview = $_SESSION['import_assets_preview'] ?? null;
         if (!$preview || empty($preview['rows'])) {
-            flash('import_msg', 'لا توجد بيانات معاينة جاهزة للاستيراد', 'alert alert-warning');
+            flash('import_msg', t('msg_import_no_preview'), 'alert alert-warning');
             redirect('index.php?page=import/assets');
             return;
         }
@@ -391,7 +391,7 @@ class ImportController extends Controller
             ]);
         }
 
-        flash('import_msg', "تم استيراد ({$inserted}) جهاز بنجاح إلى النظام!", 'alert alert-success');
+        flash('import_msg', t('msg_import_done', ['count' => $inserted]), 'alert alert-success');
         redirect('index.php?page=assets/index');
     }
 

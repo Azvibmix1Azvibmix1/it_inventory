@@ -210,13 +210,13 @@ class TicketsController extends Controller
             ];
 
             if ($data['subject'] === '') {
-                $data['subject_err'] = 'الرجاء كتابة عنوان للمشكلة';
+                $data['subject_err'] = t('msg_ticket_subject_required');
             }
             if ($data['description'] === '') {
-                $data['description_err'] = 'الرجاء كتابة وصف تفصيلي';
+                $data['description_err'] = t('msg_ticket_description_required');
             }
             if ($data['contact_info'] === '') {
-                $data['contact_err'] = 'الرجاء كتابة رقم/تحويلة للتواصل';
+                $data['contact_err'] = t('msg_ticket_contact_required');
             }
 
             if ($data['subject_err'] === '' && $data['description_err'] === '' && $data['contact_err'] === '') {
@@ -234,7 +234,7 @@ class TicketsController extends Controller
                         ]);
                     }
 
-                    flash('ticket_msg', 'تم فتح التذكرة بنجاح');
+                    flash('ticket_msg', t('msg_ticket_created'));
                     redirect('index.php?page=tickets/index');
                     exit;
                 }
@@ -276,7 +276,7 @@ class TicketsController extends Controller
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
-            flash('access_denied', 'هذه التذكرة غير موجودة أو خارج نطاق المواقع المصرح لك بها', 'alert alert-danger');
+            flash('access_denied', t('msg_ticket_not_found_scope'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
         }
@@ -315,14 +315,14 @@ class TicketsController extends Controller
         $comment  = trim((string)($_POST['comment'] ?? ''));
 
         if ($ticketId <= 0 || $status === '') {
-            flash('ticket_msg', 'بيانات غير مكتملة', 'alert alert-danger');
+            flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
         }
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
-            flash('access_denied', 'لا تملك صلاحية تعديل هذه التذكرة', 'alert alert-danger');
+            flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
         }
@@ -332,7 +332,7 @@ class TicketsController extends Controller
 
         // إذا لم يملك المستخدم صلاحية تعديل التذاكر، نسمح له بإضافة تعليق فقط إذا كان طرفاً في التذكرة دون تغيير الحالة
         if (!$canEditOrAssign && $status !== (string)($ticket->status ?? '')) {
-            flash('access_denied', 'ليس لديك صلاحية تغيير حالة التذكرة أو إسنادها', 'alert alert-danger');
+            flash('access_denied', t('msg_ticket_no_perm_status_assign'), 'alert alert-danger');
             redirect('index.php?page=tickets/show&id=' . $ticketId);
             exit;
         }
@@ -406,9 +406,9 @@ class TicketsController extends Controller
                 );
             }
 
-            flash('ticket_msg', 'تم تحديث التذكرة بنجاح');
+            flash('ticket_msg', t('msg_ticket_updated'));
         } else {
-            flash('ticket_msg', 'حدث خطأ أثناء التحديث', 'alert alert-danger');
+            flash('ticket_msg', t('msg_ticket_update_error'), 'alert alert-danger');
         }
 
         redirect('index.php?page=tickets/show&id=' . $ticketId);
@@ -437,14 +437,14 @@ class TicketsController extends Controller
         $comment  = trim((string)($_POST['comment'] ?? ''));
 
         if ($ticketId <= 0 || $team === '') {
-            flash('ticket_msg', 'بيانات التصعيد غير مكتملة', 'alert alert-danger');
+            flash('ticket_msg', t('msg_ticket_escalation_incomplete'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
         }
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
-            flash('access_denied', 'لا تملك صلاحية التصعيد لهذه التذكرة', 'alert alert-danger');
+            flash('access_denied', t('msg_ticket_no_perm_escalate'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
         }
@@ -452,7 +452,7 @@ class TicketsController extends Controller
         if (method_exists($this->ticketModel, 'updateTeam')) {
             $this->ticketModel->updateTeam($ticketId, $team);
         } else {
-            flash('ticket_msg', 'ميزة التصعيد غير مفعلة في قاعدة البيانات حالياً', 'alert alert-warning');
+            flash('ticket_msg', t('msg_ticket_escalation_disabled'), 'alert alert-warning');
             redirect('index.php?page=tickets/show&id=' . $ticketId);
             exit;
         }
@@ -481,7 +481,7 @@ class TicketsController extends Controller
             ]);
         }
 
-        flash('ticket_msg', 'تم تصعيد التذكرة بنجاح');
+        flash('ticket_msg', t('msg_ticket_escalated'));
         redirect('index.php?page=tickets/show&id=' . $ticketId);
         exit;
     }
@@ -505,13 +505,13 @@ class TicketsController extends Controller
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
-            flash('access_denied', 'لا تملك صلاحية رفع مرفقات لهذه التذكرة', 'alert alert-danger');
+            flash('access_denied', t('msg_ticket_no_perm_upload'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
         }
 
         if (!isset($_FILES['files'])) {
-            flash('ticket_msg', 'لم يتم اختيار ملفات', 'alert alert-warning');
+            flash('ticket_msg', t('msg_ticket_no_files'), 'alert alert-warning');
             redirect('index.php?page=tickets/show&id=' . $ticketId);
             exit;
         }
@@ -555,9 +555,9 @@ class TicketsController extends Controller
         }
 
         if ($savedAny) {
-            flash('ticket_msg', 'تم رفع المرفقات بنجاح');
+            flash('ticket_msg', t('msg_ticket_attachments_uploaded'));
         } else {
-            flash('ticket_msg', 'لم يتم رفع أي ملف (تحقق من الامتدادات)', 'alert alert-warning');
+            flash('ticket_msg', t('msg_ticket_no_file_uploaded'), 'alert alert-warning');
         }
 
         redirect('index.php?page=tickets/show&id=' . $ticketId);

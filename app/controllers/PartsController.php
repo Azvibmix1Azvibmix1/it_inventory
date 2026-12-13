@@ -33,7 +33,7 @@ class PartsController {
             ];
 
             if($this->partModel->add($data)){
-                flash('part_msg', 'Part Added Successfully');
+                flash('part_msg', t('msg_part_added_simple'));
                 redirect('index.php?page=parts');
             }
         } else {
