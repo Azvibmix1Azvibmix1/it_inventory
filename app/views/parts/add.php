@@ -4,31 +4,31 @@
     <div class="col-md-8">
         <div class="card shadow-sm">
             <div class="card-header bg-primary text-white">
-                <i class="fa fa-boxes"></i> إضافة قطعة غيار جديدة
+                <i class="fa fa-boxes"></i> <?= t('parts_add_title') ?>
             </div>
             <div class="card-body">
                 <form action="<?php echo URLROOT; ?>/index.php?page=parts/add" method="post">
                     
                     <div class="mb-3">
-                        <label>اسم القطعة (Item Name)</label>
-                        <input type="text" name="name" class="form-control" placeholder="مثال: كابل HDMI" required>
+                        <label><?= t('parts_name_bilingual') ?></label>
+                        <input type="text" name="name" class="form-control" placeholder="<?= t('parts_name_example_placeholder') ?>" required>
                     </div>
 
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label>التصنيف (Category)</label>
+                            <label><?= t('parts_category_bilingual') ?></label>
                             <select name="category" class="form-select">
-                                <option value="Cables">كابلات وتوصيلات</option>
-                                <option value="Peripherals">ملحقات (فأرة، لوحة مفاتيح)</option>
-                                <option value="Components">قطع داخلية (RAM, HDD)</option>
-                                <option value="Consumables">استهلاكي (أحبار، ورق)</option>
-                                <option value="Other">أخرى</option>
+                                <option value="Cables"><?= t('parts_cat_cables') ?></option>
+                                <option value="Peripherals"><?= t('parts_cat_peripherals') ?></option>
+                                <option value="Components"><?= t('parts_cat_components') ?></option>
+                                <option value="Consumables"><?= t('parts_cat_consumables') ?></option>
+                                <option value="Other"><?= t('parts_cat_other') ?></option>
                             </select>
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label>مكان التخزين</label>
+                            <label><?= t('parts_storage_location') ?></label>
                             <select name="location_id" class="form-select">
-                                <option value="">-- مخزن عام --</option>
+                                <option value=""><?= t('parts_general_store') ?></option>
                                 <?php if(isset($data['locations'])): ?>
                                     <?php foreach($data['locations'] as $loc): ?>
                                         <option value="<?php echo $loc['id']; ?>"><?php echo $loc['name_en']; ?></option>
@@ -40,23 +40,23 @@
 
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label>الكمية الحالية</label>
+                            <label><?= t('parts_current_qty') ?></label>
                             <input type="number" name="quantity" class="form-control" value="1" required>
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label>حد التنبيه (Low Stock Alert)</label>
+                            <label><?= t('parts_low_alert_label') ?></label>
                             <input type="number" name="min_stock" class="form-control" value="5">
-                            <small class="text-muted">سينبهك النظام إذا قلت الكمية عن هذا الرقم</small>
+                            <small class="text-muted"><?= t('parts_low_alert_hint') ?></small>
                         </div>
                     </div>
 
                     <div class="mb-3">
-                        <label>وصف إضافي</label>
+                        <label><?= t('parts_extra_description') ?></label>
                         <textarea name="description" class="form-control" rows="3"></textarea>
                     </div>
 
                     <div class="d-grid">
-                        <button type="submit" class="btn btn-success">حفظ القطعة</button>
+                        <button type="submit" class="btn btn-success"><?= t('parts_save') ?></button>
                     </div>
                 </form>
             </div>

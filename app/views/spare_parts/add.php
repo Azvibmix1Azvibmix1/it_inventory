@@ -20,14 +20,14 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
   <div class="page-head">
     <div>
       <h1 class="page-title">
-        <i class="bi bi-plus-circle text-primary ms-2"></i> إضافة قطعة غيار جديدة
+        <i class="bi bi-plus-circle text-primary ms-2"></i> <?= t('parts_add_title') ?>
       </h1>
-      <div class="page-sub">تسجيل قطعة جديدة في المخزون مع تحديد الكمية والحد الأدنى للتنبيه.</div>
+      <div class="page-sub"><?= t('parts_add_sub') ?></div>
     </div>
 
     <div class="page-actions no-print">
       <a href="<?= h($urlRoot . '/index.php?page=spareParts/index') ?>" class="btn btn-light border btn-soft">
-        <i class="bi bi-arrow-right ms-1"></i> رجوع للقائمة
+        <i class="bi bi-arrow-right ms-1"></i> <?= t('parts_back_to_list') ?>
       </a>
     </div>
   </div>
@@ -43,10 +43,10 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
         <div class="row g-3">
 
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">اسم القطعة <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('parts_name') ?> <span class="text-danger">*</span></label>
             <input type="text" name="name"
                    class="form-control input-soft <?= !empty($data['name_err']) ? 'is-invalid' : '' ?>"
-                   placeholder="مثال: RAM 8GB DDR4"
+                   placeholder="<?= t('parts_name_placeholder') ?>"
                    value="<?= h($data['name'] ?? '') ?>"
                    required>
             <?php if (!empty($data['name_err'])): ?>
@@ -55,32 +55,32 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
           </div>
 
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">رقم القطعة (Part Number)</label>
+            <label class="form-label fw-bold"><?= t('parts_pn_label') ?></label>
             <input type="text" name="part_number"
                    class="form-control input-soft ltr-input"
-                   placeholder="مثال: KM-8GB-2400 (اختياري)"
+                   placeholder="<?= t('parts_pn_placeholder') ?>"
                    value="<?= h($data['part_number'] ?? '') ?>">
           </div>
 
           <div class="col-12">
-            <label class="form-label fw-bold">الموقع (اختياري)</label>
+            <label class="form-label fw-bold"><?= t('parts_location_optional') ?></label>
             <select name="location_id" class="form-select select-soft">
-              <option value="">— غير محدد —</option>
+              <option value=""><?= t('parts_unspecified_option') ?></option>
               <?php foreach ($locations as $loc): ?>
                 <?php
                   $lid   = (int)($loc->id ?? 0);
-                  $label = (string)($loc->name_ar ?? $loc->name_en ?? ('موقع #' . $lid));
+                  $label = (string)($loc->name_ar ?? $loc->name_en ?? (t('parts_location_fallback', ['id' => $lid])));
                 ?>
                 <option value="<?= $lid ?>" <?= ($selectedLoc === $lid) ? 'selected' : '' ?>>
                   <?= h($label) ?>
                 </option>
               <?php endforeach; ?>
             </select>
-            <div class="help">إذا فتحت الإضافة من صفحة موقع محدد، يتم اختياره تلقائياً.</div>
+            <div class="help"><?= t('parts_location_auto_hint') ?></div>
           </div>
 
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">الكمية المتوفرة <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('parts_qty_available') ?> <span class="text-danger">*</span></label>
             <input type="number" name="quantity"
                    class="form-control input-soft ltr-input"
                    value="<?= (int)($data['quantity'] ?? 1) ?>"
@@ -88,28 +88,28 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
           </div>
 
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold">الحد الأدنى للتنبيه</label>
+            <label class="form-label fw-bold"><?= t('parts_min_alert') ?></label>
             <input type="number" name="min_quantity"
                    class="form-control input-soft ltr-input"
                    value="<?= (int)($data['min_quantity'] ?? 5) ?>"
                    min="0">
-            <div class="help">سيظهر تنبيه «منخفض» عند وصول الكمية إلى هذا الرقم أو أقل.</div>
+            <div class="help"><?= t('parts_min_hint_add') ?></div>
           </div>
 
           <div class="col-12">
-            <label class="form-label fw-bold">الوصف / ملاحظات</label>
+            <label class="form-label fw-bold"><?= t('parts_description') ?></label>
             <textarea name="description" class="form-control input-soft" rows="3"
-                      placeholder="أي مواصفات فنية أو ملاحظات تخزين..."><?= h($data['description'] ?? '') ?></textarea>
+                      placeholder="<?= t('parts_description_placeholder') ?>"><?= h($data['description'] ?? '') ?></textarea>
           </div>
 
         </div>
 
         <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
           <button type="submit" class="btn btn-primary btn-soft">
-            <i class="bi bi-check2-circle ms-1"></i> حفظ القطعة
+            <i class="bi bi-check2-circle ms-1"></i> <?= t('parts_save') ?>
           </button>
           <a href="<?= h($urlRoot . '/index.php?page=spareParts/index') ?>" class="btn btn-light border btn-soft">
-            إلغاء
+            <?= t('parts_cancel') ?>
           </a>
         </div>
 
