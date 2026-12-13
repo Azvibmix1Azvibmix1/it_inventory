@@ -305,7 +305,24 @@ aside,
 </head>
 
 <body>
-
+<?php if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) { ?>
+  <div class="bg-warning text-dark py-2 px-3 border-bottom border-dark-subtle shadow-sm" style="position: sticky; top: 0; z-index: 1080;">
+    <div class="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div class="small fw-bold">
+        <i class="bi bi-eye-fill ms-1"></i>
+        وضع المعاينة النشط: أنت تتصفح النظام الآن بصلاحيات ونطاق رؤية
+        <span class="badge bg-dark text-warning mx-1"><?= htmlspecialchars((string)($_SESSION['user_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
+        (<?= htmlspecialchars((string)($_SESSION['user_role'] ?? ''), ENT_QUOTES, 'UTF-8') ?>)
+      </div>
+      <form method="POST" action="index.php?page=roles/stop_preview" class="m-0">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <button type="submit" class="btn btn-sm btn-dark fw-bold px-3" style="border-radius: 10px;">
+          <i class="bi bi-box-arrow-right ms-1"></i> إنهاء المعاينة والعودة لحساب (<?= htmlspecialchars((string)($_SESSION['impersonator']['user_name'] ?? 'المشرف'), ENT_QUOTES, 'UTF-8') ?>)
+        </button>
+      </form>
+    </div>
+  </div>
+<?php } ?>
   <div class="backdrop" id="sbBackdrop"></div>
 
   <div class="app-shell">

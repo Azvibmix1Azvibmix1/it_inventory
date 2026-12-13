@@ -262,6 +262,10 @@ $routes = [
   'roles/create_role' => [RolesController::class, 'createRole'],
   'roles/delete_role' => [RolesController::class, 'deleteRole'],
   'roles/rollback'    => [RolesController::class, 'rollback'],
+  'roles/save_override'   => [RolesController::class, 'saveOverride'],
+'roles/revoke_override' => [RolesController::class, 'revokeOverride'],
+'roles/start_preview'   => [RolesController::class, 'startPreview'],
+'roles/stop_preview'    => [RolesController::class, 'stopPreview'],
 ];
 
 // -------------------------
