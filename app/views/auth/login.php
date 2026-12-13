@@ -25,8 +25,8 @@ $passwordErr = (string)($data['password_err'] ?? '');
       <i class="bi bi-pc-display-horizontal"></i>
     </div>
 
-    <h1 class="login-heading">مرحباً بعودتك!</h1>
-    <p class="login-sub">أدخل بياناتك للدخول إلى نظام الأصول التقنية</p>
+    <h1 class="login-heading"><?= t('login.welcome') ?></h1>
+    <p class="login-sub"><?= t('login.subtitle') ?></p>
 
     <?php
       if (function_exists('flash')) {
@@ -41,7 +41,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
 
       <!-- البريد الإلكتروني -->
       <div class="mb-3">
-        <label class="auth-label" for="loginEmail">البريد الإلكتروني</label>
+        <label class="auth-label" for="loginEmail"><?= t('login.email') ?></label>
         <input type="email"
                id="loginEmail"
                name="email"
@@ -57,7 +57,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
 
       <!-- كلمة المرور + أيقونة العين داخل الحقل -->
       <div class="mb-4">
-        <label class="auth-label" for="loginPassword">كلمة المرور</label>
+        <label class="auth-label" for="loginPassword"><?= t('login.password') ?></label>
         <div class="auth-pass-wrap">
           <input type="password"
                  id="loginPassword"
@@ -68,8 +68,8 @@ $passwordErr = (string)($data['password_err'] ?? '');
           <button class="auth-pass-eye"
                   type="button"
                   id="toggleLoginPass"
-                  title="إظهار / إخفاء كلمة المرور"
-                  aria-label="إظهار كلمة المرور">
+                  title="<?= t('login.toggle_password') ?>"
+                  aria-label="<?= t('login.show_password') ?>">
             <i class="bi bi-eye-slash"></i>
           </button>
         </div>
@@ -79,13 +79,16 @@ $passwordErr = (string)($data['password_err'] ?? '');
       </div>
 
       <button class="btn login-submit-btn" type="submit">
-        تسجيل الدخول
+        <?= t('login.submit') ?>
       </button>
     </form>
 
-    <div class="login-divider">بوابة جامعة جدة</div>
+    <div class="login-divider"><?= t('login.portal') ?></div>
     <p class="login-help-note">
-      ما عندك حساب؟ <a href="index.php?page=register" class="fw-bold text-decoration-none">قدّم طلب تسجيل جديد</a>
+      <?= t('login.no_account') ?> <a href="index.php?page=register" class="fw-bold text-decoration-none"><?= t('login.register') ?></a>
+    </p>
+    <p class="login-help-note">
+      <a href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>" class="fw-bold text-decoration-none"><?= t('nav.language') ?></a>
     </p>
 
   </div>

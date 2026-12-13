@@ -45,6 +45,7 @@ if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
 // -------------------------
 $helpers = [
   APPROOT . '/helpers/session_helper.php',
+  APPROOT . '/helpers/lang_helper.php',
   APPROOT . '/helpers/url_helper.php',
   APPROOT . '/helpers/flash_helper.php',
   APPROOT . '/helpers/rbac_helper.php',
