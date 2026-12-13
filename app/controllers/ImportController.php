@@ -82,7 +82,7 @@ class ImportController extends Controller
             'purchase_date',
             'warranty_expiry',
             'notes',
-        ]);
+        ], ',', '"', '');
 
         // صفين تجريبيين لتوضيح طريقة التعبئة
         fputcsv($out, [
@@ -97,7 +97,7 @@ class ImportController extends Controller
             '2026-01-15',
             '2029-01-15',
             'دفعة المعامل الجديدة',
-        ]);
+        ], ',', '"', '');
 
         fputcsv($out, [
             'Laptop',
@@ -111,7 +111,7 @@ class ImportController extends Controller
             '2026-02-01',
             '2028-02-01',
             '',
-        ]);
+        ], ',', '"', '');
 
         fclose($out);
         exit;
@@ -430,7 +430,7 @@ class ImportController extends Controller
             $delimiter = (substr_count($firstLine, ';') > substr_count($firstLine, ',')) ? ';' : ',';
             rewind($handle);
 
-            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+            while (($data = fgetcsv($handle, 0, $delimiter, '"', '')) !== false) {
                 if (!empty($data[0])) {
                     $data[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)$data[0]);
                 }

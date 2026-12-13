@@ -1250,7 +1250,7 @@ class AssetsController extends Controller
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
 
-    fputcsv($out, ['ID', 'Tag', 'النوع', 'الماركة', 'الموديل', 'Serial', 'الحالة', 'الموقع', 'انتهاء الضمان', 'أيام متبقية', 'ملاحظات'], ';');
+    fputcsv($out, ['ID', 'Tag', 'النوع', 'الماركة', 'الموديل', 'Serial', 'الحالة', 'الموقع', 'انتهاء الضمان', 'أيام متبقية', 'ملاحظات'], ';', '"', '');
 
     foreach ($assets as $a) {
       $days = $calcDays($a->warranty_expiry ?? null);
@@ -1266,7 +1266,7 @@ class AssetsController extends Controller
         $a->warranty_expiry ?? '',
         $days === null ? '' : $days,
         $a->notes ?? '',
-      ], ';');
+      ], ';', '"', '');
     }
 
     fclose($out);

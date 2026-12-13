@@ -257,10 +257,10 @@ class ReportsController extends Controller
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
 
-        fputcsv($out, ['جامعة جدة — التقرير الرسمي لبلاغات وتذاكر الدعم الفني']);
-        fputcsv($out, ['تاريخ الإصدار: ' . date('Y-m-d H:i'), 'أُعد بواسطة: ' . ($_SESSION['user_name'] ?? 'مستخدم')]);
-        fputcsv($out, []);
-        fputcsv($out, ['رقم التذكرة', 'موضوع البلاغ', 'الموقع / المعمل', 'مقدم البلاغ', 'الأولوية', 'الحالة', 'تاريخ البلاغ']);
+        fputcsv($out, ['جامعة جدة — التقرير الرسمي لبلاغات وتذاكر الدعم الفني'], ',', '"', '');
+        fputcsv($out, ['تاريخ الإصدار: ' . date('Y-m-d H:i'), 'أُعد بواسطة: ' . ($_SESSION['user_name'] ?? 'مستخدم')], ',', '"', '');
+        fputcsv($out, [], ',', '"', '');
+        fputcsv($out, ['رقم التذكرة', 'موضوع البلاغ', 'الموقع / المعمل', 'مقدم البلاغ', 'الأولوية', 'الحالة', 'تاريخ البلاغ'], ',', '"', '');
 
         foreach (($reportData['rows'] ?? []) as $row) {
             fputcsv($out, [
@@ -271,7 +271,7 @@ class ReportsController extends Controller
                 $row['priority'],
                 $row['status'],
                 $row['date'],
-            ]);
+            ], ',', '"', '');
         }
 
         fclose($out);
