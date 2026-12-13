@@ -406,7 +406,7 @@ aside,
 
     </aside>
 
-    <!-- Panel (القائمة) -->
+<!-- Panel (القائمة) -->
     <aside class="app-panel" aria-label="Sidebar panel" id="sbPanel">
       <div class="panel-head">
         <div class="brand">
@@ -427,197 +427,81 @@ aside,
         <input id="menuSearch" type="text" placeholder="بحث سريع..." autocomplete="off">
       </div>
 
+      <?php
+        if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
+          require_once APPROOT . '/helpers/rbac_helper.php';
+        }
+      ?>
+
       <div class="panel-sec-title">القائمة</div>
       <div class="menu" id="menuList">
         <a class="<?= activeClass('dashboard') ?>" href="index.php?page=dashboard/index" data-label="لوحة التحكم داشبورد">
           <div class="l"><i class="bi bi-grid"></i><span>لوحة التحكم</span></div>
         </a>
 
-        <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة">
-          <div class="l">
-            <i class="bi bi-pc-display"></i><span>الأصول / الأجهزة</span>
-            <?php if (!empty($assetsCount)): ?>
-              <span class="badge bg-primary ms-auto"><?= htmlspecialchars($assetsCount) ?></span>
-            <?php endif; ?>
-          </div>
-        </a>
-
-        
-
-        <a class="<?= activeClass('spareparts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
-          <div class="l">
-            <i class="bi bi-tools"></i><span>قطع الغيار</span>
-            <?php if (!empty($lowStockSpareCount)): ?>
-              <span class="badge bg-warning text-dark ms-auto"><?= htmlspecialchars($lowStockSpareCount) ?></span>
-            <?php endif; ?>
-          </div>
-        </a>
-
-        <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر">
-          <div class="l">
-            <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
-            <?php if (!empty($openTicketsCount)): ?>
-              <span class="badge bg-danger ms-auto"><?= htmlspecialchars($openTicketsCount) ?></span>
-            <?php endif; ?>
-          </div>
-        </a>
-
-        <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="الإجراءات سجل الحركة">
-  <div class="l"><i class="bi bi-clock-history"></i><span>الإجراءات</span></div>
-</a>
-
-        <!-- قسم التقارير والتقارير المحفوظة -->
-        <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
-          <div class="l"><i class="bi bi-bar-chart"></i><span>التقارير</span></div>
-        </a>
-
-        <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات التنبيهات">
-  <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
-</a>
-
-<a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد الميداني QR">
-  <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالـ QR</span></div>
-</a>
-
-<!-- قسم التراخيص 
-<a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج Windows Office">
-  <div class="l"><i class="bi bi-patch-check"></i><span>تراخيص البرامج</span></div>
-</a> 
-            -->
-<!-- 
-<a class="<?= activeClass('surveys') ?>" href="index.php?page=surveys/index" data-label="استبيان رضا المستفيدين التقييم">
-  <div class="l"><i class="bi bi-star-half"></i><span>رضا المستفيدين</span></div>
-</a>
--->
-<?php
-  if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
-    require_once APPROOT . '/helpers/rbac_helper.php';
-  }
-?>
-
-<?php if (can('assets.view')) { ?>
-  <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول والعهد">
-    <div class="l"><i class="bi bi-pc-display"></i><span>الأصول والعُهد</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('tickets.view')) { ?>
-  <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر">
-    <div class="l"><i class="bi bi-ticket-perforated"></i><span>التذاكر</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('spare_parts.view')) { ?>
-  <a class="<?= activeClass('spare_parts') ?>" href="index.php?page=spare_parts/index" data-label="قطع الغيار">
-    <div class="l"><i class="bi bi-tools"></i><span>قطع الغيار</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('licenses.view')) { ?>
-  <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="التراخيص">
-    <div class="l"><i class="bi bi-patch-check"></i><span>التراخيص</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('stocktake.view')) { ?>
-  <a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد">
-    <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالمسح</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('import.view')) { ?>
-  <a class="<?= activeClass('import') ?>" href="index.php?page=import/assets" data-label="الاستيراد الجماعي">
-    <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span>الاستيراد الجماعي</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('reports.view')) { ?>
-  <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
-    <div class="l"><i class="bi bi-bar-chart-line"></i><span>التقارير</span></div>
-  </a>
-  <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات">
-    <div class="l"><i class="bi bi-journal-text"></i><span>سجل الإجراءات</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('locations.view')) { ?>
-  <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع">
-    <div class="l"><i class="bi bi-geo-alt"></i><span>المواقع والمعامل</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('users.view')) { ?>
-  <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="المستخدمون">
-    <div class="l"><i class="bi bi-people"></i><span>المستخدمون</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('settings.view')) { ?>
-  <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات">
-    <div class="l"><i class="bi bi-gear"></i><span>الإعدادات</span></div>
-  </a>
-<?php } ?>
-
-<?php if (can('settings.roles')) { ?>
-  <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
-    <div class="l"><i class="bi bi-shield-lock"></i><span>الصلاحيات والأدوار</span></div>
-  </a>
-<?php } ?>
-
-
-        <?php
-          $curRepType = (string)($_GET['type'] ?? 'assets');
-          $isRepPage  = isActive('reports');
-          $menuSavedReports = [];
-          if ($logged && class_exists('Report')) {
-            try {
-              $menuSavedReports = (new Report())->getSavedReports((int)($_SESSION['user_id'] ?? 0));
-            } catch (Throwable $e) {}
-          }
-        ?>
-        <div class="ps-3 pe-2 mb-1" style="border-right: 2px solid rgba(139,124,255,0.35); margin-right: 18px;">
-          <a class="<?= ($isRepPage && $curRepType === 'assets') ? 'active' : '' ?>" href="index.php?page=reports/index&type=assets" data-label="تقرير جرد الأصول" style="font-size:0.84rem; padding:6px 10px;">
-            <div class="l"><i class="bi bi-pc-display"></i><span>جرد الأصول</span></div>
-          </a>
-          <a class="<?= ($isRepPage && $curRepType === 'spareparts') ? 'active' : '' ?>" href="index.php?page=reports/index&type=spareparts" data-label="تقرير قطع الغيار" style="font-size:0.84rem; padding:6px 10px;">
-            <div class="l"><i class="bi bi-tools"></i><span>مخزون القطع</span></div>
-          </a>
-          <a class="<?= ($isRepPage && $curRepType === 'tickets') ? 'active' : '' ?>" href="index.php?page=reports/index&type=tickets" data-label="تقرير التذاكر" style="font-size:0.84rem; padding:6px 10px;">
-            <div class="l"><i class="bi bi-ticket-perforated"></i><span>تقرير التذاكر</span></div>
-          </a>
-          <a class="<?= ($isRepPage && $curRepType === 'custody') ? 'active' : '' ?>" href="index.php?page=reports/index&type=custody" data-label="تقرير عهد الموظفين" style="font-size:0.84rem; padding:6px 10px;">
-            <div class="l"><i class="bi bi-person-badge"></i><span>عُهد الموظفين</span></div>
-          </a>
-
-          <?php foreach ($menuSavedReports as $msr): ?>
-            <?php
-              $msrFilters = json_decode((string)($msr->filters_json ?? '{}'), true);
-              if (!is_array($msrFilters)) $msrFilters = [];
-              $msrHref = 'index.php?' . http_build_query(array_merge([
-                  'page' => 'reports/index',
-                  'type' => $msr->report_type ?? 'assets',
-              ], array_filter($msrFilters)));
-            ?>
-            <a href="<?= htmlspecialchars($msrHref, ENT_QUOTES, 'UTF-8') ?>"
-               data-label="<?= htmlspecialchars((string)$msr->title, ENT_QUOTES, 'UTF-8') ?>"
-               style="font-size:0.82rem; padding:6px 10px; color:#8B7CFF;">
-              <div class="l"><i class="bi bi-bookmark-fill"></i><span><?= htmlspecialchars((string)$msr->title, ENT_QUOTES, 'UTF-8') ?></span></div>
-            </a>
-          <?php endforeach; ?>
-        </div>
-
-        <?php if ($logged && $canLocations): ?>
-          <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع">
-            <div class="l"><i class="bi bi-geo-alt"></i><span>المواقع</span></div>
+        <?php if (can('assets.view')): ?>
+          <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
+            <div class="l">
+              <i class="bi bi-pc-display"></i><span>الأصول والعُهد</span>
+              <?php if (!empty($assetsCount)): ?>
+                <span class="badge bg-primary ms-auto"><?= htmlspecialchars((string)$assetsCount) ?></span>
+              <?php endif; ?>
+            </div>
           </a>
         <?php endif; ?>
 
-        <?php if ($logged && function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())): ?>
-          <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="الموظفين المستخدمين">
+        <?php if (can('spare_parts.view')): ?>
+          <a class="<?= activeClass('spareparts') . activeClass('spare_parts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
             <div class="l">
-              <i class="bi bi-people"></i><span>الموظفين</span>
+              <i class="bi bi-tools"></i><span>قطع الغيار</span>
+              <?php if (!empty($lowStockSpareCount)): ?>
+                <span class="badge bg-warning text-dark ms-auto"><?= htmlspecialchars((string)$lowStockSpareCount) ?></span>
+              <?php endif; ?>
+            </div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('tickets.view')): ?>
+          <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر الدعم الفني">
+            <div class="l">
+              <i class="bi bi-ticket-perforated"></i><span>التذاكر</span>
+              <?php if (!empty($openTicketsCount)): ?>
+                <span class="badge bg-danger ms-auto"><?= htmlspecialchars((string)$openTicketsCount) ?></span>
+              <?php endif; ?>
+            </div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('licenses.view')): ?>
+          <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج">
+            <div class="l"><i class="bi bi-patch-check"></i><span>التراخيص</span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('stocktake.view')): ?>
+          <a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد الميداني QR">
+            <div class="l"><i class="bi bi-qr-code-scan"></i><span>الجرد بالـ QR</span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('import.view')): ?>
+          <a class="<?= activeClass('import') ?>" href="index.php?page=import/assets" data-label="الاستيراد الجماعي">
+            <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span>الاستيراد الجماعي</span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('locations.view')): ?>
+          <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع المعامل">
+            <div class="l"><i class="bi bi-geo-alt"></i><span>المواقع والمعامل</span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('users.view')): ?>
+          <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="المستخدمون الموظفين">
+            <div class="l">
+              <i class="bi bi-people"></i><span>المستخدمون</span>
               <?php if (!empty($usersCount)): ?>
-                <span class="badge bg-success ms-auto"><?= htmlspecialchars($usersCount) ?></span>
+                <span class="badge bg-success ms-auto"><?= htmlspecialchars((string)$usersCount) ?></span>
               <?php endif; ?>
             </div>
           </a>
@@ -627,10 +511,26 @@ aside,
           <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="index.php?page=users/requests" data-label="طلبات التسجيل">
             <div class="l">
               <i class="bi bi-person-check"></i><span>طلبات التسجيل</span>
-              <?php if ($navPending > 0): ?>
+              <?php if (!empty($navPending)): ?>
                 <span class="badge bg-warning text-dark ms-auto"><?= (int)$navPending ?></span>
               <?php endif; ?>
             </div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('reports.view')): ?>
+          <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
+            <div class="l"><i class="bi bi-clock-history"></i><span>سجل الإجراءات</span></div>
+          </a>
+
+          <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
+            <div class="l"><i class="bi bi-bar-chart-line"></i><span>التقارير</span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if (can('settings.roles')): ?>
+          <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
+            <div class="l"><i class="bi bi-shield-lock"></i><span>الصلاحيات والأدوار</span></div>
           </a>
         <?php endif; ?>
       </div>

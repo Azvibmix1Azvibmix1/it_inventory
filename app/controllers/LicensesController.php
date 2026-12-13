@@ -1,4 +1,4 @@
-<?php
+-<?php
 
 if (!class_exists('License') && defined('APPROOT') && is_file(APPROOT . '/models/License.php')) {
     require_once APPROOT . '/models/License.php';
