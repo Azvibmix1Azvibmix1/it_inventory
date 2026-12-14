@@ -335,7 +335,8 @@ class Asset
       $specId = (int)($data['spec_id'] ?? 0);
       $this->db->bind(':spec_id', $specId > 0 ? $specId : null);
       foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $sf) {
-        $this->db->bind(':' . $sf, trim((string)($data[$sf] ?? '')));
+        $v = trim((string)($data[$sf] ?? ''));
+        $this->db->bind(':' . $sf, class_exists('DeviceSpec') ? DeviceSpec::normalizeField($sf, $v) : $v);
       }
 
       if (!$this->db->execute()) {
@@ -443,7 +444,8 @@ class Asset
     $specId = (int)($data['spec_id'] ?? 0);
     $this->db->bind(':spec_id', $specId > 0 ? $specId : null);
     foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $sf) {
-      $this->db->bind(':' . $sf, trim((string)($data[$sf] ?? '')));
+      $v = trim((string)($data[$sf] ?? ''));
+      $this->db->bind(':' . $sf, class_exists('DeviceSpec') ? DeviceSpec::normalizeField($sf, $v) : $v);
     }
 
     return $this->db->execute();

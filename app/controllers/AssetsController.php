@@ -104,6 +104,9 @@ class AssetsController extends Controller
       // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
       try {
         $specModel = $this->deviceSpecModel();
+        if ($specModel && method_exists($specModel, 'normalizeExistingFormats')) {
+          $specModel->normalizeExistingFormats();
+        }
         if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
           $specModel->backfillFromLabGroups();
         }
@@ -976,6 +979,9 @@ class AssetsController extends Controller
     requireCan('assets.view', 'dashboard/index');
     try {
       $specModel = $this->deviceSpecModel();
+      if ($specModel && method_exists($specModel, 'normalizeExistingFormats')) {
+        $specModel->normalizeExistingFormats();
+      }
       if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
         $specModel->backfillFromLabGroups();
       }
@@ -1156,6 +1162,9 @@ class AssetsController extends Controller
     $overrides = [];
     foreach ($overrideFields as $f) {
       $v = trim((string)($rawPost[$f] ?? ''));
+      if ($v !== '' && class_exists('DeviceSpec')) {
+        $v = DeviceSpec::normalizeField($f, $v);
+      }
       $overrides[$f] = $v;
       $data[$f] = $v !== '' ? $v : null;
     }

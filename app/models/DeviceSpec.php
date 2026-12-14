@@ -90,25 +90,267 @@ class DeviceSpec
         $this->db->execute();
     }
 
+    /** تنظيف عام: مسافات موحدة وقيم placeholder فارغة */
+    private static function cleanSpecValue(string $v): string
+    {
+        $v = trim(preg_replace('/\s+/u', ' ', trim($v)) ?? '');
+        $v = trim($v, " \t\n\r\0\x0B,;|");
+        $lower = mb_strtolower($v);
+        if (in_array($lower, ['', '-', '/', '—', '–', 'n/a', 'na', 'none', 'null', 'غير محدد', 'لا يوجد'], true)) {
+            return '';
+        }
+        return $v;
+    }
+
+    private static function formatNumber(float $n): string
+    {
+        return rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
+    }
+
+    private static function normalizeRam(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        $ddr = '';
+        if (preg_match('/\b(LPDDR\dX?|DDR\d)\b/i', $v, $m)) {
+            $ddr = ' ' . strtoupper($m[1]);
+        }
+        // 2x8GB / 2×8G تبقى معلومة التركيب كما هي بصيغة موحدة
+        if (preg_match('/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(GB|G|MB|M)?\b/iu', $v, $m)) {
+            $each = (float)$m[2];
+            $unit = strtoupper($m[3] ?? 'GB');
+            if ($unit === 'M' || $unit === 'MB') $each /= 1024;
+            return (int)$m[1] . '×' . self::formatNumber($each) . 'GB' . $ddr;
+        }
+        if (preg_match('/(\d+(?:\.\d+)?)\s*(GB|G|MB|M)\b/i', $v, $m)
+            || preg_match('/^(\d+(?:\.\d+)?)$/', $v, $m)) {
+            $n = (float)$m[1];
+            $unit = strtoupper($m[2] ?? 'GB');
+            if ($unit === 'M' || $unit === 'MB') {
+                if ($n >= 1024) {
+                    $n /= 1024;
+                } else {
+                    return self::formatNumber($n) . 'MB' . $ddr;
+                }
+            }
+            return self::formatNumber($n) . 'GB' . $ddr;
+        }
+        return preg_replace('/\bram\b/i', '', $v) !== null
+            ? trim(preg_replace('/\s+/u', ' ', preg_replace('/\bram\b/i', '', $v)))
+            : $v;
+    }
+
+    private static function normalizeStoragePart(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        $type = '';
+        if (preg_match('/\bNVME\b/i', $v)) $type = 'NVMe SSD';
+        elseif (preg_match('/\bSSHD\b/i', $v)) $type = 'SSHD';
+        elseif (preg_match('/\bSSD\b/i', $v)) $type = 'SSD';
+        elseif (preg_match('/\bHDD\b/i', $v)) $type = 'HDD';
+        elseif (preg_match('/\bEMMC\b/i', $v)) $type = 'eMMC';
+        elseif (preg_match('/\bUFS\b/i', $v)) $type = 'UFS';
+
+        $count = '';
+        if (preg_match('/^(\d+)\s*[x×]\s*/iu', $v, $m)) {
+            $count = (int)$m[1] . '×';
+            $v = substr($v, strlen($m[0]));
+        }
+        $bareWithType = preg_match('/^(\d+(?:\.\d+)?)\s*[- ]\s*(?:NVME|SSD|HDD|SSHD|EMMC|UFS)\b/i', $v, $bm);
+        if ($bareWithType
+            || preg_match('/(\d+(?:\.\d+)?)\s*(TB|T|GB|G|MB|M)\b/i', $v, $m)
+            || preg_match('/^(\d+(?:\.\d+)?)$/', $v, $m)) {
+            if ($bareWithType) {
+                $m = [null, $bm[1], (float)$bm[1] <= 4 ? 'TB' : 'GB'];
+            }
+            $n = (float)$m[1];
+            $unit = strtoupper($m[2] ?? 'GB');
+            $gb = ($unit === 'T' || $unit === 'TB') ? $n * 1024
+                : (($unit === 'M' || $unit === 'MB') ? $n / 1024 : $n);
+            if ($gb >= 1000) {
+                $capacity = self::formatNumber(round($gb / 1024, 2)) . 'TB';
+                // 1000GB التسويقية = 1TB، و1024GB = 1TB أيضاً
+                if (abs($gb - 1000) < 1 || abs($gb - 1024) < 1) $capacity = '1TB';
+                if (abs($gb - 2000) < 1 || abs($gb - 2048) < 1) $capacity = '2TB';
+            } elseif ($gb >= 1) {
+                $capacity = self::formatNumber($gb) . 'GB';
+            } else {
+                $capacity = self::formatNumber($gb * 1024) . 'MB';
+            }
+            return trim($count . $capacity . ($type !== '' ? ' ' . $type : ''));
+        }
+        return $type !== '' ? $type : $v;
+    }
+
+    private static function normalizeStorage(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        // أقراص متعددة: 256GB SSD + 1TB HDD
+        $parts = preg_split('/\s*\+\s*/u', $v) ?: [$v];
+        $out = [];
+        foreach ($parts as $part) {
+            $n = self::normalizeStoragePart($part);
+            if ($n !== '') $out[] = $n;
+        }
+        return implode(' + ', $out);
+    }
+
+    private static function normalizePsu(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        if (preg_match('/(\d+(?:\.\d+)?)\s*(KW|W|WATT|WATTS)?\b/i', $v, $m)
+            && (isset($m[2]) && $m[2] !== '' || preg_match('/^W\s*\d/i', $v) || preg_match('/^\d+(?:\.\d+)?$/', $v))) {
+            $n = (float)$m[1];
+            if (isset($m[2]) && strtoupper($m[2]) === 'KW') $n *= 1000;
+            return self::formatNumber($n) . 'W';
+        }
+        if (preg_match('/\bW\s*(\d+(?:\.\d+)?)/i', $v, $m)) {
+            return self::formatNumber((float)$m[1]) . 'W';
+        }
+        return $v;
+    }
+
+    private static function normalizeNetwork(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        $lower = mb_strtolower($v);
+        $hasWifi = (bool)preg_match('/wi[\s\-]?fi|wireless|واي\s*فاي|لاسلكي/u', $lower);
+        $hasEthernet = (bool)preg_match('/ethernet|إيثرنت|ايثرنت|سلكي/u', $lower);
+        if ($hasWifi && $hasEthernet) return 'Ethernet + Wi-Fi';
+        if ($hasWifi) {
+            return preg_match('/wi[\s\-]?fi\s*([0-9]+[a-z]?)/i', $v, $m)
+                ? 'Wi-Fi ' . strtoupper($m[1]) : 'Wi-Fi';
+        }
+        if ($hasEthernet) {
+            if (preg_match('/10\s*(?:g|gb|gbe)/i', $lower)) return '10GbE Ethernet';
+            if (preg_match('/2\.5\s*(?:g|gb|gbe)/i', $lower)) return '2.5GbE Ethernet';
+            if (str_contains($lower, 'gigabit')) return 'Gigabit Ethernet';
+            return 'Ethernet';
+        }
+        if (preg_match('/\bfiber\b|ألياف/u', $lower)) return 'Fiber';
+        return $v;
+    }
+
+    private static function normalizeOs(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        if (preg_match('/\b(?:windows|win)\s*(server\s*)?(\d{1,4})?\s*(pro|professional|enterprise|home|education|ultimate|starter)?\b/i', $v, $m)) {
+            $out = 'Windows';
+            if (!empty($m[1])) $out .= ' Server';
+            if (!empty($m[2])) $out .= ' ' . $m[2];
+            if (!empty($m[3])) {
+                $edition = strtolower($m[3]);
+                $out .= ' ' . ($edition === 'professional' ? 'Pro' : ucfirst($edition));
+            }
+            return $out;
+        }
+        $known = [
+            '/\bubuntu\b/i' => 'Ubuntu', '/\bdebian\b/i' => 'Debian',
+            '/\bfedora\b/i' => 'Fedora', '/\bmacos\b/i' => 'macOS',
+            '/\bchrome\s*os\b/i' => 'ChromeOS', '/\blinux\b/i' => 'Linux',
+        ];
+        foreach ($known as $pattern => $label) {
+            if (preg_match($pattern, $v)) {
+                $rest = trim(preg_replace($pattern, '', $v) ?? '');
+                $rest = trim(preg_replace('/\blts\b/i', 'LTS', $rest) ?? '');
+                return trim($label . ($rest !== '' ? ' ' . $rest : ''));
+            }
+        }
+        return $v;
+    }
+
+    /** توحيد أسماء العلامات فقط، دون لمس أرقام الموديلات */
+    private static function normalizeChip(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        if ($v === '') return '';
+        $map = [
+            'intel' => 'Intel', 'nvidia' => 'NVIDIA', 'amd' => 'AMD',
+            'geforce' => 'GeForce', 'radeon' => 'Radeon', 'graphics' => 'Graphics',
+            'uhd' => 'UHD', 'iris' => 'Iris', 'xeon' => 'Xeon', 'ryzen' => 'Ryzen',
+            'pentium' => 'Pentium', 'celeron' => 'Celeron', 'athlon' => 'Athlon',
+            'threadripper' => 'Threadripper', 'core' => 'Core', 'quadro' => 'Quadro',
+            'rtx' => 'RTX', 'gtx' => 'GTX', 'gt' => 'GT', 'rx' => 'RX',
+            'apple' => 'Apple', 'qualcomm' => 'Qualcomm', 'snapdragon' => 'Snapdragon',
+        ];
+        foreach ($map as $from => $to) {
+            $v = preg_replace('/\b' . preg_quote($from, '/') . '\b/i', $to, $v) ?? $v;
+        }
+        // HD مستقلة فقط حتى لا تتأثر كلمات أخرى
+        $v = preg_replace('/\bhd\b/i', 'HD', $v) ?? $v;
+        $v = preg_replace('/\bxe\b/i', 'Xe', $v) ?? $v;
+        // Intel Core i7 3770 -> Intel Core i7-3770
+        $v = preg_replace('/\b(i[3579])\s+(\d{4,5}[A-Z]?)\b/i', '$1-$2', $v) ?? $v;
+        $v = preg_replace('/\b(i[3579])-/i', '$1-', $v) ?? $v;
+        return trim(preg_replace('/\s+/u', ' ', $v) ?? $v);
+    }
+
+    private static function normalizeBrand(string $v): string
+    {
+        $v = self::cleanSpecValue($v);
+        $known = [
+            'hp' => 'HP', 'hewlett-packard' => 'HP', 'dell' => 'Dell',
+            'lenovo' => 'Lenovo', 'fujitsu' => 'Fujitsu', 'acer' => 'Acer',
+            'asus' => 'ASUS', 'msi' => 'MSI', 'apple' => 'Apple',
+            'samsung' => 'Samsung', 'toshiba' => 'Toshiba', 'dynabook' => 'Dynabook',
+            'microsoft' => 'Microsoft', 'lg' => 'LG', 'huawei' => 'Huawei',
+            'gigabyte' => 'Gigabyte', 'intel' => 'Intel', 'amd' => 'AMD',
+        ];
+        return $known[mb_strtolower($v)] ?? $v;
+    }
+
+    /** تطبيع حقل مواصفة واحد — نقطة التوحيد المركزية لكل المصادر */
+    public static function normalizeField(string $field, $value): string
+    {
+        $v = self::cleanSpecValue((string)($value ?? ''));
+        if ($v === '') return '';
+        return match ($field) {
+            'ram' => self::normalizeRam($v),
+            'storage' => self::normalizeStorage($v),
+            'psu' => self::normalizePsu($v),
+            'network' => self::normalizeNetwork($v),
+            'os', 'windows' => self::normalizeOs($v),
+            'cpu', 'gpu' => self::normalizeChip($v),
+            'brand' => self::normalizeBrand($v),
+            default => $v,
+        };
+    }
+
+    /** تطبيع حقول المواصفات في أي مصفوفة (أصل/مجموعة/استيراد) مع الحفاظ على بقية الحقول */
+    public static function normalizeSpecFields(array $d): array
+    {
+        foreach (array_merge(self::SPEC_FIELDS, ['windows', 'brand']) as $f) {
+            if (array_key_exists($f, $d) && $d[$f] !== null) {
+                $d[$f] = self::normalizeField($f, $d[$f]);
+            }
+        }
+        return $d;
+    }
+
     /** تطبيع بيانات البطاقة من أي مصدر (أصل/مجموعة معمل/استيراد) */
     public static function normalize(array $d): array
     {
-        $name = trim((string)($d['name'] ?? ''));
+        $name = self::cleanSpecValue((string)($d['name'] ?? ''));
         if ($name === '') {
-            $name = trim((string)($d['model'] ?? ($d['device_type'] ?? '')));
+            $name = self::cleanSpecValue((string)($d['model'] ?? ($d['device_type'] ?? '')));
         }
-        $brand = trim((string)($d['brand'] ?? ''));
+        $brand = self::normalizeBrand((string)($d['brand'] ?? ''));
         if ($name === '' && $brand !== '') {
             $name = $brand;
         }
         $out = [
             'name'  => mb_substr($name, 0, 190),
             'brand' => mb_substr($brand, 0, 190),
-            'type'  => mb_substr(trim((string)($d['type'] ?? '')), 0, 190),
+            'type'  => mb_substr(self::cleanSpecValue((string)($d['type'] ?? '')), 0, 190),
         ];
         foreach (self::SPEC_FIELDS as $f) {
             $len = in_array($f, ['ram', 'storage', 'psu', 'network'], true) ? 100 : 190;
-            $out[$f] = mb_substr(trim((string)($d[$f] ?? '')), 0, $len);
+            $out[$f] = mb_substr(self::normalizeField($f, $d[$f] ?? ''), 0, $len);
         }
         $notes = trim((string)($d['notes'] ?? ''));
         $out['notes'] = $notes !== '' ? $notes : null;
@@ -237,11 +479,20 @@ class DeviceSpec
             }
         }
         if ($fill) {
+            $merged = self::normalize(array_merge((array)$existing, $fill));
+            $newHash = self::hashFor($merged);
+            $clash = $this->findByHash($newHash);
             $sets = implode(', ', array_map(fn($f) => "`{$f}` = :{$f}", array_keys($fill)));
+            if (!$clash || (int)$clash->id === (int)$existing->id) {
+                $sets .= ", spec_hash = :spec_hash";
+            }
             try {
                 $this->db->query("UPDATE device_specs SET {$sets} WHERE id = :id");
                 foreach ($fill as $f => $v) {
                     $this->db->bind(':' . $f, $v);
+                }
+                if (!$clash || (int)$clash->id === (int)$existing->id) {
+                    $this->db->bind(':spec_hash', $newHash);
                 }
                 $this->db->bind(':id', (int)$existing->id);
                 $this->db->execute();
@@ -406,6 +657,247 @@ class DeviceSpec
             }
         }
         return $specId;
+    }
+
+
+    private const NORMALIZE_STAMP_KEY = 'spec_format_normalize_v1';
+    private static bool $normalizeChecked = false;
+
+    private function normalizeStampDone(): bool
+    {
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `system_settings` (
+                `setting_key` VARCHAR(100) PRIMARY KEY,
+                `setting_value` TEXT NULL,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+            $this->db->query("SELECT setting_value FROM system_settings WHERE setting_key = :k LIMIT 1");
+            $this->db->bind(':k', self::NORMALIZE_STAMP_KEY);
+            $row = $this->db->single();
+            return $row && (string)$row->setting_value === '1';
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function markNormalizeDone(): void
+    {
+        $this->db->query("INSERT INTO system_settings (setting_key, setting_value) VALUES (:k, '1')
+                          ON DUPLICATE KEY UPDATE setting_value = '1'");
+        $this->db->bind(':k', self::NORMALIZE_STAMP_KEY);
+        $this->db->execute();
+    }
+
+    /**
+     * تنظيف لمرة واحدة (مختوم بإعداد): توحيد صيغ المواصفات القائمة في
+     * البطاقات ومجموعات المعامل والأصول، ودمج البطاقات التي تصبح متطابقة
+     * مع إعادة توجيه روابطها. آمن لإعادة التشغيل: الختم يمنع التكرار،
+     * وكل خطوة idempotent بذاتها.
+     */
+    public function normalizeExistingFormats(): array
+    {
+        $counts = [
+            'cards_scanned' => 0, 'cards_updated' => 0, 'cards_merged' => 0,
+            'groups_scanned' => 0, 'groups_updated' => 0, 'groups_merged' => 0,
+            'assets_scanned' => 0, 'assets_updated' => 0, 'links_repointed' => 0,
+        ];
+        if (self::$normalizeChecked) {
+            return $counts;
+        }
+        self::$normalizeChecked = true;
+        try {
+            if ($this->normalizeStampDone()) {
+                return $counts;
+            }
+            $hasAssets = $this->tableExists('assets');
+            $hasGroups = $this->tableExists('lab_device_groups');
+
+            // ---- 1) البطاقات: تطبيع + دمج المتطابقة بعد التوحيد ----
+            $this->db->query("SELECT * FROM device_specs ORDER BY id ASC");
+            $cards = $this->db->resultSet() ?: [];
+            $counts['cards_scanned'] = count($cards);
+            $byHash = [];
+            foreach ($cards as $card) {
+                $n = self::normalize((array)$card);
+                $byHash[self::hashFor($n)][] = ['row' => $card, 'norm' => $n];
+            }
+            foreach ($byHash as $hash => $items) {
+                // الباقية: الأكثر استخداماً ثم الأكمل ثم الأقدم
+                $keeper = $items[0];
+                $keeperScore = -1;
+                foreach ($items as $item) {
+                    $usage = $this->usageCounts((int)$item['row']->id);
+                    $complete = count(array_filter($item['norm'], fn($v) => trim((string)($v ?? '')) !== ''));
+                    $score = ($usage['assets'] + $usage['groups']) * 100 + $complete;
+                    if ($score > $keeperScore) {
+                        $keeperScore = $score;
+                        $keeper = $item;
+                    }
+                }
+                $keeperId = (int)$keeper['row']->id;
+                $merged = $keeper['norm'];
+                foreach ($items as $item) {
+                    $dupId = (int)$item['row']->id;
+                    if ($dupId === $keeperId) continue;
+                    // تعبئة الفارغ في الباقية من المدموجة (الملاحظات خصوصاً)
+                    foreach (self::FIELDS as $f) {
+                        if (trim((string)($merged[$f] ?? '')) === '' && trim((string)($item['norm'][$f] ?? '')) !== '') {
+                            $merged[$f] = $item['norm'][$f];
+                        }
+                    }
+                    foreach (['assets', 'lab_device_groups'] as $tbl) {
+                        if (($tbl === 'assets' && !$hasAssets) || ($tbl === 'lab_device_groups' && !$hasGroups)) continue;
+                        $this->db->query("UPDATE `{$tbl}` SET spec_id = :keep WHERE spec_id = :dup");
+                        $this->db->bind(':keep', $keeperId);
+                        $this->db->bind(':dup', $dupId);
+                        $this->db->execute();
+                        $counts['links_repointed'] += max(0, (int)$this->db->rowCount());
+                    }
+                    $this->db->query("DELETE FROM device_specs WHERE id = :id");
+                    $this->db->bind(':id', $dupId);
+                    $this->db->execute();
+                    $counts['cards_merged']++;
+                }
+                $changed = (string)($keeper['row']->spec_hash ?? '') !== $hash;
+                foreach (self::FIELDS as $f) {
+                    if ((string)($keeper['row']->$f ?? '') !== (string)($merged[$f] ?? '')) $changed = true;
+                }
+                if ($changed) {
+                    $sets = implode(', ', array_map(fn($f) => "`{$f}` = :{$f}", self::FIELDS));
+                    $this->db->query("UPDATE device_specs SET {$sets}, spec_hash = :spec_hash WHERE id = :id");
+                    foreach (self::FIELDS as $f) {
+                        $this->db->bind(':' . $f, $merged[$f]);
+                    }
+                    $this->db->bind(':spec_hash', $hash);
+                    $this->db->bind(':id', $keeperId);
+                    $this->db->execute();
+                    $counts['cards_updated']++;
+                }
+            }
+
+            // ---- 2) مجموعات المعامل: تطبيع + دمج المتطابقة داخل نفس المعمل ----
+            if ($hasGroups) {
+                $this->db->query("SELECT * FROM lab_device_groups ORDER BY lab_id ASC, id ASC");
+                $groups = $this->db->resultSet() ?: [];
+                $counts['groups_scanned'] = count($groups);
+                $byLabHash = [];
+                foreach ($groups as $g) {
+                    $data = self::normalizeSpecFields((array)$g);
+                    $data['device_type'] = self::cleanSpecValue((string)($g->device_type ?? ''));
+                    $hash = class_exists('Lab') && method_exists('Lab', 'specHash')
+                        ? Lab::specHash($data)
+                        : sha1(implode('|', array_map(
+                            fn($f) => mb_strtolower(trim((string)($data[$f] ?? ''))),
+                            ['device_type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network', 'monitor_type']
+                        )));
+                    $byLabHash[(int)$g->lab_id . '|' . $hash][] = ['row' => $g, 'data' => $data, 'hash' => $hash];
+                }
+                foreach ($byLabHash as $items) {
+                    $keeper = $items[0];
+                    $data = $keeper['data'];
+                    $deviceCount = 0;
+                    $monitorCount = 0;
+                    foreach ($items as $item) {
+                        $deviceCount += (int)($item['row']->device_count ?? 0);
+                        $monitorCount += (int)($item['row']->monitor_count ?? 0);
+                        foreach (['monitor_type', 'upgrade_status', 'windows', 'software', 'notes', 'spec_id'] as $f) {
+                            if (trim((string)($data[$f] ?? '')) === '' && trim((string)($item['data'][$f] ?? '')) !== '') {
+                                $data[$f] = $item['data'][$f];
+                            }
+                        }
+                        if ((int)$item['row']->id !== (int)$keeper['row']->id) {
+                            $this->db->query("DELETE FROM lab_device_groups WHERE id = :id");
+                            $this->db->bind(':id', (int)$item['row']->id);
+                            $this->db->execute();
+                            $counts['groups_merged']++;
+                        }
+                    }
+                    $changed = count($items) > 1
+                        || (string)($keeper['row']->spec_hash ?? '') !== $keeper['hash'];
+                    foreach (array_merge(['device_type', 'windows'], self::SPEC_FIELDS) as $f) {
+                        if ((string)($keeper['row']->$f ?? '') !== (string)($data[$f] ?? '')) $changed = true;
+                    }
+                    if ($changed) {
+                        $this->db->query("UPDATE lab_device_groups SET
+                            device_type = :device_type, cpu = :cpu, gpu = :gpu, ram = :ram,
+                            storage = :storage, psu = :psu, os = :os, network = :network,
+                            windows = :windows, monitor_type = :monitor_type,
+                            upgrade_status = :upgrade_status, software = :software, notes = :notes,
+                            device_count = :device_count, monitor_count = :monitor_count,
+                            spec_id = :spec_id, spec_hash = :spec_hash
+                            WHERE id = :id");
+                        foreach (['device_type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network',
+                                  'windows', 'monitor_type', 'upgrade_status'] as $f) {
+                            $this->db->bind(':' . $f, mb_substr(trim((string)($data[$f] ?? '')), 0, 190));
+                        }
+                        foreach (['software', 'notes'] as $f) {
+                            $v = trim((string)($data[$f] ?? ''));
+                            $this->db->bind(':' . $f, $v !== '' ? $v : null);
+                        }
+                        $this->db->bind(':device_count', $deviceCount);
+                        $this->db->bind(':monitor_count', $monitorCount);
+                        $sid = (int)($data['spec_id'] ?? 0);
+                        $this->db->bind(':spec_id', $sid > 0 ? $sid : null);
+                        $this->db->bind(':spec_hash', $keeper['hash']);
+                        $this->db->bind(':id', (int)$keeper['row']->id);
+                        $this->db->execute();
+                        $counts['groups_updated']++;
+                    }
+                }
+            }
+
+            // ---- 3) الأصول: تطبيع قيم التجاوز الخاصة بكل أصل ----
+            if ($hasAssets) {
+                $cols = implode(', ', self::SPEC_FIELDS);
+                $this->db->query("SELECT id, {$cols} FROM assets ORDER BY id ASC");
+                $assets = $this->db->resultSet() ?: [];
+                $counts['assets_scanned'] = count($assets);
+                foreach ($assets as $a) {
+                    $sets = [];
+                    $vals = [];
+                    foreach (self::SPEC_FIELDS as $f) {
+                        $old = (string)($a->$f ?? '');
+                        if (trim($old) === '') continue;
+                        $new = self::normalizeField($f, $old);
+                        if ($new !== $old) {
+                            $sets[] = "`{$f}` = :{$f}";
+                            $vals[$f] = $new;
+                        }
+                    }
+                    if ($sets) {
+                        $this->db->query("UPDATE assets SET " . implode(', ', $sets) . " WHERE id = :id");
+                        foreach ($vals as $f => $v) {
+                            $this->db->bind(':' . $f, $v);
+                        }
+                        $this->db->bind(':id', (int)$a->id);
+                        $this->db->execute();
+                        $counts['assets_updated']++;
+                    }
+                }
+            }
+
+            $this->markNormalizeDone();
+            if (array_sum($counts) > $counts['cards_scanned'] + $counts['groups_scanned'] + $counts['assets_scanned']
+                && class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'assets',
+                    'action_type' => 'update',
+                    'item_id'     => 0,
+                    'item_name'   => 'كتالوج مواصفات الأجهزة',
+                    'note'        => 'توحيد صيغ المواصفات: '
+                        . "بطاقات محدثة {$counts['cards_updated']}، بطاقات مدموجة {$counts['cards_merged']}، "
+                        . "مجموعات محدثة {$counts['groups_updated']}، مجموعات مدموجة {$counts['groups_merged']}، "
+                        . "أصول محدثة {$counts['assets_updated']}، روابط أعيد توجيهها {$counts['links_repointed']}",
+                    'after_data'  => $counts,
+                ]);
+            }
+        } catch (Throwable $e) {
+            // لا ختم عند الفشل: يعاد المحاولة بفتح الكتالوج التالي
+            self::$normalizeChecked = false;
+            error_log('[DeviceSpec::normalizeExistingFormats] ' . $e->getMessage());
+        }
+        return $counts;
     }
 
     /** تحويل مواصفات مجموعات المعامل الحالية إلى بطاقات كتالوج بدون تكرار */

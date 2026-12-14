@@ -75,9 +75,22 @@ class Lab
         }
     }
 
+    /** توحيد صيغ مواصفات المجموعة قبل الحفظ والبصمة (16G ram = 16GB) */
+    public static function normalizeGroup(array $g): array
+    {
+        if (class_exists('DeviceSpec')) {
+            $g = DeviceSpec::normalizeSpecFields($g);
+        }
+        if (array_key_exists('device_type', $g)) {
+            $g['device_type'] = trim(preg_replace('/\s+/u', ' ', (string)$g['device_type']) ?? '');
+        }
+        return $g;
+    }
+
     /** بصمة هوية المجموعة: المواصفات الأساسية بدون الأعداد والحالات المتغيرة */
     public static function specHash(array $g): string
     {
+        $g = self::normalizeGroup($g);
         $parts = [];
         foreach (['device_type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network', 'monitor_type'] as $f) {
             $parts[] = mb_strtolower(trim((string)($g[$f] ?? '')));
@@ -395,6 +408,7 @@ class Lab
 
     private function bindGroup(array $g): void
     {
+        $g = self::normalizeGroup($g);
         foreach (self::GROUP_FIELDS as $f) {
             if ($f === 'spec_id') {
                 $sid = (int)($g[$f] ?? 0);

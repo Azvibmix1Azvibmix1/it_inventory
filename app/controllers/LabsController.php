@@ -82,6 +82,7 @@ class LabsController extends Controller
     /** ربط مجموعة بالكتالوج: spec_id المختار، أو إنشاء/إيجاد مدخل من مواصفاتها */
     private function resolveGroupSpec(array $g, int $postedSpecId = 0): array
     {
+        $g = Lab::normalizeGroup($g);
         $specFields = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
         if ($postedSpecId > 0) {
             $spec = $this->specCall('getById', [$postedSpecId]);
@@ -546,7 +547,7 @@ class LabsController extends Controller
                         : mb_substr(trim((string)($assoc[$f] ?? '')), 0, $f === 'software' || $f === 'notes' ? 2000 : 190);
                 }
                 $group['device_type'] = $deviceType;
-                $parsed[$campus][$labName][] = $group;
+                $parsed[$campus][$labName][] = Lab::normalizeGroup($group);
             }
             $gCount = 0;
             foreach (($parsed[$campus] ?? []) as $gs) {

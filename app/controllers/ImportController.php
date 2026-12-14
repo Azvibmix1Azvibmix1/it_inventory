@@ -90,7 +90,11 @@ class ImportController extends Controller
                         $data[$f] = (int)$specData[$f];
                     }
                 } elseif (trim((string)$specData[$f]) !== '') {
-                    $data[$f] = mb_substr(trim((string)$specData[$f]), 0, 190);
+                    $v = trim((string)$specData[$f]);
+                    if (class_exists('DeviceSpec')) {
+                        $v = DeviceSpec::normalizeField($f, $v);
+                    }
+                    $data[$f] = mb_substr($v, 0, 190);
                 }
             }
             if ($assetId <= 0 || $data === []) {
@@ -402,7 +406,11 @@ class ImportController extends Controller
             $notes    = $assoc['notes'] ?? '';
             $specVals = [];
             foreach (self::SPEC_FIELDS as $sf) {
-                $specVals[$sf] = mb_substr(trim((string)($assoc[$sf] ?? '')), 0, 190);
+                $v = trim((string)($assoc[$sf] ?? ''));
+                if ($v !== '' && class_exists('DeviceSpec')) {
+                    $v = DeviceSpec::normalizeField($sf, $v);
+                }
+                $specVals[$sf] = mb_substr($v, 0, 190);
             }
 
             $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $rawMac));
@@ -536,7 +544,11 @@ class ImportController extends Controller
             // كتالوج المواصفات من الماركة/الموديل/النوع + مواصفات الصف (محمي بالكامل)
             $specVals = [];
             foreach (self::SPEC_FIELDS as $sf) {
-                $v = mb_substr(trim((string)($row[$sf] ?? '')), 0, 190);
+                $v = trim((string)($row[$sf] ?? ''));
+                if ($v !== '' && class_exists('DeviceSpec')) {
+                    $v = DeviceSpec::normalizeField($sf, $v);
+                }
+                $v = mb_substr($v, 0, 190);
                 if ($v !== '') {
                     $specVals[$sf] = $v;
                 }
