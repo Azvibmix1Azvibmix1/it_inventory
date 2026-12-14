@@ -216,7 +216,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=8' : 'css/app.css?V=8' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=9' : 'css/app.css?V=9' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -338,7 +338,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
 <body>
 <?php if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) { ?>
-  <div class="bg-warning text-dark py-2 px-3 border-bottom border-dark-subtle shadow-sm" style="position: sticky; top: 0; z-index: 1080;">
+  <div class="preview-banner bg-warning text-dark py-2 px-3 border-bottom border-dark-subtle shadow-sm" style="position: sticky; top: 0; z-index: 1080;">
     <div class="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="small fw-bold">
         <i class="bi bi-eye-fill ms-1"></i>
@@ -756,7 +756,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
             </div>
           </div>
 
-          <div class="d-flex align-items-center gap-2">
+          <div class="topbar-actions d-flex align-items-center gap-2">
             <?php if ($logged): ?>
               <!-- كبسولة اسم وصورة المستخدم -->
               <a class="topbar-user-chip<?= isActive('users/profile') ? ' active' : '' ?> no-print"
@@ -928,7 +928,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
               <?php endif; ?>
 
               <!-- زر الرجوع للوحة التحكم -->
-              <a class="btn btn-light border no-print" style="border-radius:14px;" href="index.php?page=dashboard/index" title="<?= t('nav.back_dashboard') ?>">
+              <a class="btn btn-light border no-print topbar-home-btn" style="border-radius:14px;" href="index.php?page=dashboard/index" title="<?= t('nav.back_dashboard') ?>">
                 <i class="bi bi-house"></i>
               </a>
             <?php endif; ?>
