@@ -2009,3 +2009,259 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
     color: #000000 !important;
   }
 }
+/* =========================================================
+   Mobile Responsive (<=991px) — drawer, topbar, tables,
+   cards, forms, modals. Desktop untouched: every rule is
+   inside a max-width screen query. RTL physical layout
+   (rail/panel on the right) is preserved.
+   ========================================================= */
+@media screen and (max-width: 991px) {
+  html, body { overflow-x: hidden; }
+  img, video, canvas, svg { max-width: 100%; }
+
+  /* --- Drawer: rail + panel slide in together --- */
+  .app-rail {
+    transition: transform 0.22s ease, opacity 0.22s ease;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+  }
+  .app-rail::-webkit-scrollbar { display: none; }
+  .app-panel {
+    width: min(var(--panel-w), calc(100vw - var(--rail-w)));
+    max-width: calc(100vw - var(--rail-w));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  body:not(.sb-open) .app-rail {
+    transform: translateX(115%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  body:not(.sb-open) .app-panel {
+    transform: translateX(calc(100% + var(--rail-w) + 8px));
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.sb-open .app-rail,
+  body.sb-open .app-panel {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  body.sb-open { overflow: hidden; }
+  .menu a { min-height: 44px; padding: 11px 12px; }
+  .panel-close { width: 42px; height: 42px; flex: 0 0 auto; }
+  .panel-search { min-height: 44px; }
+  .panel-search input { font-size: 16px; }
+
+  /* --- Content: full width, no rail margin --- */
+  .app-content,
+  body.sb-collapsed .app-content {
+    margin-right: 0 !important;
+    width: 100%;
+    min-width: 0;
+  }
+  .app-shell main.site-content,
+  .site-content {
+    padding: 14px 12px 20px !important;
+  }
+  .page-wrap, .page-shell { max-width: 100%; }
+  .app-footer { padding: 14px 10px 18px; font-size: 11.5px; }
+
+  /* --- Topbar compact --- */
+  .topbar-inner { padding: 8px 10px; gap: 6px; flex-wrap: nowrap; }
+  .topbar-left { gap: 8px; flex: 1 1 auto; }
+  .toggle-panel { width: 42px; height: 42px; flex: 0 0 auto; }
+  .topbar-title .h { font-size: 13.5px; max-width: 34vw; }
+  .topbar-title .s { font-size: 11px; max-width: 34vw; }
+  .app-topbar .topbar-user-greeting { display: none !important; }
+  .app-topbar .topbar-user-chip { padding: 3px !important; gap: 0 !important; }
+  .topbar-actions { gap: 6px !important; flex: 0 0 auto; }
+  .topbar-actions .btn {
+    min-width: 42px;
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 9px;
+  }
+
+  /* --- Banners wrap --- */
+  #announcementBar .container-fluid,
+  .preview-banner .container-fluid {
+    flex-wrap: wrap;
+    padding-inline: 4px;
+  }
+  #announcementBar .small,
+  .preview-banner .small { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  #announcementDismiss { min-width: 40px; min-height: 40px; }
+  #idleWarning { inset-inline: 10px !important; bottom: 10px !important; }
+
+  /* --- Page head / actions stack --- */
+  .page-head { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+  .page-title { font-size: 1.25rem; overflow-wrap: anywhere; }
+  .page-actions { width: 100%; }
+  .page-actions .btn,
+  .page-actions a.btn,
+  .page-actions form { flex: 1 1 auto; }
+  .page-actions form .btn { width: 100%; }
+  .card-header { padding: 12px 14px; flex-wrap: wrap; gap: 8px; }
+  .card-body, .cardx-body, .card-pad { padding: 14px; }
+
+  /* --- KPI / stat cards: two per row --- */
+  .row > [class*="col-"]:has(> .kpi-stat) {
+    flex: 0 0 auto;
+    width: 50%;
+  }
+  .kpi-stat .card-body { padding: 14px 12px; gap: 10px !important; }
+  .kpi-stat .h2 { font-size: 1.45rem; }
+  .kpi-stat .icon-circle { width: 40px; height: 40px; font-size: 1.1rem; }
+  .stat-tile { padding: 11px 12px; }
+
+  /* --- Tables: scroll inside card, sticky first column --- */
+  .table-responsive {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    max-width: 100%;
+  }
+  .table-responsive > .table,
+  .table-responsive > .tablex {
+    width: max-content;
+    min-width: 100%;
+  }
+  .card-body > .table,
+  .card-body > .tablex {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+  .table thead th, .tablex thead th {
+    padding: 10px !important;
+    font-size: 12px;
+  }
+  .table tbody td, .tablex tbody td {
+    padding: 10px !important;
+    font-size: 13px;
+  }
+  .table-responsive .table th:first-child,
+  .table-responsive .table td:first-child,
+  .table-responsive .tablex th:first-child,
+  .table-responsive .tablex td:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 2;
+    background-color: var(--card);
+    box-shadow: -6px 0 8px -6px rgba(10, 14, 21, 0.25);
+  }
+  .table-responsive .table thead th:first-child,
+  .table-responsive .tablex thead th:first-child {
+    z-index: 3;
+    background-color: var(--surface-sub);
+  }
+  .table .btn, .tablex .btn { min-height: 38px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .pagination { flex-wrap: wrap; gap: 4px; }
+  .pagination .page-link { min-width: 40px; min-height: 40px; display: grid; place-items: center; }
+  .nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  .nav-tabs .nav-link { white-space: nowrap; min-height: 42px; }
+
+  /* --- Forms / filters --- */
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .form-control, .form-select, .input-soft, .select-soft,
+  textarea.form-control, input[type="text"], input[type="email"],
+  input[type="password"], input[type="number"], input[type="tel"],
+  input[type="search"], input[type="date"], input[type="time"],
+  input[type="datetime-local"], select, textarea {
+    font-size: 16px !important;
+  }
+  .form-control, .form-select, .input-soft, .select-soft {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  textarea.form-control { min-height: 88px; }
+  .btn { min-height: 42px; }
+  .btn-sm { min-height: 38px; }
+  .form-check-input { width: 1.35em; height: 1.35em; }
+  .form-check-label { padding-block: 3px; }
+  .input-group { max-width: 100% !important; flex-wrap: nowrap; }
+  .input-group > .form-control { min-width: 0; }
+  .actions-row { flex-direction: column-reverse; }
+  .actions-row .btn, .actions-row a.btn { width: 100%; }
+  .loc-field { flex-wrap: wrap; }
+  .loc-field input { flex: 1 1 180px; min-width: 0; }
+  .kv { grid-template-columns: 110px minmax(0, 1fr); gap: 8px; }
+  .kv .v { overflow-wrap: anywhere; }
+  .loc-node-children { margin-inline-start: 6px; }
+  .loc-node { padding: 11px; }
+
+  /* --- Modals / dropdowns within viewport --- */
+  .modal-dialog {
+    margin: 10px;
+    max-width: calc(100vw - 20px);
+  }
+  .modal-lg, .modal-xl { max-width: calc(100vw - 20px); }
+  .modal-content { max-height: calc(100dvh - 20px); }
+  .modal-body { overflow-y: auto; overscroll-behavior: contain; }
+  .modal-footer { flex-wrap: wrap; gap: 8px; }
+  .modal-footer .btn { flex: 1 1 auto; }
+  .dropdown-menu {
+    max-width: calc(100vw - 20px);
+    max-height: calc(100dvh - 90px);
+    overflow-y: auto;
+  }
+  .dropdown-item { min-height: 42px; display: flex; align-items: center; }
+  .loc-modal { padding: 10px; }
+  .loc-card { max-height: calc(100dvh - 20px); overflow-y: auto; }
+  .flatpickr-calendar { max-width: calc(100vw - 16px); }
+
+  /* --- Login --- */
+  .login-wrap {
+    min-height: auto;
+    padding: 18px 4px 28px;
+    align-items: flex-start;
+  }
+  .login-card { max-width: 100%; padding: 28px 20px 24px; }
+  .auth-input { height: 48px; font-size: 16px !important; }
+  .auth-pass-eye { width: 40px; height: 40px; }
+  .login-submit-btn { height: 48px; }
+}
+
+@media screen and (max-width: 767px) {
+  .filters { grid-template-columns: 1fr; }
+  .topbar-title .s { display: none; }
+  .topbar-home-btn { display: none !important; }
+  .type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .attach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media screen and (max-width: 576px) {
+  .app-shell main.site-content,
+  .site-content { padding: 12px 10px 18px !important; }
+  .topbar-title .h { max-width: 26vw; font-size: 12.5px; }
+  .topbar-actions .btn { min-width: 40px; padding: 6px 7px; }
+  .page-actions { flex-direction: column; align-items: stretch; }
+  .page-actions .btn, .page-actions a.btn, .page-actions form { width: 100%; }
+  .kpi-stat .h2 { font-size: 1.3rem; }
+  .kpi-stat .small { font-size: 0.78rem; }
+  .card-body, .cardx-body, .card-pad { padding: 12px; }
+  .kv { grid-template-columns: 1fr; gap: 2px; padding: 8px 0; }
+  .login-wrap { padding: 12px 0 22px; }
+  .login-card { padding: 24px 16px 20px; border-radius: 18px !important; }
+  .login-logo-box { width: 48px; height: 48px; margin-bottom: 12px; }
+  .login-heading { font-size: 1.25rem; }
+  .flash-banner { padding: 12px 14px 12px 42px !important; font-size: 0.88rem; }
+}
+
+@media screen and (max-width: 400px) {
+  .row > [class*="col-"]:has(> .kpi-stat) { width: 100%; }
+  .topbar-title { display: none; }
+  .type-grid { grid-template-columns: 1fr; }
+  .attach-grid { grid-template-columns: 1fr; }
+  .app-panel { width: calc(100vw - var(--rail-w)); }
+  .brand .t2 { display: none; }
+  .table tbody td, .tablex tbody td { font-size: 12.5px; }
+}
