@@ -118,6 +118,14 @@ $specsAvailable = !empty($data['specs_available']);
 $canCreateSpec  = !empty($data['can_create_spec']);
 $canEditSpec    = !empty($data['can_edit_spec']);
 $canDeleteSpec  = !empty($data['can_delete_spec']);
+$catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_filters'] : ['q'=>'','brand'=>'','ram'=>'','os'=>'','cpu'=>'','usage'=>''];
+$specOptions    = is_array($data['spec_options'] ?? null) ? $data['spec_options'] : ['brand'=>[],'ram'=>[],'os'=>[]];
+$specPrintParams = array_filter([
+  'cq' => $catalogFilters['q'] ?? '', 'cbrand' => $catalogFilters['brand'] ?? '',
+  'cram' => $catalogFilters['ram'] ?? '', 'cos' => $catalogFilters['os'] ?? '',
+  'ccpu' => $catalogFilters['cpu'] ?? '', 'cusage' => $catalogFilters['usage'] ?? '',
+], fn($v) => $v !== '');
+$specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 
 // رابط تصدير CSV (يحافظ على الفلاتر)
@@ -149,6 +157,11 @@ $statusOptions = [
     </div>
 
     <div class="page-actions no-print">
+      <?php if ($viewMode === 'catalog'): ?>
+        <a href="<?= h($specPrintHref) ?>" target="_blank" class="btn btn-light border btn-soft">
+          <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
+        </a>
+      <?php endif; ?>
       <?php if ($viewMode === 'catalog' && $canCreateSpec): ?>
         <button type="button" class="btn btn-primary btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">
           <i class="bi bi-plus-lg ms-1"></i> <?= t('specs_add') ?>
@@ -206,13 +219,42 @@ $statusOptions = [
       <form method="get" action="index.php" class="d-flex flex-wrap gap-2">
         <input type="hidden" name="page" value="assets/index">
         <input type="hidden" name="view" value="catalog">
-        <input type="text" class="form-control input-soft" style="flex:1;min-width:220px" name="cq"
+        <input type="text" class="form-control input-soft" style="flex:1;min-width:200px" name="cq"
                value="<?= h($catalogQ) ?>" placeholder="<?= t('specs_search_placeholder') ?>">
+        <select class="form-select select-soft" style="width:auto;min-width:130px" name="cbrand">
+          <option value=""><?= t('specs_filter_brand') ?></option>
+          <?php foreach (($specOptions['brand'] ?? []) as $opt): ?>
+            <option value="<?= h($opt) ?>" <?= ($catalogFilters['brand'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select class="form-select select-soft" style="width:auto;min-width:120px" name="cram">
+          <option value=""><?= t('specs_filter_ram') ?></option>
+          <?php foreach (($specOptions['ram'] ?? []) as $opt): ?>
+            <option value="<?= h($opt) ?>" <?= ($catalogFilters['ram'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select class="form-select select-soft" style="width:auto;min-width:150px" name="cos">
+          <option value=""><?= t('specs_filter_os') ?></option>
+          <?php foreach (($specOptions['os'] ?? []) as $opt): ?>
+            <option value="<?= h($opt) ?>" <?= ($catalogFilters['os'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="ccpu"
+               value="<?= h($catalogFilters['cpu'] ?? '') ?>" placeholder="<?= t('specs_filter_cpu') ?>">
+        <select class="form-select select-soft" style="width:auto;min-width:150px" name="cusage">
+          <option value=""><?= t('specs_filter_usage') ?></option>
+          <option value="labs" <?= ($catalogFilters['usage'] ?? '') === 'labs' ? 'selected' : '' ?>><?= t('specs_usage_labs_only') ?></option>
+          <option value="assets" <?= ($catalogFilters['usage'] ?? '') === 'assets' ? 'selected' : '' ?>><?= t('specs_usage_assets_only') ?></option>
+          <option value="unused" <?= ($catalogFilters['usage'] ?? '') === 'unused' ? 'selected' : '' ?>><?= t('specs_usage_unused') ?></option>
+        </select>
         <button class="btn btn-primary btn-soft" type="submit">
           <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
         </button>
         <a class="btn btn-light border btn-soft" href="index.php?page=assets/index&view=catalog">
           <i class="bi bi-x-circle ms-1"></i> <?= t('assets_clear') ?>
+        </a>
+        <a class="btn btn-outline-primary btn-soft" href="<?= h($specPrintHref) ?>" target="_blank">
+          <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
         </a>
         <?php if ($canCreateSpec): ?>
           <button type="button" class="btn btn-success btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">
@@ -232,10 +274,28 @@ $statusOptions = [
     </div></div>
   <?php else: ?>
   <!-- جدول الكتالوج (شاشات متوسطة وفوق) -->
+  <style>
+    .catalog-table-wrap { max-height: 72vh; overflow: auto; }
+    .catalog-scroll-top { overflow-x: auto; overflow-y: hidden; height: 16px; }
+    .catalog-scroll-top > div { height: 1px; }
+    .catalog-table-wrap thead th {
+      position: sticky; top: 0; z-index: 3;
+      background: var(--card, #fff);
+    }
+    .catalog-table-wrap th:first-child,
+    .catalog-table-wrap td:first-child {
+      position: sticky; inset-inline-start: 0; z-index: 2;
+      background: var(--card, #fff);
+      box-shadow: 1px 0 0 var(--border, #e5e7eb);
+      min-width: 190px;
+    }
+    .catalog-table-wrap thead th:first-child { z-index: 4; }
+  </style>
   <div class="cardx d-none d-md-block">
     <div class="cardx-body p-0">
-      <div class="table-responsive">
-        <table class="table table-hover tablex mb-0">
+      <div class="catalog-scroll-top" id="catalogScrollTop" aria-hidden="true"><div></div></div>
+      <div class="table-responsive catalog-table-wrap" id="catalogTableWrap">
+        <table class="table table-hover tablex mb-0" id="catalogTable">
           <thead>
             <tr>
               <th><?= t('specs_name') ?></th>
@@ -426,6 +486,24 @@ $statusOptions = [
         if (el) el.value = sp[f] || '';
       });
     });
+  })();
+  (function () {
+    var top = document.getElementById('catalogScrollTop');
+    var wrap = document.getElementById('catalogTableWrap');
+    var table = document.getElementById('catalogTable');
+    if (!top || !wrap || !table) return;
+    var spacer = top.firstElementChild;
+    function syncWidth() { spacer.style.width = table.scrollWidth + 'px'; }
+    var lock = false;
+    top.addEventListener('scroll', function () {
+      if (lock) return; lock = true; wrap.scrollLeft = top.scrollLeft; lock = false;
+    });
+    wrap.addEventListener('scroll', function () {
+      if (lock) return; lock = true; top.scrollLeft = wrap.scrollLeft; lock = false;
+    });
+    syncWidth();
+    window.addEventListener('resize', syncWidth);
+    if (window.ResizeObserver) new ResizeObserver(syncWidth).observe(table);
   })();
   </script>
   <?php else: ?>

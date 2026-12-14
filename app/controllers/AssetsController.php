@@ -96,7 +96,9 @@ class AssetsController extends Controller
     // تبويب كتالوج المواصفات (?view=catalog) داخل نفس الصفحة
     $viewMode  = (($_GET['view'] ?? '') === 'catalog') ? 'catalog' : 'list';
     $catalogQ  = trim((string)($_GET['cq'] ?? ($_GET['q'] ?? '')));
+    $catalogFilters = $this->catalogFiltersFromRequest();
     $specs     = [];
+    $specOptions = ['brand' => [], 'ram' => [], 'os' => []];
     $specsOk   = false;
     if ($viewMode === 'catalog') {
       // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
@@ -107,7 +109,9 @@ class AssetsController extends Controller
         }
       } catch (Throwable $e) {
       }
-      $specs   = $this->loadSpecs($catalogQ);
+      $allSpecs = $this->loadSpecs('');
+      $specOptions = $this->specFilterOptions($allSpecs);
+      $specs   = $this->filterSpecs($allSpecs, $catalogFilters);
       $specsOk = $this->deviceSpecModel() !== null;
     }
 
@@ -123,6 +127,8 @@ class AssetsController extends Controller
       'view_mode'     => $viewMode,
       'specs'         => $specs,
       'catalog_q'     => $catalogQ,
+      'catalog_filters' => $catalogFilters,
+      'spec_options'  => $specOptions,
       'specs_available' => $specsOk,
       'can_create_spec' => !function_exists('can') || can('assets.create'),
       'can_edit_spec'   => !function_exists('can') || can('assets.edit'),
@@ -906,6 +912,82 @@ class AssetsController extends Controller
   /* ==========================
    * كتالوج المواصفات (Device Specs Catalog)
    * ========================== */
+
+
+  /** فلاتر كتالوج المواصفات من الطلب */
+  private function catalogFiltersFromRequest(): array
+  {
+    $usage = trim((string)($_GET['cusage'] ?? ''));
+    if (!in_array($usage, ['labs', 'assets', 'unused'], true)) $usage = '';
+    return [
+      'q'     => trim((string)($_GET['cq'] ?? ($_GET['q'] ?? ''))),
+      'brand' => trim((string)($_GET['cbrand'] ?? '')),
+      'ram'   => trim((string)($_GET['cram'] ?? '')),
+      'os'    => trim((string)($_GET['cos'] ?? '')),
+      'cpu'   => trim((string)($_GET['ccpu'] ?? '')),
+      'usage' => $usage,
+    ];
+  }
+
+  private function specFilterOptions(array $specs): array
+  {
+    $opts = ['brand' => [], 'ram' => [], 'os' => []];
+    foreach ($specs as $sp) {
+      foreach (array_keys($opts) as $f) {
+        $v = trim((string)($sp->$f ?? ''));
+        if ($v !== '') $opts[$f][mb_strtolower($v)] = $v;
+      }
+    }
+    foreach ($opts as $f => $vals) {
+      $vals = array_values($vals);
+      sort($vals, SORT_NATURAL | SORT_FLAG_CASE);
+      $opts[$f] = $vals;
+    }
+    return $opts;
+  }
+
+  private function filterSpecs(array $specs, array $f): array
+  {
+    return array_values(array_filter($specs, function ($sp) use ($f) {
+      if (($f['q'] ?? '') !== '') {
+        $hay = mb_strtolower(implode(' ', [
+          (string)($sp->name ?? ''), (string)($sp->brand ?? ''), (string)($sp->type ?? ''),
+          (string)($sp->cpu ?? ''), (string)($sp->gpu ?? ''), (string)($sp->ram ?? ''),
+        ]));
+        if (mb_strpos($hay, mb_strtolower($f['q'])) === false) return false;
+      }
+      foreach (['brand', 'ram', 'os'] as $field) {
+        if (($f[$field] ?? '') !== ''
+            && mb_strtolower(trim((string)($sp->$field ?? ''))) !== mb_strtolower($f[$field])) return false;
+      }
+      if (($f['cpu'] ?? '') !== ''
+          && mb_strpos(mb_strtolower((string)($sp->cpu ?? '')), mb_strtolower($f['cpu'])) === false) return false;
+      $usage = $f['usage'] ?? '';
+      if ($usage === 'labs' && (int)($sp->groups_count ?? 0) <= 0) return false;
+      if ($usage === 'assets' && (int)($sp->assets_count ?? 0) <= 0) return false;
+      if ($usage === 'unused' && ((int)($sp->groups_count ?? 0) > 0 || (int)($sp->assets_count ?? 0) > 0)) return false;
+      return true;
+    }));
+  }
+
+  /** طباعة كتالوج المواصفات بفلاتره الحالية — صفحة رسمية مستقلة */
+  public function specPrint()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    try {
+      $specModel = $this->deviceSpecModel();
+      if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
+        $specModel->backfillFromLabGroups();
+      }
+    } catch (Throwable $e) {
+    }
+    $filters = $this->catalogFiltersFromRequest();
+    $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
+    $this->view('assets/spec_print', [
+      'specs'   => $specs,
+      'filters' => $filters,
+    ]);
+  }
 
   public function specSave()
   {
