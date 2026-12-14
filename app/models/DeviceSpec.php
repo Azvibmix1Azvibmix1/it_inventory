@@ -380,11 +380,18 @@ class DeviceSpec
         $devicesCount = $hasGroups
             ? "(SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g WHERE g.spec_id = ds.id)"
             : "0";
+        // مقرات المعامل التي تستخدم البطاقة (مفصولة بـ ||) لفلتر المقر بالكتالوج
+        $campuses = ($hasGroups && $this->tableExists('labs'))
+            ? "(SELECT GROUP_CONCAT(DISTINCT l.campus ORDER BY l.campus SEPARATOR '||')
+                FROM lab_device_groups g JOIN labs l ON l.id = g.lab_id
+                WHERE g.spec_id = ds.id AND l.campus <> '')"
+            : "''";
 
         $sql = "SELECT ds.*,
                        {$assetsCount} AS assets_count,
                        {$groupsCount} AS groups_count,
-                       {$devicesCount} AS devices_count
+                       {$devicesCount} AS devices_count,
+                       COALESCE({$campuses}, '') AS campuses
                 FROM device_specs ds";
         $q = trim($q);
         if ($q !== '') {

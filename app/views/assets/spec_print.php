@@ -12,7 +12,8 @@ $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
 $filterLabels = [
     'q' => t('specs_search_placeholder'), 'brand' => t('specs_brand'), 'ram' => t('specs_ram'),
-    'os' => t('specs_os'), 'cpu' => t('specs_cpu'),
+    'os' => t('specs_os'), 'cpu' => t('specs_cpu'), 'gpu' => t('specs_gpu'),
+    'campus' => t('specs_filter_campus_label'),
 ];
 $usageLabels = [
     'labs' => t('specs_usage_labs_only'), 'assets' => t('specs_usage_assets_only'),
@@ -28,6 +29,23 @@ if (!empty($filters['usage']) && isset($usageLabels[$filters['usage']])) {
 if (!empty($filters['tier']) && in_array($filters['tier'], ['modern', 'mid', 'old', 'unknown'], true)) {
     $summaryParts[] = t('specs_tier') . ': ' . t('specs_tier_' . $filters['tier']);
 }
+if (!empty($filters['storage']) && in_array($filters['storage'], ['ssd', 'hdd', 'nvme'], true)) {
+    $summaryParts[] = t('specs_storage') . ': '
+        . ['ssd' => 'SSD', 'hdd' => 'HDD', 'nvme' => 'NVMe'][$filters['storage']];
+}
+if (!empty($filters['sort']) && in_array($filters['sort'], ['tier', 'usage', 'ram'], true)) {
+    $summaryParts[] = t('specs_filter_sort') . ': ' . t('specs_sort_' . $filters['sort']);
+}
+// رابط الرجوع يحافظ على كل الفلاتر
+$backParams = [];
+foreach (['cq' => 'q', 'cbrand' => 'brand', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
+          'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
+          'ctier' => 'tier', 'csort' => 'sort'] as $param => $key) {
+    $v = (string)($filters[$key] ?? '');
+    if ($v !== '' && !($key === 'sort' && $v === 'name')) $backParams[$param] = $v;
+}
+$backHref = 'index.php?page=assets/index&view=catalog'
+    . (!empty($backParams) ? '&' . http_build_query($backParams) : '');
 $filterSummary = $summaryParts ? implode(' • ', $summaryParts) : t('specs_filter_none');
 
 $totalAssets = $totalGroups = $totalDevices = 0;
@@ -100,7 +118,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 <body>
 
 <div class="toolbar no-print">
-  <a href="index.php?page=assets/index&view=catalog">&#8592; <?= $h(t('specs_back_catalog')) ?></a>
+  <a href="<?= $h($backHref) ?>">&#8592; <?= $h(t('specs_back_catalog')) ?></a>
   <button type="button" onclick="window.print()"><?= $h(t('reports_print_now')) ?></button>
 </div>
 
