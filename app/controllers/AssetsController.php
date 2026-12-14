@@ -98,6 +98,7 @@ class AssetsController extends Controller
     $catalogQ  = trim((string)($_GET['cq'] ?? ($_GET['q'] ?? '')));
     $catalogFilters = $this->catalogFiltersFromRequest();
     $specs     = [];
+    $similarGroups = [];
     $specOptions = ['brand' => [], 'ram' => [], 'os' => []];
     $specsOk   = false;
     if ($viewMode === 'catalog') {
@@ -114,6 +115,12 @@ class AssetsController extends Controller
       }
       $allSpecs = $this->loadSpecs('');
       $specOptions = $this->specFilterOptions($allSpecs);
+      if (!function_exists('can') || can('assets.edit')) {
+        $specModel = $this->deviceSpecModel();
+        if ($specModel && method_exists($specModel, 'similarGroups')) {
+          try { $similarGroups = $specModel->similarGroups($allSpecs); } catch (Throwable $e) { $similarGroups = []; }
+        }
+      }
       $specs   = $this->filterSpecs($allSpecs, $catalogFilters);
       $specsOk = $this->deviceSpecModel() !== null;
     }
@@ -136,6 +143,7 @@ class AssetsController extends Controller
       'can_create_spec' => !function_exists('can') || can('assets.create'),
       'can_edit_spec'   => !function_exists('can') || can('assets.edit'),
       'can_delete_spec' => !function_exists('can') || can('assets.delete'),
+      'similar_groups'  => $similarGroups,
     ];
 
     $this->view('assets/index', $data);
@@ -1081,6 +1089,73 @@ class AssetsController extends Controller
       flash('asset_msg', t('specs_delete_failed'), 'alert alert-danger');
     }
 
+    redirect('index.php?page=assets/index&view=catalog');
+  }
+
+  /** دمج بطاقات كتالوج متشابهة (أو مختارة يدوياً) في بطاقة باقية */
+  public function specMerge()
+  {
+    requireCan('assets.edit', 'assets/index&view=catalog');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+    verify_csrf('index.php?page=assets/index&view=catalog');
+
+    $keeperId = isset($_POST['keeper_id']) ? (int)$_POST['keeper_id'] : 0;
+    $ids = [];
+    foreach ((array)($_POST['merge_ids'] ?? []) as $v) {
+      $ids[] = (int)$v;
+    }
+    $ids = array_values(array_unique(array_filter($ids, fn($id) => $id > 0)));
+    if ($keeperId <= 0 && count($ids) >= 2) {
+      $keeperId = $ids[0];
+    }
+    $mergeIds = array_values(array_filter($ids, fn($id) => $id !== $keeperId));
+
+    $specModel = $this->deviceSpecModel();
+    if (!$specModel || !method_exists($specModel, 'mergeCards') || $keeperId <= 0 || $mergeIds === []) {
+      flash('asset_msg', t('specs_merge_invalid'), 'alert alert-danger');
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+
+    try {
+      $res = $specModel->mergeCards($keeperId, $mergeIds);
+    } catch (Throwable $e) {
+      $res = ['ok' => false];
+    }
+    if (!empty($res['ok'])) {
+      if (class_exists('ActionLog')) {
+        try {
+          ActionLog::record([
+            'module'      => 'assets',
+            'action_type' => 'update',
+            'item_id'     => $keeperId,
+            'item_name'   => (string)($res['keeper_name'] ?? ''),
+            'note'        => t('specs_merge_log', [
+              'merged' => implode('، ', (array)($res['merged_names'] ?? [])),
+              'keeper' => (string)($res['keeper_name'] ?? ''),
+              'assets' => (int)($res['assets_moved'] ?? 0),
+              'groups' => (int)($res['groups_moved'] ?? 0),
+            ]),
+            'before_data' => ['merged_ids' => $mergeIds, 'merged_names' => (array)($res['merged_names'] ?? [])],
+            'after_data'  => ['keeper_id' => $keeperId, 'keeper_name' => (string)($res['keeper_name'] ?? ''),
+                              'assets_moved' => (int)($res['assets_moved'] ?? 0),
+                              'groups_moved' => (int)($res['groups_moved'] ?? 0)],
+          ]);
+        } catch (Throwable $e) {
+        }
+      }
+      flash('asset_msg', t('specs_merge_done', [
+        'count'  => (int)($res['merged'] ?? 0),
+        'keeper' => (string)($res['keeper_name'] ?? ''),
+        'assets' => (int)($res['assets_moved'] ?? 0),
+        'groups' => (int)($res['groups_moved'] ?? 0),
+      ]));
+    } else {
+      flash('asset_msg', t('specs_merge_failed'), 'alert alert-danger');
+    }
     redirect('index.php?page=assets/index&view=catalog');
   }
 
