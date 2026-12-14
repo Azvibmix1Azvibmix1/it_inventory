@@ -395,29 +395,18 @@ class DeviceSpec
         $labsCount = ($hasGroups && $this->tableExists('labs'))
             ? "(SELECT COUNT(DISTINCT g.lab_id) FROM lab_device_groups g WHERE g.spec_id = ds.id)"
             : "0";
-        // تفاصيل المعامل المستخدمة (مقر||معمل||عدد مفصولة بـ ;;) لمودال تفاصيل الاستخدام
-        $usageLabs = ($hasGroups && $this->tableExists('labs'))
-            ? "(SELECT GROUP_CONCAT(x.lab_label ORDER BY x.campus, x.lab_name SEPARATOR ';;')
-                FROM (SELECT l.campus AS campus, l.name AS lab_name,
-                             CONCAT(l.campus, '||', l.name, '||', SUM(g.device_count)) AS lab_label
-                      FROM lab_device_groups g JOIN labs l ON l.id = g.lab_id
-                      WHERE g.spec_id = ds.id
-                      GROUP BY l.id, l.campus, l.name) x)"
-            : "''";
-        // مقرات المعامل التي تستخدم البطاقة (مفصولة بـ ||) لفلتر المقر بالكتالوج
-        $campuses = ($hasGroups && $this->tableExists('labs'))
-            ? "(SELECT GROUP_CONCAT(DISTINCT l.campus ORDER BY l.campus SEPARATOR '||')
-                FROM lab_device_groups g JOIN labs l ON l.id = g.lab_id
-                WHERE g.spec_id = ds.id AND l.campus <> '')"
-            : "''";
-
+        // ملاحظة: تفاصيل المعامل/المقرات لا تُجلب باستعلام فرعي فيه
+        // جدول مشتق مرتبط بالبطاقة (FROM (SELECT ... WHERE g.spec_id = ds.id))
+        // لأن MySQL/MariaDB يرفض ارتباط الجدول المشتق بالاستعلام الخارجي
+        // بدون LATERAL، فيفشل الاستعلام كله وتظهر العدّادات صفراً.
+        // بدلاً من ذلك: عدّادات بسيطة هنا، والتفاصيل باستعلام ثانٍ يُدمج بالأسفل.
         $sql = "SELECT ds.*,
                        {$assetsCount} AS assets_count,
                        {$groupsCount} AS groups_count,
                        {$devicesCount} AS devices_count,
                        {$labsCount} AS labs_count,
-                       COALESCE({$usageLabs}, '') AS usage_labs,
-                       COALESCE({$campuses}, '') AS campuses
+                       '' AS usage_labs,
+                       '' AS campuses
                 FROM device_specs ds";
         $q = trim($q);
         if ($q !== '') {
@@ -426,12 +415,49 @@ class DeviceSpec
         }
         $sql .= " ORDER BY ds.name ASC, ds.id ASC";
         try {
-            try { $this->db->query("SET SESSION group_concat_max_len = 100000"); $this->db->execute(); } catch (Throwable $e) {}
             $this->db->query($sql);
             if ($q !== '') {
                 $this->db->bind(':q', '%' . $q . '%');
             }
-            return $this->db->resultSet() ?: [];
+            $rows = $this->db->resultSet() ?: [];
+            // تفاصيل الاستخدام: مقر||معمل||عدد (مفصولة بـ ;;) لمودال
+            // التفاصيل، والمقرات (مفصولة بـ ||) لفلتر المقر — باستعلام
+            // واحد مجمّع يُدمج على البطاقات في PHP.
+            if ($rows && $hasGroups && $this->tableExists('labs')) {
+                try {
+                    $this->db->query(
+                        "SELECT g.spec_id AS spec_id, l.campus AS campus, l.name AS lab_name,
+                                COALESCE(SUM(g.device_count),0) AS devices
+                         FROM lab_device_groups g
+                         JOIN labs l ON l.id = g.lab_id
+                         WHERE g.spec_id IS NOT NULL AND g.spec_id <> 0
+                         GROUP BY g.spec_id, l.id, l.campus, l.name
+                         ORDER BY l.campus ASC, l.name ASC"
+                    );
+                    $usageBySpec = [];
+                    $campusesBySpec = [];
+                    foreach ($this->db->resultSet() ?: [] as $u) {
+                        $sid = (int)$u->spec_id;
+                        $usageBySpec[$sid][] = (string)$u->campus . '||' . (string)$u->lab_name
+                            . '||' . (int)$u->devices;
+                        $campus = trim((string)$u->campus);
+                        if ($campus !== '') {
+                            $campusesBySpec[$sid][$campus] = true;
+                        }
+                    }
+                    foreach ($rows as $row) {
+                        $sid = (int)$row->id;
+                        $row->usage_labs = isset($usageBySpec[$sid])
+                            ? implode(';;', $usageBySpec[$sid]) : '';
+                        $row->campuses = isset($campusesBySpec[$sid])
+                            ? implode('||', array_keys($campusesBySpec[$sid])) : '';
+                    }
+                } catch (Throwable $e) {
+                    // فشل التفاصيل لا يصفّر العدّادات الأساسية
+                    error_log('[DeviceSpec::getAll usage] ' . $e->getMessage());
+                }
+            }
+            return $rows;
         } catch (Throwable $e) {
             error_log('[DeviceSpec::getAll] ' . $e->getMessage());
             // احتياط: لو فشل استعلام العدّادات الفرعي لأي سبب، اعرض
@@ -1313,8 +1339,12 @@ class DeviceSpec
                         $this->db->query("UPDATE lab_device_groups SET spec_id = :sid WHERE id = :id");
                         $this->db->bind(':sid', $specId);
                         $this->db->bind(':id', (int)$g->id);
-                        if ($this->db->execute()) {
+                        if ($this->db->execute() && (int)$this->db->rowCount() > 0) {
                             $linked++;
+                        } else {
+                            // لا يمر فشل الربط بصمت: يظهر بالسجل لتشخيصه
+                            error_log('[DeviceSpec::backfill] link update affected 0 rows for group '
+                                . (int)$g->id . ' -> spec ' . $specId);
                         }
                     } else {
                         error_log('[DeviceSpec::backfill] no spec created for group '
