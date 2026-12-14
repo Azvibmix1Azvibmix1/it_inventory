@@ -10,28 +10,42 @@ class XlsxReader
     /** @return array<string,array<int,array<int,string>>> اسم الورقة => صفوفها */
     public static function readAllSheets(string $path): array
     {
-        return self::read($path, true);
+        return self::read($path, true)['sheets'];
     }
 
     /** صفوف الورقة النشطة (أو الأولى) */
     public static function readActiveSheet(string $path): array
     {
-        $sheets = self::read($path, false);
+        $sheets = self::read($path, false)['sheets'];
         return $sheets === [] ? [] : (array_values($sheets)[0] ?? []);
+    }
+
+    /**
+     * كل الأوراق مع اسم الورقة النشطة، لمن يحتاج معرفة بنية الملف
+     * (مثل كشف ملفات المعامل متعددة الأوراق) دون فقدان الورقة النشطة.
+     * @return array{sheets: array<string,array>, active: string}
+     */
+    public static function readWorkbook(string $path): array
+    {
+        $result = self::read($path, true);
+        $names  = array_keys($result['sheets']);
+        $active = ($result['active_name'] ?? '') !== '' ? $result['active_name'] : ($names[$result['active_index']] ?? ($names[0] ?? ''));
+        return ['sheets' => $result['sheets'], 'active' => $active];
     }
 
     private static function read(string $path, bool $all): array
     {
+        $empty = ['sheets' => [], 'active_index' => 0, 'active_name' => ''];
         if (!class_exists('ZipArchive') || !class_exists('SimpleXMLElement')) {
-            return [];
+            return $empty;
         }
         $zip = new ZipArchive();
         if ($zip->open($path) !== true) {
-            return [];
+            return $empty;
         }
         try {
             $workbook = self::xlsxXml($zip, 'xl/workbook.xml');
-            if ($workbook === null) return [];
+            if ($workbook === null) return $empty;
             $date1904 = false;
             foreach (self::xlsxQuery($workbook, '//m:workbookPr') as $pr) {
                 $date1904 = in_array(strtolower((string)($pr['date1904'] ?? '')), ['1','true'], true);
@@ -42,9 +56,10 @@ class XlsxReader
                 break;
             }
             $sheetEls = self::xlsxQuery($workbook, '//m:sheets/m:sheet');
-            if ($sheetEls === []) return [];
+            if ($sheetEls === []) return $empty;
+            $activeTab = min($activeTab, count($sheetEls) - 1);
             if (!$all) {
-                $sheetEls = [$sheetEls[min($activeTab, count($sheetEls)-1)]];
+                $sheetEls = [$sheetEls[$activeTab]];
             }
             $relsMap = [];
             $rels = self::xlsxXml($zip, 'xl/_rels/workbook.xml.rels');
@@ -64,6 +79,7 @@ class XlsxReader
             }
             $dateStyles = self::xlsxDateStyles($zip);
             $out = [];
+            $activeName = '';
             foreach ($sheetEls as $idx => $sheetEl) {
                 $name = trim((string)($sheetEl['name'] ?? ''));
                 if ($name === '') $name = 'Sheet' . ($idx + 1);
@@ -107,10 +123,11 @@ class XlsxReader
                 $key = $name; $n = 2;
                 while (isset($out[$key])) { $key = $name . ' (' . $n++ . ')'; }
                 $out[$key] = $rows;
+                if (($all && $idx === $activeTab) || (!$all && $activeName === '')) $activeName = $key;
             }
-            return $out;
+            return ['sheets' => $out, 'active_index' => $all ? $activeTab : 0, 'active_name' => $activeName];
         } catch (Throwable $e) {
-            return [];
+            return $empty;
         } finally {
             $zip->close();
         }

@@ -381,6 +381,7 @@ $routes = [
   'import/clear'    => [ImportController::class, 'clear'],
   'import/mapping'  => [ImportController::class, 'mapping'],
   'import/mapping_delete' => [ImportController::class, 'deleteMappingTemplate'],
+  'import/default_location' => [ImportController::class, 'applyDefaultLocation'],
 
   // Labs (المعامل ومجموعات الأجهزة)
   'labs'               => [LabsController::class, 'index'],
