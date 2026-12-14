@@ -373,6 +373,8 @@ $routes = [
   'import/preview'  => [ImportController::class, 'preview'],
   'import/commit'   => [ImportController::class, 'commit'],
   'import/clear'    => [ImportController::class, 'clear'],
+  'import/mapping'  => [ImportController::class, 'mapping'],
+  'import/mapping_delete' => [ImportController::class, 'deleteMappingTemplate'],
 
   // Software Licenses (تراخيص البرامج)
   'licenses'          => [LicensesController::class, 'index'],

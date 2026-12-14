@@ -48,10 +48,14 @@ class ImportController extends Controller
     {
         $locations = $this->getScopedLocations();
         $preview   = $_SESSION['import_assets_preview'] ?? null;
+        $mapping   = $_SESSION['import_assets_mapping'] ?? null;
 
         $this->view('import/assets', [
             'locations' => $locations,
             'preview'   => $preview,
+            'mapping'   => $mapping,
+            'fields'    => self::importFields(),
+            'templates' => $this->mappingTemplates(),
         ]);
     }
 
@@ -159,6 +163,70 @@ class ImportController extends Controller
             return;
         }
 
+        // حدود أمان لحفظ الصفوف الخام في الجلسة أثناء خطوة المطابقة
+        if (count($rawRows) > 2001 || count((array)$rawRows[0]) > 30) {
+            flash('import_msg', t('msg_import_too_large'), 'alert alert-danger');
+            redirect('index.php?page=import/assets');
+            return;
+        }
+        $rawRows = array_map(fn($r) => array_map(
+            fn($v) => mb_substr(trim((string)$v), 0, 500),
+            array_values((array)$r)
+        ), $rawRows);
+
+        $headersRaw = array_map(fn($h) => trim((string)$h), (array)$rawRows[0]);
+        $signature  = $this->headerSignature($headersRaw);
+        $templates  = $this->mappingTemplates();
+
+        // قالب محفوظ بنفس توقيع العناوين: تطبيق تلقائي وتخطي خطوة المطابقة
+        if (isset($templates[$signature]['mapping']) && is_array($templates[$signature]['mapping'])) {
+            $saved = [];
+            foreach ($headersRaw as $i => $h) {
+                $f = (string)($templates[$signature]['mapping'][$i] ?? '');
+                $saved[$i] = in_array($f, self::importFields(), true) ? $f : '';
+            }
+            if ($this->mappingIsValid($saved, false)) {
+                $this->buildPreview($rawRows, $saved, $fileName, $defaultLoc);
+                redirect('index.php?page=import/assets');
+                return;
+            }
+        }
+
+        $guesses = $this->guessMapping($rawRows);
+        $mapping = [];
+        $confident = true;
+        $seenFields = [];
+        foreach ($guesses as $i => $g) {
+            $mapping[$i] = $g['field'];
+            if ($headersRaw[$i] !== '' && $g['score'] < 80) $confident = false;
+            if ($g['field'] !== '') {
+                if (isset($seenFields[$g['field']])) $confident = false;
+                $seenFields[$g['field']] = true;
+            }
+        }
+        if (!isset($seenFields['type'])) $confident = false;
+
+        // ملف مطابق للقالب/واضح الأعمدة: نفس السلوك القديم مباشرة للمعاينة
+        if ($confident) {
+            $this->buildPreview($rawRows, $mapping, $fileName, $defaultLoc);
+            redirect('index.php?page=import/assets');
+            return;
+        }
+
+        unset($_SESSION['import_assets_preview']);
+        $_SESSION['import_assets_mapping'] = [
+            'file_name'          => $fileName,
+            'default_location_id'=> $defaultLoc,
+            'headers'            => $headersRaw,
+            'guesses'            => $guesses,
+            'signature'          => $signature,
+            'rows'               => $rawRows,
+        ];
+        redirect('index.php?page=import/assets');
+    }
+
+    private function buildPreview(array $rawRows, array $mapping, string $fileName, int $defaultLoc): void
+    {
         // نطاق المواقع المسموح به للدور الحالي
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
         $cleanAllowedLocs = is_array($allowedLocs)
@@ -191,8 +259,7 @@ class ImportController extends Controller
             }
         } catch (Throwable $e) {}
 
-        // تطبيع أسماء الأعمدة في الصف الأول
-        $headers = array_map(fn($h) => $this->normalizeHeader((string)$h), $rawRows[0]);
+        $headers = $mapping;
 
         $seenSerialsInFile = [];
         $seenMacsInFile    = [];
@@ -306,7 +373,7 @@ class ImportController extends Controller
             'rows'        => $parsedRows,
         ];
 
-        redirect('index.php?page=import/assets');
+        unset($_SESSION['import_assets_mapping']);
     }
 
     /**
@@ -397,8 +464,236 @@ class ImportController extends Controller
 
     public function clear()
     {
-        unset($_SESSION['import_assets_preview']);
+        unset($_SESSION['import_assets_preview'], $_SESSION['import_assets_mapping']);
         redirect('index.php?page=import/assets');
+    }
+
+    public static function importFields(): array
+    {
+        return ['type','brand','model','serial_no','mac_address','host_name','location','status','purchase_date','warranty_expiry','notes'];
+    }
+
+    /** اعتماد مطابقة الأعمدة المختارة يدوياً ثم بناء المعاينة */
+    public function mapping()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('import.create', 'import/assets');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=import/assets');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=import/assets');
+        }
+        $state = $_SESSION['import_assets_mapping'] ?? null;
+        if (!$state || empty($state['rows']) || empty($state['headers'])) {
+            flash('import_msg', t('msg_import_no_mapping'), 'alert alert-warning');
+            redirect('index.php?page=import/assets');
+            return;
+        }
+        $posted  = is_array($_POST['mapping'] ?? null) ? $_POST['mapping'] : [];
+        $mapping = [];
+        foreach ((array)$state['headers'] as $i => $h) {
+            $f = (string)($posted[$i] ?? '');
+            $mapping[$i] = in_array($f, self::importFields(), true) ? $f : '';
+        }
+        if (!$this->mappingIsValid($mapping, true)) {
+            flash('import_msg', t('msg_import_mapping_invalid'), 'alert alert-danger');
+            redirect('index.php?page=import/assets');
+            return;
+        }
+
+        $templateName = mb_substr(trim((string)($_POST['template_name'] ?? '')), 0, 80);
+        if ($templateName !== '') {
+            $templates = $this->mappingTemplates();
+            $templates[(string)$state['signature']] = [
+                'name'    => $templateName,
+                'headers' => array_values((array)$state['headers']),
+                'mapping' => $mapping,
+                'saved_at'=> date('Y-m-d H:i:s'),
+            ];
+            if (count($templates) > 30) {
+                $templates = array_slice($templates, -30, null, true);
+            }
+            $this->saveMappingTemplates($templates);
+            flash('import_msg', t('msg_import_template_saved', ['name' => $templateName]), 'alert alert-success');
+        }
+
+        $this->buildPreview(
+            (array)$state['rows'],
+            $mapping,
+            (string)($state['file_name'] ?? ''),
+            (int)($state['default_location_id'] ?? 0)
+        );
+        redirect('index.php?page=import/assets');
+    }
+
+    public function deleteMappingTemplate()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('import.create', 'import/assets');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=import/assets');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=import/assets');
+        }
+        $sig = (string)($_POST['signature'] ?? '');
+        $templates = $this->mappingTemplates();
+        if ($sig !== '' && isset($templates[$sig])) {
+            unset($templates[$sig]);
+            $this->saveMappingTemplates($templates);
+            flash('import_msg', t('msg_import_template_deleted'), 'alert alert-success');
+        }
+        redirect('index.php?page=import/assets');
+    }
+
+    private function mappingIsValid(array $mapping, bool $requireType): bool
+    {
+        $seen = [];
+        foreach ($mapping as $f) {
+            if ($f === '') continue;
+            if (!in_array($f, self::importFields(), true) || isset($seen[$f])) return false;
+            $seen[$f] = true;
+        }
+        return !$requireType || isset($seen['type']);
+    }
+
+    private function headerSignature(array $headers): string
+    {
+        $norm = array_map(fn($h) => $this->normalizeHeaderText((string)$h), $headers);
+        return sha1(implode('|', $norm));
+    }
+
+    private function mappingTemplates(): array
+    {
+        try {
+            if (!class_exists('Setting') && defined('APPROOT') && is_file(APPROOT . '/models/Setting.php')) {
+                require_once APPROOT . '/models/Setting.php';
+            }
+            $json = class_exists('Setting') ? Setting::get('import_mapping_templates', '{}') : '{}';
+            $data = json_decode((string)$json, true);
+            return is_array($data) ? $data : [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    private function saveMappingTemplates(array $templates): void
+    {
+        try {
+            if (!class_exists('Setting') && defined('APPROOT') && is_file(APPROOT . '/models/Setting.php')) {
+                require_once APPROOT . '/models/Setting.php';
+            }
+            if (class_exists('Setting')) {
+                (new Setting())->setMany([
+                    'import_mapping_templates' => json_encode($templates, JSON_UNESCAPED_UNICODE),
+                ]);
+            }
+        } catch (Throwable $e) {}
+    }
+
+    private function normalizeHeaderText(string $h): string
+    {
+        $h = mb_strtolower(trim($h));
+        $h = str_replace(['_', '-', '/', '\\', '(', ')', ':', '.'], ' ', $h);
+        $h = preg_replace('/\s+/u', ' ', $h) ?? $h;
+        return trim($h);
+    }
+
+    /** تخمين حقل كل عمود من اسمه + شكل بياناته، مع درجة ثقة 0-100 */
+    private function guessMapping(array $rawRows): array
+    {
+        $synonyms = [
+            'type' => ['type','device type','category','asset type','النوع','نوع الجهاز','نوع','تصنيف','فئة','صنف'],
+            'brand' => ['brand','manufacturer','vendor','make','الماركة','ماركة','الشركة','شركة','المصنع','مصنع','العلامة التجارية'],
+            'model' => ['model','الموديل','موديل','الطراز','طراز'],
+            'serial_no' => ['serial','serial no','serial number','s n','sn','asset tag','asset code','tag','الرقم التسلسلي','رقم تسلسلي','سيريال','السيريال','كود الأصل','رقم الأصل','رقم العهدة','الباركود','barcode'],
+            'mac_address' => ['mac','mac address','الماك','ماك','عنوان الماك','العنوان الفيزيائي','physical address'],
+            'host_name' => ['host','host name','hostname','device name','computer name','اسم الجهاز','اسم الحاسب','اسم الكمبيوتر','الهوست'],
+            'location' => ['location','location id','room','building','place','الموقع','موقع','المكان','مكان','القاعة','قاعة','المبنى','مبنى','المعمل','المختبر','المكتب','الغرفة'],
+            'status' => ['status','state','condition','الحالة','حالة','حالة الجهاز','الوضع'],
+            'purchase_date' => ['purchase date','purchase','bought','تاريخ الشراء','الشراء','شراء','تاريخ الاستلام','الاستلام'],
+            'warranty_expiry' => ['warranty expiry','warranty end','warranty','انتهاء الضمان','نهاية الضمان','الضمان','ضمان','تاريخ انتهاء الضمان'],
+            'notes' => ['notes','note','description','remarks','comment','ملاحظات','ملاحظة','الوصف','وصف','بيان'],
+        ];
+
+        $headers = array_map(fn($h) => trim((string)$h), (array)($rawRows[0] ?? []));
+        $samples = [];
+        foreach ($headers as $i => $h) {
+            $vals = [];
+            for ($r = 1; $r < count($rawRows) && count($vals) < 30; $r++) {
+                $v = trim((string)($rawRows[$r][$i] ?? ''));
+                if ($v !== '') $vals[] = $v;
+            }
+            $samples[$i] = $vals;
+        }
+
+        $guesses = [];
+        foreach ($headers as $i => $h) {
+            $norm = $this->normalizeHeaderText($h);
+            $scores = array_fill_keys(self::importFields(), 0);
+            if ($norm !== '') {
+                foreach ($synonyms as $field => $words) {
+                    foreach ($words as $w) {
+                        $nw = $this->normalizeHeaderText($w);
+                        if ($norm === $nw) {
+                            $scores[$field] = max($scores[$field], 100);
+                        } elseif (mb_strlen($nw) >= 3 && mb_strpos($norm, $nw) !== false) {
+                            $scores[$field] = max($scores[$field], 80);
+                        }
+                    }
+                }
+            }
+            // تعزيز من شكل البيانات
+            $vals = $samples[$i];
+            $n = max(1, count($vals));
+            if ($vals) {
+                $mac = $date = $serial = $status = 0;
+                foreach ($vals as $v) {
+                    if (preg_match('/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/', $v)) $mac++;
+                    if (preg_match('/^\d{4}[-\\/]\d{1,2}[-\\/]\d{1,2}$/', $v) || preg_match('/^\d{1,2}[-\\/]\d{1,2}[-\\/]\d{2,4}$/', $v)) $date++;
+                    if (preg_match('/^[A-Za-z0-9][A-Za-z0-9\-_]{4,}$/', $v) && preg_match('/\d/', $v)) $serial++;
+                    if (preg_match('/^(active|inactive|maintenance|disposed|نشط|صيانة|مستبعد|معطل|متاح|قيد الاستخدام)$/iu', $v)) $status++;
+                }
+                if ($mac / $n >= 0.6) $scores['mac_address'] = max($scores['mac_address'], 95);
+                if ($status / $n >= 0.6) $scores['status'] = max($scores['status'], 85);
+                if ($date / $n >= 0.7) {
+                    // تاريخ بدون اسم واضح: لا نخمن شراء/ضمان بثقة عالية
+                    $scores['purchase_date'] = max($scores['purchase_date'], 55);
+                    $scores['warranty_expiry'] = max($scores['warranty_expiry'], 55);
+                }
+                if ($serial / $n >= 0.8 && $mac / $n < 0.3) {
+                    $scores['serial_no'] = max($scores['serial_no'], 60);
+                }
+            }
+            arsort($scores);
+            $bestField = (string)array_key_first($scores);
+            $bestScore = (int)($scores[$bestField] ?? 0);
+            $guesses[$i] = [
+                'field'   => $bestScore >= 50 ? $bestField : '',
+                'score'   => $bestScore,
+                'samples' => array_slice($vals, 0, 3),
+            ];
+        }
+
+        // حل التعارض: الحقل الواحد لأعلى درجة، والباقي يرجع تجاهل
+        $byField = [];
+        foreach ($guesses as $i => $g) {
+            if ($g['field'] !== '') $byField[$g['field']][] = $i;
+        }
+        foreach ($byField as $field => $idxs) {
+            if (count($idxs) < 2) continue;
+            usort($idxs, fn($a, $b) => $guesses[$b]['score'] <=> $guesses[$a]['score']);
+            foreach (array_slice($idxs, 1) as $i) {
+                $guesses[$i]['field'] = '';
+                $guesses[$i]['score'] = min($guesses[$i]['score'], 79);
+            }
+        }
+        return $guesses;
     }
 
     private function parseSpreadsheetFile(string $path, string $ext): array
@@ -469,6 +764,17 @@ class ImportController extends Controller
             'warranty_expiry' => 'warranty_expiry',
             'انتهاء الضمان'   => 'warranty_expiry',
             'notes'           => 'notes',
+            'سيريال'          => 'serial_no',
+            'كود الأصل'       => 'serial_no',
+            'asset tag'       => 'serial_no',
+            'تصنيف'           => 'type',
+            'الشركة'          => 'brand',
+            'طراز'            => 'model',
+            'اسم الجهاز'      => 'host_name',
+            'القاعة'          => 'location',
+            'المبنى'          => 'location',
+            'الضمان'          => 'warranty_expiry',
+            'الوصف'           => 'notes',
             'ملاحظات'         => 'notes',
         ];
         return $map[$h] ?? '';
