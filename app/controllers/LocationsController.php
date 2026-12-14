@@ -4,6 +4,9 @@
 if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
   require_once APPROOT . '/models/ActionLog.php';
 }
+if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab.php')) {
+  require_once APPROOT . '/models/Lab.php';
+}
 
 class LocationsController extends Controller
 {
@@ -69,10 +72,23 @@ class LocationsController extends Controller
 
   public function index()
   {
+    // مزامنة المعامل كموقع فرعي تحت مقرها (مرة واحدة بالطلب)
+    $labInfo = [];
+    try {
+      if (class_exists('Lab')) {
+        $labModel = new Lab();
+        $labModel->syncAllLocations();
+        $labInfo = $labModel->labInfoByLocation();
+      }
+    } catch (Throwable $e) {}
     $locations = $this->getScopedLocations();
+    // إبقاء معلومات المعامل ضمن نطاق المواقع المسموح فقط
+    $visibleIds = array_map(fn($l) => (int)($l->id ?? 0), $locations);
+    $labInfo = array_filter($labInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
 
     $data = [
       'locations' => $locations,
+      'lab_info'  => $labInfo,
       'name_ar'   => '',
       'name_en'   => '',
       'type'      => 'College',
