@@ -280,6 +280,7 @@ $routes = [
   'assets/show'      => [AssetsController::class, 'show'],
   'assets/delete'    => [AssetsController::class, 'delete'],
   'assets/exportcsv' => [AssetsController::class, 'exportCsv'],
+  'assets/generate_tag' => [AssetsController::class, 'generate_tag'],
   'assets/my'        => [AssetsController::class, 'my_assets'],
   'assets/my_assets' => [AssetsController::class, 'my_assets'],
   'assets/assign'    => [AssetsController::class, 'assign'],

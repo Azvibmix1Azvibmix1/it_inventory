@@ -334,6 +334,10 @@ class Lab
             "SELECT 1 FROM assets WHERE location_id = :id LIMIT 1",
             "SELECT 1 FROM spare_parts WHERE location_id = :id LIMIT 1",
             "SELECT 1 FROM parts WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM labs WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM stocktake_sessions WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM role_location_scopes WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM spare_movements WHERE location_id = :id LIMIT 1",
         ] as $sql) {
             try {
                 $this->db->query($sql);

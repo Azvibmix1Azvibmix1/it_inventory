@@ -73,7 +73,7 @@ $fields = [
           <?php else: ?>
             <?php foreach ($groups as $g): ?>
               <?php
-                $specs = array_filter([
+                $groupSpecParts = array_filter([
                     $g->cpu, $g->gpu, $g->ram, $g->storage, $g->psu, $g->os, $g->network, $g->windows,
                 ], fn($v) => trim((string)$v) !== '');
               ?>
@@ -89,7 +89,7 @@ $fields = [
                     <div class="small text-muted fw-normal"><?= htmlspecialchars((string)$g->notes, ENT_QUOTES, 'UTF-8') ?></div>
                   <?php endif; ?>
                 </td>
-                <td class="small text-muted"><?= htmlspecialchars(implode(' · ', $specs), ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="small text-muted"><?= htmlspecialchars(implode(' · ', $groupSpecParts), ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="text-center text-nowrap">
                   <?php if ($canEdit): ?>
                     <form method="POST" action="index.php?page=labs/group_adjust" class="d-inline">

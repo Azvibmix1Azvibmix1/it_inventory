@@ -980,8 +980,8 @@ class AssetsController extends Controller
     $s = mb_strtolower($storage);
     return match ($want) {
       'nvme' => str_contains($s, 'nvme'),
-      'ssd'  => str_contains($s, 'ssd') && !str_contains($s, 'nvme ssd')
-                || (str_contains($s, 'ssd') && str_contains($s, '+')),
+      'ssd'  => (bool)array_filter(explode('+', $s),
+                fn($part) => str_contains($part, 'ssd') && !str_contains($part, 'nvme')),
       'hdd'  => str_contains($s, 'hdd'),
       default => true,
     };
@@ -1219,6 +1219,7 @@ class AssetsController extends Controller
   public function specExport()
   {
     requireCan('assets.view', 'dashboard/index');
+    requireCan('reports.export', 'assets/index&view=catalog');
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
@@ -1372,8 +1373,8 @@ class AssetsController extends Controller
         $unusedSpecs[] = $sp;
         $unusedRows[] = CensusExcelExport::row(0, '', [
           'device_type'   => (string)($sp->name ?? ''),
-          'device_count'  => (int)($sp->assets_count ?? 0) > 0
-            ? (int)$sp->assets_count : '',
+          // لا نخلط عدد العهدة بعدد أجهزة الحصر حتى لا تختل الإجماليات/إعادة الاستيراد
+          'device_count'  => '',
           'monitor_type'  => '',
           'monitor_count' => '',
         ], $sp);
@@ -1549,7 +1550,11 @@ class AssetsController extends Controller
     try {
       $existing = method_exists($specModel, 'getById') ? $specModel->getById($id) : null;
       $name = is_object($existing) ? (string)($existing->name ?? '') : (string)($existing['name'] ?? '');
-      if ($specModel->delete($id)) {
+      $usage = method_exists($specModel, 'usageCounts') ? $specModel->usageCounts($id) : [];
+      if ((int)($usage['groups'] ?? 0) > 0) {
+        // النوع مشتق من مجموعات المعامل: حذفه يعيده الـbackfill فوراً
+        flash('asset_msg', t('specs_delete_in_labs'), 'alert alert-warning');
+      } elseif ($specModel->delete($id)) {
         $this->logSpecAction('delete', $id, $name !== '' ? $name : ('#' . $id));
         flash('asset_msg', t('specs_deleted'));
       } else {
@@ -1637,6 +1642,10 @@ class AssetsController extends Controller
    */
   private function syncSpecCatalog(): void
   {
+    // المزامنة تكتب وتدمج وتحذف: لا تُحرَّك بصلاحية العرض فقط (GET)
+    if (function_exists('can') && !can('assets.edit') && !can('assets.create')) {
+      return;
+    }
     try {
       $specModel = $this->deviceSpecModel();
       if (!$specModel) {

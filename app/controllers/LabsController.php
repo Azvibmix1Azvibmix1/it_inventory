@@ -68,6 +68,10 @@ class LabsController extends Controller
 
     private function backfillSpecs(): void
     {
+        // كتابة/إنشاء بطاقات: لا تُحرَّك بصلاحية العرض فقط (GET)
+        if (function_exists('can') && !can('labs.create') && !can('labs.edit')) {
+            return;
+        }
         $this->specCall('backfillFromLabGroups');
     }
 
@@ -125,7 +129,9 @@ class LabsController extends Controller
     public function index()
     {
         $this->backfillSpecs();
-        $this->labModel->syncAllLocations();
+        if (!function_exists('can') || can('labs.create') || can('labs.edit')) {
+            $this->labModel->syncAllLocations();
+        }
         $q      = trim((string)($_GET['q'] ?? ''));
         $campus = trim((string)($_GET['campus'] ?? ''));
         $labs   = $this->labModel->getAll($q, $campus);
@@ -416,6 +422,9 @@ class LabsController extends Controller
      */
     public function exportExcel()
     {
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'labs/index');
+        }
         $items = $this->censusItems();
         $groupsCount = 0;
         foreach ($items as $item) {
@@ -447,6 +456,9 @@ class LabsController extends Controller
 
     public function exportCsv()
     {
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'labs/index');
+        }
         $items = $this->censusItems();
         $this->log('export', null, t('labs_title'), 'تصدير ملخص المعامل ومجموعات الأجهزة CSV');
         $this->sendCensusCsv($items);
@@ -495,7 +507,7 @@ class LabsController extends Controller
     private function headerMap(): array
     {
         return [
-            'ح' => '_ignore', 'م' => '_ignore', '#' => '_ignore', 'no' => '_ignore',
+            'ح' => '_ignore', 'م' => '_ignore', '#' => '_ignore', 'no' => '_ignore', 'no.' => '_ignore',
             'معمل' => 'lab_name', 'المعمل' => 'lab_name', 'اسم المعمل' => 'lab_name',
             'رقم المعمل' => 'lab_name', 'المبنى' => '_building', 'رقم المبنى' => '_building',
             'building' => '_building',
@@ -507,8 +519,8 @@ class LabsController extends Controller
             'الرام' => 'ram', 'الرامات' => 'ram', 'ram' => 'ram', 'memory' => 'ram',
             'الذاكرة' => '_memory', 'التخزين' => 'storage', 'الهارد' => 'storage',
             'storage' => 'storage', 'hdd' => 'storage', 'ssd' => 'storage',
-            'مزود الطاقة' => 'psu', 'الباور' => 'psu', 'psu' => 'psu', 'power' => 'psu',
-            'النظام' => 'os', 'نظام التشغيل' => 'os', 'os' => 'os',
+            'مزود الطاقة' => 'psu', 'الباور' => 'psu', 'psu' => 'psu', 'power' => 'psu', 'power supply' => 'psu',
+            'النظام' => 'os', 'نظام التشغيل' => 'os', 'os' => 'os', 'system' => 'os', 'operating system' => 'os',
             'الانترنت' => 'network', 'الإنترنت' => 'network', 'انترنت' => 'network', 'الشبكة' => 'network',
             'network' => 'network', 'internet' => 'network',
             'العدد الاجهزة' => 'device_count', 'عدد الاجهزة' => 'device_count',
@@ -521,8 +533,23 @@ class LabsController extends Controller
             'التطوير' => 'upgrade_status', 'حالة التطوير' => 'upgrade_status', 'upgrade' => 'upgrade_status',
             'الويندوز' => 'windows', 'windows' => 'windows',
             'البرامج والتحديثات' => 'software', 'البرامج' => 'software', 'software' => 'software',
+            'software & updates' => 'software', 'software and updates' => 'software',
             'ملاحظات' => 'notes', 'notes' => 'notes',
         ];
+    }
+
+    /**
+     * عدد من خلية حصر: «39\\1» و«11| 2» تعني مجموعتين (39+1، 11+2)
+     * فيُجمع كل رقم بدل لصق الأرقام (391). يدعم الأرقام العربية.
+     */
+    private function parseCount(string $v): int
+    {
+        $v = strtr(trim($v), ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+                               '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+        if (!preg_match_all('/\d+/', $v, $m)) {
+            return 0;
+        }
+        return array_sum(array_map('intval', $m[0]));
     }
 
     private function normalizeHeader(string $h): string
@@ -634,9 +661,11 @@ class LabsController extends Controller
                 if ($rawLab !== '') {
                     // رقم معمل مجرد يصبح «معمل 101»، ويُسبق بالمبنى إن وُجد
                     $labName = ctype_digit($rawLab) ? 'معمل ' . $rawLab : $rawLab;
-                    if ($lastBuilding !== '' && !str_contains($labName, $lastBuilding)) {
+                    if ($lastBuilding !== '') {
                         $b = ctype_digit($lastBuilding) ? 'مبنى ' . $lastBuilding : $lastBuilding;
-                        $labName = $b . ' - ' . $labName;
+                        if (!str_starts_with($labName, $b . ' - ') && $labName !== $b) {
+                            $labName = $b . ' - ' . $labName;
+                        }
                     }
                     $lastLabName = $labName;
                 } else {
@@ -644,13 +673,27 @@ class LabsController extends Controller
                 }
                 $deviceType = trim((string)($assoc['device_type'] ?? ''));
                 if ($labName === '' || $deviceType === '') {
-                    $sheetSkipped++;
+                    // صف شاشات تكميلي (خلايا مدمجة): يُلحق بآخر مجموعة بنفس المعمل
+                    $monCount = $this->parseCount((string)($assoc['monitor_count'] ?? '0'));
+                    $monType  = trim((string)($assoc['monitor_type'] ?? ''));
+                    if ($labName !== '' && ($monCount > 0 || $monType !== '')
+                        && !empty($parsed[$campus][$labName])) {
+                        $lastIdx = array_key_last($parsed[$campus][$labName]);
+                        $parsed[$campus][$labName][$lastIdx]['monitor_count'] =
+                            (int)($parsed[$campus][$labName][$lastIdx]['monitor_count'] ?? 0) + $monCount;
+                        if ($monType !== ''
+                            && trim((string)($parsed[$campus][$labName][$lastIdx]['monitor_type'] ?? '')) === '') {
+                            $parsed[$campus][$labName][$lastIdx]['monitor_type'] = $monType;
+                        }
+                    } else {
+                        $sheetSkipped++;
+                    }
                     continue;
                 }
                 $group = [];
                 foreach (Lab::GROUP_FIELDS as $f) {
                     $group[$f] = ($f === 'device_count' || $f === 'monitor_count')
-                        ? max(0, (int)preg_replace('/[^0-9]/', '', (string)($assoc[$f] ?? '0')))
+                        ? $this->parseCount((string)($assoc[$f] ?? '0'))
                         : mb_substr(trim((string)($assoc[$f] ?? '')), 0, $f === 'software' || $f === 'notes' ? 2000 : 190);
                 }
                 $group['device_type'] = $deviceType;

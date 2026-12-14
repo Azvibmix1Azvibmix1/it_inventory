@@ -21,12 +21,14 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
     </div>
     <div class="page-actions">
       <?php $exportQs = http_build_query(array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== '')); ?>
+      <?php if (!function_exists('can') || can('reports.export')): ?>
       <a href="index.php?page=labs/export_excel<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('labs_export_excel') ?>
       </a>
       <a href="index.php?page=labs/export_csv<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-light border">
         <i class="bi bi-filetype-csv"></i> <?= t('labs_export_csv') ?>
       </a>
+      <?php endif; ?>
       <?php if ($canCreate): ?>
         <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#labsImportModal">
           <i class="bi bi-file-earmark-spreadsheet"></i> <?= t('labs_import') ?>
