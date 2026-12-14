@@ -272,17 +272,6 @@ $statusOptions = [
         <a class="btn btn-light border btn-soft" href="index.php?page=assets/index&view=catalog">
           <i class="bi bi-x-circle ms-1"></i> <?= t('assets_clear') ?>
         </a>
-        <a class="btn btn-outline-primary btn-soft" href="<?= h($specPrintHref) ?>" target="_blank">
-          <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
-        </a>
-        <a class="btn btn-outline-success btn-soft" href="<?= h($specExportHref) ?>">
-          <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('specs_export') ?>
-        </a>
-        <?php if ($canCreateSpec): ?>
-          <button type="button" class="btn btn-success btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">
-            <i class="bi bi-plus-lg ms-1"></i> <?= t('specs_add') ?>
-          </button>
-        <?php endif; ?>
         <div class="collapse w-100 <?= $advancedActive > 0 ? 'show' : '' ?>" id="catalogAdvancedFilters">
           <div class="d-flex flex-wrap gap-2 pt-1">
             <select class="form-select select-soft" style="width:auto;min-width:130px" name="cbrand">
