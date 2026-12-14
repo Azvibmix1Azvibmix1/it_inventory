@@ -1861,4 +1861,8 @@ return [
     'specs_export_score' => 'درجة القوة (/100)',
     'specs_export_campuses' => 'المقرات',
     'specs_export_log' => 'تصدير كتالوج المواصفات ({format}) — {count} بطاقة بالفلاتر الحالية',
+    'specs_export_summary' => 'الملخص',
+    'specs_export_no_campus' => 'بدون مقر',
+    'specs_export_total' => 'الإجمالي',
+    'specs_advanced_filters' => 'فلاتر متقدمة',
 ];

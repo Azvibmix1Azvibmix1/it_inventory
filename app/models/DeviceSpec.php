@@ -411,6 +411,35 @@ class DeviceSpec
         }
     }
 
+    /**
+     * استخدام البطاقات موزعاً على المقرات: صف لكل (بطاقة، مقر)
+     * بعدد مجموعات المعامل والأجهزة في ذلك المقر فقط.
+     *
+     * @return array<int,object> spec_id, campus, groups_count, devices_count
+     */
+    public function campusUsage(): array
+    {
+        if (!$this->tableExists('lab_device_groups') || !$this->tableExists('labs')) {
+            return [];
+        }
+        try {
+            $this->db->query(
+                "SELECT g.spec_id AS spec_id, TRIM(l.campus) AS campus,
+                        COUNT(*) AS groups_count,
+                        COALESCE(SUM(g.device_count),0) AS devices_count
+                 FROM lab_device_groups g
+                 JOIN labs l ON l.id = g.lab_id
+                 WHERE g.spec_id IS NOT NULL AND TRIM(l.campus) <> ''
+                 GROUP BY g.spec_id, TRIM(l.campus)
+                 ORDER BY campus ASC"
+            );
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::campusUsage] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function getById(int $id)
     {
         if ($id <= 0) {

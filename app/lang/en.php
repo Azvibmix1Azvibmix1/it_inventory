@@ -1861,4 +1861,8 @@ return [
     'specs_export_score' => 'Power score (/100)',
     'specs_export_campuses' => 'Campuses',
     'specs_export_log' => 'Exported specs catalog ({format}) — {count} card(s) with current filters',
+    'specs_export_summary' => 'Summary',
+    'specs_export_no_campus' => 'No campus',
+    'specs_export_total' => 'Total',
+    'specs_advanced_filters' => 'Advanced filters',
 ];

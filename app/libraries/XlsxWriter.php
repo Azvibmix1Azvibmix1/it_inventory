@@ -18,9 +18,27 @@ class XlsxWriter
      */
     public static function build(array $rows, array $widths = [], string $sheetName = 'Sheet1', bool $rtl = false): ?string
     {
-        if (!class_exists('ZipArchive')) {
+        return self::buildSheets([
+            ['name' => $sheetName, 'rows' => $rows, 'widths' => $widths],
+        ], $rtl);
+    }
+
+    /**
+     * يبني ملف xlsx متعدد الأوراق ويعيد محتواه الثنائي.
+     * أسماء الأوراق تُنظَّف (<=31 حرفاً، بدون رموز ممنوعة) وتُجعَل فريدة.
+     *
+     * @param array<int,array{name:string,rows:array,widths?:array}> $sheets
+     */
+    public static function buildSheets(array $sheets, bool $rtl = false): ?string
+    {
+        if (!class_exists('ZipArchive') || $sheets === []) {
             return null;
         }
+        $sheets = array_values($sheets);
+        $names = self::uniqueSheetNames(array_map(
+            fn($sh) => (string)($sh['name'] ?? 'Sheet'),
+            $sheets
+        ));
         $tmp = tempnam(sys_get_temp_dir(), 'xlsx_');
         if ($tmp === false) {
             return null;
@@ -30,13 +48,22 @@ class XlsxWriter
             if ($zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
                 return null;
             }
-            $sheet = self::cleanSheetName($sheetName);
-            $zip->addFromString('[Content_Types].xml', self::contentTypesXml());
+            $zip->addFromString('[Content_Types].xml', self::contentTypesXml(count($sheets)));
             $zip->addFromString('_rels/.rels', self::rootRelsXml());
-            $zip->addFromString('xl/workbook.xml', self::workbookXml($sheet));
-            $zip->addFromString('xl/_rels/workbook.xml.rels', self::workbookRelsXml());
+            $zip->addFromString('xl/workbook.xml', self::workbookXml($names));
+            $zip->addFromString('xl/_rels/workbook.xml.rels', self::workbookRelsXml(count($sheets)));
             $zip->addFromString('xl/styles.xml', self::stylesXml());
-            $zip->addFromString('xl/worksheets/sheet1.xml', self::sheetXml($rows, $widths, $rtl));
+            foreach ($sheets as $i => $sh) {
+                $zip->addFromString(
+                    'xl/worksheets/sheet' . ($i + 1) . '.xml',
+                    self::sheetXml(
+                        is_array($sh['rows'] ?? null) ? $sh['rows'] : [],
+                        is_array($sh['widths'] ?? null) ? $sh['widths'] : [],
+                        $rtl,
+                        ($sh['filter'] ?? true) !== false
+                    )
+                );
+            }
             if (!$zip->close()) {
                 return null;
             }
@@ -51,9 +78,36 @@ class XlsxWriter
         }
     }
 
+    /**
+     * تنظيف أسماء الأوراق وجعلها فريدة (Excel يرفض التكرار
+     * بدون حساسية لحالة الأحرف، والحد 31 حرفاً).
+     *
+     * @param array<int,string> $names
+     * @return array<int,string>
+     */
+    public static function uniqueSheetNames(array $names): array
+    {
+        $used = [];
+        $out = [];
+        foreach ($names as $name) {
+            $base = self::cleanSheetName((string)$name);
+            $candidate = $base;
+            $n = 2;
+            while (isset($used[mb_strtolower($candidate)])) {
+                $suffix = ' (' . $n . ')';
+                $candidate = mb_substr($base, 0, 31 - mb_strlen($suffix)) . $suffix;
+                $n++;
+            }
+            $used[mb_strtolower($candidate)] = true;
+            $out[] = $candidate;
+        }
+        return $out;
+    }
+
     private static function cleanSheetName(string $name): string
     {
         $name = trim(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $name));
+        $name = trim($name, " \t'");
         if ($name === '') {
             $name = 'Sheet1';
         }
@@ -82,7 +136,7 @@ class XlsxWriter
         return $s;
     }
 
-    private static function sheetXml(array $rows, array $widths, bool $rtl): string
+    private static function sheetXml(array $rows, array $widths, bool $rtl, bool $autoFilter = true): string
     {
         $colCount = 0;
         foreach ($rows as $r) {
@@ -128,23 +182,26 @@ class XlsxWriter
             $xml .= '</row>';
         }
         $xml .= '</sheetData>';
-        if ($colCount > 0 && $lastRow > 1) {
+        if ($autoFilter && $colCount > 0 && $lastRow > 1) {
             $xml .= '<autoFilter ref="A1:' . $lastCol . $lastRow . '"/>';
         }
         $xml .= '</worksheet>';
         return $xml;
     }
 
-    private static function contentTypesXml(): string
+    private static function contentTypesXml(int $sheetCount = 1): string
     {
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
             . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
             . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
+        for ($i = 1; $i <= max(1, $sheetCount); $i++) {
+            $xml .= '<Override PartName="/xl/worksheets/sheet' . $i . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+        }
+        $xml .= '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
             . '</Types>';
+        return $xml;
     }
 
     private static function rootRelsXml(): string
@@ -155,22 +212,31 @@ class XlsxWriter
             . '</Relationships>';
     }
 
-    private static function workbookXml(string $sheetName): string
+    /** @param array<int,string> $sheetNames أسماء منظفة وفريدة */
+    private static function workbookXml(array $sheetNames): string
     {
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
             . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
             . ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<sheets><sheet name="' . self::esc($sheetName) . '" sheetId="1" r:id="rId1"/></sheets>'
-            . '</workbook>';
+            . '<sheets>';
+        foreach (array_values($sheetNames) as $i => $name) {
+            $xml .= '<sheet name="' . self::esc($name) . '" sheetId="' . ($i + 1)
+                . '" r:id="rId' . ($i + 1) . '"/>';
+        }
+        $xml .= '</sheets></workbook>';
+        return $xml;
     }
 
-    private static function workbookRelsXml(): string
+    private static function workbookRelsXml(int $sheetCount = 1): string
     {
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+        for ($i = 1; $i <= max(1, $sheetCount); $i++) {
+            $xml .= '<Relationship Id="rId' . $i . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $i . '.xml"/>';
+        }
+        $xml .= '<Relationship Id="rId' . (max(1, $sheetCount) + 1) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
             . '</Relationships>';
+        return $xml;
     }
 
     private static function stylesXml(): string
