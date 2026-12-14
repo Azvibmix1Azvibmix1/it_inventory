@@ -226,43 +226,29 @@ $statusOptions = [
   <!-- ===== كتالوج المواصفات ===== -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
+      <?php
+        // الفلاتر المتقدمة مطوية افتراضياً وتُفتح تلقائياً إن كان أيٌّ منها نشطاً
+        $advancedActive = 0;
+        foreach (['brand', 'ram', 'os', 'cpu', 'gpu', 'storage'] as $advKey) {
+          if (trim((string)($catalogFilters[$advKey] ?? '')) !== '') $advancedActive++;
+        }
+        if ((($catalogFilters['sort'] ?? 'name') !== 'name')) $advancedActive++;
+      ?>
       <form method="get" action="index.php" class="d-flex flex-wrap gap-2">
         <input type="hidden" name="page" value="assets/index">
         <input type="hidden" name="view" value="catalog">
         <input type="text" class="form-control input-soft" style="flex:1;min-width:200px" name="cq"
                value="<?= h($catalogQ) ?>" placeholder="<?= t('specs_search_placeholder') ?>">
-        <select class="form-select select-soft" style="width:auto;min-width:130px" name="cbrand">
-          <option value=""><?= t('specs_filter_brand') ?></option>
-          <?php foreach (($specOptions['brand'] ?? []) as $opt): ?>
-            <option value="<?= h($opt) ?>" <?= ($catalogFilters['brand'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <select class="form-select select-soft" style="width:auto;min-width:120px" name="cram">
-          <option value=""><?= t('specs_filter_ram') ?></option>
-          <?php foreach (($specOptions['ram'] ?? []) as $opt): ?>
-            <option value="<?= h($opt) ?>" <?= ($catalogFilters['ram'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <select class="form-select select-soft" style="width:auto;min-width:150px" name="cos">
-          <option value=""><?= t('specs_filter_os') ?></option>
-          <?php foreach (($specOptions['os'] ?? []) as $opt): ?>
-            <option value="<?= h($opt) ?>" <?= ($catalogFilters['os'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="ccpu"
-               value="<?= h($catalogFilters['cpu'] ?? '') ?>" placeholder="<?= t('specs_filter_cpu') ?>">
-        <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="cgpu"
-               value="<?= h($catalogFilters['gpu'] ?? '') ?>" placeholder="<?= t('specs_filter_gpu') ?>">
-        <select class="form-select select-soft" style="width:auto;min-width:140px" name="cstorage">
-          <option value=""><?= t('specs_filter_storage') ?></option>
-          <?php foreach (['ssd' => 'SSD', 'hdd' => 'HDD', 'nvme' => 'NVMe'] as $stOpt => $stLabel): ?>
-            <option value="<?= $stOpt ?>" <?= ($catalogFilters['storage'] ?? '') === $stOpt ? 'selected' : '' ?>><?= $stLabel ?></option>
-          <?php endforeach; ?>
-        </select>
         <select class="form-select select-soft" style="width:auto;min-width:160px" name="ccampus">
           <option value=""><?= t('specs_filter_campus') ?></option>
           <?php foreach (($specOptions['campus'] ?? []) as $opt): ?>
             <option value="<?= h($opt) ?>" <?= ($catalogFilters['campus'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select class="form-select select-soft" style="width:auto;min-width:140px" name="ctier">
+          <option value=""><?= t('specs_filter_tier') ?></option>
+          <?php foreach (['modern', 'mid', 'old', 'unknown'] as $tierOpt): ?>
+            <option value="<?= $tierOpt ?>" <?= ($catalogFilters['tier'] ?? '') === $tierOpt ? 'selected' : '' ?>><?= t('specs_tier_' . $tierOpt) ?></option>
           <?php endforeach; ?>
         </select>
         <select class="form-select select-soft" style="width:auto;min-width:150px" name="cusage">
@@ -271,17 +257,15 @@ $statusOptions = [
           <option value="assets" <?= ($catalogFilters['usage'] ?? '') === 'assets' ? 'selected' : '' ?>><?= t('specs_usage_assets_only') ?></option>
           <option value="unused" <?= ($catalogFilters['usage'] ?? '') === 'unused' ? 'selected' : '' ?>><?= t('specs_usage_unused') ?></option>
         </select>
-        <select class="form-select select-soft" style="width:auto;min-width:140px" name="ctier">
-          <option value=""><?= t('specs_filter_tier') ?></option>
-          <?php foreach (['modern', 'mid', 'old', 'unknown'] as $tierOpt): ?>
-            <option value="<?= $tierOpt ?>" <?= ($catalogFilters['tier'] ?? '') === $tierOpt ? 'selected' : '' ?>><?= t('specs_tier_' . $tierOpt) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <select class="form-select select-soft" style="width:auto;min-width:150px" name="csort" title="<?= t('specs_filter_sort') ?>">
-          <?php foreach (['name', 'tier', 'usage', 'ram'] as $sortOpt): ?>
-            <option value="<?= $sortOpt ?>" <?= (($catalogFilters['sort'] ?? 'name') === $sortOpt) ? 'selected' : '' ?>><?= t('specs_sort_' . $sortOpt) ?></option>
-          <?php endforeach; ?>
-        </select>
+        <button class="btn btn-outline-secondary btn-soft" type="button"
+                data-bs-toggle="collapse" data-bs-target="#catalogAdvancedFilters"
+                aria-expanded="<?= $advancedActive > 0 ? 'true' : 'false' ?>"
+                aria-controls="catalogAdvancedFilters">
+          <i class="bi bi-sliders ms-1"></i> <?= t('specs_advanced_filters') ?>
+          <?php if ($advancedActive > 0): ?>
+            <span class="badge rounded-pill bg-primary"><?= $advancedActive ?></span>
+          <?php endif; ?>
+        </button>
         <button class="btn btn-primary btn-soft" type="submit">
           <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
         </button>
@@ -299,6 +283,43 @@ $statusOptions = [
             <i class="bi bi-plus-lg ms-1"></i> <?= t('specs_add') ?>
           </button>
         <?php endif; ?>
+        <div class="collapse w-100 <?= $advancedActive > 0 ? 'show' : '' ?>" id="catalogAdvancedFilters">
+          <div class="d-flex flex-wrap gap-2 pt-1">
+            <select class="form-select select-soft" style="width:auto;min-width:130px" name="cbrand">
+              <option value=""><?= t('specs_filter_brand') ?></option>
+              <?php foreach (($specOptions['brand'] ?? []) as $opt): ?>
+                <option value="<?= h($opt) ?>" <?= ($catalogFilters['brand'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <select class="form-select select-soft" style="width:auto;min-width:120px" name="cram">
+              <option value=""><?= t('specs_filter_ram') ?></option>
+              <?php foreach (($specOptions['ram'] ?? []) as $opt): ?>
+                <option value="<?= h($opt) ?>" <?= ($catalogFilters['ram'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <select class="form-select select-soft" style="width:auto;min-width:150px" name="cos">
+              <option value=""><?= t('specs_filter_os') ?></option>
+              <?php foreach (($specOptions['os'] ?? []) as $opt): ?>
+                <option value="<?= h($opt) ?>" <?= ($catalogFilters['os'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="ccpu"
+                   value="<?= h($catalogFilters['cpu'] ?? '') ?>" placeholder="<?= t('specs_filter_cpu') ?>">
+            <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="cgpu"
+                   value="<?= h($catalogFilters['gpu'] ?? '') ?>" placeholder="<?= t('specs_filter_gpu') ?>">
+            <select class="form-select select-soft" style="width:auto;min-width:140px" name="cstorage">
+              <option value=""><?= t('specs_filter_storage') ?></option>
+              <?php foreach (['ssd' => 'SSD', 'hdd' => 'HDD', 'nvme' => 'NVMe'] as $stOpt => $stLabel): ?>
+                <option value="<?= $stOpt ?>" <?= ($catalogFilters['storage'] ?? '') === $stOpt ? 'selected' : '' ?>><?= $stLabel ?></option>
+              <?php endforeach; ?>
+            </select>
+            <select class="form-select select-soft" style="width:auto;min-width:150px" name="csort" title="<?= t('specs_filter_sort') ?>">
+              <?php foreach (['name', 'tier', 'usage', 'ram'] as $sortOpt): ?>
+                <option value="<?= $sortOpt ?>" <?= (($catalogFilters['sort'] ?? 'name') === $sortOpt) ? 'selected' : '' ?>><?= t('specs_sort_' . $sortOpt) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+        </div>
       </form>
       <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
         <span class="td-muted small fw-bold"><i class="bi bi-bookmark ms-1"></i><?= t('specs_preset_title') ?>:</span>
