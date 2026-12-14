@@ -900,6 +900,280 @@ class DeviceSpec
         return $counts;
     }
 
+    /* ================= دمج البطاقات المتشابهة ================= */
+
+    /** مفتاح موديل للمقارنة: بدون حالة أحرف/مسافات/ترقيم */
+    private static function modelKey(string $name): string
+    {
+        $v = mb_strtolower(self::cleanSpecValue($name));
+        // كلمات وصفية لا تميّز الموديل
+        $v = preg_replace('/\b(desktop|laptop|notebook|pc|computer|workstation|all[\s\-]?in[\s\-]?one)\b/u', ' ', $v) ?? $v;
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', $v) ?? '';
+    }
+
+    private static function fieldKey(string $field, $value): string
+    {
+        $v = self::normalizeField($field, (string)($value ?? ''));
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($v)) ?? '';
+    }
+
+    /** تشابه اسمين: نسبة similar_text أو احتواء أحدهما الآخر */
+    private static function namesSimilar(string $a, string $b): bool
+    {
+        $ka = self::modelKey($a);
+        $kb = self::modelKey($b);
+        if ($ka === '' || $kb === '') {
+            return false;
+        }
+        if ($ka === $kb) {
+            return true;
+        }
+        // اختلاف أرقام الموديل (7010 مقابل 7020) يعني جهازاً مختلفاً لا صيغة كتابة
+        preg_match_all('/\d+/', $ka, $na);
+        preg_match_all('/\d+/', $kb, $nb);
+        if ($na[0] !== [] && $nb[0] !== [] && $na[0] !== $nb[0]) {
+            return false;
+        }
+        $short = mb_strlen($ka) <= mb_strlen($kb) ? $ka : $kb;
+        $long  = $short === $ka ? $kb : $ka;
+        if (mb_strlen($short) >= 5 && mb_strpos($long, $short) !== false) {
+            return true;
+        }
+        similar_text($ka, $kb, $pct);
+        return $pct >= 72.0;
+    }
+
+    /**
+     * أسباب تشابه بطاقتين (فارغة = لا تشابه يستحق الدمج):
+     * - same_model: نفس الموديل بعد تجاهل الحالة/المسافات/الترقيم
+     * - subset: نفس الموديل ومواصفات إحداهما جزء من الأخرى (لا تعارض)
+     * - same_core_specs: نفس المعالج+الرام+الذاكرة مع اختلاف بسيط بالاسم
+     */
+    private static function similarityReasons($a, $b): array
+    {
+        $reasons = [];
+        $sameModel = self::modelKey((string)($a->name ?? '')) !== ''
+            && self::modelKey((string)($a->name ?? '')) === self::modelKey((string)($b->name ?? ''));
+
+        if ($sameModel) {
+            $conflict = false;
+            $hasSpec = false;
+            foreach (self::SPEC_FIELDS as $f) {
+                $ka = self::fieldKey($f, $a->$f ?? '');
+                $kb = self::fieldKey($f, $b->$f ?? '');
+                if ($ka !== '' || $kb !== '') {
+                    $hasSpec = true;
+                }
+                if ($ka !== '' && $kb !== '' && $ka !== $kb) {
+                    $conflict = true;
+                    break;
+                }
+            }
+            $reasons[] = ($hasSpec && !$conflict) ? 'subset' : 'same_model';
+        } else {
+            $coreSame = true;
+            foreach (['cpu', 'ram', 'storage'] as $f) {
+                $ka = self::fieldKey($f, $a->$f ?? '');
+                $kb = self::fieldKey($f, $b->$f ?? '');
+                if ($ka === '' || $ka !== $kb) {
+                    $coreSame = false;
+                    break;
+                }
+            }
+            if ($coreSame && self::namesSimilar((string)($a->name ?? ''), (string)($b->name ?? ''))) {
+                $reasons[] = 'same_core_specs';
+            }
+        }
+        return $reasons;
+    }
+
+    private static function keeperScore($card): int
+    {
+        $usage = (int)($card->assets_count ?? 0) + (int)($card->groups_count ?? 0);
+        $complete = 0;
+        foreach (self::FIELDS as $f) {
+            if (trim((string)($card->$f ?? '')) !== '') {
+                $complete++;
+            }
+        }
+        return $usage * 100 + $complete;
+    }
+
+    /**
+     * مجموعات بطاقات يُشتبه أنها مكررة (union-find على أزواج متشابهة).
+     * كل مجموعة: cards (مرتبة: المقترحة للبقاء أولاً)، reasons، keeper_id.
+     */
+    public function similarGroups(array $cards): array
+    {
+        $cards = array_values(array_filter($cards, fn($c) => (int)($c->id ?? 0) > 0));
+        $n = count($cards);
+        if ($n < 2) {
+            return [];
+        }
+        $parent = range(0, $n - 1);
+        $find = function (int $x) use (&$parent, &$find): int {
+            return $parent[$x] === $x ? $x : ($parent[$x] = $find($parent[$x]));
+        };
+        $pairReasons = [];
+        for ($i = 0; $i < $n; $i++) {
+            for ($j = $i + 1; $j < $n; $j++) {
+                $reasons = self::similarityReasons($cards[$i], $cards[$j]);
+                if ($reasons === []) {
+                    continue;
+                }
+                $ri = $find($i);
+                $rj = $find($j);
+                if ($ri !== $rj) {
+                    $parent[$ri] = $rj;
+                }
+                $pairReasons[] = [$i, $j, $reasons];
+            }
+        }
+        $buckets = [];
+        foreach ($cards as $i => $card) {
+            $buckets[$find($i)][] = $i;
+        }
+        $groups = [];
+        foreach ($buckets as $idxs) {
+            if (count($idxs) < 2) {
+                continue;
+            }
+            $inGroup = array_flip($idxs);
+            $reasons = [];
+            foreach ($pairReasons as [$i, $j, $r]) {
+                if (isset($inGroup[$i]) && isset($inGroup[$j])) {
+                    foreach ($r as $reason) {
+                        $reasons[$reason] = true;
+                    }
+                }
+            }
+            $groupCards = array_map(fn($i) => $cards[$i], $idxs);
+            usort($groupCards, function ($a, $b) {
+                $sa = self::keeperScore($a);
+                $sb = self::keeperScore($b);
+                return $sa !== $sb ? $sb <=> $sa : (int)$a->id <=> (int)$b->id;
+            });
+            $groups[] = [
+                'cards'     => $groupCards,
+                'reasons'   => array_keys($reasons),
+                'keeper_id' => (int)$groupCards[0]->id,
+            ];
+        }
+        usort($groups, fn($a, $b) => count($b['cards']) <=> count($a['cards']));
+        return $groups;
+    }
+
+    /**
+     * دمج بطاقات في بطاقة باقية: نقل روابط الأصول ومجموعات المعامل،
+     * تعبئة الحقول الفارغة في الباقية، ثم حذف المدموجة وانعكاس الباقية.
+     */
+    public function mergeCards(int $keeperId, array $mergeIds): array
+    {
+        $result = ['ok' => false, 'merged' => 0, 'assets_moved' => 0, 'groups_moved' => 0,
+                   'keeper_name' => '', 'merged_names' => []];
+        $mergeIds = array_values(array_unique(array_filter(
+            array_map('intval', $mergeIds),
+            fn($id) => $id > 0 && $id !== $keeperId
+        )));
+        if ($keeperId <= 0 || $mergeIds === []) {
+            return $result;
+        }
+        $keeper = $this->getById($keeperId);
+        if (!$keeper) {
+            return $result;
+        }
+        $mergedCards = [];
+        foreach ($mergeIds as $id) {
+            $card = $this->getById($id);
+            if ($card) {
+                $mergedCards[] = $card;
+            }
+        }
+        if ($mergedCards === []) {
+            return $result;
+        }
+        $result['keeper_name'] = (string)($keeper->name ?? '');
+
+        // تعبئة الفارغ في الباقية من المدموجة (والملاحظات تُلحق إن اختلفت)
+        $filled = self::normalize((array)$keeper);
+        foreach ($mergedCards as $card) {
+            $norm = self::normalize((array)$card);
+            foreach (self::FIELDS as $f) {
+                if ($f === 'notes') {
+                    continue;
+                }
+                if (trim((string)($filled[$f] ?? '')) === '' && trim((string)($norm[$f] ?? '')) !== '') {
+                    $filled[$f] = $norm[$f];
+                }
+            }
+            $note = trim((string)($norm['notes'] ?? ''));
+            if ($note !== '' && mb_strpos((string)($filled['notes'] ?? ''), $note) === false) {
+                $filled['notes'] = trim((string)($filled['notes'] ?? '') . "\n" . $note);
+            }
+        }
+
+        $hasAssets = $this->tableExists('assets');
+        $hasGroups = $this->tableExists('lab_device_groups');
+        $pdo = method_exists($this->db, 'getConnection') ? $this->db->getConnection() : null;
+        $ownTx = $pdo && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            foreach ($mergedCards as $card) {
+                $dupId = (int)$card->id;
+                if ($hasAssets) {
+                    $this->db->query("UPDATE assets SET spec_id = :keep WHERE spec_id = :dup");
+                    $this->db->bind(':keep', $keeperId);
+                    $this->db->bind(':dup', $dupId);
+                    $this->db->execute();
+                    $result['assets_moved'] += max(0, (int)$this->db->rowCount());
+                }
+                if ($hasGroups) {
+                    $this->db->query("UPDATE lab_device_groups SET spec_id = :keep WHERE spec_id = :dup");
+                    $this->db->bind(':keep', $keeperId);
+                    $this->db->bind(':dup', $dupId);
+                    $this->db->execute();
+                    $result['groups_moved'] += max(0, (int)$this->db->rowCount());
+                }
+                $this->db->query("DELETE FROM device_specs WHERE id = :id");
+                $this->db->bind(':id', $dupId);
+                $this->db->execute();
+                $result['merged']++;
+                $result['merged_names'][] = (string)($card->name ?? ('#' . $dupId));
+            }
+            // تحديث الباقية بالحقول المعبأة (البصمة تبقى إن تعارضت مع بطاقة ثالثة)
+            $newHash = self::hashFor($filled);
+            $clash = $this->findByHash($newHash);
+            $sets = implode(', ', array_map(fn($f) => "`{$f}` = :{$f}", self::FIELDS));
+            if (!$clash || (int)$clash->id === $keeperId) {
+                $sets .= ", spec_hash = :spec_hash";
+            }
+            $this->db->query("UPDATE device_specs SET {$sets} WHERE id = :id");
+            foreach (self::FIELDS as $f) {
+                $this->db->bind(':' . $f, $filled[$f]);
+            }
+            if (!$clash || (int)$clash->id === $keeperId) {
+                $this->db->bind(':spec_hash', $newHash);
+            }
+            $this->db->bind(':id', $keeperId);
+            $this->db->execute();
+            if ($ownTx) {
+                $this->db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('[DeviceSpec::mergeCards] ' . $e->getMessage());
+            return ['ok' => false, 'merged' => 0, 'assets_moved' => 0, 'groups_moved' => 0,
+                    'keeper_name' => $result['keeper_name'], 'merged_names' => []];
+        }
+        $this->propagate($keeperId, $filled);
+        $result['ok'] = $result['merged'] > 0;
+        return $result;
+    }
+
     /** تحويل مواصفات مجموعات المعامل الحالية إلى بطاقات كتالوج بدون تكرار */
     public function backfillFromLabGroups(): int
     {
