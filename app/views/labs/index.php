@@ -20,7 +20,11 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       <div class="page-sub"><?= t('labs_subtitle') ?></div>
     </div>
     <div class="page-actions">
-      <a href="index.php?page=labs/export_csv" class="btn btn-light border">
+      <?php $exportQs = http_build_query(array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== '')); ?>
+      <a href="index.php?page=labs/export_excel<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-success">
+        <i class="bi bi-file-earmark-excel"></i> <?= t('labs_export_excel') ?>
+      </a>
+      <a href="index.php?page=labs/export_csv<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-light border">
         <i class="bi bi-filetype-csv"></i> <?= t('labs_export_csv') ?>
       </a>
       <?php if ($canCreate): ?>

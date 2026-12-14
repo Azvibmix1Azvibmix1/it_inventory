@@ -1208,13 +1208,13 @@ class AssetsController extends Controller
   }
 
   /**
-   * تصدير كتالوج المواصفات بفلاتره الحالية إلى Excel:
-   * ورقة ملخص أولى (إجماليات كل مقر وتوزيع التصنيف)، ثم ورقة
-   * لكل مقر/فرع فيها المواصفات المستخدمة فيه بعدّادات ذلك المقر
-   * فقط، وورقة «بدون مقر» للبطاقات غير المستخدمة بأي مقر.
-   * xlsx حقيقي عبر PhpSpreadsheet إن وُجدت vendor، وإلا كاتب XLSX
-   * أصلي متعدد الأوراق (ZipArchive)، وإن غابت إضافة zip أيضاً
-   * يسقط إلى CSV واحد بعمود المقرات مثل بقية صادرات الموقع.
+   * تصدير أنواع الأجهزة بفلاترها الحالية إلى Excel بنفس تنسيق
+   * ملف حصر الأجهزة الأصلي: ورقة ملخص أولى (إجماليات كل مقر
+   * وتوزيع التصنيف)، ثم ورقة RTL لكل مقر فيها مجموعات المعامل
+   * المستخدمة للأنواع المفلترة بأعمدة الحصر وترتيبها، وورقة
+   * «بدون مقر» للأنواع غير المستخدمة بأي معمل (عمود المعمل فارغ).
+   * xlsx عبر PhpSpreadsheet إن وُجدت vendor، وإلا الكاتب الأصلي،
+   * وإن غابت إضافة zip أيضاً يسقط إلى CSV بأعمدة الحصر + المقر.
    */
   public function specExport()
   {
@@ -1225,12 +1225,11 @@ class AssetsController extends Controller
     $model = $this->deviceSpecModel();
 
     $sheets = $this->catalogExportSheets($specs, $model, $filters);
-    $rtl = function_exists('currentLang') && currentLang() === 'ar';
     $stamp = date('Y-m-d_His');
 
-    $xlsx = $this->buildCatalogXlsxSpreadsheet($sheets, $rtl);
-    if ($xlsx === null) {
-      $xlsx = $this->buildCatalogXlsxNative($sheets, $rtl);
+    $xlsx = null;
+    if ($this->censusExportLib()) {
+      $xlsx = CensusExcelExport::buildXlsx($sheets);
     }
 
     $format = $xlsx !== null ? 'xlsx' : 'csv';
@@ -1263,8 +1262,8 @@ class AssetsController extends Controller
       exit;
     }
 
-    // CSV لا يدعم الأوراق: ملف واحد بعمود المقرات والعدّادات الإجمالية
-    $rows = $this->catalogExportCsvRows($specs, $model);
+    // CSV لا يدعم الأوراق: أعمدة الحصر نفسها + عمود المقر أخيراً
+    $rows = $this->catalogExportCsvRows($sheets);
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="specs_catalog_' . $stamp . '.csv"');
     header('Pragma: no-cache');
@@ -1285,151 +1284,160 @@ class AssetsController extends Controller
     exit;
   }
 
-  /** عناوين أعمدة ورقة مقر (بدون عمود المقرات — الورقة نفسها هي المقر) */
-  private function catalogExportHeaders(): array
+  private function censusExportLib(): bool
   {
-    return [
-      t('specs_name'), t('specs_brand'), t('specs_type'), t('specs_cpu'), t('specs_gpu'),
-      t('specs_ram'), t('specs_storage'), t('specs_psu'), t('specs_os'), t('specs_network'),
-      t('specs_tier'), t('specs_export_score'), t('specs_total_assets'),
-      t('specs_total_groups'), t('specs_total_devices'),
-    ];
+    if (!class_exists('CensusExcelExport') && defined('APPROOT')
+        && is_file(APPROOT . '/libraries/CensusExcelExport.php')) {
+      require_once APPROOT . '/libraries/CensusExcelExport.php';
+    }
+    return class_exists('CensusExcelExport');
   }
 
-  /** صف بطاقة واحد بعدّادات مجموعات/أجهزة معطاة (للمقر أو الإجمالية) */
-  private function catalogExportRow($sp, $model, int $groups, int $devices): array
+  /** مجموعات المعامل مع معاملها ومقرها (لتصدير الحصر) */
+  private function labGroupsForExport(): array
   {
-    $tierInfo = ($model && method_exists($model, 'tierFor'))
-      ? $model->tierFor($sp)
-      : ['tier' => 'unknown', 'score' => null];
-    return [
-      (string)($sp->name ?? ''),
-      (string)($sp->brand ?? ''),
-      (string)($sp->type ?? ''),
-      (string)($sp->cpu ?? ''),
-      (string)($sp->gpu ?? ''),
-      (string)($sp->ram ?? ''),
-      (string)($sp->storage ?? ''),
-      (string)($sp->psu ?? ''),
-      (string)($sp->os ?? ''),
-      (string)($sp->network ?? ''),
-      t('specs_tier_' . (string)($tierInfo['tier'] ?? 'unknown')),
-      isset($tierInfo['score']) && $tierInfo['score'] !== null ? (int)$tierInfo['score'] : '',
-      (int)($sp->assets_count ?? 0),
-      $groups,
-      $devices,
-    ];
+    try {
+      if (!class_exists('Lab') && defined('APPROOT')
+          && is_file(APPROOT . '/models/Lab.php')) {
+        require_once APPROOT . '/models/Lab.php';
+      }
+      if (!class_exists('Lab')) {
+        return [];
+      }
+      $labModel = new Lab();
+      return method_exists($labModel, 'getAllGroupsWithLab')
+        ? ($labModel->getAllGroupsWithLab() ?: [])
+        : [];
+    } catch (Throwable $e) {
+      error_log('[AssetsController::labGroupsForExport] ' . $e->getMessage());
+      return [];
+    }
   }
 
   /**
-   * أوراق التصدير: ملخص + ورقة لكل مقر + «بدون مقر».
-   * البطاقة المستخدمة بأكثر من مقر تظهر بورقة كل مقر بعدّاداته،
-   * وفلتر المقر الحالي يقصر الأوراق على ذلك المقر.
+   * أوراق التصدير: ملخص + ورقة حصر لكل مقر + «بدون مقر».
+   * كل صف بمجموعة معامل تستخدم نوعاً من الأنواع المفلترة،
+   * وفلتر المقر الحالي يقصر الصفوف على ذلك المقر.
    *
    * @return array<int,array{name:string,rows:array,widths:array,filter?:bool}>
    */
   private function catalogExportSheets(array $specs, $model, array $filters): array
   {
     $byId = [];
+    $byName = [];
     foreach ($specs as $sp) {
       $byId[(int)($sp->id ?? 0)] = $sp;
+      $nameKey = mb_strtolower(trim((string)($sp->name ?? '')));
+      if ($nameKey !== '' && !isset($byName[$nameKey])) {
+        $byName[$nameKey] = $sp;
+      }
     }
-
-    // استخدام كل بطاقة موزعاً على المقرات: campus => spec_id => counts
-    $perCampus = [];
-    $usage = ($model && method_exists($model, 'campusUsage')) ? $model->campusUsage() : [];
-    foreach ((array)$usage as $u) {
-      $specId = (int)($u->spec_id ?? 0);
-      $campus = trim((string)($u->campus ?? ''));
-      if ($campus === '' || !isset($byId[$specId])) continue;
-      if (($filters['campus'] ?? '') !== ''
-          && mb_strtolower($campus) !== mb_strtolower($filters['campus'])) continue;
-      $perCampus[$campus][$specId] = [
-        'groups'  => (int)($u->groups_count ?? 0),
-        'devices' => (int)($u->devices_count ?? 0),
-      ];
-    }
-    uksort($perCampus, fn($a, $b) => strnatcasecmp((string)$a, (string)$b));
-
-    $widths = [34, 16, 14, 26, 24, 12, 18, 16, 20, 14, 14, 12, 14, 16, 16];
-    $headers = $this->catalogExportHeaders();
     $tierOf = function ($sp) use ($model): string {
       return ($model && method_exists($model, 'tierFor'))
         ? (string)($model->tierFor($sp)['tier'] ?? 'unknown')
         : 'unknown';
     };
 
-    // ورقة الملخص: صف لكل مقر + صف «بدون مقر» + إجمالي
+    // عناصر الحصر: مجموعات المعامل المرتبطة بالأنواع المفلترة
+    $items = [];
+    $usedSpecIds = [];
+    foreach ($this->labGroupsForExport() as $g) {
+      if (empty($g->id)) continue; // معمل بلا مجموعات
+      $campus = trim((string)($g->campus ?? ''));
+      if (($filters['campus'] ?? '') !== ''
+          && mb_strtolower($campus) !== mb_strtolower($filters['campus'])) continue;
+      $spec = $byId[(int)($g->spec_id ?? 0)] ?? null;
+      if ($spec === null && empty($g->spec_id)) {
+        // ربط احتياطي بالاسم لمجموعة لم تُربط بعد بنوعها
+        $spec = $byName[mb_strtolower(trim((string)($g->device_type ?? '')))] ?? null;
+      }
+      if ($spec === null) continue;
+      $usedSpecIds[(int)$spec->id] = true;
+      $items[] = [
+        'campus'  => $campus,
+        'lab'     => (string)($g->lab_name ?? ''),
+        'group'   => $g,
+        'spec'    => $spec,
+        'spec_id' => (int)$spec->id,
+      ];
+    }
+
+    // أنواع غير مستخدمة بأي معمل ضمن الفلاتر: صفوف «بدون مقر»
+    // بعمود معمل فارغ، وعدد الأجهزة = أصول العهدة المرتبطة إن وجدت
+    $unusedRows = [];
+    $unusedSpecs = [];
+    if ($this->censusExportLib()) {
+      foreach ($specs as $sp) {
+        if (isset($usedSpecIds[(int)($sp->id ?? 0)])) continue;
+        $unusedSpecs[] = $sp;
+        $unusedRows[] = CensusExcelExport::row(0, '', [
+          'device_type'   => (string)($sp->name ?? ''),
+          'device_count'  => (int)($sp->assets_count ?? 0) > 0
+            ? (int)$sp->assets_count : '',
+          'monitor_type'  => '',
+          'monitor_count' => '',
+        ], $sp);
+      }
+    }
+
+    // ورقة الملخص: صف لكل مقر + «بدون مقر» + إجمالي
     $summaryRows = [[
       t('specs_filter_campus_label'), t('specs_total_cards'),
       t('specs_total_groups'), t('specs_total_devices'),
       t('specs_tier_modern'), t('specs_tier_mid'),
       t('specs_tier_old'), t('specs_tier_unknown'),
     ]];
-    $campusSheets = [];
-    $inAnyCampus = [];
-    $totals = ['cards' => 0, 'groups' => 0, 'devices' => 0,
-               'modern' => 0, 'mid' => 0, 'old' => 0, 'unknown' => 0];
-    foreach ($perCampus as $campus => $cards) {
-      $rows = [$headers];
-      $sum = ['cards' => 0, 'groups' => 0, 'devices' => 0,
-              'modern' => 0, 'mid' => 0, 'old' => 0, 'unknown' => 0];
-      // نفس ترتيب عرض الكتالوج الحالي
-      foreach ($specs as $sp) {
-        $id = (int)($sp->id ?? 0);
-        if (!isset($cards[$id])) continue;
-        $inAnyCampus[$id] = true;
-        $rows[] = $this->catalogExportRow($sp, $model, $cards[$id]['groups'], $cards[$id]['devices']);
-        $sum['cards']++;
-        $sum['groups'] += $cards[$id]['groups'];
-        $sum['devices'] += $cards[$id]['devices'];
-        $tier = $tierOf($sp);
-        $sum[isset($sum[$tier]) ? $tier : 'unknown']++;
+    $perCampus = [];
+    foreach ($items as $item) {
+      $key = $item['campus'] !== '' ? $item['campus'] : t('specs_export_no_campus');
+      if (!isset($perCampus[$key])) {
+        $perCampus[$key] = ['spec_ids' => [], 'groups' => 0, 'devices' => 0];
       }
-      $campusSheets[] = ['name' => $campus, 'rows' => $rows, 'widths' => $widths];
+      $perCampus[$key]['spec_ids'][$item['spec_id']] = true;
+      $perCampus[$key]['groups']++;
+      $perCampus[$key]['devices'] += (int)($item['group']->device_count ?? 0);
+    }
+    if ($unusedSpecs !== []) {
+      $key = t('specs_export_no_campus');
+      if (!isset($perCampus[$key])) {
+        $perCampus[$key] = ['spec_ids' => [], 'groups' => 0, 'devices' => 0];
+      }
+      foreach ($unusedSpecs as $sp) {
+        $perCampus[$key]['spec_ids'][(int)($sp->id ?? 0)] = true;
+      }
+    }
+    // «بدون مقر» أخيراً بصفوف الملخص كما بالأوراق
+    $noCampusKey = t('specs_export_no_campus');
+    if (isset($perCampus[$noCampusKey])) {
+      $noCampusSum = $perCampus[$noCampusKey];
+      unset($perCampus[$noCampusKey]);
+      $perCampus[$noCampusKey] = $noCampusSum;
+    }
+    $totals = ['groups' => 0, 'devices' => 0];
+    foreach ($perCampus as $campus => $sum) {
+      $tiers = ['modern' => 0, 'mid' => 0, 'old' => 0, 'unknown' => 0];
+      foreach (array_keys($sum['spec_ids']) as $specId) {
+        if (!isset($byId[$specId])) continue;
+        $tier = $tierOf($byId[$specId]);
+        $tiers[isset($tiers[$tier]) ? $tier : 'unknown']++;
+      }
       $summaryRows[] = [
-        $campus, $sum['cards'], $sum['groups'], $sum['devices'],
-        $sum['modern'], $sum['mid'], $sum['old'], $sum['unknown'],
+        $campus, count($sum['spec_ids']), $sum['groups'], $sum['devices'],
+        $tiers['modern'], $tiers['mid'], $tiers['old'], $tiers['unknown'],
       ];
-      foreach ($totals as $k => $v) $totals[$k] += $sum[$k];
+      $totals['groups'] += $sum['groups'];
+      $totals['devices'] += $sum['devices'];
     }
-
-    // بطاقات بلا مقر: غير مستخدمة بأي مقر (أو كلها إن تعذر جلب الاستخدام)
-    $noCampusRows = [$headers];
-    $noCampusSum = ['cards' => 0, 'groups' => 0, 'devices' => 0,
-                    'modern' => 0, 'mid' => 0, 'old' => 0, 'unknown' => 0];
-    foreach ($specs as $sp) {
-      $id = (int)($sp->id ?? 0);
-      if (isset($inAnyCampus[$id])) continue;
-      // مع فلتر مقر لا تظهر بطاقات خارج المقر أصلاً (filterSpecs قصّها)
-      $groups = (int)($sp->groups_count ?? 0);
-      $devices = (int)($sp->devices_count ?? 0);
-      $noCampusRows[] = $this->catalogExportRow($sp, $model, $groups, $devices);
-      $noCampusSum['cards']++;
-      $noCampusSum['groups'] += $groups;
-      $noCampusSum['devices'] += $devices;
-      $tier = $tierOf($sp);
-      $noCampusSum[isset($noCampusSum[$tier]) ? $tier : 'unknown']++;
-    }
-    if ($noCampusSum['cards'] > 0) {
-      $summaryRows[] = [
-        t('specs_export_no_campus'), $noCampusSum['cards'],
-        $noCampusSum['groups'], $noCampusSum['devices'],
-        $noCampusSum['modern'], $noCampusSum['mid'],
-        $noCampusSum['old'], $noCampusSum['unknown'],
-      ];
-      foreach ($totals as $k => $v) $totals[$k] += $noCampusSum[$k];
-    }
-    // الإجمالي: البطاقات والتصنيف بعدّ مميز (البطاقة قد تظهر بأكثر من مقر)
-    $totals['cards'] = count($specs);
-    foreach (['modern', 'mid', 'old', 'unknown'] as $k) $totals[$k] = 0;
+    // الإجمالي: الأنواع والتصنيف بعدّ مميز (النوع قد يظهر بأكثر من مقر)
+    $totalTiers = ['modern' => 0, 'mid' => 0, 'old' => 0, 'unknown' => 0];
     foreach ($specs as $sp) {
       $tier = $tierOf($sp);
-      $totals[isset($totals[$tier]) ? $tier : 'unknown']++;
+      $totalTiers[isset($totalTiers[$tier]) ? $tier : 'unknown']++;
     }
     $summaryRows[] = [
-      t('specs_export_total'), $totals['cards'], $totals['groups'], $totals['devices'],
-      $totals['modern'], $totals['mid'], $totals['old'], $totals['unknown'],
+      t('specs_export_total'), count($specs), $totals['groups'], $totals['devices'],
+      $totalTiers['modern'], $totalTiers['mid'],
+      $totalTiers['old'], $totalTiers['unknown'],
     ];
 
     $sheets = [[
@@ -1438,120 +1446,31 @@ class AssetsController extends Controller
       'widths' => [34, 16, 16, 16, 12, 12, 12, 14],
       'filter' => false,
     ]];
-    foreach ($campusSheets as $sh) $sheets[] = $sh;
-    if ($noCampusSum['cards'] > 0) {
-      $sheets[] = [
-        'name'   => t('specs_export_no_campus'),
-        'rows'   => $noCampusRows,
-        'widths' => $widths,
-      ];
+    if ($this->censusExportLib()) {
+      foreach (CensusExcelExport::sheets($items, $unusedRows, t('specs_export_no_campus')) as $sh) {
+        $sheets[] = $sh;
+      }
     }
     return $sheets;
   }
 
-  /** صفوف CSV الاحتياطي: ملف واحد بعمود المقرات والعدّادات الإجمالية */
-  private function catalogExportCsvRows(array $specs, $model): array
+  /** صفوف CSV الاحتياطي: أوراق الحصر مدمجة بعمود مقر أخير (بدون الملخص) */
+  private function catalogExportCsvRows(array $sheets): array
   {
-    $rows = [array_merge($this->catalogExportHeaders(), [t('specs_export_campuses')])];
-    foreach ($specs as $sp) {
-      $campuses = array_values(array_filter(array_map(
-        'trim',
-        explode('||', (string)($sp->campuses ?? ''))
-      )));
-      $row = $this->catalogExportRow(
-        $sp, $model,
-        (int)($sp->groups_count ?? 0),
-        (int)($sp->devices_count ?? 0)
-      );
-      $row[] = implode(' | ', $campuses);
-      $rows[] = $row;
+    $headers = $this->censusExportLib()
+      ? CensusExcelExport::headers()
+      : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
+         'مزود الطاقة', 'النظام', 'الانترنت', 'العدد الاجهزة', 'نوع الشاشة',
+         'العدد الشاشات', 'التطوير', 'الويندوز', 'البرامج والتحديثات'];
+    $rows = [array_merge($headers, [t('specs_export_campuses')])];
+    foreach (array_slice($sheets, 1) as $sheet) {
+      foreach (array_slice((array)($sheet['rows'] ?? []), 1) as $row) {
+        $row = array_values((array)$row);
+        $row[] = (string)($sheet['name'] ?? '');
+        $rows[] = $row;
+      }
     }
     return $rows;
-  }
-
-  /** xlsx متعدد الأوراق عبر PhpSpreadsheet إن وُجدت vendor، وإلا null */
-  private function buildCatalogXlsxSpreadsheet(array $sheets, bool $rtl): ?string
-  {
-    try {
-      $autoload = APPROOT . '/../vendor/autoload.php';
-      if (is_file($autoload)) {
-        require_once $autoload;
-      }
-      if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\Spreadsheet')
-          || !class_exists('\\PhpOffice\\PhpSpreadsheet\\Writer\\Xlsx')) {
-        return null;
-      }
-      if (!class_exists('XlsxWriter') && defined('APPROOT') && is_file(APPROOT . '/libraries/XlsxWriter.php')) {
-        require_once APPROOT . '/libraries/XlsxWriter.php';
-      }
-      $names = class_exists('XlsxWriter')
-        ? XlsxWriter::uniqueSheetNames(array_map(fn($sh) => (string)($sh['name'] ?? 'Sheet'), $sheets))
-        : array_map(fn($sh) => mb_substr((string)($sh['name'] ?? 'Sheet'), 0, 31), $sheets);
-
-      $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
-      foreach (array_values($sheets) as $si => $sh) {
-        $sheet = $si === 0 ? $book->getActiveSheet() : $book->createSheet();
-        $sheet->setTitle($names[$si]);
-        if ($rtl && method_exists($sheet, 'setRightToLeft')) {
-          $sheet->setRightToLeft(true);
-        }
-        $rows = is_array($sh['rows'] ?? null) ? $sh['rows'] : [];
-        foreach ($rows as $ri => $row) {
-          foreach (array_values((array)$row) as $ci => $val) {
-            if ($val === '' || $val === null) continue;
-            // نوع صريح حتى لا تُفسَّر النصوص البادئة بـ = كصيغ
-            $sheet->setCellValueExplicit(
-              [$ci + 1, $ri + 1],
-              $val,
-              (is_int($val) || is_float($val))
-                ? \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC
-                : \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
-            );
-          }
-        }
-        $colCount = count($rows[0] ?? []);
-        if ($colCount > 0) {
-          $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colCount);
-          $sheet->getStyle('A1:' . $lastCol . '1')->getFont()->setBold(true);
-          $sheet->freezePane('A2');
-          if (($sh['filter'] ?? true) !== false && count($rows) > 1) {
-            $sheet->setAutoFilter('A1:' . $lastCol . count($rows));
-          }
-        }
-        foreach ((array)($sh['widths'] ?? []) as $i => $w) {
-          $sheet->getColumnDimensionByColumn($i + 1)->setWidth($w);
-        }
-      }
-      $book->setActiveSheetIndex(0);
-      $tmp = tempnam(sys_get_temp_dir(), 'specs_');
-      if ($tmp === false) return null;
-      try {
-        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($tmp);
-        $bytes = file_get_contents($tmp);
-        return ($bytes === false || $bytes === '') ? null : $bytes;
-      } finally {
-        if (is_file($tmp)) @unlink($tmp);
-        $book->disconnectWorksheets();
-      }
-    } catch (Throwable $e) {
-      return null;
-    }
-  }
-
-  /** xlsx متعدد الأوراق بالكاتب الأصلي (ZipArchive) عند غياب vendor، وإلا null */
-  private function buildCatalogXlsxNative(array $sheets, bool $rtl): ?string
-  {
-    try {
-      if (!class_exists('XlsxWriter') && defined('APPROOT') && is_file(APPROOT . '/libraries/XlsxWriter.php')) {
-        require_once APPROOT . '/libraries/XlsxWriter.php';
-      }
-      if (!class_exists('XlsxWriter')) {
-        return null;
-      }
-      return XlsxWriter::buildSheets($sheets, $rtl);
-    } catch (Throwable $e) {
-      return null;
-    }
   }
 
   public function specSave()
