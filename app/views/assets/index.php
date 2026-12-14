@@ -134,6 +134,35 @@ foreach ($catalogParamMap as $param => $key) {
 $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specExportHref = 'index.php?page=assets/spec_export' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
+// سطر استخدام واحد واضح + بيانات تفاصيله للمودال
+$specUsageHtml = function ($sp) {
+  $devices = (int)($sp->devices_count ?? 0);
+  $labs    = (int)($sp->labs_count ?? 0);
+  $assets  = (int)($sp->assets_count ?? 0);
+  if ($devices > 0 && $assets > 0) {
+    $label = sprintf(t('specs_usage_line_both'), $devices, $labs, $assets);
+  } elseif ($devices > 0) {
+    $label = sprintf(t('specs_usage_line_labs'), $devices, $labs);
+  } elseif ($assets > 0) {
+    $label = sprintf(t('specs_usage_line_assets'), $assets);
+  } else {
+    return '<span class="td-muted">' . h(t('specs_usage_unused')) . '</span>';
+  }
+  $labRows = [];
+  foreach (explode(';;', (string)($sp->usage_labs ?? '')) as $part) {
+    if ($part === '') continue;
+    $bits = explode('||', $part);
+    $labRows[] = ['campus' => $bits[0] ?? '', 'lab' => $bits[1] ?? '', 'count' => (int)($bits[2] ?? 0)];
+  }
+  $payload = h(json_encode([
+    'name' => (string)($sp->name ?? ''), 'assets' => $assets, 'labs' => $labRows,
+  ], JSON_UNESCAPED_UNICODE));
+  return '<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold spec-usage-btn"'
+    . ' data-bs-toggle="modal" data-bs-target="#specUsageModal" data-usage="' . $payload . '"'
+    . ' title="' . h(t('specs_usage_details_hint')) . '">' . h($label)
+    . ' <i class="bi bi-chevron-down small"></i></button>';
+};
+
 
 // رابط تصدير CSV (يحافظ على الفلاتر)
 $q2 = $_GET ?? [];
@@ -279,7 +308,36 @@ $statusOptions = [
       apply(false);
     });
   })();
-  </script>
+
+  document.addEventListener('show.bs.modal', function (ev) {
+    if (!ev.target || ev.target.id !== 'specUsageModal') return;
+      var btn = ev.relatedTarget;
+      var data = {};
+      try { data = JSON.parse((btn && btn.getAttribute('data-usage')) || '{}'); } catch (e) { data = {}; }
+      document.getElementById('specUsageTitle').textContent =
+        <?= json_encode(t('specs_usage_details'), JSON_UNESCAPED_UNICODE) ?> + (data.name ? ' — ' + data.name : '');
+      var assetsBox = document.getElementById('specUsageAssets');
+      assetsBox.textContent = '';
+      if (data.assets > 0) {
+        var a = document.createElement('div');
+        a.className = 'fw-bold';
+        a.textContent = <?= json_encode(t('specs_usage_line_assets'), JSON_UNESCAPED_UNICODE) ?>.replace('%d', data.assets);
+        assetsBox.appendChild(a);
+      }
+      var labsBox = document.getElementById('specUsageLabs');
+      labsBox.textContent = '';
+      (data.labs || []).forEach(function (row) {
+        var line = document.createElement('div');
+        line.className = 'd-flex justify-content-between border-bottom py-2';
+        var where = document.createElement('span');
+        where.textContent = (row.campus ? row.campus + ' — ' : '') + row.lab;
+        var count = document.createElement('strong');
+        count.textContent = row.count + ' ' + <?= json_encode(t('specs_usage_device_word'), JSON_UNESCAPED_UNICODE) ?>;
+        line.appendChild(where); line.appendChild(count);
+        labsBox.appendChild(line);
+      });
+  });
+</script>
   <!-- ===== أنواع الأجهزة ومواصفاتها ===== -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
@@ -609,13 +667,7 @@ $statusOptions = [
                 <?php foreach ($specColumns as $col): ?>
                   <td class="text-nowrap"><?= h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
                 <?php endforeach; ?>
-                <td class="small">
-                  <div class="d-flex flex-column align-items-start gap-1">
-                  <span class="badgex muted" title="<?= t('specs_usage_assets_hint') ?>"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
-                  <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
-                  <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
-                  </div>
-                </td>
+                <td class="small text-nowrap"><?= $specUsageHtml($sp) ?></td>
                 <td class="text-center text-nowrap no-print">
                   <div class="d-inline-flex gap-1 align-items-center">
                     <?php if ($canEditSpec): ?>
@@ -700,16 +752,29 @@ $statusOptions = [
             <?php endforeach; ?>
           </div>
           <?php if (!empty($sp->notes)): ?><div class="td-muted small mt-2"><?= h($sp->notes) ?></div><?php endif; ?>
-          <div class="mt-2 small">
-            <span class="badgex muted" title="<?= t('specs_usage_assets_hint') ?>"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
-            <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
-            <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
-          </div>
+          <div class="mt-2 small"><?= $specUsageHtml($sp) ?></div>
         </div></div>
       </div>
     <?php endforeach; ?>
   </div>
   <?php endif; ?>
+
+
+  <!-- مودال تفاصيل الاستخدام -->
+  <div class="modal fade" id="specUsageModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="specUsageTitle"><?= t('specs_usage_details') ?></h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="specUsageAssets" class="mb-3"></div>
+          <div id="specUsageLabs"></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- مودال إضافة/تعديل نوع جهاز -->
   <div class="modal fade" id="specFormModal" tabindex="-1" aria-hidden="true">

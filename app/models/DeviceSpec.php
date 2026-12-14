@@ -380,6 +380,18 @@ class DeviceSpec
         $devicesCount = $hasGroups
             ? "(SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g WHERE g.spec_id = ds.id)"
             : "0";
+        $labsCount = ($hasGroups && $this->tableExists('labs'))
+            ? "(SELECT COUNT(DISTINCT g.lab_id) FROM lab_device_groups g WHERE g.spec_id = ds.id)"
+            : "0";
+        // تفاصيل المعامل المستخدمة (مقر||معمل||عدد مفصولة بـ ;;) لمودال تفاصيل الاستخدام
+        $usageLabs = ($hasGroups && $this->tableExists('labs'))
+            ? "(SELECT GROUP_CONCAT(x.lab_label ORDER BY x.campus, x.lab_name SEPARATOR ';;')
+                FROM (SELECT l.campus AS campus, l.name AS lab_name,
+                             CONCAT(l.campus, '||', l.name, '||', SUM(g.device_count)) AS lab_label
+                      FROM lab_device_groups g JOIN labs l ON l.id = g.lab_id
+                      WHERE g.spec_id = ds.id
+                      GROUP BY l.id, l.campus, l.name) x)"
+            : "''";
         // مقرات المعامل التي تستخدم البطاقة (مفصولة بـ ||) لفلتر المقر بالكتالوج
         $campuses = ($hasGroups && $this->tableExists('labs'))
             ? "(SELECT GROUP_CONCAT(DISTINCT l.campus ORDER BY l.campus SEPARATOR '||')
@@ -391,6 +403,8 @@ class DeviceSpec
                        {$assetsCount} AS assets_count,
                        {$groupsCount} AS groups_count,
                        {$devicesCount} AS devices_count,
+                       {$labsCount} AS labs_count,
+                       COALESCE({$usageLabs}, '') AS usage_labs,
                        COALESCE({$campuses}, '') AS campuses
                 FROM device_specs ds";
         $q = trim($q);
@@ -400,6 +414,7 @@ class DeviceSpec
         }
         $sql .= " ORDER BY ds.name ASC, ds.id ASC";
         try {
+            try { $this->db->query("SET SESSION group_concat_max_len = 100000"); $this->db->execute(); } catch (Throwable $e) {}
             $this->db->query($sql);
             if ($q !== '') {
                 $this->db->bind(':q', '%' . $q . '%');
