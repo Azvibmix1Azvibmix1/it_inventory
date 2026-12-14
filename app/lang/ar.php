@@ -1433,6 +1433,8 @@ return [
     'msg_import_choose_file' => 'الرجاء اختيار ملف Excel أو CSV أولاً',
     'msg_import_unsupported_format' => 'صيغة الملف غير مدعومة. الصيغ المسموحة: xlsx, xls, csv',
     'msg_import_empty_file' => 'الملف فارغ أو لا يحتوي على صفوف بيانات تحت العناوين',
+    'msg_import_xls_needs_vendor' => 'ملفات xls القديمة تحتاج مكتبة PhpSpreadsheet غير المثبتة. احفظ الملف بصيغة xlsx أو csv ثم ارفعه من جديد',
+    'msg_import_unreadable_file' => 'تعذر قراءة الملف، قد يكون تالفاً أو بصيغة مختلفة عن امتداده. احفظه بصيغة xlsx أو csv وحاول من جديد',
     'msg_import_no_preview' => 'لا توجد بيانات معاينة جاهزة للاستيراد',
     'msg_import_done' => 'تم استيراد ({count}) جهاز بنجاح إلى النظام!',
     'msg_import_issue_type_required' => 'نوع الجهاز (type) مطلوب',

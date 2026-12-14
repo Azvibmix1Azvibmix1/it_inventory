@@ -1433,6 +1433,8 @@ return [
     'msg_import_choose_file' => 'Please choose an Excel or CSV file first',
     'msg_import_unsupported_format' => 'Unsupported file format. Allowed formats: xlsx, xls, csv',
     'msg_import_empty_file' => 'The file is empty or has no data rows under the headers',
+    'msg_import_xls_needs_vendor' => 'Legacy .xls files need the PhpSpreadsheet library, which is not installed. Save the file as .xlsx or .csv and upload it again',
+    'msg_import_unreadable_file' => 'The file could not be read; it may be corrupted or in a different format than its extension. Save it as .xlsx or .csv and try again',
     'msg_import_no_preview' => 'No preview data is ready to import',
     'msg_import_done' => 'Imported ({count}) devices into the system successfully!',
     'msg_import_issue_type_required' => 'Device type is required',
