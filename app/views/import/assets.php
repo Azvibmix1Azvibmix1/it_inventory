@@ -3,6 +3,9 @@
 <?php
 $locations = $data['locations'] ?? [];
 $preview   = $data['preview'] ?? null;
+$mapping   = $data['mapping'] ?? null;
+$fields    = $data['fields'] ?? [];
+$templates = $data['templates'] ?? [];
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
@@ -54,6 +57,97 @@ $preview   = $data['preview'] ?? null;
     </div>
   </form>
 </div>
+
+
+<!-- خطوة مطابقة الأعمدة لملفات بترتيب/أسماء مختلفة -->
+<?php if (!empty($mapping) && !empty($mapping['headers'])) { ?>
+  <div class="cardx p-4 mb-4">
+    <h5 class="fw-bold mb-1"><i class="bi bi-layout-three-columns text-primary ms-2"></i><?= t('import_mapping_title') ?></h5>
+    <p class="text-muted small mb-3"><?= t('import_mapping_subtitle') ?></p>
+    <form method="POST" action="index.php?page=import/mapping">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <div class="table-responsive">
+        <table class="table align-middle small mb-3">
+          <thead><tr>
+            <th><?= t('import_mapping_file_col') ?></th>
+            <th><?= t('import_mapping_samples') ?></th>
+            <th style="min-width:220px;"><?= t('import_mapping_site_field') ?></th>
+          </tr></thead>
+          <tbody>
+          <?php foreach ((array)$mapping['headers'] as $i => $h) { ?>
+            <?php $g = $mapping['guesses'][$i] ?? ['field' => '', 'score' => 0, 'samples' => []]; ?>
+            <tr>
+              <td class="fw-bold">
+                <?= htmlspecialchars((string)($h !== '' ? $h : ('#' . ($i + 1))), ENT_QUOTES, 'UTF-8') ?>
+                <?php if (!empty($g['field'])) { ?>
+                  <span class="badge <?= (int)$g['score'] >= 80 ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' ?> ms-1">
+                    <?= t('import_mapping_confidence', ['score' => (int)$g['score']]) ?>
+                  </span>
+                <?php } ?>
+              </td>
+              <td class="text-muted"><?= htmlspecialchars(implode('، ', array_map('strval', (array)($g['samples'] ?? []))) ?: '-', ENT_QUOTES, 'UTF-8') ?></td>
+              <td>
+                <select name="mapping[<?= (int)$i ?>]" class="form-select form-select-sm import-mapping-select">
+                  <option value=""><?= t('import_mapping_ignore') ?></option>
+                  <?php foreach ($fields as $f) { ?>
+                    <option value="<?= htmlspecialchars($f, ENT_QUOTES, 'UTF-8') ?>" <?= ($g['field'] ?? '') === $f ? 'selected' : '' ?>>
+                      <?= t('import_field_' . $f) ?>
+                    </option>
+                  <?php } ?>
+                </select>
+              </td>
+            </tr>
+          <?php } ?>
+          </tbody>
+        </table>
+      </div>
+      <div class="row g-3 align-items-end">
+        <div class="col-md-6">
+          <label class="form-label small fw-bold"><?= t('import_mapping_template_name') ?></label>
+          <input type="text" name="template_name" maxlength="80" class="form-control" placeholder="<?= t('import_mapping_template_placeholder') ?>">
+          <div class="form-text"><?= t('import_mapping_template_hint') ?></div>
+        </div>
+        <div class="col-md-6 d-flex gap-2 justify-content-md-end">
+          <a href="index.php?page=import/clear" class="btn btn-light border" style="border-radius:12px;"><?= t('import_mapping_cancel') ?></a>
+          <button type="submit" class="btn btn-primary fw-bold" style="border-radius:12px;">
+            <i class="bi bi-check2-circle ms-1"></i><?= t('import_mapping_submit') ?>
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <script>
+  // منع اختيار نفس الحقل لعمودين من الواجهة (والتحقق النهائي بالسيرفر)
+  document.querySelectorAll('.import-mapping-select').forEach(function (sel) {
+    sel.addEventListener('change', function () {
+      if (!sel.value) return;
+      document.querySelectorAll('.import-mapping-select').forEach(function (other) {
+        if (other !== sel && other.value === sel.value) other.value = '';
+      });
+    });
+  });
+  </script>
+<?php } ?>
+
+<!-- قوالب مطابقة محفوظة -->
+<?php if (!empty($templates)) { ?>
+  <div class="cardx p-4 mb-4">
+    <h6 class="fw-bold mb-3"><i class="bi bi-bookmark-star text-warning ms-2"></i><?= t('import_templates_title') ?></h6>
+    <div class="d-flex flex-wrap gap-2">
+      <?php foreach ($templates as $sig => $tpl) { ?>
+        <form method="POST" action="index.php?page=import/mapping_delete" class="d-inline-flex align-items-center gap-2 border rounded-pill px-3 py-1"
+              onsubmit="return confirm('<?= t('import_template_delete_confirm') ?>');">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="signature" value="<?= htmlspecialchars((string)$sig, ENT_QUOTES, 'UTF-8') ?>">
+          <span class="small fw-bold"><?= htmlspecialchars((string)($tpl['name'] ?? $sig), ENT_QUOTES, 'UTF-8') ?></span>
+          <button type="submit" class="btn btn-sm btn-link text-danger p-0" title="<?= t('import_template_delete') ?>">
+            <i class="bi bi-trash"></i>
+          </button>
+        </form>
+      <?php } ?>
+    </div>
+  </div>
+<?php } ?>
 
 <!-- جدول المعاينة بعد الرفع -->
 <?php if (!empty($preview) && !empty($preview['rows'])) { ?>

@@ -80,6 +80,7 @@ class Setting
             'sla_hours_high'       => '24',  // SLA الأولوية العالية
             'sla_hours_medium'     => '72',  // SLA الأولوية المتوسطة
             'sla_hours_low'        => '168', // SLA الأولوية المنخفضة
+            'import_mapping_templates' => '{}', // قوالب مطابقة أعمدة الاستيراد JSON
             'ticket_departments'   => '[{"code":"IT","ar":"الدعم الميداني (IT)","en":"Field Support (IT)"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الكهرباء","en":"Electricity"}]',
         ];
     }
