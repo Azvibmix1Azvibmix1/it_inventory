@@ -284,6 +284,8 @@ $routes = [
   'assets/my_assets' => [AssetsController::class, 'my_assets'],
   'assets/assign'    => [AssetsController::class, 'assign'],
   'assets/unassign'  => [AssetsController::class, 'unassign'],
+  'assets/spec_save'   => [AssetsController::class, 'specSave'],
+  'assets/spec_delete' => [AssetsController::class, 'specDelete'],
 
   // Locations
   'locations'        => [LocationsController::class, 'index'],

@@ -92,6 +92,16 @@ if (!empty($data['qrUrl'])) {
 
 $qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&data=' . rawurlencode(trim($viewUrl));
 
+// المواصفات الفعلية: قيمة الجهاز الخاصة (override) وإلا قيمة بطاقة الكتالوج
+$specValues = [];
+foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $sf) {
+  $own = trim((string)($a->$sf ?? ''));
+  $cat = trim((string)($a->{'spec_' . $sf} ?? ''));
+  $specValues[$sf] = $own !== '' ? $own : $cat;
+}
+$specCardName = trim((string)($a->spec_name ?? ''));
+$hasSpecs = $specCardName !== '' || implode('', $specValues) !== '';
+
 [$stCls, $stLbl, $stIcon] = assetShowStatusUi($status);
 $wb = assetShowWarrantyUi($warranty);
 $bm = trim($brand . ' ' . $model);
@@ -256,6 +266,44 @@ $bm = trim($brand . ' ' . $model);
       </div>
     </div>
 
+  </div>
+
+
+  <!-- قسم مواصفات الجهاز -->
+  <div class="cardx mt-3">
+    <div class="card-header d-flex align-items-center gap-2">
+      <i class="bi bi-cpu text-primary"></i>
+      <span><?= t('specs_section_title') ?></span>
+      <?php if ($specCardName !== ''): ?>
+        <span class="badgex muted ms-auto">
+          <i class="bi bi-collection"></i> <?= t('specs_catalog_card') ?>: <?= h($specCardName) ?>
+        </span>
+      <?php endif; ?>
+    </div>
+    <div class="cardx-body">
+      <?php if (!$hasSpecs): ?>
+        <div class="td-muted"><?= t('specs_none') ?></div>
+      <?php else: ?>
+        <div class="row g-3">
+          <?php foreach ($specValues as $sf => $sv): ?>
+            <div class="col-md-3 col-6">
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1"><?= t('specs_' . $sf) ?></div>
+                <div class="fw-bold"><?= h($sv !== '' ? $sv : '—') ?></div>
+              </div>
+            </div>
+          <?php endforeach; ?>
+          <?php if ($specCardName !== ''): ?>
+            <div class="col-md-3 col-6">
+              <div class="stat-tile h-100">
+                <div class="td-muted small fw-semibold mb-1"><?= t('specs_catalog_card') ?></div>
+                <div class="fw-bold"><?= h($specCardName) ?></div>
+              </div>
+            </div>
+          <?php endif; ?>
+        </div>
+      <?php endif; ?>
+    </div>
   </div>
 
 </div>

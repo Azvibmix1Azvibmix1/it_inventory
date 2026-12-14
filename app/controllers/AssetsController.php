@@ -10,6 +10,8 @@ class AssetsController extends Controller
   private $assetModel;
   private $userModel;
   private $locationModel;
+  private $specModel;
+  private $specModelTried = false;
 
   public function __construct()
   {
@@ -91,6 +93,24 @@ class AssetsController extends Controller
 
     $canCreate = !function_exists('can') || can('assets.create');
 
+    // تبويب كتالوج المواصفات (?view=catalog) داخل نفس الصفحة
+    $viewMode  = (($_GET['view'] ?? '') === 'catalog') ? 'catalog' : 'list';
+    $catalogQ  = trim((string)($_GET['cq'] ?? ($_GET['q'] ?? '')));
+    $specs     = [];
+    $specsOk   = false;
+    if ($viewMode === 'catalog') {
+      // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
+      try {
+        $specModel = $this->deviceSpecModel();
+        if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
+          $specModel->backfillFromLabGroups();
+        }
+      } catch (Throwable $e) {
+      }
+      $specs   = $this->loadSpecs($catalogQ);
+      $specsOk = $this->deviceSpecModel() !== null;
+    }
+
     $data = [
       'assets'        => $assets,
       'locations'     => $locationsForUser,
@@ -100,6 +120,13 @@ class AssetsController extends Controller
       'type'          => $type,
       'location_id'   => $locationId,
       'can_add_asset' => $canCreate && ($this->canAddAssetsAnywhere() || $this->userHasAnyAddableLocation($childrenMap)),
+      'view_mode'     => $viewMode,
+      'specs'         => $specs,
+      'catalog_q'     => $catalogQ,
+      'specs_available' => $specsOk,
+      'can_create_spec' => !function_exists('can') || can('assets.create'),
+      'can_edit_spec'   => !function_exists('can') || can('assets.edit'),
+      'can_delete_spec' => !function_exists('can') || can('assets.delete'),
     ];
 
     $this->view('assets/index', $data);
@@ -135,6 +162,7 @@ class AssetsController extends Controller
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       verify_csrf('index.php?page=assets/index');
 
+      $rawPost = $_POST;
       $_POST = filter_input_array(INPUT_POST, [
         'serial_no'       => FILTER_UNSAFE_RAW,
         'mac_address'     => FILTER_UNSAFE_RAW,
@@ -182,6 +210,10 @@ class AssetsController extends Controller
         'can_assign_custody' => $canAssignCustody,
         'asset_err'          => '',
       ];
+
+      // ربط بطاقة الكتالوج + المواصفات الخاصة بهذا الجهاز (overrides)
+      $this->resolveSpecForAsset($data, $rawPost);
+      $data['specs'] = $this->loadSpecs('');
 
       if (empty($data['type']) || empty($locationId)) {
         $data['asset_err'] = t('msg_asset_fill_basic');
@@ -263,6 +295,10 @@ class AssetsController extends Controller
       'locations'          => $locationsForAdd,
       'can_assign_custody' => $canAssignCustody,
       'asset_err'          => '',
+      'specs'              => $this->loadSpecs(''),
+      'spec_id'            => '',
+      'cpu' => '', 'gpu' => '', 'ram' => '', 'storage' => '',
+      'psu' => '', 'os' => '', 'network' => '',
     ];
 
     $this->view('assets/add', $data);
@@ -447,6 +483,15 @@ class AssetsController extends Controller
         'status'          => trim((string)($_POST['status'] ?? ($asset->status ?? 'Active'))),
       ];
 
+      // ربط بطاقة الكتالوج + المواصفات الخاصة (overrides) مع الحفاظ على الرابط الحالي
+      if (!array_key_exists('spec_id', $rawPost)) {
+        $rawPost['spec_id'] = $asset->spec_id ?? '';
+        foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $sf) {
+          if (!array_key_exists($sf, $rawPost)) $rawPost[$sf] = $asset->$sf ?? '';
+        }
+      }
+      $this->resolveSpecForAsset($data, $rawPost);
+
       if ($this->assetModel->update($data)) {
         $oldLoc    = (int)($asset->location_id ?? 0);
         $newLoc    = (int)($data['location_id'] ?? 0);
@@ -530,6 +575,15 @@ class AssetsController extends Controller
       'users_list'         => $users_list,
       'locations'          => $locationsForEdit,
       'can_assign_custody' => $canAssignCustody,
+      'specs'              => $this->loadSpecs(''),
+      'spec_id'            => $asset->spec_id ?? '',
+      'cpu'     => (($asset->cpu ?? '') !== '' && ($asset->cpu ?? null) !== null) ? $asset->cpu : ($asset->spec_cpu ?? ''),
+      'gpu'     => (($asset->gpu ?? '') !== '' && ($asset->gpu ?? null) !== null) ? $asset->gpu : ($asset->spec_gpu ?? ''),
+      'ram'     => (($asset->ram ?? '') !== '' && ($asset->ram ?? null) !== null) ? $asset->ram : ($asset->spec_ram ?? ''),
+      'storage' => (($asset->storage ?? '') !== '' && ($asset->storage ?? null) !== null) ? $asset->storage : ($asset->spec_storage ?? ''),
+      'psu'     => (($asset->psu ?? '') !== '' && ($asset->psu ?? null) !== null) ? $asset->psu : ($asset->spec_psu ?? ''),
+      'os'      => (($asset->os ?? '') !== '' && ($asset->os ?? null) !== null) ? $asset->os : ($asset->spec_os ?? ''),
+      'network' => (($asset->network ?? '') !== '' && ($asset->network ?? null) !== null) ? $asset->network : ($asset->spec_network ?? ''),
     ];
 
     $this->view('assets/edit', $data);
@@ -737,6 +791,14 @@ class AssetsController extends Controller
       'location_id'     => $asset->location_id ?? null,
       'assigned_to'     => $userId,
       'notes'           => $asset->notes ?? null,
+      'spec_id'         => $asset->spec_id ?? null,
+      'cpu'             => $asset->cpu ?? null,
+      'gpu'             => $asset->gpu ?? null,
+      'ram'             => $asset->ram ?? null,
+      'storage'         => $asset->storage ?? null,
+      'psu'             => $asset->psu ?? null,
+      'os'              => $asset->os ?? null,
+      'network'         => $asset->network ?? null,
     ]);
 
     if ($ok) {
@@ -807,6 +869,14 @@ class AssetsController extends Controller
       'location_id'     => $oldAsset->location_id ?? null,
       'assigned_to'     => null,
       'notes'           => $oldAsset->notes ?? null,
+      'spec_id'         => $oldAsset->spec_id ?? null,
+      'cpu'             => $oldAsset->cpu ?? null,
+      'gpu'             => $oldAsset->gpu ?? null,
+      'ram'             => $oldAsset->ram ?? null,
+      'storage'         => $oldAsset->storage ?? null,
+      'psu'             => $oldAsset->psu ?? null,
+      'os'              => $oldAsset->os ?? null,
+      'network'         => $oldAsset->network ?? null,
     ]);
 
     if ($ok) {
@@ -830,6 +900,222 @@ class AssetsController extends Controller
     echo "autoload path: " . $autoload . "<br>";
     echo "autoload exists? " . (file_exists($autoload) ? "YES" : "NO") . "<br>";
     exit;
+  }
+
+
+  /* ==========================
+   * كتالوج المواصفات (Device Specs Catalog)
+   * ========================== */
+
+  public function specSave()
+  {
+    $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+    requireCan($id > 0 ? 'assets.edit' : 'assets.create', 'assets/index&view=catalog');
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+    verify_csrf('index.php?page=assets/index&view=catalog');
+
+    $fields = ['name', 'brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network', 'notes'];
+    $specData = [];
+    foreach ($fields as $f) {
+      $specData[$f] = trim((string)($_POST[$f] ?? ''));
+    }
+
+    if ($specData['name'] === '') {
+      flash('asset_msg', t('specs_name_required'), 'alert alert-danger');
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+
+    $specModel = $this->deviceSpecModel();
+    if (!$specModel) {
+      flash('asset_msg', t('specs_unavailable'), 'alert alert-danger');
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+
+    try {
+      if ($id > 0) {
+        $ok = $this->specUpdate($specModel, $id, $specData);
+        if ($ok) {
+          $this->logSpecAction('update', $id, $specData['name']);
+          flash('asset_msg', t('specs_updated'));
+        } else {
+          flash('asset_msg', t('specs_save_failed'), 'alert alert-danger');
+        }
+      } else {
+        $newId = (int)$specModel->create($specData);
+        if ($newId > 0) {
+          $this->logSpecAction('create', $newId, $specData['name']);
+          flash('asset_msg', t('specs_created'));
+        } else {
+          flash('asset_msg', t('specs_save_failed'), 'alert alert-danger');
+        }
+      }
+    } catch (Throwable $e) {
+      flash('asset_msg', t('specs_save_failed'), 'alert alert-danger');
+    }
+
+    redirect('index.php?page=assets/index&view=catalog');
+  }
+
+  public function specDelete()
+  {
+    requireCan('assets.delete', 'assets/index&view=catalog');
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+    verify_csrf('index.php?page=assets/index&view=catalog');
+
+    $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+    $specModel = $this->deviceSpecModel();
+    if ($id <= 0 || !$specModel) {
+      flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+
+    try {
+      $existing = method_exists($specModel, 'getById') ? $specModel->getById($id) : null;
+      $name = is_object($existing) ? (string)($existing->name ?? '') : (string)($existing['name'] ?? '');
+      if ($specModel->delete($id)) {
+        $this->logSpecAction('delete', $id, $name !== '' ? $name : ('#' . $id));
+        flash('asset_msg', t('specs_deleted'));
+      } else {
+        flash('asset_msg', t('specs_delete_failed'), 'alert alert-danger');
+      }
+    } catch (Throwable $e) {
+      flash('asset_msg', t('specs_delete_failed'), 'alert alert-danger');
+    }
+
+    redirect('index.php?page=assets/index&view=catalog');
+  }
+
+  /** نموذج الكتالوج إن وُجد، وإلا null — لا يكسر أي صفحة */
+  private function deviceSpecModel()
+  {
+    if ($this->specModelTried) {
+      return $this->specModel;
+    }
+    $this->specModelTried = true;
+    try {
+      if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+        require_once APPROOT . '/models/DeviceSpec.php';
+      }
+      if (class_exists('DeviceSpec')) {
+        $this->specModel = new DeviceSpec();
+      }
+    } catch (Throwable $e) {
+      $this->specModel = null;
+    }
+    return $this->specModel;
+  }
+
+  /** بطاقات الكتالوج ككائنات موحّدة (حتى لو رجع الموديل مصفوفات) */
+  private function loadSpecs(string $q): array
+  {
+    try {
+      $specModel = $this->deviceSpecModel();
+      if (!$specModel || !method_exists($specModel, 'getAll')) {
+        return [];
+      }
+      $rows = $specModel->getAll($q);
+      if (!is_array($rows)) {
+        return [];
+      }
+      return array_values(array_map(fn($r) => is_object($r) ? $r : (object)(array)$r, $rows));
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  /** update بتوقيع (id, data) أو (data) حسب الموديل */
+  private function specUpdate($specModel, int $id, array $specData): bool
+  {
+    $ref = new ReflectionMethod($specModel, 'update');
+    if ($ref->getNumberOfParameters() >= 2) {
+      return (bool)$specModel->update($id, $specData);
+    }
+    $specData['id'] = $id;
+    return (bool)$specModel->update($specData);
+  }
+
+  private function logSpecAction(string $action, int $specId, string $name): void
+  {
+    if (!class_exists('ActionLog')) {
+      return;
+    }
+    try {
+      ActionLog::record([
+        'module'      => 'assets',
+        'action_type' => $action,
+        'item_id'     => $specId,
+        'item_name'   => $name,
+        'note'        => t('specs_catalog_title') . ': ' . $name,
+      ]);
+    } catch (Throwable $e) {
+    }
+  }
+
+  /**
+   * يملأ $data بـ spec_id + مواصفات الجهاز الخاصة (cpu..network):
+   * - بطاقة مختارة من الكتالوج => تُستخدم كما هي.
+   * - إدخال يدوي (موديل + أي مواصفة) => findOrCreate لبطاقة وربطها.
+   * أي خطأ في الكتالوج لا يمنع حفظ الجهاز.
+   */
+  private function resolveSpecForAsset(array &$data, array $rawPost): void
+  {
+    $overrideFields = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
+    $overrides = [];
+    foreach ($overrideFields as $f) {
+      $v = trim((string)($rawPost[$f] ?? ''));
+      $overrides[$f] = $v;
+      $data[$f] = $v !== '' ? $v : null;
+    }
+
+    $specId = isset($rawPost['spec_id']) ? (int)$rawPost['spec_id'] : 0;
+    $specModel = $this->deviceSpecModel();
+
+    try {
+      if ($specId > 0 && $specModel && method_exists($specModel, 'getById')) {
+        if (!$specModel->getById($specId)) {
+          $specId = 0;
+        }
+      }
+
+      if ($specId <= 0 && $specModel && method_exists($specModel, 'findOrCreate')) {
+        $modelName = trim((string)($data['model'] ?? ''));
+        $hasSpec = false;
+        foreach ($overrides as $v) {
+          if ($v !== '') { $hasSpec = true; break; }
+        }
+        if ($modelName !== '' && $hasSpec) {
+          $brand = trim((string)($data['brand'] ?? ''));
+          $specId = (int)$specModel->findOrCreate([
+            'name'    => trim($brand . ' ' . $modelName) !== '' ? trim($brand . ' ' . $modelName) : $modelName,
+            'brand'   => $brand,
+            'type'    => trim((string)($data['type'] ?? '')),
+            'cpu'     => $overrides['cpu'],
+            'gpu'     => $overrides['gpu'],
+            'ram'     => $overrides['ram'],
+            'storage' => $overrides['storage'],
+            'psu'     => $overrides['psu'],
+            'os'      => $overrides['os'],
+            'network' => $overrides['network'],
+            'notes'   => '',
+          ]);
+        }
+      }
+    } catch (Throwable $e) {
+      $specId = $specId > 0 ? $specId : 0;
+    }
+
+    $data['spec_id'] = $specId > 0 ? $specId : null;
   }
 
   /* ==========================

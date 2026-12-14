@@ -10,7 +10,7 @@ class Lab
     public const GROUP_FIELDS = [
         'device_type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network',
         'device_count', 'monitor_type', 'monitor_count', 'upgrade_status',
-        'windows', 'software', 'notes',
+        'windows', 'software', 'notes', 'spec_id',
     ];
 
     public function __construct()
@@ -65,6 +65,11 @@ class Lab
                 CONSTRAINT `fk_lab_group_lab` FOREIGN KEY (`lab_id`) REFERENCES `labs` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lab_device_groups' AND COLUMN_NAME = 'spec_id' LIMIT 1");
+            if (!$this->db->single()) {
+                $this->db->query("ALTER TABLE `lab_device_groups` ADD COLUMN `spec_id` INT UNSIGNED NULL");
+                $this->db->execute();
+            }
         } catch (Throwable $e) {
             error_log('[Lab::ensureTables] ' . $e->getMessage());
         }
@@ -391,7 +396,10 @@ class Lab
     private function bindGroup(array $g): void
     {
         foreach (self::GROUP_FIELDS as $f) {
-            if ($f === 'device_count' || $f === 'monitor_count') {
+            if ($f === 'spec_id') {
+                $sid = (int)($g[$f] ?? 0);
+                $this->db->bind(':' . $f, $sid > 0 ? $sid : null);
+            } elseif ($f === 'device_count' || $f === 'monitor_count') {
                 $this->db->bind(':' . $f, max(0, (int)($g[$f] ?? 0)));
             } elseif ($f === 'software' || $f === 'notes') {
                 $v = trim((string)($g[$f] ?? ''));
@@ -416,6 +424,7 @@ class Lab
                             windows = VALUES(windows),
                             software = VALUES(software),
                             notes = VALUES(notes),
+                            spec_id = COALESCE(VALUES(spec_id), spec_id),
                             id = LAST_INSERT_ID(id)");
         $this->db->bind(':lab_id', $labId);
         $this->bindGroup($g);

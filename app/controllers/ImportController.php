@@ -3,6 +3,9 @@
 if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
     require_once APPROOT . '/models/ActionLog.php';
 }
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+    require_once APPROOT . '/models/DeviceSpec.php';
+}
 
 class ImportController extends Controller
 {
@@ -10,6 +13,9 @@ class ImportController extends Controller
     private $assetModel;
     private $locationModel;
     private $parseError = '';
+
+    /** حقول مواصفات الجهاز القابلة للاستيراد وربطها بكتالوج المواصفات */
+    private const SPEC_FIELDS = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 
     public function __construct()
     {
@@ -43,6 +49,74 @@ class ImportController extends Controller
         }
 
         return $all;
+    }
+
+    /** استدعاء آمن لكتالوج المواصفات: غيابه أو أي خطأ لا يكسر الاستيراد */
+    private function specCall(string $method, array $args = [])
+    {
+        try {
+            if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+                require_once APPROOT . '/models/DeviceSpec.php';
+            }
+            if (!class_exists('DeviceSpec') || !method_exists('DeviceSpec', $method)) {
+                return null;
+            }
+            try {
+                $model = new DeviceSpec();
+                return $model->$method(...$args);
+            } catch (Throwable $e) {
+                return DeviceSpec::$method(...$args);
+            }
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * كتابة spec_id ومواصفات التجاوز على الأصل بعد إدخاله،
+     * فقط للأعمدة الموجودة فعلاً في جدول assets.
+     */
+    private function applyAssetSpecs(int $assetId, array $specData): void
+    {
+        static $assetColumns = null;
+        try {
+            $data = [];
+            foreach (array_merge(['spec_id'], self::SPEC_FIELDS) as $f) {
+                if (!array_key_exists($f, $specData)) {
+                    continue;
+                }
+                if ($f === 'spec_id') {
+                    if ((int)$specData[$f] > 0) {
+                        $data[$f] = (int)$specData[$f];
+                    }
+                } elseif (trim((string)$specData[$f]) !== '') {
+                    $data[$f] = mb_substr(trim((string)$specData[$f]), 0, 190);
+                }
+            }
+            if ($assetId <= 0 || $data === []) {
+                return;
+            }
+            if ($assetColumns === null) {
+                $assetColumns = [];
+                $this->db->query("SHOW COLUMNS FROM `assets`");
+                foreach ($this->db->resultSet() ?: [] as $col) {
+                    $assetColumns[] = (string)($col->Field ?? '');
+                }
+            }
+            $data = array_intersect_key($data, array_flip($assetColumns));
+            if ($data === []) {
+                return;
+            }
+            $sets = implode(', ', array_map(fn($f) => "`{$f}` = :{$f}", array_keys($data)));
+            $this->db->query("UPDATE `assets` SET {$sets} WHERE id = :id");
+            foreach ($data as $f => $v) {
+                $this->db->bind(':' . $f, $v);
+            }
+            $this->db->bind(':id', $assetId);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            // المواصفات إثراء اختياري: لا نفشل الاستيراد بسببها
+        }
     }
 
     public function assets()
@@ -86,6 +160,13 @@ class ImportController extends Controller
             'status',
             'purchase_date',
             'warranty_expiry',
+            'cpu',
+            'gpu',
+            'ram',
+            'storage',
+            'psu',
+            'os',
+            'network',
             'notes',
         ], ',', '"', '');
 
@@ -101,6 +182,13 @@ class ImportController extends Controller
             'Active',
             '2026-01-15',
             '2029-01-15',
+            'Intel Core i7-12700',
+            'NVIDIA RTX 3060',
+            '16GB',
+            '512GB SSD',
+            '500W',
+            'Windows 11 Pro',
+            'Gigabit Ethernet',
             'دفعة المعامل الجديدة',
         ], ',', '"', '');
 
@@ -115,6 +203,13 @@ class ImportController extends Controller
             'Active',
             '2026-02-01',
             '2028-02-01',
+            'Intel Core i5-1235U',
+            'Intel Iris Xe',
+            '16GB',
+            '512GB SSD',
+            '',
+            'Windows 11 Pro',
+            'Wi-Fi 6',
             '',
         ], ',', '"', '');
 
@@ -305,6 +400,10 @@ class ImportController extends Controller
             $pDate    = $this->normalizeDate($assoc['purchase_date'] ?? '');
             $wDate    = $this->normalizeDate($assoc['warranty_expiry'] ?? '');
             $notes    = $assoc['notes'] ?? '';
+            $specVals = [];
+            foreach (self::SPEC_FIELDS as $sf) {
+                $specVals[$sf] = mb_substr(trim((string)($assoc[$sf] ?? '')), 0, 190);
+            }
 
             $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $rawMac));
 
@@ -377,7 +476,7 @@ class ImportController extends Controller
                 'purchase_date'   => $pDate,
                 'warranty_expiry' => $wDate,
                 'notes'           => $notes,
-            ];
+            ] + $specVals;
         }
 
         $_SESSION['import_assets_preview'] = [
@@ -422,6 +521,7 @@ class ImportController extends Controller
 
         $uid      = !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
         $inserted = 0;
+        $specCache = [];
 
         foreach ($preview['rows'] as $row) {
             if (empty($row['is_valid'])) {
@@ -431,6 +531,32 @@ class ImportController extends Controller
             $locId = (int)$row['location_id'];
             if (is_array($cleanAllowedLocs) && !in_array($locId, $cleanAllowedLocs, true)) {
                 continue;
+            }
+
+            // كتالوج المواصفات من الماركة/الموديل/النوع + مواصفات الصف (محمي بالكامل)
+            $specVals = [];
+            foreach (self::SPEC_FIELDS as $sf) {
+                $v = mb_substr(trim((string)($row[$sf] ?? '')), 0, 190);
+                if ($v !== '') {
+                    $specVals[$sf] = $v;
+                }
+            }
+            $specName = trim((string)($row['model'] ?? '')) !== ''
+                ? trim((string)$row['model']) : trim((string)($row['type'] ?? ''));
+            $specId = 0;
+            if ($specName !== '') {
+                $cacheKey = md5(json_encode([
+                    $specName, $row['brand'] ?? '', $row['type'] ?? '', $specVals,
+                ], JSON_UNESCAPED_UNICODE));
+                if (!array_key_exists($cacheKey, $specCache)) {
+                    $specCache[$cacheKey] = (int)($this->specCall('findOrCreate', [[
+                        'name'  => $specName,
+                        'model' => trim((string)($row['model'] ?? '')),
+                        'brand' => trim((string)($row['brand'] ?? '')),
+                        'type'  => trim((string)($row['type'] ?? '')),
+                    ] + $specVals]) ?? 0);
+                }
+                $specId = $specCache[$cacheKey];
             }
 
             $tag = 'AST-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(2)));
@@ -450,10 +576,19 @@ class ImportController extends Controller
                 'notes'           => $row['notes'] !== '' ? $row['notes'] : null,
                 'created_by'      => $uid,
             ];
+            // أعمدة المواصفات تُضاف فقط عند وجود قيم، حتى لا تُصفّر بيانات الكتالوج
+            if ($specId > 0) {
+                $payload['spec_id'] = $specId;
+            }
+            $payload += $specVals;
 
             try {
-                if ($this->assetModel->add($payload)) {
+                $newId = $this->assetModel->add($payload);
+                if ($newId) {
                     $inserted++;
+                    if (!is_bool($newId) && is_numeric($newId)) {
+                        $this->applyAssetSpecs((int)$newId, $payload);
+                    }
                 }
             } catch (Throwable $e) {
                 // تخطي أي صف تعذر إدخاله والاستمرار
@@ -484,7 +619,7 @@ class ImportController extends Controller
 
     public static function importFields(): array
     {
-        return ['type','brand','model','serial_no','mac_address','host_name','location','status','purchase_date','warranty_expiry','notes'];
+        return ['type','brand','model','serial_no','mac_address','host_name','location','status','purchase_date','warranty_expiry','cpu','gpu','ram','storage','psu','os','network','notes'];
     }
 
     /** اعتماد مطابقة الأعمدة المختارة يدوياً ثم بناء المعاينة */
@@ -632,6 +767,13 @@ class ImportController extends Controller
             'status' => ['status','state','condition','الحالة','حالة','حالة الجهاز','الوضع'],
             'purchase_date' => ['purchase date','purchase','bought','تاريخ الشراء','الشراء','شراء','تاريخ الاستلام','الاستلام'],
             'warranty_expiry' => ['warranty expiry','warranty end','warranty','انتهاء الضمان','نهاية الضمان','الضمان','ضمان','تاريخ انتهاء الضمان'],
+            'cpu' => ['cpu','processor','المعالج','معالج'],
+            'gpu' => ['gpu','graphics card','graphics','video card','كرت الشاشة','كرت شاشة','بطاقة الرسوميات','كرت الرسوميات'],
+            'ram' => ['ram','memory','الرام','الرامات','رام','الذاكرة العشوائية'],
+            'storage' => ['storage','hdd','ssd','hard disk','hard drive','الذاكرة','التخزين','تخزين','الهارد','القرص الصلب','مساحة التخزين'],
+            'psu' => ['psu','power supply','power','مزود الطاقة','الباور','باور سبلاي','مزود الطاقه'],
+            'os' => ['os','operating system','windows','النظام','نظام التشغيل','الويندوز','ويندوز'],
+            'network' => ['network','internet','الانترنت','الإنترنت','انترنت','الشبكة','شبكة','الاتصال بالانترنت'],
             'notes' => ['notes','note','description','remarks','comment','ملاحظات','ملاحظة','الوصف','وصف','بيان'],
         ];
 
@@ -656,7 +798,8 @@ class ImportController extends Controller
                         $nw = $this->normalizeHeaderText($w);
                         if ($norm === $nw) {
                             $scores[$field] = max($scores[$field], 100);
-                        } elseif (mb_strlen($nw) >= 3 && mb_strpos($norm, $nw) !== false) {
+                        } elseif ((mb_strlen($nw) >= 4 && mb_strpos($norm, $nw) !== false)
+                            || preg_match('/(^|\s)' . preg_quote($nw, '/') . '(\s|$)/u', $norm)) {
                             $scores[$field] = max($scores[$field], 80);
                         }
                     }
@@ -849,6 +992,25 @@ class ImportController extends Controller
             'الضمان'          => 'warranty_expiry',
             'الوصف'           => 'notes',
             'ملاحظات'         => 'notes',
+            'cpu'             => 'cpu',
+            'المعالج'         => 'cpu',
+            'gpu'             => 'gpu',
+            'كرت الشاشة'      => 'gpu',
+            'ram'             => 'ram',
+            'الرام'           => 'ram',
+            'الرامات'         => 'ram',
+            'storage'         => 'storage',
+            'الذاكرة'         => 'storage',
+            'التخزين'         => 'storage',
+            'psu'             => 'psu',
+            'مزود الطاقة'     => 'psu',
+            'os'              => 'os',
+            'النظام'          => 'os',
+            'الويندوز'        => 'os',
+            'network'         => 'network',
+            'الانترنت'        => 'network',
+            'الإنترنت'        => 'network',
+            'الشبكة'          => 'network',
         ];
         return $map[$h] ?? '';
     }

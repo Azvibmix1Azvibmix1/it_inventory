@@ -7,6 +7,23 @@ class Asset
   public function __construct()
   {
     $this->db = new Database();
+    try {
+      if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+        require_once APPROOT . '/models/DeviceSpec.php';
+      }
+      if (class_exists('DeviceSpec')) {
+        new DeviceSpec();
+      }
+    } catch (Throwable $e) {
+    }
+  }
+
+  private function specSelect(): string
+  {
+    return ", ds.name AS spec_name, ds.brand AS spec_brand, ds.type AS spec_type,
+             ds.cpu AS spec_cpu, ds.gpu AS spec_gpu, ds.ram AS spec_ram,
+             ds.storage AS spec_storage, ds.psu AS spec_psu, ds.os AS spec_os,
+             ds.network AS spec_network";
   }
 
   /* =========================
@@ -63,9 +80,11 @@ class Asset
              locations.name_ar as location_name,
              users.name as assigned_name,
              users.email as assigned_email
+             {$this->specSelect()}
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
+      LEFT JOIN device_specs ds ON ds.id = assets.spec_id
       WHERE 1=1 {$scopeSql}
       ORDER BY assets.created_at DESC, assets.id DESC
     ";
@@ -119,9 +138,11 @@ class Asset
              locations.name_ar as location_name,
              users.name as assigned_name,
              users.email as assigned_email
+             {$this->specSelect()}
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
+      LEFT JOIN device_specs ds ON ds.id = assets.spec_id
     ";
 
     $where  = [];
@@ -243,9 +264,11 @@ class Asset
              locations.name_ar as location_name,
              users.name as assigned_name,
              users.email as assigned_email
+             {$this->specSelect()}
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
+      LEFT JOIN device_specs ds ON ds.id = assets.spec_id
       WHERE assets.id = :id
       LIMIT 1
     ";
@@ -281,13 +304,13 @@ class Asset
         model, brand, type,
         purchase_date, warranty_expiry,
         status, location_id, assigned_to,
-        notes, created_by
+        notes, created_by, spec_id, cpu, gpu, ram, storage, psu, os, network
       ) VALUES (
         :asset_tag, :serial_no, :mac_address, :host_name,
         :model, :brand, :type,
         :purchase_date, :warranty_expiry,
         :status, :location_id, :assigned_to,
-        :notes, :created_by
+        :notes, :created_by, :spec_id, :cpu, :gpu, :ram, :storage, :psu, :os, :network
       )";
 
       $this->db->query($sql);
@@ -309,6 +332,11 @@ class Asset
       $this->db->bind(':assigned_to', !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null);
       $this->db->bind(':notes', $data['notes'] ?? null);
       $this->db->bind(':created_by', !empty($data['created_by']) ? (int)$data['created_by'] : null);
+      $specId = (int)($data['spec_id'] ?? 0);
+      $this->db->bind(':spec_id', $specId > 0 ? $specId : null);
+      foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $sf) {
+        $this->db->bind(':' . $sf, trim((string)($data[$sf] ?? '')));
+      }
 
       if (!$this->db->execute()) {
         $this->db->rollBack();
@@ -391,7 +419,10 @@ class Asset
       status = :status,
       location_id = :location_id,
       assigned_to = :assigned_to,
-      notes = :notes
+      notes = :notes,
+      spec_id = :spec_id,
+      cpu = :cpu, gpu = :gpu, ram = :ram, storage = :storage,
+      psu = :psu, os = :os, network = :network
     WHERE id = :id";
 
     $this->db->query($sql);
@@ -409,6 +440,11 @@ class Asset
     $this->db->bind(':location_id', !empty($data['location_id']) ? (int)$data['location_id'] : null);
     $this->db->bind(':assigned_to', !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null);
     $this->db->bind(':notes', $data['notes'] ?? null);
+    $specId = (int)($data['spec_id'] ?? 0);
+    $this->db->bind(':spec_id', $specId > 0 ? $specId : null);
+    foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $sf) {
+      $this->db->bind(':' . $sf, trim((string)($data[$sf] ?? '')));
+    }
 
     return $this->db->execute();
   }
