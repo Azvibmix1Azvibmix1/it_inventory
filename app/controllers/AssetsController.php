@@ -1225,6 +1225,193 @@ class AssetsController extends Controller
     ]);
   }
 
+  /**
+   * تصدير كتالوج المواصفات بفلاتره الحالية إلى Excel:
+   * xlsx حقيقي عبر PhpSpreadsheet إن وُجدت vendor، وإلا كاتب XLSX
+   * أصلي (ZipArchive)، وإن غابت إضافة zip أيضاً يسقط إلى CSV بـBOM
+   * مثل بقية صادرات الموقع.
+   */
+  public function specExport()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    try {
+      $specModel = $this->deviceSpecModel();
+      if ($specModel && method_exists($specModel, 'normalizeExistingFormats')) {
+        $specModel->normalizeExistingFormats();
+      }
+      if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
+        $specModel->backfillFromLabGroups();
+      }
+    } catch (Throwable $e) {
+    }
+    $filters = $this->catalogFiltersFromRequest();
+    $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
+    $model = $this->deviceSpecModel();
+
+    $headers = [
+      t('specs_name'), t('specs_brand'), t('specs_type'), t('specs_cpu'), t('specs_gpu'),
+      t('specs_ram'), t('specs_storage'), t('specs_psu'), t('specs_os'), t('specs_network'),
+      t('specs_tier'), t('specs_export_score'), t('specs_total_assets'),
+      t('specs_total_groups'), t('specs_total_devices'), t('specs_export_campuses'),
+    ];
+    $rows = [$headers];
+    foreach ($specs as $sp) {
+      $tierInfo = ($model && method_exists($model, 'tierFor'))
+        ? $model->tierFor($sp)
+        : ['tier' => 'unknown', 'score' => null];
+      $campuses = array_values(array_filter(array_map(
+        'trim',
+        explode('||', (string)($sp->campuses ?? ''))
+      )));
+      $rows[] = [
+        (string)($sp->name ?? ''),
+        (string)($sp->brand ?? ''),
+        (string)($sp->type ?? ''),
+        (string)($sp->cpu ?? ''),
+        (string)($sp->gpu ?? ''),
+        (string)($sp->ram ?? ''),
+        (string)($sp->storage ?? ''),
+        (string)($sp->psu ?? ''),
+        (string)($sp->os ?? ''),
+        (string)($sp->network ?? ''),
+        t('specs_tier_' . (string)($tierInfo['tier'] ?? 'unknown')),
+        isset($tierInfo['score']) && $tierInfo['score'] !== null ? (int)$tierInfo['score'] : '',
+        (int)($sp->assets_count ?? 0),
+        (int)($sp->groups_count ?? 0),
+        (int)($sp->devices_count ?? 0),
+        implode(' | ', $campuses),
+      ];
+    }
+    $widths = [34, 16, 14, 26, 24, 12, 18, 16, 20, 14, 14, 12, 14, 16, 16, 30];
+    $rtl = function_exists('currentLang') && currentLang() === 'ar';
+    $stamp = date('Y-m-d_His');
+
+    $xlsx = $this->buildCatalogXlsxSpreadsheet($rows, $widths, $rtl);
+    if ($xlsx === null) {
+      $xlsx = $this->buildCatalogXlsxNative($rows, $widths, $rtl);
+    }
+
+    $format = $xlsx !== null ? 'xlsx' : 'csv';
+    if (class_exists('ActionLog')) {
+      try {
+        ActionLog::record([
+          'module'      => 'assets',
+          'action_type' => 'export',
+          'item_id'     => 0,
+          'item_name'   => t('specs_print_title'),
+          'note'        => t('specs_export_log', [
+            'count'  => count($specs),
+            'format' => strtoupper($format),
+          ]),
+        ]);
+      } catch (Throwable $e) {
+      }
+    }
+
+    while (ob_get_level() > 0) {
+      ob_end_clean();
+    }
+    if ($xlsx !== null) {
+      header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      header('Content-Disposition: attachment; filename="specs_catalog_' . $stamp . '.xlsx"');
+      header('Content-Length: ' . strlen($xlsx));
+      header('Pragma: no-cache');
+      header('Expires: 0');
+      echo $xlsx;
+      exit;
+    }
+
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="specs_catalog_' . $stamp . '.csv"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    foreach ($rows as $row) {
+      // حماية من حقن الصيغ عند فتح CSV في Excel
+      $safe = array_map(function ($v) {
+        if (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0])) {
+          return "'" . $v;
+        }
+        return $v;
+      }, $row);
+      fputcsv($out, $safe, ';', '"', '');
+    }
+    fclose($out);
+    exit;
+  }
+
+  /** xlsx عبر PhpSpreadsheet إن وُجدت vendor، وإلا null */
+  private function buildCatalogXlsxSpreadsheet(array $rows, array $widths, bool $rtl): ?string
+  {
+    try {
+      $autoload = APPROOT . '/../vendor/autoload.php';
+      if (is_file($autoload)) {
+        require_once $autoload;
+      }
+      if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\Spreadsheet')
+          || !class_exists('\\PhpOffice\\PhpSpreadsheet\\Writer\\Xlsx')) {
+        return null;
+      }
+      $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+      $sheet = $book->getActiveSheet();
+      $sheet->setTitle(mb_substr(t('specs_print_title'), 0, 31));
+      if ($rtl && method_exists($sheet, 'setRightToLeft')) {
+        $sheet->setRightToLeft(true);
+      }
+      foreach ($rows as $ri => $row) {
+        foreach (array_values($row) as $ci => $val) {
+          if ($val === '' || $val === null) continue;
+          // نوع صريح حتى لا تُفسَّر النصوص البادئة بـ = كصيغ
+          $sheet->setCellValueExplicit(
+            [$ci + 1, $ri + 1],
+            $val,
+            (is_int($val) || is_float($val))
+              ? \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC
+              : \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+          );
+        }
+      }
+      $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($rows[0] ?? []));
+      $sheet->getStyle('A1:' . $lastCol . '1')->getFont()->setBold(true);
+      $sheet->freezePane('A2');
+      if (count($rows) > 1) {
+        $sheet->setAutoFilter('A1:' . $lastCol . count($rows));
+      }
+      foreach ($widths as $i => $w) {
+        $sheet->getColumnDimensionByColumn($i + 1)->setWidth($w);
+      }
+      $tmp = tempnam(sys_get_temp_dir(), 'specs_');
+      if ($tmp === false) return null;
+      try {
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($tmp);
+        $bytes = file_get_contents($tmp);
+        return ($bytes === false || $bytes === '') ? null : $bytes;
+      } finally {
+        if (is_file($tmp)) @unlink($tmp);
+        $book->disconnectWorksheets();
+      }
+    } catch (Throwable $e) {
+      return null;
+    }
+  }
+
+  /** xlsx بالكاتب الأصلي (ZipArchive) عند غياب vendor، وإلا null */
+  private function buildCatalogXlsxNative(array $rows, array $widths, bool $rtl): ?string
+  {
+    try {
+      if (!class_exists('XlsxWriter') && defined('APPROOT') && is_file(APPROOT . '/libraries/XlsxWriter.php')) {
+        require_once APPROOT . '/libraries/XlsxWriter.php';
+      }
+      if (!class_exists('XlsxWriter')) {
+        return null;
+      }
+      return XlsxWriter::build($rows, $widths, t('specs_print_title'), $rtl);
+    } catch (Throwable $e) {
+      return null;
+    }
+  }
+
   public function specSave()
   {
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;

@@ -1,0 +1,194 @@
+<?php
+
+/**
+ * كاتب XLSX أصلي بدون مكتبات: ZipArchive + XML مضمّن (inline strings).
+ * بديل آمن عند غياب PhpSpreadsheet؛ يعيد null إن لم تتوفر إضافة zip
+ * أو فشل البناء، فيسقط المستدعي إلى CSV.
+ *
+ * الأمان: كل الخلايا النصية inlineStr (لا تُفسَّر كصيغ أبداً حتى لو
+ * بدأت بـ = أو +)، وتُنظَّف من محارف XML غير الصالحة.
+ */
+class XlsxWriter
+{
+    /**
+     * يبني ملف xlsx من صفوف (الصف الأول عناوين) ويعيد محتواه الثنائي.
+     *
+     * @param array<int,array<int,string|int|float|null>> $rows
+     * @param array<int,int|float> $widths عرض كل عمود بوحدات Excel
+     */
+    public static function build(array $rows, array $widths = [], string $sheetName = 'Sheet1', bool $rtl = false): ?string
+    {
+        if (!class_exists('ZipArchive')) {
+            return null;
+        }
+        $tmp = tempnam(sys_get_temp_dir(), 'xlsx_');
+        if ($tmp === false) {
+            return null;
+        }
+        try {
+            $zip = new ZipArchive();
+            if ($zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                return null;
+            }
+            $sheet = self::cleanSheetName($sheetName);
+            $zip->addFromString('[Content_Types].xml', self::contentTypesXml());
+            $zip->addFromString('_rels/.rels', self::rootRelsXml());
+            $zip->addFromString('xl/workbook.xml', self::workbookXml($sheet));
+            $zip->addFromString('xl/_rels/workbook.xml.rels', self::workbookRelsXml());
+            $zip->addFromString('xl/styles.xml', self::stylesXml());
+            $zip->addFromString('xl/worksheets/sheet1.xml', self::sheetXml($rows, $widths, $rtl));
+            if (!$zip->close()) {
+                return null;
+            }
+            $bytes = file_get_contents($tmp);
+            return ($bytes === false || $bytes === '') ? null : $bytes;
+        } catch (Throwable $e) {
+            return null;
+        } finally {
+            if (is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+    }
+
+    private static function cleanSheetName(string $name): string
+    {
+        $name = trim(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $name));
+        if ($name === '') {
+            $name = 'Sheet1';
+        }
+        return mb_substr($name, 0, 31);
+    }
+
+    private static function esc(string $v): string
+    {
+        // إزالة محارف التحكم غير الصالحة في XML 1.0
+        $v = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $v) ?? '';
+        if (mb_strlen($v) > 32767) {
+            $v = mb_substr($v, 0, 32767);
+        }
+        return htmlspecialchars($v, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    }
+
+    private static function colLetter(int $idx): string
+    {
+        $s = '';
+        $n = $idx + 1;
+        while ($n > 0) {
+            $n--;
+            $s = chr(65 + ($n % 26)) . $s;
+            $n = intdiv($n, 26);
+        }
+        return $s;
+    }
+
+    private static function sheetXml(array $rows, array $widths, bool $rtl): string
+    {
+        $colCount = 0;
+        foreach ($rows as $r) {
+            $colCount = max($colCount, count((array)$r));
+        }
+        $lastCol = $colCount > 0 ? self::colLetter($colCount - 1) : 'A';
+        $lastRow = max(1, count($rows));
+
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<sheetViews><sheetView workbookViewId="0"'
+            . ($rtl ? ' rightToLeft="1"' : '')
+            . '><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+            . '<selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'
+            . '<sheetFormatPr defaultRowHeight="15"/>';
+
+        if ($widths !== []) {
+            $xml .= '<cols>';
+            foreach (array_values($widths) as $i => $w) {
+                $w = max(6, min(60, (float)$w));
+                $xml .= '<col min="' . ($i + 1) . '" max="' . ($i + 1) . '" width="' . $w . '" customWidth="1"/>';
+            }
+            $xml .= '</cols>';
+        }
+
+        $xml .= '<sheetData>';
+        foreach (array_values($rows) as $ri => $row) {
+            $rowNum = $ri + 1;
+            $xml .= '<row r="' . $rowNum . '">';
+            foreach (array_values((array)$row) as $ci => $val) {
+                $ref = self::colLetter($ci) . $rowNum;
+                $style = $ri === 0 ? ' s="1"' : '';
+                if ($val === null || $val === '') {
+                    continue;
+                }
+                if (is_int($val) || is_float($val)) {
+                    $xml .= '<c r="' . $ref . '"' . $style . '><v>' . $val . '</v></c>';
+                } else {
+                    $xml .= '<c r="' . $ref . '"' . $style . ' t="inlineStr"><is><t xml:space="preserve">'
+                        . self::esc((string)$val) . '</t></is></c>';
+                }
+            }
+            $xml .= '</row>';
+        }
+        $xml .= '</sheetData>';
+        if ($colCount > 0 && $lastRow > 1) {
+            $xml .= '<autoFilter ref="A1:' . $lastCol . $lastRow . '"/>';
+        }
+        $xml .= '</worksheet>';
+        return $xml;
+    }
+
+    private static function contentTypesXml(): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            . '<Default Extension="xml" ContentType="application/xml"/>'
+            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+            . '</Types>';
+    }
+
+    private static function rootRelsXml(): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            . '</Relationships>';
+    }
+
+    private static function workbookXml(string $sheetName): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+            . ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            . '<sheets><sheet name="' . self::esc($sheetName) . '" sheetId="1" r:id="rId1"/></sheets>'
+            . '</workbook>';
+    }
+
+    private static function workbookRelsXml(): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            . '</Relationships>';
+    }
+
+    private static function stylesXml(): string
+    {
+        // xf رقم 1 = عناوين عريضة بخلفية فاتحة وحد سفلي
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
+            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
+            . '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+            . '<fills count="3"><fill><patternFill patternType="none"/></fill>'
+            . '<fill><patternFill patternType="gray125"/></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill></fills>'
+            . '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+            . '<border><left/><right/><top/><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>'
+            . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            . '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+            . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/></cellXfs>'
+            . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+            . '</styleSheet>';
+    }
+}
