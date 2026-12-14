@@ -100,7 +100,8 @@ class AssetsController extends Controller
     $specs     = [];
     $tierSummary = [];
     $similarGroups = [];
-    $specOptions = ['brand' => [], 'ram' => [], 'os' => []];
+    $catalogPresets = [];
+    $specOptions = ['brand' => [], 'ram' => [], 'os' => [], 'campus' => []];
     $specsOk   = false;
     if ($viewMode === 'catalog') {
       // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
@@ -123,6 +124,7 @@ class AssetsController extends Controller
         }
       }
       $specs   = $this->filterSpecs($allSpecs, $catalogFilters);
+      $catalogPresets = $this->loadCatalogPresets();
       $specsOk = $this->deviceSpecModel() !== null;
       $specModel = $this->deviceSpecModel();
       if ($specModel && method_exists($specModel, 'tierSummary')) {
@@ -150,6 +152,7 @@ class AssetsController extends Controller
       'can_delete_spec' => !function_exists('can') || can('assets.delete'),
       'similar_groups'  => $similarGroups,
       'tier_summary'    => $tierSummary,
+      'catalog_presets' => $catalogPresets,
     ];
 
     $this->view('assets/index', $data);
@@ -931,31 +934,194 @@ class AssetsController extends Controller
    * ========================== */
 
 
+  /** مفاتيح باراميترات فلاتر الكتالوج في الرابط (للطباعة والقوالب المحفوظة) */
+  private const CATALOG_PARAM_KEYS = [
+    'cq', 'cbrand', 'cram', 'cos', 'ccpu', 'cgpu', 'cstorage', 'ccampus', 'cusage', 'ctier', 'csort',
+  ];
+
+  /** تنظيف باراميترات فلاتر الكتالوج من أي مصدر (GET/POST/قالب محفوظ) */
+  private function sanitizeCatalogParams(array $src): array
+  {
+    $params = [];
+    foreach (self::CATALOG_PARAM_KEYS as $k) {
+      $v = isset($src[$k]) && is_scalar($src[$k]) ? trim((string)$src[$k]) : '';
+      if ($v !== '') $params[$k] = mb_substr($v, 0, 190);
+    }
+    if (isset($params['cusage']) && !in_array($params['cusage'], ['labs', 'assets', 'unused'], true)) {
+      unset($params['cusage']);
+    }
+    if (isset($params['ctier']) && !in_array($params['ctier'], ['modern', 'mid', 'old', 'unknown'], true)) {
+      unset($params['ctier']);
+    }
+    if (isset($params['cstorage']) && !in_array($params['cstorage'], ['ssd', 'hdd', 'nvme'], true)) {
+      unset($params['cstorage']);
+    }
+    if (isset($params['csort']) && !in_array($params['csort'], ['name', 'tier', 'usage', 'ram'], true)) {
+      unset($params['csort']);
+    }
+    return $params;
+  }
+
   /** فلاتر كتالوج المواصفات من الطلب */
   private function catalogFiltersFromRequest(): array
   {
-    $usage = trim((string)($_GET['cusage'] ?? ''));
-    if (!in_array($usage, ['labs', 'assets', 'unused'], true)) $usage = '';
-    $tier = trim((string)($_GET['ctier'] ?? ''));
-    if (!in_array($tier, ['modern', 'mid', 'old', 'unknown'], true)) $tier = '';
+    $src = $_GET;
+    if (!isset($src['cq']) && isset($src['q'])) $src['cq'] = $src['q'];
+    $p = $this->sanitizeCatalogParams(is_array($src) ? $src : []);
     return [
-      'q'     => trim((string)($_GET['cq'] ?? ($_GET['q'] ?? ''))),
-      'brand' => trim((string)($_GET['cbrand'] ?? '')),
-      'ram'   => trim((string)($_GET['cram'] ?? '')),
-      'os'    => trim((string)($_GET['cos'] ?? '')),
-      'cpu'   => trim((string)($_GET['ccpu'] ?? '')),
-      'usage' => $usage,
-      'tier'  => $tier,
+      'q'       => $p['cq'] ?? '',
+      'brand'   => $p['cbrand'] ?? '',
+      'ram'     => $p['cram'] ?? '',
+      'os'      => $p['cos'] ?? '',
+      'cpu'     => $p['ccpu'] ?? '',
+      'gpu'     => $p['cgpu'] ?? '',
+      'storage' => $p['cstorage'] ?? '',
+      'campus'  => $p['ccampus'] ?? '',
+      'usage'   => $p['cusage'] ?? '',
+      'tier'    => $p['ctier'] ?? '',
+      'sort'    => $p['csort'] ?? 'name',
     ];
+  }
+
+  /** نوع التخزين من نص المواصفة: nvme/ssd/hdd (NVMe لا تُحسب SSD عادية) */
+  private function storageTypeMatches(string $storage, string $want): bool
+  {
+    $s = mb_strtolower($storage);
+    return match ($want) {
+      'nvme' => str_contains($s, 'nvme'),
+      'ssd'  => str_contains($s, 'ssd') && !str_contains($s, 'nvme ssd')
+                || (str_contains($s, 'ssd') && str_contains($s, '+')),
+      'hdd'  => str_contains($s, 'hdd'),
+      default => true,
+    };
+  }
+
+  /** حجم الرام بالجيجا من نص مثل 16GB أو 2×8GB أو 512MB (للترتيب) */
+  private function ramSizeGb(string $ram): float
+  {
+    $r = trim($ram);
+    if (preg_match('/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(TB|GB|MB|G|M)?/iu', $r, $m)) {
+      return (int)$m[1] * $this->capacityGb((float)$m[2], (string)($m[3] ?? 'GB'));
+    }
+    if (preg_match('/(\d+(?:\.\d+)?)\s*(TB|GB|MB|G|M)\b/iu', $r, $m)) {
+      return $this->capacityGb((float)$m[1], (string)$m[2]);
+    }
+    return 0.0;
+  }
+
+  private function capacityGb(float $n, string $unit): float
+  {
+    return match (strtoupper($unit)) {
+      'TB', 'T' => $n * 1024,
+      'MB', 'M' => $n / 1024,
+      default   => $n,
+    };
+  }
+
+  /* ===== قوالب فلاتر الكتالوج المحفوظة لكل مستخدم ===== */
+
+  private function catalogPresetSettingKey(): string
+  {
+    return 'catalog_filter_presets_' . (int)($_SESSION['user_id'] ?? 0);
+  }
+
+  /** @return array<int,array{name:string,params:array<string,string>}> */
+  private function loadCatalogPresets(): array
+  {
+    if ((int)($_SESSION['user_id'] ?? 0) <= 0 || !class_exists('Setting')) {
+      return [];
+    }
+    try {
+      $raw = Setting::get($this->catalogPresetSettingKey(), '[]');
+      $list = json_decode((string)$raw, true);
+      if (!is_array($list)) return [];
+      $out = [];
+      foreach ($list as $item) {
+        $name = trim((string)($item['name'] ?? ''));
+        $params = $this->sanitizeCatalogParams(is_array($item['params'] ?? null) ? $item['params'] : []);
+        if ($name !== '' && $params !== []) {
+          $out[] = ['name' => mb_substr($name, 0, 60), 'params' => $params];
+        }
+      }
+      return array_slice($out, 0, 20);
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  /** حفظ/حذف قالب فلتر كتالوج للمستخدم الحالي */
+  public function specPreset()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+    verify_csrf('index.php?page=assets/index&view=catalog');
+
+    $params = $this->sanitizeCatalogParams($_POST);
+    $back = 'index.php?page=assets/index&view=catalog'
+      . (!empty($params) ? '&' . http_build_query($params) : '');
+    $action = trim((string)($_POST['preset_action'] ?? ''));
+    $name = mb_substr(trim((string)($_POST['preset_name'] ?? '')), 0, 60);
+    if ((int)($_SESSION['user_id'] ?? 0) <= 0 || !class_exists('Setting')) {
+      redirect($back);
+      return;
+    }
+
+    $presets = $this->loadCatalogPresets();
+    if ($action === 'delete') {
+      $presets = array_values(array_filter($presets, fn($p) => $p['name'] !== $name));
+      (new Setting())->setMany([
+        $this->catalogPresetSettingKey() => json_encode($presets, JSON_UNESCAPED_UNICODE),
+      ]);
+      flash('asset_msg', t('specs_preset_deleted'), 'alert alert-success');
+      redirect($back);
+      return;
+    }
+
+    if ($name === '') {
+      flash('asset_msg', t('specs_preset_name_required'), 'alert alert-danger');
+      redirect($back);
+      return;
+    }
+    if ($params === []) {
+      flash('asset_msg', t('specs_preset_empty_filters'), 'alert alert-danger');
+      redirect($back);
+      return;
+    }
+    $existing = null;
+    foreach ($presets as $i => $p) {
+      if (mb_strtolower($p['name']) === mb_strtolower($name)) { $existing = $i; break; }
+    }
+    if ($existing === null && count($presets) >= 20) {
+      flash('asset_msg', t('specs_preset_limit'), 'alert alert-danger');
+      redirect($back);
+      return;
+    }
+    if ($existing !== null) {
+      $presets[$existing] = ['name' => $name, 'params' => $params];
+    } else {
+      $presets[] = ['name' => $name, 'params' => $params];
+    }
+    (new Setting())->setMany([
+      $this->catalogPresetSettingKey() => json_encode($presets, JSON_UNESCAPED_UNICODE),
+    ]);
+    flash('asset_msg', t('specs_preset_saved'), 'alert alert-success');
+    redirect($back);
   }
 
   private function specFilterOptions(array $specs): array
   {
-    $opts = ['brand' => [], 'ram' => [], 'os' => []];
+    $opts = ['brand' => [], 'ram' => [], 'os' => [], 'campus' => []];
     foreach ($specs as $sp) {
-      foreach (array_keys($opts) as $f) {
+      foreach (['brand', 'ram', 'os'] as $f) {
         $v = trim((string)($sp->$f ?? ''));
         if ($v !== '') $opts[$f][mb_strtolower($v)] = $v;
+      }
+      foreach (explode('||', (string)($sp->campuses ?? '')) as $campus) {
+        $campus = trim($campus);
+        if ($campus !== '') $opts['campus'][mb_strtolower($campus)] = $campus;
       }
     }
     foreach ($opts as $f => $vals) {
@@ -968,7 +1134,7 @@ class AssetsController extends Controller
 
   private function filterSpecs(array $specs, array $f): array
   {
-    return array_values(array_filter($specs, function ($sp) use ($f) {
+    $filtered = array_values(array_filter($specs, function ($sp) use ($f) {
       if (($f['q'] ?? '') !== '') {
         $hay = mb_strtolower(implode(' ', [
           (string)($sp->name ?? ''), (string)($sp->brand ?? ''), (string)($sp->type ?? ''),
@@ -982,6 +1148,17 @@ class AssetsController extends Controller
       }
       if (($f['cpu'] ?? '') !== ''
           && mb_strpos(mb_strtolower((string)($sp->cpu ?? '')), mb_strtolower($f['cpu'])) === false) return false;
+      if (($f['gpu'] ?? '') !== ''
+          && mb_strpos(mb_strtolower((string)($sp->gpu ?? '')), mb_strtolower($f['gpu'])) === false) return false;
+      if (($f['storage'] ?? '') !== ''
+          && !$this->storageTypeMatches((string)($sp->storage ?? ''), $f['storage'])) return false;
+      if (($f['campus'] ?? '') !== '') {
+        $campuses = array_map(
+          fn($c) => mb_strtolower(trim($c)),
+          explode('||', (string)($sp->campuses ?? ''))
+        );
+        if (!in_array(mb_strtolower($f['campus']), $campuses, true)) return false;
+      }
       if (($f['tier'] ?? '') !== '') {
         $model = $this->deviceSpecModel();
         $tier = ($model && method_exists($model, 'tierFor'))
@@ -994,6 +1171,36 @@ class AssetsController extends Controller
       if ($usage === 'unused' && ((int)($sp->groups_count ?? 0) > 0 || (int)($sp->assets_count ?? 0) > 0)) return false;
       return true;
     }));
+    return $this->sortSpecs($filtered, (string)($f['sort'] ?? 'name'));
+  }
+
+  /** ترتيب بطاقات الكتالوج: الاسم / درجة القوة / الاستخدام / حجم الرام */
+  private function sortSpecs(array $specs, string $sort): array
+  {
+    if ($sort === 'name' || count($specs) < 2) {
+      usort($specs, fn($a, $b) => strnatcasecmp((string)($a->name ?? ''), (string)($b->name ?? ''))
+        ?: (int)($a->id ?? 0) <=> (int)($b->id ?? 0));
+      return $specs;
+    }
+    $model = $this->deviceSpecModel();
+    $key = function ($sp) use ($sort, $model) {
+      return match ($sort) {
+        // غير المصنفة أخيراً
+        'tier'  => ($model && method_exists($model, 'tierFor'))
+          ? ($model->tierFor($sp)['score'] ?? -1) : -1,
+        'usage' => (int)($sp->devices_count ?? 0) + (int)($sp->assets_count ?? 0)
+          + (int)($sp->groups_count ?? 0),
+        'ram'   => $this->ramSizeGb((string)($sp->ram ?? '')),
+        default => 0,
+      };
+    };
+    usort($specs, function ($a, $b) use ($key) {
+      $cmp = $key($b) <=> $key($a);
+      return $cmp !== 0 ? $cmp
+        : (strnatcasecmp((string)($a->name ?? ''), (string)($b->name ?? ''))
+          ?: (int)($a->id ?? 0) <=> (int)($b->id ?? 0));
+    });
+    return $specs;
   }
 
   /** طباعة كتالوج المواصفات بفلاتره الحالية — صفحة رسمية مستقلة */

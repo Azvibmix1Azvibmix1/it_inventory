@@ -288,6 +288,7 @@ $routes = [
   'assets/spec_delete' => [AssetsController::class, 'specDelete'],
   'assets/spec_print'  => [AssetsController::class, 'specPrint'],
   'assets/spec_merge'  => [AssetsController::class, 'specMerge'],
+  'assets/spec_preset' => [AssetsController::class, 'specPreset'],
 
   // Locations
   'locations'        => [LocationsController::class, 'index'],

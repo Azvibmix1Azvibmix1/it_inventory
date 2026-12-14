@@ -118,14 +118,19 @@ $specsAvailable = !empty($data['specs_available']);
 $canCreateSpec  = !empty($data['can_create_spec']);
 $canEditSpec    = !empty($data['can_edit_spec']);
 $canDeleteSpec  = !empty($data['can_delete_spec']);
-$catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_filters'] : ['q'=>'','brand'=>'','ram'=>'','os'=>'','cpu'=>'','usage'=>''];
-$specOptions    = is_array($data['spec_options'] ?? null) ? $data['spec_options'] : ['brand'=>[],'ram'=>[],'os'=>[]];
-$specPrintParams = array_filter([
-  'cq' => $catalogFilters['q'] ?? '', 'cbrand' => $catalogFilters['brand'] ?? '',
-  'cram' => $catalogFilters['ram'] ?? '', 'cos' => $catalogFilters['os'] ?? '',
-  'ccpu' => $catalogFilters['cpu'] ?? '', 'cusage' => $catalogFilters['usage'] ?? '',
-  'ctier' => $catalogFilters['tier'] ?? '',
-], fn($v) => $v !== '');
+$catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_filters'] : ['q'=>'','brand'=>'','ram'=>'','os'=>'','cpu'=>'','gpu'=>'','storage'=>'','campus'=>'','usage'=>'','tier'=>'','sort'=>'name'];
+$specOptions    = is_array($data['spec_options'] ?? null) ? $data['spec_options'] : ['brand'=>[],'ram'=>[],'os'=>[],'campus'=>[]];
+$catalogPresets = is_array($data['catalog_presets'] ?? null) ? $data['catalog_presets'] : [];
+$catalogParamMap = [
+  'cq' => 'q', 'cbrand' => 'brand', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
+  'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
+  'ctier' => 'tier', 'csort' => 'sort',
+];
+$specPrintParams = [];
+foreach ($catalogParamMap as $param => $key) {
+  $v = (string)($catalogFilters[$key] ?? '');
+  if ($v !== '' && !($key === 'sort' && $v === 'name')) $specPrintParams[$param] = $v;
+}
 $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 
@@ -242,6 +247,20 @@ $statusOptions = [
         </select>
         <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="ccpu"
                value="<?= h($catalogFilters['cpu'] ?? '') ?>" placeholder="<?= t('specs_filter_cpu') ?>">
+        <input type="text" class="form-control input-soft" style="width:auto;min-width:140px" name="cgpu"
+               value="<?= h($catalogFilters['gpu'] ?? '') ?>" placeholder="<?= t('specs_filter_gpu') ?>">
+        <select class="form-select select-soft" style="width:auto;min-width:140px" name="cstorage">
+          <option value=""><?= t('specs_filter_storage') ?></option>
+          <?php foreach (['ssd' => 'SSD', 'hdd' => 'HDD', 'nvme' => 'NVMe'] as $stOpt => $stLabel): ?>
+            <option value="<?= $stOpt ?>" <?= ($catalogFilters['storage'] ?? '') === $stOpt ? 'selected' : '' ?>><?= $stLabel ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select class="form-select select-soft" style="width:auto;min-width:160px" name="ccampus">
+          <option value=""><?= t('specs_filter_campus') ?></option>
+          <?php foreach (($specOptions['campus'] ?? []) as $opt): ?>
+            <option value="<?= h($opt) ?>" <?= ($catalogFilters['campus'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+          <?php endforeach; ?>
+        </select>
         <select class="form-select select-soft" style="width:auto;min-width:150px" name="cusage">
           <option value=""><?= t('specs_filter_usage') ?></option>
           <option value="labs" <?= ($catalogFilters['usage'] ?? '') === 'labs' ? 'selected' : '' ?>><?= t('specs_usage_labs_only') ?></option>
@@ -252,6 +271,11 @@ $statusOptions = [
           <option value=""><?= t('specs_filter_tier') ?></option>
           <?php foreach (['modern', 'mid', 'old', 'unknown'] as $tierOpt): ?>
             <option value="<?= $tierOpt ?>" <?= ($catalogFilters['tier'] ?? '') === $tierOpt ? 'selected' : '' ?>><?= t('specs_tier_' . $tierOpt) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select class="form-select select-soft" style="width:auto;min-width:150px" name="csort" title="<?= t('specs_filter_sort') ?>">
+          <?php foreach (['name', 'tier', 'usage', 'ram'] as $sortOpt): ?>
+            <option value="<?= $sortOpt ?>" <?= (($catalogFilters['sort'] ?? 'name') === $sortOpt) ? 'selected' : '' ?>><?= t('specs_sort_' . $sortOpt) ?></option>
           <?php endforeach; ?>
         </select>
         <button class="btn btn-primary btn-soft" type="submit">
@@ -269,6 +293,41 @@ $statusOptions = [
           </button>
         <?php endif; ?>
       </form>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        <span class="td-muted small fw-bold"><i class="bi bi-bookmark ms-1"></i><?= t('specs_preset_title') ?>:</span>
+        <?php foreach ($catalogPresets as $preset): ?>
+          <?php $presetHref = 'index.php?page=assets/index&view=catalog'
+            . (!empty($preset['params']) ? '&' . http_build_query($preset['params']) : ''); ?>
+          <span class="d-inline-flex align-items-center gap-1">
+            <a href="<?= h($presetHref) ?>" class="badgex muted text-decoration-none"
+               title="<?= t('specs_preset_apply_hint') ?>"><?= h($preset['name']) ?></a>
+            <form method="post" action="index.php?page=assets/spec_preset" class="d-inline"
+                  onsubmit="return confirm(<?= h(json_encode(t('specs_preset_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="preset_action" value="delete">
+              <input type="hidden" name="preset_name" value="<?= h($preset['name']) ?>">
+              <?php foreach ($specPrintParams as $pk => $pv): ?>
+                <input type="hidden" name="<?= h($pk) ?>" value="<?= h($pv) ?>">
+              <?php endforeach; ?>
+              <button type="submit" class="btn btn-link btn-sm p-0 text-danger" title="<?= t('specs_preset_delete') ?>">
+                <i class="bi bi-x-circle"></i>
+              </button>
+            </form>
+          </span>
+        <?php endforeach; ?>
+        <form method="post" action="index.php?page=assets/spec_preset" class="d-inline-flex gap-1">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="preset_action" value="save">
+          <?php foreach ($specPrintParams as $pk => $pv): ?>
+            <input type="hidden" name="<?= h($pk) ?>" value="<?= h($pv) ?>">
+          <?php endforeach; ?>
+          <input type="text" class="form-control input-soft form-control-sm" style="width:auto;min-width:150px"
+                 name="preset_name" maxlength="60" placeholder="<?= t('specs_preset_name_placeholder') ?>">
+          <button type="submit" class="btn btn-outline-secondary btn-sm btn-soft">
+            <i class="bi bi-bookmark-plus ms-1"></i><?= t('specs_preset_save') ?>
+          </button>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -278,11 +337,8 @@ $statusOptions = [
     <span class="td-muted small fw-bold"><i class="bi bi-speedometer2 ms-1"></i><?= t('specs_tier_distribution') ?>:</span>
     <?php
       $tierChipMeta = ['modern' => 'ok', 'mid' => 'warn', 'old' => 'danger', 'unknown' => 'muted'];
-      $tierBaseParams = array_filter([
-        'cq' => $catalogFilters['q'] ?? '', 'cbrand' => $catalogFilters['brand'] ?? '',
-        'cram' => $catalogFilters['ram'] ?? '', 'cos' => $catalogFilters['os'] ?? '',
-        'ccpu' => $catalogFilters['cpu'] ?? '', 'cusage' => $catalogFilters['usage'] ?? '',
-      ], fn($v) => $v !== '');
+      $tierBaseParams = $specPrintParams;
+      unset($tierBaseParams['ctier']);
     ?>
     <?php foreach ($tierChipMeta as $tierKey => $tierCls): ?>
       <?php
