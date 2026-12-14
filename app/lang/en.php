@@ -1880,4 +1880,10 @@ return [
     'specs_usage_assets_hint' => 'Number of assets (custody records) linked to this type',
     'specs_usage_groups_hint' => 'Number of lab groups linked to this type',
     'specs_usage_devices_hint' => 'Total devices inside the lab groups linked to this type',
+    'specs_usage_line_labs' => '%d devices in %d labs',
+    'specs_usage_line_assets' => '%d custody assets',
+    'specs_usage_line_both' => '%d devices in %d labs + %d custody',
+    'specs_usage_details' => 'Usage details',
+    'specs_usage_details_hint' => 'Click to see the labs in detail',
+    'specs_usage_device_word' => 'devices',
 ];

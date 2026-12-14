@@ -1880,4 +1880,10 @@ return [
     'specs_usage_assets_hint' => 'عدد الأصول (العهد) المرتبطة بهذا النوع',
     'specs_usage_groups_hint' => 'عدد مجموعات المعامل المرتبطة بهذا النوع',
     'specs_usage_devices_hint' => 'مجموع عدد الأجهزة داخل مجموعات المعامل المرتبطة بهذا النوع',
+    'specs_usage_line_labs' => '%d جهاز في %d معمل',
+    'specs_usage_line_assets' => '%d أصول عهدة',
+    'specs_usage_line_both' => '%d جهاز في %d معمل + %d عهدة',
+    'specs_usage_details' => 'تفاصيل الاستخدام',
+    'specs_usage_details_hint' => 'اضغط لعرض المعامل بالتفصيل',
+    'specs_usage_device_word' => 'جهاز',
 ];
