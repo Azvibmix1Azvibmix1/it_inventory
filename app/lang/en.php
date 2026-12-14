@@ -1828,4 +1828,13 @@ return [
     'specs_merge_manual_hint' => 'Tick two or more cards in the table, then choose the keeper card.',
     'specs_merge_selected' => '{count} card(s) selected',
     'specs_merge_select' => 'Select for merge',
+    'specs_tier' => 'Power tier',
+    'specs_tier_modern' => 'Modern',
+    'specs_tier_mid' => 'Mid-range',
+    'specs_tier_old' => 'Old',
+    'specs_tier_unknown' => 'Unclassified',
+    'specs_filter_tier' => 'All tiers',
+    'specs_tier_distribution' => 'Power tier distribution',
+    'specs_tier_filter_hint' => 'Click to filter by this tier',
+    'specs_tier_score' => 'Power score: {score}/100 (CPU, RAM, storage)',
 ];

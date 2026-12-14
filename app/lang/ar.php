@@ -1828,4 +1828,13 @@ return [
     'specs_merge_manual_hint' => 'حدّد بطاقتين أو أكثر من الجدول ثم اختر البطاقة الباقية.',
     'specs_merge_selected' => '{count} بطاقة محددة',
     'specs_merge_select' => 'تحديد للدمج',
+    'specs_tier' => 'تصنيف القوة',
+    'specs_tier_modern' => 'حديث',
+    'specs_tier_mid' => 'متوسط',
+    'specs_tier_old' => 'قديم',
+    'specs_tier_unknown' => 'غير مصنف',
+    'specs_filter_tier' => 'كل التصنيفات',
+    'specs_tier_distribution' => 'توزيع تصنيف القوة',
+    'specs_tier_filter_hint' => 'اضغط للفلترة بهذا التصنيف',
+    'specs_tier_score' => 'درجة القوة: {score}/100 (معالج ورام وتخزين)',
 ];

@@ -1201,4 +1201,231 @@ class DeviceSpec
         }
         return $linked;
     }
+
+    /* ================= تصنيف قوة الجهاز (Tier) =================
+     * درجة 0-100 من ثلاثة عناصر: المعالج 50% + الرام 25% + التخزين 25%
+     * (تُعاد موازنة الأوزان على العناصر المعروفة فقط).
+     * يشترط معرفة عنصرين على الأقل، وإلا التصنيف «غير مصنف» بدل التخمين.
+     * الحدود: >= 70 حديث، >= 45 متوسط، أقل من ذلك قديم.
+     *
+     * المعالج:
+     * - Intel Core i3/i5/i7/i9: الجيل من رقم الموديل (3770=3، 10400=10، 14900=14)
+     *   جيل >=12: 90، 10-11: 80، 8-9: 65، 6-7: 50، 4-5: 35، <=3: 20
+     *   تعديل الفئة: i7/i9 +5، i3 -5. بدون رقم موديل = غير معروف.
+     * - Core Ultra (2023+): 95. Xeon Scalable/W الحديث: 65، v3/v4: 45، الأقدم: 25.
+     * - AMD Ryzen: سلسلة 7000+: 90، 5000-6000: 80، 3000-4000: 65، 1000-2000: 50.
+     * - Celeron/Pentium/Atom/Athlon/AMD A-series/FX: 10-20 (قديم).
+     * - Apple M1-M4: 95.
+     * الرام: >=32GB: 100، >=16: 90، >=12: 75، >=8: 60، >=6: 45، >=4: 25، أقل: 10.
+     * التخزين: NVMe: 95، SSD: 85، SSHD/eMMC/UFS: 50، HDD: 20
+     *   (عند تعدد الأقراص يؤخذ الأفضل؛ SSD >=512GB +5، <=120GB -10).
+     *   سعة بدون نوع = غير معروف.
+     */
+    public const TIERS = ['modern', 'mid', 'old', 'unknown'];
+
+    private static function cpuScore(string $cpu): ?int
+    {
+        $v = self::cleanSpecValue($cpu);
+        if ($v === '') {
+            return null;
+        }
+        $lower = mb_strtolower($v);
+
+        if (preg_match('/\b(celeron|pentium|atom)\b/', $lower)) {
+            return 10;
+        }
+        if (preg_match('/\bathlon\b/', $lower) || preg_match('/\bamd\s+a(4|6|8|10|12)\b/', $lower)
+            || preg_match('/\bfx[-\s]?\d{4}\b/', $lower)) {
+            return 15;
+        }
+        if (preg_match('/\bapple\s+m[1-4]\b/', $lower) || preg_match('/^m[1-4](\s+(pro|max|ultra))?$/', $lower)) {
+            return 95;
+        }
+        if (preg_match('/\bcore\s+ultra\s*[3579]?\b/', $lower)) {
+            return 95;
+        }
+        // Intel Core i3/i5/i7/i9 برقم موديل يحدد الجيل
+        if (preg_match('/\bi([3579])\s*[- ]?\s*(\d{4,5})([a-z]{0,2}\d?)?\b/i', $v, $m)) {
+            $model = $m[2];
+            // 14900=14، 10400=10، وموديلات لابتوب 4 أرقام: 1135G7=11، 1235U=12، 1360P=13
+            $two = (int)substr($model, 0, 2);
+            $gen = (strlen($model) >= 5 || ($two >= 10 && $two <= 14))
+                ? $two
+                : (int)substr($model, 0, 1);
+            $score = $gen >= 12 ? 90 : ($gen >= 10 ? 80 : ($gen >= 8 ? 65
+                : ($gen >= 6 ? 50 : ($gen >= 4 ? 35 : 20))));
+            $class = (int)$m[1];
+            if ($class >= 7) {
+                $score += 5;
+            } elseif ($class === 3) {
+                $score -= 5;
+            }
+            return max(0, min(100, $score));
+        }
+        if (preg_match('/\bxeon\b/', $lower)) {
+            if (preg_match('/\b(gold|silver|bronze|platinum)\b/', $lower)
+                || preg_match('/\bw[-\s]?[23]\d{3}\b/', $lower)
+                || preg_match('/\bv[56]\b/', $lower)) {
+                return 65;
+            }
+            if (preg_match('/\bv[34]\b/', $lower)) {
+                return 45;
+            }
+            if (preg_match('/\be[357][-\s]?\d{4}\b/', $lower) || preg_match('/\bv[12]\b/', $lower)) {
+                return 25;
+            }
+            return null; // Xeon بدون موديل: لا نخمن
+        }
+        if (preg_match('/\bryzen\s*([3579])\s*(?:pro\s*)?(\d{4})/i', $v, $m)) {
+            $series = (int)$m[2];
+            $score = $series >= 7000 ? 90 : ($series >= 5000 ? 80
+                : ($series >= 3000 ? 65 : 50));
+            if ((int)$m[1] >= 7) {
+                $score += 5;
+            } elseif ((int)$m[1] === 3) {
+                $score -= 5;
+            }
+            return max(0, min(100, $score));
+        }
+        if (preg_match('/\bepyc\b/', $lower)) {
+            return 70;
+        }
+        return null;
+    }
+
+    private static function ramScore(string $ram): ?int
+    {
+        $v = self::cleanSpecValue($ram);
+        if ($v === '') {
+            return null;
+        }
+        $gb = null;
+        if (preg_match('/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(GB|G|MB|M)?\b/iu', $v, $m)) {
+            $gb = (int)$m[1] * (float)$m[2];
+            if (in_array(strtoupper($m[3] ?? 'GB'), ['M', 'MB'], true)) {
+                $gb /= 1024;
+            }
+        } elseif (preg_match('/(\d+(?:\.\d+)?)\s*(GB|G|MB|M)\b/i', $v, $m)
+            || preg_match('/^(\d+(?:\.\d+)?)$/', $v, $m)) {
+            $gb = (float)$m[1];
+            if (in_array(strtoupper($m[2] ?? 'GB'), ['M', 'MB'], true)) {
+                $gb /= 1024;
+            }
+        }
+        if ($gb === null || $gb <= 0) {
+            return null;
+        }
+        return $gb >= 32 ? 100 : ($gb >= 16 ? 90 : ($gb >= 12 ? 75
+            : ($gb >= 8 ? 60 : ($gb >= 6 ? 45 : ($gb >= 4 ? 25 : 10)))));
+    }
+
+    private static function storageScore(string $storage): ?int
+    {
+        $v = self::cleanSpecValue($storage);
+        if ($v === '') {
+            return null;
+        }
+        $best = null;
+        foreach (preg_split('/\s*\+\s*/u', $v) ?: [$v] as $part) {
+            $score = null;
+            if (preg_match('/\bnvme\b/i', $part)) {
+                $score = 95;
+            } elseif (preg_match('/\bssd\b/i', $part)) {
+                $score = 85;
+            } elseif (preg_match('/\b(sshd|emmc|ufs)\b/i', $part)) {
+                $score = 50;
+            } elseif (preg_match('/\bhdd\b/i', $part)) {
+                $score = 20;
+            }
+            if ($score === null) {
+                continue; // سعة بدون نوع: لا نخمن
+            }
+            if ($score >= 85 && preg_match('/(\d+(?:\.\d+)?)\s*(TB|T|GB|G)\b/i', $part, $m)) {
+                $gb = (float)$m[1] * (in_array(strtoupper($m[2]), ['T', 'TB'], true) ? 1024 : 1);
+                if ($gb >= 512) {
+                    $score = min(100, $score + 5);
+                } elseif ($gb <= 120) {
+                    $score -= 10;
+                }
+            }
+            $best = $best === null ? $score : max($best, $score);
+        }
+        return $best;
+    }
+
+    /**
+     * تصنيف بطاقة/جهاز/مجموعة من cpu+ram+storage.
+     * يقبل كائناً أو مصفوفة. يعيد tier وscore ودرجات العناصر (null = غير معروف).
+     */
+    public static function tierFor($spec): array
+    {
+        $get = fn(string $f): string => is_array($spec)
+            ? (string)($spec[$f] ?? '')
+            : (string)($spec->$f ?? '');
+        $parts = [
+            'cpu'     => ['score' => self::cpuScore($get('cpu')), 'weight' => 0.50],
+            'ram'     => ['score' => self::ramScore($get('ram')), 'weight' => 0.25],
+            'storage' => ['score' => self::storageScore($get('storage')), 'weight' => 0.25],
+        ];
+        $known = array_filter($parts, fn($p) => $p['score'] !== null);
+        $out = [
+            'tier'    => 'unknown',
+            'score'   => null,
+            'cpu'     => $parts['cpu']['score'],
+            'ram'     => $parts['ram']['score'],
+            'storage' => $parts['storage']['score'],
+        ];
+        if (count($known) < 2) {
+            return $out;
+        }
+        $weightSum = array_sum(array_column($known, 'weight'));
+        $score = 0.0;
+        foreach ($known as $p) {
+            $score += $p['score'] * $p['weight'] / $weightSum;
+        }
+        $out['score'] = (int)round($score);
+        $out['tier'] = $score >= 70 ? 'modern' : ($score >= 45 ? 'mid' : 'old');
+        return $out;
+    }
+
+    /** توزيع التصنيفات: عدد البطاقات وأجهزة المعامل لكل تصنيف */
+    public static function tierSummary(array $specs): array
+    {
+        $summary = [];
+        foreach (self::TIERS as $tier) {
+            $summary[$tier] = ['cards' => 0, 'devices' => 0];
+        }
+        foreach ($specs as $sp) {
+            $tier = self::tierFor($sp)['tier'];
+            $summary[$tier]['cards']++;
+            $summary[$tier]['devices'] += (int)(is_array($sp)
+                ? ($sp['devices_count'] ?? 0)
+                : ($sp->devices_count ?? 0));
+        }
+        return $summary;
+    }
+
+    /** شارة التصنيف جاهزة للعرض (تستخدم ترجمات specs_tier_*) */
+    public static function tierBadgeHtml($spec): string
+    {
+        $info = self::tierFor($spec);
+        $meta = [
+            'modern'  => ['cls' => 'ok',     'icon' => 'bi-lightning-charge'],
+            'mid'     => ['cls' => 'warn',   'icon' => 'bi-speedometer2'],
+            'old'     => ['cls' => 'danger', 'icon' => 'bi-hourglass-split'],
+            'unknown' => ['cls' => 'muted',  'icon' => 'bi-question-circle'],
+        ][$info['tier']];
+        $fallback = ['modern' => 'حديث', 'mid' => 'متوسط', 'old' => 'قديم', 'unknown' => 'غير مصنف'];
+        $label = function_exists('t') ? t('specs_tier_' . $info['tier']) : $fallback[$info['tier']];
+        $title = '';
+        if ($info['score'] !== null) {
+            $titleText = function_exists('t')
+                ? t('specs_tier_score', ['score' => $info['score']])
+                : ('درجة القوة: ' . $info['score'] . '/100');
+            $title = ' title="' . htmlspecialchars($titleText, ENT_QUOTES, 'UTF-8') . '"';
+        }
+        return '<span class="badgex ' . $meta['cls'] . '"' . $title . '>'
+            . '<i class="bi ' . $meta['icon'] . '"></i> '
+            . htmlspecialchars((string)$label, ENT_QUOTES, 'UTF-8') . '</span>';
+    }
 }

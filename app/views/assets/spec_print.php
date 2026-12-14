@@ -1,4 +1,7 @@
 <?php
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+    require_once APPROOT . '/models/DeviceSpec.php';
+}
 $specs   = is_array($data['specs'] ?? null) ? $data['specs'] : [];
 $filters = is_array($data['filters'] ?? null) ? $data['filters'] : [];
 $currentUserName = $_SESSION['user_name'] ?? t('reports_system_user');
@@ -21,6 +24,9 @@ foreach ($filterLabels as $k => $label) {
 }
 if (!empty($filters['usage']) && isset($usageLabels[$filters['usage']])) {
     $summaryParts[] = t('specs_usage') . ': ' . $usageLabels[$filters['usage']];
+}
+if (!empty($filters['tier']) && in_array($filters['tier'], ['modern', 'mid', 'old', 'unknown'], true)) {
+    $summaryParts[] = t('specs_tier') . ': ' . t('specs_tier_' . $filters['tier']);
 }
 $filterSummary = $summaryParts ? implode(' • ', $summaryParts) : t('specs_filter_none');
 
@@ -127,11 +133,22 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
     <div class="stat"><div class="label"><?= $h(t('specs_total_groups')) ?></div><div class="value"><?= $totalGroups ?></div></div>
     <div class="stat"><div class="label"><?= $h(t('specs_total_devices')) ?></div><div class="value"><?= $totalDevices ?></div></div>
   </div>
+  <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierSummary')): ?>
+  <?php $tierSummary = DeviceSpec::tierSummary($specs); ?>
+  <div class="filters"><strong><?= $h(t('specs_tier_distribution')) ?>:</strong>
+    <?php $tierParts = []; foreach (['modern', 'mid', 'old', 'unknown'] as $tk) {
+        $tierParts[] = t('specs_tier_' . $tk) . ': ' . (int)($tierSummary[$tk]['cards'] ?? 0)
+            . ' ' . t('specs_results') . ' · ' . (int)($tierSummary[$tk]['devices'] ?? 0)
+            . ' ' . t('specs_usage_devices');
+    } echo $h(implode(' • ', $tierParts)); ?>
+  </div>
+  <?php endif; ?>
 
   <table>
     <thead>
       <tr>
         <th><?= $h(t('specs_name')) ?></th>
+        <th><?= $h(t('specs_tier')) ?></th>
         <th><?= $h(t('specs_brand')) ?></th>
         <th><?= $h(t('specs_type')) ?></th>
         <?php foreach ($cols as $col): ?><th><?= $h(t('specs_' . $col)) ?></th><?php endforeach; ?>
@@ -140,11 +157,16 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
     </thead>
     <tbody>
       <?php if (empty($specs)): ?>
-        <tr><td colspan="11" class="empty"><?= $h(t('specs_print_empty')) ?></td></tr>
+        <tr><td colspan="12" class="empty"><?= $h(t('specs_print_empty')) ?></td></tr>
       <?php else: ?>
         <?php foreach ($specs as $sp): ?>
           <tr>
             <td><strong><?= $h(($sp->name ?? '') !== '' ? $sp->name : '—') ?></strong></td>
+            <td><?php
+              $tierKey = (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierFor'))
+                  ? DeviceSpec::tierFor($sp)['tier'] : 'unknown';
+              echo $h(t('specs_tier_' . $tierKey));
+            ?></td>
             <td><?= $h(($sp->brand ?? '') !== '' ? $sp->brand : '—') ?></td>
             <td><?= $h(($sp->type ?? '') !== '' ? $sp->type : '—') ?></td>
             <?php foreach ($cols as $col): ?>
