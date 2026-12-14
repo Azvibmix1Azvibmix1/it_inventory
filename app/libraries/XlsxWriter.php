@@ -106,10 +106,14 @@ class XlsxWriter
 
     private static function cleanSheetName(string $name): string
     {
+        $name = preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? '';
         $name = trim(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $name));
         $name = trim($name, " \t'");
         if ($name === '') {
             $name = 'Sheet1';
+        }
+        if (mb_strtolower($name) === 'history') {
+            $name = 'History (campus)';
         }
         return mb_substr($name, 0, 31);
     }

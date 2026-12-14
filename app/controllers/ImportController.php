@@ -377,6 +377,12 @@ class ImportController extends Controller
             }
         } catch (Throwable $e) {}
 
+        // الموقع الافتراضي يجب أن يكون موجوداً وداخل نطاق المستخدم، وإلا يُتجاهل
+        if ($defaultLoc > 0 && (!isset($locById[$defaultLoc])
+            || (is_array($cleanAllowedLocs) && !in_array($defaultLoc, $cleanAllowedLocs, true)))) {
+            $defaultLoc = 0;
+        }
+
         $headers = $mapping;
 
         $seenSerialsInFile = [];
@@ -1208,6 +1214,15 @@ class ImportController extends Controller
             'الشبكة'          => 'network',
         ];
         return $map[$h] ?? '';
+    }
+
+    private function excelSerialToDate(float $serial): string
+    {
+        if ($serial <= 0) {
+            return '';
+        }
+        $ts = strtotime('1899-12-30 +' . (int)floor($serial) . ' days');
+        return $ts ? date('Y-m-d', $ts) : '';
     }
 
     private function normalizeDate(string $val): string

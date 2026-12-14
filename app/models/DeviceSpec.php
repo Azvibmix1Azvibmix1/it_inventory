@@ -231,7 +231,7 @@ class DeviceSpec
         if ($v === '') return '';
         $lower = mb_strtolower($v);
         $hasWifi = (bool)preg_match('/wi[\s\-]?fi|wireless|واي\s*فاي|لاسلكي/u', $lower);
-        $hasEthernet = (bool)preg_match('/ethernet|إيثرنت|ايثرنت|سلكي/u', $lower);
+        $hasEthernet = (bool)preg_match('/ethernet|إيثرنت|ايثرنت|(?<!لا)سلكي/u', $lower);
         if ($hasWifi && $hasEthernet) return 'Ethernet + Wi-Fi';
         if ($hasWifi) {
             return preg_match('/wi[\s\-]?fi\s*([0-9]+[a-z]?)/i', $v, $m)
@@ -736,6 +736,14 @@ class DeviceSpec
             return false;
         }
         try {
+            // نوع مستخدم بمجموعات معامل لا يُحذف: الـbackfill سيعيده فوراً
+            if ($this->tableExists('lab_device_groups')) {
+                $this->db->query("SELECT COUNT(*) AS c FROM lab_device_groups WHERE spec_id = :id");
+                $this->db->bind(':id', $id);
+                if ((int)($this->db->single()->c ?? 0) > 0) {
+                    return false;
+                }
+            }
             if ($this->tableExists('assets')) {
                 $this->db->query("UPDATE assets SET spec_id = NULL WHERE spec_id = :id");
                 $this->db->bind(':id', $id);
@@ -791,7 +799,7 @@ class DeviceSpec
                 $this->db->query("UPDATE `{$tbl}` x
                                   LEFT JOIN device_specs ds ON ds.id = x.spec_id
                                   SET x.spec_id = NULL
-                                  WHERE x.spec_id IS NOT NULL AND x.spec_id <> 0 AND ds.id IS NULL");
+                                  WHERE x.spec_id IS NOT NULL AND ds.id IS NULL");
                 $this->db->execute();
                 $healed += max(0, (int)$this->db->rowCount());
             } catch (Throwable $e) {
@@ -847,9 +855,16 @@ class DeviceSpec
             return $counts;
         }
         self::$normalizeChecked = true;
+        $pdo = method_exists($this->db, 'getConnection') ? $this->db->getConnection() : null;
+        $ownTx = false;
         try {
             if ($this->normalizeStampDone()) {
                 return $counts;
+            }
+            // الدمج/الحذف ذرّي: فشل أي خطوة يرجّع كل شيء بدل فقدان أعداد
+            if ($pdo && !$pdo->inTransaction()) {
+                $this->db->beginTransaction();
+                $ownTx = true;
             }
             $hasAssets = $this->tableExists('assets');
             $hasGroups = $this->tableExists('lab_device_groups');
@@ -1021,6 +1036,10 @@ class DeviceSpec
             }
 
             $this->markNormalizeDone();
+            if ($ownTx) {
+                $this->db->commit();
+                $ownTx = false;
+            }
             if (array_sum($counts) > $counts['cards_scanned'] + $counts['groups_scanned'] + $counts['assets_scanned']
                 && class_exists('ActionLog')) {
                 ActionLog::record([
@@ -1036,6 +1055,9 @@ class DeviceSpec
                 ]);
             }
         } catch (Throwable $e) {
+            if ($ownTx && $pdo && $pdo->inTransaction()) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
             // لا ختم عند الفشل: يعاد المحاولة بفتح الكتالوج التالي
             self::$normalizeChecked = false;
             error_log('[DeviceSpec::normalizeExistingFormats] ' . $e->getMessage());
@@ -1112,7 +1134,10 @@ class DeviceSpec
                     break;
                 }
             }
-            $reasons[] = ($hasSpec && !$conflict) ? 'subset' : 'same_model';
+            // نفس الموديل بمواصفات متعارضة = إصدارات مختلفة مشروعة، لا تُقترح للدمج
+            if (!$conflict) {
+                $reasons[] = $hasSpec ? 'subset' : 'same_model';
+            }
         } else {
             $coreSame = true;
             foreach (['cpu', 'ram', 'storage'] as $f) {

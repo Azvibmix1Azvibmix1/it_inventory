@@ -197,9 +197,11 @@ $statusOptions = [
         <a href="<?= h($specPrintHref) ?>" target="_blank" class="btn btn-light border btn-soft">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
         </a>
+        <?php if (!function_exists('can') || can('reports.export')): ?>
         <a href="<?= h($specExportHref) ?>" class="btn btn-success btn-soft">
           <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('specs_export') ?>
         </a>
+        <?php endif; ?>
       <?php endif; ?>
       <?php if ($viewMode === 'catalog' && $canCreateSpec): ?>
         <button type="button" class="btn btn-primary btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">
