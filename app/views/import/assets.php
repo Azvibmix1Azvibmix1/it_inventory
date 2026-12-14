@@ -28,6 +28,27 @@ $templates = $data['templates'] ?? [];
 
 <?php if (function_exists('flash')) { flash('import_msg'); } ?>
 
+<?php
+$labDetected = !empty($preview['lab_detected']) || !empty($mapping['lab_detected']);
+$labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
+?>
+<?php if ($labDetected) { ?>
+  <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-3" role="alert" style="border-radius:12px;">
+    <div style="max-width:760px;">
+      <div class="fw-bold mb-1">
+        <i class="bi bi-easel2 ms-1"></i><?= t('import_lab_detected_title') ?>
+        <?php if ($labSheets > 1) { ?>
+          <span class="badge bg-warning text-dark ms-1"><?= t('import_lab_detected_sheets', ['count' => $labSheets]) ?></span>
+        <?php } ?>
+      </div>
+      <div class="small"><?= t('import_lab_detected_desc') ?></div>
+    </div>
+    <a href="index.php?page=labs/index&open_import=1" class="btn btn-warning fw-bold" style="border-radius:12px;">
+      <i class="bi bi-file-earmark-spreadsheet ms-1"></i><?= t('import_lab_go_import') ?>
+    </a>
+  </div>
+<?php } ?>
+
 <!-- نموذج رفع الملف -->
 <div class="cardx p-4 mb-4">
   <form method="POST" action="index.php?page=import/preview" enctype="multipart/form-data" class="row g-3 align-items-end">
@@ -169,8 +190,14 @@ $templates = $data['templates'] ?? [];
         </a>
 
         <?php if ($validCnt > 0) { ?>
-          <form method="POST" action="index.php?page=import/commit" class="d-inline">
+          <form method="POST" action="index.php?page=import/commit" class="d-inline-flex flex-wrap align-items-center gap-2">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <?php if (!empty($preview['lab_detected'])) { ?>
+              <label class="form-check small fw-bold mb-0">
+                <input type="checkbox" name="lab_override" value="1" class="form-check-input" required>
+                <?= t('import_lab_override') ?>
+              </label>
+            <?php } ?>
             <button type="submit" class="btn btn-sm btn-success px-3 fw-bold" style="border-radius: 10px;">
               <i class="bi bi-check2-circle ms-1"></i> <?= t('import_commit', ['count' => $validCnt]) ?>
             </button>
@@ -178,6 +205,37 @@ $templates = $data['templates'] ?? [];
         <?php } ?>
       </div>
     </div>
+
+    <?php
+      $noLocCnt = 0;
+      foreach ($preview['rows'] as $r) {
+        $fromFile = array_key_exists('location_from_file', $r)
+          ? !empty($r['location_from_file'])
+          : (int)($r['location_id'] ?? 0) > 0;
+        if (!$fromFile) $noLocCnt++;
+      }
+    ?>
+    <?php if ($noLocCnt > 0) { ?>
+      <form method="POST" action="index.php?page=import/default_location"
+            class="d-flex flex-wrap align-items-end gap-2 px-3 py-3 border-bottom bg-light">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <div class="flex-grow-1" style="min-width:240px;">
+          <label class="form-label small fw-bold mb-1"><?= t('import_default_location') ?></label>
+          <div class="form-text mt-0 mb-2"><?= t('import_preview_default_location_hint', ['count' => $noLocCnt]) ?></div>
+          <select name="default_location_id" class="form-select form-select-sm">
+            <option value="0"><?= t('import_preview_default_location_none') ?></option>
+            <?php foreach ($locations as $loc) { ?>
+              <option value="<?= (int)$loc->id ?>" <?= (int)($preview['default_location_id'] ?? 0) === (int)$loc->id ? 'selected' : '' ?>>
+                <?= htmlspecialchars((string)($loc->name_ar ?? $loc->name ?? t('import_location_fallback', ['id' => $loc->id])), ENT_QUOTES, 'UTF-8') ?>
+              </option>
+            <?php } ?>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary fw-bold" style="border-radius:10px;">
+          <i class="bi bi-geo-alt ms-1"></i><?= t('import_preview_default_location_apply') ?>
+        </button>
+      </form>
+    <?php } ?>
 
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0 small">

@@ -13,6 +13,8 @@ class ImportController extends Controller
     private $assetModel;
     private $locationModel;
     private $parseError = '';
+    /** بنية أوراق الملف الأخير المقروء: [['name'=>..., 'headers'=>[...]], ...] لكشف ملفات المعامل */
+    private $sheetMeta = [];
 
     /** حقول مواصفات الجهاز القابلة للاستيراد وربطها بكتالوج المواصفات */
     private const SPEC_FIELDS = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
@@ -288,6 +290,7 @@ class ImportController extends Controller
         ), $rawRows);
 
         $headersRaw = array_map(fn($h) => trim((string)$h), (array)$rawRows[0]);
+        $labDetect  = $this->detectLabFile($headersRaw);
         $signature  = $this->headerSignature($headersRaw);
         $templates  = $this->mappingTemplates();
 
@@ -299,7 +302,7 @@ class ImportController extends Controller
                 $saved[$i] = in_array($f, self::importFields(), true) ? $f : '';
             }
             if ($this->mappingIsValid($saved, false)) {
-                $this->buildPreview($rawRows, $saved, $fileName, $defaultLoc);
+                $this->buildPreview($rawRows, $saved, $fileName, $defaultLoc, $labDetect);
                 redirect('index.php?page=import/assets');
                 return;
             }
@@ -321,7 +324,7 @@ class ImportController extends Controller
 
         // ملف مطابق للقالب/واضح الأعمدة: نفس السلوك القديم مباشرة للمعاينة
         if ($confident) {
-            $this->buildPreview($rawRows, $mapping, $fileName, $defaultLoc);
+            $this->buildPreview($rawRows, $mapping, $fileName, $defaultLoc, $labDetect);
             redirect('index.php?page=import/assets');
             return;
         }
@@ -333,12 +336,14 @@ class ImportController extends Controller
             'headers'            => $headersRaw,
             'guesses'            => $guesses,
             'signature'          => $signature,
+            'lab_detected'       => !empty($labDetect['detected']),
+            'lab_sheets'         => (int)($labDetect['sheets'] ?? 1),
             'rows'               => $rawRows,
         ];
         redirect('index.php?page=import/assets');
     }
 
-    private function buildPreview(array $rawRows, array $mapping, string $fileName, int $defaultLoc): void
+    private function buildPreview(array $rawRows, array $mapping, string $fileName, int $defaultLoc, array $labDetect = []): void
     {
         // نطاق المواقع المسموح به للدور الحالي
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
@@ -424,6 +429,7 @@ class ImportController extends Controller
                     $resolvedLocId = $locByName[mb_strtolower($locInput)] ?? 0;
                 }
             }
+            $locFromFile = $resolvedLocId > 0;
             if ($resolvedLocId <= 0 && $defaultLoc > 0) {
                 $resolvedLocId = $defaultLoc;
             }
@@ -480,6 +486,8 @@ class ImportController extends Controller
                 'host_name'       => $hostName,
                 'location_id'     => $resolvedLocId,
                 'location_name'   => $resolvedLocName,
+                'location_from_file'    => $locFromFile,
+                'location_from_default' => !$locFromFile && $resolvedLocId > 0,
                 'status'          => $status,
                 'purchase_date'   => $pDate,
                 'warranty_expiry' => $wDate,
@@ -488,10 +496,13 @@ class ImportController extends Controller
         }
 
         $_SESSION['import_assets_preview'] = [
-            'file_name'   => $fileName,
-            'valid_count' => $validCount,
-            'error_count' => $errorCount,
-            'rows'        => $parsedRows,
+            'file_name'          => $fileName,
+            'valid_count'        => $validCount,
+            'error_count'        => $errorCount,
+            'default_location_id'=> $defaultLoc,
+            'lab_detected'       => !empty($labDetect['detected']),
+            'lab_sheets'         => (int)($labDetect['sheets'] ?? 1),
+            'rows'               => $parsedRows,
         ];
 
         unset($_SESSION['import_assets_mapping']);
@@ -518,6 +529,13 @@ class ImportController extends Controller
         $preview = $_SESSION['import_assets_preview'] ?? null;
         if (!$preview || empty($preview['rows'])) {
             flash('import_msg', t('msg_import_no_preview'), 'alert alert-warning');
+            redirect('index.php?page=import/assets');
+            return;
+        }
+
+        // ملف معامل رُفع هنا بالغلط: لا اعتماد إلا بتأكيد صريح أنه أصول فردية
+        if (!empty($preview['lab_detected']) && empty($_POST['lab_override'])) {
+            flash('import_msg', t('msg_import_lab_blocked'), 'alert alert-warning');
             redirect('index.php?page=import/assets');
             return;
         }
@@ -623,6 +641,134 @@ class ImportController extends Controller
         redirect('index.php?page=assets/index');
     }
 
+    /**
+     * تطبيق موقع افتراضي من شاشة المعاينة على الصفوف التي لم يُحسم موقعها من الملف
+     * (موقع مفقود/غير موجود، أو سبق تطبيق افتراضي عليها) وإعادة حساب الصلاحية.
+     */
+    public function applyDefaultLocation()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('import.create', 'import/assets');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=import/assets');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=import/assets');
+        }
+
+        $preview = $_SESSION['import_assets_preview'] ?? null;
+        if (!$preview || empty($preview['rows'])) {
+            flash('import_msg', t('msg_import_no_preview'), 'alert alert-warning');
+            redirect('index.php?page=import/assets');
+            return;
+        }
+
+        $locId   = (int)($_POST['default_location_id'] ?? 0);
+        $locName = '';
+        if ($locId > 0) {
+            foreach ($this->getScopedLocations() as $loc) {
+                if ((int)($loc->id ?? 0) === $locId) {
+                    $locName = (string)($loc->name_ar ?? $loc->name_en ?? $loc->name ?? '');
+                    break;
+                }
+            }
+            if ($locName === '') {
+                flash('import_msg', t('msg_import_default_location_invalid'), 'alert alert-danger');
+                redirect('index.php?page=import/assets');
+                return;
+            }
+        }
+
+        $locIssues = [t('msg_import_issue_location_missing'), t('msg_import_issue_location_scope')];
+        $applied = 0;
+        $valid = 0;
+        foreach ($preview['rows'] as $i => $row) {
+            // صفوف حُسم موقعها من الملف لا تُمس؛ الجلسات القديمة بلا علم تُعامل بحذر
+            $fromFile = array_key_exists('location_from_file', $row)
+                ? !empty($row['location_from_file'])
+                : (int)($row['location_id'] ?? 0) > 0;
+            if (!$fromFile) {
+                $issues = array_values(array_diff((array)($row['issues'] ?? []), $locIssues));
+                if ($locId > 0) {
+                    $row['location_id'] = $locId;
+                    $row['location_name'] = $locName;
+                    $row['location_from_default'] = true;
+                } else {
+                    $row['location_id'] = 0;
+                    $row['location_name'] = 'غير محدد';
+                    $row['location_from_default'] = false;
+                    $issues[] = t('msg_import_issue_location_missing');
+                }
+                $row['location_from_file'] = false;
+                $row['issues'] = $issues;
+                $applied++;
+            }
+            $row['is_valid'] = empty($row['issues']);
+            if ($row['is_valid']) $valid++;
+            $preview['rows'][$i] = $row;
+        }
+        $preview['valid_count'] = $valid;
+        $preview['error_count'] = count($preview['rows']) - $valid;
+        $preview['default_location_id'] = $locId;
+        $_SESSION['import_assets_preview'] = $preview;
+
+        flash('import_msg', t('msg_import_default_location_applied', ['count' => $applied]), 'alert alert-success');
+        redirect('index.php?page=import/assets');
+    }
+
+    /** تطبيع نص عربي/إنجليزي للمطابقة: همزات وتاء مربوطة وتشكيل وفواصل */
+    private function normalizeDetectText(string $h): string
+    {
+        $h = $this->normalizeHeaderText($h);
+        $h = str_replace(['إ', 'أ', 'آ', 'ة', 'ى', 'ـ'], ['ا', 'ا', 'ا', 'ه', 'ي', ''], $h);
+        $h = preg_replace('/[\x{064B}-\x{0652}]/u', '', $h) ?? $h;
+        return trim($h);
+    }
+
+    /**
+     * كشف ملف حصر معامل رُفع لاستيراد الأصول بالغلط:
+     * عمود معمل + عمود عدد أجهزة/شاشات، أو أوراق متعددة بأسماء مقرات
+     * وعناوين معامل. ملف أصول فردية عادي (سيريال/ماك) لا يُكشف.
+     * @return array{detected: bool, sheets: int}
+     */
+    private function detectLabFile(array $headersRaw): array
+    {
+        $sheets = $this->sheetMeta !== []
+            ? $this->sheetMeta
+            : [['name' => '', 'headers' => $headersRaw]];
+        $sheetCount = count($sheets);
+
+        $labSheets = $countSheets = $campusNames = 0;
+        $anyLabCount = false;
+        foreach ($sheets as $sheet) {
+            $name = $this->normalizeDetectText((string)($sheet['name'] ?? ''));
+            if ($name !== '' && preg_match('/(مقر|كليه|طالبات|طلاب|فرع|حرم|campus|branch|college)/u', $name)) {
+                $campusNames++;
+            }
+            $hasLab = $hasCount = false;
+            foreach ((array)($sheet['headers'] ?? []) as $h) {
+                $n = $this->normalizeDetectText((string)$h);
+                if ($n === '') continue;
+                if (preg_match('/(معمل|مختبر|\blab\b|laboratory)/u', $n)) $hasLab = true;
+                if (preg_match('/(عدد الاجهزه|العدد الاجهزه|عدد الاحهزه|عدد الاجهز|عدد الشاشات|العدد الشاشات|device count|devices count|quantity|\bqty\b)/u', $n)
+                    || in_array($n, ['العدد', 'عدد', 'count'], true)) {
+                    $hasCount = true;
+                }
+            }
+            if ($hasLab) $labSheets++;
+            if ($hasCount) $countSheets++;
+            if ($hasLab && $hasCount) $anyLabCount = true;
+        }
+
+        $detected = $anyLabCount
+            || ($sheetCount >= 2 && $labSheets >= 1 && $countSheets >= 1)
+            || ($sheetCount >= 3 && $campusNames >= 2 && ($labSheets >= 1 || $countSheets >= 1));
+
+        return ['detected' => $detected, 'sheets' => $sheetCount];
+    }
+
     public function clear()
     {
         unset($_SESSION['import_assets_preview'], $_SESSION['import_assets_mapping']);
@@ -685,7 +831,8 @@ class ImportController extends Controller
             (array)$state['rows'],
             $mapping,
             (string)($state['file_name'] ?? ''),
-            (int)($state['default_location_id'] ?? 0)
+            (int)($state['default_location_id'] ?? 0),
+            ['detected' => !empty($state['lab_detected']), 'sheets' => (int)($state['lab_sheets'] ?? 1)]
         );
         redirect('index.php?page=import/assets');
     }
@@ -868,6 +1015,7 @@ class ImportController extends Controller
     private function parseSpreadsheetFile(string $path, string $ext): array
     {
         $this->parseError = '';
+        $this->sheetMeta  = [];
 
         if (in_array($ext, ['xlsx', 'xls'], true)) {
             // استخدام PhpSpreadsheet إن وجدت لملفات xlsx / xls
@@ -878,6 +1026,17 @@ class ImportController extends Controller
                     try {
                         $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
                         $sheet       = $spreadsheet->getActiveSheet();
+                        // بنية كل الأوراق لكشف ملفات المعامل متعددة الأوراق
+                        foreach ($spreadsheet->getAllSheets() as $sh) {
+                            $head = [];
+                            foreach ((array)$sh->rangeToArray('A1:AD5', null, true, false) as $r) {
+                                if (count(array_filter((array)$r, fn($v) => trim((string)$v) !== '')) > 0) {
+                                    $head = array_map(fn($v) => trim((string)$v), (array)$r);
+                                    break;
+                                }
+                            }
+                            $this->sheetMeta[] = ['name' => (string)$sh->getTitle(), 'headers' => $head];
+                        }
                         return $sheet->toArray(null, true, true, false);
                     } catch (Throwable $e) {
                         $this->parseError = 'unreadable';
@@ -932,6 +1091,12 @@ class ImportController extends Controller
             }
             fclose($handle);
         }
+        if ($rows !== []) {
+            $this->sheetMeta = [[
+                'name'    => '',
+                'headers' => array_map(fn($v) => trim((string)$v), (array)$rows[0]),
+            ]];
+        }
         return $rows;
     }
 
@@ -961,7 +1126,25 @@ class ImportController extends Controller
         if (!class_exists('XlsxReader') && defined('APPROOT') && is_file(APPROOT . '/libraries/XlsxReader.php')) {
             require_once APPROOT . '/libraries/XlsxReader.php';
         }
-        return class_exists('XlsxReader') ? XlsxReader::readActiveSheet($path) : [];
+        if (!class_exists('XlsxReader')) {
+            return [];
+        }
+        if (method_exists('XlsxReader', 'readWorkbook')) {
+            $wb = XlsxReader::readWorkbook($path);
+            foreach ((array)($wb['sheets'] ?? []) as $name => $rows) {
+                $this->sheetMeta[] = [
+                    'name'    => (string)$name,
+                    'headers' => array_map(fn($v) => trim((string)$v), (array)($rows[0] ?? [])),
+                ];
+            }
+            $active = (string)($wb['active'] ?? '');
+            if ($active !== '' && isset($wb['sheets'][$active])) {
+                return (array)$wb['sheets'][$active];
+            }
+            $all = array_values((array)($wb['sheets'] ?? []));
+            return $all[0] ?? [];
+        }
+        return XlsxReader::readActiveSheet($path);
     }
 
     private function normalizeHeader(string $h): string
