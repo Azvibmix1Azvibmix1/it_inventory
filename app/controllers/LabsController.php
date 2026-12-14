@@ -360,24 +360,130 @@ class LabsController extends Controller
 
     // ---------- التصدير ----------
 
+    private function censusExportLib(): bool
+    {
+        if (!class_exists('CensusExcelExport') && defined('APPROOT')
+            && is_file(APPROOT . '/libraries/CensusExcelExport.php')) {
+            require_once APPROOT . '/libraries/CensusExcelExport.php';
+        }
+        return class_exists('CensusExcelExport');
+    }
+
+    /**
+     * عناصر التصدير بصيغة الحصر مع احترام بحث الصفحة وفلتر المقر:
+     * كل عنصر مجموعة أجهزة داخل معملها، والمعمل بلا مجموعات يظهر
+     * بسطر فارغ المواصفات حتى لا يختفي من الملف.
+     */
+    private function censusItems(): array
+    {
+        $q      = trim((string)($_GET['q'] ?? ''));
+        $campus = trim((string)($_GET['campus'] ?? ''));
+        $items  = [];
+        // مواصفات النوع المرتبط احتياطاً عند فراغ قيمة بالمجموعة
+        $specsById = [];
+        foreach ($this->specsList() as $sp) {
+            $specsById[(int)($sp->id ?? 0)] = $sp;
+        }
+        foreach ($this->labModel->getAllGroupsWithLab() as $r) {
+            $rowCampus = trim((string)($r->campus ?? ''));
+            if ($campus !== '' && mb_strtolower($rowCampus) !== mb_strtolower($campus)) {
+                continue;
+            }
+            if ($q !== '') {
+                $needle = mb_strtolower($q);
+                $labMatch = mb_strpos(mb_strtolower((string)($r->lab_name ?? '')), $needle) !== false
+                    || mb_strpos(mb_strtolower($rowCampus), $needle) !== false;
+                $groupMatch = mb_strpos(mb_strtolower((string)($r->device_type ?? '')), $needle) !== false
+                    || mb_strpos(mb_strtolower((string)($r->cpu ?? '')), $needle) !== false;
+                if (!$labMatch && !$groupMatch) {
+                    continue;
+                }
+            }
+            $items[] = [
+                'campus' => $rowCampus,
+                'lab'    => (string)($r->lab_name ?? ''),
+                'group'  => $r,
+                'spec'   => $specsById[(int)($r->spec_id ?? 0)] ?? null,
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * تصدير المعامل Excel بنفس تنسيق ملف الحصر الأصلي:
+     * ورقة RTL لكل مقر وبنفس ترتيب الأعمدة، فيمكن إعادة استيراده
+     * من صفحة المعامل مباشرة. يسقط إلى CSV عند غياب zip/vendor.
+     */
+    public function exportExcel()
+    {
+        $items = $this->censusItems();
+        $groupsCount = 0;
+        foreach ($items as $item) {
+            if (!empty($item['group']->id)) $groupsCount++;
+        }
+        $xlsx = null;
+        if ($this->censusExportLib()) {
+            $sheets = CensusExcelExport::sheets($items, [], t('labs_no_campus'));
+            $xlsx = CensusExcelExport::buildXlsx($sheets);
+        }
+        $this->log('export', null, t('labs_title'), t('labs_export_excel_log', [
+            'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+            'count'  => $groupsCount,
+        ]));
+        if ($xlsx !== null) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="labs_census_' . date('Y-m-d_His') . '.xlsx"');
+            header('Content-Length: ' . strlen($xlsx));
+            header('Pragma: no-cache');
+            header('Expires: 0');
+            echo $xlsx;
+            exit;
+        }
+        $this->sendCensusCsv($items);
+    }
+
     public function exportCsv()
     {
-        $rows = $this->labModel->getAllGroupsWithLab();
+        $items = $this->censusItems();
         $this->log('export', null, t('labs_title'), 'تصدير ملخص المعامل ومجموعات الأجهزة CSV');
+        $this->sendCensusCsv($items);
+    }
+
+    /** CSV بنفس أعمدة الحصر + عمود المقر أخيراً (CSV لا يدعم الأوراق) */
+    private function sendCensusCsv(array $items): void
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
         header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="labs_summary_' . date('Y-m-d') . '.csv"');
+        header('Content-Disposition: attachment; filename="labs_census_' . date('Y-m-d') . '.csv"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['المقر', 'المعمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
-                       'مزود الطاقة', 'النظام', 'الانترنت', 'عدد الاجهزة', 'نوع الشاشة', 'عدد الشاشات',
-                       'التطوير', 'الويندوز', 'البرامج والتحديثات', 'ملاحظات'], ',', '"', '');
-        foreach ($rows as $r) {
-            fputcsv($out, [
-                $r->campus, $r->lab_name, $r->device_type ?? '', $r->cpu ?? '', $r->gpu ?? '',
-                $r->ram ?? '', $r->storage ?? '', $r->psu ?? '', $r->os ?? '', $r->network ?? '',
-                (int)($r->device_count ?? 0), $r->monitor_type ?? '', (int)($r->monitor_count ?? 0),
-                $r->upgrade_status ?? '', $r->windows ?? '', $r->software ?? '', $r->notes ?? '',
-            ], ',', '"', '');
+        $headers = $this->censusExportLib()
+            ? CensusExcelExport::headers()
+            : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
+               'مزود الطاقة', 'النظام', 'الانترنت', 'العدد الاجهزة', 'نوع الشاشة',
+               'العدد الشاشات', 'التطوير', 'الويندوز', 'البرامج والتحديثات'];
+        fputcsv($out, array_merge($headers, [t('labs_campus')]), ',', '"', '');
+        $seqByCampus = [];
+        foreach ($items as $item) {
+            $campus = (string)($item['campus'] ?? '');
+            $seqByCampus[$campus] = ($seqByCampus[$campus] ?? 0) + 1;
+            $row = $this->censusExportLib()
+                ? CensusExcelExport::row($seqByCampus[$campus], (string)$item['lab'], $item['group'], $item['spec'] ?? null)
+                : [$seqByCampus[$campus], (string)$item['lab']];
+            $row[] = $campus;
+            // حماية من حقن الصيغ عند فتح CSV في Excel
+            $row = array_map(function ($v) {
+                return (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0]))
+                    ? "'" . $v : $v;
+            }, $row);
+            fputcsv($out, $row, ',', '"', '');
         }
         fclose($out);
         exit;

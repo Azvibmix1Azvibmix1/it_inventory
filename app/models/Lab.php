@@ -482,7 +482,7 @@ class Lab
             $this->db->query("SELECT l.campus, l.name AS lab_name, g.*
                               FROM labs l
                               LEFT JOIN lab_device_groups g ON g.lab_id = l.id
-                              ORDER BY l.campus ASC, l.name ASC, g.device_count DESC");
+                              ORDER BY l.campus ASC, l.name ASC, g.id ASC");
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             return [];

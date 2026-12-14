@@ -393,6 +393,7 @@ $routes = [
   'labs/group_delete'  => [LabsController::class, 'groupDelete'],
   'labs/group_adjust'  => [LabsController::class, 'groupAdjust'],
   'labs/export_csv'    => [LabsController::class, 'exportCsv'],
+  'labs/export_excel'  => [LabsController::class, 'exportExcel'],
   'labs/import_preview'=> [LabsController::class, 'importPreview'],
   'labs/import_commit' => [LabsController::class, 'importCommit'],
   'labs/import_clear'  => [LabsController::class, 'importClear'],

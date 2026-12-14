@@ -165,7 +165,9 @@ class XlsxWriter
         $xml .= '<sheetData>';
         foreach (array_values($rows) as $ri => $row) {
             $rowNum = $ri + 1;
-            $xml .= '<row r="' . $rowNum . '">';
+            $xml .= $ri === 0
+                ? '<row r="1" ht="30" customHeight="1">'
+                : '<row r="' . $rowNum . '">';
             foreach (array_values((array)$row) as $ci => $val) {
                 $ref = self::colLetter($ci) . $rowNum;
                 $style = $ri === 0 ? ' s="1"' : '';
@@ -253,7 +255,8 @@ class XlsxWriter
             . '<border><left/><right/><top/><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
             . '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-            . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/></cellXfs>'
+            . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+            . '<alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs>'
             . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             . '</styleSheet>';
     }
