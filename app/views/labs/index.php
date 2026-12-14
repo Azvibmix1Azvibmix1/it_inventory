@@ -1,0 +1,283 @@
+<?php require APPROOT . '/views/layouts/header.php'; ?>
+
+<?php
+$byCampus  = $data['by_campus'] ?? [];
+$campuses  = $data['campuses'] ?? [];
+$q         = (string)($data['q'] ?? '');
+$campus    = (string)($data['campus'] ?? '');
+$totals    = $data['totals'] ?? ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
+$locations = $data['locations'] ?? [];
+$preview   = $data['preview'] ?? null;
+$canCreate = function_exists('can') ? can('labs.create') : false;
+$canEdit   = function_exists('can') ? can('labs.edit') : false;
+$canDelete = function_exists('can') ? can('labs.delete') : false;
+?>
+
+<div class="page-wrap">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title"><i class="bi bi-easel2 text-primary"></i> <?= t('labs_title') ?></h1>
+      <div class="page-sub"><?= t('labs_subtitle') ?></div>
+    </div>
+    <div class="page-actions">
+      <a href="index.php?page=labs/export_csv" class="btn btn-light border">
+        <i class="bi bi-filetype-csv"></i> <?= t('labs_export_csv') ?>
+      </a>
+      <?php if ($canCreate): ?>
+        <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#labsImportModal">
+          <i class="bi bi-file-earmark-spreadsheet"></i> <?= t('labs_import') ?>
+        </button>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#labFormModal">
+          <i class="bi bi-plus-lg"></i> <?= t('labs_add') ?>
+        </button>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <?php if (function_exists('flash')) { flash('labs_msg'); } ?>
+
+  <?php if ($preview): $st = $preview['stats'] ?? []; ?>
+    <div class="cardx p-3 mb-4 border-warning" id="labs-import-preview">
+      <h5 class="fw-bold mb-2"><i class="bi bi-eye text-warning"></i> <?= t('labs_import_preview_title') ?></h5>
+      <p class="small text-muted mb-3">
+        <?= t('labs_import_preview_desc', [
+            'file' => htmlspecialchars((string)($preview['file_name'] ?? ''), ENT_QUOTES, 'UTF-8'),
+            'new_labs' => (int)($st['new_labs'] ?? 0), 'upd_labs' => (int)($st['upd_labs'] ?? 0),
+            'new_groups' => (int)($st['new_groups'] ?? 0), 'upd_groups' => (int)($st['upd_groups'] ?? 0),
+            'devices' => (int)($st['devices'] ?? 0), 'monitors' => (int)($st['monitors'] ?? 0),
+            'skipped' => (int)($st['skipped'] ?? 0),
+        ]) ?>
+      </p>
+      <div class="table-responsive mb-3">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr>
+            <th><?= t('labs_campus') ?></th><th><?= t('labs_kpi_labs') ?></th>
+            <th><?= t('labs_groups') ?></th><th><?= t('labs_skipped') ?></th>
+          </tr></thead>
+          <tbody>
+            <?php foreach (($preview['sheets'] ?? []) as $s): ?>
+              <tr>
+                <td><?= htmlspecialchars((string)$s['campus'], ENT_QUOTES, 'UTF-8') ?>
+                  <?php if (!empty($s['no_header'])): ?>
+                    <span class="badge bg-danger-subtle text-danger border"><?= t('labs_no_header') ?></span>
+                  <?php endif; ?>
+                </td>
+                <td><?= (int)$s['labs'] ?></td><td><?= (int)$s['groups'] ?></td><td><?= (int)$s['skipped'] ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <form method="POST" action="index.php?page=labs/import_commit">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> <?= t('labs_import_commit') ?></button>
+        </form>
+        <form method="POST" action="index.php?page=labs/import_clear">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <button type="submit" class="btn btn-light border"><?= t('labs_cancel') ?></button>
+        </form>
+      </div>
+    </div>
+  <?php endif; ?>
+
+  <div class="row g-3 mb-4">
+    <?php foreach ([
+        ['labs_kpi_labs', $totals['labs'], 'bi-easel2', 'text-primary'],
+        ['labs_kpi_devices', $totals['devices'], 'bi-pc-display', 'text-success'],
+        ['labs_kpi_monitors', $totals['monitors'], 'bi-display', 'text-info'],
+        ['labs_kpi_groups', $totals['groups'], 'bi-collection', 'text-warning'],
+    ] as [$key, $val, $icon, $cls]): ?>
+      <div class="col-6 col-lg-3">
+        <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between h-100">
+          <div>
+            <div class="small fw-bold <?= $cls ?> mb-1"><?= t($key) ?></div>
+            <div class="h2 fw-bold mb-0" dir="ltr"><?= (int)$val ?></div>
+          </div>
+          <div class="icon-circle bg-primary-soft"><i class="bi <?= $icon ?>"></i></div>
+        </div>
+      </div>
+    <?php endforeach; ?>
+  </div>
+
+  <div class="cardx p-3 mb-4">
+    <form method="GET" action="index.php" class="row g-2 align-items-center">
+      <input type="hidden" name="page" value="labs/index">
+      <div class="col-md-5">
+        <input type="text" name="q" class="form-control" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
+               placeholder="<?= t('labs_search_placeholder') ?>">
+      </div>
+      <div class="col-md-4">
+        <select name="campus" class="form-select">
+          <option value=""><?= t('labs_all_campuses') ?></option>
+          <?php foreach ($campuses as $c): ?>
+            <option value="<?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?>" <?= $campus === $c ? 'selected' : '' ?>>
+              <?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-3 d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1"><?= t('labs_apply') ?></button>
+        <a href="index.php?page=labs/index" class="btn btn-light border"><?= t('labs_clear') ?></a>
+      </div>
+    </form>
+  </div>
+
+  <?php if (empty($byCampus)): ?>
+    <div class="cardx p-5 text-center text-muted">
+      <i class="bi bi-easel2 fs-1 d-block mb-2 opacity-50"></i>
+      <?= t('labs_empty') ?>
+    </div>
+  <?php else: ?>
+    <?php foreach ($byCampus as $campusName => $block): ?>
+      <div class="cardx mb-4">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span><i class="bi bi-building text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></span>
+          <span class="small text-muted">
+            <?= t('labs_campus_totals', [
+                'labs' => count($block['labs']),
+                'devices' => (int)($block['devices'] ?? 0),
+                'monitors' => (int)($block['monitors'] ?? 0),
+            ]) ?>
+          </span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead><tr>
+              <th><?= t('labs_col_lab') ?></th>
+              <th><?= t('labs_groups') ?></th>
+              <th><?= t('labs_kpi_devices') ?></th>
+              <th><?= t('labs_kpi_monitors') ?></th>
+              <th class="text-center"><?= t('labs_actions') ?></th>
+            </tr></thead>
+            <tbody>
+              <?php foreach ($block['labs'] as $lab): ?>
+                <tr>
+                  <td>
+                    <a class="fw-bold text-decoration-none" href="index.php?page=labs/show&id=<?= (int)$lab->id ?>">
+                      <?= htmlspecialchars((string)$lab->name, ENT_QUOTES, 'UTF-8') ?>
+                    </a>
+                    <?php if (!empty($lab->location_name)): ?>
+                      <div class="small text-muted"><?= htmlspecialchars((string)$lab->location_name, ENT_QUOTES, 'UTF-8') ?></div>
+                    <?php endif; ?>
+                  </td>
+                  <td><?= (int)$lab->groups_count ?></td>
+                  <td><span class="badge bg-success-subtle text-success border"><?= (int)$lab->devices_total ?></span></td>
+                  <td><span class="badge bg-info-subtle text-info border"><?= (int)$lab->monitors_total ?></span></td>
+                  <td class="text-center text-nowrap">
+                    <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary">
+                      <i class="bi bi-eye"></i> <?= t('labs_view') ?>
+                    </a>
+                    <?php if ($canEdit): ?>
+                      <button type="button" class="btn btn-sm btn-light border" title="<?= t('labs_edit') ?>"
+                              data-bs-toggle="modal" data-bs-target="#labFormModal"
+                              data-lab-id="<?= (int)$lab->id ?>"
+                              data-lab-name="<?= htmlspecialchars((string)$lab->name, ENT_QUOTES, 'UTF-8') ?>"
+                              data-lab-campus="<?= htmlspecialchars((string)$lab->campus, ENT_QUOTES, 'UTF-8') ?>"
+                              data-lab-location="<?= (int)($lab->location_id ?? 0) ?>"
+                              data-lab-notes="<?= htmlspecialchars((string)($lab->notes ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                        <i class="bi bi-pencil"></i>
+                      </button>
+                    <?php endif; ?>
+                    <?php if ($canDelete): ?>
+                      <form method="POST" action="index.php?page=labs/delete" class="d-inline"
+                            onsubmit="return confirm('<?= t('labs_delete_confirm') ?>')">
+                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                        <input type="hidden" name="id" value="<?= (int)$lab->id ?>">
+                        <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= t('labs_delete') ?>">
+                          <i class="bi bi-trash"></i>
+                        </button>
+                      </form>
+                    <?php endif; ?>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <?php endforeach; ?>
+  <?php endif; ?>
+</div>
+
+<?php if ($canCreate || $canEdit): ?>
+<div class="modal fade" id="labFormModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="POST" action="index.php?page=labs/save" class="modal-content">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="id" id="labFormId" value="0">
+      <div class="modal-header">
+        <h5 class="modal-title" id="labFormTitle"><?= t('labs_add') ?></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('labs_close') ?>"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-bold"><?= t('labs_col_lab') ?> *</label>
+          <input type="text" name="name" id="labFormName" class="form-control" required maxlength="190">
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold"><?= t('labs_campus') ?></label>
+          <input type="text" name="campus" id="labFormCampus" class="form-control" maxlength="190" list="labsCampusList">
+          <datalist id="labsCampusList">
+            <?php foreach ($campuses as $c): ?><option value="<?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?>"><?php endforeach; ?>
+          </datalist>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold"><?= t('labs_location') ?></label>
+          <select name="location_id" id="labFormLocation" class="form-select">
+            <option value="0"><?= t('labs_no_location') ?></option>
+            <?php foreach ($locations as $loc): ?>
+              <option value="<?= (int)$loc->id ?>"><?= htmlspecialchars((string)($loc->name_ar ?? $loc->name_en ?? $loc->id), ENT_QUOTES, 'UTF-8') ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold"><?= t('labs_notes') ?></label>
+          <textarea name="notes" id="labFormNotes" class="form-control" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('labs_cancel') ?></button>
+        <button type="submit" class="btn btn-primary"><?= t('labs_save') ?></button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+document.getElementById('labFormModal')?.addEventListener('show.bs.modal', function (e) {
+  var b = e.relatedTarget;
+  var isEdit = b && b.dataset.labId;
+  document.getElementById('labFormId').value = isEdit ? b.dataset.labId : 0;
+  document.getElementById('labFormName').value = isEdit ? (b.dataset.labName || '') : '';
+  document.getElementById('labFormCampus').value = isEdit ? (b.dataset.labCampus || '') : '';
+  document.getElementById('labFormLocation').value = isEdit ? (b.dataset.labLocation || 0) : 0;
+  document.getElementById('labFormNotes').value = isEdit ? (b.dataset.labNotes || '') : '';
+  document.getElementById('labFormTitle').textContent = isEdit ? '<?= t('labs_edit') ?>' : '<?= t('labs_add') ?>';
+});
+</script>
+<?php endif; ?>
+
+<?php if ($canCreate): ?>
+<div class="modal fade" id="labsImportModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="POST" action="index.php?page=labs/import_preview" enctype="multipart/form-data" class="modal-content">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <div class="modal-header">
+        <h5 class="modal-title"><?= t('labs_import_title') ?></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('labs_close') ?>"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted"><?= t('labs_import_desc') ?></p>
+        <input type="file" name="labs_file" class="form-control" accept=".xlsx" required>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('labs_cancel') ?></button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> <?= t('labs_import_preview_btn') ?></button>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
+
+<?php require APPROOT . '/views/layouts/footer.php'; ?>

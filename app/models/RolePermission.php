@@ -26,7 +26,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '2';
+    private const SCHEMA_VERSION = '3';
 
     public function ensureTablesAndSeed(): void
     {
@@ -113,6 +113,9 @@ class RolePermission
             if ($legacyFound || $rpCount === 0) {
                 $this->seedDefaultRolePermissions();
             }
+
+            // 5) وحدة المعامل: زراعة مفاتيحها ومنح الافتراضي للأدوار الجاهزة دون مساس بالتخصيص
+            $this->ensureLabsPermissions();
 
             // ختم نسخة البنية حتى لا يتكرر الفحص مع كل طلب
             try {
@@ -352,6 +355,55 @@ class RolePermission
     }
 
     /**
+     * وحدة المعامل (أُضيفت لاحقاً): زراعة مفاتيحها في كتالوج الصلاحيات
+     * ومنح الافتراضي للأدوار الجاهزة فقط إن لم يكن للدور أي صلاحية معامل
+     * مسبقاً، حتى لا نطمس تخصيصاً يدوياً سابقاً.
+     */
+    private function ensureLabsPermissions(): void
+    {
+        try {
+            $labels = ['view' => 'عرض', 'create' => 'إضافة واستيراد', 'edit' => 'تعديل', 'delete' => 'حذف'];
+            // أعمدة permissions قد تختلف بين النسخ: اكتشف الموجود منها
+            $this->db->query("SHOW COLUMNS FROM `permissions`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
+            foreach ($labels as $act => $lbl) {
+                $fields = ['perm_key' => 'labs.' . $act, 'module' => 'labs', 'label_ar' => $lbl];
+                if (in_array('action_key', $cols, true)) $fields['action_key'] = $act;
+                if (in_array('is_dangerous', $cols, true)) $fields['is_dangerous'] = $act === 'delete' ? 1 : 0;
+                $names = implode(', ', array_keys($fields));
+                $vals  = ':' . implode(', :', array_keys($fields));
+                $this->db->query("INSERT IGNORE INTO `permissions` ({$names}) VALUES ({$vals})");
+                foreach ($fields as $k => $v) $this->db->bind(':' . $k, $v);
+                $this->db->execute();
+            }
+            $grants = [
+                'manager'       => ['labs.view', 'labs.create', 'labs.edit', 'labs.delete'],
+                'technician'    => ['labs.view', 'labs.edit'],
+                'storekeeper'   => ['labs.view'],
+                'stock_auditor' => ['labs.view'],
+                'auditor'       => ['labs.view'],
+            ];
+            foreach ($grants as $slug => $keys) {
+                $this->db->query("SELECT COUNT(*) AS cnt FROM role_permissions
+                                  WHERE role_slug = :slug AND perm_key LIKE 'labs.%'");
+                $this->db->bind(':slug', $slug);
+                if ((int)($this->db->single()->cnt ?? 0) > 0) {
+                    continue; // للدور تخصيص سابق: لا نلمسه
+                }
+                foreach ($keys as $pk) {
+                    $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key) VALUES (:slug, :pk)");
+                    $this->db->bind(':slug', $slug);
+                    $this->db->bind(':pk', $pk);
+                    $this->db->execute();
+                }
+            }
+            self::$permCache = [];
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureLabsPermissions] ' . $e->getMessage());
+        }
+    }
+
+    /**
      * زراعة الصلاحيات الافتراضية للأدوار الجاهزة السبعة إذا كان جدول role_permissions فارغاً
      */
     public function seedDefaultRolePermissions(): void
@@ -366,6 +418,7 @@ class RolePermission
                 'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
                 'spare_parts.view', 'spare_parts.adjust',
                 'licenses.view', 'licenses.assign',
+                'labs.view', 'labs.edit',
                 'stocktake.view', 'stocktake.edit',
                 'locations.view',
             ],
@@ -373,17 +426,18 @@ class RolePermission
                 'assets.view', 'assets.create', 'assets.edit',
                 'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit',
+                'labs.view',
                 'locations.view',
             ],
             'stock_auditor' => [
                 'assets.view',
                 'spare_parts.view',
-                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete',
+                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view',
                 'reports.view', 'reports.export',
                 'locations.view',
             ],
             'auditor' => [
-                'assets.view', 'tickets.view', 'spare_parts.view', 'licenses.view',
+                'assets.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view',
                 'stocktake.view', 'reports.view', 'reports.export', 'locations.view', 'users.view',
             ],
             'user' => [
@@ -428,6 +482,13 @@ class RolePermission
                 'icon'    => 'bi-patch-check',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => ['assign' => 'تفعيل وسحب مقعد'],
+                'danger'  => ['delete'],
+            ],
+            'labs' => [
+                'label'   => 'المعامل',
+                'icon'    => 'bi-easel2',
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد', 'edit' => 'تعديل', 'delete' => 'حذف'],
+                'special' => [],
                 'danger'  => ['delete'],
             ],
             'stocktake' => [

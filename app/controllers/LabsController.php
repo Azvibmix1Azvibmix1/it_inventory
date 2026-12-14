@@ -1,0 +1,560 @@
+<?php
+
+if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab.php')) {
+    require_once APPROOT . '/models/Lab.php';
+}
+if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+    require_once APPROOT . '/models/ActionLog.php';
+}
+
+class LabsController extends Controller
+{
+    private $labModel;
+
+    public function __construct()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('labs.view', 'dashboard/index');
+        } elseif (function_exists('requireLogin')) {
+            requireLogin();
+        }
+        $this->labModel = new Lab();
+    }
+
+    private function log(string $type, ?int $id, string $name, string $note): void
+    {
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'labs',
+                'action_type' => $type,
+                'item_id'     => $id,
+                'item_name'   => $name,
+                'note'        => $note,
+            ]);
+        }
+    }
+
+    private function locations(): array
+    {
+        try {
+            $loc = $this->model('Location');
+            return $loc && method_exists($loc, 'getAll') ? ($loc->getAll() ?: []) : [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    public function index()
+    {
+        $q      = trim((string)($_GET['q'] ?? ''));
+        $campus = trim((string)($_GET['campus'] ?? ''));
+        $labs   = $this->labModel->getAll($q, $campus);
+
+        $byCampus = [];
+        $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
+        foreach ($labs as $lab) {
+            $c = trim((string)($lab->campus ?? '')) !== '' ? (string)$lab->campus : t('labs_no_campus');
+            $byCampus[$c]['labs'][] = $lab;
+            $byCampus[$c]['devices']  = ($byCampus[$c]['devices'] ?? 0) + (int)$lab->devices_total;
+            $byCampus[$c]['monitors'] = ($byCampus[$c]['monitors'] ?? 0) + (int)$lab->monitors_total;
+            $totals['labs']++;
+            $totals['devices']  += (int)$lab->devices_total;
+            $totals['monitors'] += (int)$lab->monitors_total;
+            $totals['groups']   += (int)$lab->groups_count;
+        }
+
+        $this->view('labs/index', [
+            'by_campus' => $byCampus,
+            'campuses'  => $this->labModel->getCampuses(),
+            'q'         => $q,
+            'campus'    => $campus,
+            'totals'    => $totals,
+            'locations' => $this->locations(),
+            'preview'   => $_SESSION['labs_import_preview'] ?? null,
+        ]);
+    }
+
+    public function show()
+    {
+        $id  = (int)($_GET['id'] ?? 0);
+        $lab = $this->labModel->getById($id);
+        if (!$lab) {
+            flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        $this->view('labs/show', [
+            'lab'       => $lab,
+            'groups'    => $this->labModel->getGroups($id),
+            'locations' => $this->locations(),
+        ]);
+    }
+
+    /** إنشاء/تعديل معمل (POST من نموذج/مودال) */
+    public function save()
+    {
+        $id = (int)($_POST['id'] ?? 0);
+        if (function_exists('requireCan')) {
+            requireCan($id > 0 ? 'labs.edit' : 'labs.create', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        $data = [
+            'name'        => trim((string)($_POST['name'] ?? '')),
+            'campus'      => trim((string)($_POST['campus'] ?? '')),
+            'location_id' => (int)($_POST['location_id'] ?? 0),
+            'notes'       => trim((string)($_POST['notes'] ?? '')),
+        ];
+        if ($data['name'] === '') {
+            flash('labs_msg', t('msg_labs_name_required'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        try {
+            if ($id > 0) {
+                $this->labModel->update($id, $data);
+                $this->log('update', $id, $data['name'], 'تحديث بيانات معمل (' . $data['campus'] . ')');
+                flash('labs_msg', t('msg_labs_updated'));
+                redirect('index.php?page=labs/show&id=' . $id);
+            } else {
+                $newId = $this->labModel->create($data);
+                $this->log('create', $newId, $data['name'], 'إضافة معمل جديد (' . $data['campus'] . ')');
+                flash('labs_msg', t('msg_labs_created'));
+                redirect('index.php?page=labs/show&id=' . $newId);
+            }
+        } catch (Throwable $e) {
+            flash('labs_msg', t('msg_labs_duplicate'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+        }
+    }
+
+    public function delete()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('labs.delete', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        $id  = (int)($_POST['id'] ?? 0);
+        $lab = $this->labModel->getById($id);
+        if ($lab && $this->labModel->delete($id)) {
+            $this->log('delete', $id, (string)$lab->name, 'حذف معمل ومجموعات أجهزته (' . (string)$lab->campus . ')');
+            flash('labs_msg', t('msg_labs_deleted'));
+        }
+        redirect('index.php?page=labs/index');
+    }
+
+    // ---------- مجموعات الأجهزة ----------
+
+    private function groupDataFromPost(): array
+    {
+        $g = [];
+        foreach (Lab::GROUP_FIELDS as $f) {
+            $g[$f] = ($f === 'device_count' || $f === 'monitor_count')
+                ? max(0, (int)($_POST[$f] ?? 0))
+                : trim((string)($_POST[$f] ?? ''));
+        }
+        return $g;
+    }
+
+    public function groupSave()
+    {
+        $groupId = (int)($_POST['group_id'] ?? 0);
+        $labId   = (int)($_POST['lab_id'] ?? 0);
+        if (function_exists('requireCan')) {
+            requireCan($groupId > 0 ? 'labs.edit' : 'labs.create', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        $lab = $this->labModel->getById($labId);
+        if (!$lab) {
+            flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        $g = $this->groupDataFromPost();
+        if ($g['device_type'] === '') {
+            flash('labs_msg', t('msg_labs_group_type_required'), 'alert alert-danger');
+            redirect('index.php?page=labs/show&id=' . $labId);
+            return;
+        }
+        try {
+            if ($groupId > 0) {
+                $this->labModel->updateGroup($groupId, $g);
+                $this->log('update', $labId, (string)$lab->name,
+                    "تحديث مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
+                flash('labs_msg', t('msg_labs_group_updated'));
+            } else {
+                $this->labModel->addGroup($labId, $g);
+                $this->log('create', $labId, (string)$lab->name,
+                    "إضافة مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
+                flash('labs_msg', t('msg_labs_group_added'));
+            }
+        } catch (Throwable $e) {
+            flash('labs_msg', t('msg_labs_group_duplicate'), 'alert alert-danger');
+        }
+        redirect('index.php?page=labs/show&id=' . $labId);
+    }
+
+    public function groupDelete()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('labs.delete', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        $groupId = (int)($_POST['group_id'] ?? 0);
+        $labId   = (int)($_POST['lab_id'] ?? 0);
+        $group   = $this->labModel->getGroupById($groupId);
+        if ($group && $this->labModel->deleteGroup($groupId)) {
+            $lab = $this->labModel->getById($labId);
+            $this->log('delete', $labId, (string)($lab->name ?? ''),
+                "حذف مجموعة أجهزة {$group->device_type} (العدد: {$group->device_count})");
+            flash('labs_msg', t('msg_labs_group_deleted'));
+        }
+        redirect('index.php?page=labs/show&id=' . $labId);
+    }
+
+    /** تعديل سريع للعدد من أزرار + / − */
+    public function groupAdjust()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('labs.edit', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        $groupId = (int)($_POST['group_id'] ?? 0);
+        $labId   = (int)($_POST['lab_id'] ?? 0);
+        $delta   = ((int)($_POST['delta'] ?? 0)) >= 0 ? 1 : -1;
+        $before  = $this->labModel->getGroupById($groupId);
+        $after   = $this->labModel->adjustGroupCount($groupId, $delta);
+        if ($before && $after !== null) {
+            $lab = $this->labModel->getById($labId);
+            $this->log('update', $labId, (string)($lab->name ?? ''),
+                "تعديل عدد أجهزة {$before->device_type}: {$before->device_count} ← {$after}");
+        }
+        redirect('index.php?page=labs/show&id=' . $labId);
+    }
+
+    // ---------- التصدير ----------
+
+    public function exportCsv()
+    {
+        $rows = $this->labModel->getAllGroupsWithLab();
+        $this->log('export', null, t('labs_title'), 'تصدير ملخص المعامل ومجموعات الأجهزة CSV');
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="labs_summary_' . date('Y-m-d') . '.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, ['المقر', 'المعمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
+                       'مزود الطاقة', 'النظام', 'الانترنت', 'عدد الاجهزة', 'نوع الشاشة', 'عدد الشاشات',
+                       'التطوير', 'الويندوز', 'البرامج والتحديثات', 'ملاحظات'], ',', '"', '');
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r->campus, $r->lab_name, $r->device_type ?? '', $r->cpu ?? '', $r->gpu ?? '',
+                $r->ram ?? '', $r->storage ?? '', $r->psu ?? '', $r->os ?? '', $r->network ?? '',
+                (int)($r->device_count ?? 0), $r->monitor_type ?? '', (int)($r->monitor_count ?? 0),
+                $r->upgrade_status ?? '', $r->windows ?? '', $r->software ?? '', $r->notes ?? '',
+            ], ',', '"', '');
+        }
+        fclose($out);
+        exit;
+    }
+
+    // ---------- استيراد ملف المعامل متعدد الأوراق ----------
+
+    /** خريطة عناوين الأعمدة (عربي/إنجليزي) إلى حقول المجموعة أو اسم المعمل */
+    private function headerMap(): array
+    {
+        return [
+            'ح' => '_ignore', 'م' => '_ignore', '#' => '_ignore', 'no' => '_ignore',
+            'معمل' => 'lab_name', 'المعمل' => 'lab_name', 'اسم المعمل' => 'lab_name',
+            'رقم المعمل' => 'lab_name', 'المبنى' => '_building', 'رقم المبنى' => '_building',
+            'building' => '_building',
+            'lab' => 'lab_name', 'lab name' => 'lab_name', 'room' => 'lab_name',
+            'نوع الجهاز' => 'device_type', 'الجهاز' => 'device_type', 'الموديل' => 'device_type',
+            'device' => 'device_type', 'device type' => 'device_type', 'model' => 'device_type',
+            'المعالج' => 'cpu', 'cpu' => 'cpu', 'processor' => 'cpu',
+            'كرت الشاشة' => 'gpu', 'كرت شاشة' => 'gpu', 'gpu' => 'gpu', 'graphics' => 'gpu',
+            'الرام' => 'ram', 'الرامات' => 'ram', 'ram' => 'ram', 'memory' => 'ram',
+            'الذاكرة' => '_memory', 'التخزين' => 'storage', 'الهارد' => 'storage',
+            'storage' => 'storage', 'hdd' => 'storage', 'ssd' => 'storage',
+            'مزود الطاقة' => 'psu', 'الباور' => 'psu', 'psu' => 'psu', 'power' => 'psu',
+            'النظام' => 'os', 'نظام التشغيل' => 'os', 'os' => 'os',
+            'الانترنت' => 'network', 'الإنترنت' => 'network', 'انترنت' => 'network', 'الشبكة' => 'network',
+            'network' => 'network', 'internet' => 'network',
+            'العدد الاجهزة' => 'device_count', 'عدد الاجهزة' => 'device_count',
+            'عدد الأجهزة' => 'device_count', 'عدد الاحهزة' => 'device_count', 'العدد' => 'device_count',
+            'devices' => 'device_count', 'device count' => 'device_count', 'count' => 'device_count',
+            'نوع الشاشة' => 'monitor_type', 'الشاشة' => 'monitor_type',
+            'monitor' => 'monitor_type', 'monitor type' => 'monitor_type',
+            'العدد الشاشات' => 'monitor_count', 'عدد الشاشات' => 'monitor_count',
+            'monitors' => 'monitor_count', 'monitor count' => 'monitor_count',
+            'التطوير' => 'upgrade_status', 'حالة التطوير' => 'upgrade_status', 'upgrade' => 'upgrade_status',
+            'الويندوز' => 'windows', 'windows' => 'windows',
+            'البرامج والتحديثات' => 'software', 'البرامج' => 'software', 'software' => 'software',
+            'ملاحظات' => 'notes', 'notes' => 'notes',
+        ];
+    }
+
+    private function normalizeHeader(string $h): string
+    {
+        $h = mb_strtolower(trim($h));
+        $h = preg_replace('/\s+/u', ' ', $h);
+        // توحيد صور الألف والتاء المربوطة لتقليل اختلافات الكتابة
+        $h = str_replace(['إ', 'أ', 'آ'], 'ا', $h);
+        $map = [];
+        foreach ($this->headerMap() as $k => $v) {
+            $map[str_replace(['إ', 'أ', 'آ'], 'ا', mb_strtolower($k))] = $v;
+        }
+        return $map[$h] ?? '';
+    }
+
+    public function importPreview()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('labs.create', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        if (empty($_FILES['labs_file']['tmp_name']) || !is_uploaded_file($_FILES['labs_file']['tmp_name'])) {
+            flash('labs_msg', t('msg_labs_import_choose'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        $fileName = (string)($_FILES['labs_file']['name'] ?? '');
+        $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        if ($ext !== 'xlsx') {
+            flash('labs_msg', t('msg_labs_import_xlsx_only'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (!class_exists('XlsxReader') && defined('APPROOT') && is_file(APPROOT . '/libraries/XlsxReader.php')) {
+            require_once APPROOT . '/libraries/XlsxReader.php';
+        }
+        $sheets = class_exists('XlsxReader')
+            ? XlsxReader::readAllSheets((string)$_FILES['labs_file']['tmp_name'])
+            : [];
+        if ($sheets === []) {
+            flash('labs_msg', t('msg_labs_import_unreadable'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+
+        $parsed  = [];   // campus => labName => [groups]
+        $skipped = 0;
+        $sheetStats = [];
+        foreach ($sheets as $sheetName => $rows) {
+            $campus = trim((string)$sheetName);
+            if (count($rows) < 2) {
+                $sheetStats[] = ['campus' => $campus, 'labs' => 0, 'groups' => 0, 'skipped' => 0];
+                continue;
+            }
+            // صف العناوين: أول صف فيه «معمل» أو «نوع الجهاز»
+            $headerIdx = -1;
+            $colMap    = [];
+            foreach (array_slice($rows, 0, 5, true) as $i => $row) {
+                $map = [];
+                foreach ((array)$row as $ci => $h) {
+                    $field = $this->normalizeHeader((string)$h);
+                    if ($field !== '' && $field !== '_ignore' && !in_array($field, $map, true)) {
+                        $map[$ci] = $field;
+                    }
+                }
+                if (in_array('lab_name', $map, true) || in_array('device_type', $map, true)) {
+                    $headerIdx = $i;
+                    $colMap    = $map;
+                    break;
+                }
+            }
+            if ($headerIdx < 0) {
+                $sheetStats[] = ['campus' => $campus, 'labs' => 0, 'groups' => 0,
+                                 'skipped' => count($rows), 'no_header' => true];
+                $skipped += count($rows);
+                continue;
+            }
+            // «الذاكرة» تعني التخزين إن وُجد عمود رام، وتعني الرام إن وُجد عمود تخزين
+            foreach ($colMap as $ci => $field) {
+                if ($field === '_memory') {
+                    $colMap[$ci] = in_array('storage', $colMap, true) && !in_array('ram', $colMap, true)
+                        ? 'ram' : 'storage';
+                }
+            }
+            $sheetSkipped = 0;
+            $lastLabName  = '';
+            $lastBuilding = '';
+            for ($i = $headerIdx + 1; $i < count($rows); $i++) {
+                $row = (array)$rows[$i];
+                if (count(array_filter($row, fn($v) => trim((string)$v) !== '')) === 0) {
+                    continue;
+                }
+                $assoc = [];
+                foreach ($colMap as $ci => $field) {
+                    $assoc[$field] = trim((string)($row[$ci] ?? ''));
+                }
+                // صفوف مدمجة: اسم المعمل والمبنى يظهران بأول صف فقط ويتكرران ضمنياً
+                $building = trim((string)($assoc['_building'] ?? ''));
+                if ($building !== '') {
+                    $lastBuilding = $building;
+                }
+                $rawLab = trim((string)($assoc['lab_name'] ?? ''));
+                if ($rawLab !== '') {
+                    // رقم معمل مجرد يصبح «معمل 101»، ويُسبق بالمبنى إن وُجد
+                    $labName = ctype_digit($rawLab) ? 'معمل ' . $rawLab : $rawLab;
+                    if ($lastBuilding !== '' && !str_contains($labName, $lastBuilding)) {
+                        $b = ctype_digit($lastBuilding) ? 'مبنى ' . $lastBuilding : $lastBuilding;
+                        $labName = $b . ' - ' . $labName;
+                    }
+                    $lastLabName = $labName;
+                } else {
+                    $labName = $lastLabName;
+                }
+                $deviceType = trim((string)($assoc['device_type'] ?? ''));
+                if ($labName === '' || $deviceType === '') {
+                    $sheetSkipped++;
+                    continue;
+                }
+                $group = [];
+                foreach (Lab::GROUP_FIELDS as $f) {
+                    $group[$f] = ($f === 'device_count' || $f === 'monitor_count')
+                        ? max(0, (int)preg_replace('/[^0-9]/', '', (string)($assoc[$f] ?? '0')))
+                        : mb_substr(trim((string)($assoc[$f] ?? '')), 0, $f === 'software' || $f === 'notes' ? 2000 : 190);
+                }
+                $group['device_type'] = $deviceType;
+                $parsed[$campus][$labName][] = $group;
+            }
+            $gCount = 0;
+            foreach (($parsed[$campus] ?? []) as $gs) {
+                $gCount += count($gs);
+            }
+            $sheetStats[] = [
+                'campus'  => $campus,
+                'labs'    => count($parsed[$campus] ?? []),
+                'groups'  => $gCount,
+                'skipped' => $sheetSkipped,
+            ];
+            $skipped += $sheetSkipped;
+        }
+
+        if ($parsed === []) {
+            flash('labs_msg', t('msg_labs_import_empty'), 'alert alert-warning');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+
+        // حساب الإنشاء/التحديث مقارنة بالموجود
+        $newLabs = $updLabs = $newGroups = $updGroups = $devices = $monitors = 0;
+        foreach ($parsed as $campus => $labs) {
+            foreach ($labs as $labName => $groups) {
+                $existing = $this->labModel->findByCampusName($campus, $labName);
+                if ($existing) {
+                    $updLabs++;
+                    $hashes = array_map(fn($g) => (string)$g->spec_hash, $this->labModel->getGroups((int)$existing->id));
+                } else {
+                    $newLabs++;
+                    $hashes = [];
+                }
+                foreach ($groups as $g) {
+                    if (in_array(Lab::specHash($g), $hashes, true)) {
+                        $updGroups++;
+                    } else {
+                        $newGroups++;
+                    }
+                    $devices  += (int)$g['device_count'];
+                    $monitors += (int)$g['monitor_count'];
+                }
+            }
+        }
+
+        $_SESSION['labs_import_preview'] = [
+            'file_name' => $fileName,
+            'parsed'    => $parsed,
+            'sheets'    => $sheetStats,
+            'stats'     => [
+                'new_labs' => $newLabs, 'upd_labs' => $updLabs,
+                'new_groups' => $newGroups, 'upd_groups' => $updGroups,
+                'devices' => $devices, 'monitors' => $monitors, 'skipped' => $skipped,
+            ],
+        ];
+        redirect('index.php?page=labs/index#labs-import-preview');
+    }
+
+    public function importCommit()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('labs.create', 'labs/index');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        $preview = $_SESSION['labs_import_preview'] ?? null;
+        if (!$preview || empty($preview['parsed'])) {
+            flash('labs_msg', t('msg_labs_import_no_preview'), 'alert alert-warning');
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        $labsDone = $groupsDone = 0;
+        foreach ($preview['parsed'] as $campus => $labs) {
+            foreach ($labs as $labName => $groups) {
+                $existing = $this->labModel->findByCampusName((string)$campus, (string)$labName);
+                $labId = $existing
+                    ? (int)$existing->id
+                    : $this->labModel->create(['name' => $labName, 'campus' => $campus]);
+                $labsDone++;
+                foreach ($groups as $g) {
+                    // upsert ببصمة المواصفات: تحديث الأعداد والحالات دون تكرار
+                    $this->labModel->addGroup($labId, $g);
+                    $groupsDone++;
+                }
+            }
+        }
+        unset($_SESSION['labs_import_preview']);
+        $this->log('import', null, (string)($preview['file_name'] ?? ''),
+            "استيراد معامل من ملف Excel: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
+        flash('labs_msg', t('msg_labs_import_done', ['labs' => $labsDone, 'groups' => $groupsDone]));
+        redirect('index.php?page=labs/index');
+    }
+
+    public function importClear()
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=labs/index');
+        }
+        unset($_SESSION['labs_import_preview']);
+        redirect('index.php?page=labs/index');
+    }
+}
