@@ -4,6 +4,7 @@
 $lab       = $data['lab'];
 $groups    = $data['groups'] ?? [];
 $locations = $data['locations'] ?? [];
+$specs     = $data['specs'] ?? [];
 $canCreate = function_exists('can') ? can('labs.create') : false;
 $canEdit   = function_exists('can') ? can('labs.edit') : false;
 $canDelete = function_exists('can') ? can('labs.delete') : false;
@@ -112,6 +113,7 @@ $fields = [
                             <?php foreach (array_keys($fields) as $f): ?>
                               data-g-<?= str_replace('_', '-', $f) ?>="<?= htmlspecialchars((string)($g->$f ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                             <?php endforeach; ?>
+                            data-g-spec-id="<?= (int)($g->spec_id ?? 0) ?>"
                             data-g-id="<?= (int)$g->id ?>">
                       <i class="bi bi-pencil"></i>
                     </button>
@@ -149,6 +151,37 @@ $fields = [
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('labs_close') ?>"></button>
       </div>
       <div class="modal-body">
+        <?php if (!empty($specs)): ?>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="gf_spec_id"><?= t('labs_spec_catalog') ?></label>
+          <select name="spec_id" id="gf_spec_id" class="form-select">
+            <option value="0"><?= t('labs_spec_manual') ?></option>
+            <?php foreach ($specs as $spec): ?>
+              <?php
+                $sp = is_object($spec) ? get_object_vars($spec) : (array)$spec;
+                $spData = [
+                    'name' => (string)($sp['name'] ?? ''), 'cpu' => (string)($sp['cpu'] ?? ''),
+                    'gpu' => (string)($sp['gpu'] ?? ''), 'ram' => (string)($sp['ram'] ?? ''),
+                    'storage' => (string)($sp['storage'] ?? ''), 'psu' => (string)($sp['psu'] ?? ''),
+                    'os' => (string)($sp['os'] ?? ''), 'network' => (string)($sp['network'] ?? ''),
+                ];
+                $spLabel = trim(implode(' ', array_filter([
+                    (string)($sp['brand'] ?? ''), (string)($sp['name'] ?? ''), (string)($sp['type'] ?? ''),
+                ], fn($v) => trim($v) !== '')));
+                $spSummary = implode(' · ', array_filter(
+                    [$spData['cpu'], $spData['gpu'], $spData['ram'], $spData['storage']],
+                    fn($v) => trim($v) !== ''
+                ));
+              ?>
+              <option value="<?= (int)($sp['id'] ?? 0) ?>"
+                      data-spec="<?= htmlspecialchars(json_encode($spData, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>">
+                <?= htmlspecialchars($spLabel !== '' ? $spLabel : ('#' . (int)($sp['id'] ?? 0)), ENT_QUOTES, 'UTF-8') ?><?= $spSummary !== '' ? ' — ' . htmlspecialchars($spSummary, ENT_QUOTES, 'UTF-8') : '' ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+          <div class="form-text"><?= t('labs_spec_hint') ?></div>
+        </div>
+        <?php endif; ?>
         <div class="row g-3">
           <?php foreach ($fields as $f => $key): ?>
             <div class="<?= in_array($f, ['software', 'notes'], true) ? 'col-12' : 'col-md-6' ?>">
@@ -182,7 +215,24 @@ document.getElementById('groupFormModal')?.addEventListener('show.bs.modal', fun
     ? (b.dataset['g<?= str_replace(' ', '', ucwords(str_replace('_', ' ', $f))) ?>'] || '')
     : <?= in_array($f, ['device_count', 'monitor_count'], true) ? '0' : "''" ?>;
   <?php endforeach; ?>
+  var specSelect = document.getElementById('gf_spec_id');
+  if (specSelect) {
+    specSelect.value = isEdit ? (b.dataset.gSpecId || '0') : '0';
+    if (specSelect.selectedIndex < 0) specSelect.value = '0';
+  }
   document.getElementById('groupFormTitle').textContent = isEdit ? '<?= t('labs_group_edit') ?>' : '<?= t('labs_group_add') ?>';
+});
+document.getElementById('gf_spec_id')?.addEventListener('change', function () {
+  var opt = this.options[this.selectedIndex];
+  if (!opt || !opt.dataset.spec) return; // إدخال يدوي: لا نلمس الحقول
+  var sp = {};
+  try { sp = JSON.parse(opt.dataset.spec); } catch (err) { return; }
+  var map = { name: 'device_type', cpu: 'cpu', gpu: 'gpu', ram: 'ram',
+              storage: 'storage', psu: 'psu', os: 'os', network: 'network' };
+  Object.keys(map).forEach(function (k) {
+    var input = document.getElementById('gf_' + map[k]);
+    if (input && sp[k]) input.value = sp[k];
+  });
 });
 </script>
 <?php endif; ?>

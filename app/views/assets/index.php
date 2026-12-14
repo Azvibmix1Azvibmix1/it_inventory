@@ -110,6 +110,16 @@ if ($warranty === 'soon') {
 
 $resultsCount = count($assets);
 
+// تبويب الكتالوج
+$viewMode       = (($data['view_mode'] ?? 'list') === 'catalog') ? 'catalog' : 'list';
+$specs          = is_array($data['specs'] ?? null) ? $data['specs'] : [];
+$catalogQ       = (string)($data['catalog_q'] ?? '');
+$specsAvailable = !empty($data['specs_available']);
+$canCreateSpec  = !empty($data['can_create_spec']);
+$canEditSpec    = !empty($data['can_edit_spec']);
+$canDeleteSpec  = !empty($data['can_delete_spec']);
+$specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
+
 // رابط تصدير CSV (يحافظ على الفلاتر)
 $q2 = $_GET ?? [];
 unset($q2['page']);
@@ -131,27 +141,38 @@ $statusOptions = [
       <h1 class="page-title">
         <i class="bi bi-pc-display text-primary ms-2"></i> <?= t('assets_index_title') ?>
       </h1>
-      <div class="page-sub"><?= t('assets_index_results') ?> <strong><?= $resultsCount ?></strong> <?= t('assets_index_devices') ?></div>
+      <?php if ($viewMode === 'catalog'): ?>
+        <div class="page-sub"><?= t('specs_catalog_sub') ?> — <strong><?= count($specs) ?></strong> <?= t('specs_results') ?></div>
+      <?php else: ?>
+        <div class="page-sub"><?= t('assets_index_results') ?> <strong><?= $resultsCount ?></strong> <?= t('assets_index_devices') ?></div>
+      <?php endif; ?>
     </div>
 
     <div class="page-actions no-print">
-      <?php if ($canCreateAssets): ?>
+      <?php if ($viewMode === 'catalog' && $canCreateSpec): ?>
+        <button type="button" class="btn btn-primary btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">
+          <i class="bi bi-plus-lg ms-1"></i> <?= t('specs_add') ?>
+        </button>
+      <?php endif; ?>
+      <?php if ($viewMode !== 'catalog' && $canCreateAssets): ?>
         <a href="index.php?page=assets/add" class="btn btn-primary btn-soft">
           <i class="bi bi-plus-lg ms-1"></i> <?= t('assets_add_asset') ?>
         </a>
       <?php endif; ?>
 
-      <?php if ($canImportAssets): ?>
+      <?php if ($viewMode !== 'catalog' && $canImportAssets): ?>
         <a href="index.php?page=import/assets" class="btn btn-outline-success btn-soft">
           <i class="bi bi-file-earmark-arrow-up ms-1"></i> <?= t('assets_import_excel') ?>
         </a>
       <?php endif; ?>
 
+      <?php if ($viewMode !== 'catalog'): ?>
       <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('assets_print') ?>
       </a>
 
-      <?php if ($canExportAssets): ?>
+      <?php endif; ?>
+      <?php if ($viewMode !== 'catalog' && $canExportAssets): ?>
         <a href="<?= h($exportHref) ?>" class="btn btn-success btn-soft">
           <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('assets_export_excel') ?>
         </a>
@@ -161,6 +182,253 @@ $statusOptions = [
 
   <?php if (function_exists('flash')) { flash('asset_message'); flash('asset_msg'); flash('access_denied'); } ?>
 
+
+  <!-- تبويبات: قائمة الأجهزة | كتالوج المواصفات -->
+  <ul class="nav nav-pills gap-2 mb-3 no-print">
+    <li class="nav-item">
+      <a class="nav-link <?= $viewMode === 'list' ? 'active' : '' ?>"
+         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null])) ?>">
+        <i class="bi bi-pc-display ms-1"></i> <?= t('specs_tab_assets') ?>
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link <?= $viewMode === 'catalog' ? 'active' : '' ?>"
+         href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
+        <i class="bi bi-collection ms-1"></i> <?= t('specs_tab_catalog') ?>
+      </a>
+    </li>
+  </ul>
+
+  <?php if ($viewMode === 'catalog'): ?>
+  <!-- ===== كتالوج المواصفات ===== -->
+  <div class="cardx mb-3 no-print">
+    <div class="cardx-body">
+      <form method="get" action="index.php" class="d-flex flex-wrap gap-2">
+        <input type="hidden" name="page" value="assets/index">
+        <input type="hidden" name="view" value="catalog">
+        <input type="text" class="form-control input-soft" style="flex:1;min-width:220px" name="cq"
+               value="<?= h($catalogQ) ?>" placeholder="<?= t('specs_search_placeholder') ?>">
+        <button class="btn btn-primary btn-soft" type="submit">
+          <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
+        </button>
+        <a class="btn btn-light border btn-soft" href="index.php?page=assets/index&view=catalog">
+          <i class="bi bi-x-circle ms-1"></i> <?= t('assets_clear') ?>
+        </a>
+        <?php if ($canCreateSpec): ?>
+          <button type="button" class="btn btn-success btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">
+            <i class="bi bi-plus-lg ms-1"></i> <?= t('specs_add') ?>
+          </button>
+        <?php endif; ?>
+      </form>
+    </div>
+  </div>
+
+  <?php if (!$specsAvailable): ?>
+    <div class="alert alert-warning"><?= t('specs_unavailable') ?></div>
+  <?php elseif (empty($specs)): ?>
+    <div class="cardx"><div class="cardx-body text-center py-5 td-muted">
+      <i class="bi bi-collection fs-1 d-block mb-2 opacity-50"></i>
+      <?= t('specs_empty') ?>
+    </div></div>
+  <?php else: ?>
+  <!-- جدول الكتالوج (شاشات متوسطة وفوق) -->
+  <div class="cardx d-none d-md-block">
+    <div class="cardx-body p-0">
+      <div class="table-responsive">
+        <table class="table table-hover tablex mb-0">
+          <thead>
+            <tr>
+              <th><?= t('specs_name') ?></th>
+              <th><?= t('specs_brand') ?></th>
+              <th><?= t('specs_type') ?></th>
+              <?php foreach ($specColumns as $col): ?>
+                <th><?= t('specs_' . $col) ?></th>
+              <?php endforeach; ?>
+              <th><?= t('specs_usage') ?></th>
+              <th class="text-center no-print"><?= t('specs_actions') ?></th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($specs as $sp): ?>
+              <?php
+                $spId = (int)($sp->id ?? 0);
+                $spJson = h(json_encode([
+                  'id' => $spId, 'name' => (string)($sp->name ?? ''), 'brand' => (string)($sp->brand ?? ''),
+                  'type' => (string)($sp->type ?? ''), 'cpu' => (string)($sp->cpu ?? ''), 'gpu' => (string)($sp->gpu ?? ''),
+                  'ram' => (string)($sp->ram ?? ''), 'storage' => (string)($sp->storage ?? ''), 'psu' => (string)($sp->psu ?? ''),
+                  'os' => (string)($sp->os ?? ''), 'network' => (string)($sp->network ?? ''), 'notes' => (string)($sp->notes ?? ''),
+                ], JSON_UNESCAPED_UNICODE));
+              ?>
+              <tr>
+                <td class="fw-bold">
+                  <?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?>
+                  <?php if (!empty($sp->notes)): ?><div class="td-muted small fw-normal"><?= h($sp->notes) ?></div><?php endif; ?>
+                </td>
+                <td><?= h(($sp->brand ?? '') !== '' ? $sp->brand : '—') ?></td>
+                <td><?= h(($sp->type ?? '') !== '' ? $sp->type : '—') ?></td>
+                <?php foreach ($specColumns as $col): ?>
+                  <td class="text-nowrap"><?= h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
+                <?php endforeach; ?>
+                <td class="text-nowrap small">
+                  <span class="badgex muted"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
+                  <span class="badgex muted"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
+                  <span class="badgex muted"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+                </td>
+                <td class="text-center text-nowrap no-print">
+                  <div class="d-inline-flex gap-1 align-items-center">
+                    <?php if ($canEditSpec): ?>
+                      <button type="button" class="icon-btn text-primary" title="<?= t('specs_edit') ?>"
+                              data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="<?= $spJson ?>">
+                        <i class="bi bi-pencil"></i>
+                      </button>
+                    <?php endif; ?>
+                    <?php if ($canDeleteSpec): ?>
+                      <form method="post" action="index.php?page=assets/spec_delete" class="d-inline"
+                            onsubmit="return confirm(<?= h(json_encode(t('specs_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                        <input type="hidden" name="id" value="<?= $spId ?>">
+                        <button type="submit" class="icon-btn text-danger" title="<?= t('specs_delete') ?>">
+                          <i class="bi bi-trash"></i>
+                        </button>
+                      </form>
+                    <?php endif; ?>
+                  </div>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- بطاقات الكتالوج (جوال) -->
+  <div class="row g-3 d-md-none">
+    <?php foreach ($specs as $sp): ?>
+      <?php
+        $spId = (int)($sp->id ?? 0);
+        $spJson = h(json_encode([
+          'id' => $spId, 'name' => (string)($sp->name ?? ''), 'brand' => (string)($sp->brand ?? ''),
+          'type' => (string)($sp->type ?? ''), 'cpu' => (string)($sp->cpu ?? ''), 'gpu' => (string)($sp->gpu ?? ''),
+          'ram' => (string)($sp->ram ?? ''), 'storage' => (string)($sp->storage ?? ''), 'psu' => (string)($sp->psu ?? ''),
+          'os' => (string)($sp->os ?? ''), 'network' => (string)($sp->network ?? ''), 'notes' => (string)($sp->notes ?? ''),
+        ], JSON_UNESCAPED_UNICODE));
+      ?>
+      <div class="col-12">
+        <div class="cardx"><div class="cardx-body">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div>
+              <div class="fw-bold"><?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?></div>
+              <div class="td-muted small"><?= h(trim((string)($sp->brand ?? '') . ' • ' . (string)($sp->type ?? ''), ' •')) ?></div>
+            </div>
+            <div class="d-inline-flex gap-1 no-print">
+              <?php if ($canEditSpec): ?>
+                <button type="button" class="icon-btn text-primary" title="<?= t('specs_edit') ?>"
+                        data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="<?= $spJson ?>">
+                  <i class="bi bi-pencil"></i>
+                </button>
+              <?php endif; ?>
+              <?php if ($canDeleteSpec): ?>
+                <form method="post" action="index.php?page=assets/spec_delete" class="d-inline"
+                      onsubmit="return confirm(<?= h(json_encode(t('specs_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+                  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                  <input type="hidden" name="id" value="<?= $spId ?>">
+                  <button type="submit" class="icon-btn text-danger" title="<?= t('specs_delete') ?>">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </form>
+              <?php endif; ?>
+            </div>
+          </div>
+          <div class="row g-2 mt-2 small">
+            <?php foreach ($specColumns as $col): ?>
+              <?php if ((($sp->$col ?? '') !== '') && (($sp->$col ?? null) !== null)): ?>
+                <div class="col-6"><span class="td-muted"><?= t('specs_' . $col) ?>:</span> <strong><?= h($sp->$col) ?></strong></div>
+              <?php endif; ?>
+            <?php endforeach; ?>
+          </div>
+          <?php if (!empty($sp->notes)): ?><div class="td-muted small mt-2"><?= h($sp->notes) ?></div><?php endif; ?>
+          <div class="mt-2 small">
+            <span class="badgex muted"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
+            <span class="badgex muted"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
+            <span class="badgex muted"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+          </div>
+        </div></div>
+      </div>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
+
+  <!-- مودال إضافة/تعديل بطاقة مواصفات -->
+  <div class="modal fade" id="specFormModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <form method="post" action="index.php?page=assets/spec_save">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="id" id="specFormId" value="">
+          <div class="modal-header">
+            <h5 class="modal-title" id="specFormTitle"><?= t('specs_add') ?></h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-3">
+              <div class="col-12 col-md-6">
+                <label class="form-label"><?= t('specs_name') ?> <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" name="name" required>
+              </div>
+              <div class="col-12 col-md-3">
+                <label class="form-label"><?= t('specs_brand') ?></label>
+                <input type="text" class="form-control" name="brand">
+              </div>
+              <div class="col-12 col-md-3">
+                <label class="form-label"><?= t('specs_type') ?></label>
+                <input type="text" class="form-control" name="type" list="specTypeList">
+                <datalist id="specTypeList">
+                  <option value="Laptop"></option><option value="Desktop"></option><option value="Printer"></option>
+                  <option value="Monitor"></option><option value="Server"></option><option value="Network"></option>
+                  <option value="Other"></option>
+                </datalist>
+              </div>
+              <?php foreach ($specColumns as $col): ?>
+                <div class="col-12 col-md-4">
+                  <label class="form-label"><?= t('specs_' . $col) ?></label>
+                  <input type="text" class="form-control" name="<?= $col ?>">
+                </div>
+              <?php endforeach; ?>
+              <div class="col-12">
+                <label class="form-label"><?= t('specs_notes') ?></label>
+                <textarea class="form-control" name="notes" rows="2"></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light border btn-soft" data-bs-dismiss="modal"><?= t('specs_cancel') ?></button>
+            <button type="submit" class="btn btn-primary btn-soft"><i class="bi bi-save ms-1"></i> <?= t('specs_save') ?></button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var modal = document.getElementById('specFormModal');
+    if (!modal) return;
+    var fields = ['name','brand','type','cpu','gpu','ram','storage','psu','os','network','notes'];
+    modal.addEventListener('show.bs.modal', function (ev) {
+      var btn = ev.relatedTarget;
+      var sp = {};
+      try { sp = JSON.parse((btn && btn.getAttribute('data-spec')) || '{}'); } catch (e) { sp = {}; }
+      document.getElementById('specFormId').value = sp.id || '';
+      document.getElementById('specFormTitle').textContent =
+        sp.id ? <?= json_encode(t('specs_edit'), JSON_UNESCAPED_UNICODE) ?> : <?= json_encode(t('specs_add'), JSON_UNESCAPED_UNICODE) ?>;
+      fields.forEach(function (f) {
+        var el = modal.querySelector('[name="' + f + '"]');
+        if (el) el.value = sp[f] || '';
+      });
+    });
+  })();
+  </script>
+  <?php else: ?>
   <!-- فلاتر الضمان السريعة -->
   <div class="d-flex flex-wrap gap-2 mb-3 no-print">
     <a class="btn btn-sm btn-soft <?= $warranty === '' ? 'btn-primary' : 'btn-light border' ?>"
@@ -336,6 +604,7 @@ $statusOptions = [
       <i class="bi bi-info-circle ms-1"></i> <?= t('assets_index_note') ?>
     </div>
   </div>
+  <?php endif; ?>
 
 </div>
 

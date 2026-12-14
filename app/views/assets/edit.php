@@ -38,6 +38,8 @@
     $allowedTypes = ['Laptop','Desktop','Printer','Monitor','Server','Network','Other'];
     $statuses     = ['Active','Maintenance','Repair','Broken','Inactive','Retired','Lost'];
     $assetId      = (int)($data['id'] ?? 0);
+    $specsList    = is_array($data['specs'] ?? null) ? $data['specs'] : [];
+    $specFields   = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
   ?>
 
   <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -92,15 +94,52 @@
 
           <div class="col-12 col-lg-6">
             <label class="form-label"><?= t('assets_field_brand') ?></label>
-            <input class="form-control" name="brand"
+            <input class="form-control" name="brand" id="assetBrandInput"
                    value="<?= e($data['brand'] ?? '') ?>">
           </div>
 
           <div class="col-12 col-lg-6">
             <label class="form-label"><?= t('assets_field_model') ?></label>
-            <input class="form-control" name="model"
+            <input class="form-control" name="model" id="assetModelInput"
                    value="<?= e($data['model'] ?? '') ?>">
           </div>
+
+
+          <!-- كتالوج المواصفات + مواصفات هذا الجهاز -->
+          <div class="col-12">
+            <label class="form-label"><?= t('specs_choose_catalog') ?></label>
+            <select name="spec_id" id="specSelect" class="form-select">
+              <option value=""><?= t('specs_manual_entry') ?></option>
+              <?php foreach ($specsList as $sp): ?>
+                <?php
+                  $spLabel = trim((string)($sp->name ?? ''));
+                  if (!empty($sp->brand) && stripos($spLabel, (string)$sp->brand) === false) {
+                    $spLabel = trim($sp->brand . ' ' . $spLabel);
+                  }
+                  $spJson = htmlspecialchars(json_encode([
+                    'name' => (string)($sp->name ?? ''), 'brand' => (string)($sp->brand ?? ''),
+                    'type' => (string)($sp->type ?? ''), 'cpu' => (string)($sp->cpu ?? ''),
+                    'gpu' => (string)($sp->gpu ?? ''), 'ram' => (string)($sp->ram ?? ''),
+                    'storage' => (string)($sp->storage ?? ''), 'psu' => (string)($sp->psu ?? ''),
+                    'os' => (string)($sp->os ?? ''), 'network' => (string)($sp->network ?? ''),
+                  ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                ?>
+                <option value="<?= (int)($sp->id ?? 0) ?>" data-spec="<?= $spJson ?>"
+                  <?= ((int)($data['spec_id'] ?? 0) === (int)($sp->id ?? 0) && (int)($sp->id ?? 0) > 0) ? 'selected' : '' ?>>
+                  <?= htmlspecialchars($spLabel !== '' ? $spLabel : ('#' . (int)($sp->id ?? 0)), ENT_QUOTES, 'UTF-8') ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <div class="form-text"><?= t('specs_catalog_hint') ?></div>
+          </div>
+
+          <?php foreach ($specFields as $sf): ?>
+            <div class="col-12 col-lg-4">
+              <label class="form-label"><?= t('specs_' . $sf) ?></label>
+              <input class="form-control js-spec-field" name="<?= $sf ?>" data-spec-field="<?= $sf ?>"
+                     value="<?= e($data[$sf] ?? '') ?>">
+            </div>
+          <?php endforeach; ?>
 
           <div class="col-12 col-lg-6">
             <label class="form-label"><?= t('assets_field_purchase') ?></label>
@@ -186,4 +225,45 @@
   </div>
 </div>
 
+
+<script>
+// اختيار بطاقة من كتالوج المواصفات يملأ الماركة/الموديل/النوع/المواصفات (قابلة للتعديل بعدها)
+(function () {
+  var sel = document.getElementById('specSelect');
+  if (!sel) return;
+  sel.addEventListener('change', function () {
+    var opt = sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return; // إدخال يدوي: لا نمس القيم الحالية
+    var sp = {};
+    try { sp = JSON.parse(opt.getAttribute('data-spec') || '{}'); } catch (e) { return; }
+    var brand = document.getElementById('assetBrandInput');
+    var model = document.getElementById('assetModelInput');
+    if (brand && sp.brand) brand.value = sp.brand;
+    if (model && sp.name) model.value = sp.name;
+    // النوع: بطاقات النوع في صفحة الإضافة / قائمة في صفحة التعديل
+    var typeHidden = document.getElementById('typeHidden');
+    var typeGrid = document.getElementById('typeGrid');
+    if (sp.type && typeHidden) {
+      typeHidden.value = sp.type;
+      var badge = document.getElementById('typeReqBadge');
+      if (badge) badge.style.display = 'none';
+      if (typeGrid) {
+        typeGrid.querySelectorAll('.type-card').forEach(function (c) {
+          c.classList.toggle('active', c.getAttribute('data-type') === sp.type);
+        });
+      }
+    }
+    var typeSelect = document.querySelector('select[name="type"]');
+    if (sp.type && typeSelect) {
+      for (var i = 0; i < typeSelect.options.length; i++) {
+        if (typeSelect.options[i].value === sp.type) { typeSelect.value = sp.type; break; }
+      }
+    }
+    document.querySelectorAll('.js-spec-field').forEach(function (el) {
+      var f = el.getAttribute('data-spec-field');
+      if (f && sp[f] !== undefined) el.value = sp[f] || '';
+    });
+  });
+})();
+</script>
 <?php require APPROOT . '/views/inc/footer.php'; ?>

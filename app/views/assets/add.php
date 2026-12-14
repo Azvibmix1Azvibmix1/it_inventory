@@ -43,6 +43,8 @@ if (!function_exists('buildLocationPath')) {
 $allowedTypes = ['Laptop','Desktop','Printer','Monitor','Server','Network','Other'];
 
 $currentType = (string)($data['type'] ?? '');
+$specsList   = is_array($data['specs'] ?? null) ? $data['specs'] : [];
+$specFields  = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 $currentLoc  = (int)($data['location_id'] ?? 0);
 
 $currentLocLabel = '';
@@ -348,17 +350,56 @@ if ($currentLoc && isset($locById[$currentLoc])) {
         <div class="grid-2 mt-3">
           <div class="form-group">
             <label class="form-label"><?= t('assets_brand_optional') ?></label>
-            <input type="text" name="brand" class="form-control"
+            <input type="text" name="brand" id="assetBrandInput" class="form-control"
                    placeholder="<?= t('assets_brand_placeholder') ?>"
                    value="<?= htmlspecialchars((string)($data['brand'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
 
           <div class="form-group">
             <label class="form-label"><?= t('assets_model_optional') ?></label>
-            <input type="text" name="model" class="form-control"
+            <input type="text" name="model" id="assetModelInput" class="form-control"
                    placeholder="<?= t('assets_model_placeholder') ?>"
                    value="<?= htmlspecialchars((string)($data['model'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           </div>
+        </div>
+
+
+        <!-- كتالوج المواصفات + مواصفات هذا الجهاز -->
+        <div class="form-group mt-3">
+          <label class="form-label"><?= t('specs_choose_catalog') ?></label>
+          <select name="spec_id" id="specSelect" class="form-select">
+            <option value=""><?= t('specs_manual_entry') ?></option>
+            <?php foreach ($specsList as $sp): ?>
+              <?php
+                $spLabel = trim((string)($sp->name ?? ''));
+                if (!empty($sp->brand) && stripos($spLabel, (string)$sp->brand) === false) {
+                  $spLabel = trim($sp->brand . ' ' . $spLabel);
+                }
+                $spJson = htmlspecialchars(json_encode([
+                  'name' => (string)($sp->name ?? ''), 'brand' => (string)($sp->brand ?? ''),
+                  'type' => (string)($sp->type ?? ''), 'cpu' => (string)($sp->cpu ?? ''),
+                  'gpu' => (string)($sp->gpu ?? ''), 'ram' => (string)($sp->ram ?? ''),
+                  'storage' => (string)($sp->storage ?? ''), 'psu' => (string)($sp->psu ?? ''),
+                  'os' => (string)($sp->os ?? ''), 'network' => (string)($sp->network ?? ''),
+                ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+              ?>
+              <option value="<?= (int)($sp->id ?? 0) ?>" data-spec="<?= $spJson ?>"
+                <?= ((int)($data['spec_id'] ?? 0) === (int)($sp->id ?? 0) && (int)($sp->id ?? 0) > 0) ? 'selected' : '' ?>>
+                <?= htmlspecialchars($spLabel !== '' ? $spLabel : ('#' . (int)($sp->id ?? 0)), ENT_QUOTES, 'UTF-8') ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+          <div class="help"><?= t('specs_catalog_hint') ?></div>
+        </div>
+
+        <div class="grid-2 mt-3">
+          <?php foreach ($specFields as $sf): ?>
+            <div class="form-group">
+              <label class="form-label"><?= t('specs_' . $sf) ?></label>
+              <input type="text" name="<?= $sf ?>" class="form-control js-spec-field" data-spec-field="<?= $sf ?>"
+                     value="<?= htmlspecialchars((string)($data[$sf] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+            </div>
+          <?php endforeach; ?>
         </div>
 
         <div class="grid-2 mt-3">
@@ -1003,4 +1044,45 @@ function normalizeMacSafe(raw) {
 })();
 </script>
 
+
+<script>
+// اختيار بطاقة من كتالوج المواصفات يملأ الماركة/الموديل/النوع/المواصفات (قابلة للتعديل بعدها)
+(function () {
+  var sel = document.getElementById('specSelect');
+  if (!sel) return;
+  sel.addEventListener('change', function () {
+    var opt = sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return; // إدخال يدوي: لا نمس القيم الحالية
+    var sp = {};
+    try { sp = JSON.parse(opt.getAttribute('data-spec') || '{}'); } catch (e) { return; }
+    var brand = document.getElementById('assetBrandInput');
+    var model = document.getElementById('assetModelInput');
+    if (brand && sp.brand) brand.value = sp.brand;
+    if (model && sp.name) model.value = sp.name;
+    // النوع: بطاقات النوع في صفحة الإضافة / قائمة في صفحة التعديل
+    var typeHidden = document.getElementById('typeHidden');
+    var typeGrid = document.getElementById('typeGrid');
+    if (sp.type && typeHidden) {
+      typeHidden.value = sp.type;
+      var badge = document.getElementById('typeReqBadge');
+      if (badge) badge.style.display = 'none';
+      if (typeGrid) {
+        typeGrid.querySelectorAll('.type-card').forEach(function (c) {
+          c.classList.toggle('active', c.getAttribute('data-type') === sp.type);
+        });
+      }
+    }
+    var typeSelect = document.querySelector('select[name="type"]');
+    if (sp.type && typeSelect) {
+      for (var i = 0; i < typeSelect.options.length; i++) {
+        if (typeSelect.options[i].value === sp.type) { typeSelect.value = sp.type; break; }
+      }
+    }
+    document.querySelectorAll('.js-spec-field').forEach(function (el) {
+      var f = el.getAttribute('data-spec-field');
+      if (f && sp[f] !== undefined) el.value = sp[f] || '';
+    });
+  });
+})();
+</script>
 <?php require APPROOT . '/views/inc/footer.php'; ?>

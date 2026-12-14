@@ -6,6 +6,9 @@ if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab
 if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
     require_once APPROOT . '/models/ActionLog.php';
 }
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+    require_once APPROOT . '/models/DeviceSpec.php';
+}
 
 class LabsController extends Controller
 {
@@ -44,8 +47,82 @@ class LabsController extends Controller
         }
     }
 
+    /** استدعاء آمن لكتالوج المواصفات: غياب النموذج أو أي خطأ لا يكسر المعامل */
+    private function specCall(string $method, array $args = [])
+    {
+        try {
+            if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+                require_once APPROOT . '/models/DeviceSpec.php';
+            }
+            if (!class_exists('DeviceSpec') || !method_exists('DeviceSpec', $method)) {
+                return null;
+            }
+            try {
+                $model = new DeviceSpec();
+                return $model->$method(...$args);
+            } catch (Throwable $e) {
+                return DeviceSpec::$method(...$args);
+            }
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    private function backfillSpecs(): void
+    {
+        $this->specCall('backfillFromLabGroups');
+    }
+
+    private function specsList(): array
+    {
+        $specs = $this->specCall('getAll', ['']);
+        return is_array($specs) ? $specs : [];
+    }
+
+    /** ربط مجموعة بالكتالوج: spec_id المختار، أو إنشاء/إيجاد مدخل من مواصفاتها */
+    private function resolveGroupSpec(array $g, int $postedSpecId = 0): array
+    {
+        $specFields = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
+        if ($postedSpecId > 0) {
+            $spec = $this->specCall('getById', [$postedSpecId]);
+            if ($spec) {
+                $spec = is_object($spec) ? get_object_vars($spec) : (array)$spec;
+                if (trim((string)($g['device_type'] ?? '')) === '') {
+                    $g['device_type'] = trim((string)($spec['name'] ?? ''));
+                }
+                foreach ($specFields as $f) {
+                    if (trim((string)($g[$f] ?? '')) === '' && trim((string)($spec[$f] ?? '')) !== '') {
+                        $g[$f] = trim((string)$spec[$f]);
+                    }
+                }
+                $g['spec_id'] = $postedSpecId;
+                return $g;
+            }
+            // مدخل محذوف/غير متاح: نكمل يدوياً بدل كسر الحفظ
+        }
+        if (trim((string)($g['device_type'] ?? '')) !== '') {
+            $data = ['name' => trim((string)$g['device_type']), 'device_type' => trim((string)$g['device_type'])];
+            foreach ($specFields as $f) {
+                $data[$f] = trim((string)($g[$f] ?? ''));
+            }
+            $specId = (int)($this->specCall('findOrCreate', [$data]) ?? 0);
+            if ($specId > 0) {
+                $g['spec_id'] = $specId;
+            }
+        }
+        return $g;
+    }
+
+    private function linkGroupSpec(int $groupId, array $g): void
+    {
+        if ($groupId > 0) {
+            $this->specCall('linkLabGroup', [$groupId, $g]);
+        }
+    }
+
     public function index()
     {
+        $this->backfillSpecs();
         $this->labModel->syncAllLocations();
         $q      = trim((string)($_GET['q'] ?? ''));
         $campus = trim((string)($_GET['campus'] ?? ''));
@@ -84,10 +161,12 @@ class LabsController extends Controller
             redirect('index.php?page=labs/index');
             return;
         }
+        $this->backfillSpecs();
         $this->view('labs/show', [
             'lab'       => $lab,
             'groups'    => $this->labModel->getGroups($id),
             'locations' => $this->locations(),
+            'specs'     => $this->specsList(),
         ]);
     }
 
@@ -201,7 +280,7 @@ class LabsController extends Controller
             redirect('index.php?page=labs/index');
             return;
         }
-        $g = $this->groupDataFromPost();
+        $g = $this->resolveGroupSpec($this->groupDataFromPost(), (int)($_POST['spec_id'] ?? 0));
         if ($g['device_type'] === '') {
             flash('labs_msg', t('msg_labs_group_type_required'), 'alert alert-danger');
             redirect('index.php?page=labs/show&id=' . $labId);
@@ -210,11 +289,13 @@ class LabsController extends Controller
         try {
             if ($groupId > 0) {
                 $this->labModel->updateGroup($groupId, $g);
+                $this->linkGroupSpec($groupId, $g);
                 $this->log('update', $labId, (string)$lab->name,
                     "تحديث مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
                 flash('labs_msg', t('msg_labs_group_updated'));
             } else {
-                $this->labModel->addGroup($labId, $g);
+                $newGroupId = $this->labModel->addGroup($labId, $g);
+                $this->linkGroupSpec((int)$newGroupId, $g);
                 $this->log('create', $labId, (string)$lab->name,
                     "إضافة مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
                 flash('labs_msg', t('msg_labs_group_added'));
@@ -542,6 +623,7 @@ class LabsController extends Controller
             return;
         }
         $labsDone = $groupsDone = 0;
+        $specCache = [];
         foreach ($preview['parsed'] as $campus => $labs) {
             foreach ($labs as $labName => $groups) {
                 $existing = $this->labModel->findByCampusName((string)$campus, (string)$labName);
@@ -551,8 +633,21 @@ class LabsController extends Controller
                 $this->labModel->syncLocation($labId);
                 $labsDone++;
                 foreach ($groups as $g) {
+                    // كتالوج المواصفات: إيجاد/إنشاء مدخل من نوع الجهاز ومواصفات الصف
+                    $cacheKey = md5(json_encode([
+                        $g['device_type'] ?? '', $g['cpu'] ?? '', $g['gpu'] ?? '', $g['ram'] ?? '',
+                        $g['storage'] ?? '', $g['psu'] ?? '', $g['os'] ?? '', $g['network'] ?? '',
+                    ], JSON_UNESCAPED_UNICODE));
+                    if (!array_key_exists($cacheKey, $specCache)) {
+                        $resolved = $this->resolveGroupSpec(is_array($g) ? $g : []);
+                        $specCache[$cacheKey] = (int)($resolved['spec_id'] ?? 0);
+                    }
+                    if ($specCache[$cacheKey] > 0) {
+                        $g['spec_id'] = $specCache[$cacheKey];
+                    }
                     // upsert ببصمة المواصفات: تحديث الأعداد والحالات دون تكرار
-                    $this->labModel->addGroup($labId, $g);
+                    $groupId = $this->labModel->addGroup($labId, $g);
+                    $this->linkGroupSpec((int)$groupId, is_array($g) ? $g : []);
                     $groupsDone++;
                 }
             }
