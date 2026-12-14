@@ -46,6 +46,7 @@ class LabsController extends Controller
 
     public function index()
     {
+        $this->labModel->syncAllLocations();
         $q      = trim((string)($_GET['q'] ?? ''));
         $campus = trim((string)($_GET['campus'] ?? ''));
         $labs   = $this->labModel->getAll($q, $campus);
@@ -107,7 +108,7 @@ class LabsController extends Controller
         $data = [
             'name'        => trim((string)($_POST['name'] ?? '')),
             'campus'      => trim((string)($_POST['campus'] ?? '')),
-            'location_id' => (int)($_POST['location_id'] ?? 0),
+            'location_id' => 0, // يُربط تلقائياً بموقع المعمل تحت مقره
             'notes'       => trim((string)($_POST['notes'] ?? '')),
         ];
         if ($data['name'] === '') {
@@ -117,12 +118,20 @@ class LabsController extends Controller
         }
         try {
             if ($id > 0) {
+                $before = $this->labModel->getById($id);
+                $data['location_id'] = (int)($before->location_id ?? 0);
                 $this->labModel->update($id, $data);
+                $locId = $this->labModel->syncLocation($id);
+                $this->log('update', $id, $data['name'],
+                    'مزامنة موقع المعمل في صفحة المواقع' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('update', $id, $data['name'], 'تحديث بيانات معمل (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_updated'));
                 redirect('index.php?page=labs/show&id=' . $id);
             } else {
                 $newId = $this->labModel->create($data);
+                $locId = $this->labModel->syncLocation($newId);
+                $this->log('create', $newId, $data['name'],
+                    'إضافة موقع المعمل في صفحة المواقع تحت مقره' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('create', $newId, $data['name'], 'إضافة معمل جديد (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_created'));
                 redirect('index.php?page=labs/show&id=' . $newId);
@@ -147,7 +156,12 @@ class LabsController extends Controller
         }
         $id  = (int)($_POST['id'] ?? 0);
         $lab = $this->labModel->getById($id);
+        $locId = $lab ? (int)($lab->location_id ?? 0) : 0;
         if ($lab && $this->labModel->delete($id)) {
+            $locDeleted = $this->labModel->deleteSyncedLocation($locId ?: null);
+            $this->log('delete', $id, (string)$lab->name, $locDeleted
+                ? 'حذف موقع المعمل من صفحة المواقع'
+                : 'إبقاء موقع المعمل في صفحة المواقع لارتباطه بعناصر أخرى');
             $this->log('delete', $id, (string)$lab->name, 'حذف معمل ومجموعات أجهزته (' . (string)$lab->campus . ')');
             flash('labs_msg', t('msg_labs_deleted'));
         }
@@ -534,6 +548,7 @@ class LabsController extends Controller
                 $labId = $existing
                     ? (int)$existing->id
                     : $this->labModel->create(['name' => $labName, 'campus' => $campus]);
+                $this->labModel->syncLocation($labId);
                 $labsDone++;
                 foreach ($groups as $g) {
                     // upsert ببصمة المواصفات: تحديث الأعداد والحالات دون تكرار
@@ -544,7 +559,7 @@ class LabsController extends Controller
         }
         unset($_SESSION['labs_import_preview']);
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
-            "استيراد معامل من ملف Excel: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
+            "استيراد معامل من ملف Excel ومزامنتها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
         flash('labs_msg', t('msg_labs_import_done', ['labs' => $labsDone, 'groups' => $groupsDone]));
         redirect('index.php?page=labs/index');
     }

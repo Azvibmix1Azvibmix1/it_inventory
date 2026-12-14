@@ -224,13 +224,9 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
           </datalist>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-bold"><?= t('labs_location') ?></label>
-          <select name="location_id" id="labFormLocation" class="form-select">
-            <option value="0"><?= t('labs_no_location') ?></option>
-            <?php foreach ($locations as $loc): ?>
-              <option value="<?= (int)$loc->id ?>"><?= htmlspecialchars((string)($loc->name_ar ?? $loc->name_en ?? $loc->id), ENT_QUOTES, 'UTF-8') ?></option>
-            <?php endforeach; ?>
-          </select>
+          <div class="alert alert-light border small mb-0">
+            <i class="bi bi-geo-alt text-primary"></i> <?= t('labs_location_auto') ?>
+          </div>
         </div>
         <div class="mb-3">
           <label class="form-label fw-bold"><?= t('labs_notes') ?></label>
@@ -251,7 +247,6 @@ document.getElementById('labFormModal')?.addEventListener('show.bs.modal', funct
   document.getElementById('labFormId').value = isEdit ? b.dataset.labId : 0;
   document.getElementById('labFormName').value = isEdit ? (b.dataset.labName || '') : '';
   document.getElementById('labFormCampus').value = isEdit ? (b.dataset.labCampus || '') : '';
-  document.getElementById('labFormLocation').value = isEdit ? (b.dataset.labLocation || 0) : 0;
   document.getElementById('labFormNotes').value = isEdit ? (b.dataset.labNotes || '') : '';
   document.getElementById('labFormTitle').textContent = isEdit ? '<?= t('labs_edit') ?>' : '<?= t('labs_add') ?>';
 });

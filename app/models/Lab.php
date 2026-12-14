@@ -4,6 +4,7 @@ class Lab
 {
     private $db;
     private static bool $schemaChecked = false;
+    private static bool $locationsSynced = false;
 
     /** حقول مجموعة الأجهزة القابلة للحفظ */
     public const GROUP_FIELDS = [
@@ -202,6 +203,172 @@ class Lab
         $this->db->query("DELETE FROM labs WHERE id = :id");
         $this->db->bind(':id', $id);
         return (bool)$this->db->execute();
+    }
+
+    // ---------- مزامنة المعامل مع صفحة المواقع ----------
+
+    private function locationRow(int $id)
+    {
+        if ($id <= 0) return null;
+        $this->db->query("SELECT * FROM locations WHERE id = :id LIMIT 1");
+        $this->db->bind(':id', $id);
+        return $this->db->single() ?: null;
+    }
+
+    /** موقع المقر الرئيسي: يُوجد بالاسم أو يُنشأ بنوع College */
+    private function ensureCampusLocation(string $campus): ?int
+    {
+        $campus = trim($campus);
+        if ($campus === '') return null;
+        $this->db->query("SELECT id FROM locations
+                          WHERE TRIM(name_ar) = :n AND (parent_id IS NULL OR parent_id = 0)
+                          ORDER BY id ASC LIMIT 1");
+        $this->db->bind(':n', $campus);
+        $row = $this->db->single();
+        if ($row) return (int)$row->id;
+        $this->db->query("INSERT INTO locations (name_ar, name_en, type, parent_id)
+                          VALUES (:n, '', 'College', NULL)");
+        $this->db->bind(':n', $campus);
+        $this->db->execute();
+        return (int)$this->db->lastInsertId();
+    }
+
+    /**
+     * مزامنة معمل واحد مع المواقع: موقع فرعي نوع Lab تحت مقره.
+     * يعيد معرف الموقع المرتبط أو null عند تعذر المزامنة.
+     */
+    public function syncLocation(int $labId): ?int
+    {
+        try {
+            $this->db->query("SELECT * FROM labs WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', $labId);
+            $lab = $this->db->single();
+            if (!$lab) return null;
+            $parentId = $this->ensureCampusLocation((string)($lab->campus ?? ''));
+            $name = trim((string)$lab->name);
+
+            $loc = $this->locationRow((int)($lab->location_id ?? 0));
+            if (!$loc) {
+                // مطابقة بديلة: نفس الأب ونفس الاسم ونوع Lab
+                $this->db->query("SELECT * FROM locations
+                                  WHERE TRIM(name_ar) = :n AND type = 'Lab'
+                                    AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
+                                  ORDER BY id ASC LIMIT 1");
+                $this->db->bind(':n', $name);
+                $this->db->bind(':p1', $parentId);
+                $this->db->bind(':p2', $parentId);
+                $loc = $this->db->single() ?: null;
+            }
+            if ($loc) {
+                $locId = (int)$loc->id;
+                if (trim((string)$loc->name_ar) !== $name
+                    || (string)($loc->type ?? '') !== 'Lab'
+                    || (int)($loc->parent_id ?? 0) !== (int)($parentId ?? 0)) {
+                    $this->db->query("UPDATE locations SET name_ar = :n, type = 'Lab', parent_id = :p
+                                      WHERE id = :id");
+                    $this->db->bind(':n', $name);
+                    $this->db->bind(':p', $parentId);
+                    $this->db->bind(':id', $locId);
+                    $this->db->execute();
+                }
+            } else {
+                $this->db->query("INSERT INTO locations (name_ar, name_en, type, parent_id)
+                                  VALUES (:n, '', 'Lab', :p)");
+                $this->db->bind(':n', $name);
+                $this->db->bind(':p', $parentId);
+                $this->db->execute();
+                $locId = (int)$this->db->lastInsertId();
+            }
+            if ((int)($lab->location_id ?? 0) !== $locId) {
+                $this->db->query("UPDATE labs SET location_id = :loc WHERE id = :id");
+                $this->db->bind(':loc', $locId);
+                $this->db->bind(':id', $labId);
+                $this->db->execute();
+            }
+            return $locId;
+        } catch (Throwable $e) {
+            error_log('[Lab::syncLocation] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /** ربط/تحديث كل المعامل القائمة مرة واحدة بالطلب (idempotent) */
+    public function syncAllLocations(): void
+    {
+        if (self::$locationsSynced) return;
+        self::$locationsSynced = true;
+        try {
+            $this->db->query("SELECT id FROM labs ORDER BY id ASC");
+            foreach ($this->db->resultSet() ?: [] as $r) {
+                $this->syncLocation((int)$r->id);
+            }
+        } catch (Throwable $e) {
+            error_log('[Lab::syncAllLocations] ' . $e->getMessage());
+        }
+    }
+
+    /** هل الموقع مرتبط بأصول/قطع/أبناء يمنعون حذفه؟ */
+    public function locationInUse(int $locId): bool
+    {
+        if ($locId <= 0) return false;
+        foreach ([
+            "SELECT 1 FROM locations WHERE parent_id = :id LIMIT 1",
+            "SELECT 1 FROM assets WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM spare_parts WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM parts WHERE location_id = :id LIMIT 1",
+        ] as $sql) {
+            try {
+                $this->db->query($sql);
+                $this->db->bind(':id', $locId);
+                if ($this->db->single()) return true;
+            } catch (Throwable $e) {
+                // جدول غير موجود بهذه النسخة: تجاهل
+            }
+        }
+        return false;
+    }
+
+    /** حذف موقع المعمل إن لم يكن مستخدماً، وإلا إبقاؤه منفك الربط */
+    public function deleteSyncedLocation(?int $locId): bool
+    {
+        if (!$locId || $locId <= 0 || $this->locationInUse($locId)) return false;
+        try {
+            foreach (['locations_permissions', 'locations_audit'] as $tbl) {
+                try {
+                    $this->db->query("DELETE FROM {$tbl} WHERE location_id = :id");
+                    $this->db->bind(':id', $locId);
+                    $this->db->execute();
+                } catch (Throwable $e) {}
+            }
+            $this->db->query("DELETE FROM locations WHERE id = :id AND type = 'Lab'");
+            $this->db->bind(':id', $locId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Lab::deleteSyncedLocation] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** خريطة موقع => [lab_id, devices] لعرضها بصفحة المواقع */
+    public function labInfoByLocation(): array
+    {
+        $out = [];
+        try {
+            $this->db->query("SELECT l.id AS lab_id, l.location_id,
+                                     COALESCE(SUM(g.device_count),0) AS devices,
+                                     COALESCE(SUM(g.monitor_count),0) AS monitors
+                              FROM labs l LEFT JOIN lab_device_groups g ON g.lab_id = l.id
+                              WHERE l.location_id IS NOT NULL
+                              GROUP BY l.id, l.location_id");
+            foreach ($this->db->resultSet() ?: [] as $r) {
+                $out[(int)$r->location_id] = [
+                    'lab_id' => (int)$r->lab_id,
+                    'devices' => (int)$r->devices,
+                    'monitors' => (int)$r->monitors,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
     }
 
     // ---------- مجموعات الأجهزة ----------

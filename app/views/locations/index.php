@@ -31,6 +31,7 @@ if (!function_exists('buildUrl')) {
 $locations = $data['locations'] ?? [];
 if (!is_array($locations) && !is_object($locations)) $locations = [];
 $flash  = $data['flash'] ?? null;
+$labInfo = $data['lab_info'] ?? [];
 $errors = $data['errors'] ?? [];
 
 // ===== Build tree: parent_id => children =====
@@ -97,7 +98,7 @@ $canAddRoot = in_array($role, ['super_admin', 'manager'], true);
 
 // ===== Render tree node =====
 $renderNode = function (int $id, int $depth = 0) use (
-  &$renderNode, &$byId, &$kids, $typeLabels, $typeIcons, $typeBadges
+  &$renderNode, &$byId, &$kids, $typeLabels, $typeIcons, $typeBadges, $labInfo
 ) {
   if (!isset($byId[$id])) return;
 
@@ -156,6 +157,13 @@ $renderNode = function (int $id, int $depth = 0) use (
             <span class="badgex <?= h($badgeCls) ?>"><?= h($typeLabel) ?></span>
             <?php if ($hasKids): ?>
               <span class="td-muted small"><?= t('locations_children_count', ['count' => count($childIds)]) ?></span>
+            <?php endif; ?>
+            <?php if (!empty($labInfo[$id])): ?>
+              <a class="badgex ok text-decoration-none" href="<?= h(buildUrl('labs/show', ['id' => (int)$labInfo[$id]['lab_id']])) ?>"
+                 title="<?= t('locations_lab_open') ?>">
+                <i class="bi bi-pc-display"></i>
+                <?= t('locations_lab_devices', ['count' => (int)$labInfo[$id]['devices']]) ?>
+              </a>
             <?php endif; ?>
           </div>
         </div>
