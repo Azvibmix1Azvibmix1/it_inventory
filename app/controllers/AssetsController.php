@@ -105,16 +105,7 @@ class AssetsController extends Controller
     $specsOk   = false;
     if ($viewMode === 'catalog') {
       // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
-      try {
-        $specModel = $this->deviceSpecModel();
-        if ($specModel && method_exists($specModel, 'normalizeExistingFormats')) {
-          $specModel->normalizeExistingFormats();
-        }
-        if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
-          $specModel->backfillFromLabGroups();
-        }
-      } catch (Throwable $e) {
-      }
+      $this->syncSpecCatalog();
       $allSpecs = $this->loadSpecs('');
       $specOptions = $this->specFilterOptions($allSpecs);
       if (!function_exists('can') || can('assets.edit')) {
@@ -1207,16 +1198,7 @@ class AssetsController extends Controller
   public function specPrint()
   {
     requireCan('assets.view', 'dashboard/index');
-    try {
-      $specModel = $this->deviceSpecModel();
-      if ($specModel && method_exists($specModel, 'normalizeExistingFormats')) {
-        $specModel->normalizeExistingFormats();
-      }
-      if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
-        $specModel->backfillFromLabGroups();
-      }
-    } catch (Throwable $e) {
-    }
+    $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
     $this->view('assets/spec_print', [
@@ -1237,16 +1219,7 @@ class AssetsController extends Controller
   public function specExport()
   {
     requireCan('assets.view', 'dashboard/index');
-    try {
-      $specModel = $this->deviceSpecModel();
-      if ($specModel && method_exists($specModel, 'normalizeExistingFormats')) {
-        $specModel->normalizeExistingFormats();
-      }
-      if ($specModel && method_exists($specModel, 'backfillFromLabGroups')) {
-        $specModel->backfillFromLabGroups();
-      }
-    } catch (Throwable $e) {
-    }
+    $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
     $model = $this->deviceSpecModel();
@@ -1735,6 +1708,33 @@ class AssetsController extends Controller
       flash('asset_msg', t('specs_merge_failed'), 'alert alert-danger');
     }
     redirect('index.php?page=assets/index&view=catalog');
+  }
+
+  /**
+   * مزامنة كتالوج أنواع الأجهزة قبل العرض/الطباعة/التصدير:
+   * إنشاء البطاقات من مجموعات المعامل أولاً، ثم توحيد الصيغ ودمج
+   * المتطابقة، ثم backfill أخير لأي مجموعة بقيت بلا بطاقة (منها
+   * الروابط المعلّقة لبطاقات محذوفة بعد تصفير يدوي).
+   */
+  private function syncSpecCatalog(): void
+  {
+    try {
+      $specModel = $this->deviceSpecModel();
+      if (!$specModel) {
+        return;
+      }
+      if (method_exists($specModel, 'backfillFromLabGroups')) {
+        $specModel->backfillFromLabGroups();
+      }
+      if (method_exists($specModel, 'normalizeExistingFormats')) {
+        $specModel->normalizeExistingFormats();
+      }
+      if (method_exists($specModel, 'backfillFromLabGroups')) {
+        $specModel->backfillFromLabGroups();
+      }
+    } catch (Throwable $e) {
+      error_log('[AssetsController::syncSpecCatalog] ' . $e->getMessage());
+    }
   }
 
   /** نموذج الكتالوج إن وُجد، وإلا null — لا يكسر أي صفحة */

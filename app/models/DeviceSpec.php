@@ -28,7 +28,6 @@ class DeviceSpec
         if (self::$schemaChecked) {
             return;
         }
-        self::$schemaChecked = true;
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `device_specs` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -57,6 +56,13 @@ class DeviceSpec
                 $this->addColumnIfMissing('assets', $f, "VARCHAR({$len}) NOT NULL DEFAULT ''");
             }
             $this->addColumnIfMissing('lab_device_groups', 'spec_id', 'INT UNSIGNED NULL');
+            // لا نعلّم الفحص منجزاً إلا بعد نجاحه فعلاً: لو فشل إنشاء
+            // الجدول (مثلاً بعد حذف يدوي) تُعاد المحاولة بالطلب التالي
+            // بدل أن تفشل كل عمليات الكتالوج بصمت طوال الطلب.
+            if (!$this->tableExists('device_specs')) {
+                throw new RuntimeException('device_specs table missing after ensureSchema');
+            }
+            self::$schemaChecked = true;
         } catch (Throwable $e) {
             error_log('[DeviceSpec::ensureSchema] ' . $e->getMessage());
         }
@@ -74,16 +80,22 @@ class DeviceSpec
         }
     }
 
+    private function columnExists(string $table, string $column): bool
+    {
+        try {
+            $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c LIMIT 1");
+            $this->db->bind(':t', $table);
+            $this->db->bind(':c', $column);
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     private function addColumnIfMissing(string $table, string $column, string $definition): void
     {
-        if (!$this->tableExists($table)) {
-            return;
-        }
-        $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c LIMIT 1");
-        $this->db->bind(':t', $table);
-        $this->db->bind(':c', $column);
-        if ($this->db->single()) {
+        if (!$this->tableExists($table) || $this->columnExists($table, $column)) {
             return;
         }
         $this->db->query("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
@@ -422,7 +434,27 @@ class DeviceSpec
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[DeviceSpec::getAll] ' . $e->getMessage());
-            return [];
+            // احتياط: لو فشل استعلام العدّادات الفرعي لأي سبب، اعرض
+            // البطاقات نفسها بعدّادات صفر بدل إظهار الكتالوج فارغاً.
+            try {
+                $sql = "SELECT ds.*, 0 AS assets_count, 0 AS groups_count,
+                               0 AS devices_count, 0 AS labs_count,
+                               '' AS usage_labs, '' AS campuses
+                        FROM device_specs ds";
+                if ($q !== '') {
+                    $sql .= " WHERE ds.name LIKE :q OR ds.brand LIKE :q OR ds.type LIKE :q
+                              OR ds.cpu LIKE :q OR ds.gpu LIKE :q";
+                }
+                $sql .= " ORDER BY ds.name ASC, ds.id ASC";
+                $this->db->query($sql);
+                if ($q !== '') {
+                    $this->db->bind(':q', '%' . $q . '%');
+                }
+                return $this->db->resultSet() ?: [];
+            } catch (Throwable $e2) {
+                error_log('[DeviceSpec::getAll fallback] ' . $e2->getMessage());
+                return [];
+            }
         }
     }
 
@@ -498,7 +530,13 @@ class DeviceSpec
             $this->db->execute();
             return (int)$this->db->lastInsertId();
         } catch (Throwable $e) {
-            $existing = $this->findByHash(self::hashFor($n));
+            error_log('[DeviceSpec::create] ' . $e->getMessage());
+            try {
+                $existing = $this->findByHash(self::hashFor($n));
+            } catch (Throwable $e2) {
+                error_log('[DeviceSpec::create lookup] ' . $e2->getMessage());
+                $existing = null;
+            }
             return $existing ? (int)$existing->id : 0;
         }
     }
@@ -711,6 +749,32 @@ class DeviceSpec
     }
 
 
+    /**
+     * إصلاح ذاتي: روابط spec_id المعلّقة التي تشير لبطاقة محذوفة
+     * (مثلاً بعد تصفير يدوي لجدول device_specs) تُصفَّر حتى يعيد
+     * الـbackfill إنشاء البطاقة وربطها بدل تخطي المجموعة للأبد.
+     */
+    public function healDanglingSpecLinks(): int
+    {
+        $healed = 0;
+        foreach (['lab_device_groups', 'assets'] as $tbl) {
+            if (!$this->tableExists($tbl) || !$this->columnExists($tbl, 'spec_id')) {
+                continue;
+            }
+            try {
+                $this->db->query("UPDATE `{$tbl}` x
+                                  LEFT JOIN device_specs ds ON ds.id = x.spec_id
+                                  SET x.spec_id = NULL
+                                  WHERE x.spec_id IS NOT NULL AND x.spec_id <> 0 AND ds.id IS NULL");
+                $this->db->execute();
+                $healed += max(0, (int)$this->db->rowCount());
+            } catch (Throwable $e) {
+                error_log("[DeviceSpec::healDanglingSpecLinks {$tbl}] " . $e->getMessage());
+            }
+        }
+        return $healed;
+    }
+
     private const NORMALIZE_STAMP_KEY = 'spec_format_normalize_v1';
     private static bool $normalizeChecked = false;
 
@@ -763,6 +827,8 @@ class DeviceSpec
             }
             $hasAssets = $this->tableExists('assets');
             $hasGroups = $this->tableExists('lab_device_groups');
+            // روابط معلّقة لبطاقات محذوفة تُصفَّر قبل أي دمج/تطبيع
+            $this->healDanglingSpecLinks();
 
             // ---- 1) البطاقات: تطبيع + دمج المتطابقة بعد التوحيد ----
             $this->db->query("SELECT * FROM device_specs ORDER BY id ASC");
@@ -1231,20 +1297,31 @@ class DeviceSpec
         if (!$this->tableExists('lab_device_groups')) {
             return 0;
         }
+        // مجموعات مرتبطة ببطاقة محذوفة تُعامل كغير مرتبطة
+        $this->healDanglingSpecLinks();
         $linked = 0;
         try {
-            $this->db->query("SELECT * FROM lab_device_groups
-                              WHERE (spec_id IS NULL OR spec_id = 0) AND TRIM(device_type) <> ''");
+            $this->db->query("SELECT g.* FROM lab_device_groups g
+                              LEFT JOIN device_specs ds ON ds.id = g.spec_id
+                              WHERE ds.id IS NULL AND TRIM(g.device_type) <> ''");
             $groups = $this->db->resultSet() ?: [];
             foreach ($groups as $g) {
-                $specId = $this->findOrCreate((array)$g);
-                if ($specId > 0) {
-                    $this->db->query("UPDATE lab_device_groups SET spec_id = :sid WHERE id = :id");
-                    $this->db->bind(':sid', $specId);
-                    $this->db->bind(':id', (int)$g->id);
-                    if ($this->db->execute()) {
-                        $linked++;
+                // خطأ مجموعة واحدة لا يوقف بقية المجموعات
+                try {
+                    $specId = $this->findOrCreate((array)$g);
+                    if ($specId > 0) {
+                        $this->db->query("UPDATE lab_device_groups SET spec_id = :sid WHERE id = :id");
+                        $this->db->bind(':sid', $specId);
+                        $this->db->bind(':id', (int)$g->id);
+                        if ($this->db->execute()) {
+                            $linked++;
+                        }
+                    } else {
+                        error_log('[DeviceSpec::backfill] no spec created for group '
+                            . (int)$g->id . ' (' . (string)($g->device_type ?? '') . ')');
                     }
+                } catch (Throwable $e) {
+                    error_log('[DeviceSpec::backfill group ' . (int)($g->id ?? 0) . '] ' . $e->getMessage());
                 }
             }
         } catch (Throwable $e) {

@@ -57,13 +57,11 @@ class LabsController extends Controller
             if (!class_exists('DeviceSpec') || !method_exists('DeviceSpec', $method)) {
                 return null;
             }
-            try {
-                $model = new DeviceSpec();
-                return $model->$method(...$args);
-            } catch (Throwable $e) {
-                return DeviceSpec::$method(...$args);
-            }
+            $model = new DeviceSpec();
+            return $model->$method(...$args);
         } catch (Throwable $e) {
+            // لا استدعاء static بديل: كان يخفي الخطأ الأصلي ويفشل بصمت
+            error_log("[LabsController::specCall {$method}] " . $e->getMessage());
             return null;
         }
     }
@@ -109,6 +107,9 @@ class LabsController extends Controller
             $specId = (int)($this->specCall('findOrCreate', [$data]) ?? 0);
             if ($specId > 0) {
                 $g['spec_id'] = $specId;
+            } else {
+                error_log('[LabsController::resolveGroupSpec] no device type created for '
+                    . (string)$g['device_type']);
             }
         }
         return $g;
@@ -654,6 +655,8 @@ class LabsController extends Controller
             }
         }
         unset($_SESSION['labs_import_preview']);
+        // شبكة أمان: أي مجموعة لم تُربط أثناء الاستيراد تُنشأ بطاقتها الآن
+        $this->backfillSpecs();
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
             "استيراد معامل من ملف Excel ومزامنتها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
         flash('labs_msg', t('msg_labs_import_done', ['labs' => $labsDone, 'groups' => $groupsDone]));
