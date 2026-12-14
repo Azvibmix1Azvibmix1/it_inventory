@@ -206,7 +206,7 @@ $statusOptions = [
   <?php if (function_exists('flash')) { flash('asset_message'); flash('asset_msg'); flash('access_denied'); } ?>
 
 
-  <!-- تبويبات: قائمة الأجهزة | كتالوج المواصفات -->
+  <!-- تبويبات: قائمة الأجهزة | أنواع الأجهزة ومواصفاتها -->
   <ul class="nav nav-pills gap-2 mb-3 no-print">
     <li class="nav-item">
       <a class="nav-link <?= $viewMode === 'list' ? 'active' : '' ?>"
@@ -223,7 +223,64 @@ $statusOptions = [
   </ul>
 
   <?php if ($viewMode === 'catalog'): ?>
-  <!-- ===== كتالوج المواصفات ===== -->
+  <!-- شرح مبسط: وش يعني نوع جهاز؟ (قابل للإخفاء، يُحفظ الاختيار بالمتصفح) -->
+  <div class="cardx mb-3 no-print" id="catalogExplainBox" style="border-inline-start:4px solid var(--bs-primary,#0d6efd)">
+    <div class="cardx-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+          <strong><i class="bi bi-lightbulb ms-1 text-primary"></i> <?= t('specs_explain_title') ?></strong>
+          <div class="td-muted small mt-1"><?= t('specs_explain_intro') ?></div>
+          <div class="small mt-1"><span class="fw-bold"><?= t('specs_explain_example_label') ?></span> <span dir="ltr" class="fw-bold"><?= t('specs_explain_example') ?></span></div>
+        </div>
+        <button type="button" class="btn btn-light border btn-sm btn-soft" id="catalogExplainDismiss">
+          <i class="bi bi-check-lg ms-1"></i> <?= t('specs_explain_dismiss') ?>
+        </button>
+      </div>
+      <div class="row g-3 mt-1">
+        <div class="col-12 col-md-4">
+          <div class="fw-bold small"><i class="bi bi-pencil-square ms-1 text-primary"></i> 1. <?= t('specs_explain_step1_title') ?></div>
+          <div class="td-muted small"><?= t('specs_explain_step1') ?></div>
+        </div>
+        <div class="col-12 col-md-4">
+          <div class="fw-bold small"><i class="bi bi-link-45deg ms-1 text-primary"></i> 2. <?= t('specs_explain_step2_title') ?></div>
+          <div class="td-muted small"><?= t('specs_explain_step2') ?></div>
+        </div>
+        <div class="col-12 col-md-4">
+          <div class="fw-bold small"><i class="bi bi-arrow-repeat ms-1 text-primary"></i> 3. <?= t('specs_explain_step3_title') ?></div>
+          <div class="td-muted small"><?= t('specs_explain_step3') ?></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mb-3 no-print d-none" id="catalogExplainShowWrap">
+    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="catalogExplainShow">
+      <i class="bi bi-lightbulb ms-1"></i> <?= t('specs_explain_show') ?>
+    </button>
+  </div>
+  <script>
+  (function () {
+    var box = document.getElementById('catalogExplainBox');
+    var showWrap = document.getElementById('catalogExplainShowWrap');
+    if (!box || !showWrap) return;
+    var key = 'uj_catalog_explain_hidden';
+    function apply(hidden) {
+      box.classList.toggle('d-none', hidden);
+      showWrap.classList.toggle('d-none', !hidden);
+    }
+    var hidden = false;
+    try { hidden = localStorage.getItem(key) === '1'; } catch (e) {}
+    apply(hidden);
+    document.getElementById('catalogExplainDismiss').addEventListener('click', function () {
+      try { localStorage.setItem(key, '1'); } catch (e) {}
+      apply(true);
+    });
+    document.getElementById('catalogExplainShow').addEventListener('click', function () {
+      try { localStorage.removeItem(key); } catch (e) {}
+      apply(false);
+    });
+  })();
+  </script>
+  <!-- ===== أنواع الأجهزة ومواصفاتها ===== -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
       <?php
@@ -442,9 +499,9 @@ $statusOptions = [
                     <th class="td-muted small"><?= t('specs_usage') ?></th>
                     <?php foreach ($gCards as $gc): ?>
                       <td class="small">
-                        <span class="badgex muted"><i class="bi bi-pc-display"></i> <?= (int)($gc->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
-                        <span class="badgex muted"><i class="bi bi-diagram-3"></i> <?= (int)($gc->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
-                        <span class="badgex muted"><i class="bi bi-hdd-stack"></i> <?= (int)($gc->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+                        <span class="badgex muted" title="<?= t('specs_usage_assets_hint') ?>"><i class="bi bi-pc-display"></i> <?= (int)($gc->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
+                        <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($gc->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
+                        <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($gc->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
                       </td>
                     <?php endforeach; ?>
                   </tr>
@@ -552,10 +609,12 @@ $statusOptions = [
                 <?php foreach ($specColumns as $col): ?>
                   <td class="text-nowrap"><?= h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
                 <?php endforeach; ?>
-                <td class="text-nowrap small">
-                  <span class="badgex muted"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
-                  <span class="badgex muted"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
-                  <span class="badgex muted"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+                <td class="small">
+                  <div class="d-flex flex-column align-items-start gap-1">
+                  <span class="badgex muted" title="<?= t('specs_usage_assets_hint') ?>"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
+                  <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
+                  <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+                  </div>
                 </td>
                 <td class="text-center text-nowrap no-print">
                   <div class="d-inline-flex gap-1 align-items-center">
@@ -585,7 +644,7 @@ $statusOptions = [
     </div>
   </div>
 
-  <!-- بطاقات الكتالوج (جوال) -->
+  <!-- أنواع الأجهزة (جوال) -->
   <div class="row g-3 d-md-none">
     <?php foreach ($specs as $sp): ?>
       <?php
@@ -642,9 +701,9 @@ $statusOptions = [
           </div>
           <?php if (!empty($sp->notes)): ?><div class="td-muted small mt-2"><?= h($sp->notes) ?></div><?php endif; ?>
           <div class="mt-2 small">
-            <span class="badgex muted"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
-            <span class="badgex muted"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
-            <span class="badgex muted"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+            <span class="badgex muted" title="<?= t('specs_usage_assets_hint') ?>"><i class="bi bi-pc-display"></i> <?= (int)($sp->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
+            <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($sp->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
+            <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($sp->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
           </div>
         </div></div>
       </div>
@@ -652,7 +711,7 @@ $statusOptions = [
   </div>
   <?php endif; ?>
 
-  <!-- مودال إضافة/تعديل بطاقة مواصفات -->
+  <!-- مودال إضافة/تعديل نوع جهاز -->
   <div class="modal fade" id="specFormModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
       <div class="modal-content">
