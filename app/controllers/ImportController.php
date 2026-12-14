@@ -9,6 +9,7 @@ class ImportController extends Controller
     private $db;
     private $assetModel;
     private $locationModel;
+    private $parseError = '';
 
     public function __construct()
     {
@@ -158,7 +159,20 @@ class ImportController extends Controller
 
         $rawRows = $this->parseSpreadsheetFile($tmpPath, $ext);
         if (count($rawRows) < 2) {
-            flash('import_msg', t('msg_import_empty_file'), 'alert alert-warning');
+            $msgKey = 'msg_import_empty_file';
+            if ($this->parseError === 'xls_needs_vendor') {
+                $msgKey = 'msg_import_xls_needs_vendor';
+            } elseif ($this->parseError === 'unreadable') {
+                $msgKey = 'msg_import_unreadable_file';
+            }
+            flash('import_msg', t($msgKey), 'alert alert-warning');
+            redirect('index.php?page=import/assets');
+            return;
+        }
+
+        // حماية من المحتوى الثنائي (ملف تالف أو صيغة مقنّعة) قبل خطوة المطابقة
+        if ($this->looksBinary((array)$rawRows[0])) {
+            flash('import_msg', t('msg_import_unreadable_file'), 'alert alert-danger');
             redirect('index.php?page=import/assets');
             return;
         }
@@ -698,19 +712,36 @@ class ImportController extends Controller
 
     private function parseSpreadsheetFile(string $path, string $ext): array
     {
-        // استخدام PhpSpreadsheet إن وجدت لملفات xlsx / xls
-        $autoload = APPROOT . '/../vendor/autoload.php';
-        if (in_array($ext, ['xlsx', 'xls'], true) && is_file($autoload)) {
-            require_once $autoload;
-            if (class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
-                try {
-                    $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
-                    $sheet       = $spreadsheet->getActiveSheet();
-                    return $sheet->toArray(null, true, true, false);
-                } catch (Throwable $e) {
-                    return [];
+        $this->parseError = '';
+
+        if (in_array($ext, ['xlsx', 'xls'], true)) {
+            // استخدام PhpSpreadsheet إن وجدت لملفات xlsx / xls
+            $autoload = APPROOT . '/../vendor/autoload.php';
+            if (is_file($autoload)) {
+                require_once $autoload;
+                if (class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
+                    try {
+                        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+                        $sheet       = $spreadsheet->getActiveSheet();
+                        return $sheet->toArray(null, true, true, false);
+                    } catch (Throwable $e) {
+                        $this->parseError = 'unreadable';
+                        return [];
+                    }
                 }
             }
+
+            // بدون vendor: قارئ XLSX أصلي، وXLS القديم يحتاج المكتبة.
+            // لا نقرأ الملفات الثنائية كـCSV أبداً حتى لا تظهر رموز تالفة.
+            if ($ext === 'xls') {
+                $this->parseError = 'xls_needs_vendor';
+                return [];
+            }
+            $rows = $this->parseXlsxNative($path);
+            if ($rows === []) {
+                $this->parseError = 'unreadable';
+            }
+            return $rows;
         }
 
         // قراءة CSV (مع اكتشاف الفاصلة , أو ;)
@@ -721,6 +752,12 @@ class ImportController extends Controller
                 fclose($handle);
                 return [];
             }
+            // ملف ثنائي متنكر بصيغة csv (ZIP أو OLE قديم)
+            if (str_starts_with($firstLine, "PK\x03\x04") || str_starts_with($firstLine, "\xD0\xCF\x11\xE0")) {
+                fclose($handle);
+                $this->parseError = 'unreadable';
+                return [];
+            }
             $firstLine = preg_replace('/^\xEF\xBB\xBF/', '', $firstLine);
             $delimiter = (substr_count($firstLine, ';') > substr_count($firstLine, ',')) ? ';' : ',';
             rewind($handle);
@@ -729,11 +766,323 @@ class ImportController extends Controller
                 if (!empty($data[0])) {
                     $data[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)$data[0]);
                 }
+                // ملفات CSV عربية قديمة بترميز Windows-1256
+                foreach ($data as $i => $cell) {
+                    $cell = (string)$cell;
+                    if ($cell !== '' && !mb_check_encoding($cell, 'UTF-8')) {
+                        $data[$i] = mb_convert_encoding($cell, 'UTF-8', 'Windows-1256');
+                    }
+                }
                 $rows[] = $data;
             }
             fclose($handle);
         }
         return $rows;
+    }
+
+    /** هل تبدو العناوين محتوى ثنائياً تالفاً؟ */
+    private function looksBinary(array $headers): bool
+    {
+        foreach ($headers as $h) {
+            $h = (string)$h;
+            if ($h === '') continue;
+            if (str_contains($h, '[Content_Types]') || str_contains($h, "\0")) {
+                return true;
+            }
+            // نسبة عالية من محارف التحكم أو علامات الاستبدال
+            $len = mb_strlen($h);
+            if ($len > 0) {
+                $bad = preg_match_all('/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFD}]/u', $h);
+                if ($bad !== false && $bad / max(1, $len) > 0.2) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * قارئ XLSX أصلي بدون مكتبات: ZipArchive + SimpleXML.
+     * يقرأ الورقة النشطة (أو الأولى)، النصوص المشتركة والمضمنة،
+     * القيم المخزنة للصيغ، ويحوّل التواريخ من الرقم التسلسلي.
+     */
+    private function parseXlsxNative(string $path): array
+    {
+        if (!class_exists('ZipArchive') || !class_exists('SimpleXMLElement')) {
+            return [];
+        }
+        $zip = new ZipArchive();
+        if ($zip->open($path) !== true) {
+            return [];
+        }
+
+        try {
+            $workbook = $this->xlsxXml($zip, 'xl/workbook.xml');
+            if ($workbook === null) {
+                return [];
+            }
+
+            // نظام تاريخ 1904؟
+            $date1904 = false;
+            foreach ($this->xlsxQuery($workbook, '//m:workbookPr') as $pr) {
+                $v = strtolower((string)($pr['date1904'] ?? ''));
+                $date1904 = in_array($v, ['1', 'true'], true);
+            }
+
+            // تحديد الورقة النشطة ثم مسارها من العلاقات
+            $activeTab = 0;
+            foreach ($this->xlsxQuery($workbook, '//m:workbookView') as $view) {
+                $activeTab = max(0, (int)($view['activeTab'] ?? 0));
+                break;
+            }
+            $sheets = $this->xlsxQuery($workbook, '//m:sheets/m:sheet');
+            if ($sheets === []) {
+                return [];
+            }
+            $sheetEl = $sheets[min($activeTab, count($sheets) - 1)];
+
+            $sheetPath = null;
+            // مساحة اسم العلاقات قد تُعلن على الجذر أو على عنصر الورقة نفسه
+            $rid = '';
+            $relNsCandidates = array_unique(array_filter([
+                $workbook->getNamespaces(true)['r'] ?? null,
+                $sheetEl->getNamespaces(true)['r'] ?? null,
+                'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+            ]));
+            foreach ($relNsCandidates as $relNs) {
+                $rid = (string)($sheetEl->attributes($relNs)['id'] ?? '');
+                if ($rid !== '') break;
+            }
+            $rels = $this->xlsxXml($zip, 'xl/_rels/workbook.xml.rels');
+            if ($rels !== null && $rid !== '') {
+                foreach ($this->xlsxQuery($rels, '//m:Relationship') as $rel) {
+                    if ((string)($rel['Id'] ?? '') === $rid) {
+                        $target = ltrim((string)($rel['Target'] ?? ''), '/');
+                        $sheetPath = str_starts_with($target, 'xl/') ? $target : 'xl/' . $target;
+                        break;
+                    }
+                }
+            }
+            if ($sheetPath === null || $zip->locateName($sheetPath) === false) {
+                $sheetPath = 'xl/worksheets/sheet1.xml';
+            }
+            $sheet = $this->xlsxXml($zip, $sheetPath);
+            if ($sheet === null) {
+                return [];
+            }
+
+            // النصوص المشتركة
+            $shared = [];
+            $sharedXml = $this->xlsxXml($zip, 'xl/sharedStrings.xml');
+            if ($sharedXml !== null) {
+                foreach ($this->xlsxQuery($sharedXml, '//m:si') as $si) {
+                    $shared[] = $this->xlsxText($si);
+                    if (count($shared) >= 100000) break;
+                }
+            }
+
+            // أنماط التواريخ من styles.xml
+            $dateStyles = $this->xlsxDateStyles($zip);
+
+            $rows = [];
+            foreach ($this->xlsxQuery($sheet, '//m:sheetData/m:row') as $rowEl) {
+                $rowNum = (int)($rowEl['r'] ?? (count($rows) + 1));
+                if ($rowNum < 1 || $rowNum > 2100) {
+                    if ($rowNum > 2100) break;
+                    continue;
+                }
+                $cells = [];
+                foreach ($this->xlsxQuery($rowEl, 'm:c') as $c) {
+                    $col = $this->xlsxColIndex((string)($c['r'] ?? ''));
+                    if ($col < 0 || $col > 40) continue;
+                    $cells[$col] = $this->xlsxCellValue($c, $shared, $dateStyles, $date1904);
+                }
+                if ($cells === []) {
+                    $rows[$rowNum] = [];
+                    continue;
+                }
+                $line = array_fill(0, max(array_keys($cells)) + 1, '');
+                foreach ($cells as $i => $v) {
+                    $line[$i] = $v;
+                }
+                $rows[$rowNum] = $line;
+            }
+        } catch (Throwable $e) {
+            return [];
+        } finally {
+            $zip->close();
+        }
+
+        if ($rows === []) {
+            return [];
+        }
+        ksort($rows);
+        $rows = array_values($rows);
+        // حذف الصفوف الفارغة من البداية والنهاية
+        while ($rows !== [] && count(array_filter($rows[0], fn($v) => trim((string)$v) !== '')) === 0) {
+            array_shift($rows);
+        }
+        while ($rows !== [] && count(array_filter(end($rows), fn($v) => trim((string)$v) !== '')) === 0) {
+            array_pop($rows);
+        }
+        return $rows;
+    }
+
+    /** قراءة XML من داخل ملف XLSX مع حد حجم وحماية من الكيانات الخارجية */
+    private function xlsxXml(ZipArchive $zip, string $name): ?SimpleXMLElement
+    {
+        $idx = $zip->locateName($name);
+        if ($idx === false) {
+            return null;
+        }
+        $stat = $zip->statIndex($idx);
+        if ($stat === false || (int)($stat['size'] ?? 0) > 20 * 1024 * 1024) {
+            return null;
+        }
+        $xml = $zip->getFromIndex($idx);
+        if ($xml === false || trim($xml) === '') {
+            return null;
+        }
+        $prev = libxml_use_internal_errors(true);
+        $el = simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+        return $el === false ? null : $el;
+    }
+
+    /** XPath بمساحة الاسم الرئيسية للملف إن وجدت */
+    private function xlsxQuery(SimpleXMLElement $el, string $expr): array
+    {
+        $ns = $el->getNamespaces(true);
+        $main = $ns[''] ?? null;
+        if ($main) {
+            $el->registerXPathNamespace('m', $main);
+        } else {
+            $expr = str_replace('m:', '', $expr);
+        }
+        $res = $el->xpath($expr);
+        return $res === false ? [] : $res;
+    }
+
+    /** جمع نصوص t داخل عنصر (نص مشترك/مضمن) مع تجاهل النطق الصوتي rPh */
+    private function xlsxText(SimpleXMLElement $el): string
+    {
+        $out = '';
+        $mainNs = $el->getNamespaces(true)[''] ?? null;
+        $children = $mainNs ? $el->children($mainNs) : $el->children();
+        foreach ($children as $child) {
+            $name = $child->getName();
+            if ($name === 'rPh') {
+                continue;
+            }
+            if ($name === 't') {
+                $out .= (string)$child;
+            } else {
+                $out .= $this->xlsxText($child);
+            }
+        }
+        return $out;
+    }
+
+    /** مؤشر عمود صفري من مرجع خلية مثل BC12 */
+    private function xlsxColIndex(string $ref): int
+    {
+        if (!preg_match('/^([A-Z]+)/i', $ref, $m)) {
+            return -1;
+        }
+        $col = 0;
+        foreach (str_split(strtoupper($m[1])) as $ch) {
+            $col = $col * 26 + (ord($ch) - 64);
+        }
+        return $col - 1;
+    }
+
+    /** فهارس أنماط الخلايا التي تمثل تاريخاً */
+    private function xlsxDateStyles(ZipArchive $zip): array
+    {
+        $styles = $this->xlsxXml($zip, 'xl/styles.xml');
+        if ($styles === null) {
+            return [];
+        }
+        $custom = [];
+        foreach ($this->xlsxQuery($styles, '//m:numFmts/m:numFmt') as $fmt) {
+            $custom[(int)($fmt['numFmtId'] ?? 0)] = (string)($fmt['formatCode'] ?? '');
+        }
+        $builtinDate = [14,15,16,17,18,19,20,21,22,27,28,29,30,31,32,33,34,35,36,45,46,47,50,57];
+        $dateStyles = [];
+        $xfs = $this->xlsxQuery($styles, '//m:cellXfs/m:xf');
+        foreach ($xfs as $i => $xf) {
+            $id = (int)($xf['numFmtId'] ?? 0);
+            if (in_array($id, $builtinDate, true)) {
+                $dateStyles[$i] = true;
+                continue;
+            }
+            if (isset($custom[$id])) {
+                // إزالة النصوص المقتبسة والأقسام الملونة قبل الفحص
+                $code = preg_replace('/"[^"]*"/', '', $custom[$id]);
+                $code = preg_replace('/\[[^\]]*\]/', '', (string)$code);
+                if (preg_match('/(yyyy|yy|dd|hh|ss|m{1,4}[\/\-.]|[\/\-.]m{1,4}|d{1,2}[\/\-.])/i', (string)$code)) {
+                    $dateStyles[$i] = true;
+                }
+            }
+        }
+        return $dateStyles;
+    }
+
+    private function xlsxCellValue(SimpleXMLElement $c, array $shared, array $dateStyles, bool $date1904): string
+    {
+        $type = (string)($c['t'] ?? 'n');
+
+        if ($type === 'inlineStr') {
+            foreach ($this->xlsxQuery($c, 'm:is') as $is) {
+                return $this->xlsxText($is);
+            }
+            return '';
+        }
+
+        $v = null;
+        foreach ($this->xlsxQuery($c, 'm:v') as $vEl) {
+            $v = (string)$vEl;
+            break;
+        }
+        if ($v === null) {
+            return ''; // صيغة بدون قيمة مخزنة أو خلية فارغة
+        }
+
+        switch ($type) {
+            case 's':
+                return $shared[(int)$v] ?? '';
+            case 'str':
+                return $v;
+            case 'b':
+                return ($v === '1' || strtolower($v) === 'true') ? 'TRUE' : 'FALSE';
+            case 'e':
+                return '';
+            case 'd':
+                return substr($v, 0, 10);
+            default:
+                $styleIdx = isset($c['s']) ? (int)$c['s'] : -1;
+                if ($styleIdx >= 0 && isset($dateStyles[$styleIdx]) && is_numeric($v)) {
+                    return $this->excelSerialToDate((float)$v, $date1904);
+                }
+                // أعداد صحيحة مخزنة كعشرية: 123.0 تصبح 123
+                if (preg_match('/^-?\d+\.0+$/', $v)) {
+                    return substr($v, 0, strpos($v, '.'));
+                }
+                return $v;
+        }
+    }
+
+    /** تحويل الرقم التسلسلي لتاريخ Excel إلى Y-m-d */
+    private function excelSerialToDate(float $serial, bool $date1904 = false): string
+    {
+        if ($serial <= 0) {
+            return '';
+        }
+        $base = $date1904 ? '1904-01-01' : '1899-12-30';
+        $days = (int)floor($serial);
+        $ts = strtotime($base . ' +' . $days . ' days');
+        return $ts ? date('Y-m-d', $ts) : '';
     }
 
     private function normalizeHeader(string $h): string
@@ -784,6 +1133,10 @@ class ImportController extends Controller
     {
         $val = trim($val);
         if ($val === '') return '';
+        // رقم تسلسلي لتاريخ Excel وصل بدون تنسيق تاريخ
+        if (is_numeric($val) && (float)$val > 20000 && (float)$val < 80000) {
+            return $this->excelSerialToDate((float)$val);
+        }
         $ts = strtotime($val);
         return $ts ? date('Y-m-d', $ts) : '';
     }
