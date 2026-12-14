@@ -1,4 +1,9 @@
 <?php require APPROOT . '/views/layouts/header.php'; ?>
+<?php
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+    require_once APPROOT . '/models/DeviceSpec.php';
+}
+?>
 
 <?php
 $lab       = $data['lab'];
@@ -74,6 +79,9 @@ $fields = [
               ?>
               <tr>
                 <td class="fw-bold"><?= htmlspecialchars((string)$g->device_type, ENT_QUOTES, 'UTF-8') ?>
+                  <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
+                    <div class="mt-1 fw-normal"><?= DeviceSpec::tierBadgeHtml($g) ?></div>
+                  <?php endif; ?>
                   <?php if (!empty($g->software)): ?>
                     <div class="small text-muted fw-normal"><?= htmlspecialchars((string)$g->software, ENT_QUOTES, 'UTF-8') ?></div>
                   <?php endif; ?>

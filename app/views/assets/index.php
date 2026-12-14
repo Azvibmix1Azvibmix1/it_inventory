@@ -124,6 +124,7 @@ $specPrintParams = array_filter([
   'cq' => $catalogFilters['q'] ?? '', 'cbrand' => $catalogFilters['brand'] ?? '',
   'cram' => $catalogFilters['ram'] ?? '', 'cos' => $catalogFilters['os'] ?? '',
   'ccpu' => $catalogFilters['cpu'] ?? '', 'cusage' => $catalogFilters['usage'] ?? '',
+  'ctier' => $catalogFilters['tier'] ?? '',
 ], fn($v) => $v !== '');
 $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
@@ -247,6 +248,12 @@ $statusOptions = [
           <option value="assets" <?= ($catalogFilters['usage'] ?? '') === 'assets' ? 'selected' : '' ?>><?= t('specs_usage_assets_only') ?></option>
           <option value="unused" <?= ($catalogFilters['usage'] ?? '') === 'unused' ? 'selected' : '' ?>><?= t('specs_usage_unused') ?></option>
         </select>
+        <select class="form-select select-soft" style="width:auto;min-width:140px" name="ctier">
+          <option value=""><?= t('specs_filter_tier') ?></option>
+          <?php foreach (['modern', 'mid', 'old', 'unknown'] as $tierOpt): ?>
+            <option value="<?= $tierOpt ?>" <?= ($catalogFilters['tier'] ?? '') === $tierOpt ? 'selected' : '' ?>><?= t('specs_tier_' . $tierOpt) ?></option>
+          <?php endforeach; ?>
+        </select>
         <button class="btn btn-primary btn-soft" type="submit">
           <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
         </button>
@@ -264,6 +271,37 @@ $statusOptions = [
       </form>
     </div>
   </div>
+
+  <?php $tierSummary = is_array($data['tier_summary'] ?? null) ? $data['tier_summary'] : []; ?>
+  <?php if (!empty($tierSummary)): ?>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3 no-print">
+    <span class="td-muted small fw-bold"><i class="bi bi-speedometer2 ms-1"></i><?= t('specs_tier_distribution') ?>:</span>
+    <?php
+      $tierChipMeta = ['modern' => 'ok', 'mid' => 'warn', 'old' => 'danger', 'unknown' => 'muted'];
+      $tierBaseParams = array_filter([
+        'cq' => $catalogFilters['q'] ?? '', 'cbrand' => $catalogFilters['brand'] ?? '',
+        'cram' => $catalogFilters['ram'] ?? '', 'cos' => $catalogFilters['os'] ?? '',
+        'ccpu' => $catalogFilters['cpu'] ?? '', 'cusage' => $catalogFilters['usage'] ?? '',
+      ], fn($v) => $v !== '');
+    ?>
+    <?php foreach ($tierChipMeta as $tierKey => $tierCls): ?>
+      <?php
+        $isActiveTier = (($catalogFilters['tier'] ?? '') === $tierKey);
+        $chipParams = $tierBaseParams;
+        if (!$isActiveTier) $chipParams['ctier'] = $tierKey;
+        $chipHref = 'index.php?page=assets/index&view=catalog'
+          . (!empty($chipParams) ? '&' . http_build_query($chipParams) : '');
+      ?>
+      <a href="<?= h($chipHref) ?>" class="badgex <?= $tierCls ?> text-decoration-none"
+         <?= $isActiveTier ? 'style="outline:2px solid currentColor;outline-offset:1px"' : '' ?>
+         title="<?= t('specs_tier_filter_hint') ?>">
+        <?= t('specs_tier_' . $tierKey) ?>:
+        <?= (int)($tierSummary[$tierKey]['cards'] ?? 0) ?> <?= t('specs_results') ?>
+        · <?= (int)($tierSummary[$tierKey]['devices'] ?? 0) ?> <?= t('specs_usage_devices') ?>
+      </a>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
 
   <?php
     $similarGroups = is_array($data['similar_groups'] ?? null) ? $data['similar_groups'] : [];
@@ -431,6 +469,9 @@ $statusOptions = [
                            title="<?= t('specs_merge_select') ?>" aria-label="<?= t('specs_merge_select') ?>">
                   <?php endif; ?>
                   <?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?>
+                  <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
+                    <div class="mt-1"><?= DeviceSpec::tierBadgeHtml($sp) ?></div>
+                  <?php endif; ?>
                   <?php if (!empty($sp->notes)): ?><div class="td-muted small fw-normal"><?= h($sp->notes) ?></div><?php endif; ?>
                 </td>
                 <td><?= h(($sp->brand ?? '') !== '' ? $sp->brand : '—') ?></td>
@@ -496,6 +537,9 @@ $statusOptions = [
                 <?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?>
               </div>
               <div class="td-muted small"><?= h(trim((string)($sp->brand ?? '') . ' • ' . (string)($sp->type ?? ''), ' •')) ?></div>
+              <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
+                <div class="mt-1"><?= DeviceSpec::tierBadgeHtml($sp) ?></div>
+              <?php endif; ?>
             </div>
             <div class="d-inline-flex gap-1 no-print">
               <?php if ($canEditSpec): ?>

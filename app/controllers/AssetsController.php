@@ -98,6 +98,7 @@ class AssetsController extends Controller
     $catalogQ  = trim((string)($_GET['cq'] ?? ($_GET['q'] ?? '')));
     $catalogFilters = $this->catalogFiltersFromRequest();
     $specs     = [];
+    $tierSummary = [];
     $similarGroups = [];
     $specOptions = ['brand' => [], 'ram' => [], 'os' => []];
     $specsOk   = false;
@@ -123,6 +124,10 @@ class AssetsController extends Controller
       }
       $specs   = $this->filterSpecs($allSpecs, $catalogFilters);
       $specsOk = $this->deviceSpecModel() !== null;
+      $specModel = $this->deviceSpecModel();
+      if ($specModel && method_exists($specModel, 'tierSummary')) {
+        try { $tierSummary = $specModel->tierSummary($allSpecs); } catch (Throwable $e) { $tierSummary = []; }
+      }
     }
 
     $data = [
@@ -144,6 +149,7 @@ class AssetsController extends Controller
       'can_edit_spec'   => !function_exists('can') || can('assets.edit'),
       'can_delete_spec' => !function_exists('can') || can('assets.delete'),
       'similar_groups'  => $similarGroups,
+      'tier_summary'    => $tierSummary,
     ];
 
     $this->view('assets/index', $data);
@@ -930,6 +936,8 @@ class AssetsController extends Controller
   {
     $usage = trim((string)($_GET['cusage'] ?? ''));
     if (!in_array($usage, ['labs', 'assets', 'unused'], true)) $usage = '';
+    $tier = trim((string)($_GET['ctier'] ?? ''));
+    if (!in_array($tier, ['modern', 'mid', 'old', 'unknown'], true)) $tier = '';
     return [
       'q'     => trim((string)($_GET['cq'] ?? ($_GET['q'] ?? ''))),
       'brand' => trim((string)($_GET['cbrand'] ?? '')),
@@ -937,6 +945,7 @@ class AssetsController extends Controller
       'os'    => trim((string)($_GET['cos'] ?? '')),
       'cpu'   => trim((string)($_GET['ccpu'] ?? '')),
       'usage' => $usage,
+      'tier'  => $tier,
     ];
   }
 
@@ -973,6 +982,12 @@ class AssetsController extends Controller
       }
       if (($f['cpu'] ?? '') !== ''
           && mb_strpos(mb_strtolower((string)($sp->cpu ?? '')), mb_strtolower($f['cpu'])) === false) return false;
+      if (($f['tier'] ?? '') !== '') {
+        $model = $this->deviceSpecModel();
+        $tier = ($model && method_exists($model, 'tierFor'))
+          ? $model->tierFor($sp)['tier'] : 'unknown';
+        if ($tier !== $f['tier']) return false;
+      }
       $usage = $f['usage'] ?? '';
       if ($usage === 'labs' && (int)($sp->groups_count ?? 0) <= 0) return false;
       if ($usage === 'assets' && (int)($sp->assets_count ?? 0) <= 0) return false;

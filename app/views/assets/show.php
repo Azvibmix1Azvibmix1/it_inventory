@@ -3,6 +3,10 @@
 
 require_once APPROOT . '/views/layouts/header.php';
 
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+  require_once APPROOT . '/models/DeviceSpec.php';
+}
+
 if (!function_exists('h')) {
   function h($v): string {
     return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
@@ -274,6 +278,9 @@ $bm = trim($brand . ' ' . $model);
     <div class="card-header d-flex align-items-center gap-2">
       <i class="bi bi-cpu text-primary"></i>
       <span><?= t('specs_section_title') ?></span>
+      <?php if ($hasSpecs && class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
+        <?= DeviceSpec::tierBadgeHtml($specValues) ?>
+      <?php endif; ?>
       <?php if ($specCardName !== ''): ?>
         <span class="badgex muted ms-auto">
           <i class="bi bi-collection"></i> <?= t('specs_catalog_card') ?>: <?= h($specCardName) ?>
