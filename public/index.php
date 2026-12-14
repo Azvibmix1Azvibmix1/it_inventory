@@ -376,6 +376,20 @@ $routes = [
   'import/mapping'  => [ImportController::class, 'mapping'],
   'import/mapping_delete' => [ImportController::class, 'deleteMappingTemplate'],
 
+  // Labs (المعامل ومجموعات الأجهزة)
+  'labs'               => [LabsController::class, 'index'],
+  'labs/index'         => [LabsController::class, 'index'],
+  'labs/show'          => [LabsController::class, 'show'],
+  'labs/save'          => [LabsController::class, 'save'],
+  'labs/delete'        => [LabsController::class, 'delete'],
+  'labs/group_save'    => [LabsController::class, 'groupSave'],
+  'labs/group_delete'  => [LabsController::class, 'groupDelete'],
+  'labs/group_adjust'  => [LabsController::class, 'groupAdjust'],
+  'labs/export_csv'    => [LabsController::class, 'exportCsv'],
+  'labs/import_preview'=> [LabsController::class, 'importPreview'],
+  'labs/import_commit' => [LabsController::class, 'importCommit'],
+  'labs/import_clear'  => [LabsController::class, 'importClear'],
+
   // Software Licenses (تراخيص البرامج)
   'licenses'          => [LicensesController::class, 'index'],
   'licenses/index'    => [LicensesController::class, 'index'],

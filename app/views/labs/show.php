@@ -1,0 +1,190 @@
+<?php require APPROOT . '/views/layouts/header.php'; ?>
+
+<?php
+$lab       = $data['lab'];
+$groups    = $data['groups'] ?? [];
+$locations = $data['locations'] ?? [];
+$canCreate = function_exists('can') ? can('labs.create') : false;
+$canEdit   = function_exists('can') ? can('labs.edit') : false;
+$canDelete = function_exists('can') ? can('labs.delete') : false;
+$fields = [
+    'device_type' => 'labs_f_device_type', 'cpu' => 'labs_f_cpu', 'gpu' => 'labs_f_gpu',
+    'ram' => 'labs_f_ram', 'storage' => 'labs_f_storage', 'psu' => 'labs_f_psu',
+    'os' => 'labs_f_os', 'network' => 'labs_f_network', 'device_count' => 'labs_f_device_count',
+    'monitor_type' => 'labs_f_monitor_type', 'monitor_count' => 'labs_f_monitor_count',
+    'upgrade_status' => 'labs_f_upgrade', 'windows' => 'labs_f_windows',
+    'software' => 'labs_f_software', 'notes' => 'labs_notes',
+];
+?>
+
+<div class="page-wrap">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title"><i class="bi bi-easel2 text-primary"></i>
+        <?= htmlspecialchars((string)$lab->name, ENT_QUOTES, 'UTF-8') ?></h1>
+      <div class="page-sub">
+        <?= htmlspecialchars((string)$lab->campus, ENT_QUOTES, 'UTF-8') ?>
+        <?php if (!empty($lab->location_name)): ?>
+          · <?= htmlspecialchars((string)$lab->location_name, ENT_QUOTES, 'UTF-8') ?>
+        <?php endif; ?>
+        · <?= t('labs_lab_totals', ['devices' => (int)$lab->devices_total, 'monitors' => (int)$lab->monitors_total]) ?>
+      </div>
+      <?php if (!empty($lab->notes)): ?>
+        <div class="small text-muted mt-1"><?= nl2br(htmlspecialchars((string)$lab->notes, ENT_QUOTES, 'UTF-8')) ?></div>
+      <?php endif; ?>
+    </div>
+    <div class="page-actions">
+      <a href="index.php?page=labs/index" class="btn btn-light border">
+        <i class="bi bi-arrow-right"></i> <?= t('labs_back') ?>
+      </a>
+      <?php if ($canCreate): ?>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#groupFormModal">
+          <i class="bi bi-plus-lg"></i> <?= t('labs_group_add') ?>
+        </button>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <?php if (function_exists('flash')) { flash('labs_msg'); } ?>
+
+  <div class="cardx">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr>
+          <th><?= t('labs_f_device_type') ?></th>
+          <th><?= t('labs_specs') ?></th>
+          <th class="text-center"><?= t('labs_f_device_count') ?></th>
+          <th><?= t('labs_f_monitor_type') ?></th>
+          <th class="text-center"><?= t('labs_f_monitor_count') ?></th>
+          <th><?= t('labs_f_upgrade') ?></th>
+          <th class="text-center"><?= t('labs_actions') ?></th>
+        </tr></thead>
+        <tbody>
+          <?php if (empty($groups)): ?>
+            <tr><td colspan="7" class="text-center py-5 text-muted">
+              <i class="bi bi-collection fs-1 d-block mb-2 opacity-50"></i><?= t('labs_groups_empty') ?>
+            </td></tr>
+          <?php else: ?>
+            <?php foreach ($groups as $g): ?>
+              <?php
+                $specs = array_filter([
+                    $g->cpu, $g->gpu, $g->ram, $g->storage, $g->psu, $g->os, $g->network, $g->windows,
+                ], fn($v) => trim((string)$v) !== '');
+              ?>
+              <tr>
+                <td class="fw-bold"><?= htmlspecialchars((string)$g->device_type, ENT_QUOTES, 'UTF-8') ?>
+                  <?php if (!empty($g->software)): ?>
+                    <div class="small text-muted fw-normal"><?= htmlspecialchars((string)$g->software, ENT_QUOTES, 'UTF-8') ?></div>
+                  <?php endif; ?>
+                  <?php if (!empty($g->notes)): ?>
+                    <div class="small text-muted fw-normal"><?= htmlspecialchars((string)$g->notes, ENT_QUOTES, 'UTF-8') ?></div>
+                  <?php endif; ?>
+                </td>
+                <td class="small text-muted"><?= htmlspecialchars(implode(' · ', $specs), ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="text-center text-nowrap">
+                  <?php if ($canEdit): ?>
+                    <form method="POST" action="index.php?page=labs/group_adjust" class="d-inline">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="group_id" value="<?= (int)$g->id ?>">
+                      <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">
+                      <input type="hidden" name="delta" value="-1">
+                      <button type="submit" class="btn btn-sm btn-light border" title="-1"><i class="bi bi-dash"></i></button>
+                    </form>
+                  <?php endif; ?>
+                  <span class="badge bg-success-subtle text-success border fs-6"><?= (int)$g->device_count ?></span>
+                  <?php if ($canEdit): ?>
+                    <form method="POST" action="index.php?page=labs/group_adjust" class="d-inline">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="group_id" value="<?= (int)$g->id ?>">
+                      <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">
+                      <input type="hidden" name="delta" value="1">
+                      <button type="submit" class="btn btn-sm btn-light border" title="+1"><i class="bi bi-plus"></i></button>
+                    </form>
+                  <?php endif; ?>
+                </td>
+                <td><?= htmlspecialchars((string)($g->monitor_type ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="text-center"><span class="badge bg-info-subtle text-info border"><?= (int)$g->monitor_count ?></span></td>
+                <td><?= htmlspecialchars((string)($g->upgrade_status ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="text-center text-nowrap">
+                  <?php if ($canEdit): ?>
+                    <button type="button" class="btn btn-sm btn-light border" title="<?= t('labs_edit') ?>"
+                            data-bs-toggle="modal" data-bs-target="#groupFormModal"
+                            <?php foreach (array_keys($fields) as $f): ?>
+                              data-g-<?= str_replace('_', '-', $f) ?>="<?= htmlspecialchars((string)($g->$f ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            <?php endforeach; ?>
+                            data-g-id="<?= (int)$g->id ?>">
+                      <i class="bi bi-pencil"></i>
+                    </button>
+                  <?php endif; ?>
+                  <?php if ($canDelete): ?>
+                    <form method="POST" action="index.php?page=labs/group_delete" class="d-inline"
+                          onsubmit="return confirm('<?= t('labs_group_delete_confirm') ?>')">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="group_id" value="<?= (int)$g->id ?>">
+                      <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">
+                      <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= t('labs_delete') ?>">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          <?php endif; ?>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<?php if ($canCreate || $canEdit): ?>
+<div class="modal fade" id="groupFormModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <form method="POST" action="index.php?page=labs/group_save" class="modal-content">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="group_id" id="groupFormId" value="0">
+      <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">
+      <div class="modal-header">
+        <h5 class="modal-title" id="groupFormTitle"><?= t('labs_group_add') ?></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('labs_close') ?>"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <?php foreach ($fields as $f => $key): ?>
+            <div class="<?= in_array($f, ['software', 'notes'], true) ? 'col-12' : 'col-md-6' ?>">
+              <label class="form-label fw-bold"><?= t($key) ?><?= $f === 'device_type' ? ' *' : '' ?></label>
+              <?php if (in_array($f, ['software', 'notes'], true)): ?>
+                <textarea name="<?= $f ?>" id="gf_<?= $f ?>" class="form-control" rows="2"></textarea>
+              <?php elseif (in_array($f, ['device_count', 'monitor_count'], true)): ?>
+                <input type="number" name="<?= $f ?>" id="gf_<?= $f ?>" class="form-control" min="0" value="0">
+              <?php else: ?>
+                <input type="text" name="<?= $f ?>" id="gf_<?= $f ?>" class="form-control" maxlength="190"
+                       <?= $f === 'device_type' ? 'required' : '' ?>>
+              <?php endif; ?>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('labs_cancel') ?></button>
+        <button type="submit" class="btn btn-primary"><?= t('labs_save') ?></button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+document.getElementById('groupFormModal')?.addEventListener('show.bs.modal', function (e) {
+  var b = e.relatedTarget;
+  var isEdit = b && b.dataset.gId;
+  document.getElementById('groupFormId').value = isEdit ? b.dataset.gId : 0;
+  <?php foreach (array_keys($fields) as $f): ?>
+  document.getElementById('gf_<?= $f ?>').value = isEdit
+    ? (b.dataset['g<?= str_replace(' ', '', ucwords(str_replace('_', ' ', $f))) ?>'] || '')
+    : <?= in_array($f, ['device_count', 'monitor_count'], true) ? '0' : "''" ?>;
+  <?php endforeach; ?>
+  document.getElementById('groupFormTitle').textContent = isEdit ? '<?= t('labs_group_edit') ?>' : '<?= t('labs_group_add') ?>';
+});
+</script>
+<?php endif; ?>
+
+<?php require APPROOT . '/views/layouts/footer.php'; ?>

@@ -20,6 +20,7 @@ $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true)
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
 $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
 $canLicenses   = $logged && (function_exists('can') ? can('licenses.view') : false);
+$canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canStocktake  = $logged && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
 $canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
@@ -101,6 +102,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'spareparts') === 0 || strpos($k, 'spare_parts') === 0) return t('section.spare_parts');
     if (strpos($k, 'tickets') === 0)    return t('section.tickets');
     if (strpos($k, 'licenses') === 0)   return t('section.licenses');
+    if (strpos($k, 'labs') === 0)       return t('section.labs');
     if (strpos($k, 'stocktake') === 0)  return t('section.stocktake');
     if (strpos($k, 'import') === 0)     return t('section.import');
     if (strpos($k, 'locations') === 0)  return t('section.locations');
@@ -473,6 +475,12 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         </button>
       <?php endif; ?>
 
+      <?php if ($canLabs): ?>
+        <button class="rail-btn<?= activeClass('labs') ?>" title="<?= t('nav.labs') ?>" onclick="location.href='index.php?page=labs/index'">
+          <i class="bi bi-easel2"></i>
+        </button>
+      <?php endif; ?>
+
       <?php if ($canStocktake): ?>
         <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick="location.href='index.php?page=stocktake/index'">
           <i class="bi bi-qr-code-scan"></i>
@@ -620,6 +628,12 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
         <?php if ($canLicenses): ?>
           <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج">
             <div class="l"><i class="bi bi-patch-check"></i><span><?= t('nav.licenses') ?></span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if ($canLabs): ?>
+          <a class="<?= activeClass('labs') ?>" href="index.php?page=labs/index" data-label="المعامل مجموعات الأجهزة">
+            <div class="l"><i class="bi bi-easel2"></i><span><?= t('nav.labs') ?></span></div>
           </a>
         <?php endif; ?>
 
