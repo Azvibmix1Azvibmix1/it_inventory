@@ -1857,4 +1857,8 @@ return [
     'specs_preset_name_required' => 'اكتب اسماً لقالب الفلتر.',
     'specs_preset_empty_filters' => 'طبّق فلتراً واحداً على الأقل قبل الحفظ.',
     'specs_preset_limit' => 'وصلت للحد الأقصى (20 قالباً)، احذف قالباً أولاً.',
+    'specs_export' => 'تصدير Excel',
+    'specs_export_score' => 'درجة القوة (/100)',
+    'specs_export_campuses' => 'المقرات',
+    'specs_export_log' => 'تصدير كتالوج المواصفات ({format}) — {count} بطاقة بالفلاتر الحالية',
 ];

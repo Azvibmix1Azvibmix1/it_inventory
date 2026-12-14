@@ -132,6 +132,7 @@ foreach ($catalogParamMap as $param => $key) {
   if ($v !== '' && !($key === 'sort' && $v === 'name')) $specPrintParams[$param] = $v;
 }
 $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
+$specExportHref = 'index.php?page=assets/spec_export' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 
 // رابط تصدير CSV (يحافظ على الفلاتر)
@@ -166,6 +167,9 @@ $statusOptions = [
       <?php if ($viewMode === 'catalog'): ?>
         <a href="<?= h($specPrintHref) ?>" target="_blank" class="btn btn-light border btn-soft">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
+        </a>
+        <a href="<?= h($specExportHref) ?>" class="btn btn-success btn-soft">
+          <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('specs_export') ?>
         </a>
       <?php endif; ?>
       <?php if ($viewMode === 'catalog' && $canCreateSpec): ?>
@@ -286,6 +290,9 @@ $statusOptions = [
         </a>
         <a class="btn btn-outline-primary btn-soft" href="<?= h($specPrintHref) ?>" target="_blank">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
+        </a>
+        <a class="btn btn-outline-success btn-soft" href="<?= h($specExportHref) ?>">
+          <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('specs_export') ?>
         </a>
         <?php if ($canCreateSpec): ?>
           <button type="button" class="btn btn-success btn-soft" data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="{}">

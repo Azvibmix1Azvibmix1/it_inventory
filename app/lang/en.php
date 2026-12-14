@@ -1857,4 +1857,8 @@ return [
     'specs_preset_name_required' => 'Enter a name for the filter preset.',
     'specs_preset_empty_filters' => 'Apply at least one filter before saving.',
     'specs_preset_limit' => 'Preset limit reached (20), delete one first.',
+    'specs_export' => 'Export Excel',
+    'specs_export_score' => 'Power score (/100)',
+    'specs_export_campuses' => 'Campuses',
+    'specs_export_log' => 'Exported specs catalog ({format}) — {count} card(s) with current filters',
 ];
