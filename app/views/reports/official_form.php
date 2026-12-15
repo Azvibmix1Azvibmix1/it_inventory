@@ -187,46 +187,79 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
         <?php if (empty($labsByCampus)): ?>
           <div class="text-muted small mb-3"><?= t('official_no_labs') ?></div>
         <?php else: ?>
-          <input type="search" id="officialLabsSearch" class="form-control mb-2"
-                 placeholder="<?= h(t('official_labs_placeholder')) ?>" autocomplete="off">
-          <div id="officialLabsChips" class="d-flex flex-wrap gap-1 mb-2"></div>
-          <div id="officialLabsPicker" class="border rounded-3 p-2" style="max-height: 340px; overflow-y: auto;">
+          <div class="labs-picker" id="officialLabsPickerWrap">
+            <div class="labs-picker-search">
+              <i class="bi bi-search" aria-hidden="true"></i>
+              <input type="search" id="officialLabsSearch" class="form-control"
+                     placeholder="<?= h(t('official_labs_placeholder')) ?>" autocomplete="off">
+            </div>
+            <div class="labs-picker-summary" id="officialLabsSummary">
+              <div class="labs-picker-summary-main">
+                <span class="labs-picker-summary-text" id="officialLabsSummaryText"></span>
+                <div id="officialLabsChips" class="labs-picker-chips"></div>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline-secondary labs-picker-clear" id="officialLabsClear">
+                <i class="bi bi-x-lg" aria-hidden="true"></i> <?= t('official_labs_clear_all') ?>
+              </button>
+            </div>
+            <div id="officialLabsPicker" class="labs-picker-list">
+            <?php $campusIndex = 0; ?>
             <?php foreach ($labsByCampus as $campusName => $campusLabs): ?>
-              <div class="official-lab-campus mb-2" data-campus="<?= h($campusName) ?>">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-1 py-1">
-                  <span class="fw-bold small">
-                    <i class="bi bi-building text-primary ms-1"></i><?= h($campusName !== '' ? $campusName : '—') ?>
-                    <span class="text-muted fw-normal">(<?= count($campusLabs) ?>)</span>
-                  </span>
-                  <label class="form-check mb-0 small">
+              <?php
+                $campusIndex++;
+                $campusSelected = 0;
+                foreach ($campusLabs as $cl) {
+                    if (in_array((int)$cl['id'], $selectedLabIds, true)) { $campusSelected++; }
+                }
+                $campusOpen = $campusSelected > 0;
+              ?>
+              <section class="official-lab-campus labs-campus<?= $campusOpen ? ' is-open' : '' ?>" data-campus="<?= h($campusName) ?>">
+                <div class="labs-campus-head">
+                  <button type="button" class="labs-campus-toggle" aria-expanded="<?= $campusOpen ? 'true' : 'false' ?>"
+                          aria-controls="labsCampusBody<?= $campusIndex ?>">
+                    <i class="bi bi-chevron-down labs-campus-chevron" aria-hidden="true"></i>
+                    <i class="bi bi-building labs-campus-icon" aria-hidden="true"></i>
+                    <span class="labs-campus-name"><?= h($campusName !== '' ? $campusName : '—') ?></span>
+                    <span class="labs-campus-count"><?= h(str_replace('{count}', (string)count($campusLabs), t('official_labs_campus_count'))) ?></span>
+                    <span class="labs-campus-selected" data-selected-badge<?= $campusSelected ? '' : ' hidden' ?>><?= h(str_replace('{count}', (string)$campusSelected, t('official_labs_campus_selected'))) ?></span>
+                  </button>
+                  <label class="labs-select-all">
                     <input class="form-check-input official-lab-select-all" type="checkbox">
-                    <span class="form-check-label"><?= t('official_labs_select_all') ?></span>
+                    <span><?= t('official_labs_select_all') ?></span>
                   </label>
                 </div>
-                <div class="row g-1">
+                <div class="labs-campus-body" id="labsCampusBody<?= $campusIndex ?>"<?= $campusOpen ? '' : ' hidden' ?>>
+                  <div class="labs-grid">
                   <?php foreach ($campusLabs as $lab): ?>
-                    <div class="col-md-4 col-sm-6 official-lab-item"
-                         data-search="<?= h(mb_strtolower($lab['campus'] . ' ' . $lab['name'])) ?>">
-                      <label class="form-check border rounded-3 px-2 py-2 h-100 mb-0">
-                        <input class="form-check-input official-lab-check" type="checkbox" name="selected_lab_ids[]"
-                               id="officialLab<?= (int)$lab['id'] ?>" value="<?= (int)$lab['id'] ?>"
-                               data-name="<?= h($lab['name']) ?>" data-campus="<?= h($lab['campus']) ?>"
-                               <?= in_array((int)$lab['id'], $selectedLabIds, true) ? 'checked' : '' ?>>
-                        <span class="form-check-label fw-semibold"><?= h($lab['name']) ?></span>
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1">
+                    <?php $labChecked = in_array((int)$lab['id'], $selectedLabIds, true); ?>
+                    <label class="official-lab-item lab-card<?= $labChecked ? ' is-selected' : '' ?>"
+                           data-search="<?= h(mb_strtolower($lab['campus'] . ' ' . $lab['name'])) ?>">
+                      <input class="form-check-input official-lab-check" type="checkbox" name="selected_lab_ids[]"
+                             id="officialLab<?= (int)$lab['id'] ?>" value="<?= (int)$lab['id'] ?>"
+                             data-name="<?= h($lab['name']) ?>" data-campus="<?= h($lab['campus']) ?>"
+                             data-devices="<?= (int)$lab['devices_total'] ?>"
+                             <?= $labChecked ? 'checked' : '' ?>>
+                      <span class="lab-card-main">
+                        <span class="lab-card-name"><?= h($lab['name']) ?></span>
+                        <span class="lab-card-meta">
+                          <i class="bi bi-pc-display" aria-hidden="true"></i>
                           <?= h(str_replace('{count}', (string)(int)$lab['devices_total'], t('official_lab_devices'))) ?>
+                          <?php if (!empty($lab['missing'])): ?>
+                            <span class="lab-card-snapshot"><?= t('official_lab_saved_snapshot') ?></span>
+                          <?php endif; ?>
                         </span>
-                        <?php if (!empty($lab['missing'])): ?>
-                          <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><?= t('official_lab_saved_snapshot') ?></span>
-                        <?php endif; ?>
-                      </label>
-                    </div>
+                      </span>
+                      <span class="lab-card-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
+                    </label>
                   <?php endforeach; ?>
+                  </div>
                 </div>
-              </div>
+              </section>
             <?php endforeach; ?>
-            <div id="officialLabsNoMatch" class="text-muted small text-center py-3" style="display: none;">
-              <?= t('official_no_matching_labs') ?>
+            <div id="officialLabsNoMatch" class="labs-picker-empty" hidden>
+              <i class="bi bi-search" aria-hidden="true"></i>
+              <span><?= t('official_no_matching_labs') ?></span>
+            </div>
             </div>
           </div>
         <?php endif; ?>
@@ -386,8 +419,11 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
     }).join('؛ ');
   }
 
-  // ---- منتقي المعامل: بحث + تحديد الكل بالمقر + شرائح + تعبئة المقرات ----
+  // ---- منتقي المعامل: أكورديون مقرات + بحث + ملخص ثابت + شرائح ----
   var labsCountLabel = <?= json_encode(t('official_labs_selected'), JSON_UNESCAPED_UNICODE) ?>;
+  var labsSummaryLabel = <?= json_encode(t('official_labs_summary'), JSON_UNESCAPED_UNICODE) ?>;
+  var labsNoneLabel = <?= json_encode(t('official_labs_none_selected'), JSON_UNESCAPED_UNICODE) ?>;
+  var campusSelectedLabel = <?= json_encode(t('official_labs_campus_selected'), JSON_UNESCAPED_UNICODE) ?>;
 
   function syncCampusCheckbox(campus) {
     if (!campus) {
@@ -403,24 +439,61 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
     });
   }
 
+  function setCampusOpen(group, open) {
+    group.classList.toggle('is-open', open);
+    var body = group.querySelector('.labs-campus-body');
+    var toggle = group.querySelector('.labs-campus-toggle');
+    if (body) { body.hidden = !open; }
+    if (toggle) { toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  }
+
+  function visibleLabBoxes(group) {
+    return Array.prototype.slice.call(
+      group.querySelectorAll('.official-lab-item:not(.is-hidden) .official-lab-check')
+    );
+  }
+
   function refreshLabsPicker() {
     var selected = selectedLabBoxes();
     var countEl = document.getElementById('officialLabsCount');
     if (countEl) {
       countEl.textContent = labsCountLabel.replace('{count}', selected.length);
     }
+    // ملخص: معامل + أجهزة + مقرات
+    var devices = 0;
+    var campuses = [];
+    selected.forEach(function (box) {
+      devices += parseInt(box.getAttribute('data-devices') || '0', 10) || 0;
+      var campus = (box.getAttribute('data-campus') || '').trim();
+      if (campus && campuses.indexOf(campus) === -1) { campuses.push(campus); }
+    });
+    var summaryText = document.getElementById('officialLabsSummaryText');
+    if (summaryText) {
+      summaryText.textContent = selected.length === 0 ? labsNoneLabel : labsSummaryLabel
+        .replace('{labs}', selected.length)
+        .replace('{devices}', devices)
+        .replace('{campuses}', campuses.length);
+    }
+    var clearBtn = document.getElementById('officialLabsClear');
+    if (clearBtn) { clearBtn.disabled = selected.length === 0; }
+    var summary = document.getElementById('officialLabsSummary');
+    if (summary) { summary.classList.toggle('has-selection', selected.length > 0); }
+
     var chips = document.getElementById('officialLabsChips');
     if (chips) {
       chips.innerHTML = '';
       selected.forEach(function (box) {
         var chip = document.createElement('span');
-        chip.className = 'badge bg-primary-subtle text-primary-emphasis d-inline-flex align-items-center gap-1';
+        chip.className = 'labs-chip';
         var campus = (box.getAttribute('data-campus') || '').trim();
-        chip.textContent = (campus ? campus + ' — ' : '') + (box.getAttribute('data-name') || '');
+        var text = document.createElement('span');
+        text.textContent = (campus ? campus + ' — ' : '') + (box.getAttribute('data-name') || '');
+        chip.appendChild(text);
         var remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'btn-close btn-close-sm';
+        remove.className = 'labs-chip-remove';
         remove.setAttribute('aria-label', '×');
+        remove.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
         remove.addEventListener('click', function () {
           box.checked = false;
           syncCampusCheckbox(campus);
@@ -430,14 +503,24 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
         chips.appendChild(chip);
       });
     }
+
+    document.querySelectorAll('.official-lab-check').forEach(function (box) {
+      var card = box.closest('.lab-card');
+      if (card) { card.classList.toggle('is-selected', box.checked); }
+    });
+
     document.querySelectorAll('.official-lab-campus').forEach(function (group) {
-      var visible = Array.prototype.slice.call(
-        group.querySelectorAll('.official-lab-item:not([style*="display: none"]) .official-lab-check')
-      );
-      var all = group.querySelector('.official-lab-select-all');
-      if (!all) {
-        return;
+      var allBoxes = Array.prototype.slice.call(group.querySelectorAll('.official-lab-check'));
+      var selectedInCampus = allBoxes.filter(function (box) { return box.checked; }).length;
+      var badge = group.querySelector('[data-selected-badge]');
+      if (badge) {
+        badge.hidden = selectedInCampus === 0;
+        badge.textContent = campusSelectedLabel.replace('{count}', selectedInCampus);
       }
+      group.classList.toggle('has-selection', selectedInCampus > 0);
+      var all = group.querySelector('.official-lab-select-all');
+      if (!all) { return; }
+      var visible = visibleLabBoxes(group);
       var checkedVisible = visible.filter(function (box) { return box.checked; }).length;
       all.checked = visible.length > 0 && checkedVisible === visible.length;
       all.indeterminate = checkedVisible > 0 && checkedVisible < visible.length;
@@ -452,17 +535,36 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
   });
 
   document.querySelectorAll('.official-lab-campus').forEach(function (group) {
-    var all = group.querySelector('.official-lab-select-all');
-    if (!all) {
-      return;
+    var toggle = group.querySelector('.labs-campus-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        setCampusOpen(group, !group.classList.contains('is-open'));
+      });
     }
-    all.addEventListener('change', function () {
-      group.querySelectorAll('.official-lab-item:not([style*="display: none"]) .official-lab-check')
-        .forEach(function (box) { box.checked = all.checked; });
-      syncCampusCheckbox((group.getAttribute('data-campus') || '').trim());
+    var all = group.querySelector('.official-lab-select-all');
+    if (all) {
+      all.addEventListener('change', function () {
+        visibleLabBoxes(group).forEach(function (box) { box.checked = all.checked; });
+        syncCampusCheckbox((group.getAttribute('data-campus') || '').trim());
+        if (all.checked) { setCampusOpen(group, true); }
+        refreshLabsPicker();
+      });
+    }
+  });
+
+  var labsClear = document.getElementById('officialLabsClear');
+  if (labsClear) {
+    labsClear.addEventListener('click', function () {
+      var affected = [];
+      selectedLabBoxes().forEach(function (box) {
+        var campus = (box.getAttribute('data-campus') || '').trim();
+        if (campus && affected.indexOf(campus) === -1) { affected.push(campus); }
+        box.checked = false;
+      });
+      affected.forEach(syncCampusCheckbox);
       refreshLabsPicker();
     });
-  });
+  }
 
   var labsSearch = document.getElementById('officialLabsSearch');
   if (labsSearch) {
@@ -473,16 +575,21 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
         var groupVisible = false;
         group.querySelectorAll('.official-lab-item').forEach(function (item) {
           var match = query === '' || (item.getAttribute('data-search') || '').indexOf(query) !== -1;
-          item.style.display = match ? '' : 'none';
+          item.classList.toggle('is-hidden', !match);
           groupVisible = groupVisible || match;
         });
-        group.style.display = groupVisible ? '' : 'none';
+        group.classList.toggle('is-hidden', !groupVisible);
+        if (query !== '') {
+          // البحث يفتح المقرات المطابقة تلقائياً
+          if (groupVisible) { setCampusOpen(group, true); }
+        } else {
+          // مسح البحث: ارجع لفتح مقرات فيها تحديد فقط
+          setCampusOpen(group, group.classList.contains('has-selection'));
+        }
         anyVisible = anyVisible || groupVisible;
       });
       var noMatch = document.getElementById('officialLabsNoMatch');
-      if (noMatch) {
-        noMatch.style.display = anyVisible ? 'none' : '';
-      }
+      if (noMatch) { noMatch.hidden = anyVisible; }
       refreshLabsPicker();
     });
   }
