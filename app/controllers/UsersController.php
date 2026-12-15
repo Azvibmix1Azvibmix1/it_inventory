@@ -154,6 +154,222 @@ class UsersController extends Controller
         exit;
     }
 
+    // بطاقة مستخدم كاملة
+    public function show($id = null)
+    {
+        if (function_exists('requireCan')) {
+            requireCan('users.view', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('users.view', 'index.php?page=dashboard');
+        }
+
+        if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
+        }
+        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+
+        if (empty($id)) {
+            $id = $_GET['id'] ?? null;
+        }
+        $id = (int)$id;
+        if ($id <= 0) {
+            redirect('index.php?page=users/index');
+            exit;
+        }
+
+        $user = $this->userModel->getUserById($id);
+        if (!$user) {
+            flash('user_message', t('users_card_not_found'), 'alert alert-warning');
+            redirect('index.php?page=users/index');
+            exit;
+        }
+
+        $actorId    = (int)($_SESSION['user_id'] ?? 0);
+        $actorRole  = class_exists('RolePermission')
+            ? RolePermission::normalizeRoleSlug($_SESSION['user_role'] ?? 'user')
+            : (function_exists('normalizeRole') ? normalizeRole($_SESSION['user_role'] ?? 'user') : 'user');
+        $actorSuper = (function_exists('isSuperAdmin') && isSuperAdmin()) || $actorRole === 'superadmin';
+        $isSelf     = ($actorId === $id);
+        $isPending  = ((int)($user->is_active ?? 1) === 2);
+        $canRequests = function_exists('can') ? can('users.requests') : $actorSuper;
+
+        // نفس قواعد قائمة المستخدمين: المشرف العام يرى الكل، المدير يرى فريقه،
+        // وغيرهما لا يرى إلا بطاقته. طلبات التسجيل المعلقة لمن عنده صلاحيتها.
+        $visible = $actorSuper
+            || $isSelf
+            || ($actorRole === 'manager' && (int)($user->manager_id ?? 0) === $actorId)
+            || ($isPending && $canRequests);
+        if (!$visible) {
+            flash('access_denied', t('msg_user_no_perm_view'), 'alert alert-danger');
+            redirect('index.php?page=dashboard');
+            exit;
+        }
+
+        $db = new Database();
+        $targetRole = class_exists('RolePermission')
+            ? RolePermission::normalizeRoleSlug($user->role ?? 'user')
+            : (string)($user->role ?? 'user');
+        $targetSuper = ($targetRole === 'superadmin');
+
+        // المدير المباشر
+        $manager = null;
+        if (!empty($user->manager_id)) {
+            try {
+                $manager = $this->userModel->getUserById((int)$user->manager_id);
+            } catch (Throwable $e) {
+                $manager = null;
+            }
+        }
+
+        // قفل الحساب من محاولات الدخول الفاشلة (إن وجد الجدول)
+        $lockedUntil = null;
+        try {
+            $db->query("SELECT MAX(locked_until) AS locked_until FROM login_attempts
+                        WHERE email = :email AND locked_until IS NOT NULL AND locked_until > NOW()");
+            $db->bind(':email', (string)($user->email ?? ''));
+            $lockRow = $db->single();
+            $lockedUntil = $lockRow->locked_until ?? null;
+        } catch (Throwable $e) {
+            $lockedUntil = null;
+        }
+
+        // الصلاحيات الفعلية + الاستثناءات + نطاق المواقع
+        $rp = class_exists('RolePermission') ? new RolePermission() : null;
+        $effective = ['role_perms' => [], 'overrides' => [], 'effective' => []];
+        $catalog   = [];
+        $scope     = ['mode' => 'all', 'location_ids' => []];
+        $scopeLocations = [];
+        if ($rp) {
+            try {
+                $effective = $rp->getUserEffectiveDetails($id, (string)($user->role ?? 'user'));
+            } catch (Throwable $e) {}
+            try {
+                $catalog = RolePermission::modulesCatalog();
+            } catch (Throwable $e) {}
+            try {
+                $scope = $rp->getRoleScope((string)($user->role ?? 'user'));
+            } catch (Throwable $e) {}
+            if (($scope['mode'] ?? 'all') === 'locations' && !empty($scope['location_ids'])) {
+                try {
+                    $idsCsv = implode(',', array_map('intval', $scope['location_ids']));
+                    $db->query("SELECT id, name_ar, name_en, type FROM locations WHERE id IN ({$idsCsv}) ORDER BY name_ar ASC");
+                    $scopeLocations = $db->resultSet() ?: [];
+                } catch (Throwable $e) {
+                    $scopeLocations = [];
+                }
+            }
+        }
+
+        // العهد المسندة
+        $assets = [];
+        try {
+            $assetModel = $this->model('Asset');
+            $assets = $assetModel->getAssetsByUserId($id) ?: [];
+        } catch (Throwable $e) {
+            $assets = [];
+        }
+
+        // التذاكر: عدّادات + أحدثها
+        $ticketCounts = ['created' => 0, 'assigned' => 0, 'assigned_open' => 0];
+        $tickets = [];
+        try {
+            $db->query("SELECT
+                            SUM(CASE WHEN created_by = :uid1 THEN 1 ELSE 0 END) AS created_cnt,
+                            SUM(CASE WHEN assigned_to = :uid2 THEN 1 ELSE 0 END) AS assigned_cnt,
+                            SUM(CASE WHEN assigned_to = :uid3
+                                      AND LOWER(COALESCE(status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
+                                     THEN 1 ELSE 0 END) AS assigned_open_cnt
+                        FROM tickets
+                        WHERE created_by = :uid4 OR assigned_to = :uid5 OR requested_for_user_id = :uid6");
+            foreach ([':uid1', ':uid2', ':uid3', ':uid4', ':uid5', ':uid6'] as $ph) {
+                $db->bind($ph, $id);
+            }
+            $tc = $db->single();
+            $ticketCounts = [
+                'created'       => (int)($tc->created_cnt ?? 0),
+                'assigned'      => (int)($tc->assigned_cnt ?? 0),
+                'assigned_open' => (int)($tc->assigned_open_cnt ?? 0),
+            ];
+        } catch (Throwable $e) {}
+        try {
+            $db->query("SELECT id, ticket_no, subject, status, priority, created_by, assigned_to,
+                               requested_for_user_id, created_at
+                        FROM tickets
+                        WHERE created_by = :uid1 OR assigned_to = :uid2 OR requested_for_user_id = :uid3
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT 8");
+            $db->bind(':uid1', $id);
+            $db->bind(':uid2', $id);
+            $db->bind(':uid3', $id);
+            $tickets = $db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            $tickets = [];
+        }
+
+        // آخر الإجراءات: ما نفّذه المستخدم + ما نُفّذ على حسابه
+        $actions = [];
+        try {
+            if (class_exists('ActionLog')) {
+                new ActionLog(); // التأكد من وجود الجدول
+            }
+            $db->query("SELECT * FROM system_actions
+                        WHERE user_id = :uid OR (module = 'users' AND item_id = :iid)
+                        ORDER BY id DESC
+                        LIMIT 10");
+            $db->bind(':uid', $id);
+            $db->bind(':iid', $id);
+            $actions = $db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            $actions = [];
+        }
+
+        // آخر دخول: من عمود last_login إن وجد، وإلا لا يُعرض
+        $lastLogin = null;
+        foreach (['last_login', 'last_login_at', 'last_seen_at'] as $col) {
+            if (!empty($user->$col)) {
+                $lastLogin = (string)$user->$col;
+                break;
+            }
+        }
+
+        $canEdit     = function_exists('can') ? can('users.edit') : $actorSuper;
+        $canDelete   = function_exists('can') ? can('users.delete') : $actorSuper;
+        $canRoles    = function_exists('can') ? can('settings.roles') : $actorSuper;
+        // حماية حساب المشرف العام من غير المشرف العام (نفس قواعد التعديل/التعطيل)
+        if ($targetSuper && !$actorSuper) {
+            $canEdit = false;
+            $canDelete = false;
+        }
+
+        $this->view('users/show', [
+            'card_user'       => $user,
+            'manager'         => $manager,
+            'is_self'         => $isSelf,
+            'is_pending'      => $isPending,
+            'target_role'     => $targetRole,
+            'target_super'    => $targetSuper,
+            'locked_until'    => $lockedUntil,
+            'last_login'      => $lastLogin,
+            'catalog'         => $catalog,
+            'effective'       => $effective,
+            'scope'           => $scope,
+            'scope_locations' => $scopeLocations,
+            'assets'          => $assets,
+            'ticket_counts'   => $ticketCounts,
+            'tickets'         => $tickets,
+            'actions'         => $actions,
+            'can_edit'        => $canEdit,
+            'can_delete'      => $canDelete,
+            'can_roles'       => $canRoles,
+            'can_requests'    => $canRequests,
+            'can_preview'     => $canRoles && !$isSelf && empty($_SESSION['impersonator'])
+                                 && !($targetSuper && !$actorSuper) && !$isPending,
+        ]);
+        exit;
+    }
+
     // تعديل المستخدم
    public function edit($id = null)
     {

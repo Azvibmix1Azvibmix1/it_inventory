@@ -281,7 +281,8 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                 <tr>
                   <td class="fw-bold text-nowrap">
                     <i class="bi bi-person-circle td-muted ms-1"></i>
-                    <?= h($name) ?>
+                    <a href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
+                       title="<?= t('users_card_view') ?>"><?= h($name) ?></a>
                   </td>
 
                   <td class="td-muted text-nowrap" dir="ltr"><?= h($email) ?></td>
@@ -307,6 +308,11 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                   </td>
 
                   <td class="text-center text-nowrap no-print">
+                    <a class="icon-btn text-primary"
+                       href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
+                       title="<?= t('users_card_view') ?>">
+                      <i class="bi bi-eye"></i>
+                    </a>
                     <?php if ($canManageUsers): ?>
                       <div class="d-inline-flex gap-1 align-items-center">
                         <a class="icon-btn text-primary"
@@ -332,8 +338,6 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                           </button>
                         <?php endif; ?>
                       </div>
-                    <?php else: ?>
-                      <span class="td-muted">—</span>
                     <?php endif; ?>
                   </td>
                 </tr>
