@@ -177,5 +177,36 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// قائمة إجراءات المستخدمين: موضع ثابت (fixed) حتى لا يقصّها تمرير الجدول،
+// مع قلبها للأعلى قرب أسفل الشاشة وإبقائها داخل حدود العرض.
+(function () {
+  if (!window.bootstrap || !bootstrap.Dropdown) return;
+  document.querySelectorAll('[data-users-actions-toggle]').forEach(function (toggle) {
+    bootstrap.Dropdown.getOrCreateInstance(toggle, {
+      boundary: 'viewport',
+      display: 'dynamic',
+      popperConfig: {
+        strategy: 'fixed',
+        modifiers: [
+          { name: 'offset', options: { offset: [0, 4] } },
+          {
+            name: 'flip',
+            options: {
+              boundary: 'viewport',
+              fallbackPlacements: ['top-end', 'top-start', 'bottom-start'],
+              padding: 8
+            }
+          },
+          {
+            name: 'preventOverflow',
+            options: { boundary: 'viewport', padding: 8, altAxis: true }
+          }
+        ]
+      }
+    });
+  });
+})();
+</script>
 </body>
 </html>
