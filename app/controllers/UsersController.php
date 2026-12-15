@@ -25,16 +25,108 @@ class UsersController extends Controller
         $users = [];
 
         if ($role === 'super_admin') {
-            $users = $this->userModel->getUsers();
+            $users = $this->userModel->getUsers() ?: [];
+            // طلبات التسجيل المعلقة تظهر بالقائمة لمن عنده صلاحيتها،
+            // حتى يعمل فلتر حالة «بانتظار الموافقة».
+            $canRequests = function_exists('can') ? can('users.requests') : true;
+            if ($canRequests) {
+                try {
+                    $pending = $this->userModel->getPendingUsers() ?: [];
+                    $users = array_merge($users, $pending);
+                } catch (Throwable $e) {}
+            }
         } elseif ($role === 'manager') {
-            $users = $this->userModel->getUsersByManager((int)($_SESSION['user_id'] ?? 0));
+            $users = $this->userModel->getUsersByManager((int)($_SESSION['user_id'] ?? 0)) ?: [];
         } else {
             flash('access_denied', t('msg_user_no_perm_view'), 'alert alert-danger');
             redirect('index.php?page=dashboard');
             exit;
         }
 
-        $this->view('users/index', ['users' => $users]);
+        // إثراء القائمة: الصورة/الجوال، اسم المدير، العهد، التذاكر المفتوحة، القفل.
+        // كل قسم محمي لوحده حتى غياب جدول/عمود لا يطيّح الصفحة.
+        $ids = array_values(array_filter(array_map(fn($u) => (int)($u->id ?? 0), $users)));
+        if ($ids) {
+            $idsCsv = implode(',', $ids);
+            $db = new Database();
+
+            $extra = [];
+            try {
+                $db->query("SELECT id, phone, avatar FROM users WHERE id IN ({$idsCsv})");
+                foreach (($db->resultSet() ?: []) as $row) {
+                    $extra[(int)$row->id] = $row;
+                }
+            } catch (Throwable $e) {}
+
+            $managerNames = [];
+            $managerIds = array_values(array_unique(array_filter(
+                array_map(fn($u) => (int)($u->manager_id ?? 0), $users)
+            )));
+            if ($managerIds) {
+                try {
+                    $mCsv = implode(',', $managerIds);
+                    $db->query("SELECT id, name FROM users WHERE id IN ({$mCsv})");
+                    foreach (($db->resultSet() ?: []) as $row) {
+                        $managerNames[(int)$row->id] = (string)$row->name;
+                    }
+                } catch (Throwable $e) {}
+            }
+
+            $custodyCounts = [];
+            try {
+                $db->query("SELECT assigned_to AS uid, COUNT(*) AS cnt FROM assets
+                            WHERE assigned_to IN ({$idsCsv}) GROUP BY assigned_to");
+                foreach (($db->resultSet() ?: []) as $row) {
+                    $custodyCounts[(int)$row->uid] = (int)$row->cnt;
+                }
+            } catch (Throwable $e) {}
+
+            $openTicketCounts = [];
+            try {
+                $db->query("SELECT assigned_to AS uid, COUNT(*) AS cnt FROM tickets
+                            WHERE assigned_to IN ({$idsCsv})
+                              AND LOWER(COALESCE(status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
+                            GROUP BY assigned_to");
+                foreach (($db->resultSet() ?: []) as $row) {
+                    $openTicketCounts[(int)$row->uid] = (int)$row->cnt;
+                }
+            } catch (Throwable $e) {}
+
+            $lockedByEmail = [];
+            try {
+                $db->query("SELECT email, MAX(locked_until) AS locked_until FROM login_attempts
+                            WHERE locked_until IS NOT NULL AND locked_until > NOW()
+                            GROUP BY email");
+                foreach (($db->resultSet() ?: []) as $row) {
+                    $lockedByEmail[mb_strtolower((string)$row->email, 'UTF-8')] = (string)$row->locked_until;
+                }
+            } catch (Throwable $e) {}
+
+            foreach ($users as $u) {
+                $uid = (int)($u->id ?? 0);
+                $u->phone = (string)($extra[$uid]->phone ?? '');
+                $u->avatar = (string)($extra[$uid]->avatar ?? '');
+                $u->manager_name = $managerNames[(int)($u->manager_id ?? 0)] ?? '';
+                $u->custody_count = $custodyCounts[$uid] ?? 0;
+                $u->open_tickets_count = $openTicketCounts[$uid] ?? 0;
+                $u->locked_until = $lockedByEmail[mb_strtolower((string)($u->email ?? ''), 'UTF-8')] ?? null;
+            }
+        }
+
+        // قائمة الأدوار الفعلية لفلتر الدور (جاهزة + مخصصة)
+        $rolesList = [];
+        try {
+            if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+                require_once APPROOT . '/models/RolePermission.php';
+            }
+            if (class_exists('RolePermission')) {
+                $rolesList = (new RolePermission())->getRoles();
+            }
+        } catch (Throwable $e) {
+            $rolesList = [];
+        }
+
+        $this->view('users/index', ['users' => $users, 'roles_list' => $rolesList]);
         exit;
     }
 
