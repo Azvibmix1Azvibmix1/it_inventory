@@ -195,6 +195,17 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
     }
   } catch (Throwable $e) {}
 }
+
+// ===== مجموعة الإدارة القابلة للطي في القائمة الجانبية =====
+$canRequests   = $logged && function_exists('isSuperAdmin') && isSuperAdmin();
+$canActions    = $canReports; // نفس صلاحية ظهور سجل الإجراءات حاليًا
+$showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions;
+$adminMenuActive = $showAdminMenu && (
+  (isActive('users') && !isActive('users/profile'))
+  || isActive('roles')
+  || isActive('actions')
+);
+$adminMenuBadge = $canRequests ? (int)$navPending : 0;
 ?>
 <!doctype html>
 <html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
@@ -224,7 +235,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=11' : 'css/app.css?V=11' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=12' : 'css/app.css?V=12' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -665,41 +676,76 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
           </a>
         <?php endif; ?>
 
-        <?php if ($canUsers): ?>
-          <a class="<?= activeClass('users') ?>" href="index.php?page=users/index" data-label="المستخدمون الموظفين">
-            <div class="l">
-              <i class="bi bi-people"></i><span><?= t('nav.users') ?></span>
-              <?php if (!empty($usersCount)): ?>
-                <span class="badge bg-success ms-auto"><?= htmlspecialchars((string)$usersCount) ?></span>
-              <?php endif; ?>
-            </div>
-          </a>
-        <?php endif; ?>
+        <?php if ($showAdminMenu): ?>
+          <div class="menu-group<?= $adminMenuActive ? ' open has-active' : '' ?>" id="adminMenuGroup" data-admin-active="<?= $adminMenuActive ? '1' : '0' ?>">
+            <button type="button" class="menu-group-toggle" id="adminMenuToggle"
+                    aria-expanded="<?= $adminMenuActive ? 'true' : 'false' ?>" aria-controls="adminMenuItems"
+                    data-label="الإدارة المستخدمون طلبات التسجيل الصلاحيات سجل الإجراءات">
+              <div class="l">
+                <i class="bi bi-shield-lock"></i><span><?= t('nav.admin') ?></span>
+                <?php if ($adminMenuBadge > 0): ?>
+                  <span class="badge bg-warning text-dark ms-auto menu-group-badge" title="<?= t('nav.requests') ?>"><?= $adminMenuBadge ?></span>
+                <?php endif; ?>
+              </div>
+              <i class="bi bi-chevron-down menu-group-chevron" aria-hidden="true"></i>
+            </button>
+            <div class="menu-group-items" id="adminMenuItems">
+              <div class="menu-group-inner">
+                <?php if ($canUsers): ?>
+                  <a class="<?= (isActive('users') && !isActive('users/requests') && !isActive('users/profile')) ? 'active' : '' ?>" href="index.php?page=users/index" data-label="المستخدمون الموظفين">
+                    <div class="l">
+                      <i class="bi bi-people"></i><span><?= t('nav.users') ?></span>
+                      <?php if (!empty($usersCount)): ?>
+                        <span class="badge bg-success ms-auto"><?= htmlspecialchars((string)$usersCount) ?></span>
+                      <?php endif; ?>
+                    </div>
+                  </a>
+                <?php endif; ?>
 
-        <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
-          <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="index.php?page=users/requests" data-label="طلبات التسجيل">
-            <div class="l">
-              <i class="bi bi-person-check"></i><span><?= t('nav.requests') ?></span>
-              <?php if (!empty($navPending)): ?>
-                <span class="badge bg-warning text-dark ms-auto"><?= (int)$navPending ?></span>
-              <?php endif; ?>
+                <?php if ($canRequests): ?>
+                  <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="index.php?page=users/requests" data-label="طلبات التسجيل">
+                    <div class="l">
+                      <i class="bi bi-person-check"></i><span><?= t('nav.requests') ?></span>
+                      <?php if (!empty($navPending)): ?>
+                        <span class="badge bg-warning text-dark ms-auto"><?= (int)$navPending ?></span>
+                      <?php endif; ?>
+                    </div>
+                  </a>
+                <?php endif; ?>
+
+                <?php if ($canRoles): ?>
+                  <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
+                    <div class="l"><i class="bi bi-shield-check"></i><span><?= t('nav.roles') ?></span></div>
+                  </a>
+                <?php endif; ?>
+
+                <?php if ($canActions): ?>
+                  <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
+                    <div class="l"><i class="bi bi-clock-history"></i><span><?= t('nav.actions') ?></span></div>
+                  </a>
+                <?php endif; ?>
+              </div>
             </div>
-          </a>
+          </div>
+          <script>
+            // تطبيق حالة الطي المحفوظة فورًا قبل رسم بقية الصفحة (بدون وميض)
+            (function () {
+              var g = document.getElementById('adminMenuGroup');
+              if (!g || g.dataset.adminActive === '1') return;
+              try {
+                if (localStorage.getItem('uj_admin_menu_open') === '1') {
+                  g.classList.add('open');
+                  var t = document.getElementById('adminMenuToggle');
+                  if (t) t.setAttribute('aria-expanded', 'true');
+                }
+              } catch (e) {}
+            })();
+          </script>
         <?php endif; ?>
 
         <?php if ($canReports): ?>
-          <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
-            <div class="l"><i class="bi bi-clock-history"></i><span><?= t('nav.actions') ?></span></div>
-          </a>
-
           <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
             <div class="l"><i class="bi bi-bar-chart-line"></i><span><?= t('nav.reports') ?></span></div>
-          </a>
-        <?php endif; ?>
-
-        <?php if ($canRoles): ?>
-          <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
-            <div class="l"><i class="bi bi-shield-lock"></i><span><?= t('nav.roles') ?></span></div>
           </a>
         <?php endif; ?>
       </div>
