@@ -193,6 +193,15 @@ $avatarSrc = $hasAvatar
 
 $backUrl = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'index.php?page=dashboard/index';
 
+// اللغة الحالية وروابط تبديلها من بطاقة التفضيلات (نفس آلية ?lang= بالهيدر)
+$profileLang = function_exists('currentLang') ? currentLang() : 'ar';
+$langUrlFor = function (string $lang): string {
+  $params = $_GET;
+  $params['page'] = 'users/profile';
+  $params['lang'] = $lang;
+  return 'index.php?' . http_build_query($params);
+};
+
 // ===== 5) تضمين الهيدر الموحّد =====
 if (defined('APPROOT')) {
   require_once APPROOT . '/views/layouts/header.php';
@@ -255,8 +264,8 @@ if (defined('APPROOT')) {
     <div class="row g-3">
 
       <!-- بطاقة الصورة الشخصية -->
-      <div class="col-12 col-lg-4">
-        <div class="cardx h-100">
+      <div class="col-12 col-lg-4 d-flex flex-column gap-3">
+        <div class="cardx">
           <div class="cardx-body text-center d-flex flex-column align-items-center justify-content-center py-4">
 
             <div class="position-relative mb-3" style="width: 148px; height: 148px;">
@@ -295,6 +304,31 @@ if (defined('APPROOT')) {
 
           </div>
         </div>
+
+        <!-- بطاقة التفضيلات: الوضع الليلي واللغة (نُقلت من القائمة الجانبية) -->
+        <div class="cardx">
+          <div class="card-header d-flex align-items-center gap-2">
+            <i class="bi bi-sliders text-primary"></i>
+            <span><?= t('nav.preferences') ?></span>
+          </div>
+          <div class="cardx-body d-flex flex-column gap-3">
+            <div class="d-flex align-items-center justify-content-between gap-2">
+              <span class="fw-bold"><i class="bi bi-moon-stars ms-1 text-warning"></i> <?= t('nav.theme') ?></span>
+              <button type="button" id="themeToggle" class="btn btn-light border btn-soft" title="<?= t('nav.theme') ?>" aria-label="<?= t('nav.theme') ?>" aria-pressed="false">
+                <i class="bi bi-moon-stars" id="profileThemeIcon"></i>
+              </button>
+            </div>
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+              <span class="fw-bold"><i class="bi bi-translate ms-1 text-primary"></i> <?= t('users_profile_language') ?></span>
+              <div class="btn-group" role="group" aria-label="<?= t('users_profile_language') ?>">
+                <a href="<?= h($langUrlFor('ar')) ?>" class="btn btn-soft <?= $profileLang === 'ar' ? 'btn-primary' : 'btn-light border' ?>"><?= t('users_profile_lang_ar') ?></a>
+                <a href="<?= h($langUrlFor('en')) ?>" class="btn btn-soft <?= $profileLang === 'en' ? 'btn-primary' : 'btn-light border' ?>"><?= t('users_profile_lang_en') ?></a>
+              </div>
+            </div>
+            <input type="hidden" name="lang" value="<?= h($profileLang) ?>">
+            <input type="hidden" name="dark_mode" id="profileDarkInput" value="1" <?= !empty($user['dark_mode']) ? '' : 'disabled' ?>>
+          </div>
+        </div>
       </div>
 
       <!-- بطاقة البيانات والإعدادات -->
@@ -326,13 +360,6 @@ if (defined('APPROOT')) {
                        value="<?= h($user['phone'] ?? '') ?>">
               </div>
 
-              <div class="col-12 col-md-6">
-                <label class="form-label fw-bold"><?= t('users_profile_language') ?></label>
-                <select name="lang" class="form-select select-soft">
-                  <option value="ar" <?= ($user['lang'] ?? 'ar') === 'ar' ? 'selected' : '' ?>><?= t('users_profile_lang_ar') ?></option>
-                  <option value="en" <?= ($user['lang'] ?? 'ar') === 'en' ? 'selected' : '' ?>><?= t('users_profile_lang_en') ?></option>
-                </select>
-              </div>
             </div>
 
             <div class="border-top pt-3 mb-3 d-flex align-items-center gap-2 fw-bold">
@@ -348,19 +375,6 @@ if (defined('APPROOT')) {
                 <div class="help"><?= t('users_profile_password_help') ?></div>
               </div>
 
-              <div class="col-12 col-md-6">
-                <div class="form-check form-switch d-flex align-items-center gap-3 m-0 p-0">
-                  <input class="form-check-input m-0"
-                         type="checkbox"
-                         name="dark_mode"
-                         id="darkModeSwitch"
-                         <?= !empty($user['dark_mode']) ? 'checked' : '' ?>
-                         style="width: 3em; height: 1.5em; cursor: pointer;">
-                  <label class="form-check-label fw-bold" for="darkModeSwitch" style="cursor: pointer;">
-                    <i class="bi bi-moon-stars ms-1 text-warning"></i> <?= t('users_profile_dark_mode') ?>
-                  </label>
-                </div>
-              </div>
             </div>
 
             <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">
@@ -393,6 +407,27 @@ function previewFile(input) {
   };
   reader.readAsDataURL(file);
 }
+
+// مزامنة زر الوضع الليلي ببطاقة التفضيلات مع الثيم الفعلي
+// (التبديل نفسه يتم بسكربت الفوتر على #themeToggle، وهنا نعكس الحالة فقط)
+(function () {
+  var btn = document.getElementById('themeToggle');
+  var icon = document.getElementById('profileThemeIcon');
+  var darkInput = document.getElementById('profileDarkInput');
+  if (!btn) return;
+  function sync() {
+    var isDark = document.body.classList.contains('theme-dark') || document.documentElement.getAttribute('data-theme') === 'dark';
+    btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+    btn.classList.toggle('btn-primary', isDark);
+    btn.classList.toggle('btn-light', !isDark);
+    btn.classList.toggle('border', !isDark);
+    if (icon) icon.className = isDark ? 'bi bi-sun' : 'bi bi-moon-stars';
+    if (darkInput) darkInput.disabled = !isDark;
+  }
+  sync();
+  document.addEventListener('DOMContentLoaded', sync);
+  btn.addEventListener('click', function () { setTimeout(sync, 0); });
+})();
 </script>
 
 <?php

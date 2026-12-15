@@ -224,7 +224,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=10' : 'css/app.css?V=10' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=11' : 'css/app.css?V=11' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -564,14 +564,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
       <div class="rail-spacer"></div>
 
-      <button class="rail-btn" title="<?= t('nav.language') ?>" onclick="location.href='<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>'" style="font-size:0.72rem;font-weight:800;">
-        <?= currentLang() === 'ar' ? 'EN' : 'عربي' ?>
-      </button>
-
       <?php if ($logged): ?>
-        <button class="rail-btn" id="railThemeToggle" title="<?= t('nav.theme') ?>">
-          <i class="bi bi-moon-stars"></i>
-        </button>
         <button class="rail-btn" title="<?= t('nav.logout') ?>" onclick="location.href='index.php?page=users/logout'">
           <i class="bi bi-box-arrow-right"></i>
         </button>
@@ -713,22 +706,13 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
       <div class="panel-sec-title"><?= t('nav.preferences') ?></div>
       <div class="menu">
-        <a class="<?= activeClass('users/profile') ?>" href="index.php?page=users/profile" data-label="الملف الشخصي">
-          <div class="l"><i class="bi bi-person"></i><span><?= t('nav.profile') ?></span></div>
-        </a>
         <?php if ($canSettings): ?>
           <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات">
             <div class="l"><i class="bi bi-gear"></i><span><?= t('nav.settings') ?></span></div>
           </a>
         <?php endif; ?>
-        <a href="#" id="themeToggle" data-label="الوضع الليلي">
-          <div class="l"><i class="bi bi-moon-stars"></i><span><?= t('nav.theme') ?></span></div>
-        </a>
         <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة">
           <div class="l"><i class="bi bi-question-circle"></i><span><?= t('nav.help') ?></span></div>
-        </a>
-        <a href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>" data-label="اللغة language english">
-          <div class="l"><i class="bi bi-translate"></i><span><?= t('nav.language') ?></span></div>
         </a>
       </div>
 
