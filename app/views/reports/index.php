@@ -70,6 +70,20 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
   }
 </style>
 
+<!-- تبويبات: تقارير البلاغات | تقارير رسمية -->
+<ul class="nav nav-pills gap-2 mb-3 no-print">
+  <li class="nav-item">
+    <a class="nav-link active" href="index.php?page=reports/index">
+      <i class="bi bi-ticket-detailed ms-1"></i> <?= t('official_tab_tickets') ?>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="index.php?page=reports/official">
+      <i class="bi bi-file-earmark-text ms-1"></i> <?= t('official_tab_official') ?>
+    </a>
+  </li>
+</ul>
+
 <!-- شريط الأدوات والفلاتر (يختفي عند الطباعة) -->
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3 no-print">
   <div class="d-flex align-items-center gap-2">

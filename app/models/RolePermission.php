@@ -26,7 +26,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '4';
+    private const SCHEMA_VERSION = '5';
 
     public function ensureTablesAndSeed(): void
     {
@@ -133,8 +133,9 @@ class RolePermission
             $labsOk = $this->ensureLabsPermissions();
 
             // 6) مفاتيح v4 (أنواع الأجهزة/سجل الإجراءات/طلبات التسجيل/النسخ
-            //    الاحتياطي): مزامنة تسميات الكتالوج ووراثة المنح من المفتاح
-            //    الذي كان يحكم الميزة فعلياً، دون مساس بالتخصيص
+            //    الاحتياطي) وv5 (إنشاء التقارير الرسمية): مزامنة تسميات
+            //    الكتالوج ووراثة المنح من المفتاح الذي كان يحكم الميزة
+            //    فعلياً، دون مساس بالتخصيص
             $catalogOk = $this->ensureCatalogPermissions();
 
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
@@ -433,7 +434,7 @@ class RolePermission
     }
 
     /**
-     * مزامنة كتالوج الصلاحيات مع قاعدة البيانات + وراثة مفاتيح v4:
+     * مزامنة كتالوج الصلاحيات مع قاعدة البيانات + وراثة مفاتيح v4/v5:
      * - upsert تسميات كل مفاتيح الكتالوج في جدول permissions (عمود-واعٍ)
      * - كل مفتاح جديد يرث منح الدور والاستثناءات الفردية من المفتاح الذي
      *   كان يحكم الميزة فعلياً، فيبقى وصول كل دور (جاهز أو مخصص) كما هو
@@ -479,6 +480,7 @@ class RolePermission
                 'device_types.edit'   => 'assets.edit',
                 'device_types.delete' => 'assets.delete',
                 'reports.actions'     => 'reports.view',
+                'reports.create'      => 'reports.export',
                 'users.requests'      => 'users.edit',
                 'settings.backup'     => 'settings.edit',
             ];
@@ -545,12 +547,12 @@ class RolePermission
                 'assets.view', 'device_types.view',
                 'spare_parts.view',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view',
-                'reports.view', 'reports.export', 'reports.actions',
+                'reports.view', 'reports.create', 'reports.export', 'reports.actions',
                 'locations.view',
             ],
             'auditor' => [
                 'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view',
-                'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
+                'stocktake.view', 'reports.view', 'reports.create', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
             ],
             'user' => [
                 'assets.view', 'device_types.view',
@@ -649,9 +651,9 @@ class RolePermission
             'reports' => [
                 'label'   => 'التقارير',
                 'icon'    => 'bi-bar-chart-line',
-                'hint'    => 'تصدير Excel يشمل الأصول وأنواع الأجهزة والمعامل وقطع الغيار والتقارير',
+                'hint'    => 'إنشاء التقارير الرسمية وطباعتها من «إنشاء تقارير رسمية»، وتصدير Excel يشمل الأصول وأنواع الأجهزة والمعامل وقطع الغيار والتقارير',
                 'crud'    => ['view' => 'عرض التقارير'],
-                'special' => ['export' => 'تصدير Excel', 'actions' => 'سجل الإجراءات'],
+                'special' => ['create' => 'إنشاء تقارير رسمية', 'export' => 'تصدير Excel', 'actions' => 'سجل الإجراءات'],
                 'danger'  => [],
             ],
             'settings' => [
