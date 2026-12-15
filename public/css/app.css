@@ -876,6 +876,17 @@ body.theme-dark .modal-content {
   color: var(--text);
 }
 
+/* قائمة إجراءات صف المستخدم: فوق الأعمدة الثابتة والقائمة الجانبية،
+   وتحت المودالات. الموضع نفسه يضبطه Popper باستراتيجية fixed (انظر الفوتر)
+   حتى لا يقصّها overflow الخاص بتمرير الجدول أفقيًا. */
+.users-actions-menu {
+  z-index: 1045;
+  min-width: 220px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+}
+
 /* ===== Unified Status & Priority Badges (Light & Dark) ===== */
 .badgex.ok,
 .badgex.active,

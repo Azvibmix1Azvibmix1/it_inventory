@@ -500,14 +500,15 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                       $canRowDelete = $canDeleteUsers && $active !== 2 && !$isSelfRow
                         && !($targetIsSuper && !$actorIsSuper);
                     ?>
-                    <div class="dropdown d-inline-block">
+                    <div class="dropdown d-inline-block users-actions-dropdown">
                       <button type="button" class="icon-btn text-primary"
                               data-bs-toggle="dropdown" data-bs-boundary="viewport"
+                              data-bs-display="dynamic" data-users-actions-toggle
                               aria-expanded="false" title="<?= t('users_col_actions') ?>"
                               aria-label="<?= t('users_col_actions') ?>">
                         <i class="bi bi-three-dots-vertical"></i>
                       </button>
-                      <ul class="dropdown-menu dropdown-menu-end shadow">
+                      <ul class="dropdown-menu dropdown-menu-end shadow users-actions-menu">
                         <li>
                           <a class="dropdown-item" href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>">
                             <i class="bi bi-eye ms-1"></i> <?= t('users_card_view') ?>
