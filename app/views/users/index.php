@@ -194,10 +194,10 @@ $urlRoot   = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
 $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 ?>
 
-<div class="page-wrap">
+<div class="page-wrap users-page">
 
   <!-- رأس الصفحة -->
-  <div class="page-head">
+  <div class="page-head users-page-head">
     <div>
       <h1 class="page-title">
         <i class="bi bi-people text-primary ms-2"></i> <?= t('users_index_title') ?>
@@ -237,10 +237,10 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
   ?>
 
   <!-- بطاقات المؤشرات (KPI) -->
-  <div class="row g-3 mb-4">
+  <div class="row g-3 mb-3 users-kpis">
     <div class="col-xl-3 col-md-6">
       <div class="card kpi-stat kpi-accent-primary h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+        <div class="card-body users-kpi-body">
           <div>
             <div class="small fw-bold text-primary mb-1"><?= t('users_kpi_total') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $total ?></div>
@@ -254,7 +254,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 
     <div class="col-xl-3 col-md-6">
       <div class="card kpi-stat kpi-accent-success h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+        <div class="card-body users-kpi-body">
           <div>
             <div class="small fw-bold text-success mb-1"><?= t('users_kpi_active') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $activeCount ?></div>
@@ -268,7 +268,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 
     <div class="col-xl-3 col-md-6">
       <div class="card kpi-stat kpi-accent-danger h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+        <div class="card-body users-kpi-body">
           <div>
             <div class="small fw-bold text-danger mb-1"><?= t('users_kpi_disabled') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $inactiveCount ?></div>
@@ -282,7 +282,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 
     <div class="col-xl-3 col-md-6">
       <div class="card kpi-stat kpi-accent-warning h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
+        <div class="card-body users-kpi-body">
           <div>
             <div class="small fw-bold text-warning mb-1"><?= t('users_kpi_admins') ?></div>
             <div class="h2 mb-0 fw-bold" dir="ltr"><?= $adminsCount ?></div>
@@ -298,10 +298,10 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
   <!-- بحث وفلاتر: قليلة ظاهرة، والباقي متقدمة مطوية -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
-      <form class="filters" method="GET" action="<?= h($urlRoot . '/index.php') ?>">
+      <form class="filters users-filters" method="GET" action="<?= h($urlRoot . '/index.php') ?>">
         <input type="hidden" name="page" value="users/index">
 
-        <input type="text" name="q" class="form-control input-soft"
+        <input type="text" name="q" class="form-control input-soft users-filter-search"
                value="<?= h($q) ?>" placeholder="<?= t('users_search_placeholder') ?>">
 
         <select name="role" class="form-select select-soft" aria-label="<?= t('users_role_label_edit') ?>">
@@ -326,7 +326,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
           <?php endforeach; ?>
         </select>
 
-        <div class="d-flex flex-wrap gap-2 align-items-center" style="grid-column: 1 / -1;">
+        <div class="users-filter-actions">
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('users_filter_apply') ?>
           </button>
@@ -342,7 +342,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
           <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/index') ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('users_filter_reset') ?>
           </a>
-          <span class="td-muted small fw-bold ms-auto">
+          <span class="td-muted small fw-bold users-filter-count">
             <?= t('users_results_count', ['shown' => count($filtered), 'total' => $total]) ?>
           </span>
         </div>
@@ -397,7 +397,8 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 
     <div class="cardx-body p-0">
       <div class="table-responsive">
-        <table class="table table-hover tablex mb-0">
+        <table class="table table-hover tablex mb-0 users-table">
+          <colgroup><col class="users-col-name"><col class="users-col-role"><col class="users-col-manager"><col class="users-col-counts"><col class="users-col-date"><col class="users-col-status"><col class="users-col-actions"></colgroup>
           <thead>
             <tr>
               <th><?= t('users_col_name') ?></th>
@@ -440,7 +441,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                 ?>
                 <tr>
                   <td>
-                    <a class="d-flex align-items-center gap-2 text-decoration-none"
+                    <a class="users-name-cell text-decoration-none"
                        href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
                        title="<?= t('users_card_view') ?>">
                       <?php if ($hasAvatar): ?>
@@ -452,24 +453,24 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                         <span class="rounded-circle flex-shrink-0 d-inline-flex align-items-center justify-content-center fw-bold bg-primary-soft text-primary"
                               style="width:38px;height:38px"><?= h($initial !== '' ? $initial : '؟') ?></span>
                       <?php endif; ?>
-                      <span class="d-flex flex-column" style="min-width:0">
-                        <span class="fw-bold text-nowrap"><?= h($name) ?></span>
-                        <span class="td-muted small text-nowrap" dir="ltr"><?= h($email) ?></span>
+                      <span class="users-name-text">
+                        <span class="fw-bold users-name"><?= h($name) ?></span>
+                        <span class="td-muted small users-email" dir="ltr"><?= h($email) ?></span>
                       </span>
                     </a>
                   </td>
 
-                  <td class="text-nowrap">
+                  <td class="text-nowrap text-center">
                     <span class="badgex <?= h($roleCls) ?>">
                       <i class="bi <?= h($roleIcon) ?>"></i> <?= h($roleTxt) ?>
                     </span>
                   </td>
 
-                  <td class="td-muted text-nowrap">
+                  <td class="td-muted text-nowrap text-center">
                     <?= (string)($u->manager_name ?? '') !== '' ? h($u->manager_name) : '—' ?>
                   </td>
 
-                  <td class="td-muted small text-nowrap">
+                  <td class="td-muted small text-nowrap text-center">
                     <?php if ($custody === 0 && $openTk === 0): ?>
                       —
                     <?php else: ?>
@@ -483,9 +484,9 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                     <?php endif; ?>
                   </td>
 
-                  <td class="td-muted text-nowrap small" dir="ltr"><?= h($createdAt) ?></td>
+                  <td class="td-muted text-nowrap small text-center" dir="ltr"><?= h($createdAt) ?></td>
 
-                  <td class="text-nowrap">
+                  <td class="text-nowrap text-center">
                     <span class="badgex <?= h($stCls) ?>">
                       <i class="bi <?= h($stIcon) ?>"></i> <?= h($stTxt) ?>
                     </span>

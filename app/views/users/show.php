@@ -11,7 +11,7 @@ if (!function_exists('h')) {
 
 $u = $data['card_user'] ?? null;
 if (!$u) {
-  echo '<div class="page-wrap"><div class="alert alert-danger">' . h(t('users_card_not_found')) . '</div>'
+  echo '<div class="page-wrap user-card-page"><div class="alert alert-danger">' . h(t('users_card_not_found')) . '</div>'
      . '<a href="index.php?page=users/index" class="btn btn-light border btn-soft">'
      . '<i class="bi bi-arrow-right ms-1"></i> ' . h(t('users_back_to_list')) . '</a></div>';
   require_once APPROOT . '/views/layouts/footer.php';
@@ -158,10 +158,10 @@ $actionLabels = [
   }
 </style>
 
-<div class="page-wrap">
+<div class="page-wrap user-card-page">
 
   <!-- رأس الصفحة -->
-  <div class="page-head no-print">
+  <div class="page-head user-card-head no-print">
     <div>
       <h1 class="page-title">
         <i class="bi bi-person-vcard text-primary ms-2"></i> <?= h(t('users_card_title')) ?>
@@ -223,9 +223,9 @@ $actionLabels = [
   <?php endif; ?>
 
   <!-- الهوية والإجراءات السريعة -->
-  <div class="cardx mb-3">
+  <div class="cardx mb-3 user-identity-card">
     <div class="cardx-body">
-      <div class="d-flex flex-wrap align-items-center gap-3">
+      <div class="user-identity-top">
         <?php if ($hasAvatar): ?>
           <img src="<?= h($avatarSrc) ?>" alt="<?= h(t('users_profile_avatar_alt')) ?>"
                class="rounded-circle border" style="width:72px;height:72px;object-fit:cover">
@@ -234,10 +234,10 @@ $actionLabels = [
                style="width:72px;height:72px;font-size:1.8rem"><?= h($initial !== '' ? $initial : '؟') ?></div>
         <?php endif; ?>
 
-        <div class="flex-grow-1" style="min-width:220px">
-          <div class="h4 fw-bold mb-1"><?= h($name) ?></div>
-          <div class="td-muted" dir="ltr" style="text-align:start"><?= h($email) ?></div>
-          <div class="d-flex flex-wrap gap-2 mt-2">
+        <div class="user-identity-main">
+          <div class="h4 fw-bold mb-1 user-identity-name"><?= h($name) ?></div>
+          <div class="td-muted user-identity-email" dir="ltr"><?= h($email) ?></div>
+          <div class="user-identity-badges">
             <span class="badgex info"><i class="bi bi-person-badge"></i> <?= h($roleLabel) ?></span>
             <?php if ($isPending): ?>
               <span class="badgex warn"><i class="bi bi-hourglass-split"></i> <?= h(t('users_card_status_pending')) ?></span>
@@ -252,9 +252,9 @@ $actionLabels = [
           </div>
         </div>
 
-        <div class="no-print">
+        <div class="no-print user-quick-wrap">
           <div class="small fw-bold td-muted mb-2"><?= h(t('users_card_quick_actions')) ?></div>
-          <div class="d-flex flex-wrap gap-2">
+          <div class="user-quick-actions">
             <?php if ($canEdit && !$isPending): ?>
               <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>">
                 <i class="bi bi-pencil ms-1"></i> <?= h(t('users_card_edit')) ?>
@@ -317,16 +317,16 @@ $actionLabels = [
 
       <hr>
 
-      <div class="row g-3 small">
-        <div class="col-md-3 col-6">
+      <div class="row g-3 small user-identity-fields">
+        <div class="col-md-3 col-6 user-field">
           <div class="td-muted fw-bold"><?= h(t('users_card_username')) ?></div>
-          <div dir="ltr" style="text-align:start"><?= h($username !== '' ? $username : '—') ?></div>
+          <div dir="ltr" class="user-field-value"><?= h($username !== '' ? $username : '—') ?></div>
         </div>
-        <div class="col-md-3 col-6">
+        <div class="col-md-3 col-6 user-field">
           <div class="td-muted fw-bold"><?= h(t('users_card_phone')) ?></div>
-          <div dir="ltr" style="text-align:start"><?= h($phone !== '' ? $phone : '—') ?></div>
+          <div dir="ltr" class="user-field-value"><?= h($phone !== '' ? $phone : '—') ?></div>
         </div>
-        <div class="col-md-3 col-6">
+        <div class="col-md-3 col-6 user-field">
           <div class="td-muted fw-bold"><?= h(t('users_card_manager')) ?></div>
           <div>
             <?php if ($manager): ?>
@@ -338,14 +338,14 @@ $actionLabels = [
             <?php endif; ?>
           </div>
         </div>
-        <div class="col-md-3 col-6">
+        <div class="col-md-3 col-6 user-field">
           <div class="td-muted fw-bold"><?= h(t('users_card_created')) ?></div>
-          <div dir="ltr" style="text-align:start"><?= h($fmtDate($u->created_at ?? '')) ?></div>
+          <div dir="ltr" class="user-field-value"><?= h($fmtDate($u->created_at ?? '')) ?></div>
         </div>
         <?php if ($lastLogin): ?>
-          <div class="col-md-3 col-6">
+          <div class="col-md-3 col-6 user-field">
             <div class="td-muted fw-bold"><?= h(t('users_card_last_login')) ?></div>
-            <div dir="ltr" style="text-align:start"><?= h($fmtDate($lastLogin, true)) ?></div>
+            <div dir="ltr" class="user-field-value"><?= h($fmtDate($lastLogin, true)) ?></div>
           </div>
         <?php endif; ?>
       </div>
@@ -353,7 +353,7 @@ $actionLabels = [
   </div>
 
   <!-- الصلاحيات الفعلية ونطاق المواقع -->
-  <div class="cardx mb-3">
+  <div class="cardx mb-3 user-permissions-card">
     <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
       <span><i class="bi bi-shield-check text-primary ms-1"></i> <?= h(t('users_card_permissions')) ?></span>
       <span class="td-muted small fw-bold">
@@ -361,7 +361,7 @@ $actionLabels = [
       </span>
     </div>
     <div class="cardx-body">
-      <div class="row g-3">
+      <div class="row g-3 user-perm-grid">
         <?php foreach ($catalog as $mKey => $mDef): ?>
           <?php
             $modPerms = [];
@@ -374,13 +374,13 @@ $actionLabels = [
             }
             if (empty($modPerms)) continue;
           ?>
-          <div class="col-md-6">
-            <div class="border rounded-3 p-3 h-100">
+          <div class="col-md-6 user-perm-col">
+            <div class="border rounded-3 p-3 h-100 user-perm-box">
               <div class="fw-bold small mb-2">
                 <i class="bi <?= h((string)($mDef['icon'] ?? 'bi-grid')) ?> text-primary ms-1"></i>
                 <?= h($permModLabel((string)$mKey, (string)($mDef['label'] ?? $mKey))) ?>
               </div>
-              <div class="d-flex flex-wrap gap-1">
+              <div class="user-perm-badges">
                 <?php foreach ($modPerms as [$aKey, $aLbl, $info]): ?>
                   <?php
                     $src = (string)($info['source'] ?? 'none');
@@ -483,7 +483,7 @@ $actionLabels = [
     </div>
   </div>
 
-  <div class="row g-3">
+  <div class="row g-3 mb-3 user-card-sections">
     <!-- العهد -->
     <div class="col-lg-6">
       <div class="cardx h-100">
@@ -521,7 +521,7 @@ $actionLabels = [
                           <?= h($assetName) ?>
                         </a>
                       </td>
-                      <td class="td-muted text-nowrap" dir="ltr" style="text-align:start">
+                      <td class="td-muted text-nowrap" dir="ltr">
                         <?= h((string)($a->serial_no ?? ($a->serial ?? '')) !== '' ? (string)($a->serial_no ?? $a->serial) : '—') ?>
                       </td>
                       <td class="td-muted"><?= h((string)($a->location_name ?? '') !== '' ? (string)$a->location_name : '—') ?></td>
@@ -595,7 +595,7 @@ $actionLabels = [
   </div>
 
   <!-- آخر الإجراءات -->
-  <div class="cardx mt-3">
+  <div class="cardx">
     <div class="card-header">
       <i class="bi bi-clock-history text-primary ms-1"></i> <?= h(t('users_card_actions')) ?>
     </div>
@@ -608,7 +608,7 @@ $actionLabels = [
             <tbody>
               <?php foreach ($actions as $act): ?>
                 <tr>
-                  <td class="text-nowrap td-muted" dir="ltr" style="text-align:start">
+                  <td class="text-nowrap td-muted" dir="ltr">
                     <?= h($fmtDate($act->created_at ?? '', true)) ?>
                   </td>
                   <td class="text-nowrap">
