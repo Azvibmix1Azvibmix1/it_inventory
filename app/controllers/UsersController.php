@@ -41,6 +41,25 @@ class UsersController extends Controller
     }
 
     /**
+     * نطاق إدارة مستخدم: المشرف العام للكل، والمدير لفريقه المباشر فقط
+     * (نفس نطاق القائمة والبطاقة والإجراءات السريعة). $allowSelf يسمح
+     * للمستخدم بتعديل حسابه هو (صفحة التعديل)، ولا يُستخدم بالتعطيل.
+     */
+    private function actorCanManageUser($user, bool $allowSelf = false): bool
+    {
+        if ($this->actorIsSuperAdmin()) {
+            return true;
+        }
+        $actorId = (int)($_SESSION['user_id'] ?? 0);
+        if ($allowSelf && $actorId > 0 && (int)($user->id ?? 0) === $actorId) {
+            return true;
+        }
+        return $this->normalizedRole($_SESSION['user_role'] ?? 'user') === 'manager'
+            && $actorId > 0
+            && (int)($user->manager_id ?? 0) === $actorId;
+    }
+
+    /**
      * خيارات الأدوار للإجراءات السريعة: slug موحّد => تسمية بلغة الواجهة.
      * دور المشرف العام لا يظهر إلا للمشرف العام نفسه.
      */
@@ -147,14 +166,11 @@ class UsersController extends Controller
         }
 
         $actorId    = (int)($_SESSION['user_id'] ?? 0);
-        $actorRole  = $this->normalizedRole($_SESSION['user_role'] ?? 'user');
         $actorSuper = $this->actorIsSuperAdmin();
         $targetSuper = $this->normalizedRole($user->role ?? 'user') === 'superadmin';
 
         // نفس نطاق رؤية القائمة/البطاقة: المشرف العام للكل، والمدير لفريقه المباشر.
-        $inScope = $actorSuper
-            || ($actorRole === 'manager' && (int)($user->manager_id ?? 0) === $actorId);
-        if (!$inScope) {
+        if (!$this->actorCanManageUser($user)) {
             flash('access_denied', t('msg_user_quick_not_allowed'), 'alert alert-danger');
             redirect($returnUrl);
             exit;
@@ -351,7 +367,11 @@ class UsersController extends Controller
                 'email'        => trim((string)($_POST['email'] ?? '')),
                 'password'     => (string)($_POST['password'] ?? ''),
                 'role'         => $rawRole,
-                'manager_id'   => !empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null,
+                // غير المشرف العام (المدير) ينشئ داخل فريقه فقط: مدير الحساب
+                // الجديد هو المنفذ نفسه، ولا يقبل manager_id من الطلب.
+                'manager_id'   => $this->actorIsSuperAdmin()
+                    ? (!empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null)
+                    : ((int)($_SESSION['user_id'] ?? 0) ?: null),
                 'roles_list'   => $rolesList,
 
                 'username_err' => '',
@@ -690,6 +710,14 @@ class UsersController extends Controller
         $actorIsSuper = (function_exists('isSuperAdmin') && isSuperAdmin())
             || in_array($actorNorm, ['superadmin', 'super_admin'], true);
 
+        // حماية 0: نطاق الإدارة — المدير يعدّل فريقه المباشر أو حسابه فقط،
+        // فلا يصل لحساب خارج فريقه بتخمين الرقم (GET وPOST معاً).
+        if (!$this->actorCanManageUser($user, true)) {
+            flash('access_denied', t('msg_user_quick_not_allowed'), 'alert alert-danger');
+            redirect('index.php?page=users/index');
+            exit;
+        }
+
         // حماية 1: منع غير المشرف العام من تعديل حساب مشرف عام
         if ($targetIsSuper && !$actorIsSuper) {
             flash('access_denied', t('msg_user_edit_superadmin'), 'alert alert-danger');
@@ -1017,6 +1045,21 @@ class UsersController extends Controller
 
         $actorIsSuper = (function_exists('isSuperAdmin') && isSuperAdmin())
             || in_array($actorNorm, ['superadmin', 'super_admin'], true);
+
+        // حماية 0: طلبات التسجيل المعلقة لا تُفعَّل من هنا أبداً،
+        // حتى لا يُتجاوز قبول الطلب من صفحة طلبات التسجيل.
+        if ((int)($u->is_active ?? 1) === 2) {
+            flash('user_message', t('msg_user_quick_pending'), 'alert alert-warning');
+            redirect($returnUrl);
+            exit;
+        }
+
+        // حماية 0ب: نطاق الإدارة — المدير يعطّل/يفعّل فريقه المباشر فقط.
+        if (!$this->actorCanManageUser($u)) {
+            flash('access_denied', t('msg_user_quick_not_allowed'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
 
         // حماية 1: منع غير المشرف العام من تعطيل أو تفعيل حساب مشرف عام
         if ($targetIsSuper && !$actorIsSuper) {

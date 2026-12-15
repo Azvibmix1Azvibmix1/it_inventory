@@ -130,12 +130,19 @@ class RolePermission
             }
 
             // 5) وحدة المعامل: زراعة مفاتيحها ومنح الافتراضي للأدوار الجاهزة دون مساس بالتخصيص
-            $this->ensureLabsPermissions();
+            $labsOk = $this->ensureLabsPermissions();
 
             // 6) مفاتيح v4 (أنواع الأجهزة/سجل الإجراءات/طلبات التسجيل/النسخ
             //    الاحتياطي): مزامنة تسميات الكتالوج ووراثة المنح من المفتاح
             //    الذي كان يحكم الميزة فعلياً، دون مساس بالتخصيص
-            $this->ensureCatalogPermissions();
+            $catalogOk = $this->ensureCatalogPermissions();
+
+            // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
+            // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
+            if (!$labsOk || !$catalogOk) {
+                error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
+                return;
+            }
 
             // ختم نسخة البنية حتى لا يتكرر الفحص مع كل طلب
             try {
@@ -379,7 +386,7 @@ class RolePermission
      * ومنح الافتراضي للأدوار الجاهزة فقط إن لم يكن للدور أي صلاحية معامل
      * مسبقاً، حتى لا نطمس تخصيصاً يدوياً سابقاً.
      */
-    private function ensureLabsPermissions(): void
+    private function ensureLabsPermissions(): bool
     {
         try {
             $labels = ['view' => 'عرض', 'create' => 'إضافة واستيراد', 'edit' => 'تعديل', 'delete' => 'حذف'];
@@ -418,8 +425,10 @@ class RolePermission
                 }
             }
             self::$permCache = [];
+            return true;
         } catch (Throwable $e) {
             error_log('[RolePermission ensureLabsPermissions] ' . $e->getMessage());
+            return false;
         }
     }
 
@@ -429,7 +438,7 @@ class RolePermission
      * - كل مفتاح جديد يرث منح الدور والاستثناءات الفردية من المفتاح الذي
      *   كان يحكم الميزة فعلياً، فيبقى وصول كل دور (جاهز أو مخصص) كما هو
      */
-    private function ensureCatalogPermissions(): void
+    private function ensureCatalogPermissions(): bool
     {
         try {
             $this->db->query("SHOW COLUMNS FROM `permissions`");
@@ -473,6 +482,7 @@ class RolePermission
                 'users.requests'      => 'users.edit',
                 'settings.backup'     => 'settings.edit',
             ];
+            $inheritOk = true;
             foreach ($inherit as $newKey => $oldKey) {
                 $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
                                   SELECT role_slug, :new_key FROM role_permissions WHERE perm_key = :old_key");
@@ -489,11 +499,17 @@ class RolePermission
                     $this->db->bind(':new_key', $newKey);
                     $this->db->bind(':old_key', $oldKey);
                     $this->db->execute();
-                } catch (Throwable $e) {}
+                } catch (Throwable $e) {
+                    // فشل جزئي بالوراثة: لا ختم، تُعاد المحاولة بالطلب التالي
+                    $inheritOk = false;
+                    error_log('[RolePermission ensureCatalogPermissions inherit] ' . $e->getMessage());
+                }
             }
             self::$permCache = [];
+            return $inheritOk;
         } catch (Throwable $e) {
             error_log('[RolePermission ensureCatalogPermissions] ' . $e->getMessage());
+            return false;
         }
     }
 

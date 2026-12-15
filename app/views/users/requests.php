@@ -95,7 +95,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                     <form method="post"
                           action="<?= h($urlRoot . '/index.php?page=users/reject') ?>"
                           class="m-0"
-                          onsubmit="return confirm(<?= json_encode(t('users_requests_reject_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+                          onsubmit="return confirm(<?= h(json_encode(t('users_requests_reject_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="id" value="<?= $rid ?>">
                       <button type="submit" class="btn btn-outline-danger btn-sm btn-soft text-nowrap">
