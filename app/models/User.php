@@ -177,7 +177,8 @@ class User
 
     public function setActive($id, $active)
     {
-        $this->db->query('UPDATE users SET is_active = :active WHERE id = :id');
+        // طلبات التسجيل المعلقة (2) لا تُمس من هنا: تفعيلها بقبول الطلب فقط
+        $this->db->query('UPDATE users SET is_active = :active WHERE id = :id AND COALESCE(is_active, 1) IN (0, 1)');
         $this->db->bind(':active', (int)$active);
         $this->db->bind(':id', (int)$id);
         return $this->db->execute();

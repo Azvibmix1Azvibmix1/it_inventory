@@ -57,6 +57,20 @@ if ($pdo) {
 }
 
 // ===== 3) معالجة الحفظ ورفع الصورة =====
+// تحقق CSRF قبل أي حفظ/رفع: النموذج يطبع التوكن، وهنا يُتحقق منه فعلياً
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
+  if (function_exists('verify_csrf')) {
+    verify_csrf('index.php?page=users/profile');
+  } else {
+    $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+    $postToken    = (string)($_POST['csrf_token'] ?? '');
+    if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
+      $errors[] = t('msg_user_invalid_request');
+      $_POST = [];
+    }
+  }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $pdo) {
   $nameInput = trim((string)($_POST['name'] ?? ($user['name'] ?? '')));
   $email     = trim((string)($_POST['email'] ?? ($user['email'] ?? '')));

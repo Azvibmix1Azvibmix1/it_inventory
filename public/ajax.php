@@ -26,18 +26,29 @@ if (isset($_POST['query'])) {
     $db = new Database();
     $q  = '%' . $search . '%';
 
+    // نطاق المواقع/العهدة الشخصية مثل قائمة الأصول، حتى لا تتسرب
+    // نتائج خارج نطاق دور المستخدم من البحث السريع
+    $scopeParams = [];
+    $scopeSql = function_exists('rbacAssetScopeSql')
+        ? rbacAssetScopeSql('assets', $scopeParams, 'ajax_a')
+        : '';
+
     // البحث في الأصول حسب الأعمدة الفعلية في جدول assets
     $db->query("
         SELECT id, asset_tag, brand, model, host_name
         FROM assets
-        WHERE asset_tag LIKE :q
+        WHERE (asset_tag LIKE :q
            OR brand LIKE :q
            OR serial_no LIKE :q
            OR host_name LIKE :q
-           OR mac_address LIKE :q
+           OR mac_address LIKE :q)
+        {$scopeSql}
         LIMIT 5
     ");
     $db->bind(':q', $q);
+    foreach ($scopeParams as $ph => $val) {
+        $db->bind($ph, $val);
+    }
     $results = $db->resultSet();
 
     if ($results) {

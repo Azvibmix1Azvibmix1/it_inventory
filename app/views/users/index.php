@@ -552,7 +552,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                               <input type="hidden" name="return_query" value="<?= h($returnQuery) ?>">
                               <button type="submit"
                                       class="dropdown-item <?= $active === 1 ? 'text-danger' : 'text-success' ?>"
-                                      onclick="return confirm(<?= json_encode($active === 1 ? t('users_disable_confirm') : t('users_enable_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+                                      onclick="return confirm(<?= h(json_encode($active === 1 ? t('users_disable_confirm') : t('users_enable_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                                 <i class="bi <?= $active === 1 ? 'bi-slash-circle' : 'bi-check-circle' ?> ms-1"></i>
                                 <?= $active === 1 ? t('users_card_disable') : t('users_card_enable') ?>
                               </button>
