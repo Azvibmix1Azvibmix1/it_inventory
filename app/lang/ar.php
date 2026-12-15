@@ -20,6 +20,7 @@ return [
     'nav.requests' => 'طلبات التسجيل',
     'nav.roles' => 'الصلاحيات والأدوار',
     'nav.settings' => 'الإعدادات',
+    'nav.admin' => 'الإدارة',
     'nav.menu' => 'القائمة',
     'nav.preferences' => 'التفضيلات',
     'nav.profile' => 'ملفي الشخصي',

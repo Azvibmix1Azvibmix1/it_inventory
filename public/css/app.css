@@ -294,7 +294,7 @@ body.theme-dark .rail-btn.active {
 .menu {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .menu a {
@@ -302,7 +302,7 @@ body.theme-dark .rail-btn.active {
   color: var(--text);
   border: 1px solid transparent;
   border-radius: 14px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -351,6 +351,105 @@ body.theme-dark .menu a.active {
   background: var(--white-100);
   color: var(--black-100);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* مجموعة الإدارة القابلة للطي */
+.menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-group-toggle {
+  width: 100%;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 13.5px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.menu-group-toggle .l {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.menu-group-toggle i {
+  color: var(--icon);
+  font-size: 16px;
+}
+
+.menu-group-toggle span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-group-toggle:hover,
+.menu-group.has-active .menu-group-toggle {
+  background: var(--hover-bg);
+  border-color: var(--border);
+}
+
+.menu-group-chevron {
+  flex-shrink: 0;
+  font-size: 13px !important;
+  transition: transform 0.25s ease;
+}
+
+.menu-group.open .menu-group-chevron,
+.menu-group.search-open .menu-group-chevron {
+  transform: rotate(180deg);
+}
+
+/* شارة الطلبات على رأس المجموعة تظهر وهي مطوية فقط */
+.menu-group.open .menu-group-badge,
+.menu-group.search-open .menu-group-badge {
+  display: none;
+}
+
+.menu-group-items {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s ease;
+}
+
+.menu-group.open .menu-group-items,
+.menu-group.search-open .menu-group-items {
+  grid-template-rows: 1fr;
+}
+
+.menu-group-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-inline-start: 12px;
+}
+
+.menu-group-inner a {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-group-items,
+  .menu-group-chevron {
+    transition: none;
+  }
 }
 
 /* Panel User Footer */
@@ -2128,7 +2227,7 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
     pointer-events: auto;
   }
   body.sb-open { overflow: hidden; }
-  .menu a { min-height: 44px; padding: 11px 12px; }
+  .menu a, .menu-group-toggle { min-height: 44px; padding: 11px 12px; }
   .panel-close { width: 42px; height: 42px; flex: 0 0 auto; }
   .panel-search { min-height: 44px; }
   .panel-search input { font-size: 16px; }

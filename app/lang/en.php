@@ -20,6 +20,7 @@ return [
     'nav.requests' => 'Registration Requests',
     'nav.roles' => 'Roles & Permissions',
     'nav.settings' => 'Settings',
+    'nav.admin' => 'Administration',
     'nav.menu' => 'Menu',
     'nav.preferences' => 'Preferences',
     'nav.profile' => 'My Profile',

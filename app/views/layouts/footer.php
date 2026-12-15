@@ -103,18 +103,40 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   }
 })();
 
+// مجموعة الإدارة القابلة للطي (تتذكر حالتها)
+(function () {
+  const group = document.getElementById('adminMenuGroup');
+  const toggle = document.getElementById('adminMenuToggle');
+  if (!group || !toggle) return;
+
+  toggle.addEventListener('click', function () {
+    const open = group.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    try { localStorage.setItem('uj_admin_menu_open', open ? '1' : '0'); } catch (e) {}
+  });
+})();
+
 // البحث السريع في القائمة
 (function () {
   const searchInput = document.getElementById('menuSearch');
   const menuItems = document.querySelectorAll('#menuList a');
+  const adminGroup = document.getElementById('adminMenuGroup');
   if (!searchInput || menuItems.length === 0) return;
 
   searchInput.addEventListener('input', function () {
     const q = this.value.trim().toLowerCase();
+    let adminMatch = false;
     menuItems.forEach(function (item) {
       const label = (item.dataset.label || item.textContent || '').toLowerCase();
-      item.style.display = label.includes(q) ? '' : 'none';
+      const show = label.includes(q);
+      item.style.display = show ? '' : 'none';
+      if (show && adminGroup && adminGroup.contains(item)) adminMatch = true;
     });
+    if (adminGroup) {
+      // أثناء البحث: تفتح المجموعة لو طابق أحد عناصرها، وتختفي لو ما طابق شيء
+      adminGroup.classList.toggle('search-open', q !== '' && adminMatch);
+      adminGroup.style.display = (q === '' || adminMatch) ? '' : 'none';
+    }
   });
 })();
 
