@@ -15,6 +15,10 @@ $labs      = $data['labs'] ?? [];
 $users     = $data['users'] ?? [];
 $types     = $data['types'] ?? [];
 $templates = $data['templates'] ?? [];
+$oldInput  = is_array($data['oldInput'] ?? null) ? $data['oldInput'] : [];
+$hasOldInput = !empty($oldInput);
+$uploadLimits = is_array($data['uploadLimits'] ?? null) ? $data['uploadLimits'] : [];
+$clearDraft = !empty($data['clearDraft']);
 
 $field = function ($name, $default = '') use ($report) {
     if (!$report) {
@@ -24,10 +28,32 @@ $field = function ($name, $default = '') use ($report) {
     return ($value === null || $value === '') ? $default : $value;
 };
 
+// عند خطأ خادم: المدخلات المرسلة تتقدم على المحفوظة حتى لا يضيع تعب المستخدم
+if ($hasOldInput) {
+    $reportField = $field;
+    $field = function ($name, $default = '') use ($oldInput, $reportField) {
+        $oldKey = $name === 'labs' ? (array_key_exists('work_details', $oldInput) ? 'work_details' : 'labs') : $name;
+        if (array_key_exists($oldKey, $oldInput) && !is_array($oldInput[$oldKey])) {
+            return $oldInput[$oldKey];
+        }
+        return $reportField($name, $default);
+    };
+}
+
 $selectedCampuses = $field('campuses_list', []);
 $selectedCampuses = is_array($selectedCampuses) ? array_map('strval', $selectedCampuses) : [];
 $campusNames      = array_map('strval', (array)$campuses);
 $extraCampuses    = array_values(array_diff($selectedCampuses, $campusNames));
+$campusesExtraValue = implode('، ', $extraCampuses);
+if ($hasOldInput) {
+    $selectedCampuses = array_map('strval', (array)($oldInput['campuses'] ?? []));
+    $campusesExtraValue = (string)($oldInput['campuses_extra'] ?? '');
+}
+$manualCampuses = [];
+if ($hasOldInput && isset($oldInput['manual_campuses_json'])) {
+    $decodedManual = json_decode((string)$oldInput['manual_campuses_json'], true);
+    $manualCampuses = is_array($decodedManual) ? array_values(array_map('strval', $decodedManual)) : [];
+}
 
 // المعامل المسجلة مجمعة بالمقر + لقطة المحفوظة بالتقرير (للتحديد المسبق عند التعديل)
 $selectedLabs = $field('selected_labs_list', []);
@@ -38,6 +64,12 @@ foreach ($selectedLabs as $snapshotLab) {
     if ((int)($snapshotLab['id'] ?? 0) > 0) {
         $selectedLabIds[] = (int)$snapshotLab['id'];
     }
+}
+if ($hasOldInput && array_key_exists('selected_lab_ids', $oldInput)) {
+    $selectedLabIds = array_values(array_unique(array_filter(
+        array_map('intval', (array)$oldInput['selected_lab_ids']),
+        fn($labId) => $labId > 0
+    )));
 }
 $labsByCampus = [];
 $knownLabIds = [];
@@ -83,6 +115,25 @@ foreach ((array)$users as $u) {
     $userNames[] = (string)($uArr['name'] ?? '');
 }
 $extraTeam = array_values(array_diff($teamList, $userNames));
+if ($hasOldInput) {
+    $oldTeamUserIds = array_map('intval', (array)($oldInput['team_users'] ?? []));
+    $teamList = [];
+    foreach ((array)$users as $u) {
+        $uArr = (array)$u;
+        if (in_array((int)($uArr['id'] ?? 0), $oldTeamUserIds, true)) {
+            $teamList[] = (string)($uArr['name'] ?? '');
+        }
+    }
+    $extraTeam = array_values(array_filter(array_map(
+        'trim',
+        preg_split('/\r\n|\r|\n/', (string)($oldInput['team_extra'] ?? '')) ?: []
+    ), fn($name) => $name !== ''));
+    $teamList = array_values(array_unique(array_merge($teamList, $extraTeam)));
+}
+$oldPhotoCaptions = $hasOldInput ? array_values((array)($oldInput['photo_captions'] ?? [])) : [];
+$oldExistingCaptions = $hasOldInput ? (array)($oldInput['caption'] ?? []) : [];
+$oldExistingOrders = $hasOldInput ? (array)($oldInput['photo_order'] ?? []) : [];
+$oldDeletePhotoIds = $hasOldInput ? array_map('intval', (array)($oldInput['delete_photo'] ?? [])) : [];
 
 $wizardSteps = [
     1 => ['label' => t('official_wizard_step_basic'), 'icon' => 'bi-info-circle'],
@@ -106,12 +157,25 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 </div>
 
 <?php if (function_exists('flash')) { flash('official_msg'); flash('access_denied'); } ?>
+<?php if ($hasOldInput): ?>
+  <div class="alert alert-warning" role="alert"><?= h(t('official_old_input_restored')) ?></div>
+<?php endif; ?>
 
 <form method="POST" action="index.php?page=reports/official_save" enctype="multipart/form-data"
       id="officialReportForm" class="official-wizard" novalidate
-      data-is-edit="<?= $isEdit ? '1' : '0' ?>">
+      data-is-edit="<?= $isEdit ? '1' : '0' ?>"
+      data-has-old-input="<?= $hasOldInput ? '1' : '0' ?>"
+      data-clear-draft="<?= $clearDraft ? '1' : '0' ?>"
+      data-manual-campuses="<?= h(json_encode($manualCampuses, JSON_UNESCAPED_UNICODE)) ?>"
+      data-max-photo-bytes="<?= (int)($uploadLimits['max_file_bytes'] ?? 5 * 1024 * 1024) ?>"
+      data-max-photo-label="<?= h($uploadLimits['max_file_label'] ?? '5 MB') ?>"
+      data-max-total-photo-bytes="<?= (int)($uploadLimits['max_total_photo_bytes'] ?? 0) ?>"
+      data-max-total-label="<?= h($uploadLimits['max_total_label'] ?? '') ?>"
+      data-max-photos="<?= (int)($uploadLimits['max_photos'] ?? 20) ?>"
+      data-max-file-uploads="<?= (int)($uploadLimits['max_file_uploads'] ?? 0) ?>">
   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-  <input type="hidden" name="id" value="<?= (int)$field('id', 0) ?>">
+  <input type="hidden" name="id" value="<?= (int)($report ? (is_array($report) ? ($report['id'] ?? 0) : ($report->id ?? 0)) : 0) ?>">
+  <input type="hidden" name="manual_campuses_json" id="officialManualCampuses" value="<?= h(json_encode($manualCampuses, JSON_UNESCAPED_UNICODE)) ?>">
   <noscript>
     <style>
       .official-wizard-head, #officialWizardPrevious, #officialWizardNext { display: none !important; }
@@ -228,7 +292,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <label class="form-label small fw-bold" for="officialCampusesExtra"><?= t('official_campuses_extra') ?></label>
         <input type="text" name="campuses_extra" id="officialCampusesExtra" class="form-control"
                placeholder="<?= h(t('official_campuses_extra_placeholder')) ?>"
-               value="<?= h(implode('، ', $extraCampuses)) ?>">
+               value="<?= h($campusesExtraValue) ?>">
       </div>
 
       <div class="col-12">
@@ -358,23 +422,27 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
           <?php
             $p = (array)$photo;
             $photoId = (int)($p['id'] ?? 0);
+            $photoUrl = 'index.php?page=reports/official_photo&id=' . $photoId;
+            $photoCaption = array_key_exists($photoId, $oldExistingCaptions) ? (string)$oldExistingCaptions[$photoId] : (string)($p['caption'] ?? '');
+            $photoOrder = array_key_exists($photoId, $oldExistingOrders) ? (int)$oldExistingOrders[$photoId] : (int)($p['sort_order'] ?? 0);
+            $photoDeleted = in_array($photoId, $oldDeletePhotoIds, true);
           ?>
           <div class="col-md-3 col-sm-6">
-            <div class="border rounded-3 p-2 h-100 existing-photo" data-photo-src="<?= h($p['file_path'] ?? '') ?>">
-              <img src="<?= h($p['file_path'] ?? '') ?>" alt="<?= h($p['caption'] ?? '') ?>"
+            <div class="border rounded-3 p-2 h-100 existing-photo" data-photo-src="<?= h($photoUrl) ?>"<?= $photoDeleted ? ' style="opacity: 0.45;"' : '' ?>>
+              <img src="<?= h($photoUrl) ?>" alt="<?= h($photoCaption) ?>"
                    class="img-fluid rounded mb-2" style="width: 100%; height: 140px; object-fit: cover;">
               <label class="form-label small fw-bold mb-1"><?= t('official_photo_caption') ?></label>
               <input type="text" name="caption[<?= $photoId ?>]" class="form-control form-control-sm mb-2 existing-photo-caption"
-                     value="<?= h($p['caption'] ?? '') ?>">
+                     value="<?= h($photoCaption) ?>">
               <div class="d-flex align-items-end gap-2">
                 <div class="flex-grow-1">
                   <label class="form-label small fw-bold mb-1"><?= t('official_photo_order') ?></label>
                   <input type="number" name="photo_order[<?= $photoId ?>]" class="form-control form-control-sm existing-photo-order"
-                         value="<?= (int)($p['sort_order'] ?? 0) ?>">
+                         value="<?= $photoOrder ?>">
                 </div>
                 <div class="form-check mb-1">
                   <input class="form-check-input photo-delete-check" type="checkbox" name="delete_photo[]"
-                         id="deletePhoto<?= $photoId ?>" value="<?= $photoId ?>">
+                         id="deletePhoto<?= $photoId ?>" value="<?= $photoId ?>"<?= $photoDeleted ? ' checked' : '' ?>>
                   <label class="form-check-label small text-danger" for="deletePhoto<?= $photoId ?>"><?= t('official_photo_delete') ?></label>
                 </div>
               </div>
@@ -385,8 +453,14 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     <?php endif; ?>
 
     <label class="form-label small fw-bold" for="officialPhotos"><?= t('official_photos_new') ?></label>
-    <input type="file" name="photos[]" id="officialPhotos" class="form-control" multiple accept="image/*">
-    <div class="form-text mb-2"><?= t('official_photos_hint') ?></div>
+    <input type="file" name="photos[]" id="officialPhotos" class="form-control" multiple
+           accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
+    <div class="form-text mb-2"><?= h(t('official_photos_hint', [
+        'count' => (int)($uploadLimits['max_photos'] ?? 20),
+        'max_file' => (string)($uploadLimits['max_file_label'] ?? '5 MB'),
+        'max_total' => (string)($uploadLimits['max_total_label'] ?? ''),
+    ])) ?></div>
+    <div id="officialPhotoAlert" class="alert alert-danger" role="alert" hidden></div>
     <div id="officialPhotoCaptions" class="row g-2"></div>
   </div>
 
@@ -555,6 +629,29 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   var labsNoneLabel = <?= json_encode(t('official_labs_none_selected'), JSON_UNESCAPED_UNICODE) ?>;
   var campusSelectedLabel = <?= json_encode(t('official_labs_campus_selected'), JSON_UNESCAPED_UNICODE) ?>;
 
+  // المقرات المعلّمة يدوياً تُتتبع لوحدها: إلغاء آخر معمل بمقر لا يلغي
+  // تعليماً يدوياً، واختيار معمل يعلّم مقره تلقائياً دون أن يصبح يدوياً.
+  var officialFormEl = document.getElementById('officialReportForm');
+  var manualCampusNames = new Set();
+  try {
+    JSON.parse((officialFormEl && officialFormEl.getAttribute('data-manual-campuses')) || '[]')
+      .forEach(function (name) { if (name) { manualCampusNames.add(String(name)); } });
+  } catch (error) {}
+  if (manualCampusNames.size === 0) {
+    // تقارير/مسودات قديمة بلا تتبع: مقر معلّم ولا معامل محددة فيه = يدوي
+    document.querySelectorAll('.campus-check:checked').forEach(function (box) {
+      var hasSelectedLab = selectedLabBoxes().some(function (labBox) {
+        return (labBox.getAttribute('data-campus') || '') === box.value;
+      });
+      if (!hasSelectedLab) { manualCampusNames.add(box.value); }
+    });
+  }
+
+  function syncManualCampusesField() {
+    var field = document.getElementById('officialManualCampuses');
+    if (field) { field.value = JSON.stringify(Array.from(manualCampusNames)); }
+  }
+
   function syncCampusCheckbox(campus) {
     if (!campus) {
       return;
@@ -564,10 +661,35 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     });
     document.querySelectorAll('.campus-check').forEach(function (box) {
       if (box.value === campus) {
-        box.checked = anySelected;
+        box.checked = manualCampusNames.has(campus) || anySelected;
       }
     });
+    syncManualCampusesField();
   }
+
+  function syncAllCampusCheckboxes() {
+    var campuses = new Set(manualCampusNames);
+    document.querySelectorAll('.campus-check').forEach(function (box) { campuses.add(box.value); });
+    selectedLabBoxes().forEach(function (box) {
+      var campus = (box.getAttribute('data-campus') || '').trim();
+      if (campus) { campuses.add(campus); }
+    });
+    campuses.forEach(syncCampusCheckbox);
+  }
+
+  document.querySelectorAll('.campus-check').forEach(function (box) {
+    box.addEventListener('change', function () {
+      if (box.checked) {
+        manualCampusNames.add(box.value);
+      } else {
+        manualCampusNames.delete(box.value);
+        // إلغاء المقر يدوياً يبقى ملغياً حتى لو فيه معامل محددة؟ لا:
+        // المعامل المختارة تفرض مقرها، فيرجع التعليم ما دام فيها تحديد.
+        syncCampusCheckbox(box.value);
+      }
+      syncManualCampusesField();
+    });
+  });
 
   function setCampusOpen(group, open) {
     group.classList.toggle('is-open', open);
@@ -628,6 +750,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
           box.checked = false;
           syncCampusCheckbox(campus);
           refreshLabsPicker();
+          saveDraft();
         });
         chip.appendChild(remove);
         chips.appendChild(chip);
@@ -678,6 +801,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         syncCampusCheckbox((group.getAttribute('data-campus') || '').trim());
         if (all.checked) { setCampusOpen(group, true); }
         refreshLabsPicker();
+        saveDraft();
       });
     }
   });
@@ -693,6 +817,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       });
       affected.forEach(syncCampusCheckbox);
       refreshLabsPicker();
+      saveDraft();
     });
   }
 
@@ -724,10 +849,8 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     });
   }
 
-  // عند فتح التعديل: المقرات تنعكس من المعامل المحددة مسبقاً
-  selectedLabBoxes().forEach(function (box) {
-    syncCampusCheckbox((box.getAttribute('data-campus') || '').trim());
-  });
+  // عند الفتح: المقرات = اليدوية + مقرات المعامل المحددة
+  syncAllCampusCheckboxes();
   refreshLabsPicker();
 
   function buildFromTemplate() {
@@ -753,21 +876,110 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       return;
     }
     bodyInput.value = buildFromTemplate();
+    saveDraft();
     bodyInput.focus();
   });
 
   typeSelect.addEventListener('change', function () {
     if (bodyInput.value.trim() === '') {
       bodyInput.value = buildFromTemplate();
+      saveDraft();
     }
   });
 
-  // شرح لكل صورة جديدة مختارة، بنفس ترتيب الملفات
+  // ---- تحقق الصور بالمتصفح قبل الإرسال (نوع/حجم/عدد/مجموع) ----
   var photoInput = document.getElementById('officialPhotos');
+  var photoLabels = <?= json_encode([
+      'invalid' => t('official_photo_invalid_file'),
+      'tooLarge' => t('official_photo_too_large_file'),
+      'totalTooLarge' => t('official_photo_total_too_large'),
+      'countLimit' => t('official_photo_count_limit'),
+      'uploadCountLimit' => t('official_photo_upload_count_limit'),
+  ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+  var oldPhotoCaptions = <?= json_encode(array_map('strval', $oldPhotoCaptions), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+  function photoLimit(name, fallback) {
+    var value = officialFormEl ? parseInt(officialFormEl.getAttribute(name) || '', 10) : NaN;
+    return isNaN(value) ? fallback : value;
+  }
+
+  function validatePhotos(showAlert) {
+    if (!photoInput || !photoInput.files) { return true; }
+    var files = Array.prototype.slice.call(photoInput.files);
+    var maxFileBytes = photoLimit('data-max-photo-bytes', 5 * 1024 * 1024);
+    var maxFileLabel = (officialFormEl && officialFormEl.getAttribute('data-max-photo-label')) || '5 MB';
+    var maxTotalBytes = photoLimit('data-max-total-photo-bytes', 0);
+    var maxTotalLabel = (officialFormEl && officialFormEl.getAttribute('data-max-total-label')) || maxFileLabel;
+    var maxPhotos = photoLimit('data-max-photos', 20);
+    var maxFileUploads = photoLimit('data-max-file-uploads', 0);
+    var existingRemaining = 0;
+    document.querySelectorAll('.existing-photo').forEach(function (card) {
+      var deleteBox = card.querySelector('.photo-delete-check');
+      if (!deleteBox || !deleteBox.checked) { existingRemaining++; }
+    });
+
+    var message = '';
+    if (existingRemaining + files.length > maxPhotos) {
+      message = photoLabels.countLimit.replace('{count}', maxPhotos);
+    } else if (maxFileUploads > 0 && files.length > maxFileUploads) {
+      message = photoLabels.uploadCountLimit.replace('{count}', maxFileUploads);
+    } else {
+      var totalBytes = 0;
+      var largest = null;
+      for (var i = 0; i < files.length; i++) {
+        var file = files[i];
+        var type = (file.type || '').toLowerCase();
+        var extensionOk = /\.(jpe?g|png|webp)$/i.test(file.name || '');
+        var typeOk = ['image/jpeg', 'image/png', 'image/webp'].indexOf(type) !== -1
+          || (type === '' && extensionOk);
+        if (!typeOk) {
+          message = photoLabels.invalid.replace('{file}', file.name);
+          break;
+        }
+        if (file.size > maxFileBytes) {
+          message = photoLabels.tooLarge
+            .replace('{file}', file.name)
+            .replace('{limit}', maxFileLabel);
+          break;
+        }
+        totalBytes += file.size;
+        if (!largest || file.size > largest.size) { largest = file; }
+      }
+      if (!message && maxTotalBytes > 0 && totalBytes > maxTotalBytes) {
+        message = photoLabels.totalTooLarge
+          .replace('{file}', largest ? largest.name : '')
+          .replace('{limit}', maxTotalLabel);
+      }
+    }
+
+    photoInput.classList.toggle('is-invalid', message !== '');
+    var inlineAlert = document.getElementById('officialPhotoAlert');
+    if (message) {
+      photoInput.setAttribute('aria-invalid', 'true');
+      if (inlineAlert) {
+        inlineAlert.textContent = message;
+        inlineAlert.hidden = false;
+      }
+      if (showAlert !== false) { wizardAlert(message, 'danger'); }
+      return false;
+    }
+    photoInput.removeAttribute('aria-invalid');
+    if (inlineAlert) {
+      inlineAlert.hidden = true;
+      inlineAlert.textContent = '';
+    }
+    return true;
+  }
+
+  // شرح لكل صورة جديدة مختارة، بنفس ترتيب الملفات
   var captionsBox = document.getElementById('officialPhotoCaptions');
   photoInput.addEventListener('change', function () {
+    var previousCaptions = Array.prototype.map.call(
+      captionsBox.querySelectorAll('.new-photo-caption'),
+      function (input) { return input.value; }
+    );
     captionsBox.innerHTML = '';
-    Array.prototype.forEach.call(photoInput.files, function (file) {
+    Array.prototype.forEach.call(photoInput.files, function (file, fileIndex) {
       var col = document.createElement('div');
       col.className = 'col-md-6';
       var label = document.createElement('label');
@@ -778,10 +990,12 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       input.name = 'photo_captions[]';
       input.className = 'form-control form-control-sm new-photo-caption';
       input.placeholder = <?= json_encode(t('official_photo_caption_placeholder'), JSON_UNESCAPED_UNICODE) ?>;
+      input.value = previousCaptions[fileIndex] || oldPhotoCaptions[fileIndex] || '';
       col.appendChild(label);
       col.appendChild(input);
       captionsBox.appendChild(col);
     });
+    if (validatePhotos(true)) { wizardAlert(''); }
   });
 
   // تعتيم الصورة الحالية عند تعليمها للحذف
@@ -791,6 +1005,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       if (card) {
         card.style.opacity = box.checked ? '0.45' : '';
       }
+      if (validatePhotos(false)) { wizardAlert(''); }
     });
   });
 
@@ -843,6 +1058,14 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   }
 
   function validateStep(step, shouldFocus) {
+    if (step === 4) {
+      if (!validatePhotos(true)) {
+        if (shouldFocus && photoInput) { photoInput.focus(); }
+        return false;
+      }
+      wizardAlert('');
+      return true;
+    }
     if (step !== 1) {
       return true;
     }
@@ -1145,6 +1368,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       localStorage.setItem(draftKey, JSON.stringify({
         values: values,
         campuses: checkedValues('.campus-check'),
+        manualCampuses: Array.from(manualCampusNames),
         labs: checkedValues('.official-lab-check'),
         teamUsers: checkedValues('.team-user-check'),
         savedAt: new Date().toISOString()
@@ -1161,7 +1385,20 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   }
 
   function restoreDraft() {
+    // المسودة تُحذف فقط بعد نجاح الحفظ على الخادم (علم من الجلسة)،
+    // لا عند مجرد الإرسال، حتى لا تضيع لو رفض الخادم الصور.
+    if (wizardForm && wizardForm.getAttribute('data-clear-draft') === '1') {
+      try { localStorage.removeItem(draftKey); } catch (error) {}
+      return;
+    }
     if (isEditMode || !window.localStorage) { return; }
+    if (wizardForm && wizardForm.getAttribute('data-has-old-input') === '1') {
+      // مدخلات الخادم المستعادة أحدث من المسودة: لا نطمسها، ونزامن المسودة معها
+      syncAllCampusCheckboxes();
+      refreshLabsPicker();
+      saveDraft();
+      return;
+    }
     var rawDraft = null;
     try { rawDraft = localStorage.getItem(draftKey); } catch (error) { return; }
     if (!rawDraft) { return; }
@@ -1186,9 +1423,19 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     restoreChecks('.campus-check', draft.campuses);
     restoreChecks('.official-lab-check', draft.labs);
     restoreChecks('.team-user-check', draft.teamUsers);
-    selectedLabBoxes().forEach(function (box) {
-      syncCampusCheckbox((box.getAttribute('data-campus') || '').trim());
-    });
+    manualCampusNames = new Set(
+      Array.isArray(draft.manualCampuses)
+        ? draft.manualCampuses.map(String)
+        : Array.prototype.filter.call(
+            document.querySelectorAll('.campus-check:checked'),
+            function (box) {
+              return !selectedLabBoxes().some(function (labBox) {
+                return (labBox.getAttribute('data-campus') || '') === box.value;
+              });
+            }
+          ).map(function (box) { return box.value; })
+    );
+    syncAllCampusCheckboxes();
     document.querySelectorAll('.official-lab-campus').forEach(function (group) {
       var hasSelected = !!group.querySelector('.official-lab-check:checked');
       if (hasSelected) { setCampusOpen(group, true); }
@@ -1240,9 +1487,15 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         validateStep(1, true);
         return;
       }
-      if (!isEditMode) {
-        try { localStorage.removeItem(draftKey); } catch (error) {}
+      if (!validatePhotos(true)) {
+        event.preventDefault();
+        showStep(4, { focus: true });
+        validatePhotos(true);
+        if (photoInput) { photoInput.focus(); }
+        return;
       }
+      // لا حذف للمسودة هنا: الخادم قد يرفض، والحذف بعد نجاحه فقط
+      saveDraft();
     });
   }
 

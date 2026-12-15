@@ -26,7 +26,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '5';
+    private const SCHEMA_VERSION = '6';
 
     public function ensureTablesAndSeed(): void
     {
@@ -138,9 +138,13 @@ class RolePermission
             //    فعلياً، دون مساس بالتخصيص
             $catalogOk = $this->ensureCatalogPermissions();
 
+            // 7) v6: إنشاء التقارير الرسمية لا يليق بأدوار الاطلاع/الجرد/
+            //    المخزن/الموظف؛ يبقى للمشرف والمدير والفني (مع عرض التقارير)
+            $officialOk = $this->ensureOfficialReportsPermissionV6();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
@@ -516,6 +520,35 @@ class RolePermission
     }
 
     /**
+     * ترحيل v6 لصلاحية التقارير الرسمية:
+     * وراثة v5 من reports.export منحت reports.create لأدوار اطلاع/جرد،
+     * وهي صلاحية إنشاء وتعديل وحذف خطابات رسمية. نزيلها من الأدوار
+     * الجاهزة غير المخولة، ونمنح الفني العرض والإنشاء. الأدوار المخصصة
+     * والاستثناءات الفردية لا تُمس لأنها منح صريحة من الإدارة.
+     */
+    private function ensureOfficialReportsPermissionV6(): bool
+    {
+        try {
+            $this->db->query("DELETE FROM role_permissions
+                              WHERE perm_key = 'reports.create'
+                                AND role_slug IN ('auditor', 'stock_auditor', 'storekeeper', 'user')");
+            $this->db->execute();
+
+            foreach (['reports.view', 'reports.create'] as $permKey) {
+                $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
+                                  VALUES ('technician', :perm_key)");
+                $this->db->bind(':perm_key', $permKey);
+                $this->db->execute();
+            }
+            self::$permCache = [];
+            return true;
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureOfficialReportsPermissionV6] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * زراعة الصلاحيات الافتراضية للأدوار الجاهزة السبعة إذا كان جدول role_permissions فارغاً
      */
     public function seedDefaultRolePermissions(): void
@@ -533,6 +566,7 @@ class RolePermission
                 'licenses.view', 'licenses.assign',
                 'labs.view', 'labs.edit',
                 'stocktake.view', 'stocktake.edit',
+                'reports.view', 'reports.create',
                 'locations.view',
             ],
             'storekeeper' => [
@@ -547,12 +581,12 @@ class RolePermission
                 'assets.view', 'device_types.view',
                 'spare_parts.view',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view',
-                'reports.view', 'reports.create', 'reports.export', 'reports.actions',
+                'reports.view', 'reports.export', 'reports.actions',
                 'locations.view',
             ],
             'auditor' => [
                 'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view',
-                'stocktake.view', 'reports.view', 'reports.create', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
+                'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
             ],
             'user' => [
                 'assets.view', 'device_types.view',

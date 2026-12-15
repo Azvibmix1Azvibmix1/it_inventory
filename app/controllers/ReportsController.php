@@ -410,22 +410,150 @@ class ReportsController extends Controller
         return (int)$this->officialPhotoField($photo, ['sort_order', 'sort', 'sort_no'], 0);
     }
 
+
+    /** تحويل قيم php.ini مثل 2M / 512K / 1G إلى بايت (0 أو -1 = بلا حد عملياً) */
+    private function officialIniBytes(string $name): int
+    {
+        $raw = trim((string)ini_get($name));
+        if ($raw === '' || $raw === '-1' || $raw === '0') {
+            return 0;
+        }
+        $unit = strtolower(substr($raw, -1));
+        $value = (float)$raw;
+        $multiplier = ['k' => 1024, 'm' => 1024 ** 2, 'g' => 1024 ** 3][$unit] ?? 1;
+        return max(0, (int)round($value * $multiplier));
+    }
+
+    private function officialFormatBytes(int $bytes): string
+    {
+        if ($bytes >= 1024 * 1024) {
+            $mb = $bytes / (1024 * 1024);
+            return rtrim(rtrim(number_format($mb, 1, '.', ''), '0'), '.') . ' MB';
+        }
+        return max(1, (int)round($bytes / 1024)) . ' KB';
+    }
+
     /**
-     * حذف ملف صورة من القرص بأمان:
-     * فقط داخل public/uploads/reports/ وباسم ملف بسيط بدون مسارات.
+     * حدود رفع الصور الفعلية: حد التطبيق 5MB للصورة و20 صورة،
+     * مقيداً بحدود الخادم حتى يتحقق المتصفح قبل الإرسال.
+     */
+    private function officialUploadLimits(): array
+    {
+        $appMaxFile = 5 * 1024 * 1024;
+        $iniMaxFile = $this->officialIniBytes('upload_max_filesize');
+        $maxFile = $iniMaxFile > 0 ? min($appMaxFile, $iniMaxFile) : $appMaxFile;
+
+        $postMax = $this->officialIniBytes('post_max_size');
+        // هامش لحقول النموذج وحدود multipart حتى لا يصل الطلب لحد post_max
+        $reserve = 256 * 1024;
+        $maxTotalPhotos = $postMax > 0 ? max(1, $postMax - $reserve) : 0;
+
+        $maxFileUploads = (int)ini_get('max_file_uploads');
+        return [
+            'max_file_bytes' => $maxFile,
+            'max_file_label' => $this->officialFormatBytes($maxFile),
+            'post_max_bytes' => $postMax,
+            'post_max_label' => $postMax > 0 ? $this->officialFormatBytes($postMax) : '',
+            'max_total_photo_bytes' => $maxTotalPhotos,
+            'max_total_label' => $maxTotalPhotos > 0 ? $this->officialFormatBytes($maxTotalPhotos) : $this->officialFormatBytes($appMaxFile * 20),
+            'max_photos' => 20,
+            'max_file_uploads' => $maxFileUploads > 0 ? $maxFileUploads : 0,
+        ];
+    }
+
+    /** حفظ مدخلات النموذج بالجلسة عند خطأ خادم لإعادة تعبئتها كاملة */
+    private function officialRememberOldInput(int $id): void
+    {
+        $fields = [
+            'type', 'subject', 'semester', 'date_from', 'date_to', 'org_line',
+            'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids',
+            'work_details', 'labs', 'body', 'team_users', 'team_extra',
+            'photo_captions', 'caption', 'photo_order', 'delete_photo',
+        ];
+        $clean = function ($value, int $depth = 0) use (&$clean) {
+            if (is_array($value)) {
+                if ($depth >= 3) {
+                    return [];
+                }
+                $out = [];
+                foreach (array_slice($value, 0, 500, true) as $key => $item) {
+                    $out[$key] = $clean($item, $depth + 1);
+                }
+                return $out;
+            }
+            return mb_substr((string)$value, 0, 100000);
+        };
+        $data = [];
+        foreach ($fields as $field) {
+            if (array_key_exists($field, $_POST)) {
+                $data[$field] = $clean($_POST[$field]);
+            }
+        }
+        $_SESSION['official_report_old_input'] = [
+            'id' => $id,
+            'saved_at' => time(),
+            'data' => $data,
+        ];
+    }
+
+    /** استهلاك المدخلات المحفوظة إن طابقت هذا النموذج ولم تنتهِ صلاحيتها */
+    private function officialConsumeOldInput(int $id): array
+    {
+        $old = $_SESSION['official_report_old_input'] ?? null;
+        if (!is_array($old) || (int)($old['id'] ?? -1) !== $id) {
+            return [];
+        }
+        unset($_SESSION['official_report_old_input']);
+        if (time() - (int)($old['saved_at'] ?? 0) > 1800) {
+            return [];
+        }
+        return is_array($old['data'] ?? null) ? $old['data'] : [];
+    }
+
+    /** خطأ حفظ: احفظ المدخلات أولاً ثم ارجع للنموذج نفسه */
+    private function officialSaveError(int $id, string $message): void
+    {
+        $this->officialRememberOldInput($id);
+        flash('official_msg', $message, 'alert alert-danger');
+        redirect('index.php?page=reports/official_form' . ($id > 0 ? '&id=' . $id : ''));
+    }
+
+    /** مجلد الصور الجديد خارج public حتى لا تُفتح برابط مباشر */
+    private function officialPhotoStorageDir(): string
+    {
+        return dirname(APPROOT) . '/storage/official-reports/';
+    }
+
+    /**
+     * تحويل file_path المخزن إلى مسار قرص آمن.
+     * الجديد: storage/official-reports/<file>، والقديم: uploads/reports/<file>.
+     */
+    private function officialResolvePhotoPath(string $path): ?string
+    {
+        $path = str_replace('\\', '/', trim($path));
+        if (preg_match('#(^|/)storage/official-reports/([A-Za-z0-9._-]+)$#', $path, $m)) {
+            $base = $m[2];
+            $dir = $this->officialPhotoStorageDir();
+        } elseif (preg_match('#(^|/)uploads/reports/([A-Za-z0-9._-]+)$#', $path, $m)) {
+            $base = $m[2];
+            $dir = dirname(APPROOT) . '/public/uploads/reports/';
+        } else {
+            return null;
+        }
+        if ($base === '.' || $base === '..' || basename($base) !== $base) {
+            return null;
+        }
+        return $dir . $base;
+    }
+
+    /**
+     * حذف ملف صورة من القرص بأمان من موقع التخزين الجديد خارج public
+     * أو موقع الصور القديمة، وباسم ملف بسيط بدون مسارات.
      */
     private function officialUnlinkPhoto(string $path): void
     {
-        $path = str_replace('\\', '/', trim($path));
-        if ($path === '' || !preg_match('#(^|/)uploads/reports/([A-Za-z0-9._-]+)$#', $path, $m)) {
-            return;
-        }
-        $base = $m[2];
-        if ($base === '.' || $base === '..' || basename($base) !== $base) {
-            return;
-        }
-        $full = dirname(APPROOT) . '/public/uploads/reports/' . $base;
-        if (is_file($full)) {
+        $full = $this->officialResolvePhotoPath($path);
+        if ($full !== null && is_file($full)) {
             @unlink($full);
         }
     }
@@ -543,6 +671,10 @@ class ReportsController extends Controller
             }
         }
 
+        $oldInput = $this->officialConsumeOldInput($id);
+        $clearDraft = !empty($_SESSION['official_report_clear_draft']);
+        unset($_SESSION['official_report_clear_draft']);
+
         $this->view('reports/official_form', [
             'report'    => $report,
             'photos'    => $photos,
@@ -552,6 +684,9 @@ class ReportsController extends Controller
             'types'     => $types,
             'templates' => $templates,
             'canCreate' => $this->canCreateOfficial(),
+            'oldInput'  => $oldInput,
+            'uploadLimits' => $this->officialUploadLimits(),
+            'clearDraft' => $clearDraft,
         ]);
     }
 
@@ -561,16 +696,38 @@ class ReportsController extends Controller
             redirect('index.php?page=reports/official');
             return;
         }
+
+        // تجاوز post_max_size يجعل PHP يفرّغ $_POST و$_FILES بالكامل،
+        // فيبدو الخطأ كأنه CSRF. اكشفه أولاً برسالة واضحة؛ المسودة
+        // المحلية لا تُحذف إلا بعد نجاح الحفظ فعلياً.
+        $limits = $this->officialUploadLimits();
+        $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($limits['post_max_bytes'] > 0
+            && $contentLength > $limits['post_max_bytes']
+            && empty($_POST) && empty($_FILES)) {
+            flash('official_msg', t('official_post_too_large', ['limit' => $limits['post_max_label']]), 'alert alert-danger');
+            $backUrl = 'index.php?page=reports/official_form';
+            $refererQuery = parse_url((string)($_SERVER['HTTP_REFERER'] ?? ''), PHP_URL_QUERY);
+            if (is_string($refererQuery)) {
+                parse_str($refererQuery, $refererParams);
+                if (($refererParams['page'] ?? '') === 'reports/official_form') {
+                    $backId = (int)($refererParams['id'] ?? 0);
+                    $backUrl .= $backId > 0 ? '&id=' . $backId : '';
+                }
+            }
+            redirect($backUrl);
+            return;
+        }
+
+        $id = (int)($_POST['id'] ?? 0);
+        $formUrl = 'index.php?page=reports/official_form' . ($id > 0 ? '&id=' . $id : '');
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=reports/official');
+            verify_csrf($formUrl);
         }
         $this->requireOfficialCreate();
 
         $model = $this->officialModel();
         $types = $this->officialTypes();
-        $id    = (int)($_POST['id'] ?? 0);
-
-        $formUrl = 'index.php?page=reports/official_form' . ($id > 0 ? '&id=' . $id : '');
 
         $existing = null;
         if ($id > 0) {
@@ -584,8 +741,7 @@ class ReportsController extends Controller
 
         $subject = mb_substr(trim((string)($_POST['subject'] ?? '')), 0, 255);
         if ($subject === '') {
-            flash('official_msg', t('official_subject_required'), 'alert alert-danger');
-            redirect($formUrl);
+            $this->officialSaveError($id, t('official_subject_required'));
             return;
         }
 
@@ -601,8 +757,7 @@ class ReportsController extends Controller
         if (($dateFromRaw !== '' && $dateFrom === null)
             || ($dateToRaw !== '' && $dateTo === null)
             || ($dateFrom !== null && $dateTo !== null && $dateTo < $dateFrom)) {
-            flash('official_msg', t('official_date_invalid'), 'alert alert-danger');
-            redirect($formUrl);
+            $this->officialSaveError($id, t('official_date_invalid'));
             return;
         }
 
@@ -728,6 +883,10 @@ class ReportsController extends Controller
             $tmpNames = is_array($files['tmp_name']) ? $files['tmp_name'] : [$files['tmp_name']];
             $errors   = is_array($files['error'] ?? null) ? $files['error'] : [($files['error'] ?? UPLOAD_ERR_NO_FILE)];
             $sizes    = is_array($files['size'] ?? null) ? $files['size'] : [($files['size'] ?? 0)];
+            $names    = is_array($files['name'] ?? null) ? $files['name'] : [($files['name'] ?? '')];
+            $totalUploadBytes = 0;
+            $largestUploadName = '';
+            $largestUploadBytes = -1;
 
             $mimeMap = [
                 'image/png'  => 'png',
@@ -741,23 +900,32 @@ class ReportsController extends Controller
                     continue;
                 }
                 $size = (int)($sizes[$i] ?? 0);
-                if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE || $size > 5 * 1024 * 1024) {
-                    flash('official_msg', t('official_photo_too_large'), 'alert alert-danger');
-                    redirect($formUrl);
+                $fileName = basename((string)($names[$i] ?? ''));
+                if ($fileName === '') {
+                    $fileName = '#' . ((int)$i + 1);
+                }
+                if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE || $size > $limits['max_file_bytes']) {
+                    $this->officialSaveError($id, t('official_photo_too_large_file', [
+                        'file' => $fileName,
+                        'limit' => $limits['max_file_label'],
+                    ]));
                     return;
                 }
                 $tmpPath = (string)$tmpPath;
                 if ($err !== UPLOAD_ERR_OK || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
-                    flash('official_msg', t('official_photo_invalid'), 'alert alert-danger');
-                    redirect($formUrl);
+                    $this->officialSaveError($id, t('official_photo_invalid_file', ['file' => $fileName]));
                     return;
                 }
                 $info = @getimagesize($tmpPath);
                 $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
                 if (!isset($mimeMap[$mime])) {
-                    flash('official_msg', t('official_photo_invalid'), 'alert alert-danger');
-                    redirect($formUrl);
+                    $this->officialSaveError($id, t('official_photo_invalid_file', ['file' => $fileName]));
                     return;
+                }
+                $totalUploadBytes += $size;
+                if ($size > $largestUploadBytes) {
+                    $largestUploadBytes = $size;
+                    $largestUploadName = $fileName;
                 }
                 $uploads[] = [
                     'tmp'     => $tmpPath,
@@ -767,10 +935,19 @@ class ReportsController extends Controller
             }
         }
 
+        if (!empty($uploads)
+            && $limits['max_total_photo_bytes'] > 0
+            && ($totalUploadBytes ?? 0) > $limits['max_total_photo_bytes']) {
+            $this->officialSaveError($id, t('official_photo_total_too_large', [
+                'file' => $largestUploadName ?? '',
+                'limit' => $limits['max_total_label'],
+            ]));
+            return;
+        }
+
         $remainingPhotos = count($existingPhotos) - count($deletePhotoIds);
         if ($remainingPhotos + count($uploads) > 20) {
-            flash('official_msg', t('official_photo_limit'), 'alert alert-danger');
-            redirect($formUrl);
+            $this->officialSaveError($id, t('official_photo_count_limit', ['count' => 20]));
             return;
         }
 
@@ -802,8 +979,7 @@ class ReportsController extends Controller
         }
 
         if (!$ok) {
-            flash('official_msg', t('official_save_error'), 'alert alert-danger');
-            redirect($formUrl);
+            $this->officialSaveError($id, t('official_save_error'));
             return;
         }
 
@@ -838,7 +1014,7 @@ class ReportsController extends Controller
 
         // ---- رفع الصور الجديدة ----
         if (!empty($uploads)) {
-            $dir = dirname(APPROOT) . '/public/uploads/reports/';
+            $dir = $this->officialPhotoStorageDir();
             if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
                 $photoFailed = true;
             } else {
@@ -846,7 +1022,7 @@ class ReportsController extends Controller
                     @file_put_contents($dir . 'index.html', '');
                 }
                 if (!is_file($dir . '.htaccess')) {
-                    @file_put_contents($dir . '.htaccess', "<FilesMatch \"\\.(php|phtml|phar)$\">\n    Require all denied\n</FilesMatch>\n");
+                    @file_put_contents($dir . '.htaccess', "Require all denied\n");
                 }
 
                 $maxSort = 0;
@@ -862,7 +1038,7 @@ class ReportsController extends Controller
                     }
                     $photoId = (int)$model->addPhoto(
                         $reportId,
-                        'uploads/reports/' . $fileName,
+                        'storage/official-reports/' . $fileName,
                         $up['caption'],
                         $maxSort + $idx + 1
                     );
@@ -881,6 +1057,7 @@ class ReportsController extends Controller
             $isUpdate ? 'تعديل تقرير رسمي' : 'إنشاء تقرير رسمي'
         );
 
+        $_SESSION['official_report_clear_draft'] = 1;
         if ($photoFailed) {
             flash('official_msg', t('official_save_error'), 'alert alert-danger');
         } else {
@@ -962,6 +1139,48 @@ class ReportsController extends Controller
         );
         flash('official_msg', t('official_duplicated'), 'alert alert-success');
         redirect('index.php?page=reports/official_form&id=' . $newId);
+    }
+
+    /**
+     * تقديم صورة تقرير رسمي عبر المتحكم فقط:
+     * تسجيل دخول + reports.view (يفرضها المنشئ أيضاً)، والملفات الجديدة
+     * خارج public والقديمة تُقرأ من موقعها عبر نفس المسار المحمي.
+     */
+    public function officialPhoto()
+    {
+        if (function_exists('can') && !can('reports.view')) {
+            http_response_code(403);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Forbidden';
+            return;
+        }
+        $photoId = (int)($_GET['id'] ?? 0);
+        $photo = $photoId > 0 ? $this->officialModel()->getPhoto($photoId) : null;
+        $full = $photo ? $this->officialResolvePhotoPath($this->officialPhotoPath($photo)) : null;
+        if ($full === null || !is_file($full)) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Not found';
+            return;
+        }
+        $info = @getimagesize($full);
+        $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+        if (!in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Not found';
+            return;
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($full));
+        header('Content-Disposition: inline; filename="' . basename($full) . '"');
+        header('Cache-Control: private, max-age=3600');
+        header('X-Content-Type-Options: nosniff');
+        readfile($full);
+        exit;
     }
 
     public function officialPrint()
