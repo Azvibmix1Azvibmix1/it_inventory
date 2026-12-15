@@ -187,8 +187,9 @@ $defaultAvatarSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
 
 $topAvatarSrc = $hasAvatar ? $topAvatarWeb : $defaultAvatarSvg;
 
+$canRequestsNav = $logged && (function_exists('can') ? can('users.requests') : (function_exists('isSuperAdmin') && isSuperAdmin()));
 $navPending = 0;
-if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
+if ($canRequestsNav) {
   try {
     if (class_exists('User')) {
       $navPending = (new User())->countPendingUsers();
@@ -197,8 +198,8 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 }
 
 // ===== مجموعة الإدارة القابلة للطي في القائمة الجانبية =====
-$canRequests   = $logged && function_exists('isSuperAdmin') && isSuperAdmin();
-$canActions    = $canReports; // نفس صلاحية ظهور سجل الإجراءات حاليًا
+$canRequests   = $canRequestsNav;
+$canActions    = $logged && (function_exists('can') ? can('reports.actions') : $canReports);
 $showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions;
 $adminMenuActive = $showAdminMenu && (
   (isActive('users') && !isActive('users/profile'))
@@ -527,12 +528,14 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </button>
       <?php endif; ?>
 
-      <?php if ($canReports): ?>
+      <?php if ($canActions): ?>
         <button class="rail-btn<?= activeClass('actions') ?>" title="<?= t('nav.actions_rail') ?>" onclick="location.href='index.php?page=actions/index'">
           <i class="bi bi-clock-history"></i>
         </button>
+      <?php endif; ?>
+      <?php if ($canReports): ?>
         <button class="rail-btn<?= activeClass('reports') ?>" title="<?= t('nav.reports') ?>" onclick="location.href='index.php?page=reports/index'">
-          <i class="bi bi-bar-chart"></i>
+          <i class="bi bi-bar-chart-line"></i>
         </button>
       <?php endif; ?>
 
@@ -546,7 +549,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </button>
       <?php endif; ?>
 
-      <?php if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()): ?>
+      <?php if ($canRequests): ?>
         <?php $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : ''; ?>
         <button class="rail-btn<?= $isReqActive ?> position-relative"
                 title="<?= t('nav.requests') ?><?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"

@@ -7,9 +7,9 @@ class ActionsController extends Controller
     public function __construct()
     {
         if (function_exists('requireCan')) {
-            requireCan('reports.view', 'dashboard/index');
+            requireCan('reports.actions', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('reports.view', 'dashboard/index');
+            requirePermission('reports.actions', 'dashboard/index');
         } elseif (function_exists('requireLogin')) {
             requireLogin();
         } elseif (function_exists('isLoggedIn') && !isLoggedIn()) {

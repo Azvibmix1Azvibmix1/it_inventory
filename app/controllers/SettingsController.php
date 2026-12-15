@@ -36,7 +36,7 @@ class SettingsController extends Controller
 
         $backups = [];
         try {
-            if (class_exists('Backup')) {
+            if (class_exists('Backup') && (!function_exists('can') || can('settings.backup'))) {
                 $backups = Backup::listBackups();
             }
         } catch (Throwable $e) {
@@ -163,13 +163,23 @@ class SettingsController extends Controller
         $this->testEmail();
     }
 
-    /** التحقق من صلاحية تعديل الإعدادات (إنشاء/تنزيل/حذف النسخ) */
-    private function requireBackupEdit(): void
+    /** التحقق من صلاحية تعديل الإعدادات العامة */
+    private function requireSettingsEdit(): void
     {
         if (function_exists('requireCan')) {
             requireCan('settings.edit', 'settings/index');
         } elseif (function_exists('requirePermission')) {
             requirePermission('settings.edit', 'settings/index');
+        }
+    }
+
+    /** النسخ الاحتياطي صلاحية مستقلة: إنشاء وتنزيل وحذف نسخ قاعدة البيانات */
+    private function requireBackupEdit(): void
+    {
+        if (function_exists('requireCan')) {
+            requireCan('settings.backup', 'settings/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('settings.backup', 'settings/index');
         }
     }
 
@@ -325,7 +335,7 @@ class SettingsController extends Controller
     /** حفظ هوية الموقع: الاسم والجهة والشعار (POST + CSRF) */
     public function identitySave()
     {
-        $this->requireBackupEdit();
+        $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=settings/index');
@@ -444,7 +454,7 @@ class SettingsController extends Controller
     /** حذف الشعار والرجوع للنص الافتراضي (POST + CSRF) */
     public function identityDeleteLogo()
     {
-        $this->requireBackupEdit();
+        $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=settings/index');
@@ -482,7 +492,7 @@ class SettingsController extends Controller
     /** حفظ إعدادات التشغيل والأمان: الصيانة/الجلسة/القفل/الإعلان (POST + CSRF) */
     public function suiteSave()
     {
-        $this->requireBackupEdit();
+        $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=settings/index');
@@ -554,7 +564,7 @@ class SettingsController extends Controller
     /** حفظ أقسام التذاكر: تعديل/حذف الصفوف الحالية وإضافة قسم جديد (POST + CSRF) */
     public function departmentsSave()
     {
-        $this->requireBackupEdit();
+        $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=settings/index');

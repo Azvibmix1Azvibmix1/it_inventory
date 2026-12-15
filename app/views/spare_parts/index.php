@@ -53,10 +53,10 @@ if (!function_exists('sparePageUrl')) {
 }
 
 // ===== Permissions =====
-$canCreateParts = !function_exists('can') || can('spare_parts.create') || can('spare_parts.manage');
-$canEditParts   = !function_exists('can') || can('spare_parts.edit')   || can('spare_parts.manage');
-$canDeleteParts = !function_exists('can') || can('spare_parts.delete') || can('spare_parts.manage');
-$canAdjustParts = !function_exists('can') || can('spare_parts.adjust') || can('spare_parts.edit') || can('spare_parts.manage');
+$canCreateParts = !function_exists('can') || can('spare_parts.create');
+$canEditParts   = !function_exists('can') || can('spare_parts.edit');
+$canDeleteParts = !function_exists('can') || can('spare_parts.delete');
+$canAdjustParts = !function_exists('can') || can('spare_parts.adjust');
 $canExportParts = !function_exists('can') || can('reports.export');
 
 // ===== Data =====

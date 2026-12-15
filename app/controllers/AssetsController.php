@@ -94,7 +94,7 @@ class AssetsController extends Controller
     $canCreate = !function_exists('can') || can('assets.create');
 
     // تبويب كتالوج المواصفات (?view=catalog) داخل نفس الصفحة
-    $viewMode  = (($_GET['view'] ?? '') === 'catalog') ? 'catalog' : 'list';
+    $viewMode  = ((($_GET['view'] ?? '') === 'catalog') && (!function_exists('can') || can('device_types.view'))) ? 'catalog' : 'list';
     $catalogQ  = trim((string)($_GET['cq'] ?? ($_GET['q'] ?? '')));
     $catalogFilters = $this->catalogFiltersFromRequest();
     $specs     = [];
@@ -108,7 +108,7 @@ class AssetsController extends Controller
       $this->syncSpecCatalog();
       $allSpecs = $this->loadSpecs('');
       $specOptions = $this->specFilterOptions($allSpecs);
-      if (!function_exists('can') || can('assets.edit')) {
+      if (!function_exists('can') || can('device_types.edit')) {
         $specModel = $this->deviceSpecModel();
         if ($specModel && method_exists($specModel, 'similarGroups')) {
           try { $similarGroups = $specModel->similarGroups($allSpecs); } catch (Throwable $e) { $similarGroups = []; }
@@ -138,9 +138,10 @@ class AssetsController extends Controller
       'catalog_filters' => $catalogFilters,
       'spec_options'  => $specOptions,
       'specs_available' => $specsOk,
-      'can_create_spec' => !function_exists('can') || can('assets.create'),
-      'can_edit_spec'   => !function_exists('can') || can('assets.edit'),
-      'can_delete_spec' => !function_exists('can') || can('assets.delete'),
+      'can_view_spec'   => !function_exists('can') || can('device_types.view'),
+      'can_create_spec' => !function_exists('can') || can('device_types.create'),
+      'can_edit_spec'   => !function_exists('can') || can('device_types.edit'),
+      'can_delete_spec' => !function_exists('can') || can('device_types.delete'),
       'similar_groups'  => $similarGroups,
       'tier_summary'    => $tierSummary,
       'catalog_presets' => $catalogPresets,
@@ -1043,7 +1044,7 @@ class AssetsController extends Controller
   /** حفظ/حذف قالب فلتر كتالوج للمستخدم الحالي */
   public function specPreset()
   {
-    requireCan('assets.view', 'dashboard/index');
+    requireCan('device_types.view', 'dashboard/index');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect('index.php?page=assets/index&view=catalog');
       return;
@@ -1197,7 +1198,7 @@ class AssetsController extends Controller
   /** طباعة كتالوج المواصفات بفلاتره الحالية — صفحة رسمية مستقلة */
   public function specPrint()
   {
-    requireCan('assets.view', 'dashboard/index');
+    requireCan('device_types.view', 'dashboard/index');
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
@@ -1218,7 +1219,7 @@ class AssetsController extends Controller
    */
   public function specExport()
   {
-    requireCan('assets.view', 'dashboard/index');
+    requireCan('device_types.view', 'dashboard/index');
     requireCan('reports.export', 'assets/index&view=catalog');
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
@@ -1477,7 +1478,7 @@ class AssetsController extends Controller
   public function specSave()
   {
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
-    requireCan($id > 0 ? 'assets.edit' : 'assets.create', 'assets/index&view=catalog');
+    requireCan($id > 0 ? 'device_types.edit' : 'device_types.create', 'assets/index&view=catalog');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect('index.php?page=assets/index&view=catalog');
@@ -1531,7 +1532,7 @@ class AssetsController extends Controller
 
   public function specDelete()
   {
-    requireCan('assets.delete', 'assets/index&view=catalog');
+    requireCan('device_types.delete', 'assets/index&view=catalog');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect('index.php?page=assets/index&view=catalog');
@@ -1570,7 +1571,7 @@ class AssetsController extends Controller
   /** دمج بطاقات كتالوج متشابهة (أو مختارة يدوياً) في بطاقة باقية */
   public function specMerge()
   {
-    requireCan('assets.edit', 'assets/index&view=catalog');
+    requireCan('device_types.edit', 'assets/index&view=catalog');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect('index.php?page=assets/index&view=catalog');
       return;
@@ -1643,7 +1644,7 @@ class AssetsController extends Controller
   private function syncSpecCatalog(): void
   {
     // المزامنة تكتب وتدمج وتحذف: لا تُحرَّك بصلاحية العرض فقط (GET)
-    if (function_exists('can') && !can('assets.edit') && !can('assets.create')) {
+    if (function_exists('can') && !can('device_types.edit')) {
       return;
     }
     try {

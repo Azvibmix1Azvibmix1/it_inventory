@@ -287,6 +287,13 @@ document.addEventListener('DOMContentLoaded', function () {
       'settings.view' => t('actions_perm_settings_view'),
       'settings.edit' => t('actions_perm_settings_edit'),
       'settings.roles' => t('actions_perm_settings_roles'),
+      'device_types.view' => t('actions_perm_device_types_view'),
+      'device_types.create' => t('actions_perm_device_types_create'),
+      'device_types.edit' => t('actions_perm_device_types_edit'),
+      'device_types.delete' => t('actions_perm_device_types_delete'),
+      'reports.actions' => t('actions_perm_reports_actions'),
+      'users.requests' => t('actions_perm_users_requests'),
+      'settings.backup' => t('actions_perm_settings_backup'),
     ], JSON_UNESCAPED_UNICODE) ?>;
     const L = <?= json_encode([
       'by' => t('actions_by'), 'none' => t('actions_none'),
