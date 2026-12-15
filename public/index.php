@@ -348,6 +348,7 @@ $routes = [
   'reports/official_delete'    => [ReportsController::class, 'officialDelete'],
   'reports/official_duplicate' => [ReportsController::class, 'officialDuplicate'],
   'reports/official_print'     => [ReportsController::class, 'officialPrint'],
+  'reports/official_photo'     => [ReportsController::class, 'officialPhoto'],
 
   // Actions (صفحة الإجراءات)
   'actions'       => [ActionsController::class, 'index'],

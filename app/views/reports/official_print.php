@@ -207,7 +207,7 @@ if ($dateFrom !== '' && $dateTo !== '') {
       <?php foreach ((array)$photos as $photo): ?>
         <?php $p = (array)$photo; ?>
         <figure class="photo" style="margin: 0;">
-          <img src="<?= h($p['file_path'] ?? '') ?>" alt="<?= h($p['caption'] ?? '') ?>">
+          <img src="index.php?page=reports/official_photo&id=<?= (int)($p['id'] ?? 0) ?>" alt="<?= h($p['caption'] ?? '') ?>">
           <?php if (!empty($p['caption'])): ?>
             <figcaption class="caption"><?= h($p['caption']) ?></figcaption>
           <?php endif; ?>

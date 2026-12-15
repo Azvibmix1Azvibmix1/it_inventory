@@ -4,6 +4,12 @@ public/uploads/logo/*
 !public/uploads/logo/.gitkeep
 public/uploads/reports/*
 !public/uploads/reports/.gitkeep
+!public/uploads/reports/.htaccess
+!public/uploads/reports/index.html
+storage/official-reports/*
+!storage/official-reports/.gitkeep
+!storage/official-reports/.htaccess
+!storage/official-reports/index.html
 # نسخ قاعدة البيانات لا تُرفع إلى المستودع
 *.sql
 backup_*
