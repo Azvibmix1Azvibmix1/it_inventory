@@ -10,75 +10,171 @@ if (!function_exists('h')) {
   }
 }
 
-if (!function_exists('userRoleUi')) {
-  function userRoleUi(string $r): array {
-    if ($r === 'super_admin') return ['danger', t('users_role_super_admin'), 'bi-shield-lock'];
-    if ($r === 'manager')     return ['warn',   t('users_role_manager'), 'bi-person-badge'];
-    return ['info', t('users_role_user'), 'bi-person'];
+// توحيد اسم الدور: super_admin/superadmin صيغة واحدة، وبقية الأدوار كما هي
+// (فني، أمين مخزن، أدوار مخصصة...) بدل طيّها كلها تحت «موظف».
+$normRole = function ($r) {
+  $r = strtolower(trim((string)$r));
+  if ($r === 'superadmin' || $r === 'super_admin') return 'superadmin';
+  return $r !== '' ? $r : 'user';
+};
+
+// تسمية الدور بلغة الواجهة
+$roleLabels = [
+  'superadmin'    => t('users_role_super_general'),
+  'manager'       => t('users_role_manager_it'),
+  'technician'    => t('users_role_technician'),
+  'storekeeper'   => t('users_role_storekeeper'),
+  'stock_auditor' => t('users_role_stock_auditor'),
+  'auditor'       => t('users_role_auditor'),
+  'user'          => t('users_role_user_fallback'),
+];
+$rolesList = $data['roles_list'] ?? [];
+if (is_array($rolesList)) {
+  foreach ($rolesList as $rObj) {
+    $slug = $normRole($rObj->slug ?? '');
+    if ($slug !== '' && !isset($roleLabels[$slug])) {
+      $roleLabels[$slug] = (string)($rObj->name_ar ?? $slug);
+    }
   }
 }
+$roleUi = function (string $r) use ($roleLabels): array {
+  $label = $roleLabels[$r] ?? $r;
+  if ($r === 'superadmin') return ['danger', $label, 'bi-shield-lock'];
+  if ($r === 'manager')    return ['warn',   $label, 'bi-person-badge'];
+  if ($r === 'user')       return ['info',   $label, 'bi-person'];
+  return ['open', $label, 'bi-person-gear'];
+};
+
+// حالة الحساب الواضحة: نشط / معطل / بانتظار الموافقة / مقفل
+$userStatus = function ($u): string {
+  $active = isset($u->is_active) ? (int)$u->is_active : 1;
+  if ($active === 2) return 'pending';
+  if ($active !== 1) return 'disabled';
+  if (!empty($u->locked_until) && strtotime((string)$u->locked_until) > time()) return 'locked';
+  return 'active';
+};
+$statusUi = [
+  'active'   => ['ok',      'bi-check-circle',   t('users_status_active')],
+  'disabled' => ['muted',   'bi-slash-circle',   t('users_status_disabled')],
+  'pending'  => ['pending', 'bi-hourglass-split', t('users_card_status_pending')],
+  'locked'   => ['danger',  'bi-lock',            t('users_card_status_locked')],
+];
 
 // ===== Data & Permissions =====
 $users = $data['users'] ?? ($users ?? []);
 if (!is_array($users)) $users = [];
 
-$sessionRole    = strtolower(trim((string)($_SESSION['user_role'] ?? 'user')));
-$canManageUsers = in_array($sessionRole, ['super_admin', 'superadmin'], true);
+$sessionRole    = $normRole($_SESSION['user_role'] ?? 'user');
+$canManageUsers = ($sessionRole === 'superadmin');
+$canRequests    = function_exists('can') ? can('users.requests') : $canManageUsers;
 $currentUserId  = (int)($_SESSION['user_id'] ?? 0);
 
 // ===== Filters =====
+// ظاهرة: بحث + دور + حالة + مدير مباشر (لا يوجد مقر/قسم ببيانات المستخدم)
+// متقدمة مطوية: تاريخ التسجيل + عهد + تذاكر مفتوحة + ترتيب
 $q            = trim((string)($_GET['q'] ?? ''));
-$roleFilter   = trim((string)($_GET['role'] ?? ''));
+$roleFilter   = $normRole($_GET['role'] ?? '');
+if (trim((string)($_GET['role'] ?? '')) === '') $roleFilter = '';
 $statusFilter = trim((string)($_GET['status'] ?? ''));
+if ($statusFilter === '1') $statusFilter = 'active';
+if ($statusFilter === '0') $statusFilter = 'disabled';
+if (!in_array($statusFilter, ['active', 'disabled', 'pending', 'locked'], true)) $statusFilter = '';
+$managerFilter = trim((string)($_GET['manager'] ?? ''));
+$fromFilter    = trim((string)($_GET['from'] ?? ''));
+$toFilter      = trim((string)($_GET['to'] ?? ''));
+$custodyFilter = trim((string)($_GET['custody'] ?? ''));
+if (!in_array($custodyFilter, ['has', 'none'], true)) $custodyFilter = '';
+$ticketsFilter = trim((string)($_GET['tickets'] ?? ''));
+if (!in_array($ticketsFilter, ['has', 'none'], true)) $ticketsFilter = '';
+$sortFilter = trim((string)($_GET['sort'] ?? 'created'));
+if (!in_array($sortFilter, ['created', 'name', 'role'], true)) $sortFilter = 'created';
+
+$advancedActive = 0;
+foreach ([$fromFilter, $toFilter, $custodyFilter, $ticketsFilter] as $advVal) {
+  if ($advVal !== '') $advancedActive++;
+}
+if ($sortFilter !== 'created') $advancedActive++;
 
 $toLower = function ($s) { return mb_strtolower((string)$s, 'UTF-8'); };
-$pos     = function ($hay, $needle) { return mb_stripos((string)$hay, (string)$needle, 0, 'UTF-8'); };
 
-$normRole = function ($r) {
-  $r = strtolower(trim((string)$r));
-  if ($r === 'superadmin' || $r === 'super_admin') return 'super_admin';
-  if ($r === 'manager') return 'manager';
-  return 'user';
-};
+$filtered = array_values(array_filter($users, function ($u) use (
+  $q, $roleFilter, $statusFilter, $managerFilter, $fromFilter, $toFilter,
+  $custodyFilter, $ticketsFilter, $normRole, $userStatus, $toLower
+) {
+  if ($roleFilter !== '' && $normRole($u->role ?? 'user') !== $roleFilter) return false;
+  if ($statusFilter !== '' && $userStatus($u) !== $statusFilter) return false;
 
-$filtered = $users;
-if ($q !== '' || $roleFilter !== '' || $statusFilter !== '') {
-  $filtered = array_values(array_filter($users, function ($u) use ($q, $roleFilter, $statusFilter, $toLower, $pos, $normRole) {
-    $uRole  = $normRole($u->role ?? 'user');
-    $active = isset($u->is_active) ? (int)$u->is_active : 1;
+  if ($managerFilter === 'none') {
+    if (!empty($u->manager_id)) return false;
+  } elseif ($managerFilter !== '') {
+    if ((int)($u->manager_id ?? 0) !== (int)$managerFilter) return false;
+  }
 
-    if ($roleFilter !== '' && $uRole !== $roleFilter) return false;
-    if ($statusFilter !== '' && (string)$active !== (string)$statusFilter) return false;
+  $createdDay = !empty($u->created_at) ? date('Y-m-d', strtotime((string)$u->created_at)) : '';
+  if ($fromFilter !== '' && ($createdDay === '' || $createdDay < $fromFilter)) return false;
+  if ($toFilter !== '' && ($createdDay === '' || $createdDay > $toFilter)) return false;
 
-    if ($q !== '') {
-      $hay    = $toLower(($u->name ?? '') . ' ' . ($u->username ?? '') . ' ' . ($u->email ?? ''));
-      $needle = $toLower($q);
-      if ($pos($hay, $needle) === false) return false;
-    }
-    return true;
-  }));
-}
+  $custody = (int)($u->custody_count ?? 0);
+  if ($custodyFilter === 'has' && $custody === 0) return false;
+  if ($custodyFilter === 'none' && $custody > 0) return false;
 
-// ===== KPI Stats =====
-$total        = count($users);
-$superCount   = 0;
-$managerCount = 0;
-$userCount    = 0;
-$activeCount  = 0;
-$inactiveCount = 0;
+  $openTickets = (int)($u->open_tickets_count ?? 0);
+  if ($ticketsFilter === 'has' && $openTickets === 0) return false;
+  if ($ticketsFilter === 'none' && $openTickets > 0) return false;
 
+  if ($q !== '') {
+    $hay = $toLower(($u->name ?? '') . ' ' . ($u->username ?? '') . ' ' . ($u->email ?? '')
+      . ' ' . ($u->phone ?? '') . ' ' . ($u->manager_name ?? ''));
+    if (mb_stripos($hay, $toLower($q), 0, 'UTF-8') === false) return false;
+  }
+  return true;
+}));
+
+// الترتيب
+usort($filtered, function ($a, $b) use ($sortFilter, $normRole, $roleLabels) {
+  if ($sortFilter === 'name') {
+    return strcmp((string)($a->name ?? ''), (string)($b->name ?? ''));
+  }
+  if ($sortFilter === 'role') {
+    $ra = $roleLabels[$normRole($a->role ?? 'user')] ?? (string)($a->role ?? '');
+    $rb = $roleLabels[$normRole($b->role ?? 'user')] ?? (string)($b->role ?? '');
+    $cmp = strcmp($ra, $rb);
+    return $cmp !== 0 ? $cmp : strcmp((string)($a->name ?? ''), (string)($b->name ?? ''));
+  }
+  return ((int)($b->id ?? 0)) <=> ((int)($a->id ?? 0)); // الأحدث تسجيلًا
+});
+
+// خيارات الفلاتر من البيانات الفعلية
+$roleOptions = $roleLabels;
 foreach ($users as $u) {
   $r = $normRole($u->role ?? 'user');
-  if ($r === 'super_admin') $superCount++;
-  elseif ($r === 'manager') $managerCount++;
-  else $userCount++;
+  if (!isset($roleOptions[$r])) $roleOptions[$r] = $r;
+}
+$managerOptions = [];
+foreach ($users as $u) {
+  $mid = (int)($u->manager_id ?? 0);
+  if ($mid > 0 && (string)($u->manager_name ?? '') !== '') {
+    $managerOptions[$mid] = (string)$u->manager_name;
+  }
+}
+asort($managerOptions);
 
-  $a = isset($u->is_active) ? (int)$u->is_active : 1;
-  if ($a === 1) $activeCount++; else $inactiveCount++;
+// ===== KPI Stats =====
+$total         = count($users);
+$activeCount   = 0;
+$inactiveCount = 0;
+$pendingCount  = 0;
+$adminsCount   = 0;
+foreach ($users as $u) {
+  $st = $userStatus($u);
+  if ($st === 'pending') $pendingCount++;
+  elseif ($st === 'disabled') $inactiveCount++;
+  else $activeCount++;
+  if (in_array($normRole($u->role ?? 'user'), ['superadmin', 'manager'], true)) $adminsCount++;
 }
 
-$adminsCount = $superCount + $managerCount;
-$urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
+$urlRoot   = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
+$publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 ?>
 
 <div class="page-wrap">
@@ -96,30 +192,21 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
       <?php if ($canManageUsers): ?>
         <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/add') ?>">
           <i class="bi bi-person-plus ms-1"></i> <?= t('users_add_title') ?>
-          <?php if (function_exists('isSuperAdmin') && isSuperAdmin()): ?>
-  <?php
-    $pendingCount = 0;
-    try {
-      if (class_exists('User')) {
-        $pendingCount = (new User())->countPendingUsers();
-      }
-    } catch (Throwable $e) {}
-    $reqUrl = defined('URLROOT') ? rtrim(URLROOT, '/') . '/index.php?page=users/requests' : 'index.php?page=users/requests';
-  ?>
-  <a href="<?= htmlspecialchars($reqUrl, ENT_QUOTES, 'UTF-8') ?>"
-     class="btn btn-light border btn-soft d-inline-flex align-items-center gap-2">
-    <i class="bi bi-person-check text-warning"></i>
-    <span><?= t('users_requests_btn') ?></span>
-    <?php if ($pendingCount > 0): ?>
-      <span class="badgex warn"><?= (int)$pendingCount ?></span>
-    <?php endif; ?>
-  </a>
-<?php endif; ?>
         </a>
       <?php else: ?>
         <span class="badgex muted">
           <i class="bi bi-eye"></i> <?= t('users_view_only') ?>
         </span>
+      <?php endif; ?>
+      <?php if ($canRequests): ?>
+        <a href="<?= h($urlRoot . '/index.php?page=users/requests') ?>"
+           class="btn btn-light border btn-soft d-inline-flex align-items-center gap-2">
+          <i class="bi bi-person-check text-warning"></i>
+          <span><?= t('users_requests_btn') ?></span>
+          <?php if ($pendingCount > 0): ?>
+            <span class="badgex warn"><?= (int)$pendingCount ?></span>
+          <?php endif; ?>
+        </a>
       <?php endif; ?>
     </div>
   </div>
@@ -191,39 +278,89 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
     </div>
   </div>
 
-  <!-- بطاقة البحث والفلترة -->
+  <!-- بحث وفلاتر: قليلة ظاهرة، والباقي متقدمة مطوية -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
-      <div class="cardx-title">
-        <i class="bi bi-funnel text-primary ms-1"></i> <?= t('users_filter_title') ?>
-      </div>
-
       <form class="filters" method="GET" action="<?= h($urlRoot . '/index.php') ?>">
         <input type="hidden" name="page" value="users/index">
 
         <input type="text" name="q" class="form-control input-soft"
                value="<?= h($q) ?>" placeholder="<?= t('users_search_placeholder') ?>">
 
-        <select name="role" class="form-select select-soft">
+        <select name="role" class="form-select select-soft" aria-label="<?= t('users_role_label_edit') ?>">
           <option value=""><?= t('users_filter_all_roles') ?></option>
-          <option value="super_admin" <?= $roleFilter === 'super_admin' ? 'selected' : '' ?>><?= t('users_role_super_admin') ?></option>
-          <option value="manager"     <?= $roleFilter === 'manager'     ? 'selected' : '' ?>><?= t('users_role_manager') ?></option>
-          <option value="user"        <?= $roleFilter === 'user'        ? 'selected' : '' ?>><?= t('users_role_user') ?></option>
+          <?php foreach ($roleOptions as $slug => $label): ?>
+            <option value="<?= h($slug) ?>" <?= $roleFilter === $slug ? 'selected' : '' ?>><?= h($label) ?></option>
+          <?php endforeach; ?>
         </select>
 
-        <select name="status" class="form-select select-soft">
+        <select name="status" class="form-select select-soft" aria-label="<?= t('users_col_status') ?>">
           <option value=""><?= t('users_filter_all_statuses') ?></option>
-          <option value="1" <?= $statusFilter === '1' ? 'selected' : '' ?>><?= t('users_status_active') ?></option>
-          <option value="0" <?= $statusFilter === '0' ? 'selected' : '' ?>><?= t('users_status_disabled') ?></option>
+          <?php foreach ($statusUi as $stKey => $stUi): ?>
+            <option value="<?= h($stKey) ?>" <?= $statusFilter === $stKey ? 'selected' : '' ?>><?= h($stUi[2]) ?></option>
+          <?php endforeach; ?>
         </select>
 
-        <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
+        <select name="manager" class="form-select select-soft" aria-label="<?= t('users_col_manager') ?>">
+          <option value=""><?= t('users_filter_all_managers') ?></option>
+          <option value="none" <?= $managerFilter === 'none' ? 'selected' : '' ?>><?= t('users_filter_no_manager') ?></option>
+          <?php foreach ($managerOptions as $mid => $mName): ?>
+            <option value="<?= (int)$mid ?>" <?= $managerFilter === (string)$mid ? 'selected' : '' ?>><?= h($mName) ?></option>
+          <?php endforeach; ?>
+        </select>
+
+        <div class="d-flex flex-wrap gap-2 align-items-center" style="grid-column: 1 / -1;">
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('users_filter_apply') ?>
+          </button>
+          <button type="button" class="btn btn-light border btn-soft"
+                  data-bs-toggle="collapse" data-bs-target="#usersAdvancedFilters"
+                  aria-expanded="<?= $advancedActive > 0 ? 'true' : 'false' ?>"
+                  aria-controls="usersAdvancedFilters">
+            <i class="bi bi-sliders ms-1"></i> <?= t('users_advanced_filters') ?>
+            <?php if ($advancedActive > 0): ?>
+              <span class="badge rounded-pill bg-primary"><?= $advancedActive ?></span>
+            <?php endif; ?>
           </button>
           <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/index') ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('users_filter_reset') ?>
           </a>
+          <span class="td-muted small fw-bold ms-auto">
+            <?= t('users_results_count', ['shown' => count($filtered), 'total' => $total]) ?>
+          </span>
+        </div>
+
+        <div class="collapse w-100 <?= $advancedActive > 0 ? 'show' : '' ?>" id="usersAdvancedFilters" style="grid-column: 1 / -1;">
+          <div class="d-flex flex-wrap gap-2 pt-1">
+            <label class="d-flex align-items-center gap-1 small fw-bold">
+              <?= t('users_filter_created_from') ?>
+              <input type="date" name="from" class="form-control input-soft" style="width:auto"
+                     value="<?= h($fromFilter) ?>">
+            </label>
+            <label class="d-flex align-items-center gap-1 small fw-bold">
+              <?= t('users_filter_created_to') ?>
+              <input type="date" name="to" class="form-control input-soft" style="width:auto"
+                     value="<?= h($toFilter) ?>">
+            </label>
+            <select name="custody" class="form-select select-soft" style="width:auto;min-width:140px"
+                    aria-label="<?= t('users_filter_custody') ?>">
+              <option value=""><?= t('users_filter_custody') ?></option>
+              <option value="has"  <?= $custodyFilter === 'has'  ? 'selected' : '' ?>><?= t('users_filter_custody_has') ?></option>
+              <option value="none" <?= $custodyFilter === 'none' ? 'selected' : '' ?>><?= t('users_filter_custody_none') ?></option>
+            </select>
+            <select name="tickets" class="form-select select-soft" style="width:auto;min-width:160px"
+                    aria-label="<?= t('users_filter_open_tickets') ?>">
+              <option value=""><?= t('users_filter_open_tickets') ?></option>
+              <option value="has"  <?= $ticketsFilter === 'has'  ? 'selected' : '' ?>><?= t('users_filter_tickets_has') ?></option>
+              <option value="none" <?= $ticketsFilter === 'none' ? 'selected' : '' ?>><?= t('users_filter_tickets_none') ?></option>
+            </select>
+            <select name="sort" class="form-select select-soft" style="width:auto;min-width:150px"
+                    aria-label="<?= t('users_sort_label') ?>">
+              <option value="created" <?= $sortFilter === 'created' ? 'selected' : '' ?>><?= t('users_sort_created') ?></option>
+              <option value="name"    <?= $sortFilter === 'name'    ? 'selected' : '' ?>><?= t('users_sort_name') ?></option>
+              <option value="role"    <?= $sortFilter === 'role'    ? 'selected' : '' ?>><?= t('users_sort_role') ?></option>
+            </select>
+          </div>
         </div>
       </form>
     </div>
@@ -235,13 +372,9 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-table text-primary"></i>
         <span><?= t('users_list_title') ?></span>
-        <span class="td-muted small fw-bold">(<?= count($filtered) ?>)</span>
-      </div>
-
-      <div class="d-flex flex-wrap gap-2">
-        <span class="badgex danger"><?= t('users_count_super', ['count' => $superCount]) ?></span>
-        <span class="badgex warn"><?= t('users_count_manager', ['count' => $managerCount]) ?></span>
-        <span class="badgex info"><?= t('users_count_user', ['count' => $userCount]) ?></span>
+        <span class="td-muted small fw-bold">
+          (<?= t('users_results_count', ['shown' => count($filtered), 'total' => $total]) ?>)
+        </span>
       </div>
     </div>
 
@@ -251,8 +384,9 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
           <thead>
             <tr>
               <th><?= t('users_col_name') ?></th>
-              <th><?= t('users_email') ?></th>
               <th><?= t('users_role_label_edit') ?></th>
+              <th><?= t('users_col_manager') ?></th>
+              <th><?= t('users_col_custody_tickets') ?></th>
               <th><?= t('users_col_registered_at') ?></th>
               <th><?= t('users_col_status') ?></th>
               <th class="text-center no-print"><?= t('users_col_actions') ?></th>
@@ -261,7 +395,7 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
           <tbody>
             <?php if (empty($filtered)): ?>
               <tr>
-                <td colspan="6" class="text-center td-muted py-5">
+                <td colspan="7" class="text-center td-muted py-5">
                   <i class="bi bi-people fs-1 d-block mb-2 opacity-50"></i>
                   <?= t('users_empty_filtered') ?>
                 </td>
@@ -275,36 +409,69 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                   $createdAt = !empty($u->created_at) ? date('Y-m-d', strtotime((string)$u->created_at)) : '—';
                   $uid       = (int)($u->id ?? 0);
                   $active    = isset($u->is_active) ? (int)$u->is_active : 1;
+                  $st        = $userStatus($u);
+                  $custody   = (int)($u->custody_count ?? 0);
+                  $openTk    = (int)($u->open_tickets_count ?? 0);
 
-                  [$roleCls, $roleTxt, $roleIcon] = userRoleUi($r);
+                  [$roleCls, $roleTxt, $roleIcon] = $roleUi($r);
+                  [$stCls, $stIcon, $stTxt] = $statusUi[$st];
+
+                  $avatarFile = basename((string)($u->avatar ?? ''));
+                  $hasAvatar  = $avatarFile !== '' && $avatarFile !== 'default.png'
+                    && $publicDir !== '' && is_file($publicDir . '/uploads/avatars/' . $avatarFile);
+                  $initial = mb_strtoupper(mb_substr(trim($name), 0, 1, 'UTF-8'), 'UTF-8');
                 ?>
                 <tr>
-                  <td class="fw-bold text-nowrap">
-                    <i class="bi bi-person-circle td-muted ms-1"></i>
-                    <a href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
-                       title="<?= t('users_card_view') ?>"><?= h($name) ?></a>
+                  <td>
+                    <a class="d-flex align-items-center gap-2 text-decoration-none"
+                       href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
+                       title="<?= t('users_card_view') ?>">
+                      <?php if ($hasAvatar): ?>
+                        <img src="<?= h($urlRoot . '/uploads/avatars/' . rawurlencode($avatarFile)) ?>"
+                             alt="<?= t('users_profile_avatar_alt') ?>"
+                             class="rounded-circle flex-shrink-0"
+                             style="width:38px;height:38px;object-fit:cover">
+                      <?php else: ?>
+                        <span class="rounded-circle flex-shrink-0 d-inline-flex align-items-center justify-content-center fw-bold bg-primary-soft text-primary"
+                              style="width:38px;height:38px"><?= h($initial !== '' ? $initial : '؟') ?></span>
+                      <?php endif; ?>
+                      <span class="d-flex flex-column" style="min-width:0">
+                        <span class="fw-bold text-nowrap"><?= h($name) ?></span>
+                        <span class="td-muted small text-nowrap" dir="ltr"><?= h($email) ?></span>
+                      </span>
+                    </a>
                   </td>
 
-                  <td class="td-muted text-nowrap" dir="ltr"><?= h($email) ?></td>
-
-                  <td>
+                  <td class="text-nowrap">
                     <span class="badgex <?= h($roleCls) ?>">
                       <i class="bi <?= h($roleIcon) ?>"></i> <?= h($roleTxt) ?>
                     </span>
                   </td>
 
+                  <td class="td-muted text-nowrap">
+                    <?= (string)($u->manager_name ?? '') !== '' ? h($u->manager_name) : '—' ?>
+                  </td>
+
+                  <td class="td-muted small text-nowrap">
+                    <?php if ($custody === 0 && $openTk === 0): ?>
+                      —
+                    <?php else: ?>
+                      <?php if ($custody > 0): ?>
+                        <span><?= t('users_custody_short', ['count' => $custody]) ?></span>
+                      <?php endif; ?>
+                      <?php if ($custody > 0 && $openTk > 0): ?><span class="mx-1">·</span><?php endif; ?>
+                      <?php if ($openTk > 0): ?>
+                        <span><?= t('users_open_tickets_short', ['count' => $openTk]) ?></span>
+                      <?php endif; ?>
+                    <?php endif; ?>
+                  </td>
+
                   <td class="td-muted text-nowrap small" dir="ltr"><?= h($createdAt) ?></td>
 
-                  <td>
-                    <?php if ($active === 1): ?>
-                      <span class="badgex ok">
-                        <i class="bi bi-check-circle"></i> <?= t('users_status_active') ?>
-                      </span>
-                    <?php else: ?>
-                      <span class="badgex muted">
-                        <i class="bi bi-slash-circle"></i> <?= t('users_status_disabled') ?>
-                      </span>
-                    <?php endif; ?>
+                  <td class="text-nowrap">
+                    <span class="badgex <?= h($stCls) ?>">
+                      <i class="bi <?= h($stIcon) ?>"></i> <?= h($stTxt) ?>
+                    </span>
                   </td>
 
                   <td class="text-center text-nowrap no-print">
@@ -313,7 +480,7 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                        title="<?= t('users_card_view') ?>">
                       <i class="bi bi-eye"></i>
                     </a>
-                    <?php if ($canManageUsers): ?>
+                    <?php if ($canManageUsers && $active !== 2): ?>
                       <div class="d-inline-flex gap-1 align-items-center">
                         <a class="icon-btn text-primary"
                            href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>"
