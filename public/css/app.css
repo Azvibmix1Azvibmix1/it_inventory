@@ -1328,6 +1328,84 @@ body.theme-dark .flatpickr-day.selected {
   padding: 24px 14px;
 }
 
+/* صفحات الدخول/التسجيل مستقلة تمامًا عن قالب التطبيق */
+body.auth-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.auth-main {
+  flex: 1 0 auto;
+  display: flex;
+  width: 100%;
+}
+
+body.auth-page .login-wrap {
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: auto;
+  padding: 20px 14px 28px;
+}
+
+.auth-standalone-bar {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px 0;
+}
+
+.auth-standalone-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.auth-standalone-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.auth-footer {
+  flex: 0 0 auto;
+  padding: 14px 18px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+@media (max-width: 480px) {
+  .auth-standalone-bar {
+    padding: 10px 12px 0;
+  }
+
+  body.auth-page .login-wrap {
+    align-items: flex-start;
+    padding: 16px 10px 22px;
+  }
+
+  .auth-footer {
+    padding-inline: 12px;
+  }
+}
+
 .login-card {
   width: 100%;
   max-width: 410px;

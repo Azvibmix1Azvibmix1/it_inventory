@@ -16,6 +16,12 @@ $siteLogoUrl  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
+// صفحات الدخول/التسجيل مستقلة: بدون شريط علوي أو قائمة جانبية أو بحث أو حساب
+$authPageKey   = strtolower(trim((string)($_GET['page'] ?? '')));
+$authStandalone = !empty($authStandalone) || in_array($authPageKey, [
+  'login', 'auth/login', 'users/login',
+  'register', 'auth/register', 'users/register',
+], true);
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
 $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
@@ -218,7 +224,7 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=9' : 'css/app.css?V=9' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=10' : 'css/app.css?V=10' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -338,7 +344,18 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
   </style>
 </head>
 
-<body>
+<body<?= $authStandalone ? ' class="auth-page"' : '' ?>>
+<?php if ($authStandalone) { ?>
+  <div class="auth-standalone-bar no-print">
+    <a class="auth-standalone-btn" href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>">
+      <i class="bi bi-translate"></i><span><?= t('nav.language') ?></span>
+    </a>
+    <button type="button" class="auth-standalone-btn" id="themeToggle" title="<?= t('nav.theme') ?>" aria-label="<?= t('nav.theme') ?>">
+      <i class="bi bi-moon-stars"></i>
+    </button>
+  </div>
+  <main class="auth-main">
+<?php } else { ?>
 <?php if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) { ?>
   <div class="preview-banner bg-warning text-dark py-2 px-3 border-bottom border-dark-subtle shadow-sm" style="position: sticky; top: 0; z-index: 1080;">
     <div class="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -952,8 +969,9 @@ if ($logged && function_exists('isSuperAdmin') && isSuperAdmin()) {
 
       <!-- المحتوى الرئيسي -->
       <main class="site-content container-fluid py-3">
+<?php } ?>
 
-      <?php if ($logged) { ?>
+      <?php if ($logged && !$authStandalone) { ?>
 <div class="modal fade" id="globalSearchModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content shadow-lg" style="border-radius: 18px; overflow: hidden;">

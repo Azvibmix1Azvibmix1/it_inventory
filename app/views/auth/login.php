@@ -1,6 +1,7 @@
 <?php
 // app/views/auth/login.php
 
+$authStandalone = true;
 require_once APPROOT . '/views/layouts/header.php';
 
 if (!function_exists('h')) {
