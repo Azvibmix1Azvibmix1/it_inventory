@@ -34,6 +34,7 @@ class OfficialReport
                 `date_to` DATE NULL,
                 `campuses` TEXT NULL,
                 `labs` TEXT NULL,
+                `selected_labs` TEXT NULL,
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
                 `body` TEXT NULL,
                 `team` TEXT NULL,
@@ -58,6 +59,16 @@ class OfficialReport
                     REFERENCES `official_reports` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+
+            // لقطة المعامل المختارة من المعامل المسجلة (للتقارير المنشأة قبلها يبقى NULL)
+            $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE()
+                                AND TABLE_NAME = 'official_reports'
+                                AND COLUMN_NAME = 'selected_labs' LIMIT 1");
+            if (!$this->db->single()) {
+                $this->db->query("ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`");
+                $this->db->execute();
+            }
         } catch (Throwable $e) {
             error_log('[OfficialReport::ensureTables] ' . $e->getMessage());
         }
@@ -153,10 +164,12 @@ class OfficialReport
         $q = trim((string)($filters['q'] ?? ''));
         if ($q !== '') {
             $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
-            $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3)';
+            $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3 OR r.labs LIKE :q4 OR r.selected_labs LIKE :q5)';
             $params[':q1'] = $like;
             $params[':q2'] = $like;
             $params[':q3'] = $like;
+            $params[':q4'] = $like;
+            $params[':q5'] = $like;
         }
         $dateFrom = self::normalizeDate($filters['date_from'] ?? null);
         if ($dateFrom !== null) {
@@ -222,9 +235,9 @@ class OfficialReport
         try {
             $d = self::normalizeData($data);
             $this->db->query("INSERT INTO official_reports
-                                (type, subject, semester, date_from, date_to, campuses, labs, org_line, body, team, created_by)
+                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, org_line, body, team, created_by)
                               VALUES
-                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :org_line, :body, :team, :created_by)");
+                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :org_line, :body, :team, :created_by)");
             $this->bindData($d, true);
             $this->db->execute();
             return (int)$this->db->lastInsertId();
@@ -245,7 +258,7 @@ class OfficialReport
             $this->db->query("UPDATE official_reports SET
                                 type = :type, subject = :subject, semester = :semester,
                                 date_from = :date_from, date_to = :date_to,
-                                campuses = :campuses, labs = :labs, org_line = :org_line,
+                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, org_line = :org_line,
                                 body = :body, team = :team
                               WHERE id = :id");
             $this->bindData($d, false);
@@ -310,6 +323,7 @@ class OfficialReport
             'date_to'    => $source->date_to,
             'campuses'   => $source->campuses_list,
             'labs'       => (string)($source->labs ?? ''),
+            'selected_labs' => $source->selected_labs_list ?? [],
             'org_line'   => (string)$source->org_line,
             'body'       => (string)($source->body ?? ''),
             'team'       => $source->team_list,
@@ -438,6 +452,7 @@ class OfficialReport
     {
         $row->campuses_list = self::decodeList($row->campuses ?? null);
         $row->team_list = self::decodeList($row->team ?? null);
+        $row->selected_labs_list = self::normalizeSelectedLabs($row->selected_labs ?? null);
         if (isset($row->photo_count)) {
             $row->photo_count = (int)$row->photo_count;
         }
@@ -485,6 +500,76 @@ class OfficialReport
         return $out;
     }
 
+    /**
+     * لقطة المعامل المختارة: [{id, name, campus, devices_total}, ...]
+     * تُحفظ كما كانت وقت إنشاء/تعديل التقرير حتى لو تغير اسم المعمل لاحقاً.
+     * يقبل مصفوفة عناصر أو JSON، ويتجاهل أي عنصر بلا اسم.
+     */
+    public static function normalizeSelectedLabs($value): array
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+            if ($value === '') {
+                return [];
+            }
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($value)) {
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($value as $item) {
+            $item = is_object($item) ? (array)$item : $item;
+            if (!is_array($item)) {
+                continue;
+            }
+            $id = (int)($item['id'] ?? 0);
+            $name = mb_substr(trim((string)($item['name'] ?? '')), 0, 190);
+            $campus = mb_substr(trim((string)($item['campus'] ?? '')), 0, 190);
+            if ($name === '') {
+                continue;
+            }
+            $key = $id > 0 ? 'id:' . $id : 'name:' . $campus . '|' . $name;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $out[] = [
+                'id' => $id,
+                'name' => $name,
+                'campus' => $campus,
+                'devices_total' => max(0, (int)($item['devices_total'] ?? $item['device_count'] ?? 0)),
+            ];
+            if (count($out) >= 500) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** تجميع لقطة المعامل حسب المقر مع الحفاظ على ترتيب ظهور المقرات */
+    public static function groupSelectedLabs($value): array
+    {
+        $groups = [];
+        foreach (self::normalizeSelectedLabs($value) as $lab) {
+            $groups[$lab['campus']][] = $lab;
+        }
+        return $groups;
+    }
+
+    /** صياغة المعامل المختارة كنص لعنصر {labs} في قالب الخطاب */
+    public static function formatSelectedLabs($value): string
+    {
+        $parts = [];
+        foreach (self::groupSelectedLabs($value) as $campus => $labs) {
+            $names = implode('، ', array_map(fn($lab) => $lab['name'], $labs));
+            $parts[] = $campus !== '' ? $campus . ': ' . $names : $names;
+        }
+        return implode('؛ ', $parts);
+    }
+
     /** تاريخ Y-m-d صالح أو null (الفارغ وغير الصالح يصبح null) */
     private static function normalizeDate($value): ?string
     {
@@ -515,6 +600,7 @@ class OfficialReport
             'date_to'    => self::normalizeDate($data['date_to'] ?? null),
             'campuses'   => json_encode(self::normalizeList($data['campuses'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'labs'       => trim((string)$labs),
+            'selected_labs' => json_encode(self::normalizeSelectedLabs($data['selected_labs'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'org_line'   => mb_substr(trim((string)($data['org_line'] ?? '')), 0, 190),
             'body'       => trim((string)($data['body'] ?? '')),
             'team'       => json_encode(self::normalizeList($data['team'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
@@ -525,7 +611,7 @@ class OfficialReport
     private function bindData(array $d, bool $withCreator): void
     {
         foreach (['type', 'subject', 'semester', 'date_from', 'date_to',
-                  'campuses', 'labs', 'org_line', 'body', 'team'] as $field) {
+                  'campuses', 'labs', 'selected_labs', 'org_line', 'body', 'team'] as $field) {
             $this->db->bind(':' . $field, $d[$field]);
         }
         if ($withCreator) {

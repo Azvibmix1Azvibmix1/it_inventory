@@ -361,6 +361,33 @@ class ReportsController extends Controller
         return $out;
     }
 
+    /** المعامل المسجلة لمنتقي التقرير: id/الاسم/المقر/عدد الأجهزة */
+    private function officialLabsPickerData(): array
+    {
+        $labs = [];
+        try {
+            $labModel = $this->model('Lab');
+            if (method_exists($labModel, 'getAll')) {
+                foreach (($labModel->getAll() ?: []) as $lab) {
+                    $id = (int)$this->extractField($lab, 'id');
+                    $name = trim((string)($this->extractField($lab, 'name') ?? ''));
+                    if ($id <= 0 || $name === '') {
+                        continue;
+                    }
+                    $labs[] = [
+                        'id' => $id,
+                        'name' => $name,
+                        'campus' => trim((string)($this->extractField($lab, 'campus') ?? '')),
+                        'devices_total' => max(0, (int)($this->extractField($lab, 'devices_total') ?? 0)),
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            return [];
+        }
+        return $labs;
+    }
+
     /** استخراج حقل من كائن صورة مع بدائل محتملة لأسماء الأعمدة */
     private function officialPhotoField($photo, array $keys, $default = null)
     {
@@ -464,6 +491,7 @@ class ReportsController extends Controller
             $photos = is_array($photos) ? $photos : [];
         }
 
+        $labs = $this->officialLabsPickerData();
         $campuses = [];
         try {
             $labModel = $this->model('Lab');
@@ -472,6 +500,9 @@ class ReportsController extends Controller
             }
         } catch (Throwable $e) {
             $campuses = [];
+        }
+        if (empty($campuses) && !empty($labs)) {
+            $campuses = $this->officialDedupeList(array_column($labs, 'campus'));
         }
 
         $users = [];
@@ -516,6 +547,7 @@ class ReportsController extends Controller
             'report'    => $report,
             'photos'    => $photos,
             'campuses'  => $campuses,
+            'labs'      => $labs,
             'users'     => $users,
             'types'     => $types,
             'templates' => $templates,
@@ -575,7 +607,37 @@ class ReportsController extends Controller
         }
 
         $semester = mb_substr(trim((string)($_POST['semester'] ?? '')), 0, 100);
-        $labs     = mb_substr(trim((string)($_POST['labs'] ?? '')), 0, 500);
+        // تفاصيل العمل نص حر مستقل عن اختيار المعامل (labs للتوافق مع النماذج القديمة)
+        $workDetails = mb_substr(trim((string)($_POST['work_details'] ?? $_POST['labs'] ?? '')), 0, 2000);
+
+        // المعامل المختارة من المسجلة: لقطة (id/الاسم/المقر/الأجهزة) وقت الحفظ
+        $selectedLabIds = [];
+        if (is_array($_POST['selected_lab_ids'] ?? null)) {
+            foreach ($_POST['selected_lab_ids'] as $labId) {
+                $labId = (int)$labId;
+                if ($labId > 0 && !in_array($labId, $selectedLabIds, true)) {
+                    $selectedLabIds[] = $labId;
+                }
+            }
+        }
+        $selectedLabs = [];
+        foreach ($this->officialLabsPickerData() as $lab) {
+            if (in_array((int)$lab['id'], $selectedLabIds, true)) {
+                $selectedLabs[] = $lab;
+            }
+        }
+        // معمل محفوظ بالتقرير وحُذف/تغير لاحقاً: أبقِ لقطته إن بقي محدداً بالنموذج
+        if ($existing) {
+            $currentIds = array_map(fn($lab) => (int)$lab['id'], $selectedLabs);
+            foreach ((array)($existing->selected_labs_list ?? []) as $snapshotLab) {
+                $snapshotId = (int)($snapshotLab['id'] ?? 0);
+                if ($snapshotId > 0
+                    && in_array($snapshotId, $selectedLabIds, true)
+                    && !in_array($snapshotId, $currentIds, true)) {
+                    $selectedLabs[] = $snapshotLab;
+                }
+            }
+        }
         $orgLine  = mb_substr(trim((string)($_POST['org_line'] ?? '')), 0, 190);
         if ($orgLine === '') {
             $orgLine = 'إدارة المعامل والوسائل التعليمية';
@@ -587,6 +649,8 @@ class ReportsController extends Controller
             $campuses = array_merge($campuses, $_POST['campuses']);
         }
         $campuses = array_merge($campuses, $this->officialSplitList((string)($_POST['campuses_extra'] ?? '')));
+        // اختيار معمل يعبّي مقره تلقائياً حتى لو لم يُعلَّم يدوياً
+        $campuses = array_merge($campuses, array_column($selectedLabs, 'campus'));
         $campuses = $this->officialDedupeList($campuses);
 
         // فريق العمل: مستخدمون مختارون (تُحفظ أسماؤهم) + أسماء حرة سطراً بسطر
@@ -625,7 +689,7 @@ class ReportsController extends Controller
                     'subject'   => $subject,
                     'semester'  => $semester,
                     'campuses'  => implode('، ', $campuses),
-                    'labs'      => $labs,
+                    'labs'      => method_exists($model, 'formatSelectedLabs') ? $model->formatSelectedLabs($selectedLabs) : '',
                     'date_from' => $dateFrom ?? '',
                     'date_to'   => $dateTo ?? '',
                     'org_line'  => $orgLine,
@@ -718,7 +782,8 @@ class ReportsController extends Controller
             'date_from'  => $dateFrom,
             'date_to'    => $dateTo,
             'campuses'   => $campuses,
-            'labs'       => $labs,
+            'labs'       => $workDetails,
+            'selected_labs' => $selectedLabs,
             'org_line'   => $orgLine,
             'body'       => $body,
             'team'       => $team,

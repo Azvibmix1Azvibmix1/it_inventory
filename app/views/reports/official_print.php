@@ -34,6 +34,25 @@ $siteName   = function_exists('siteName') ? trim((string)siteName()) : '';
 $teamList = $field('team_list', []);
 $teamList = is_array($teamList) ? array_values(array_filter(array_map('strval', $teamList))) : [];
 
+// لقطة المعامل المختارة مجمعة بالمقر (تقارير قديمة بدونها: لا قسم معامل)
+$selectedLabs = $field('selected_labs_list', []);
+$labsByCampus = [];
+if (is_array($selectedLabs)) {
+    foreach ($selectedLabs as $snapshotLab) {
+        $snapshotLab = (array)$snapshotLab;
+        $labName = trim((string)($snapshotLab['name'] ?? ''));
+        if ($labName === '') {
+            continue;
+        }
+        $labsByCampus[trim((string)($snapshotLab['campus'] ?? ''))][] = [
+            'name' => $labName,
+            'devices_total' => max(0, (int)($snapshotLab['devices_total'] ?? 0)),
+        ];
+    }
+}
+// تفاصيل العمل نص حر (عمود labs؛ بالتقارير القديمة كان يحمل المعامل/التفاصيل معاً)
+$workDetails = trim((string)$field('labs'));
+
 $paragraphs = $body === '' ? [] : preg_split('/\R{2,}/', $body);
 
 $metaParts = [];
@@ -97,6 +116,12 @@ if ($dateFrom !== '' && $dateTo !== '') {
   .photo { page-break-inside: avoid; break-inside: avoid; text-align: center; }
   .photo img { width: 100%; border: 1px solid #bbb; border-radius: 6px; }
   .photo .caption { font-size: 10pt; color: #333; margin-top: 4px; line-height: 1.6; }
+  .scope { margin-top: 20px; }
+  .scope .scope-title { font-weight: 800; margin-bottom: 6px; }
+  .scope .campus-name { font-weight: 700; margin-top: 8px; }
+  .scope ul { margin: 2px 0 8px; padding-inline-start: 22px; }
+  .scope li { margin-bottom: 2px; }
+  .scope p { text-align: justify; margin: 0 0 8px; }
   .team { margin-top: 22px; page-break-inside: avoid; break-inside: avoid; }
   .team .team-title { font-weight: 800; margin-bottom: 6px; }
   .team ul { list-style: none; margin: 0; padding: 0; }
@@ -153,6 +178,29 @@ if ($dateFrom !== '' && $dateTo !== '') {
       <p><?= nl2br(h(trim($paragraph))) ?></p>
     <?php endforeach; ?>
   </div>
+
+  <?php if (!empty($labsByCampus)): ?>
+    <div class="scope">
+      <div class="scope-title">المعامل المشمولة:</div>
+      <?php foreach ($labsByCampus as $campusName => $campusLabs): ?>
+        <?php if ($campusName !== ''): ?>
+          <div class="campus-name"><?= h($campusName) ?>:</div>
+        <?php endif; ?>
+        <ul>
+          <?php foreach ($campusLabs as $lab): ?>
+            <li><?= h($lab['name']) ?><?php if ($lab['devices_total'] > 0): ?> (<?= (int)$lab['devices_total'] ?> جهاز)<?php endif; ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <?php if ($workDetails !== ''): ?>
+    <div class="scope">
+      <div class="scope-title">تفاصيل العمل:</div>
+      <p><?= nl2br(h($workDetails)) ?></p>
+    </div>
+  <?php endif; ?>
 
   <?php if (!empty($photos)): ?>
     <div class="photos<?= count((array)$photos) === 1 ? ' single' : '' ?>">
