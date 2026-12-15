@@ -83,6 +83,16 @@ foreach ((array)$users as $u) {
     $userNames[] = (string)($uArr['name'] ?? '');
 }
 $extraTeam = array_values(array_diff($teamList, $userNames));
+
+$wizardSteps = [
+    1 => ['label' => t('official_wizard_step_basic'), 'icon' => 'bi-info-circle'],
+    2 => ['label' => t('official_wizard_step_scope'), 'icon' => 'bi-geo-alt'],
+    3 => ['label' => t('official_wizard_step_body'), 'icon' => 'bi-pencil-square'],
+    4 => ['label' => t('official_wizard_step_photos_team'), 'icon' => 'bi-images'],
+    5 => ['label' => t('official_wizard_step_preview'), 'icon' => 'bi-eye'],
+];
+$previewLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
+$previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
@@ -97,12 +107,55 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
 
 <?php if (function_exists('flash')) { flash('official_msg'); flash('access_denied'); } ?>
 
-<form method="POST" action="index.php?page=reports/official_save" enctype="multipart/form-data">
+<form method="POST" action="index.php?page=reports/official_save" enctype="multipart/form-data"
+      id="officialReportForm" class="official-wizard" novalidate
+      data-is-edit="<?= $isEdit ? '1' : '0' ?>">
   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
   <input type="hidden" name="id" value="<?= (int)$field('id', 0) ?>">
+  <noscript>
+    <style>
+      .official-wizard-head, #officialWizardPrevious, #officialWizardNext { display: none !important; }
+      .official-wizard-panel[hidden] { display: block !important; }
+      #officialWizardSave[hidden] { display: inline-flex !important; }
+    </style>
+  </noscript>
+
+  <div class="cardx official-wizard-head p-3 p-md-4 mb-3">
+    <ol class="official-wizard-steps" aria-label="<?= h(t('official_title')) ?>">
+      <?php foreach ($wizardSteps as $stepNumber => $step): ?>
+        <li>
+          <button type="button" class="official-wizard-step<?= $stepNumber === 1 ? ' is-active' : '' ?>"
+                  data-wizard-step="<?= $stepNumber ?>"
+                  aria-current="<?= $stepNumber === 1 ? 'step' : 'false' ?>"
+                  aria-label="<?= h($step['label']) ?>">
+            <span class="official-wizard-step-number" aria-hidden="true">
+              <span class="official-wizard-step-digit"><?= $stepNumber ?></span>
+              <i class="bi bi-check-lg official-wizard-step-check"></i>
+            </span>
+            <span class="official-wizard-step-icon" aria-hidden="true"><i class="bi <?= h($step['icon']) ?>"></i></span>
+            <span class="official-wizard-step-label"><?= h($step['label']) ?></span>
+          </button>
+        </li>
+      <?php endforeach; ?>
+    </ol>
+    <div class="official-wizard-progress-row">
+      <span id="officialWizardProgressText" class="official-wizard-progress-text"></span>
+      <div class="official-wizard-progress" role="progressbar" aria-valuemin="1" aria-valuemax="5"
+           aria-valuenow="1" id="officialWizardProgress">
+        <span id="officialWizardProgressBar"></span>
+      </div>
+    </div>
+    <div id="officialWizardDraftNotice" class="alert alert-info official-wizard-notice" hidden>
+      <span><?= t('official_wizard_draft_restored') ?></span>
+      <button type="button" id="officialWizardDiscardDraft" class="btn btn-sm btn-outline-primary">
+        <?= t('official_wizard_draft_discard') ?>
+      </button>
+    </div>
+    <div id="officialWizardAlert" class="alert official-wizard-notice" role="alert" hidden></div>
+  </div>
 
   <!-- البيانات الأساسية -->
-  <div class="cardx p-4 mb-3">
+  <div class="cardx p-4 mb-3 official-wizard-panel" data-wizard-panel="1">
     <h5 class="fw-bold mb-3"><i class="bi bi-info-circle text-primary ms-1"></i> <?= t('official_section_basic') ?></h5>
     <div class="row g-3">
       <div class="col-md-4">
@@ -149,7 +202,7 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
   </div>
 
   <!-- نطاق العمل -->
-  <div class="cardx p-4 mb-3">
+  <div class="cardx p-4 mb-3 official-wizard-panel" data-wizard-panel="2" hidden>
     <h5 class="fw-bold mb-3"><i class="bi bi-geo-alt text-primary ms-1"></i> <?= t('official_section_scope') ?></h5>
 
     <label class="form-label small fw-bold"><?= t('official_campuses') ?></label>
@@ -264,41 +317,19 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
           </div>
         <?php endif; ?>
       </div>
+    </div>
+  </div>
 
+  <div class="official-wizard-panel" data-wizard-panel="3" hidden>
+  <div class="cardx p-4 mb-3">
+    <h5 class="fw-bold mb-3"><i class="bi bi-clipboard-check text-primary ms-1"></i> <?= t('official_work_details') ?></h5>
+    <div class="row g-3">
       <div class="col-12">
-        <label class="form-label small fw-bold" for="officialWorkDetails"><?= t('official_work_details') ?></label>
+        <label class="visually-hidden" for="officialWorkDetails"><?= t('official_work_details') ?></label>
         <textarea name="work_details" id="officialWorkDetails" class="form-control" rows="3"
                   placeholder="<?= h(t('official_work_details_placeholder')) ?>"><?= h($field('labs')) ?></textarea>
       </div>
     </div>
-  </div>
-
-  <!-- فريق العمل -->
-  <div class="cardx p-4 mb-3">
-    <h5 class="fw-bold mb-3"><i class="bi bi-people text-primary ms-1"></i> <?= t('official_section_team') ?></h5>
-
-    <label class="form-label small fw-bold"><?= t('official_team_users') ?></label>
-    <?php if (empty($users)): ?>
-      <div class="text-muted small mb-3"><?= t('official_no_users') ?></div>
-    <?php else: ?>
-      <div class="row g-2 mb-3" style="max-height: 200px; overflow-y: auto;">
-        <?php foreach ((array)$users as $u): ?>
-          <?php $uArr = (array)$u; $userId = (int)($uArr['id'] ?? 0); $userName = (string)($uArr['name'] ?? ''); ?>
-          <div class="col-md-4 col-sm-6">
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" name="team_users[]"
-                     id="teamUser<?= $userId ?>" value="<?= $userId ?>"
-                     <?= in_array($userName, $teamList, true) ? 'checked' : '' ?>>
-              <label class="form-check-label" for="teamUser<?= $userId ?>"><?= h($userName) ?></label>
-            </div>
-          </div>
-        <?php endforeach; ?>
-      </div>
-    <?php endif; ?>
-
-    <label class="form-label small fw-bold" for="officialTeamExtra"><?= t('official_team_extra') ?></label>
-    <textarea name="team_extra" id="officialTeamExtra" class="form-control" rows="3"
-              placeholder="<?= h(t('official_team_extra_placeholder')) ?>"><?= h(implode("\n", $extraTeam)) ?></textarea>
   </div>
 
   <!-- نص الخطاب -->
@@ -313,7 +344,9 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
               placeholder="<?= h(t('official_body_placeholder')) ?>"><?= h($field('body')) ?></textarea>
     <div class="form-text"><?= t('official_generate_hint') ?></div>
   </div>
+  </div>
 
+  <div class="official-wizard-panel" data-wizard-panel="4" hidden>
   <!-- الصور المرفقة -->
   <div class="cardx p-4 mb-3">
     <h5 class="fw-bold mb-3"><i class="bi bi-images text-primary ms-1"></i> <?= t('official_section_photos') ?></h5>
@@ -327,16 +360,16 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
             $photoId = (int)($p['id'] ?? 0);
           ?>
           <div class="col-md-3 col-sm-6">
-            <div class="border rounded-3 p-2 h-100 existing-photo">
+            <div class="border rounded-3 p-2 h-100 existing-photo" data-photo-src="<?= h($p['file_path'] ?? '') ?>">
               <img src="<?= h($p['file_path'] ?? '') ?>" alt="<?= h($p['caption'] ?? '') ?>"
                    class="img-fluid rounded mb-2" style="width: 100%; height: 140px; object-fit: cover;">
               <label class="form-label small fw-bold mb-1"><?= t('official_photo_caption') ?></label>
-              <input type="text" name="caption[<?= $photoId ?>]" class="form-control form-control-sm mb-2"
+              <input type="text" name="caption[<?= $photoId ?>]" class="form-control form-control-sm mb-2 existing-photo-caption"
                      value="<?= h($p['caption'] ?? '') ?>">
               <div class="d-flex align-items-end gap-2">
                 <div class="flex-grow-1">
                   <label class="form-label small fw-bold mb-1"><?= t('official_photo_order') ?></label>
-                  <input type="number" name="photo_order[<?= $photoId ?>]" class="form-control form-control-sm"
+                  <input type="number" name="photo_order[<?= $photoId ?>]" class="form-control form-control-sm existing-photo-order"
                          value="<?= (int)($p['sort_order'] ?? 0) ?>">
                 </div>
                 <div class="form-check mb-1">
@@ -357,13 +390,110 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
     <div id="officialPhotoCaptions" class="row g-2"></div>
   </div>
 
-  <div class="d-flex flex-wrap gap-2 mb-4">
-    <button type="submit" class="btn btn-primary" style="border-radius: 12px;">
-      <i class="bi bi-check-lg me-1"></i> <?= t('official_save') ?>
-    </button>
-    <a href="index.php?page=reports/official" class="btn btn-light border" style="border-radius: 12px;">
+  <!-- فريق العمل -->
+  <div class="cardx p-4 mb-3">
+    <h5 class="fw-bold mb-3"><i class="bi bi-people text-primary ms-1"></i> <?= t('official_section_team') ?></h5>
+
+    <label class="form-label small fw-bold"><?= t('official_team_users') ?></label>
+    <?php if (empty($users)): ?>
+      <div class="text-muted small mb-3"><?= t('official_no_users') ?></div>
+    <?php else: ?>
+      <div class="row g-2 mb-3" style="max-height: 200px; overflow-y: auto;">
+        <?php foreach ((array)$users as $u): ?>
+          <?php $uArr = (array)$u; $userId = (int)($uArr['id'] ?? 0); $userName = (string)($uArr['name'] ?? ''); ?>
+          <div class="col-md-4 col-sm-6">
+            <div class="form-check">
+              <input class="form-check-input team-user-check" type="checkbox" name="team_users[]" data-name="<?= h($userName) ?>"
+                     id="teamUser<?= $userId ?>" value="<?= $userId ?>"
+                     <?= in_array($userName, $teamList, true) ? 'checked' : '' ?>>
+              <label class="form-check-label" for="teamUser<?= $userId ?>"><?= h($userName) ?></label>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+
+    <label class="form-label small fw-bold" for="officialTeamExtra"><?= t('official_team_extra') ?></label>
+    <textarea name="team_extra" id="officialTeamExtra" class="form-control" rows="3"
+              placeholder="<?= h(t('official_team_extra_placeholder')) ?>"><?= h(implode("\n", $extraTeam)) ?></textarea>
+  </div>
+  </div>
+
+  <!-- المعاينة والحفظ -->
+  <div class="official-wizard-panel" data-wizard-panel="5" hidden>
+    <div class="cardx p-4 mb-3">
+      <h5 class="fw-bold mb-2"><i class="bi bi-eye text-primary ms-1"></i> <?= t('official_wizard_preview_title') ?></h5>
+      <p class="text-muted small mb-4"><?= t('official_wizard_preview_hint') ?></p>
+
+      <article class="official-preview-letter" dir="rtl" lang="ar" aria-live="polite">
+        <header class="official-preview-letterhead">
+          <div>
+            <div class="official-preview-kingdom">المملكة العربية السعودية — وزارة التعليم</div>
+            <div class="official-preview-university">جامعة جدة</div>
+            <div class="official-preview-org" id="officialPreviewOrg"></div>
+          </div>
+          <?php if ($previewLogoUrl): ?>
+            <img src="<?= h($previewLogoUrl) ?>" alt="<?= h($previewSiteName) ?>" class="official-preview-logo">
+          <?php endif; ?>
+          <div class="official-preview-english" dir="ltr">
+            <div>Kingdom of Saudi Arabia — Ministry of Education</div>
+            <div class="official-preview-university-en">University of Jeddah</div>
+            <div>Administration of Labs &amp; Educational Media</div>
+          </div>
+        </header>
+
+        <div class="official-preview-meta" id="officialPreviewMeta"></div>
+        <div class="official-preview-subject">
+          <?= t('official_wizard_preview_subject') ?>: <span id="officialPreviewSubject"></span>
+        </div>
+        <div class="official-preview-greeting">السلام عليكم ورحمة الله وبركاته</div>
+        <div class="official-preview-body" id="officialPreviewBody"></div>
+
+        <section class="official-preview-section" id="officialPreviewLabsSection">
+          <h6><?= t('official_wizard_preview_labs') ?>:</h6>
+          <div id="officialPreviewLabs"></div>
+        </section>
+
+        <section class="official-preview-section" id="officialPreviewWorkSection">
+          <h6><?= t('official_wizard_preview_work_details') ?>:</h6>
+          <div id="officialPreviewWorkDetails"></div>
+        </section>
+
+        <section class="official-preview-section">
+          <h6><?= t('official_wizard_preview_photos') ?>:</h6>
+          <div id="officialPreviewPhotos" class="official-preview-photos"></div>
+          <p id="officialPreviewNoPhotos" class="official-preview-empty"><?= t('official_wizard_preview_no_photos') ?></p>
+        </section>
+
+        <section class="official-preview-section" id="officialPreviewTeamSection">
+          <h6><?= t('official_wizard_preview_team') ?>:</h6>
+          <ul id="officialPreviewTeam" class="official-preview-team"></ul>
+        </section>
+
+        <footer class="official-preview-footer">
+          جامعة جدة — <span id="officialPreviewFooterOrg"></span><?php if ($previewSiteName !== ''): ?> | <?= h($previewSiteName) ?><?php endif; ?>
+        </footer>
+      </article>
+    </div>
+  </div>
+
+  <div class="official-wizard-actions mb-4">
+    <a href="index.php?page=reports/official" class="btn btn-light border official-wizard-cancel">
       <?= t('official_cancel') ?>
     </a>
+    <div class="official-wizard-nav-buttons">
+      <button type="button" id="officialWizardPrevious" class="btn btn-outline-secondary" hidden>
+        <i class="bi bi-arrow-right official-wizard-prev-icon" aria-hidden="true"></i>
+        <?= t('official_wizard_previous') ?>
+      </button>
+      <button type="button" id="officialWizardNext" class="btn btn-primary">
+        <span id="officialWizardNextLabel"><?= t('official_wizard_next') ?></span>
+        <i class="bi bi-arrow-left official-wizard-next-icon" aria-hidden="true"></i>
+      </button>
+      <button type="submit" id="officialWizardSave" class="btn btn-primary" hidden>
+        <i class="bi bi-check-lg me-1" aria-hidden="true"></i> <?= t('official_save') ?>
+      </button>
+    </div>
   </div>
 </form>
 
@@ -646,7 +776,7 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
       var input = document.createElement('input');
       input.type = 'text';
       input.name = 'photo_captions[]';
-      input.className = 'form-control form-control-sm';
+      input.className = 'form-control form-control-sm new-photo-caption';
       input.placeholder = <?= json_encode(t('official_photo_caption_placeholder'), JSON_UNESCAPED_UNICODE) ?>;
       col.appendChild(label);
       col.appendChild(input);
@@ -663,6 +793,462 @@ $extraTeam = array_values(array_diff($teamList, $userNames));
       }
     });
   });
+
+  // ---- معالج الخطوات: تنقل + تحقق + مسودة محلية + معاينة ----
+  var wizardForm = document.getElementById('officialReportForm');
+  var wizardLabels = <?= json_encode([
+      'progress' => t('official_wizard_progress'),
+      'next' => t('official_wizard_next'),
+      'continueAnyway' => t('official_wizard_continue_anyway'),
+      'noLabsWarning' => t('official_wizard_no_labs_warning'),
+      'subjectRequired' => t('official_wizard_subject_required'),
+      'typeRequired' => t('official_wizard_type_required'),
+      'datesInvalid' => t('official_wizard_dates_invalid'),
+      'stepLocked' => t('official_wizard_step_locked'),
+      'semester' => t('official_wizard_preview_semester'),
+      'period' => t('official_wizard_preview_period'),
+      'campuses' => t('official_wizard_preview_campuses'),
+      'empty' => t('official_wizard_preview_empty'),
+      'labDevices' => t('official_lab_devices'),
+  ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+  var isEditMode = wizardForm && wizardForm.getAttribute('data-is-edit') === '1';
+  var currentStep = 1;
+  var maxReachedStep = isEditMode ? 5 : 1;
+  var noLabsWarned = false;
+  var previewObjectUrls = [];
+  var draftKey = 'uj_official_report_draft_v1';
+  var draftTimer = null;
+
+  function wizardAlert(message, type) {
+    var alertBox = document.getElementById('officialWizardAlert');
+    if (!alertBox) { return; }
+    if (!message) {
+      alertBox.hidden = true;
+      alertBox.textContent = '';
+      return;
+    }
+    alertBox.className = 'alert official-wizard-notice alert-' + (type || 'warning');
+    alertBox.textContent = message;
+    alertBox.hidden = false;
+  }
+
+  function markInvalid(element, invalid) {
+    if (!element) { return; }
+    element.classList.toggle('is-invalid', !!invalid);
+    if (invalid) {
+      element.setAttribute('aria-invalid', 'true');
+    } else {
+      element.removeAttribute('aria-invalid');
+    }
+  }
+
+  function validateStep(step, shouldFocus) {
+    if (step !== 1) {
+      return true;
+    }
+    var subject = document.getElementById('officialSubject');
+    var dateFrom = document.getElementById('officialDateFrom');
+    var dateTo = document.getElementById('officialDateTo');
+    var typeInvalid = !typeSelect || typeSelect.value.trim() === '';
+    var subjectInvalid = !subject || subject.value.trim() === '';
+    var datesInvalid = !!(dateFrom && dateTo && dateFrom.value && dateTo.value && dateTo.value < dateFrom.value);
+    markInvalid(typeSelect, typeInvalid);
+    markInvalid(subject, subjectInvalid);
+    markInvalid(dateFrom, datesInvalid);
+    markInvalid(dateTo, datesInvalid);
+    if (typeInvalid || subjectInvalid || datesInvalid) {
+      wizardAlert(typeInvalid ? wizardLabels.typeRequired : (subjectInvalid ? wizardLabels.subjectRequired : wizardLabels.datesInvalid), 'danger');
+      if (shouldFocus) {
+        var target = typeInvalid ? typeSelect : (subjectInvalid ? subject : dateTo);
+        if (target) { target.focus(); }
+      }
+      return false;
+    }
+    wizardAlert('');
+    return true;
+  }
+
+  function renderPreview() {
+    var org = fieldValue('officialOrgLine') || 'إدارة المعامل والوسائل التعليمية';
+    var orgEl = document.getElementById('officialPreviewOrg');
+    var footerOrgEl = document.getElementById('officialPreviewFooterOrg');
+    if (orgEl) { orgEl.textContent = org; }
+    if (footerOrgEl) { footerOrgEl.textContent = org; }
+
+    var subjectEl = document.getElementById('officialPreviewSubject');
+    if (subjectEl) { subjectEl.textContent = fieldValue('officialSubject') || wizardLabels.empty; }
+
+    var metaParts = [];
+    if (fieldValue('officialSemester')) {
+      metaParts.push(wizardLabels.semester + ': ' + fieldValue('officialSemester'));
+    }
+    if (fieldValue('officialDateFrom') || fieldValue('officialDateTo')) {
+      metaParts.push(wizardLabels.period + ': ' + [fieldValue('officialDateFrom'), fieldValue('officialDateTo')].filter(Boolean).join(' — '));
+    }
+    if (campusesValue()) {
+      metaParts.push(wizardLabels.campuses + ': ' + campusesValue());
+    }
+    var metaEl = document.getElementById('officialPreviewMeta');
+    if (metaEl) {
+      metaEl.textContent = metaParts.join(' | ');
+      metaEl.hidden = metaParts.length === 0;
+    }
+
+    function fillParagraphs(element, text) {
+      if (!element) { return; }
+      element.innerHTML = '';
+      String(text || '').trim().split(/\n\s*\n/).filter(function (part) {
+        return part.trim() !== '';
+      }).forEach(function (part) {
+        var paragraph = document.createElement('p');
+        part.trim().split('\n').forEach(function (line, index) {
+          if (index > 0) { paragraph.appendChild(document.createElement('br')); }
+          paragraph.appendChild(document.createTextNode(line));
+        });
+        element.appendChild(paragraph);
+      });
+    }
+
+    var bodyText = bodyInput && bodyInput.value.trim() !== '' ? bodyInput.value : buildFromTemplate();
+    fillParagraphs(document.getElementById('officialPreviewBody'), bodyText || wizardLabels.empty);
+
+    var labsSection = document.getElementById('officialPreviewLabsSection');
+    var labsBox = document.getElementById('officialPreviewLabs');
+    if (labsBox) {
+      labsBox.innerHTML = '';
+      var groups = [];
+      var byCampus = {};
+      selectedLabBoxes().forEach(function (box) {
+        var campus = (box.getAttribute('data-campus') || '').trim();
+        if (!byCampus[campus]) {
+          byCampus[campus] = [];
+          groups.push(campus);
+        }
+        byCampus[campus].push(box);
+      });
+      groups.forEach(function (campus) {
+        if (campus) {
+          var campusTitle = document.createElement('div');
+          campusTitle.className = 'official-preview-campus';
+          campusTitle.textContent = campus + ':';
+          labsBox.appendChild(campusTitle);
+        }
+        var list = document.createElement('ul');
+        byCampus[campus].forEach(function (box) {
+          var item = document.createElement('li');
+          var devices = parseInt(box.getAttribute('data-devices') || '0', 10) || 0;
+          item.textContent = (box.getAttribute('data-name') || '') +
+            (devices > 0 ? ' (' + wizardLabels.labDevices.replace('{count}', devices) + ')' : '');
+          list.appendChild(item);
+        });
+        labsBox.appendChild(list);
+      });
+      if (labsSection) { labsSection.hidden = groups.length === 0; }
+    }
+
+    var workDetails = fieldValue('officialWorkDetails');
+    var workSection = document.getElementById('officialPreviewWorkSection');
+    if (workSection) { workSection.hidden = workDetails === ''; }
+    fillParagraphs(document.getElementById('officialPreviewWorkDetails'), workDetails);
+
+    var teamNames = [];
+    document.querySelectorAll('.team-user-check:checked').forEach(function (box) {
+      var name = (box.getAttribute('data-name') || '').trim();
+      if (name && teamNames.indexOf(name) === -1) { teamNames.push(name); }
+    });
+    fieldValue('officialTeamExtra').split('\n').forEach(function (name) {
+      name = name.trim();
+      if (name && teamNames.indexOf(name) === -1) { teamNames.push(name); }
+    });
+    var teamSection = document.getElementById('officialPreviewTeamSection');
+    var teamListEl = document.getElementById('officialPreviewTeam');
+    if (teamListEl) {
+      teamListEl.innerHTML = '';
+      teamNames.forEach(function (name) {
+        var item = document.createElement('li');
+        item.textContent = '* ' + name;
+        teamListEl.appendChild(item);
+      });
+    }
+    if (teamSection) { teamSection.hidden = teamNames.length === 0; }
+
+    previewObjectUrls.forEach(function (url) {
+      if (window.URL && URL.revokeObjectURL) { URL.revokeObjectURL(url); }
+    });
+    previewObjectUrls = [];
+    var previewPhotos = [];
+    document.querySelectorAll('.existing-photo').forEach(function (card) {
+      var deleteBox = card.querySelector('.photo-delete-check');
+      if (deleteBox && deleteBox.checked) { return; }
+      var captionInput = card.querySelector('.existing-photo-caption');
+      var orderInput = card.querySelector('.existing-photo-order');
+      previewPhotos.push({
+        src: card.getAttribute('data-photo-src') || '',
+        caption: captionInput ? captionInput.value.trim() : '',
+        order: orderInput ? (parseInt(orderInput.value, 10) || 0) : 0
+      });
+    });
+    previewPhotos.sort(function (a, b) { return a.order - b.order; });
+    if (photoInput && photoInput.files && window.URL && URL.createObjectURL) {
+      var newCaptions = document.querySelectorAll('.new-photo-caption');
+      Array.prototype.forEach.call(photoInput.files, function (file, index) {
+        var objectUrl = URL.createObjectURL(file);
+        previewObjectUrls.push(objectUrl);
+        previewPhotos.push({
+          src: objectUrl,
+          caption: newCaptions[index] ? newCaptions[index].value.trim() : '',
+          order: 0
+        });
+      });
+    }
+    var photosBox = document.getElementById('officialPreviewPhotos');
+    var noPhotos = document.getElementById('officialPreviewNoPhotos');
+    if (photosBox) {
+      photosBox.innerHTML = '';
+      photosBox.classList.toggle('is-single', previewPhotos.length === 1);
+      previewPhotos.forEach(function (photo) {
+        if (!photo.src) { return; }
+        var figure = document.createElement('figure');
+        var image = document.createElement('img');
+        image.src = photo.src;
+        image.alt = photo.caption;
+        figure.appendChild(image);
+        if (photo.caption) {
+          var caption = document.createElement('figcaption');
+          caption.textContent = photo.caption;
+          figure.appendChild(caption);
+        }
+        photosBox.appendChild(figure);
+      });
+    }
+    if (noPhotos) { noPhotos.hidden = previewPhotos.length > 0; }
+  }
+
+  function showStep(step, options) {
+    options = options || {};
+    currentStep = Math.max(1, Math.min(5, step));
+    document.querySelectorAll('[data-wizard-panel]').forEach(function (panel) {
+      var isCurrent = parseInt(panel.getAttribute('data-wizard-panel'), 10) === currentStep;
+      panel.hidden = !isCurrent;
+      panel.classList.toggle('is-active', isCurrent);
+      if (!panel.hasAttribute('tabindex')) { panel.setAttribute('tabindex', '-1'); }
+    });
+    document.querySelectorAll('[data-wizard-step]').forEach(function (button) {
+      var number = parseInt(button.getAttribute('data-wizard-step'), 10);
+      var available = isEditMode || number <= maxReachedStep;
+      button.classList.toggle('is-active', number === currentStep);
+      button.classList.toggle('is-complete', number < currentStep);
+      button.classList.toggle('is-available', available);
+      button.classList.toggle('is-locked', !available);
+      button.setAttribute('aria-current', number === currentStep ? 'step' : 'false');
+      button.setAttribute('aria-disabled', available ? 'false' : 'true');
+    });
+    var progressText = document.getElementById('officialWizardProgressText');
+    if (progressText) {
+      progressText.textContent = wizardLabels.progress
+        .replace('{current}', currentStep)
+        .replace('{total}', 5);
+    }
+    var progress = document.getElementById('officialWizardProgress');
+    var progressBar = document.getElementById('officialWizardProgressBar');
+    if (progress) { progress.setAttribute('aria-valuenow', currentStep); }
+    if (progressBar) { progressBar.style.width = (currentStep / 5 * 100) + '%'; }
+
+    var previousButton = document.getElementById('officialWizardPrevious');
+    var nextButton = document.getElementById('officialWizardNext');
+    var nextLabel = document.getElementById('officialWizardNextLabel');
+    var saveButton = document.getElementById('officialWizardSave');
+    if (previousButton) { previousButton.hidden = currentStep === 1; }
+    if (nextButton) { nextButton.hidden = currentStep === 5; }
+    if (saveButton) { saveButton.hidden = currentStep !== 5; }
+    if (nextLabel && !(currentStep === 2 && noLabsWarned)) {
+      nextLabel.textContent = wizardLabels.next;
+    }
+    if (currentStep === 5) { renderPreview(); }
+    if (options.scroll !== false) {
+      var head = document.querySelector('.official-wizard-head');
+      if (head && head.scrollIntoView) {
+        head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+    if (options.focus) {
+      var activePanel = document.querySelector('[data-wizard-panel="' + currentStep + '"]');
+      if (activePanel) { activePanel.focus({ preventScroll: true }); }
+    }
+  }
+
+  function goToStep(step) {
+    if (!isEditMode && step > maxReachedStep) {
+      wizardAlert(wizardLabels.stepLocked, 'warning');
+      validateStep(currentStep, true);
+      return;
+    }
+    if (step > currentStep) {
+      for (var checkStep = currentStep; checkStep < step; checkStep++) {
+        if (!validateStep(checkStep, false)) {
+          showStep(checkStep, { focus: true });
+          validateStep(checkStep, true);
+          return;
+        }
+      }
+    }
+    wizardAlert('');
+    showStep(step, { focus: true });
+  }
+
+  document.querySelectorAll('[data-wizard-step]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      goToStep(parseInt(button.getAttribute('data-wizard-step'), 10));
+    });
+  });
+
+  var wizardNextButton = document.getElementById('officialWizardNext');
+  if (wizardNextButton) {
+    wizardNextButton.addEventListener('click', function () {
+      if (!validateStep(currentStep, true)) { return; }
+      if (currentStep === 2 && selectedLabBoxes().length === 0 && !noLabsWarned) {
+        noLabsWarned = true;
+        wizardAlert(wizardLabels.noLabsWarning, 'warning');
+        var nextLabel = document.getElementById('officialWizardNextLabel');
+        if (nextLabel) { nextLabel.textContent = wizardLabels.continueAnyway; }
+        return;
+      }
+      wizardAlert('');
+      maxReachedStep = Math.max(maxReachedStep, Math.min(5, currentStep + 1));
+      showStep(currentStep + 1, { focus: true });
+    });
+  }
+  var wizardPreviousButton = document.getElementById('officialWizardPrevious');
+  if (wizardPreviousButton) {
+    wizardPreviousButton.addEventListener('click', function () {
+      wizardAlert('');
+      showStep(currentStep - 1, { focus: true });
+    });
+  }
+
+  function checkedValues(selector) {
+    return Array.prototype.map.call(document.querySelectorAll(selector + ':checked'), function (box) {
+      return box.value;
+    });
+  }
+
+  function saveDraft() {
+    if (isEditMode || !window.localStorage) { return; }
+    var values = {};
+    ['officialType', 'officialSubject', 'officialSemester', 'officialDateFrom', 'officialDateTo',
+     'officialOrgLine', 'officialCampusesExtra', 'officialWorkDetails', 'officialBody', 'officialTeamExtra']
+      .forEach(function (id) {
+        var element = document.getElementById(id);
+        if (element) { values[id] = element.value; }
+      });
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({
+        values: values,
+        campuses: checkedValues('.campus-check'),
+        labs: checkedValues('.official-lab-check'),
+        teamUsers: checkedValues('.team-user-check'),
+        savedAt: new Date().toISOString()
+      }));
+    } catch (error) {
+      // التخزين المحلي قد يكون معطلاً؛ النموذج يكمل بدون مسودة.
+    }
+  }
+
+  function scheduleDraftSave() {
+    if (isEditMode) { return; }
+    window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(saveDraft, 350);
+  }
+
+  function restoreDraft() {
+    if (isEditMode || !window.localStorage) { return; }
+    var rawDraft = null;
+    try { rawDraft = localStorage.getItem(draftKey); } catch (error) { return; }
+    if (!rawDraft) { return; }
+    var draft;
+    try { draft = JSON.parse(rawDraft); } catch (error) {
+      try { localStorage.removeItem(draftKey); } catch (removeError) {}
+      return;
+    }
+    if (!draft || typeof draft !== 'object') { return; }
+    Object.keys(draft.values || {}).forEach(function (id) {
+      var element = document.getElementById(id);
+      if (element && typeof draft.values[id] === 'string') {
+        element.value = draft.values[id];
+      }
+    });
+    function restoreChecks(selector, values) {
+      var allowed = Array.isArray(values) ? values.map(String) : [];
+      document.querySelectorAll(selector).forEach(function (box) {
+        box.checked = allowed.indexOf(String(box.value)) !== -1;
+      });
+    }
+    restoreChecks('.campus-check', draft.campuses);
+    restoreChecks('.official-lab-check', draft.labs);
+    restoreChecks('.team-user-check', draft.teamUsers);
+    selectedLabBoxes().forEach(function (box) {
+      syncCampusCheckbox((box.getAttribute('data-campus') || '').trim());
+    });
+    document.querySelectorAll('.official-lab-campus').forEach(function (group) {
+      var hasSelected = !!group.querySelector('.official-lab-check:checked');
+      if (hasSelected) { setCampusOpen(group, true); }
+    });
+    refreshLabsPicker();
+    var notice = document.getElementById('officialWizardDraftNotice');
+    if (notice) { notice.hidden = false; }
+  }
+
+  var discardDraftButton = document.getElementById('officialWizardDiscardDraft');
+  if (discardDraftButton) {
+    discardDraftButton.addEventListener('click', function () {
+      try { localStorage.removeItem(draftKey); } catch (error) {}
+      window.location.reload();
+    });
+  }
+
+  if (wizardForm) {
+    wizardForm.addEventListener('input', function (event) {
+      if (event.target && event.target.id !== 'officialLabsSearch') {
+        scheduleDraftSave();
+      }
+      if (event.target && event.target.classList) {
+        event.target.classList.remove('is-invalid');
+      }
+      if (currentStep === 5) { renderPreview(); }
+    });
+    wizardForm.addEventListener('change', function (event) {
+      if (event.target && event.target.classList && event.target.classList.contains('official-lab-check')) {
+        noLabsWarned = false;
+        var nextLabel = document.getElementById('officialWizardNextLabel');
+        if (nextLabel && currentStep === 2) { nextLabel.textContent = wizardLabels.next; }
+        if (selectedLabBoxes().length > 0) { wizardAlert(''); }
+      }
+      if (!event.target || event.target.type !== 'file') {
+        scheduleDraftSave();
+      }
+      if (currentStep === 5) { renderPreview(); }
+    });
+    wizardForm.addEventListener('submit', function (event) {
+      if (currentStep !== 5) {
+        event.preventDefault();
+        if (wizardNextButton) { wizardNextButton.click(); }
+        return;
+      }
+      if (!validateStep(1, false)) {
+        event.preventDefault();
+        showStep(1, { focus: true });
+        validateStep(1, true);
+        return;
+      }
+      if (!isEditMode) {
+        try { localStorage.removeItem(draftKey); } catch (error) {}
+      }
+    });
+  }
+
+  restoreDraft();
+  showStep(1, { scroll: false, focus: false });
+
 })();
 </script>
 
