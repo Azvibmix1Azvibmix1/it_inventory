@@ -1,6 +1,19 @@
 <?php
 // app/views/layouts/footer.php
+$authPageKey = strtolower(trim((string)($_GET['page'] ?? '')));
+$authStandalone = !empty($authStandalone) || in_array($authPageKey, [
+  'login', 'auth/login', 'users/login',
+  'register', 'auth/register', 'users/register',
+], true);
 ?>
+<?php if ($authStandalone) { ?>
+  </main>
+
+  <footer class="auth-footer no-print">
+    <div>Version 1.0</div>
+    <div>© <?= htmlspecialchars(function_exists('orgName') ? orgName() : 'جامعة جدة', ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars(function_exists('siteName') ? siteName() : 'نظام إدارة العهد والأصول التقنية', ENT_QUOTES, 'UTF-8') ?></div>
+  </footer>
+<?php } else { ?>
       </main>
 
       <footer class="app-footer no-print">
@@ -10,6 +23,7 @@
 
     </div><!-- /.app-content -->
   </div><!-- /.app-shell -->
+<?php } ?>
 
 <script>
 (function () {

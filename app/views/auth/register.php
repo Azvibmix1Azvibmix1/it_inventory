@@ -1,6 +1,7 @@
 <?php
 // app/views/auth/register.php
 
+$authStandalone = true;
 require_once APPROOT . '/views/layouts/header.php';
 
 if (!function_exists('h')) {
@@ -17,9 +18,19 @@ if (!is_array($data)) $data = [];
   <div class="login-card" style="max-width: 460px;">
 
     <!-- الشعار العلوي -->
-    <div class="login-logo-box">
-      <i class="bi bi-person-plus"></i>
+    <?php $registerLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+    <div class="login-logo-box"<?= $registerLogoUrl ? ' style="background:#fff;"' : '' ?>>
+      <?php if ($registerLogoUrl) { ?>
+        <img src="<?= h($registerLogoUrl) ?>" alt="<?= h(function_exists('siteName') ? siteName() : '') ?>"
+             style="max-width:44px;max-height:44px;object-fit:contain;">
+      <?php } else { ?>
+        <i class="bi bi-person-plus"></i>
+      <?php } ?>
     </div>
+    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : '')) ?></div>
+    <?php if (function_exists('hasCustomOrgName') && hasCustomOrgName()) { ?>
+      <div class="text-muted small text-center mb-2"><?= h(orgName()) ?></div>
+    <?php } ?>
 
     <h1 class="login-heading"><?= t('auth_register_title') ?></h1>
     <p class="login-sub"><?= t('auth_register_subtitle') ?></p>
@@ -125,6 +136,9 @@ if (!is_array($data)) $data = [];
     <div class="login-divider"><?= t('auth_have_account') ?></div>
     <p class="login-help-note">
       <a href="index.php?page=login" class="fw-bold text-decoration-none"><?= t('auth_back_to_login') ?></a>
+    </p>
+    <p class="login-help-note">
+      <a href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>" class="fw-bold text-decoration-none"><?= t('nav.language') ?></a>
     </p>
 
   </div>
