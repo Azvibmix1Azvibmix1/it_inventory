@@ -26,7 +26,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '3';
+    private const SCHEMA_VERSION = '4';
 
     public function ensureTablesAndSeed(): void
     {
@@ -39,7 +39,7 @@ class RolePermission
         try {
             $this->db->query("SELECT setting_value FROM system_settings WHERE setting_key = 'rbac_schema_version' LIMIT 1");
             $row = $this->db->single();
-            if ($row && (string)($row->setting_value ?? '') === self::SCHEMA_VERSION) {
+            if ($row && (int)($row->setting_value ?? 0) >= (int)self::SCHEMA_VERSION) {
                 return;
             }
         } catch (Throwable $e) {
@@ -63,7 +63,9 @@ class RolePermission
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 `perm_key` VARCHAR(100) NOT NULL UNIQUE,
                 `module` VARCHAR(64) NOT NULL DEFAULT '',
-                `label_ar` VARCHAR(150) NOT NULL DEFAULT ''
+                `action_key` VARCHAR(64) NOT NULL DEFAULT '',
+                `label_ar` VARCHAR(150) NOT NULL DEFAULT '',
+                `is_dangerous` TINYINT(1) NOT NULL DEFAULT 0
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
@@ -96,6 +98,18 @@ class RolePermission
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
+            // أعمدة permissions الحديثة قد تنقص بجدول قديم: أضفها قبل أي زراعة
+            try {
+                $this->db->query("SHOW COLUMNS FROM `permissions`");
+                $permColsNow = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
+                foreach (['action_key' => "VARCHAR(64) NOT NULL DEFAULT ''", 'is_dangerous' => "TINYINT(1) NOT NULL DEFAULT 0"] as $col => $def) {
+                    if (!in_array($col, $permColsNow, true)) {
+                        $this->db->query("ALTER TABLE `permissions` ADD COLUMN `{$col}` {$def}");
+                        $this->db->execute();
+                    }
+                }
+            } catch (Throwable $e) {}
+
             // 2) ترحيل آمن من البنية القديمة إلى البنية الحديثة (يعمل فقط عند اكتشاف الأعمدة القديمة)
             $this->migrateLegacySchemaIfNeeded();
 
@@ -106,16 +120,22 @@ class RolePermission
                 $this->seedDefaults();
             }
 
-            // 4) تنظيف مفاتيح قديمة خارج الكتالوج + إعادة زراعة الأدوار الجاهزة كاملة
-            $legacyFound = $this->cleanupLegacyPermissionKeys();
+            // 4) تنظيف مفاتيح قديمة خارج الكتالوج فقط — دون إعادة زراعة
+            //    الأدوار الجاهزة حتى لا تُطمس أي تخصيصات يدوية
+            $this->cleanupLegacyPermissionKeys();
             $this->db->query("SELECT COUNT(*) AS cnt FROM `role_permissions`");
             $rpCount = (int)($this->db->single()->cnt ?? 0);
-            if ($legacyFound || $rpCount === 0) {
+            if ($rpCount === 0) {
                 $this->seedDefaultRolePermissions();
             }
 
             // 5) وحدة المعامل: زراعة مفاتيحها ومنح الافتراضي للأدوار الجاهزة دون مساس بالتخصيص
             $this->ensureLabsPermissions();
+
+            // 6) مفاتيح v4 (أنواع الأجهزة/سجل الإجراءات/طلبات التسجيل/النسخ
+            //    الاحتياطي): مزامنة تسميات الكتالوج ووراثة المنح من المفتاح
+            //    الذي كان يحكم الميزة فعلياً، دون مساس بالتخصيص
+            $this->ensureCatalogPermissions();
 
             // ختم نسخة البنية حتى لا يتكرر الفحص مع كل طلب
             try {
@@ -319,7 +339,7 @@ class RolePermission
 
     /**
      * حذف صفوف role_permissions ذات مفاتيح قديمة خارج الكتالوج الحالي.
-     * يرجع true إذا وُجدت مفاتيح قديمة (تستدعي إعادة زراعة كاملة).
+     * يرجع true إذا وُجدت مفاتيح قديمة وحُذفت (دون أي إعادة زراعة).
      */
     private function cleanupLegacyPermissionKeys(): bool
     {
@@ -404,6 +424,80 @@ class RolePermission
     }
 
     /**
+     * مزامنة كتالوج الصلاحيات مع قاعدة البيانات + وراثة مفاتيح v4:
+     * - upsert تسميات كل مفاتيح الكتالوج في جدول permissions (عمود-واعٍ)
+     * - كل مفتاح جديد يرث منح الدور والاستثناءات الفردية من المفتاح الذي
+     *   كان يحكم الميزة فعلياً، فيبقى وصول كل دور (جاهز أو مخصص) كما هو
+     */
+    private function ensureCatalogPermissions(): void
+    {
+        try {
+            $this->db->query("SHOW COLUMNS FROM `permissions`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
+            foreach (['action_key' => "VARCHAR(64) NOT NULL DEFAULT ''", 'is_dangerous' => "TINYINT(1) NOT NULL DEFAULT 0"] as $col => $def) {
+                if (!in_array($col, $cols, true)) {
+                    try {
+                        $this->db->query("ALTER TABLE `permissions` ADD COLUMN `{$col}` {$def}");
+                        $this->db->execute();
+                        $cols[] = $col;
+                    } catch (Throwable $e) {}
+                }
+            }
+
+            foreach (self::modulesCatalog() as $mod => $def) {
+                $dangerList = $def['danger'] ?? [];
+                foreach (array_merge($def['crud'], $def['special']) as $act => $lbl) {
+                    $fields = ['perm_key' => "{$mod}.{$act}", 'module' => $mod, 'label_ar' => $lbl];
+                    if (in_array('action_key', $cols, true)) $fields['action_key'] = $act;
+                    if (in_array('is_dangerous', $cols, true)) $fields['is_dangerous'] = in_array($act, $dangerList, true) ? 1 : 0;
+                    $names = implode(', ', array_keys($fields));
+                    $vals  = ':' . implode(', :', array_keys($fields));
+                    $updates = implode(', ', array_map(
+                        fn($k) => "{$k} = VALUES({$k})",
+                        array_values(array_diff(array_keys($fields), ['perm_key']))
+                    ));
+                    $this->db->query("INSERT INTO `permissions` ({$names}) VALUES ({$vals})
+                                      ON DUPLICATE KEY UPDATE {$updates}");
+                    foreach ($fields as $k => $v) $this->db->bind(':' . $k, $v);
+                    $this->db->execute();
+                }
+            }
+
+            // وراثة المنح: مفتاح جديد ← المفتاح الذي كان يحكم الميزة
+            $inherit = [
+                'device_types.view'   => 'assets.view',
+                'device_types.create' => 'assets.create',
+                'device_types.edit'   => 'assets.edit',
+                'device_types.delete' => 'assets.delete',
+                'reports.actions'     => 'reports.view',
+                'users.requests'      => 'users.edit',
+                'settings.backup'     => 'settings.edit',
+            ];
+            foreach ($inherit as $newKey => $oldKey) {
+                $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
+                                  SELECT role_slug, :new_key FROM role_permissions WHERE perm_key = :old_key");
+                $this->db->bind(':new_key', $newKey);
+                $this->db->bind(':old_key', $oldKey);
+                $this->db->execute();
+
+                // الاستثناءات الفردية أيضاً، حتى لا يتسرب منح/سحب قديم
+                try {
+                    $this->db->query("INSERT IGNORE INTO user_permissions
+                                        (user_id, perm_key, effect, expires_at, reason, granted_by)
+                                      SELECT user_id, :new_key, effect, expires_at, reason, granted_by
+                                      FROM user_permissions WHERE perm_key = :old_key");
+                    $this->db->bind(':new_key', $newKey);
+                    $this->db->bind(':old_key', $oldKey);
+                    $this->db->execute();
+                } catch (Throwable $e) {}
+            }
+            self::$permCache = [];
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureCatalogPermissions] ' . $e->getMessage());
+        }
+    }
+
+    /**
      * زراعة الصلاحيات الافتراضية للأدوار الجاهزة السبعة إذا كان جدول role_permissions فارغاً
      */
     public function seedDefaultRolePermissions(): void
@@ -415,6 +509,7 @@ class RolePermission
             'manager' => array_values(array_filter($allKeys, fn($k) => !in_array($k, ['settings.roles'], true))),
             'technician' => [
                 'assets.view', 'assets.create', 'assets.edit', 'assets.assign',
+                'device_types.view', 'device_types.create', 'device_types.edit',
                 'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
                 'spare_parts.view', 'spare_parts.adjust',
                 'licenses.view', 'licenses.assign',
@@ -424,24 +519,25 @@ class RolePermission
             ],
             'storekeeper' => [
                 'assets.view', 'assets.create', 'assets.edit',
+                'device_types.view', 'device_types.create', 'device_types.edit',
                 'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit',
                 'labs.view',
                 'locations.view',
             ],
             'stock_auditor' => [
-                'assets.view',
+                'assets.view', 'device_types.view',
                 'spare_parts.view',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view',
-                'reports.view', 'reports.export',
+                'reports.view', 'reports.export', 'reports.actions',
                 'locations.view',
             ],
             'auditor' => [
-                'assets.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view',
-                'stocktake.view', 'reports.view', 'reports.export', 'locations.view', 'users.view',
+                'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view',
+                'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
             ],
             'user' => [
-                'assets.view',
+                'assets.view', 'device_types.view',
                 'tickets.view', 'tickets.create',
             ],
         ];
@@ -455,19 +551,24 @@ class RolePermission
      */
     public static function modulesCatalog(): array
     {
+        // الترتيب يطابق القائمة الجانبية: الأصول، أنواع الأجهزة، قطع الغيار،
+        // التذاكر، التراخيص، المعامل، الجرد، الاستيراد، المواقع،
+        // المستخدمون، التقارير، الإعدادات
         return [
             'assets' => [
                 'label'   => 'الأصول والعُهد',
                 'icon'    => 'bi-pc-display',
+                'hint'    => 'الأجهزة المسجلة وعهدتها عند الموظفين',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => ['assign' => 'تعيين عهدة'],
                 'danger'  => ['delete'],
             ],
-            'tickets' => [
-                'label'   => 'التذاكر',
-                'icon'    => 'bi-ticket-perforated',
-                'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
-                'special' => ['assign' => 'إسناد وإغلاق'],
+            'device_types' => [
+                'label'   => 'أنواع الأجهزة ومواصفاتها',
+                'icon'    => 'bi-collection',
+                'hint'    => 'تبويب أنواع الأجهزة داخل صفحة الأصول، والتصدير يحتاج «تصدير Excel» من التقارير',
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل ودمج', 'delete' => 'حذف'],
+                'special' => [],
                 'danger'  => ['delete'],
             ],
             'spare_parts' => [
@@ -476,6 +577,13 @@ class RolePermission
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => ['adjust' => 'صرف وتوريد'],
                 'danger'  => ['delete'],
+            ],
+            'tickets' => [
+                'label'   => 'التذاكر',
+                'icon'    => 'bi-ticket-perforated',
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل الحالة'],
+                'special' => ['assign' => 'إسناد وإغلاق'],
+                'danger'  => [],
             ],
             'licenses' => [
                 'label'   => 'التراخيص',
@@ -487,34 +595,30 @@ class RolePermission
             'labs' => [
                 'label'   => 'المعامل',
                 'icon'    => 'bi-easel2',
-                'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد', 'edit' => 'تعديل', 'delete' => 'حذف'],
+                'hint'    => 'المعامل ومجموعات الأجهزة داخلها، والتصدير يحتاج «تصدير Excel» من التقارير',
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد معامل', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => [],
                 'danger'  => ['delete'],
             ],
             'stocktake' => [
                 'label'   => 'الجرد بالمسح',
                 'icon'    => 'bi-qr-code-scan',
-                'crud'    => ['view' => 'عرض', 'create' => 'بدء جلسة', 'edit' => 'مسح QR', 'delete' => 'حذف'],
+                'crud'    => ['view' => 'عرض', 'create' => 'بدء جلسة', 'edit' => 'مسح QR'],
                 'special' => ['complete' => 'إكمال واعتماد الجرد'],
-                'danger'  => ['delete', 'complete'],
+                'danger'  => ['complete'],
             ],
             'import' => [
                 'label'   => 'الاستيراد الجماعي',
                 'icon'    => 'bi-file-earmark-spreadsheet',
+                'hint'    => 'استيراد الأصول من Excel، واعتماده ينشئ أصولاً وأنواع أجهزة',
                 'crud'    => ['view' => 'عرض', 'create' => 'رفع ومعاينة'],
                 'special' => ['commit' => 'اعتماد الاستيراد'],
                 'danger'  => ['commit'],
             ],
-            'reports' => [
-                'label'   => 'التقارير والتدقيق',
-                'icon'    => 'bi-bar-chart-line',
-                'crud'    => ['view' => 'عرض التقارير والسجل'],
-                'special' => ['export' => 'تصدير Excel'],
-                'danger'  => [],
-            ],
             'locations' => [
-                'label'   => 'المواقع والمعامل',
+                'label'   => 'المواقع (مباني وكليات)',
                 'icon'    => 'bi-geo-alt',
+                'hint'    => 'هيكل المقرات والمباني، أما المعامل نفسها فمن قسم «المعامل»',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => [],
                 'danger'  => ['delete'],
@@ -522,16 +626,24 @@ class RolePermission
             'users' => [
                 'label'   => 'المستخدمون',
                 'icon'    => 'bi-people',
-                'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
-                'special' => [],
-                'danger'  => ['delete'],
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'تعطيل وتفعيل'],
+                'special' => ['requests' => 'طلبات التسجيل (قبول ورفض)'],
+                'danger'  => ['delete', 'requests'],
+            ],
+            'reports' => [
+                'label'   => 'التقارير',
+                'icon'    => 'bi-bar-chart-line',
+                'hint'    => 'تصدير Excel يشمل الأصول وأنواع الأجهزة والمعامل وقطع الغيار والتقارير',
+                'crud'    => ['view' => 'عرض التقارير'],
+                'special' => ['export' => 'تصدير Excel', 'actions' => 'سجل الإجراءات'],
+                'danger'  => [],
             ],
             'settings' => [
                 'label'   => 'الإعدادات والصلاحيات',
                 'icon'    => 'bi-gear',
                 'crud'    => ['view' => 'عرض', 'edit' => 'تعديل الإعدادات'],
-                'special' => ['roles' => 'إدارة الأدوار والصلاحيات'],
-                'danger'  => ['edit', 'roles'],
+                'special' => ['roles' => 'إدارة الأدوار والصلاحيات', 'backup' => 'النسخ الاحتياطي (إنشاء وتنزيل وحذف)'],
+                'danger'  => ['edit', 'roles', 'backup'],
             ],
         ];
     }
@@ -604,7 +716,13 @@ class RolePermission
                                   WHERE LOWER(REPLACE(COALESCE(u.role,'user'),'_','')) COLLATE utf8mb4_general_ci = REPLACE(r.slug,'_','') COLLATE utf8mb4_general_ci) AS users_count
                           FROM roles r
                           ORDER BY r.is_system DESC, r.id ASC");
-        return $this->db->resultSet() ?: [];
+        $rows = $this->db->resultSet() ?: [];
+        foreach ($rows as $r) {
+            if (self::normalizeRoleSlug((string)($r->slug ?? '')) === 'superadmin') {
+                $r->perms_count = count(self::allPermissionKeys());
+            }
+        }
+        return $rows;
     }
 
     public function getRoleBySlug(string $slug)

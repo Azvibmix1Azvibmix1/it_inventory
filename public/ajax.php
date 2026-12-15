@@ -3,10 +3,17 @@
 require_once '../app/config/config.php';
 require_once '../app/helpers/session_helper.php';
 require_once '../app/libraries/Database.php';
+if (!defined('APPROOT')) define('APPROOT', dirname(__DIR__) . '/app');
+require_once '../app/helpers/rbac_helper.php';
 
 if (!isLoggedIn()) {
     http_response_code(401);
     echo "<div class='list-group-item text-danger'>يجب تسجيل الدخول أولاً</div>";
+    exit;
+}
+if (!function_exists('can') || !can('assets.view')) {
+    http_response_code(403);
+    echo "<div class='list-group-item text-danger'>ليس لديك صلاحية عرض الأصول</div>";
     exit;
 }
 

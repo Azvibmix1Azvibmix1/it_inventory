@@ -21,7 +21,9 @@ class SurveysController extends Controller
      */
     public function index()
     {
-        if (function_exists('requireLogin')) {
+        if (function_exists('requireCan')) {
+            requireCan('reports.view', 'dashboard/index');
+        } elseif (function_exists('requireLogin')) {
             requireLogin();
         }
 

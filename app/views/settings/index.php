@@ -6,6 +6,7 @@ $alertsCount = (int)($data['alerts_count'] ?? 0);
 $backups     = $data['backups'] ?? [];
 $lastBackup  = $backups[0] ?? null;
 $canEditSettings = !function_exists('can') || can('settings.edit');
+$canBackupSettings = !function_exists('can') || can('settings.backup');
 $fmtSize = function (int $bytes): string {
     if ($bytes >= 1048576) return number_format($bytes / 1048576, 2) . ' MB';
     if ($bytes >= 1024) return number_format($bytes / 1024, 1) . ' KB';
@@ -459,7 +460,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       <h6 class="fw-bold mb-1"><i class="bi bi-database-down text-primary ms-2"></i><?= t('settings_backup_title') ?></h6>
       <div class="text-muted small"><?= t('settings_backup_desc') ?></div>
     </div>
-    <?php if ($canEditSettings) { ?>
+    <?php if ($canBackupSettings) { ?>
       <form method="POST" action="index.php?page=settings/backup_create" class="m-0">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
@@ -481,7 +482,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     <?php } ?>
   </div>
 
-  <?php if ($canEditSettings) { ?>
+  <?php if ($canBackupSettings) { ?>
   <form method="POST" action="index.php?page=settings/backup_save" class="row g-3 align-items-end mb-3">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="col-md-5">
@@ -513,7 +514,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <th><?= t('settings_backup_file') ?></th>
           <th><?= t('settings_backup_date') ?></th>
           <th><?= t('settings_backup_size') ?></th>
-          <?php if ($canEditSettings) { ?><th class="text-end"><?= t('settings_backup_actions') ?></th><?php } ?>
+          <?php if ($canBackupSettings) { ?><th class="text-end"><?= t('settings_backup_actions') ?></th><?php } ?>
         </tr>
       </thead>
       <tbody>
@@ -522,7 +523,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <td dir="ltr" class="text-start"><?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?></td>
           <td dir="ltr" class="text-start"><?= date('Y-m-d H:i', (int)$b['mtime']) ?></td>
           <td dir="ltr" class="text-start"><?= $fmtSize((int)$b['size']) ?></td>
-          <?php if ($canEditSettings) { ?>
+          <?php if ($canBackupSettings) { ?>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-success" style="border-radius: 10px;"
                href="index.php?page=settings/backup_download&file=<?= urlencode((string)$b['name']) ?>">

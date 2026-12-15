@@ -465,9 +465,9 @@ class UsersController extends Controller
     public function requests()
     {
         if (function_exists('requireCan')) {
-            requireCan('users.edit', 'dashboard/index');
+            requireCan('users.requests', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.manage', 'index.php?page=dashboard');
+            requirePermission('users.requests', 'index.php?page=dashboard');
         }
 
         $pending = $this->userModel->getPendingUsers();
@@ -477,7 +477,7 @@ class UsersController extends Controller
     // قبول طلب تسجيل + تحديد الصلاحية + إرسال إيميل
     public function approve()
     {
-        requirePermission('users.manage', 'index.php?page=dashboard');
+        requirePermission('users.requests', 'index.php?page=dashboard');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=users/requests');
@@ -534,7 +534,7 @@ class UsersController extends Controller
     // رفض طلب تسجيل معلق
     public function reject()
     {
-        requirePermission('users.manage', 'index.php?page=dashboard');
+        requirePermission('users.requests', 'index.php?page=dashboard');
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect('index.php?page=users/requests');

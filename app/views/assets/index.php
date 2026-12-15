@@ -86,7 +86,7 @@ $warranty   = trim((string)($_GET['warranty'] ?? '')); // '' | soon | expired
 
 // صلاحيات العرض والأزرار
 $canCreateAssets = (!function_exists('can') || can('assets.create')) && !empty($data['can_add_asset']);
-$canImportAssets = !function_exists('can') || can('assets.create');
+$canImportAssets = !function_exists('can') || can('import.view');
 $canEditAssets   = !function_exists('can') || can('assets.edit');
 $canExportAssets = !function_exists('can') || can('reports.export');
 
@@ -115,6 +115,7 @@ $viewMode       = (($data['view_mode'] ?? 'list') === 'catalog') ? 'catalog' : '
 $specs          = is_array($data['specs'] ?? null) ? $data['specs'] : [];
 $catalogQ       = (string)($data['catalog_q'] ?? '');
 $specsAvailable = !empty($data['specs_available']);
+$canViewSpec    = !empty($data['can_view_spec']);
 $canCreateSpec  = !empty($data['can_create_spec']);
 $canEditSpec    = !empty($data['can_edit_spec']);
 $canDeleteSpec  = !empty($data['can_delete_spec']);
@@ -245,12 +246,14 @@ $statusOptions = [
         <i class="bi bi-pc-display ms-1"></i> <?= t('specs_tab_assets') ?>
       </a>
     </li>
+    <?php if ($canViewSpec): ?>
     <li class="nav-item">
       <a class="nav-link <?= $viewMode === 'catalog' ? 'active' : '' ?>"
          href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
         <i class="bi bi-collection ms-1"></i> <?= t('specs_tab_catalog') ?>
       </a>
     </li>
+    <?php endif; ?>
   </ul>
 
   <?php if ($viewMode === 'catalog'): ?>

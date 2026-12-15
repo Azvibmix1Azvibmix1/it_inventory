@@ -17,6 +17,18 @@
     cursor: pointer;
     white-space: nowrap;
   }
+  .perm-danger:checked {
+    background-color: #dc3545 !important;
+    border-color: #dc3545 !important;
+  }
+  .perm-sublabel {
+    display: block;
+    font-size: 0.68rem;
+    line-height: 1.2;
+    color: var(--bs-secondary-color, #6c757d);
+    margin-top: 2px;
+    white-space: nowrap;
+  }
   .special-perm-item .form-check-input {
     margin: 0 !important;
     float: none !important;
@@ -67,6 +79,27 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
     }
     return $fallback;
 };
+$roleDisplayName = function ($role) use ($roleNamesMap): string {
+    $slug = RolePermission::normalizeRoleSlug((string)($role->slug ?? $role));
+    $presetKeys = [
+        'superadmin' => 'users_role_super_general',
+        'manager' => 'users_role_manager_it',
+        'technician' => 'users_role_technician',
+        'storekeeper' => 'users_role_storekeeper',
+        'stock_auditor' => 'users_role_stock_auditor',
+        'auditor' => 'users_role_auditor',
+        'user' => 'users_role_user_fallback',
+    ];
+    if (isset($presetKeys[$slug])) {
+        $v = t($presetKeys[$slug]);
+        if ($v !== $presetKeys[$slug]) return $v;
+    }
+    return (string)($role->name_ar ?? $roleNamesMap[$slug] ?? $slug);
+};
+$moduleHint = function (string $modKey, array $def): string {
+    $v = t('roles_hint_' . $modKey);
+    return $v === 'roles_hint_' . $modKey ? (string)($def['hint'] ?? '') : $v;
+};
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
@@ -94,10 +127,11 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
         <a href="index.php?page=roles/index&role=<?= urlencode((string)$r->slug) ?>&tab=<?= urlencode($activeTab) ?>"
            class="btn btn-sm <?= $active ? 'btn-primary fw-bold' : 'btn-light border' ?>"
            style="border-radius: 12px; padding: 8px 14px;">
-          <?= htmlspecialchars((string)$r->name_ar, ENT_QUOTES, 'UTF-8') ?>
+          <?= htmlspecialchars($roleDisplayName($r), ENT_QUOTES, 'UTF-8') ?>
           <span class="badge <?= $active ? 'bg-white text-primary' : 'bg-secondary-subtle text-body' ?> ms-1">
-            <?= (int)$r->perms_count ?>
+            <?= (int)$r->perms_count ?>/<?= $totalKeys ?>
           </span>
+          <span class="small opacity-75"><?= t('roles_users_count', ['count' => (int)($r->users_count ?? 0)]) ?></span>
         </a>
       <?php } ?>
     </div>
@@ -165,7 +199,7 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
     <div class="cardx">
       <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
         <h5 class="fw-bold mb-0">
-          <?= t('roles_matrix_title') ?> <span class="text-primary"><?= htmlspecialchars((string)($selectedRole->name_ar ?? $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span>
+          <?= t('roles_matrix_title') ?> <span class="text-primary"><?= htmlspecialchars($selectedRole ? $roleDisplayName($selectedRole) : $selectedSlug, ENT_QUOTES, 'UTF-8') ?></span>
         </h5>
 
         <?php if (!$isLocked) { ?>
@@ -193,6 +227,11 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
         </div>
       <?php } ?>
 
+      <div class="px-3 pt-3">
+        <input type="search" id="matrixSearch" class="form-control" style="border-radius: 12px;"
+               placeholder="<?= t('roles_matrix_search') ?>" autocomplete="off">
+      </div>
+
       <div class="alert alert-danger m-3 mb-0 small d-none" id="dangerPermBanner">
         <i class="bi bi-exclamation-triangle-fill ms-1"></i>
         <strong><?= t('roles_danger_title') ?></strong> <?= t('roles_danger_body') ?>
@@ -217,10 +256,27 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
               foreach ($catalog as $modKey => $def) {
                 $dangerList = $def['danger'] ?? [];
             ?>
-              <tr data-module-row="<?= htmlspecialchars($modKey, ENT_QUOTES, 'UTF-8') ?>">
-                <td class="fw-bold text-nowrap">
-                  <i class="bi <?= htmlspecialchars($def['icon'], ENT_QUOTES, 'UTF-8') ?> text-primary ms-2"></i>
-                  <?= htmlspecialchars($permModLabel($modKey, (string)$def['label']), ENT_QUOTES, 'UTF-8') ?>
+              <?php
+                $modKeys = [];
+                foreach (array_merge($def['crud'], $def['special']) as $aK => $aL) $modKeys[] = "{$modKey}.{$aK}";
+                $modActive = count(array_intersect($modKeys, $rolePerms));
+                $modHint = $moduleHint($modKey, $def);
+                $searchText = $permModLabel($modKey, (string)$def['label']) . ' ' . $modHint;
+                foreach (array_merge($def['crud'], $def['special']) as $aK => $aL) {
+                    $searchText .= ' ' . $permActLabel($modKey, $aK, (string)$aL);
+                }
+              ?>
+              <tr data-module-row="<?= htmlspecialchars($modKey, ENT_QUOTES, 'UTF-8') ?>"
+                  data-search="<?= htmlspecialchars(mb_strtolower($searchText), ENT_QUOTES, 'UTF-8') ?>">
+                <td>
+                  <div class="fw-bold text-nowrap">
+                    <i class="bi <?= htmlspecialchars($def['icon'], ENT_QUOTES, 'UTF-8') ?> text-primary ms-2"></i>
+                    <?= htmlspecialchars($permModLabel($modKey, (string)$def['label']), ENT_QUOTES, 'UTF-8') ?>
+                    <span class="badge bg-secondary-subtle text-body ms-1 row-perm-count"><?= $modActive ?>/<?= count($modKeys) ?></span>
+                  </div>
+                  <?php if ($modHint !== '') { ?>
+                    <div class="small text-muted mt-1" style="max-width: 260px;"><?= htmlspecialchars($modHint, ENT_QUOTES, 'UTF-8') ?></div>
+                  <?php } ?>
                 </td>
 
                 <?php foreach ($crudCols as $act) { ?>
@@ -231,6 +287,7 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
                         $checked  = in_array($pk, $rolePerms, true);
                         $isDanger = in_array($act, $dangerList, true);
                       ?>
+                      <?php $actLabel = $permActLabel($modKey, $act, (string)$def['crud'][$act]); ?>
                       <div class="form-check form-switch d-inline-flex justify-content-center m-0">
                         <input class="form-check-input perm-toggle <?= $isDanger ? 'perm-danger' : '' ?>"
                                type="checkbox"
@@ -238,9 +295,14 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
                                name="perms[]"
                                value="<?= htmlspecialchars($pk, ENT_QUOTES, 'UTF-8') ?>"
                                data-action="<?= $act ?>"
+                               title="<?= htmlspecialchars($permModLabel($modKey, (string)$def['label']) . ' — ' . $actLabel, ENT_QUOTES, 'UTF-8') ?>"
+                               aria-label="<?= htmlspecialchars($permModLabel($modKey, (string)$def['label']) . ' — ' . $actLabel, ENT_QUOTES, 'UTF-8') ?>"
                                <?= $checked ? 'checked' : '' ?>
                                <?= $isLocked ? 'disabled' : '' ?>>
                       </div>
+                      <?php if ($actLabel !== t('roles_col_' . $act)) { ?>
+                        <span class="perm-sublabel"><?= htmlspecialchars($actLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                      <?php } ?>
                     <?php } else { ?>
                       <span class="text-muted opacity-25">—</span>
                     <?php } ?>
@@ -276,8 +338,9 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
 
                 <td class="text-center">
                   <?php if (!$isLocked) { ?>
-                    <button type="button" class="btn btn-sm btn-outline-secondary btn-row-all text-nowrap" style="border-radius: 10px;">
-                      <?= t('roles_select_all') ?>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-row-all text-nowrap" style="border-radius: 10px;"
+                            data-label-all="<?= t('roles_row_all') ?>" data-label-clear="<?= t('roles_row_clear') ?>">
+                      <?= t('roles_row_all') ?>
                     </button>
                   <?php } else { ?>
                     <span class="text-muted small">—</span>
@@ -289,7 +352,7 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
         </table>
       </div>
 
-      <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+      <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 py-3" style="position: sticky; bottom: 0; z-index: 5; background: var(--bs-body-bg, #fff);">
         <div class="small text-muted fw-bold">
           <?= t('roles_active_perms') ?> <span class="text-primary fs-6" id="activePermsCount"><?= count($rolePerms) ?></span> <?= t('roles_of') ?> <span dir="ltr"><?= $totalKeys ?></span>
         </div>
@@ -310,7 +373,7 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
     <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
 
     <div class="cardx p-4">
-      <h5 class="fw-bold mb-1"><?= t('roles_scope_title') ?> <span class="text-primary"><?= htmlspecialchars((string)($selectedRole->name_ar ?? $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span></h5>
+      <h5 class="fw-bold mb-1"><?= t('roles_scope_title') ?> <span class="text-primary"><?= htmlspecialchars($selectedRole ? $roleDisplayName($selectedRole) : $selectedSlug, ENT_QUOTES, 'UTF-8') ?></span></h5>
       <p class="text-muted small mb-4"><?= t('roles_scope_desc') ?></p>
 
       <?php $curMode = (string)($roleScope['mode'] ?? 'all'); ?>
@@ -580,7 +643,7 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
                         <?php foreach (array_merge($mDef['crud'], $mDef['special']) as $aKey => $aLbl) { ?>
                           <?php $fullPk = "{$mKey}.{$aKey}"; ?>
                           <option value="<?= htmlspecialchars($fullPk, ENT_QUOTES, 'UTF-8') ?>">
-                            <?= htmlspecialchars($permModLabel($mKey, (string)$mDef['label']) . ' — ' . $permActLabel($mKey, $aKey, (string)$aLbl), ENT_QUOTES, 'UTF-8') ?> (<?= $fullPk ?>)
+                            <?= htmlspecialchars($permActLabel($mKey, $aKey, (string)$aLbl), ENT_QUOTES, 'UTF-8') ?>
                           </option>
                         <?php } ?>
                       </optgroup>
@@ -688,8 +751,12 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
 
         <!-- 3) الصلاحيات الفعلية النهائية للموظف -->
         <div class="cardx">
-          <div class="card-header">
+          <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <span class="fw-bold"><i class="bi bi-shield-check text-success ms-1"></i> <?= t('roles_effective_title') ?></span>
+            <span class="small text-muted">
+              <?= t('roles_effective_count', ['count' => count(array_filter($effective, fn($i) => !empty($i['allowed']))), 'total' => count($effective)]) ?>
+              • <?= t('roles_effective_legend') ?>
+            </span>
           </div>
           <div class="card-body">
             <div class="row g-3">
@@ -716,8 +783,7 @@ $permFullLabel = function (string $permKey, string $fallback) use ($catalog, $pe
                               $badgeCls = 'bg-primary-subtle text-primary border';
                               $prefix   = '';
                           } else {
-                              $badgeCls = 'bg-light text-muted border opacity-50';
-                              $prefix   = '';
+                              continue;
                           }
                         ?>
                         <span class="badge <?= $badgeCls ?> small"><?= $prefix . htmlspecialchars($permActLabel($mKey, $aKey, (string)$aLbl), ENT_QUOTES, 'UTF-8') ?></span>
@@ -779,17 +845,41 @@ document.addEventListener('DOMContentLoaded', function () {
   const dangerBox = document.getElementById('dangerPermBanner');
 
   function refreshStats() {
-    if (!countEl) return;
     const active = toggles.filter(t => t.checked).length;
-    countEl.textContent = active;
+    if (countEl) countEl.textContent = active;
 
     const hasDanger = toggles.some(t => t.checked && t.classList.contains('perm-danger'));
     if (dangerBox) {
       dangerBox.classList.toggle('d-none', !hasDanger);
     }
+
+    document.querySelectorAll('tr[data-module-row]').forEach(row => {
+      const rowToggles = Array.from(row.querySelectorAll('.perm-toggle'));
+      const badge = row.querySelector('.row-perm-count');
+      if (badge) badge.textContent = rowToggles.filter(t => t.checked).length + '/' + rowToggles.length;
+      const btn = row.querySelector('.btn-row-all');
+      if (btn) {
+        btn.textContent = rowToggles.every(t => t.checked) ? btn.dataset.labelClear : btn.dataset.labelAll;
+      }
+    });
   }
 
-  toggles.forEach(t => t.addEventListener('change', refreshStats));
+  toggles.forEach(t => t.addEventListener('change', function () {
+    // أي صلاحية غير العرض تحتاج العرض معها حتى تشتغل فعلياً
+    if (this.checked && this.dataset.action !== 'view') {
+      const row = this.closest('tr');
+      const viewToggle = row ? row.querySelector('.perm-toggle[data-action="view"]') : null;
+      if (viewToggle && !viewToggle.disabled) viewToggle.checked = true;
+    }
+    refreshStats();
+  }));
+
+  document.getElementById('matrixSearch')?.addEventListener('input', function () {
+    const q = this.value.trim().toLowerCase();
+    document.querySelectorAll('tr[data-module-row]').forEach(row => {
+      row.style.display = (!q || (row.dataset.search || '').includes(q)) ? '' : 'none';
+    });
+  });
   refreshStats();
 
   document.getElementById('btnSelectAll')?.addEventListener('click', () => {
