@@ -7,6 +7,7 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
 class ReportsController extends Controller
 {
     private $reportModel;
+    private $officialReportModel;
 
     public function __construct()
     {
@@ -276,5 +277,646 @@ class ReportsController extends Controller
 
         fclose($out);
         exit;
+    }
+
+    // ============================================================
+    // التقارير الرسمية (Official Reports)
+    // ============================================================
+
+    private function officialModel()
+    {
+        if ($this->officialReportModel === null) {
+            $this->officialReportModel = $this->model('OfficialReport');
+        }
+        return $this->officialReportModel;
+    }
+
+    /**
+     * صلاحية إنشاء/تعديل التقارير الرسمية: reports.create
+     * (ترث منح reports.export عند ترحيل الصلاحيات v5).
+     */
+    private function canCreateOfficial(): bool
+    {
+        if (!function_exists('can')) {
+            return true;
+        }
+        // reports.create ترث منح reports.export عند الترحيل، فلا حاجة لبديل
+        return can('reports.create');
+    }
+
+    private function requireOfficialCreate(): void
+    {
+        if ($this->canCreateOfficial()) {
+            return;
+        }
+        if (function_exists('requireCan')) {
+            requireCan('reports.create', 'reports/official');
+        }
+        redirect('index.php?page=reports/official');
+    }
+
+    private function officialTypes(): array
+    {
+        $types = $this->officialModel()->types();
+        return is_array($types) ? $types : [];
+    }
+
+    /** تاريخ صالح بصيغة Y-m-d أو null */
+    private function officialValidDate(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        if ($dt === false || $dt->format('Y-m-d') !== $value) {
+            return null;
+        }
+        return $value;
+    }
+
+    /** تقسيم نص حر (فواصل/أسطر) إلى قائمة نظيفة بدون تكرار */
+    private function officialSplitList(string $text): array
+    {
+        $parts = preg_split('/[\r\n,،;؛]+/u', $text) ?: [];
+        return $this->officialDedupeList($parts);
+    }
+
+    private function officialDedupeList(array $items): array
+    {
+        $out  = [];
+        $seen = [];
+        foreach ($items as $item) {
+            $item = trim((string)$item);
+            if ($item === '') {
+                continue;
+            }
+            $key = mb_strtolower($item);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $out[] = $item;
+        }
+        return $out;
+    }
+
+    /** استخراج حقل من كائن صورة مع بدائل محتملة لأسماء الأعمدة */
+    private function officialPhotoField($photo, array $keys, $default = null)
+    {
+        foreach ($keys as $key) {
+            $val = $this->extractField($photo, $key);
+            if ($val !== null) {
+                return $val;
+            }
+        }
+        return $default;
+    }
+
+    private function officialPhotoPath($photo): string
+    {
+        return (string)$this->officialPhotoField($photo, ['path', 'file_path', 'photo_path', 'image_path'], '');
+    }
+
+    private function officialPhotoSort($photo): int
+    {
+        return (int)$this->officialPhotoField($photo, ['sort_order', 'sort', 'sort_no'], 0);
+    }
+
+    /**
+     * حذف ملف صورة من القرص بأمان:
+     * فقط داخل public/uploads/reports/ وباسم ملف بسيط بدون مسارات.
+     */
+    private function officialUnlinkPhoto(string $path): void
+    {
+        $path = str_replace('\\', '/', trim($path));
+        if ($path === '' || !preg_match('#(^|/)uploads/reports/([A-Za-z0-9._-]+)$#', $path, $m)) {
+            return;
+        }
+        $base = $m[2];
+        if ($base === '.' || $base === '..' || basename($base) !== $base) {
+            return;
+        }
+        $full = dirname(APPROOT) . '/public/uploads/reports/' . $base;
+        if (is_file($full)) {
+            @unlink($full);
+        }
+    }
+
+    private function officialLog(string $action, int $reportId, string $subject, string $note = ''): void
+    {
+        if (!class_exists('ActionLog')) {
+            return;
+        }
+        ActionLog::record([
+            'module'      => 'reports',
+            'action_type' => $action,
+            'item_id'     => $reportId,
+            'item_name'   => $subject,
+            'note'        => $note !== '' ? $note : null,
+        ]);
+    }
+
+    public function officialIndex()
+    {
+        $types = $this->officialTypes();
+
+        $type = trim((string)($_GET['type'] ?? ''));
+        if ($type !== '' && !isset($types[$type])) {
+            $type = '';
+        }
+
+        $filters = [
+            'type'      => $type,
+            'q'         => trim((string)($_GET['q'] ?? '')),
+            'date_from' => $this->officialValidDate((string)($_GET['date_from'] ?? '')) ?? '',
+            'date_to'   => $this->officialValidDate((string)($_GET['date_to'] ?? '')) ?? '',
+        ];
+
+        $reports = $this->officialModel()->getAll($filters);
+
+        $this->view('reports/official_index', [
+            'reports'   => is_array($reports) ? $reports : [],
+            'filters'   => $filters,
+            'types'     => $types,
+            'canCreate' => $this->canCreateOfficial(),
+        ]);
+    }
+
+    public function officialForm()
+    {
+        $this->requireOfficialCreate();
+
+        $model  = $this->officialModel();
+        $types  = $this->officialTypes();
+        $id     = (int)($_GET['id'] ?? 0);
+        $report = null;
+        $photos = [];
+
+        if ($id > 0) {
+            $report = $model->getById($id);
+            if (!$report) {
+                flash('official_msg', t('official_not_found'), 'alert alert-danger');
+                redirect('index.php?page=reports/official');
+                return;
+            }
+            $photos = $model->getPhotos($id);
+            $photos = is_array($photos) ? $photos : [];
+        }
+
+        $campuses = [];
+        try {
+            $labModel = $this->model('Lab');
+            if (method_exists($labModel, 'getCampuses')) {
+                $campuses = $labModel->getCampuses() ?: [];
+            }
+        } catch (Throwable $e) {
+            $campuses = [];
+        }
+
+        $users = [];
+        try {
+            $userModel = $this->model('User');
+            if (method_exists($userModel, 'getUsers')) {
+                foreach (($userModel->getUsers() ?: []) as $u) {
+                    $uid  = (int)$this->extractField($u, 'id');
+                    $name = trim((string)($this->extractField($u, 'name') ?? ''));
+                    if ($name === '') {
+                        $name = trim((string)($this->extractField($u, 'username') ?? ''));
+                    }
+                    if ($uid > 0 && $name !== '') {
+                        $users[] = ['id' => $uid, 'name' => $name];
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            $users = [];
+        }
+
+        // قوالب جاهزة لكل نوع مع إبقاء العناصر النائبة كما هي
+        $placeholders = [
+            'subject'   => '{subject}',
+            'semester'  => '{semester}',
+            'campuses'  => '{campuses}',
+            'labs'      => '{labs}',
+            'date_from' => '{date_from}',
+            'date_to'   => '{date_to}',
+            'org_line'  => '{org_line}',
+        ];
+        $templates = [];
+        foreach (array_keys($types) as $key) {
+            try {
+                $templates[$key] = (string)$model->templateBody($key, $placeholders);
+            } catch (Throwable $e) {
+                $templates[$key] = '';
+            }
+        }
+
+        $this->view('reports/official_form', [
+            'report'    => $report,
+            'photos'    => $photos,
+            'campuses'  => $campuses,
+            'users'     => $users,
+            'types'     => $types,
+            'templates' => $templates,
+            'canCreate' => $this->canCreateOfficial(),
+        ]);
+    }
+
+    public function officialSave()
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            redirect('index.php?page=reports/official');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=reports/official');
+        }
+        $this->requireOfficialCreate();
+
+        $model = $this->officialModel();
+        $types = $this->officialTypes();
+        $id    = (int)($_POST['id'] ?? 0);
+
+        $formUrl = 'index.php?page=reports/official_form' . ($id > 0 ? '&id=' . $id : '');
+
+        $existing = null;
+        if ($id > 0) {
+            $existing = $model->getById($id);
+            if (!$existing) {
+                flash('official_msg', t('official_not_found'), 'alert alert-danger');
+                redirect('index.php?page=reports/official');
+                return;
+            }
+        }
+
+        $subject = mb_substr(trim((string)($_POST['subject'] ?? '')), 0, 255);
+        if ($subject === '') {
+            flash('official_msg', t('official_subject_required'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+
+        $type = trim((string)($_POST['type'] ?? ''));
+        if (!isset($types[$type])) {
+            $type = isset($types['custom']) ? 'custom' : (string)array_key_first($types);
+        }
+
+        $dateFromRaw = trim((string)($_POST['date_from'] ?? ''));
+        $dateToRaw   = trim((string)($_POST['date_to'] ?? ''));
+        $dateFrom    = $this->officialValidDate($dateFromRaw);
+        $dateTo      = $this->officialValidDate($dateToRaw);
+        if (($dateFromRaw !== '' && $dateFrom === null)
+            || ($dateToRaw !== '' && $dateTo === null)
+            || ($dateFrom !== null && $dateTo !== null && $dateTo < $dateFrom)) {
+            flash('official_msg', t('official_date_invalid'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+
+        $semester = mb_substr(trim((string)($_POST['semester'] ?? '')), 0, 100);
+        $labs     = mb_substr(trim((string)($_POST['labs'] ?? '')), 0, 500);
+        $orgLine  = mb_substr(trim((string)($_POST['org_line'] ?? '')), 0, 190);
+        if ($orgLine === '') {
+            $orgLine = 'إدارة المعامل والوسائل التعليمية';
+        }
+
+        // المقرات: اختيار متعدد + نص حر
+        $campuses = [];
+        if (is_array($_POST['campuses'] ?? null)) {
+            $campuses = array_merge($campuses, $_POST['campuses']);
+        }
+        $campuses = array_merge($campuses, $this->officialSplitList((string)($_POST['campuses_extra'] ?? '')));
+        $campuses = $this->officialDedupeList($campuses);
+
+        // فريق العمل: مستخدمون مختارون (تُحفظ أسماؤهم) + أسماء حرة سطراً بسطر
+        $team = [];
+        if (is_array($_POST['team_users'] ?? null)) {
+            try {
+                $userModel = $this->model('User');
+                foreach ($_POST['team_users'] as $uid) {
+                    $uid = (int)$uid;
+                    if ($uid <= 0 || !method_exists($userModel, 'getUserById')) {
+                        continue;
+                    }
+                    $u = $userModel->getUserById($uid);
+                    if (!$u) {
+                        continue;
+                    }
+                    $name = trim((string)($this->extractField($u, 'name') ?? ''));
+                    if ($name === '') {
+                        $name = trim((string)($this->extractField($u, 'username') ?? ''));
+                    }
+                    if ($name !== '') {
+                        $team[] = $name;
+                    }
+                }
+            } catch (Throwable $e) {
+                // تجاهل: تُكمل الأسماء الحرة
+            }
+        }
+        $teamExtra = preg_split('/\r\n|\r|\n/', (string)($_POST['team_extra'] ?? '')) ?: [];
+        $team = $this->officialDedupeList(array_merge($team, $teamExtra));
+
+        $body = trim((string)($_POST['body'] ?? ''));
+        if ($body === '') {
+            try {
+                $body = (string)$model->templateBody($type, [
+                    'subject'   => $subject,
+                    'semester'  => $semester,
+                    'campuses'  => implode('، ', $campuses),
+                    'labs'      => $labs,
+                    'date_from' => $dateFrom ?? '',
+                    'date_to'   => $dateTo ?? '',
+                    'org_line'  => $orgLine,
+                ]);
+            } catch (Throwable $e) {
+                $body = '';
+            }
+        }
+
+        // ---- الصور الحالية وتعديلاتها (عند التحرير) ----
+        $existingPhotos = [];
+        if ($id > 0) {
+            foreach (($model->getPhotos($id) ?: []) as $p) {
+                $pid = (int)$this->extractField($p, 'id');
+                if ($pid > 0) {
+                    $existingPhotos[$pid] = $p;
+                }
+            }
+        }
+
+        $deletePhotoIds = [];
+        if (is_array($_POST['delete_photo'] ?? null)) {
+            foreach ($_POST['delete_photo'] as $pid) {
+                $pid = (int)$pid;
+                if ($pid > 0 && isset($existingPhotos[$pid])) {
+                    $deletePhotoIds[$pid] = true;
+                }
+            }
+        }
+
+        // ---- التحقق من الصور الجديدة قبل الحفظ ----
+        $captions = is_array($_POST['photo_captions'] ?? null) ? $_POST['photo_captions'] : [];
+        $uploads  = [];
+        $files    = $_FILES['photos'] ?? null;
+        if (is_array($files) && isset($files['tmp_name'])) {
+            $tmpNames = is_array($files['tmp_name']) ? $files['tmp_name'] : [$files['tmp_name']];
+            $errors   = is_array($files['error'] ?? null) ? $files['error'] : [($files['error'] ?? UPLOAD_ERR_NO_FILE)];
+            $sizes    = is_array($files['size'] ?? null) ? $files['size'] : [($files['size'] ?? 0)];
+
+            $mimeMap = [
+                'image/png'  => 'png',
+                'image/jpeg' => 'jpg',
+                'image/webp' => 'webp',
+            ];
+
+            foreach ($tmpNames as $i => $tmpPath) {
+                $err = (int)($errors[$i] ?? UPLOAD_ERR_NO_FILE);
+                if ($err === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                $size = (int)($sizes[$i] ?? 0);
+                if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE || $size > 5 * 1024 * 1024) {
+                    flash('official_msg', t('official_photo_too_large'), 'alert alert-danger');
+                    redirect($formUrl);
+                    return;
+                }
+                $tmpPath = (string)$tmpPath;
+                if ($err !== UPLOAD_ERR_OK || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
+                    flash('official_msg', t('official_photo_invalid'), 'alert alert-danger');
+                    redirect($formUrl);
+                    return;
+                }
+                $info = @getimagesize($tmpPath);
+                $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+                if (!isset($mimeMap[$mime])) {
+                    flash('official_msg', t('official_photo_invalid'), 'alert alert-danger');
+                    redirect($formUrl);
+                    return;
+                }
+                $uploads[] = [
+                    'tmp'     => $tmpPath,
+                    'ext'     => $mimeMap[$mime],
+                    'caption' => mb_substr(trim((string)($captions[$i] ?? '')), 0, 255),
+                ];
+            }
+        }
+
+        $remainingPhotos = count($existingPhotos) - count($deletePhotoIds);
+        if ($remainingPhotos + count($uploads) > 20) {
+            flash('official_msg', t('official_photo_limit'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+
+        // ---- حفظ التقرير ----
+        $data = [
+            'type'       => $type,
+            'subject'    => $subject,
+            'semester'   => $semester,
+            'date_from'  => $dateFrom,
+            'date_to'    => $dateTo,
+            'campuses'   => $campuses,
+            'labs'       => $labs,
+            'org_line'   => $orgLine,
+            'body'       => $body,
+            'team'       => $team,
+            'created_by' => $existing
+                ? (int)($this->extractField($existing, 'created_by') ?? ($_SESSION['user_id'] ?? 0))
+                : (int)($_SESSION['user_id'] ?? 0),
+        ];
+
+        $isUpdate = $id > 0;
+        if ($isUpdate) {
+            $ok = (bool)$model->update($id, $data);
+            $reportId = $id;
+        } else {
+            $reportId = (int)$model->create($data);
+            $ok = $reportId > 0;
+        }
+
+        if (!$ok) {
+            flash('official_msg', t('official_save_error'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+
+        // ---- حذف/تعديل الصور الحالية ----
+        $photoFailed = false;
+
+        foreach (array_keys($deletePhotoIds) as $pid) {
+            $deleted = $model->deletePhoto($pid);
+            $path = $deleted ? $this->officialPhotoPath($deleted) : $this->officialPhotoPath($existingPhotos[$pid]);
+            if ($path !== '' && (int)$model->countPhotoPathRefs($path) === 0) {
+                $this->officialUnlinkPhoto($path);
+            }
+        }
+
+        $captionEdits = is_array($_POST['caption'] ?? null) ? $_POST['caption'] : [];
+        $orderEdits   = is_array($_POST['photo_order'] ?? null) ? $_POST['photo_order'] : [];
+        foreach ($existingPhotos as $pid => $p) {
+            if (isset($deletePhotoIds[$pid])) {
+                continue;
+            }
+            if (!array_key_exists($pid, $captionEdits) && !array_key_exists($pid, $orderEdits)) {
+                continue;
+            }
+            $newCaption = array_key_exists($pid, $captionEdits)
+                ? mb_substr(trim((string)$captionEdits[$pid]), 0, 255)
+                : (string)$this->officialPhotoField($p, ['caption'], '');
+            $newSort = array_key_exists($pid, $orderEdits)
+                ? (int)$orderEdits[$pid]
+                : $this->officialPhotoSort($p);
+            $model->updatePhoto($pid, $newCaption, $newSort);
+        }
+
+        // ---- رفع الصور الجديدة ----
+        if (!empty($uploads)) {
+            $dir = dirname(APPROOT) . '/public/uploads/reports/';
+            if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+                $photoFailed = true;
+            } else {
+                if (!is_file($dir . 'index.html')) {
+                    @file_put_contents($dir . 'index.html', '');
+                }
+                if (!is_file($dir . '.htaccess')) {
+                    @file_put_contents($dir . '.htaccess', "<FilesMatch \"\\.(php|phtml|phar)$\">\n    Require all denied\n</FilesMatch>\n");
+                }
+
+                $maxSort = 0;
+                foreach ($existingPhotos as $p) {
+                    $maxSort = max($maxSort, $this->officialPhotoSort($p));
+                }
+
+                foreach ($uploads as $idx => $up) {
+                    $fileName = 'report_' . bin2hex(random_bytes(10)) . '.' . $up['ext'];
+                    if (!move_uploaded_file($up['tmp'], $dir . $fileName)) {
+                        $photoFailed = true;
+                        continue;
+                    }
+                    $photoId = (int)$model->addPhoto(
+                        $reportId,
+                        'uploads/reports/' . $fileName,
+                        $up['caption'],
+                        $maxSort + $idx + 1
+                    );
+                    if ($photoId <= 0) {
+                        @unlink($dir . $fileName);
+                        $photoFailed = true;
+                    }
+                }
+            }
+        }
+
+        $this->officialLog(
+            $isUpdate ? 'update' : 'create',
+            $reportId,
+            $subject,
+            $isUpdate ? 'تعديل تقرير رسمي' : 'إنشاء تقرير رسمي'
+        );
+
+        if ($photoFailed) {
+            flash('official_msg', t('official_save_error'), 'alert alert-danger');
+        } else {
+            flash('official_msg', t('official_saved'), 'alert alert-success');
+        }
+        redirect('index.php?page=reports/official_form&id=' . $reportId);
+    }
+
+    public function officialDelete()
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            redirect('index.php?page=reports/official');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=reports/official');
+        }
+        $this->requireOfficialCreate();
+
+        $model = $this->officialModel();
+        $id    = (int)($_POST['id'] ?? 0);
+
+        $report = $id > 0 ? $model->getById($id) : null;
+        if (!$report) {
+            flash('official_msg', t('official_not_found'), 'alert alert-danger');
+            redirect('index.php?page=reports/official');
+            return;
+        }
+        $subject = (string)($this->extractField($report, 'subject') ?? '');
+
+        $paths = $model->delete($id);
+        if (is_array($paths)) {
+            foreach ($paths as $path) {
+                $path = (string)$path;
+                if ($path !== '' && (int)$model->countPhotoPathRefs($path) === 0) {
+                    $this->officialUnlinkPhoto($path);
+                }
+            }
+        }
+
+        $this->officialLog('delete', $id, $subject, 'حذف تقرير رسمي');
+        flash('official_msg', t('official_deleted'), 'alert alert-success');
+        redirect('index.php?page=reports/official');
+    }
+
+    public function officialDuplicate()
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            redirect('index.php?page=reports/official');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=reports/official');
+        }
+        $this->requireOfficialCreate();
+
+        $model = $this->officialModel();
+        $id    = (int)($_POST['id'] ?? 0);
+
+        $report = $id > 0 ? $model->getById($id) : null;
+        if (!$report) {
+            flash('official_msg', t('official_not_found'), 'alert alert-danger');
+            redirect('index.php?page=reports/official');
+            return;
+        }
+
+        $newId = (int)$model->duplicate($id, (int)($_SESSION['user_id'] ?? 0));
+        if ($newId <= 0) {
+            flash('official_msg', t('official_save_error'), 'alert alert-danger');
+            redirect('index.php?page=reports/official');
+            return;
+        }
+
+        $this->officialLog(
+            'create',
+            $newId,
+            (string)($this->extractField($report, 'subject') ?? ''),
+            'نسخ تقرير رسمي #' . $id
+        );
+        flash('official_msg', t('official_duplicated'), 'alert alert-success');
+        redirect('index.php?page=reports/official_form&id=' . $newId);
+    }
+
+    public function officialPrint()
+    {
+        $model = $this->officialModel();
+        $id    = (int)($_GET['id'] ?? 0);
+
+        $report = $id > 0 ? $model->getById($id) : null;
+        if (!$report) {
+            flash('official_msg', t('official_not_found'), 'alert alert-danger');
+            redirect('index.php?page=reports/official');
+            return;
+        }
+
+        $photos = $model->getPhotos($id);
+
+        $this->view('reports/official_print', [
+            'report' => $report,
+            'photos' => is_array($photos) ? $photos : [],
+            'types'  => $this->officialTypes(),
+        ]);
     }
 }

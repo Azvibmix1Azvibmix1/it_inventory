@@ -2,6 +2,8 @@ public/uploads/avatars/*
 !public/uploads/avatars/.gitkeep
 public/uploads/logo/*
 !public/uploads/logo/.gitkeep
+public/uploads/reports/*
+!public/uploads/reports/.gitkeep
 # نسخ قاعدة البيانات لا تُرفع إلى المستودع
 *.sql
 backup_*

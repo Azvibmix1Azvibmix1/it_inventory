@@ -338,10 +338,16 @@ $routes = [
   'api/location_path' => ['ApiController', 'location_path'],
 
   // Reports
-  'reports'        => [ReportsController::class, 'index'],
-  'reports/index'  => [ReportsController::class, 'index'],
-  'reports/export' => [ReportsController::class, 'export'],
-  'reports/print'  => [ReportsController::class, 'printReport'],
+  'reports'                    => [ReportsController::class, 'index'],
+  'reports/index'              => [ReportsController::class, 'index'],
+  'reports/export'             => [ReportsController::class, 'export'],
+  'reports/print'              => [ReportsController::class, 'printReport'],
+  'reports/official'           => [ReportsController::class, 'officialIndex'],
+  'reports/official_form'      => [ReportsController::class, 'officialForm'],
+  'reports/official_save'      => [ReportsController::class, 'officialSave'],
+  'reports/official_delete'    => [ReportsController::class, 'officialDelete'],
+  'reports/official_duplicate' => [ReportsController::class, 'officialDuplicate'],
+  'reports/official_print'     => [ReportsController::class, 'officialPrint'],
 
   // Actions (صفحة الإجراءات)
   'actions'       => [ActionsController::class, 'index'],
