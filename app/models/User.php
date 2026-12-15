@@ -183,6 +183,24 @@ class User
         return $this->db->execute();
     }
 
+    // إعادة تعيين كلمة المرور فقط (القيمة الواردة مجزأة مسبقاً)
+    public function resetPassword($id, string $passwordHash): bool
+    {
+        $this->db->query('UPDATE users SET password = :password WHERE id = :id');
+        $this->db->bind(':password', $passwordHash);
+        $this->db->bind(':id', (int)$id);
+        return (bool)$this->db->execute();
+    }
+
+    // تغيير الدور فقط؛ الاستثناءات الفردية في user_permissions تبقى كما هي
+    public function updateRole($id, string $role): bool
+    {
+        $this->db->query('UPDATE users SET role = :role WHERE id = :id');
+        $this->db->bind(':role', $role);
+        $this->db->bind(':id', (int)$id);
+        return (bool)$this->db->execute();
+    }
+
     public function delete($id)
     {
         $this->db->query('DELETE FROM users WHERE id = :id');
