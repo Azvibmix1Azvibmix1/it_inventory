@@ -65,8 +65,11 @@ $users = $data['users'] ?? ($users ?? []);
 if (!is_array($users)) $users = [];
 
 $sessionRole    = $normRole($_SESSION['user_role'] ?? 'user');
-$canManageUsers = ($sessionRole === 'superadmin');
-$canRequests    = function_exists('can') ? can('users.requests') : $canManageUsers;
+$actorIsSuper   = !empty($data['actor_is_super']) || $sessionRole === 'superadmin';
+$canCreateUsers = !empty($data['can_create_users']);
+$canEditUsers   = !empty($data['can_edit_users']);
+$canDeleteUsers = !empty($data['can_delete_users']);
+$canRequests    = function_exists('can') ? can('users.requests') : $actorIsSuper;
 $currentUserId  = (int)($_SESSION['user_id'] ?? 0);
 
 // ===== Filters =====
@@ -159,6 +162,20 @@ foreach ($users as $u) {
 }
 asort($managerOptions);
 
+// فلاتر القائمة الحالية ليرجع لها المستخدم بعد أي إجراء سريع
+$returnQueryParams = array_filter([
+  'q' => $q,
+  'role' => $roleFilter,
+  'status' => $statusFilter,
+  'manager' => $managerFilter,
+  'from' => $fromFilter,
+  'to' => $toFilter,
+  'custody' => $custodyFilter,
+  'tickets' => $ticketsFilter,
+  'sort' => $sortFilter !== 'created' ? $sortFilter : '',
+], fn($v) => (string)$v !== '');
+$returnQuery = http_build_query($returnQueryParams);
+
 // ===== KPI Stats =====
 $total         = count($users);
 $activeCount   = 0;
@@ -189,11 +206,11 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
     </div>
 
     <div class="page-actions no-print">
-      <?php if ($canManageUsers): ?>
+      <?php if ($canCreateUsers): ?>
         <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/add') ?>">
           <i class="bi bi-person-plus ms-1"></i> <?= t('users_add_title') ?>
         </a>
-      <?php else: ?>
+      <?php elseif (!$canEditUsers && !$canDeleteUsers): ?>
         <span class="badgex muted">
           <i class="bi bi-eye"></i> <?= t('users_view_only') ?>
         </span>
@@ -475,37 +492,75 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                   </td>
 
                   <td class="text-center text-nowrap no-print">
-                    <a class="icon-btn text-primary"
-                       href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
-                       title="<?= t('users_card_view') ?>">
-                      <i class="bi bi-eye"></i>
-                    </a>
-                    <?php if ($canManageUsers && $active !== 2): ?>
-                      <div class="d-inline-flex gap-1 align-items-center">
-                        <a class="icon-btn text-primary"
-                           href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>"
-                           title="<?= t('users_edit_user_title') ?>">
-                          <i class="bi bi-pencil"></i>
-                        </a>
-
-                        <?php if ($currentUserId !== $uid): ?>
-                          <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/delete') ?>" class="d-inline">
-                            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                            <input type="hidden" name="id" value="<?= $uid ?>">
-                            <button type="submit"
-                                    class="icon-btn <?= $active === 1 ? 'text-danger' : 'text-success' ?>"
-                                    title="<?= $active === 1 ? t('users_disable_user_title') : t('users_enable_user_title') ?>"
-                                    onclick="return confirm(<?= json_encode($active === 1 ? t('users_disable_confirm') : t('users_enable_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
-                              <i class="bi <?= $active === 1 ? 'bi-slash-circle' : 'bi-check-circle' ?>"></i>
-                            </button>
-                          </form>
-                        <?php else: ?>
-                          <button type="button" class="icon-btn opacity-50" disabled title="<?= t('users_cannot_disable_self') ?>">
-                            <i class="bi bi-slash-circle"></i>
-                          </button>
+                    <?php
+                      $isSelfRow = ($currentUserId === $uid);
+                      $targetIsSuper = ($r === 'superadmin');
+                      $canRowEdit = $canEditUsers && $active !== 2 && !($targetIsSuper && !$actorIsSuper);
+                      $canQuickManage = $canRowEdit && !$isSelfRow;
+                      $canRowDelete = $canDeleteUsers && $active !== 2 && !$isSelfRow
+                        && !($targetIsSuper && !$actorIsSuper);
+                    ?>
+                    <div class="dropdown d-inline-block">
+                      <button type="button" class="icon-btn text-primary"
+                              data-bs-toggle="dropdown" data-bs-boundary="viewport"
+                              aria-expanded="false" title="<?= t('users_col_actions') ?>"
+                              aria-label="<?= t('users_col_actions') ?>">
+                        <i class="bi bi-three-dots-vertical"></i>
+                      </button>
+                      <ul class="dropdown-menu dropdown-menu-end shadow">
+                        <li>
+                          <a class="dropdown-item" href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>">
+                            <i class="bi bi-eye ms-1"></i> <?= t('users_card_view') ?>
+                          </a>
+                        </li>
+                        <?php if ($canRowEdit): ?>
+                          <li>
+                            <a class="dropdown-item" href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>">
+                              <i class="bi bi-pencil ms-1"></i> <?= t('users_edit_user_title') ?>
+                            </a>
+                          </li>
                         <?php endif; ?>
-                      </div>
-                    <?php endif; ?>
+                        <?php if ($canQuickManage): ?>
+                          <li>
+                            <button type="button" class="dropdown-item"
+                                    data-bs-toggle="modal" data-bs-target="#quickResetPasswordModal"
+                                    data-quick-reset-password
+                                    data-user-id="<?= $uid ?>"
+                                    data-user-name="<?= h($name) ?>">
+                              <i class="bi bi-key ms-1"></i> <?= t('users_card_reset_password') ?>
+                            </button>
+                          </li>
+                          <li>
+                            <button type="button" class="dropdown-item"
+                                    data-bs-toggle="modal" data-bs-target="#quickChangeRoleModal"
+                                    data-quick-change-role
+                                    data-user-id="<?= $uid ?>"
+                                    data-user-name="<?= h($name) ?>"
+                                    data-current-role="<?= h($r) ?>"
+                                    data-current-role-label="<?= h($roleTxt) ?>">
+                              <i class="bi bi-person-badge ms-1"></i> <?= t('users_quick_change_role') ?>
+                            </button>
+                          </li>
+                        <?php endif; ?>
+                        <?php if ($canRowDelete): ?>
+                          <li><hr class="dropdown-divider"></li>
+                          <li>
+                            <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/delete') ?>">
+                              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                              <input type="hidden" name="id" value="<?= $uid ?>">
+                              <input type="hidden" name="return_to" value="index">
+                              <input type="hidden" name="return_query" value="<?= h($returnQuery) ?>">
+                              <button type="submit"
+                                      class="dropdown-item <?= $active === 1 ? 'text-danger' : 'text-success' ?>"
+                                      onclick="return confirm(<?= json_encode($active === 1 ? t('users_disable_confirm') : t('users_enable_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+                                <i class="bi <?= $active === 1 ? 'bi-slash-circle' : 'bi-check-circle' ?> ms-1"></i>
+                                <?= $active === 1 ? t('users_card_disable') : t('users_card_enable') ?>
+                              </button>
+                            </form>
+                          </li>
+                        <?php endif; ?>
+                      </ul>
+                    </div>
                   </td>
                 </tr>
               <?php endforeach; ?>
@@ -517,5 +572,15 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
   </div>
 
 </div>
+
+<?php if ($canEditUsers): ?>
+  <?php
+    $qaRoleOptions = $data['quick_role_options'] ?? [];
+    $qaReturnTo = 'index';
+    $qaReturnQuery = $returnQuery;
+    $qaUrlRoot = $urlRoot;
+    require APPROOT . '/views/users/quick_actions.php';
+  ?>
+<?php endif; ?>
 
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

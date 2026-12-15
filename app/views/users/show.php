@@ -43,6 +43,9 @@ $canDelete    = !empty($data['can_delete']);
 $canRoles     = !empty($data['can_roles']);
 $canRequests  = !empty($data['can_requests']);
 $canPreview   = !empty($data['can_preview']);
+$canQuickManage = !empty($data['can_quick_manage']);
+$quickRoleOptions = isset($data['quick_role_options']) && is_array($data['quick_role_options'])
+  ? $data['quick_role_options'] : [];
 $active       = isset($u->is_active) ? (int)$u->is_active : 1;
 $isEn         = function_exists('currentLang') && currentLang() === 'en';
 $urlRoot      = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
@@ -57,7 +60,8 @@ $rolePresetKeys = [
   'auditor'       => 'users_role_auditor',
   'user'          => 'users_role_user_fallback',
 ];
-$roleLabel = isset($rolePresetKeys[$targetRole]) ? t($rolePresetKeys[$targetRole]) : $targetRole;
+$roleLabel = $quickRoleOptions[$targetRole]
+  ?? (isset($rolePresetKeys[$targetRole]) ? t($rolePresetKeys[$targetRole]) : $targetRole);
 if ($roleLabel === ($rolePresetKeys[$targetRole] ?? '')) {
   $roleLabel = $targetRole;
 }
@@ -255,14 +259,34 @@ $actionLabels = [
               <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>">
                 <i class="bi bi-pencil ms-1"></i> <?= h(t('users_card_edit')) ?>
               </a>
-              <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>">
+            <?php endif; ?>
+            <?php if ($canQuickManage): ?>
+              <button type="button" class="btn btn-light border btn-soft"
+                      data-bs-toggle="modal" data-bs-target="#quickResetPasswordModal"
+                      data-quick-reset-password
+                      data-user-id="<?= $uid ?>"
+                      data-user-name="<?= h($name) ?>">
                 <i class="bi bi-key ms-1"></i> <?= h(t('users_card_reset_password')) ?>
+              </button>
+              <button type="button" class="btn btn-light border btn-soft"
+                      data-bs-toggle="modal" data-bs-target="#quickChangeRoleModal"
+                      data-quick-change-role
+                      data-user-id="<?= $uid ?>"
+                      data-user-name="<?= h($name) ?>"
+                      data-current-role="<?= h($targetRole) ?>"
+                      data-current-role-label="<?= h($roleLabel) ?>">
+                <i class="bi bi-person-badge ms-1"></i> <?= h(t('users_quick_change_role')) ?>
+              </button>
+            <?php elseif ($isSelf && !$isPending): ?>
+              <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/profile') ?>">
+                <i class="bi bi-key ms-1"></i> <?= h(t('users_quick_self_password')) ?>
               </a>
             <?php endif; ?>
             <?php if ($canDelete && !$isSelf && !$isPending): ?>
               <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/delete') ?>" class="d-inline">
                 <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                 <input type="hidden" name="id" value="<?= $uid ?>">
+                <input type="hidden" name="return_to" value="show">
                 <button type="submit"
                         class="btn <?= $active === 1 ? 'btn-outline-danger' : 'btn-outline-success' ?> btn-soft"
                         onclick="return confirm(<?= h(json_encode($active === 1 ? t('users_disable_confirm') : t('users_enable_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
@@ -616,5 +640,15 @@ $actionLabels = [
   </div>
 
 </div>
+
+<?php if ($canQuickManage): ?>
+  <?php
+    $qaRoleOptions = $quickRoleOptions;
+    $qaReturnTo = 'show';
+    $qaReturnQuery = '';
+    $qaUrlRoot = $urlRoot;
+    require APPROOT . '/views/users/quick_actions.php';
+  ?>
+<?php endif; ?>
 
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

@@ -9,6 +9,178 @@ class UsersController extends Controller
         $this->userModel = $this->model('User');
     }
 
+    private function loadRolePermission(): void
+    {
+        if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
+        }
+    }
+
+    private function loadActionLog(): void
+    {
+        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+    }
+
+    private function normalizedRole($role): string
+    {
+        $this->loadRolePermission();
+        if (class_exists('RolePermission')) {
+            return RolePermission::normalizeRoleSlug((string)($role ?? 'user'));
+        }
+        return function_exists('normalizeRole')
+            ? normalizeRole((string)($role ?? 'user'))
+            : strtolower(trim((string)($role ?? 'user')));
+    }
+
+    private function actorIsSuperAdmin(): bool
+    {
+        return (function_exists('isSuperAdmin') && isSuperAdmin())
+            || $this->normalizedRole($_SESSION['user_role'] ?? 'user') === 'superadmin';
+    }
+
+    /**
+     * خيارات الأدوار للإجراءات السريعة: slug موحّد => تسمية بلغة الواجهة.
+     * دور المشرف العام لا يظهر إلا للمشرف العام نفسه.
+     */
+    private function quickRoleOptions(bool $actorSuper): array
+    {
+        $this->loadRolePermission();
+
+        $labels = [
+            'superadmin'    => t('users_role_super_general'),
+            'manager'       => t('users_role_manager_it'),
+            'technician'    => t('users_role_technician'),
+            'storekeeper'   => t('users_role_storekeeper'),
+            'stock_auditor' => t('users_role_stock_auditor'),
+            'auditor'       => t('users_role_auditor'),
+            'user'          => t('users_role_user_fallback'),
+        ];
+
+        $options = [];
+        try {
+            if (class_exists('RolePermission')) {
+                foreach ((new RolePermission())->getRoles() as $role) {
+                    $slug = $this->normalizedRole($role->slug ?? '');
+                    if ($slug === '') {
+                        continue;
+                    }
+                    $options[$slug] = $labels[$slug] ?? (string)($role->name_ar ?? $slug);
+                }
+            }
+        } catch (Throwable $e) {
+            $options = [];
+        }
+
+        if (empty($options)) {
+            $options = $labels;
+        }
+        if (!$actorSuper) {
+            unset($options['superadmin']);
+        }
+
+        return $options;
+    }
+
+    /**
+     * وجهة رجوع آمنة للإجراءات السريعة: قائمة المستخدمين (مع فلاترها)
+     * أو بطاقة المستخدم نفسه فقط، دون قبول أي رابط خارجي.
+     */
+    private function quickActionReturnUrl(int $targetId): string
+    {
+        if (trim((string)($_POST['return_to'] ?? '')) === 'show' && $targetId > 0) {
+            return 'index.php?page=users/show&id=' . $targetId;
+        }
+
+        $allowed = ['q', 'role', 'status', 'manager', 'from', 'to', 'custody', 'tickets', 'sort'];
+        $params = ['page' => 'users/index'];
+        $rawQuery = trim((string)($_POST['return_query'] ?? ''));
+        if ($rawQuery !== '') {
+            $parsed = [];
+            parse_str($rawQuery, $parsed);
+            foreach ($allowed as $key) {
+                if (isset($parsed[$key]) && is_scalar($parsed[$key]) && (string)$parsed[$key] !== '') {
+                    $params[$key] = (string)$parsed[$key];
+                }
+            }
+        }
+
+        return 'index.php?' . http_build_query($params);
+    }
+
+    /**
+     * بوابة مشتركة لإعادة كلمة المرور وتغيير الدور.
+     * ترجع [المستخدم، هل المنفذ مشرف عام، هل الهدف مشرف عام، رابط الرجوع]
+     * أو تنهي الطلب برسالة وترجع للواجهة.
+     */
+    private function quickActionTarget(string $selfMessageKey): array
+    {
+        if (function_exists('requireCan')) {
+            requireCan('users.edit', 'dashboard/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('users.manage', 'index.php?page=dashboard');
+        }
+
+        $id = (int)($_POST['id'] ?? 0);
+        $returnUrl = $this->quickActionReturnUrl($id);
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            flash('user_message', t('msg_user_invalid_request'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf($returnUrl);
+        }
+
+        if ($id <= 0) {
+            redirect($returnUrl);
+            exit;
+        }
+
+        $user = $this->userModel->getUserById($id);
+        if (!$user) {
+            flash('user_message', t('users_card_not_found'), 'alert alert-warning');
+            redirect($returnUrl);
+            exit;
+        }
+
+        $actorId    = (int)($_SESSION['user_id'] ?? 0);
+        $actorRole  = $this->normalizedRole($_SESSION['user_role'] ?? 'user');
+        $actorSuper = $this->actorIsSuperAdmin();
+        $targetSuper = $this->normalizedRole($user->role ?? 'user') === 'superadmin';
+
+        // نفس نطاق رؤية القائمة/البطاقة: المشرف العام للكل، والمدير لفريقه المباشر.
+        $inScope = $actorSuper
+            || ($actorRole === 'manager' && (int)($user->manager_id ?? 0) === $actorId);
+        if (!$inScope) {
+            flash('access_denied', t('msg_user_quick_not_allowed'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        if ((int)($user->is_active ?? 1) === 2) {
+            flash('user_message', t('msg_user_quick_pending'), 'alert alert-warning');
+            redirect($returnUrl);
+            exit;
+        }
+
+        if ($id === $actorId) {
+            flash('user_message', t($selfMessageKey), 'alert alert-warning');
+            redirect($returnUrl);
+            exit;
+        }
+
+        if ($targetSuper && !$actorSuper) {
+            flash('access_denied', t('msg_user_edit_superadmin'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        return [$user, $actorSuper, $targetSuper, $returnUrl];
+    }
+
     // تسجيل الدخول
     public function login()
     {
@@ -126,7 +298,16 @@ class UsersController extends Controller
             $rolesList = [];
         }
 
-        $this->view('users/index', ['users' => $users, 'roles_list' => $rolesList]);
+        $actorSuper = $this->actorIsSuperAdmin();
+        $this->view('users/index', [
+            'users'              => $users,
+            'roles_list'         => $rolesList,
+            'quick_role_options' => $this->quickRoleOptions($actorSuper),
+            'actor_is_super'     => $actorSuper,
+            'can_create_users'   => function_exists('can') ? can('users.create') : $actorSuper,
+            'can_edit_users'     => function_exists('can') ? can('users.edit') : $actorSuper,
+            'can_delete_users'   => function_exists('can') ? can('users.delete') : $actorSuper,
+        ]);
         exit;
     }
 
@@ -455,6 +636,11 @@ class UsersController extends Controller
             'can_edit'        => $canEdit,
             'can_delete'      => $canDelete,
             'can_roles'       => $canRoles,
+            'actor_is_super'  => $actorSuper,
+            'quick_role_options' => $this->quickRoleOptions($actorSuper),
+            // الإجراءات السريعة بنفس نطاق القائمة: مشرف عام، أو مدير على فريقه
+            'can_quick_manage' => $canEdit && !$isSelf && !$isPending
+                && ($actorSuper || ($actorRole === 'manager' && (int)($user->manager_id ?? 0) === $actorId)),
             'can_requests'    => $canRequests,
             'can_preview'     => $canRoles && !$isSelf && empty($_SESSION['impersonator'])
                                  && !($targetSuper && !$actorSuper) && !$isPending,
@@ -666,6 +852,120 @@ class UsersController extends Controller
         exit;
     }
 
+    // إعادة تعيين كلمة مرور مستخدم من الإجراءات السريعة (POST فقط)
+    public function resetPassword()
+    {
+        [$user, $actorSuper, $targetSuper, $returnUrl] = $this->quickActionTarget('msg_user_reset_password_self');
+        $id = (int)$user->id;
+
+        // لا trim: كلمة المرور تُحفظ كما أدخلها المسؤول بالضبط.
+        $password = (string)($_POST['new_password'] ?? '');
+        $confirm  = (string)($_POST['confirm_password'] ?? '');
+
+        if (strlen($password) < 8) {
+            flash('user_message', t('msg_user_password_min8'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+        if (!hash_equals($password, $confirm)) {
+            flash('user_message', t('msg_user_password_mismatch'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        if ($hash === false || !$this->userModel->resetPassword($id, $hash)) {
+            flash('user_message', t('msg_user_password_reset_failed'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        // سجل الإجراءات يوثق الحدث فقط؛ كلمة المرور لا تُسجل ولا تُعاد للواجهة.
+        $this->loadActionLog();
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'users',
+                'action_type' => 'update',
+                'item_id'     => $id,
+                'item_name'   => 'حساب موظف: ' . (string)($user->name ?? "#{$id}"),
+                'note'        => t('users_quick_password_log_note'),
+            ]);
+        }
+
+        flash('user_message', t('msg_user_password_reset_success', [
+            'name' => (string)($user->name ?? $user->username ?? "#{$id}"),
+        ]), 'alert alert-success');
+        redirect($returnUrl);
+        exit;
+    }
+
+    // تغيير دور مستخدم من الإجراءات السريعة (POST فقط)
+    public function changeRole()
+    {
+        [$user, $actorSuper, $targetSuper, $returnUrl] = $this->quickActionTarget('msg_user_change_role_self');
+        $id = (int)$user->id;
+
+        $options = $this->quickRoleOptions($actorSuper);
+        $newRole = $this->normalizedRole($_POST['role'] ?? '');
+        if (!array_key_exists($newRole, $options)) {
+            // يشمل محاولة منح المشرف العام من غير مشرف عام؛ الخيار غير موجود له أصلاً
+            flash('user_message', t('msg_user_role_invalid'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        $oldRole = $this->normalizedRole($user->role ?? 'user');
+        if ($newRole === $oldRole) {
+            flash('user_message', t('msg_user_role_unchanged'), 'alert alert-info');
+            redirect($returnUrl);
+            exit;
+        }
+
+        // منع تخفيض آخر مشرف عام (نفس حماية صفحة التعديل)
+        if ($targetSuper && $newRole !== 'superadmin') {
+            $db = new Database();
+            $db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(REPLACE(COALESCE(role,''),'_','')) = 'superadmin'");
+            $superCount = (int)($db->single()->cnt ?? 0);
+            if ($superCount <= 1) {
+                flash('user_message', t('msg_user_demote_last_superadmin'), 'alert alert-danger');
+                redirect($returnUrl);
+                exit;
+            }
+        }
+
+        // صيغة التخزين الحالية بحسابات المشرف العام هي super_admin
+        $storedRole = $newRole === 'superadmin' ? 'super_admin' : $newRole;
+        if (!$this->userModel->updateRole($id, $storedRole)) {
+            flash('user_message', t('msg_user_role_change_failed'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        $this->loadActionLog();
+        if (class_exists('ActionLog')) {
+            $allLabels = $this->quickRoleOptions(true);
+            ActionLog::recordDiff(
+                [
+                    'module'      => 'users',
+                    'action_type' => 'update',
+                    'item_id'     => $id,
+                    'item_name'   => 'حساب موظف: ' . (string)($user->name ?? "#{$id}"),
+                ],
+                ['role' => $oldRole],
+                ['role' => $newRole],
+                ['role' => 'الدور والصلاحيات'],
+                ['role' => $allLabels]
+            );
+        }
+
+        flash('user_message', t('msg_user_role_changed', [
+            'name' => (string)($user->name ?? $user->username ?? "#{$id}"),
+            'role' => $options[$newRole],
+        ]), 'alert alert-success');
+        redirect($returnUrl);
+        exit;
+    }
+
     // تعطيل/تفعيل المستخدم (POST فقط)
     public function delete($id = null)
     {
@@ -686,21 +986,22 @@ class UsersController extends Controller
             $id = $_POST['id'] ?? null;
         }
         $id = (int)$id;
+        $returnUrl = $this->quickActionReturnUrl($id);
 
         if ($id <= 0) {
-            redirect('index.php?page=users/index');
+            redirect($returnUrl);
             exit;
         }
 
         if ($id === (int)($_SESSION['user_id'] ?? 0)) {
             flash('user_message', t('msg_user_disable_self'), 'alert alert-warning');
-            redirect('index.php?page=users/index');
+            redirect($returnUrl);
             exit;
         }
 
         $u = $this->userModel->getUserById($id);
         if (!$u) {
-            redirect('index.php?page=users/index');
+            redirect($returnUrl);
             exit;
         }
 
@@ -720,7 +1021,7 @@ class UsersController extends Controller
         // حماية 1: منع غير المشرف العام من تعطيل أو تفعيل حساب مشرف عام
         if ($targetIsSuper && !$actorIsSuper) {
             flash('user_message', t('msg_user_disable_superadmin'), 'alert alert-danger');
-            redirect('index.php?page=users/index');
+            redirect($returnUrl);
             exit;
         }
 
@@ -736,7 +1037,7 @@ class UsersController extends Controller
             $activeSupers = (int)($db->single()->cnt ?? 0);
             if ($activeSupers <= 1) {
                 flash('user_message', t('msg_user_disable_last_superadmin'), 'alert alert-danger');
-                redirect('index.php?page=users/index');
+                redirect($returnUrl);
                 exit;
             }
         }
@@ -762,7 +1063,7 @@ class UsersController extends Controller
             }
 
             flash('user_message', $newVal ? t('msg_user_activated') : t('msg_user_deactivated'));
-            redirect('index.php?page=users/index');
+            redirect($returnUrl);
             exit;
         }
 
