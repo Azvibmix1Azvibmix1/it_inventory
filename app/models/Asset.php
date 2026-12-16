@@ -18,12 +18,44 @@ class Asset
     }
   }
 
+  private ?bool $specAvailable = null;
+
+  /** جدول الأنواع وعمود الربط موجودان؟ بدونهما لا JOIN حتى لا تطيح الصفحة */
+  private function specAvailable(): bool
+  {
+    if ($this->specAvailable !== null) return $this->specAvailable;
+    try {
+      $this->db->query("SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.TABLES
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'device_specs'");
+      $t = $this->db->single();
+      if (!$t || (int)$t->c === 0) return $this->specAvailable = false;
+      $this->db->query("SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets'
+                          AND COLUMN_NAME = 'spec_id'");
+      $c = $this->db->single();
+      return $this->specAvailable = ($c && (int)$c->c > 0);
+    } catch (Throwable $e) {
+      return $this->specAvailable = false;
+    }
+  }
+
   private function specSelect(): string
   {
+    if (!$this->specAvailable()) {
+      return ", '' AS spec_name, '' AS spec_brand, '' AS spec_type,
+               '' AS spec_cpu, '' AS spec_gpu, '' AS spec_ram,
+               '' AS spec_storage, '' AS spec_psu, '' AS spec_os,
+               '' AS spec_network";
+    }
     return ", ds.name AS spec_name, ds.brand AS spec_brand, ds.type AS spec_type,
              ds.cpu AS spec_cpu, ds.gpu AS spec_gpu, ds.ram AS spec_ram,
              ds.storage AS spec_storage, ds.psu AS spec_psu, ds.os AS spec_os,
              ds.network AS spec_network";
+  }
+
+  private function specJoin(): string
+  {
+    return $this->specAvailable() ? 'LEFT JOIN device_specs ds ON ds.id = assets.spec_id' : '';
   }
 
   /* =========================
@@ -84,7 +116,7 @@ class Asset
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
-      LEFT JOIN device_specs ds ON ds.id = assets.spec_id
+      {$this->specJoin()}
       WHERE 1=1 {$scopeSql}
       ORDER BY assets.created_at DESC, assets.id DESC
     ";
@@ -142,7 +174,7 @@ class Asset
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
-      LEFT JOIN device_specs ds ON ds.id = assets.spec_id
+      {$this->specJoin()}
     ";
 
     $where  = [];
@@ -183,8 +215,9 @@ class Asset
     }
 
     // 3) فلتر البحث النصي
+    $searchBindCount = 0;
     if ($q !== '') {
-      $where[] = "(
+      $searchSql = "(
         assets.asset_tag LIKE :q1
         OR assets.serial_no LIKE :q2
         OR assets.mac_address LIKE :q3
@@ -192,13 +225,19 @@ class Asset
         OR assets.brand LIKE :q5
         OR assets.model LIKE :q6
         OR assets.type LIKE :q7
-        OR assets.notes LIKE :q8
+        OR assets.notes LIKE :q8";
+      $searchBindCount = 8;
+      if ($this->specAvailable()) {
+        $searchSql .= "
         OR ds.name LIKE :q9
         OR ds.cpu LIKE :q10
         OR ds.gpu LIKE :q11
         OR ds.ram LIKE :q12
         OR ds.storage LIKE :q13
-        OR ds.os LIKE :q14
+        OR ds.os LIKE :q14";
+        $searchBindCount = 14;
+      }
+      $where[] = $searchSql . "
       )";
     }
 
@@ -234,7 +273,7 @@ class Asset
     // bind البحث النصي
     if ($q !== '') {
       $like = '%' . $q . '%';
-      for ($qi = 1; $qi <= 14; $qi++) {
+      for ($qi = 1; $qi <= $searchBindCount; $qi++) {
         $this->db->bind(':q' . $qi, $like);
       }
     }
@@ -274,7 +313,7 @@ class Asset
       FROM assets
       LEFT JOIN locations ON assets.location_id = locations.id
       LEFT JOIN users ON assets.assigned_to = users.id
-      LEFT JOIN device_specs ds ON ds.id = assets.spec_id
+      {$this->specJoin()}
       WHERE assets.id = :id
       LIMIT 1
     ";

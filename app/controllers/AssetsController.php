@@ -74,10 +74,16 @@ class AssetsController extends Controller
       }));
     }
 
-    // جلب الأجهزة مع تطبيق صلاحيات المواقع والعهدة
-    $assets = method_exists($this->assetModel, 'getAssetsFiltered')
-      ? $this->assetModel->getAssetsFiltered($filters, $allowedLocationIds)
-      : [];
+    // جلب الأجهزة مع تطبيق صلاحيات المواقع والعهدة (محمي: خطأ DB لا يطيّح الصفحة)
+    $assets = [];
+    try {
+      $assets = method_exists($this->assetModel, 'getAssetsFiltered')
+        ? (array)$this->assetModel->getAssetsFiltered($filters, $allowedLocationIds)
+        : [];
+    } catch (Throwable $e) {
+      error_log('[AssetsController::index assets] ' . $e->getMessage());
+      $assets = [];
+    }
 
     // لو فلتر على موقع غير مسموح به -> صفّر النتائج
     if ($locationId > 0 && is_array($allowedLocationIds) && !in_array($locationId, $allowedLocationIds, true)) {
@@ -107,6 +113,7 @@ class AssetsController extends Controller
     $specsTotal = 0;
     $specsMatch = 0;
     $specAssets = [];
+    $allSpecs = [];
     $canViewSpec = !function_exists('can') || can('device_types.view');
     if ($canViewSpec) {
       if ($viewMode === 'catalog') {
@@ -133,8 +140,13 @@ class AssetsController extends Controller
       $specs   = $this->filterSpecs($allSpecs, $catalogFilters);
       $catalogPresets = $this->loadCatalogPresets();
       // الأجهزة الفردية لكل نوع (ضمن نطاق المستخدم) لمودال تفاصيل النوع
-      $scopedAssets = method_exists($this->assetModel, 'getAssetsFiltered')
-        ? $this->assetModel->getAssetsFiltered([], $allowedLocationIds) : [];
+      $scopedAssets = [];
+      try {
+        $scopedAssets = method_exists($this->assetModel, 'getAssetsFiltered')
+          ? (array)$this->assetModel->getAssetsFiltered([], $allowedLocationIds) : [];
+      } catch (Throwable $e) {
+        error_log('[AssetsController::index specAssets] ' . $e->getMessage());
+      }
       foreach ((array)$scopedAssets as $sa) {
         $sid = (int)($sa->spec_id ?? 0);
         if ($sid <= 0) continue;
