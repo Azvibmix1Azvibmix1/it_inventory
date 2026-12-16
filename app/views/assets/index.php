@@ -230,6 +230,11 @@ $statusOptions = [
     </div>
 
     <div class="page-actions no-print">
+      <?php if ($viewMode === 'catalog' && $canViewSpec): ?>
+        <a href="index.php?page=assets/distribution_map" class="btn btn-outline-primary btn-soft">
+          <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
+        </a>
+      <?php endif; ?>
       <?php if ($viewMode === 'catalog'): ?>
         <a href="<?= h($specPrintHref) ?>" target="_blank" class="btn btn-light border btn-soft">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
