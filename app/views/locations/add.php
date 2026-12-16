@@ -19,6 +19,7 @@
     'Building'    => t('locations_type_building'),
     'Department'  => t('locations_type_department'),
     'Lab'         => t('locations_type_lab'),
+    'Classroom'   => t('locations_type_classroom'),
     'Office'      => t('locations_type_office'),
     'Other'       => t('locations_type_other'),
   ];

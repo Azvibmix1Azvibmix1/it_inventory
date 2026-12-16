@@ -1,0 +1,1038 @@
+<?php
+
+if (!class_exists('Classroom') && defined('APPROOT') && is_file(APPROOT . '/models/Classroom.php')) {
+    require_once APPROOT . '/models/Classroom.php';
+}
+if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+    require_once APPROOT . '/models/ActionLog.php';
+}
+
+class ClassroomsController extends Controller
+{
+    private $roomModel;
+
+    public function __construct()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.view', 'dashboard/index');
+        } elseif (function_exists('requireLogin')) {
+            requireLogin();
+        }
+        $this->roomModel = new Classroom();
+    }
+
+    private function log(string $type, ?int $id, string $name, string $note): void
+    {
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'classrooms',
+                'action_type' => $type,
+                'item_id'     => $id,
+                'item_name'   => $name,
+                'note'        => $note,
+            ]);
+        }
+    }
+
+    /** نطاق المواقع: null = الكل | [] = لا شيء | [ids] = مواقع محددة وفروعها */
+    private function allowedLocs(): ?array
+    {
+        return function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    }
+
+    private function roomInScope($room): bool
+    {
+        $allowed = $this->allowedLocs();
+        if ($allowed === null) {
+            return true;
+        }
+        if ($allowed === []) {
+            return false;
+        }
+        $allowed = array_map('intval', $allowed);
+        $locId = (int)($room->location_id ?? 0);
+        if ($locId > 0 && in_array($locId, $allowed, true)) {
+            return true;
+        }
+        // قاعة لم تُزامن بعد: يكفي أن مقرها داخل النطاق
+        $campusLocId = $this->roomModel->campusLocationId((string)($room->campus ?? ''));
+        return $campusLocId !== null && in_array($campusLocId, $allowed, true);
+    }
+
+    /** هل يحق للمستخدم إنشاء/نقل قاعة إلى هذا المقر ضمن نطاقه؟ */
+    private function campusInScope(string $campus): bool
+    {
+        $allowed = $this->allowedLocs();
+        if ($allowed === null) {
+            return true;
+        }
+        if ($allowed === []) {
+            return false;
+        }
+        $campusLocId = $this->roomModel->campusLocationId($campus);
+        return $campusLocId !== null
+            && in_array($campusLocId, array_map('intval', $allowed), true);
+    }
+
+    private function guardRoom(int $id)
+    {
+        $room = $this->roomModel->getById($id);
+        if (!$room || !$this->roomInScope($room)) {
+            flash('classrooms_msg', t('msg_classrooms_not_found'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return null;
+        }
+        return $room;
+    }
+
+    private function requirePostCsrf(string $back = 'classrooms/index'): bool
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=' . $back);
+            return false;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=' . $back);
+        }
+        return true;
+    }
+
+    public function index()
+    {
+        if (!function_exists('can') || can('classrooms.create') || can('classrooms.edit')) {
+            $this->roomModel->syncAllLocations();
+        }
+        $q         = trim((string)($_GET['q'] ?? ''));
+        $campus    = trim((string)($_GET['campus'] ?? ''));
+        $readiness = trim((string)($_GET['readiness'] ?? ''));
+        if (!in_array($readiness, ['', 'ready', 'attention', 'empty'], true)) {
+            $readiness = '';
+        }
+        $allowed = $this->allowedLocs();
+        $rooms   = $this->roomModel->getAll($q, $campus, $allowed);
+
+        $totals = ['rooms' => 0, 'ready_rooms' => 0, 'items' => 0,
+                   'maintenance' => 0, 'missing' => 0, 'damaged' => 0,
+                   'working' => 0, 'readiness' => 0];
+        foreach ($rooms as $room) {
+            $room->readiness = Classroom::readiness((int)$room->working_qty, (int)$room->items_total);
+            $totals['rooms']++;
+            if ((int)$room->items_total > 0 && $room->readiness >= 90) {
+                $totals['ready_rooms']++;
+            }
+            $totals['items']       += (int)$room->items_total;
+            $totals['working']     += (int)$room->working_qty;
+            $totals['maintenance'] += (int)$room->maintenance_qty;
+            $totals['missing']     += (int)$room->missing_qty;
+            $totals['damaged']     += (int)$room->damaged_qty;
+        }
+        $totals['readiness'] = Classroom::readiness($totals['working'], $totals['items']);
+
+        if ($readiness !== '') {
+            $rooms = array_values(array_filter($rooms, function ($room) use ($readiness) {
+                if ($readiness === 'ready') {
+                    return (int)$room->items_total > 0 && $room->readiness >= 90;
+                }
+                if ($readiness === 'empty') {
+                    return (int)$room->items_total === 0;
+                }
+                // attention: فيها عناصر ناقصة/تالفة/تحتاج صيانة أو جاهزيتها منخفضة
+                return (int)$room->items_total > 0 && $room->readiness < 90;
+            }));
+        }
+
+        $byCampus = [];
+        foreach ($rooms as $room) {
+            $c = trim((string)($room->campus ?? '')) !== '' ? (string)$room->campus : t('classrooms_no_campus');
+            $byCampus[$c]['rooms'][] = $room;
+            $byCampus[$c]['items']   = ($byCampus[$c]['items'] ?? 0) + (int)$room->items_total;
+            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + (int)$room->working_qty;
+        }
+        foreach ($byCampus as $c => $block) {
+            $byCampus[$c]['readiness'] = Classroom::readiness($block['working'], $block['items']);
+        }
+
+        $this->view('classrooms/index', [
+            'by_campus' => $byCampus,
+            'campuses'  => $this->roomModel->getCampuses($allowed),
+            'q'         => $q,
+            'campus'    => $campus,
+            'readiness' => $readiness,
+            'totals'    => $totals,
+            'preview'   => $_SESSION['classrooms_import_preview'] ?? null,
+        ]);
+    }
+
+    public function show()
+    {
+        $id   = (int)($_GET['id'] ?? 0);
+        $room = $this->guardRoom($id);
+        if (!$room) {
+            return;
+        }
+        $room->readiness = Classroom::readiness((int)$room->working_qty, (int)$room->items_total);
+        $this->view('classrooms/show', [
+            'room'  => $room,
+            'items' => $this->roomModel->getItems($id),
+        ]);
+    }
+
+    /** إنشاء/تعديل قاعة (POST من مودال) */
+    public function save()
+    {
+        $id = (int)($_POST['id'] ?? 0);
+        if (function_exists('requireCan')) {
+            requireCan($id > 0 ? 'classrooms.edit' : 'classrooms.create', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $data = [
+            'name'        => trim((string)($_POST['name'] ?? '')),
+            'campus'      => trim((string)($_POST['campus'] ?? '')),
+            'building'    => trim((string)($_POST['building'] ?? '')),
+            'capacity'    => max(0, (int)($_POST['capacity'] ?? 0)),
+            'location_id' => 0,
+            'notes'       => trim((string)($_POST['notes'] ?? '')),
+        ];
+        if ($data['name'] === '') {
+            flash('classrooms_msg', t('msg_classrooms_name_required'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        if (!$this->campusInScope($data['campus'])) {
+            flash('classrooms_msg', t('msg_classrooms_out_of_scope'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        try {
+            if ($id > 0) {
+                $before = $this->guardRoom($id);
+                if (!$before) {
+                    return;
+                }
+                $data['location_id'] = (int)($before->location_id ?? 0);
+                $this->roomModel->update($id, $data);
+                $locId = $this->roomModel->syncLocation($id);
+                $this->log('update', $id, $data['name'],
+                    'تحديث بيانات قاعة دراسية (' . $data['campus'] . ')'
+                    . ($locId ? " — موقع #{$locId}" : ''));
+                flash('classrooms_msg', t('msg_classrooms_updated'));
+                redirect('index.php?page=classrooms/show&id=' . $id);
+            } else {
+                $newId = $this->roomModel->create($data);
+                $locId = $this->roomModel->syncLocation($newId);
+                $templateAdded = 0;
+                if (!empty($_POST['apply_template'])) {
+                    $templateAdded = $this->roomModel->addTemplateItems(
+                        $newId,
+                        $data['capacity'] > 0 ? $data['capacity'] : null
+                    );
+                }
+                $this->log('create', $newId, $data['name'],
+                    'إضافة قاعة دراسية (' . $data['campus'] . ')'
+                    . ($locId ? " — موقع #{$locId}" : '')
+                    . ($templateAdded > 0 ? " — قالب تجهيز: {$templateAdded} عنصر" : ''));
+                flash('classrooms_msg', t('msg_classrooms_created'));
+                redirect('index.php?page=classrooms/show&id=' . $newId);
+            }
+        } catch (Throwable $e) {
+            flash('classrooms_msg', t('msg_classrooms_duplicate'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+        }
+    }
+
+    public function delete()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.delete', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $id   = (int)($_POST['id'] ?? 0);
+        $room = $this->guardRoom($id);
+        if (!$room) {
+            return;
+        }
+        $locId = (int)($room->location_id ?? 0);
+        if ($this->roomModel->delete($id)) {
+            $locDeleted = $this->roomModel->deleteSyncedLocation($locId ?: null);
+            $this->log('delete', $id, (string)$room->name,
+                'حذف قاعة دراسية وعناصرها (' . (string)$room->campus . ')'
+                . ($locDeleted ? ' — وحذف موقعها' : ' — وإبقاء موقعها لارتباطه بعناصر أخرى'));
+            flash('classrooms_msg', t('msg_classrooms_deleted'));
+        }
+        redirect('index.php?page=classrooms/index');
+    }
+
+    // ---------- عناصر القاعة ----------
+
+    private function itemDataFromPost(): array
+    {
+        $type = trim((string)($_POST['item_type'] ?? ''));
+        if ($type === '__custom') {
+            $type = trim((string)($_POST['item_type_custom'] ?? ''));
+        }
+        return [
+            'item_type'   => $type,
+            'quantity'    => max(0, (int)($_POST['quantity'] ?? 0)),
+            'status'      => Classroom::normalizeStatus((string)($_POST['status'] ?? 'working')),
+            'brand_model' => trim((string)($_POST['brand_model'] ?? '')),
+            'serial'      => trim((string)($_POST['serial'] ?? '')),
+            'notes'       => trim((string)($_POST['notes'] ?? '')),
+        ];
+    }
+
+    public function itemSave()
+    {
+        $itemId = (int)($_POST['item_id'] ?? 0);
+        $roomId = (int)($_POST['classroom_id'] ?? 0);
+        if (function_exists('requireCan')) {
+            requireCan($itemId > 0 ? 'classrooms.edit' : 'classrooms.create', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $room = $this->guardRoom($roomId);
+        if (!$room) {
+            return;
+        }
+        $d = $this->itemDataFromPost();
+        if ($d['item_type'] === '') {
+            flash('classrooms_msg', t('msg_classrooms_item_type_required'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/show&id=' . $roomId);
+            return;
+        }
+        try {
+            if ($itemId > 0) {
+                $existing = $this->roomModel->getItemById($itemId);
+                if (!$existing || (int)$existing->classroom_id !== $roomId) {
+                    flash('classrooms_msg', t('msg_classrooms_not_found'), 'alert alert-danger');
+                    redirect('index.php?page=classrooms/show&id=' . $roomId);
+                    return;
+                }
+                $this->roomModel->updateItem($itemId, $d);
+                $this->log('update', $roomId, (string)$room->name,
+                    'تحديث عنصر ' . Classroom::itemTypeLabel($d['item_type'])
+                    . " (العدد: {$d['quantity']}، الحالة: " . Classroom::statusLabel($d['status']) . ')');
+                flash('classrooms_msg', t('msg_classrooms_item_updated'));
+            } else {
+                $this->roomModel->addItem($roomId, $d);
+                $this->log('create', $roomId, (string)$room->name,
+                    'إضافة عنصر ' . Classroom::itemTypeLabel($d['item_type'])
+                    . " (العدد: {$d['quantity']}، الحالة: " . Classroom::statusLabel($d['status']) . ')');
+                flash('classrooms_msg', t('msg_classrooms_item_added'));
+            }
+        } catch (Throwable $e) {
+            flash('classrooms_msg', t('msg_classrooms_item_duplicate'), 'alert alert-danger');
+        }
+        redirect('index.php?page=classrooms/show&id=' . $roomId);
+    }
+
+    public function itemDelete()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.delete', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $itemId = (int)($_POST['item_id'] ?? 0);
+        $roomId = (int)($_POST['classroom_id'] ?? 0);
+        $room   = $this->guardRoom($roomId);
+        if (!$room) {
+            return;
+        }
+        $item = $this->roomModel->getItemById($itemId);
+        if ($item && (int)$item->classroom_id === $roomId && $this->roomModel->deleteItem($itemId)) {
+            $this->log('delete', $roomId, (string)$room->name,
+                'حذف عنصر ' . Classroom::itemTypeLabel((string)$item->item_type)
+                . " (العدد: {$item->quantity})");
+            flash('classrooms_msg', t('msg_classrooms_item_deleted'));
+        }
+        redirect('index.php?page=classrooms/show&id=' . $roomId);
+    }
+
+    /** تعديل سريع للعدد من أزرار + / − */
+    public function itemAdjust()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.edit', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $itemId = (int)($_POST['item_id'] ?? 0);
+        $roomId = (int)($_POST['classroom_id'] ?? 0);
+        $delta  = ((int)($_POST['delta'] ?? 0)) >= 0 ? 1 : -1;
+        $room   = $this->guardRoom($roomId);
+        if (!$room) {
+            return;
+        }
+        $before = $this->roomModel->getItemById($itemId);
+        if ($before && (int)$before->classroom_id === $roomId) {
+            $after = $this->roomModel->adjustItemQuantity($itemId, $delta);
+            if ($after !== null) {
+                $this->log('update', $roomId, (string)$room->name,
+                    'تعديل عدد ' . Classroom::itemTypeLabel((string)$before->item_type)
+                    . ": {$before->quantity} ← {$after}");
+            }
+        }
+        redirect('index.php?page=classrooms/show&id=' . $roomId);
+    }
+
+    /** تغيير حالة العنصر بسرعة من قائمة الحالة بصف العنصر */
+    public function itemStatus()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.edit', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $itemId = (int)($_POST['item_id'] ?? 0);
+        $roomId = (int)($_POST['classroom_id'] ?? 0);
+        $status = Classroom::normalizeStatus((string)($_POST['status'] ?? 'working'));
+        $room   = $this->guardRoom($roomId);
+        if (!$room) {
+            return;
+        }
+        $before = $this->roomModel->getItemById($itemId);
+        if ($before && (int)$before->classroom_id === $roomId
+            && $this->roomModel->setItemStatus($itemId, $status)) {
+            $this->log('update', $roomId, (string)$room->name,
+                'تغيير حالة ' . Classroom::itemTypeLabel((string)$before->item_type)
+                . ': ' . Classroom::statusLabel((string)$before->status)
+                . ' ← ' . Classroom::statusLabel($status));
+            flash('classrooms_msg', t('msg_classrooms_item_updated'));
+        }
+        redirect('index.php?page=classrooms/show&id=' . $roomId);
+    }
+
+    /** إضافة قالب التجهيز القياسي لقاعة قائمة (الموجود لا يُمس) */
+    public function itemTemplate()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.create', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $roomId = (int)($_POST['classroom_id'] ?? 0);
+        $room   = $this->guardRoom($roomId);
+        if (!$room) {
+            return;
+        }
+        $capacity = (int)($room->capacity ?? 0);
+        $added = $this->roomModel->addTemplateItems($roomId, $capacity > 0 ? $capacity : null);
+        $this->log('create', $roomId, (string)$room->name,
+            "إضافة قالب تجهيز قياسي: {$added} عنصر");
+        flash('classrooms_msg', t('msg_classrooms_template_added', ['count' => $added]));
+        redirect('index.php?page=classrooms/show&id=' . $roomId);
+    }
+
+    /** فتح بلاغ صيانة معبّأ مسبقاً من عنصر قاعة */
+    public function ticket()
+    {
+        if (function_exists('can') && !can('tickets.create')) {
+            flash('classrooms_msg', t('msg_classrooms_ticket_no_perm'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        $itemId = (int)($_GET['item_id'] ?? 0);
+        $roomId = (int)($_GET['classroom_id'] ?? 0);
+        $item = $itemId > 0 ? $this->roomModel->getItemById($itemId) : null;
+        if ($item) {
+            $roomId = (int)$item->classroom_id;
+        }
+        $room = $this->guardRoom($roomId);
+        if (!$room) {
+            return;
+        }
+        $place = trim((string)$room->campus)
+            . (trim((string)$room->building) !== '' ? ' - ' . trim((string)$room->building) : '')
+            . ' - ' . trim((string)$room->name);
+        if ($item) {
+            $subject = t('classrooms_ticket_subject_item', [
+                'item' => Classroom::itemTypeLabel((string)$item->item_type),
+                'room' => $place,
+            ]);
+            $description = t('classrooms_ticket_desc_item', [
+                'item'   => Classroom::itemTypeLabel((string)$item->item_type),
+                'room'   => $place,
+                'status' => Classroom::statusLabel((string)$item->status),
+                'qty'    => (int)$item->quantity,
+            ]);
+            if (trim((string)($item->brand_model ?? '')) !== '') {
+                $description .= "\n" . t('classrooms_brand_model') . ': ' . trim((string)$item->brand_model);
+            }
+            if (trim((string)($item->serial ?? '')) !== '') {
+                $description .= "\n" . t('classrooms_serial') . ': ' . trim((string)$item->serial);
+            }
+        } else {
+            $subject = t('classrooms_ticket_subject_room', ['room' => $place]);
+            $description = t('classrooms_ticket_desc_room', ['room' => $place]);
+        }
+        redirect('index.php?page=tickets/add&subject=' . urlencode($subject)
+            . '&description=' . urlencode($description));
+    }
+
+    // ---------- التصدير والطباعة ----------
+
+    /** صفوف التصدير/الطباعة مع احترام البحث وفلتر المقر والجاهزية والنطاق */
+    private function exportRows(): array
+    {
+        $q         = trim((string)($_GET['q'] ?? ''));
+        $campus    = trim((string)($_GET['campus'] ?? ''));
+        $readiness = trim((string)($_GET['readiness'] ?? ''));
+        $allowed   = $this->allowedLocs();
+
+        // القاعات المطابقة للفلاتر أولاً (بما فيها الجاهزية)
+        $rooms = $this->roomModel->getAll($q, $campus, $allowed);
+        $keepIds = [];
+        foreach ($rooms as $room) {
+            $pct = Classroom::readiness((int)$room->working_qty, (int)$room->items_total);
+            if ($readiness === 'ready' && !((int)$room->items_total > 0 && $pct >= 90)) continue;
+            if ($readiness === 'empty' && (int)$room->items_total !== 0) continue;
+            if ($readiness === 'attention' && !((int)$room->items_total > 0 && $pct < 90)) continue;
+            $keepIds[(int)$room->id] = $pct;
+        }
+
+        $rows = [];
+        foreach ($this->roomModel->getAllItemsWithClassroom($allowed) as $r) {
+            if (!isset($keepIds[(int)$r->classroom_id])) {
+                continue;
+            }
+            $r->readiness = $keepIds[(int)$r->classroom_id];
+            $rows[] = $r;
+        }
+        return $rows;
+    }
+
+    private function exportHeaders(): array
+    {
+        return [
+            t('classrooms_campus'), t('classrooms_building'), t('classrooms_col_room'),
+            t('classrooms_capacity'), t('classrooms_item'), t('classrooms_quantity'),
+            t('classrooms_status'), t('classrooms_brand_model'), t('classrooms_serial'),
+            t('classrooms_notes'),
+        ];
+    }
+
+    private function exportRow($r): array
+    {
+        return [
+            (string)($r->campus ?? ''),
+            (string)($r->building ?? ''),
+            (string)($r->classroom_name ?? ''),
+            (int)($r->capacity ?? 0),
+            !empty($r->id) ? Classroom::itemTypeLabel((string)$r->item_type) : '',
+            !empty($r->id) ? (int)$r->quantity : '',
+            !empty($r->id) ? Classroom::statusLabel((string)$r->status) : '',
+            (string)($r->brand_model ?? ''),
+            (string)($r->serial ?? ''),
+            (string)($r->notes ?? ''),
+        ];
+    }
+
+    public function exportExcel()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'classrooms/index');
+        }
+        $rows = $this->exportRows();
+        $headers = $this->exportHeaders();
+        $widths = [22, 16, 18, 10, 20, 10, 16, 20, 16, 26];
+
+        $byCampus = [];
+        foreach ($rows as $r) {
+            $c = trim((string)($r->campus ?? '')) !== '' ? (string)$r->campus : t('classrooms_no_campus');
+            $byCampus[$c][] = $this->exportRow($r);
+        }
+        if ($byCampus === []) {
+            $byCampus[t('classrooms_title')] = [];
+        }
+        $sheets = [];
+        foreach ($byCampus as $campusName => $campusRows) {
+            $sheets[] = [
+                'name'   => $campusName,
+                'rows'   => array_merge([$headers], $campusRows),
+                'widths' => $widths,
+            ];
+        }
+
+        if (!class_exists('XlsxWriter') && defined('APPROOT')
+            && is_file(APPROOT . '/libraries/XlsxWriter.php')) {
+            require_once APPROOT . '/libraries/XlsxWriter.php';
+        }
+        $rtl = !function_exists('currentLang') || currentLang() === 'ar';
+        $xlsx = class_exists('XlsxWriter') ? XlsxWriter::buildSheets($sheets, $rtl) : null;
+
+        $itemsCount = 0;
+        foreach ($rows as $r) {
+            if (!empty($r->id)) $itemsCount++;
+        }
+        $this->log('export', null, t('classrooms_title'),
+            'تصدير القاعات الدراسية ' . ($xlsx !== null ? 'Excel' : 'CSV') . " — {$itemsCount} عنصر");
+
+        if ($xlsx !== null) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="classrooms_' . date('Y-m-d_His') . '.xlsx"');
+            header('Content-Length: ' . strlen($xlsx));
+            header('Pragma: no-cache');
+            header('Expires: 0');
+            echo $xlsx;
+            exit;
+        }
+        $this->sendCsv($rows);
+    }
+
+    public function exportCsv()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'classrooms/index');
+        }
+        $rows = $this->exportRows();
+        $this->log('export', null, t('classrooms_title'), 'تصدير القاعات الدراسية CSV');
+        $this->sendCsv($rows);
+    }
+
+    private function sendCsv(array $rows): void
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="classrooms_' . date('Y-m-d') . '.csv"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, $this->exportHeaders(), ',', '"', '');
+        foreach ($rows as $r) {
+            $row = $this->exportRow($r);
+            // حماية من حقن الصيغ عند فتح CSV في Excel
+            $row = array_map(function ($v) {
+                return (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0]))
+                    ? "'" . $v : $v;
+            }, $row);
+            fputcsv($out, $row, ',', '"', '');
+        }
+        fclose($out);
+        exit;
+    }
+
+    /** كشف طباعة رسمي A4 للقاعات حسب الفلاتر الحالية */
+    public function printList()
+    {
+        $rows = $this->exportRows();
+        $byCampus = [];
+        $roomsSeen = [];
+        $totals = ['rooms' => 0, 'items' => 0, 'working' => 0, 'attention' => 0];
+        foreach ($rows as $r) {
+            $c = trim((string)($r->campus ?? '')) !== '' ? (string)$r->campus : t('classrooms_no_campus');
+            $roomKey = (int)$r->classroom_id;
+            if (!isset($byCampus[$c]['rooms'][$roomKey])) {
+                $byCampus[$c]['rooms'][$roomKey] = [
+                    'name' => (string)$r->classroom_name,
+                    'building' => (string)($r->building ?? ''),
+                    'capacity' => (int)($r->capacity ?? 0),
+                    'readiness' => (int)($r->readiness ?? 0),
+                    'items' => [],
+                ];
+                $totals['rooms']++;
+                if ((int)($r->readiness ?? 0) < 90) {
+                    $totals['attention']++;
+                }
+            }
+            if (!empty($r->id)) {
+                $byCampus[$c]['rooms'][$roomKey]['items'][] = $r;
+                $totals['items'] += (int)$r->quantity;
+                if ((string)$r->status === 'working') {
+                    $totals['working'] += (int)$r->quantity;
+                }
+            }
+            $roomsSeen[$roomKey] = true;
+        }
+        $totals['readiness'] = Classroom::readiness($totals['working'], $totals['items']);
+
+        $this->view('classrooms/print', [
+            'by_campus' => $byCampus,
+            'totals'    => $totals,
+            'filters'   => [
+                'q' => trim((string)($_GET['q'] ?? '')),
+                'campus' => trim((string)($_GET['campus'] ?? '')),
+                'readiness' => trim((string)($_GET['readiness'] ?? '')),
+            ],
+        ]);
+    }
+
+    // ---------- استيراد Excel ----------
+
+    private function headerMap(): array
+    {
+        return [
+            'ح' => '_ignore', 'م' => '_ignore', '#' => '_ignore', 'no' => '_ignore', 'no.' => '_ignore',
+            'المقر' => 'campus', 'مقر' => 'campus', 'الفرع' => 'campus', 'الكلية' => 'campus',
+            'campus' => 'campus', 'branch' => 'campus', 'college' => 'campus',
+            'المبنى' => 'building', 'مبنى' => 'building', 'رقم المبنى' => 'building',
+            'building' => 'building',
+            'القاعة' => 'room_name', 'قاعة' => 'room_name', 'اسم القاعة' => 'room_name',
+            'رقم القاعة' => 'room_name', 'القاعه' => 'room_name',
+            'classroom' => 'room_name', 'room' => 'room_name', 'classroom name' => 'room_name',
+            'room name' => 'room_name', 'room number' => 'room_name',
+            'السعة' => 'capacity', 'سعة القاعة' => 'capacity', 'عدد الطلاب' => 'capacity',
+            'capacity' => 'capacity', 'seats' => 'capacity',
+            'العنصر' => 'item_type', 'عنصر' => 'item_type', 'نوع العنصر' => 'item_type',
+            'التجهيز' => 'item_type', 'التجهيزات' => 'item_type', 'الصنف' => 'item_type',
+            'item' => 'item_type', 'item type' => 'item_type', 'equipment' => 'item_type',
+            'العدد' => 'quantity', 'الكمية' => 'quantity', 'عدد' => 'quantity',
+            'quantity' => 'quantity', 'qty' => 'quantity', 'count' => 'quantity',
+            'الحالة' => 'status', 'حالة العنصر' => 'status', 'status' => 'status',
+            'الماركة' => 'brand_model', 'الموديل' => 'brand_model',
+            'الماركة والموديل' => 'brand_model', 'الماركة / الموديل' => 'brand_model',
+            'المواصفات' => 'brand_model', 'brand' => 'brand_model', 'model' => 'brand_model',
+            'brand / model' => 'brand_model', 'brand/model' => 'brand_model', 'specs' => 'brand_model',
+            'الرقم التسلسلي' => 'serial', 'السيريال' => 'serial', 'رقم تسلسلي' => 'serial',
+            'serial' => 'serial', 'serial number' => 'serial', 's/n' => 'serial',
+            'ملاحظات' => 'notes', 'notes' => 'notes',
+            'ملاحظات القاعة' => 'room_notes', 'room notes' => 'room_notes',
+        ];
+    }
+
+    private function normalizeHeader(string $h): string
+    {
+        $h = mb_strtolower(trim($h));
+        $h = preg_replace('/\s+/u', ' ', $h);
+        $h = str_replace(['إ', 'أ', 'آ'], 'ا', $h);
+        $map = [];
+        foreach ($this->headerMap() as $k => $v) {
+            $map[str_replace(['إ', 'أ', 'آ'], 'ا', mb_strtolower($k))] = $v;
+        }
+        return $map[$h] ?? '';
+    }
+
+    /** عدد من خلية: «39\\1» تعني 39+1، ويدعم الأرقام العربية */
+    private function parseCount(string $v): int
+    {
+        $v = strtr(trim($v), ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+                               '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+        if (!preg_match_all('/\d+/', $v, $m)) {
+            return 0;
+        }
+        return array_sum(array_map('intval', $m[0]));
+    }
+
+    /** توحيد نوع العنصر: المرادفات العربية/الإنجليزية ترجع للمفتاح الجاهز */
+    private function normalizeItemType(string $type): string
+    {
+        $t = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $type) ?? ''));
+        $t = str_replace(['إ', 'أ', 'آ'], 'ا', $t);
+        $synonyms = [
+            'teacher_computer' => ['teacher_computer', 'كمبيوتر معلم', 'كمبيوتر المعلم', 'حاسب معلم',
+                'حاسب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
+                'teacher pc', 'computer', 'pc'],
+            'board' => ['board', 'سبورة', 'السبورة', 'سبوره', 'whiteboard', 'blackboard'],
+            'projection_screen' => ['projection_screen', 'ستارة عرض', 'ستارة العرض', 'ستاره عرض',
+                'شاشة ستارة', 'projection screen', 'screen curtain', 'curtain'],
+            'projector' => ['projector', 'بروجكتر', 'البروجكتر', 'جهاز عرض', 'عارض'],
+            'student_chairs' => ['student_chairs', 'كراسي طلاب', 'كراسي الطلاب', 'كرسي طالب',
+                'مقاعد طلاب', 'مقاعد الطلاب', 'كراسي', 'student chairs', 'student chair', 'chairs'],
+            'teacher_chair' => ['teacher_chair', 'كرسي معلم', 'كرسي المعلم', 'teacher chair'],
+            'teacher_desk' => ['teacher_desk', 'طاولة معلم', 'طاولة المعلم', 'مكتب معلم',
+                'مكتب المعلم', 'teacher desk', 'teacher table', 'desk'],
+            'speakers' => ['speakers', 'سماعات', 'السماعات', 'سماعة', 'speaker'],
+            'microphone' => ['microphone', 'مايك', 'ميكروفون', 'المايك', 'mic', 'microphone'],
+            'display_screen' => ['display_screen', 'شاشة عرض', 'شاشة العرض', 'شاشة',
+                'display screen', 'display', 'tv', 'تلفزيون'],
+        ];
+        foreach ($synonyms as $key => $names) {
+            foreach ($names as $name) {
+                if ($t === str_replace(['إ', 'أ', 'آ'], 'ا', mb_strtolower($name))) {
+                    return $key;
+                }
+            }
+        }
+        return trim($type);
+    }
+
+    private function normalizeStatusText(string $status): string
+    {
+        $s = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $status) ?? ''));
+        $s = str_replace(['إ', 'أ', 'آ'], 'ا', $s);
+        $map = [
+            'working' => ['working', 'شغال', 'يعمل', 'سليم', 'جاهز', 'ok', 'good'],
+            'needs_maintenance' => ['needs_maintenance', 'needs maintenance', 'يحتاج صيانة',
+                'تحتاج صيانة', 'صيانة', 'maintenance', 'under maintenance'],
+            'missing' => ['missing', 'ناقص', 'مفقود', 'غير موجود', 'not available'],
+            'damaged' => ['damaged', 'تالف', 'معطل', 'خربان', 'مكسور', 'broken', 'faulty'],
+        ];
+        foreach ($map as $key => $names) {
+            foreach ($names as $name) {
+                if ($s === str_replace(['إ', 'أ', 'آ'], 'ا', mb_strtolower($name))) {
+                    return $key;
+                }
+            }
+        }
+        return 'working';
+    }
+
+    public function importPreview()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.create', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        if (empty($_FILES['classrooms_file']['tmp_name'])
+            || !is_uploaded_file($_FILES['classrooms_file']['tmp_name'])) {
+            flash('classrooms_msg', t('msg_classrooms_import_choose'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        $fileName = (string)($_FILES['classrooms_file']['name'] ?? '');
+        $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        if ($ext !== 'xlsx') {
+            flash('classrooms_msg', t('msg_classrooms_import_xlsx_only'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        if (!class_exists('XlsxReader') && defined('APPROOT')
+            && is_file(APPROOT . '/libraries/XlsxReader.php')) {
+            require_once APPROOT . '/libraries/XlsxReader.php';
+        }
+        $sheets = class_exists('XlsxReader')
+            ? XlsxReader::readAllSheets((string)$_FILES['classrooms_file']['tmp_name'])
+            : [];
+        if ($sheets === []) {
+            flash('classrooms_msg', t('msg_classrooms_import_unreadable'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+
+        $parsed  = [];   // "campus|building|name" => room data + items
+        $skipped = 0;
+        $scopeSkipped = 0;
+        $sheetStats = [];
+        foreach ($sheets as $sheetName => $rows) {
+            $sheetCampus = trim((string)$sheetName);
+            if (count($rows) < 2) {
+                $sheetStats[] = ['campus' => $sheetCampus, 'rooms' => 0, 'items' => 0, 'skipped' => 0];
+                continue;
+            }
+            $headerIdx = -1;
+            $colMap    = [];
+            foreach (array_slice($rows, 0, 5, true) as $i => $row) {
+                $map = [];
+                foreach ((array)$row as $ci => $h) {
+                    $field = $this->normalizeHeader((string)$h);
+                    if ($field !== '' && $field !== '_ignore' && !in_array($field, $map, true)) {
+                        $map[$ci] = $field;
+                    }
+                }
+                if (in_array('room_name', $map, true) || in_array('item_type', $map, true)) {
+                    $headerIdx = $i;
+                    $colMap    = $map;
+                    break;
+                }
+            }
+            if ($headerIdx < 0) {
+                $sheetStats[] = ['campus' => $sheetCampus, 'rooms' => 0, 'items' => 0,
+                                 'skipped' => count($rows), 'no_header' => true];
+                $skipped += count($rows);
+                continue;
+            }
+            $sheetSkipped = 0;
+            $sheetRooms = [];
+            $sheetItems = 0;
+            // خلايا مدمجة: المقر/المبنى/القاعة تظهر بأول صف وتتكرر ضمنياً
+            $last = ['campus' => '', 'building' => '', 'room_name' => ''];
+            for ($i = $headerIdx + 1; $i < count($rows); $i++) {
+                $row = (array)$rows[$i];
+                if (count(array_filter($row, fn($v) => trim((string)$v) !== '')) === 0) {
+                    continue;
+                }
+                $assoc = [];
+                foreach ($colMap as $ci => $field) {
+                    $assoc[$field] = trim((string)($row[$ci] ?? ''));
+                }
+                foreach (['campus', 'building', 'room_name'] as $carry) {
+                    if (trim((string)($assoc[$carry] ?? '')) !== '') {
+                        $last[$carry] = trim((string)$assoc[$carry]);
+                    } else {
+                        $assoc[$carry] = $last[$carry];
+                    }
+                }
+                // عمود المقر يغلب اسم الورقة؛ بدونه اسم الورقة هو المقر
+                $campus = trim((string)($assoc['campus'] ?? '')) !== ''
+                    ? trim((string)$assoc['campus']) : $sheetCampus;
+                $building = trim((string)($assoc['building'] ?? ''));
+                $rawRoom  = trim((string)($assoc['room_name'] ?? ''));
+                if ($rawRoom === '') {
+                    $sheetSkipped++;
+                    continue;
+                }
+                $roomName = ctype_digit($rawRoom) ? 'قاعة ' . $rawRoom : $rawRoom;
+                if (!$this->campusInScope($campus)) {
+                    $scopeSkipped++;
+                    $sheetSkipped++;
+                    continue;
+                }
+                $key = $campus . '|' . $building . '|' . $roomName;
+                if (!isset($parsed[$key])) {
+                    $parsed[$key] = [
+                        'campus'   => $campus,
+                        'building' => $building,
+                        'name'     => $roomName,
+                        'capacity' => $this->parseCount((string)($assoc['capacity'] ?? '0')),
+                        'notes'    => trim((string)($assoc['room_notes'] ?? '')),
+                        'items'    => [],
+                    ];
+                } elseif ($this->parseCount((string)($assoc['capacity'] ?? '0')) > 0) {
+                    $parsed[$key]['capacity'] = $this->parseCount((string)$assoc['capacity']);
+                }
+                $sheetRooms[$key] = true;
+
+                $itemType = trim((string)($assoc['item_type'] ?? ''));
+                if ($itemType === '') {
+                    continue; // صف قاعة فقط بدون عنصر
+                }
+                $qtyRaw = trim((string)($assoc['quantity'] ?? ''));
+                $parsed[$key]['items'][] = [
+                    'item_type'   => $this->normalizeItemType($itemType),
+                    'quantity'    => $qtyRaw === '' ? 1 : $this->parseCount($qtyRaw),
+                    'status'      => $this->normalizeStatusText((string)($assoc['status'] ?? '')),
+                    'brand_model' => mb_substr(trim((string)($assoc['brand_model'] ?? '')), 0, 190),
+                    'serial'      => mb_substr(trim((string)($assoc['serial'] ?? '')), 0, 190),
+                    'notes'       => mb_substr(trim((string)($assoc['notes'] ?? '')), 0, 2000),
+                ];
+                $sheetItems++;
+            }
+            $sheetStats[] = [
+                'campus'  => $sheetCampus,
+                'rooms'   => count($sheetRooms),
+                'items'   => $sheetItems,
+                'skipped' => $sheetSkipped,
+            ];
+            $skipped += $sheetSkipped;
+        }
+
+        if ($parsed === []) {
+            flash('classrooms_msg', t('msg_classrooms_import_empty'), 'alert alert-warning');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+
+        $newRooms = $updRooms = $newItems = $updItems = 0;
+        foreach ($parsed as $roomData) {
+            $existing = $this->roomModel->findByCampusBuildingName(
+                $roomData['campus'], $roomData['building'], $roomData['name']
+            );
+            if ($existing) {
+                $updRooms++;
+                $existingKeys = [];
+                foreach ($this->roomModel->getItems((int)$existing->id) as $it) {
+                    $existingKeys[(string)$it->item_type . '|' . (string)($it->serial ?? '')] = true;
+                }
+            } else {
+                $newRooms++;
+                $existingKeys = [];
+            }
+            foreach ($roomData['items'] as $item) {
+                if (isset($existingKeys[$item['item_type'] . '|' . $item['serial']])) {
+                    $updItems++;
+                } else {
+                    $newItems++;
+                }
+            }
+        }
+
+        $_SESSION['classrooms_import_preview'] = [
+            'file_name' => $fileName,
+            'parsed'    => array_values($parsed),
+            'sheets'    => $sheetStats,
+            'stats'     => [
+                'new_rooms' => $newRooms, 'upd_rooms' => $updRooms,
+                'new_items' => $newItems, 'upd_items' => $updItems,
+                'skipped' => $skipped, 'scope_skipped' => $scopeSkipped,
+            ],
+        ];
+        redirect('index.php?page=classrooms/index#classrooms-import-preview');
+    }
+
+    public function importCommit()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('classrooms.create', 'classrooms/index');
+        }
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $preview = $_SESSION['classrooms_import_preview'] ?? null;
+        if (!$preview || empty($preview['parsed'])) {
+            flash('classrooms_msg', t('msg_classrooms_import_no_preview'), 'alert alert-warning');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        $roomsDone = $itemsDone = $scopeSkipped = 0;
+        foreach ($preview['parsed'] as $roomData) {
+            if (!$this->campusInScope((string)$roomData['campus'])) {
+                $scopeSkipped++;
+                continue;
+            }
+            $existing = $this->roomModel->findByCampusBuildingName(
+                (string)$roomData['campus'], (string)$roomData['building'], (string)$roomData['name']
+            );
+            if ($existing) {
+                $roomId = (int)$existing->id;
+                if ((int)($roomData['capacity'] ?? 0) > 0
+                    && (int)($existing->capacity ?? 0) !== (int)$roomData['capacity']) {
+                    $this->roomModel->update($roomId, [
+                        'name' => (string)$existing->name,
+                        'campus' => (string)$existing->campus,
+                        'building' => (string)$existing->building,
+                        'capacity' => (int)$roomData['capacity'],
+                        'location_id' => (int)($existing->location_id ?? 0),
+                        'notes' => (string)($existing->notes ?? ''),
+                    ]);
+                }
+            } else {
+                $roomId = $this->roomModel->create([
+                    'name' => (string)$roomData['name'],
+                    'campus' => (string)$roomData['campus'],
+                    'building' => (string)$roomData['building'],
+                    'capacity' => (int)($roomData['capacity'] ?? 0),
+                    'notes' => (string)($roomData['notes'] ?? ''),
+                ]);
+            }
+            $this->roomModel->syncLocation($roomId);
+            $roomsDone++;
+            foreach (($roomData['items'] ?? []) as $item) {
+                $this->roomModel->addItem($roomId, is_array($item) ? $item : []);
+                $itemsDone++;
+            }
+        }
+        unset($_SESSION['classrooms_import_preview']);
+        $this->log('import', null, (string)($preview['file_name'] ?? ''),
+            "استيراد قاعات دراسية من ملف Excel ومزامنتها مع المواقع: {$roomsDone} قاعة، {$itemsDone} عنصر"
+            . ($scopeSkipped > 0 ? " — تُخطيت {$scopeSkipped} قاعة خارج النطاق" : ''));
+        flash('classrooms_msg', t('msg_classrooms_import_done', [
+            'rooms' => $roomsDone, 'items' => $itemsDone,
+        ]));
+        redirect('index.php?page=classrooms/index');
+    }
+
+    public function importClear()
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=classrooms/index');
+        }
+        unset($_SESSION['classrooms_import_preview']);
+        redirect('index.php?page=classrooms/index');
+    }
+}

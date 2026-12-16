@@ -409,6 +409,25 @@ $routes = [
   'labs/import_commit' => [LabsController::class, 'importCommit'],
   'labs/import_clear'  => [LabsController::class, 'importClear'],
 
+  // Classrooms (القاعات الدراسية وعناصر تجهيزها)
+  'classrooms'               => [ClassroomsController::class, 'index'],
+  'classrooms/index'         => [ClassroomsController::class, 'index'],
+  'classrooms/show'          => [ClassroomsController::class, 'show'],
+  'classrooms/save'          => [ClassroomsController::class, 'save'],
+  'classrooms/delete'        => [ClassroomsController::class, 'delete'],
+  'classrooms/item_save'     => [ClassroomsController::class, 'itemSave'],
+  'classrooms/item_delete'   => [ClassroomsController::class, 'itemDelete'],
+  'classrooms/item_adjust'   => [ClassroomsController::class, 'itemAdjust'],
+  'classrooms/item_status'   => [ClassroomsController::class, 'itemStatus'],
+  'classrooms/item_template' => [ClassroomsController::class, 'itemTemplate'],
+  'classrooms/ticket'        => [ClassroomsController::class, 'ticket'],
+  'classrooms/print'         => [ClassroomsController::class, 'printList'],
+  'classrooms/export_csv'    => [ClassroomsController::class, 'exportCsv'],
+  'classrooms/export_excel'  => [ClassroomsController::class, 'exportExcel'],
+  'classrooms/import_preview'=> [ClassroomsController::class, 'importPreview'],
+  'classrooms/import_commit' => [ClassroomsController::class, 'importCommit'],
+  'classrooms/import_clear'  => [ClassroomsController::class, 'importClear'],
+
   // Software Licenses (تراخيص البرامج)
   'licenses'          => [LicensesController::class, 'index'],
   'licenses/index'    => [LicensesController::class, 'index'],

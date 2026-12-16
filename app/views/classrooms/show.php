@@ -1,0 +1,281 @@
+<?php require APPROOT . '/views/layouts/header.php'; ?>
+
+<?php
+$room      = $data['room'];
+$items     = $data['items'] ?? [];
+$canCreate = function_exists('can') ? can('classrooms.create') : false;
+$canEdit   = function_exists('can') ? can('classrooms.edit') : false;
+$canDelete = function_exists('can') ? can('classrooms.delete') : false;
+$canTicket = function_exists('can') ? can('tickets.create') : false;
+$statusBadge = [
+    'working'           => 'bg-success-subtle text-success',
+    'needs_maintenance' => 'bg-warning-subtle text-warning-emphasis',
+    'missing'           => 'bg-danger-subtle text-danger',
+    'damaged'           => 'bg-danger-subtle text-danger',
+];
+$placeParts = array_filter([
+    trim((string)$room->campus),
+    trim((string)$room->building),
+], fn($v) => $v !== '');
+?>
+
+<div class="page-wrap">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title"><i class="bi bi-door-open text-primary"></i>
+        <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?></h1>
+      <div class="page-sub">
+        <?= htmlspecialchars(implode(' · ', $placeParts), ENT_QUOTES, 'UTF-8') ?>
+        <?php if ((int)$room->capacity > 0): ?>
+          · <?= t('classrooms_capacity_value', ['count' => (int)$room->capacity]) ?>
+        <?php endif; ?>
+        · <?= t('classrooms_room_totals', [
+            'items' => (int)$room->items_total,
+            'readiness' => (int)$room->readiness,
+        ]) ?>
+      </div>
+      <?php if (!empty($room->notes)): ?>
+        <div class="small text-muted mt-1"><?= nl2br(htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8')) ?></div>
+      <?php endif; ?>
+      <?php if ((int)$room->items_total > 0): ?>
+        <div class="progress mt-2" style="height:8px;max-width:420px">
+          <div class="progress-bar <?= (int)$room->readiness >= 90 ? 'bg-success' : ((int)$room->readiness >= 60 ? 'bg-warning' : 'bg-danger') ?>"
+               role="progressbar" style="width:<?= (int)$room->readiness ?>%"
+               aria-valuenow="<?= (int)$room->readiness ?>" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+      <?php endif; ?>
+    </div>
+    <div class="page-actions">
+      <a href="index.php?page=classrooms/index" class="btn btn-light border">
+        <i class="bi bi-arrow-right"></i> <?= t('classrooms_back') ?>
+      </a>
+      <?php if ($canTicket): ?>
+        <a href="index.php?page=classrooms/ticket&classroom_id=<?= (int)$room->id ?>" class="btn btn-outline-warning">
+          <i class="bi bi-ticket-perforated"></i> <?= t('classrooms_ticket_room') ?>
+        </a>
+      <?php endif; ?>
+      <?php if ($canCreate): ?>
+        <form method="POST" action="index.php?page=classrooms/item_template" class="d-inline">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <button type="submit" class="btn btn-outline-primary">
+            <i class="bi bi-ui-checks"></i> <?= t('classrooms_add_template') ?>
+          </button>
+        </form>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#itemFormModal">
+          <i class="bi bi-plus-lg"></i> <?= t('classrooms_item_add') ?>
+        </button>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <?php if (function_exists('flash')) { flash('classrooms_msg'); } ?>
+
+  <div class="cardx">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr>
+          <th><?= t('classrooms_item') ?></th>
+          <th class="text-center"><?= t('classrooms_quantity') ?></th>
+          <th><?= t('classrooms_status') ?></th>
+          <th><?= t('classrooms_brand_model') ?></th>
+          <th><?= t('classrooms_serial') ?></th>
+          <th class="text-center"><?= t('classrooms_actions') ?></th>
+        </tr></thead>
+        <tbody>
+          <?php if (empty($items)): ?>
+            <tr><td colspan="6" class="text-center py-5 text-muted">
+              <i class="bi bi-ui-checks fs-1 d-block mb-2 opacity-50"></i>
+              <?= t('classrooms_items_empty') ?>
+            </td></tr>
+          <?php else: ?>
+            <?php foreach ($items as $item): ?>
+              <tr>
+                <td class="fw-bold">
+                  <?= htmlspecialchars(Classroom::itemTypeLabel((string)$item->item_type), ENT_QUOTES, 'UTF-8') ?>
+                  <?php if (!empty($item->notes)): ?>
+                    <div class="small text-muted fw-normal"><?= htmlspecialchars((string)$item->notes, ENT_QUOTES, 'UTF-8') ?></div>
+                  <?php endif; ?>
+                </td>
+                <td class="text-center text-nowrap">
+                  <?php if ($canEdit): ?>
+                    <form method="POST" action="index.php?page=classrooms/item_adjust" class="d-inline">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
+                      <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+                      <input type="hidden" name="delta" value="-1">
+                      <button type="submit" class="btn btn-sm btn-light border" title="-1"><i class="bi bi-dash"></i></button>
+                    </form>
+                  <?php endif; ?>
+                  <span class="badge bg-info-subtle text-info border fs-6"><?= (int)$item->quantity ?></span>
+                  <?php if ($canEdit): ?>
+                    <form method="POST" action="index.php?page=classrooms/item_adjust" class="d-inline">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
+                      <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+                      <input type="hidden" name="delta" value="1">
+                      <button type="submit" class="btn btn-sm btn-light border" title="+1"><i class="bi bi-plus"></i></button>
+                    </form>
+                  <?php endif; ?>
+                </td>
+                <td>
+                  <?php if ($canEdit): ?>
+                    <form method="POST" action="index.php?page=classrooms/item_status" class="d-inline">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
+                      <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+                      <select name="status" class="form-select form-select-sm d-inline-block w-auto"
+                              onchange="this.form.submit()" aria-label="<?= t('classrooms_status') ?>">
+                        <?php foreach (Classroom::STATUSES as $st): ?>
+                          <option value="<?= $st ?>" <?= (string)$item->status === $st ? 'selected' : '' ?>>
+                            <?= t('classrooms_status_' . $st) ?>
+                          </option>
+                        <?php endforeach; ?>
+                      </select>
+                    </form>
+                  <?php else: ?>
+                    <span class="badge <?= $statusBadge[(string)$item->status] ?? 'bg-secondary-subtle text-secondary' ?> border">
+                      <?= htmlspecialchars(Classroom::statusLabel((string)$item->status), ENT_QUOTES, 'UTF-8') ?>
+                    </span>
+                  <?php endif; ?>
+                </td>
+                <td><?= htmlspecialchars((string)($item->brand_model ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                <td dir="ltr" class="text-start"><?= htmlspecialchars((string)($item->serial ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="text-center text-nowrap">
+                  <?php if ($canTicket && (string)$item->status !== 'working'): ?>
+                    <a href="index.php?page=classrooms/ticket&item_id=<?= (int)$item->id ?>"
+                       class="btn btn-sm btn-outline-warning" title="<?= t('classrooms_ticket_item') ?>">
+                      <i class="bi bi-ticket-perforated"></i>
+                    </a>
+                  <?php endif; ?>
+                  <?php if ($canEdit): ?>
+                    <button type="button" class="btn btn-sm btn-light border" title="<?= t('classrooms_edit') ?>"
+                            data-bs-toggle="modal" data-bs-target="#itemFormModal"
+                            data-item-id="<?= (int)$item->id ?>"
+                            data-item-type="<?= htmlspecialchars((string)$item->item_type, ENT_QUOTES, 'UTF-8') ?>"
+                            data-item-quantity="<?= (int)$item->quantity ?>"
+                            data-item-status="<?= htmlspecialchars((string)$item->status, ENT_QUOTES, 'UTF-8') ?>"
+                            data-item-brand="<?= htmlspecialchars((string)$item->brand_model, ENT_QUOTES, 'UTF-8') ?>"
+                            data-item-serial="<?= htmlspecialchars((string)$item->serial, ENT_QUOTES, 'UTF-8') ?>"
+                            data-item-notes="<?= htmlspecialchars((string)($item->notes ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                      <i class="bi bi-pencil"></i>
+                    </button>
+                  <?php endif; ?>
+                  <?php if ($canDelete): ?>
+                    <form method="POST" action="index.php?page=classrooms/item_delete" class="d-inline"
+                          onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('classrooms_item_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
+                      <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+                      <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= t('classrooms_delete') ?>">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          <?php endif; ?>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<?php if ($canCreate || $canEdit): ?>
+<div class="modal fade" id="itemFormModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="POST" action="index.php?page=classrooms/item_save" class="modal-content">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="item_id" id="itemFormId" value="0">
+      <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+      <div class="modal-header">
+        <h5 class="modal-title" id="itemFormTitle"><?= t('classrooms_item_add') ?></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('classrooms_close') ?>"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-bold"><?= t('classrooms_item') ?> *</label>
+          <select name="item_type" id="itemFormType" class="form-select" required>
+            <?php foreach (Classroom::ITEM_TYPES as $type): ?>
+              <option value="<?= $type ?>"><?= t('classrooms_item_' . $type) ?></option>
+            <?php endforeach; ?>
+            <option value="__custom"><?= t('classrooms_item_custom') ?></option>
+          </select>
+        </div>
+        <div class="mb-3" id="itemCustomWrap" style="display:none">
+          <label class="form-label fw-bold"><?= t('classrooms_item_custom_name') ?> *</label>
+          <input type="text" name="item_type_custom" id="itemFormTypeCustom" class="form-control" maxlength="190">
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-bold"><?= t('classrooms_quantity') ?></label>
+            <input type="number" name="quantity" id="itemFormQuantity" class="form-control" min="0" step="1" value="1">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold"><?= t('classrooms_status') ?></label>
+            <select name="status" id="itemFormStatus" class="form-select">
+              <?php foreach (Classroom::STATUSES as $st): ?>
+                <option value="<?= $st ?>"><?= t('classrooms_status_' . $st) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold"><?= t('classrooms_brand_model') ?></label>
+            <input type="text" name="brand_model" id="itemFormBrand" class="form-control" maxlength="190">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold"><?= t('classrooms_serial') ?></label>
+            <input type="text" name="serial" id="itemFormSerial" class="form-control" maxlength="190" dir="ltr">
+          </div>
+        </div>
+        <div class="mb-3 mt-3">
+          <label class="form-label fw-bold"><?= t('classrooms_notes') ?></label>
+          <textarea name="notes" id="itemFormNotes" class="form-control" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('classrooms_cancel') ?></button>
+        <button type="submit" class="btn btn-primary"><?= t('classrooms_save') ?></button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  var typeSelect = document.getElementById('itemFormType');
+  var customWrap = document.getElementById('itemCustomWrap');
+  var customInput = document.getElementById('itemFormTypeCustom');
+  function syncCustom() {
+    var isCustom = typeSelect.value === '__custom';
+    customWrap.style.display = isCustom ? '' : 'none';
+    customInput.required = isCustom;
+  }
+  typeSelect.addEventListener('change', syncCustom);
+  document.getElementById('itemFormModal')?.addEventListener('show.bs.modal', function (e) {
+    var b = e.relatedTarget;
+    var isEdit = b && b.dataset.itemId;
+    var presetTypes = <?= json_encode(Classroom::ITEM_TYPES) ?>;
+    document.getElementById('itemFormId').value = isEdit ? b.dataset.itemId : 0;
+    if (isEdit && presetTypes.indexOf(b.dataset.itemType) === -1) {
+      typeSelect.value = '__custom';
+      customInput.value = b.dataset.itemType || '';
+    } else {
+      typeSelect.value = isEdit ? b.dataset.itemType : presetTypes[0];
+      customInput.value = '';
+    }
+    document.getElementById('itemFormQuantity').value = isEdit ? (b.dataset.itemQuantity || 0) : 1;
+    document.getElementById('itemFormStatus').value = isEdit ? (b.dataset.itemStatus || 'working') : 'working';
+    document.getElementById('itemFormBrand').value = isEdit ? (b.dataset.itemBrand || '') : '';
+    document.getElementById('itemFormSerial').value = isEdit ? (b.dataset.itemSerial || '') : '';
+    document.getElementById('itemFormNotes').value = isEdit ? (b.dataset.itemNotes || '') : '';
+    document.getElementById('itemFormTitle').textContent =
+      isEdit ? <?= json_encode(t('classrooms_item_edit'), JSON_UNESCAPED_UNICODE) ?>
+             : <?= json_encode(t('classrooms_item_add'), JSON_UNESCAPED_UNICODE) ?>;
+    syncCustom();
+  });
+})();
+</script>
+<?php endif; ?>
+
+<?php require APPROOT . '/views/layouts/footer.php'; ?>
