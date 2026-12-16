@@ -2864,3 +2864,25 @@ body.theme-dark .official-wizard-step.is-active { background: rgba(13, 110, 253,
   .ticket-place-tabs .btn { flex: 1 1 0; padding-inline: 6px; }
 }
 @media screen and (max-width: 420px) { .ticket-place-grid { grid-template-columns: 1fr; } }
+
+/* ===== Device type usage: three easy-to-scan numbers ===== */
+.spec-usage-heading { min-width: 168px; }
+.spec-usage-cell { min-width: 168px; padding: .35rem .5rem !important; vertical-align: middle; }
+.spec-usage-btn {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  width: 100%; min-height: 46px; padding: .35rem .5rem; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer;
+}
+.spec-usage-btn:hover, .spec-usage-btn:focus-visible { background: var(--surface-sub); }
+.spec-usage-btn:focus-visible { outline: 2px solid rgba(13,110,253,.65); outline-offset: 1px; }
+.spec-usage-total { display: inline-flex; align-items: baseline; gap: .35rem; color: var(--muted); font-size: .82rem; line-height: 1.25; }
+.spec-usage-total strong { color: var(--text); font-size: 1.05rem; font-weight: 800; }
+.spec-usage-breakdown { display: flex; flex-wrap: wrap; align-items: baseline; gap: .18rem .32rem; line-height: 1.35; white-space: nowrap; }
+.spec-usage-item { display: inline-flex; align-items: baseline; gap: .22rem; font-size: .86rem; }
+.spec-usage-label { color: var(--muted); }
+.spec-usage-number { font-weight: 800; font-variant-numeric: tabular-nums; }
+.spec-usage-item.is-zero { opacity: .42; }
+.spec-usage-item.is-zero .spec-usage-number { font-weight: 600; }
+.spec-usage-sep { color: var(--muted); opacity: .65; }
+.spec-usage-unused { color: var(--muted); font-size: .9rem; font-weight: 600; }
+.spec-usage-mobile .spec-usage-btn { border: 1px solid var(--border); background: var(--surface-sub); padding: .55rem .7rem; }
