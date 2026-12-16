@@ -57,6 +57,7 @@ class DeviceSpec
             }
             $this->addColumnIfMissing('lab_device_groups', 'spec_id', 'INT UNSIGNED NULL');
             $this->addColumnIfMissing('classroom_items', 'spec_id', 'INT UNSIGNED NULL');
+            $this->addColumnIfMissing('classroom_items', 'spec_unlinked', 'TINYINT(1) NOT NULL DEFAULT 0');
             // لا نعلّم الفحص منجزاً إلا بعد نجاحه فعلاً: لو فشل إنشاء
             // الجدول (مثلاً بعد حذف يدوي) تُعاد المحاولة بالطلب التالي
             // بدل أن تفشل كل عمليات الكتالوج بصمت طوال الطلب.
@@ -468,6 +469,7 @@ class DeviceSpec
             if ($rows && $this->tableExists('classroom_items') && $this->tableExists('classrooms')) {
                 try {
                     $hasSpecId = $this->columnExists('classroom_items', 'spec_id');
+                    $hasSpecUnlinked = $this->columnExists('classroom_items', 'spec_unlinked');
                     $normName = static function ($v): string {
                         $v = mb_strtolower(trim((string)$v));
                         $v = preg_replace('/\s+/u', ' ', $v) ?? $v;
@@ -482,8 +484,9 @@ class DeviceSpec
                         if ($key !== '') $idsByName[$key][] = (int)$sp->id;
                     }
                     $specSelect = $hasSpecId ? 'ci.spec_id AS spec_id,' : 'NULL AS spec_id,';
+                    $unlinkedSelect = $hasSpecUnlinked ? 'ci.spec_unlinked AS spec_unlinked,' : '0 AS spec_unlinked,';
                     $this->db->query(
-                        "SELECT ci.id AS item_id, {$specSelect} ci.brand_model AS brand_model,
+                        "SELECT ci.id AS item_id, {$specSelect} {$unlinkedSelect} ci.brand_model AS brand_model,
                                 c.id AS classroom_id, c.campus AS campus,
                                 c.name AS room_name, ci.quantity AS quantity
                          FROM classroom_items ci
@@ -493,6 +496,10 @@ class DeviceSpec
                     $items = $this->db->resultSet() ?: [];
                     $roomsBySpec = [];
                     foreach ($items as $item) {
+                        // فك الربط الصريح يثبت: لا عدّ ولا مطابقة تلقائية
+                        if (!empty($item->spec_unlinked)) {
+                            continue;
+                        }
                         $sid = (int)($item->spec_id ?? 0);
                         if ($sid <= 0 || !isset($specIds[$sid])) {
                             $sid = 0;
@@ -502,8 +509,10 @@ class DeviceSpec
                                 $sid = (int)$candidates[0];
                                 if ($hasSpecId) {
                                     try {
+                                        $unlinkedGuard = $hasSpecUnlinked
+                                            ? ' AND (spec_unlinked IS NULL OR spec_unlinked = 0)' : '';
                                         $this->db->query("UPDATE classroom_items SET spec_id = :sid
-                                                          WHERE id = :id AND (spec_id IS NULL OR spec_id = 0)");
+                                                          WHERE id = :id AND (spec_id IS NULL OR spec_id = 0){$unlinkedGuard}");
                                         $this->db->bind(':sid', $sid);
                                         $this->db->bind(':id', (int)$item->item_id);
                                         $this->db->execute();
@@ -844,13 +853,17 @@ class DeviceSpec
                     return false;
                 }
             }
+            // ونوع مستخدم بعناصر قاعات لا يُحذف أيضاً حتى لا يضيع
+            // الربط بصمت: يفك المستخدم الربط أو يغيّر النوع أولاً
+            if ($this->tableExists('classroom_items') && $this->columnExists('classroom_items', 'spec_id')) {
+                $this->db->query("SELECT COUNT(*) AS c FROM classroom_items WHERE spec_id = :id");
+                $this->db->bind(':id', $id);
+                if ((int)($this->db->single()->c ?? 0) > 0) {
+                    return false;
+                }
+            }
             if ($this->tableExists('assets')) {
                 $this->db->query("UPDATE assets SET spec_id = NULL WHERE spec_id = :id");
-                $this->db->bind(':id', $id);
-                $this->db->execute();
-            }
-            if ($this->tableExists('classroom_items') && $this->columnExists('classroom_items', 'spec_id')) {
-                $this->db->query("UPDATE classroom_items SET spec_id = NULL WHERE spec_id = :id");
                 $this->db->bind(':id', $id);
                 $this->db->execute();
             }
@@ -973,6 +986,8 @@ class DeviceSpec
             }
             $hasAssets = $this->tableExists('assets');
             $hasGroups = $this->tableExists('lab_device_groups');
+            $hasClassroomItems = $this->tableExists('classroom_items')
+                && $this->columnExists('classroom_items', 'spec_id');
             // روابط معلّقة لبطاقات محذوفة تُصفَّر قبل أي دمج/تطبيع
             $this->healDanglingSpecLinks();
 
@@ -992,7 +1007,7 @@ class DeviceSpec
                 foreach ($items as $item) {
                     $usage = $this->usageCounts((int)$item['row']->id);
                     $complete = count(array_filter($item['norm'], fn($v) => trim((string)($v ?? '')) !== ''));
-                    $score = ($usage['assets'] + $usage['groups']) * 100 + $complete;
+                    $score = ($usage['assets'] + $usage['groups'] + ($usage['classrooms'] ?? 0)) * 100 + $complete;
                     if ($score > $keeperScore) {
                         $keeperScore = $score;
                         $keeper = $item;
@@ -1009,8 +1024,10 @@ class DeviceSpec
                             $merged[$f] = $item['norm'][$f];
                         }
                     }
-                    foreach (['assets', 'lab_device_groups'] as $tbl) {
-                        if (($tbl === 'assets' && !$hasAssets) || ($tbl === 'lab_device_groups' && !$hasGroups)) continue;
+                    foreach (['assets', 'lab_device_groups', 'classroom_items'] as $tbl) {
+                        if (($tbl === 'assets' && !$hasAssets)
+                            || ($tbl === 'lab_device_groups' && !$hasGroups)
+                            || ($tbl === 'classroom_items' && !$hasClassroomItems)) continue;
                         $this->db->query("UPDATE `{$tbl}` SET spec_id = :keep WHERE spec_id = :dup");
                         $this->db->bind(':keep', $keeperId);
                         $this->db->bind(':dup', $dupId);
@@ -1337,12 +1354,14 @@ class DeviceSpec
     }
 
     /**
-     * دمج بطاقات في بطاقة باقية: نقل روابط الأصول ومجموعات المعامل،
-     * تعبئة الحقول الفارغة في الباقية، ثم حذف المدموجة وانعكاس الباقية.
+     * دمج بطاقات في بطاقة باقية: نقل روابط الأصول ومجموعات المعامل
+     * وعناصر القاعات، تعبئة الحقول الفارغة في الباقية، ثم حذف
+     * المدموجة وانعكاس الباقية — كلها بمعاملة واحدة.
      */
     public function mergeCards(int $keeperId, array $mergeIds): array
     {
         $result = ['ok' => false, 'merged' => 0, 'assets_moved' => 0, 'groups_moved' => 0,
+                   'classroom_items_moved' => 0,
                    'keeper_name' => '', 'merged_names' => []];
         $mergeIds = array_values(array_unique(array_filter(
             array_map('intval', $mergeIds),
@@ -1387,6 +1406,10 @@ class DeviceSpec
 
         $hasAssets = $this->tableExists('assets');
         $hasGroups = $this->tableExists('lab_device_groups');
+        $hasClassroomItems = $this->tableExists('classroom_items')
+            && $this->columnExists('classroom_items', 'spec_id');
+        $hasSpecUnlinked = $hasClassroomItems
+            && $this->columnExists('classroom_items', 'spec_unlinked');
         $pdo = method_exists($this->db, 'getConnection') ? $this->db->getConnection() : null;
         $ownTx = $pdo && !$pdo->inTransaction();
         try {
@@ -1408,6 +1431,16 @@ class DeviceSpec
                     $this->db->bind(':dup', $dupId);
                     $this->db->execute();
                     $result['groups_moved'] += max(0, (int)$this->db->rowCount());
+                }
+                if ($hasClassroomItems) {
+                    // ربط عناصر القاعات ينتقل للباقية مثل الأصول والمعامل،
+                    // وإلا ضاع عدّاد «قاعات» عند حذف النوع المدموج
+                    $clearUnlinked = $hasSpecUnlinked ? ', spec_unlinked = 0' : '';
+                    $this->db->query("UPDATE classroom_items SET spec_id = :keep{$clearUnlinked} WHERE spec_id = :dup");
+                    $this->db->bind(':keep', $keeperId);
+                    $this->db->bind(':dup', $dupId);
+                    $this->db->execute();
+                    $result['classroom_items_moved'] += max(0, (int)$this->db->rowCount());
                 }
                 $this->db->query("DELETE FROM device_specs WHERE id = :id");
                 $this->db->bind(':id', $dupId);
@@ -1440,6 +1473,7 @@ class DeviceSpec
             }
             error_log('[DeviceSpec::mergeCards] ' . $e->getMessage());
             return ['ok' => false, 'merged' => 0, 'assets_moved' => 0, 'groups_moved' => 0,
+                    'classroom_items_moved' => 0,
                     'keeper_name' => $result['keeper_name'], 'merged_names' => []];
         }
         $this->propagate($keeperId, $filled);

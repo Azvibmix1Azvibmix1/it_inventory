@@ -237,6 +237,7 @@ $placeParts = array_filter([
                 <option value="<?= (int)$sp->id ?>" data-spec-name="<?= htmlspecialchars((string)$sp->name, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)$sp->name, ENT_QUOTES, 'UTF-8') ?></option>
               <?php endforeach; ?>
             </select>
+            <div class="form-text"><?= t('classrooms_device_type_none_hint') ?></div>
           </div>
           <div class="col-md-6">
             <label class="form-label fw-bold"><?= t('classrooms_brand_model') ?></label>

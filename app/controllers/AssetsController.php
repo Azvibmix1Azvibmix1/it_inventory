@@ -1619,6 +1619,9 @@ class AssetsController extends Controller
       if ((int)($usage['groups'] ?? 0) > 0) {
         // النوع مشتق من مجموعات المعامل: حذفه يعيده الـbackfill فوراً
         flash('asset_msg', t('specs_delete_in_labs'), 'alert alert-warning');
+      } elseif ((int)($usage['classroom_devices'] ?? 0) > 0 || (int)($usage['classrooms'] ?? 0) > 0) {
+        // نوع مستخدم بعناصر قاعات: الحذف يضيّع الربط، فيُمنع مثل المعامل
+        flash('asset_msg', t('specs_delete_in_classrooms'), 'alert alert-warning');
       } elseif ($specModel->delete($id)) {
         $this->logSpecAction('delete', $id, $name !== '' ? $name : ('#' . $id));
         flash('asset_msg', t('specs_deleted'));
@@ -1678,11 +1681,13 @@ class AssetsController extends Controller
               'keeper' => (string)($res['keeper_name'] ?? ''),
               'assets' => (int)($res['assets_moved'] ?? 0),
               'groups' => (int)($res['groups_moved'] ?? 0),
+              'classrooms' => (int)($res['classroom_items_moved'] ?? 0),
             ]),
             'before_data' => ['merged_ids' => $mergeIds, 'merged_names' => (array)($res['merged_names'] ?? [])],
             'after_data'  => ['keeper_id' => $keeperId, 'keeper_name' => (string)($res['keeper_name'] ?? ''),
                               'assets_moved' => (int)($res['assets_moved'] ?? 0),
-                              'groups_moved' => (int)($res['groups_moved'] ?? 0)],
+                              'groups_moved' => (int)($res['groups_moved'] ?? 0),
+                              'classroom_items_moved' => (int)($res['classroom_items_moved'] ?? 0)],
           ]);
         } catch (Throwable $e) {
         }
@@ -1692,6 +1697,7 @@ class AssetsController extends Controller
         'keeper' => (string)($res['keeper_name'] ?? ''),
         'assets' => (int)($res['assets_moved'] ?? 0),
         'groups' => (int)($res['groups_moved'] ?? 0),
+        'classrooms' => (int)($res['classroom_items_moved'] ?? 0),
       ]));
     } else {
       flash('asset_msg', t('specs_merge_failed'), 'alert alert-danger');

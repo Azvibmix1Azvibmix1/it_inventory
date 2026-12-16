@@ -69,6 +69,7 @@ class Classroom
                 `status` VARCHAR(32) NOT NULL DEFAULT 'working',
                 `brand_model` VARCHAR(190) NOT NULL DEFAULT '',
                 `spec_id` INT UNSIGNED NULL,
+                `spec_unlinked` TINYINT(1) NOT NULL DEFAULT 0,
                 `serial` VARCHAR(190) NOT NULL DEFAULT '',
                 `notes` TEXT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -79,19 +80,28 @@ class Classroom
                     REFERENCES `classrooms` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
-            // ربط عنصر القاعة بنوع الجهاز (لعناصر قديمة قبل العمود)
-            try {
-                $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'classroom_items'
-                                    AND COLUMN_NAME = 'spec_id' LIMIT 1");
-                if (!$this->db->single()) {
-                    $this->db->query("ALTER TABLE `classroom_items` ADD COLUMN `spec_id` INT UNSIGNED NULL");
-                    $this->db->execute();
-                    $this->db->query("ALTER TABLE `classroom_items` ADD KEY `idx_item_spec` (`spec_id`)");
-                    $this->db->execute();
+            // ربط عنصر القاعة بنوع الجهاز (لعناصر قديمة قبل العمود)،
+            // وعلَم فك الربط الصريح حتى لا تعيد المطابقة التلقائية الربط
+            foreach ([
+                'spec_id' => 'INT UNSIGNED NULL',
+                'spec_unlinked' => 'TINYINT(1) NOT NULL DEFAULT 0',
+            ] as $col => $definition) {
+                try {
+                    $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'classroom_items'
+                                        AND COLUMN_NAME = :col LIMIT 1");
+                    $this->db->bind(':col', $col);
+                    if (!$this->db->single()) {
+                        $this->db->query("ALTER TABLE `classroom_items` ADD COLUMN `{$col}` {$definition}");
+                        $this->db->execute();
+                        if ($col === 'spec_id') {
+                            $this->db->query("ALTER TABLE `classroom_items` ADD KEY `idx_item_spec` (`spec_id`)");
+                            $this->db->execute();
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('[Classroom::ensureTables ' . $col . '] ' . $e->getMessage());
                 }
-            } catch (Throwable $e) {
-                error_log('[Classroom::ensureTables spec_id] ' . $e->getMessage());
             }
         } catch (Throwable $e) {
             error_log('[Classroom::ensureTables] ' . $e->getMessage());
@@ -596,36 +606,44 @@ class Classroom
     }
 
     /**
-     * حسم spec_id للعنصر: اختيار صريح موجود بالكتالوج، أو مطابقة
-     * تامة فريدة لاسم الموديل (استيراد/بيانات قديمة). غير ذلك null
-     * حتى لا يُنسب العنصر لنوع بالغلط أو لأكثر من نوع.
+     * حسم ربط العنصر بنوع الجهاز:
+     * - اختيار صريح موجود بالكتالوج: ربط به وإلغاء علَم الفك.
+     * - فك ربط صريح (spec_unlinked): بلا نوع، والعلَم يثبت فلا
+     *   تعيد المطابقة التلقائية الربط عند أي حفظ لاحق.
+     * - غير ذلك (عنصر جديد/استيراد بلا اختيار): مطابقة تامة فريدة
+     *   لاسم الموديل فقط، حتى لا يُنسب العنصر لنوع بالغلط.
+     * @return array{spec_id:?int,spec_unlinked:int}
      */
-    private function resolveSpecId(array $d): ?int
+    private function resolveSpecLink(array $d): array
     {
         $specId = (int)($d['spec_id'] ?? 0);
         try {
             if ($specId > 0) {
                 $this->db->query("SELECT id FROM device_specs WHERE id = :id LIMIT 1");
                 $this->db->bind(':id', $specId);
-                return $this->db->single() ? $specId : null;
+                return ['spec_id' => $this->db->single() ? $specId : null, 'spec_unlinked' => 0];
+            }
+            if (!empty($d['spec_unlinked'])) {
+                return ['spec_id' => null, 'spec_unlinked' => 1];
             }
             $brand = trim((string)($d['brand_model'] ?? ''));
-            if ($brand === '') return null;
+            if ($brand === '') return ['spec_id' => null, 'spec_unlinked' => 0];
             $norm = static function ($v): string {
                 $v = mb_strtolower(trim((string)$v));
                 $v = preg_replace('/\s+/u', ' ', $v) ?? $v;
                 return trim($v, " \t\n\r\0\x0B-_/.,;|");
             };
             $key = $norm($brand);
-            if ($key === '') return null;
+            if ($key === '') return ['spec_id' => null, 'spec_unlinked' => 0];
             $this->db->query("SELECT id, name FROM device_specs");
             $matches = [];
             foreach ($this->db->resultSet() ?: [] as $sp) {
                 if ($norm($sp->name ?? '') === $key) $matches[] = (int)$sp->id;
             }
-            return count($matches) === 1 ? $matches[0] : null;
+            return ['spec_id' => count($matches) === 1 ? $matches[0] : null, 'spec_unlinked' => 0];
         } catch (Throwable $e) {
-            return null;
+            // عند فشل الحسم لا نربط ولا نعلّم فكاً لم يطلبه المستخدم
+            return ['spec_id' => null, 'spec_unlinked' => !empty($d['spec_unlinked']) ? 1 : 0];
         }
     }
 
@@ -633,6 +651,7 @@ class Classroom
     {
         // يُحسم قبل تجهيز جملة الإدخال/التحديث حتى لا يفسد الاستعلام
         $this->db->bind(':spec_id', $d['_spec_id_resolved'] ?? null);
+        $this->db->bind(':spec_unlinked', (int)($d['_spec_unlinked_resolved'] ?? 0));
         $this->db->bind(':item_type', mb_substr(trim((string)($d['item_type'] ?? '')), 0, 190));
         $this->db->bind(':quantity', max(0, (int)($d['quantity'] ?? 0)));
         $this->db->bind(':status', self::normalizeStatus((string)($d['status'] ?? 'working')));
@@ -650,15 +669,19 @@ class Classroom
      */
     public function addItem(int $classroomId, array $d): int
     {
-        $d['_spec_id_resolved'] = $this->resolveSpecId($d);
+        $link = $this->resolveSpecLink($d);
+        $d['_spec_id_resolved'] = $link['spec_id'];
+        $d['_spec_unlinked_resolved'] = $link['spec_unlinked'];
         $this->db->query("INSERT INTO classroom_items
-                            (classroom_id, item_type, quantity, status, brand_model, spec_id, serial, notes)
-                          VALUES (:cid, :item_type, :quantity, :status, :brand_model, :spec_id, :serial, :notes)
+                            (classroom_id, item_type, quantity, status, brand_model, spec_id, spec_unlinked, serial, notes)
+                          VALUES (:cid, :item_type, :quantity, :status, :brand_model, :spec_id, :spec_unlinked, :serial, :notes)
                           ON DUPLICATE KEY UPDATE
                             quantity = VALUES(quantity),
                             status = VALUES(status),
                             brand_model = IF(VALUES(brand_model) = '', brand_model, VALUES(brand_model)),
-                            spec_id = IF(VALUES(spec_id) IS NULL, spec_id, VALUES(spec_id)),
+                            spec_id = IF(spec_unlinked = 1 OR VALUES(spec_unlinked) = 1, NULL,
+                                         IF(VALUES(spec_id) IS NULL, spec_id, VALUES(spec_id))),
+                            spec_unlinked = GREATEST(spec_unlinked, VALUES(spec_unlinked)),
                             notes = IF(VALUES(notes) IS NULL OR VALUES(notes) = '', notes, VALUES(notes)),
                             id = LAST_INSERT_ID(id)");
         $this->db->bind(':cid', $classroomId);
@@ -669,10 +692,13 @@ class Classroom
 
     public function updateItem(int $id, array $d): bool
     {
-        $d['_spec_id_resolved'] = $this->resolveSpecId($d);
+        $link = $this->resolveSpecLink($d);
+        $d['_spec_id_resolved'] = $link['spec_id'];
+        $d['_spec_unlinked_resolved'] = $link['spec_unlinked'];
         $this->db->query("UPDATE classroom_items SET item_type = :item_type,
                                  quantity = :quantity, status = :status,
-                                 brand_model = :brand_model, spec_id = :spec_id, serial = :serial,
+                                 brand_model = :brand_model, spec_id = :spec_id,
+                                 spec_unlinked = :spec_unlinked, serial = :serial,
                                  notes = :notes
                           WHERE id = :id");
         $this->bindItem($d);
