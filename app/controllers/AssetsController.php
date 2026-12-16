@@ -1770,6 +1770,285 @@ class AssetsController extends Controller
     ]);
   }
 
+  /**
+   * خريطة التوزيع البصرية: نظرة عامة ← أنواع الأجهزة ← المقرات ←
+   * تفاصيل التوزيع. مربعات مقرات، والضغط يفتح المعامل والقاعات،
+   * والضغط على مكان يفتح أنواعه. بلا spec_id كل الأنواع، ومعه
+   * نوع واحد مظللة أماكنه بأعداده فقط.
+   *
+   * عدم تكرار العدّ: الإجمالي الخام = معامل + قاعات + أصول من
+   * مصادرها المؤكدة بـspec_id. التكرار المؤكد بالرقم التسلسلي
+   * (نفس السيريال بأصل وعنصر قاعة أو أصلين) يُخصم مرة واحدة من
+   * الإجمالي الصافي ومن مقر/مكان النسخة الزائدة، ويُعرض بقائمة
+   * تحذير. احتمال تكرار العهدة/المعمل (أصل موقعه معمل فيه نفس
+   * النوع بمجموعاته) يُحذَّر منه ولا يُخصم لأنه غير مؤكد.
+   */
+  public function distributionMap()
+  {
+    requireCan('device_types.view', 'dashboard/index');
+    $this->syncSpecCatalog();
+    $allSpecs = $this->loadSpecs('');
+    $specId = isset($_GET['spec_id']) ? (int)$_GET['spec_id'] : 0;
+    $selected = null;
+    foreach ($allSpecs as $sp) {
+      if ((int)($sp->id ?? 0) === $specId) { $selected = $sp; break; }
+    }
+    if ($specId > 0 && $selected === null) {
+      flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
+      redirect('index.php?page=assets/distribution_map');
+      return;
+    }
+    $specs = $selected !== null ? [$selected] : $allSpecs;
+    $built = $this->buildDistribution($specs, $selected !== null ? $specId : null);
+    $map = $this->buildVisualMap($specs, $built);
+    $typeOptions = [];
+    foreach ($allSpecs as $sp) {
+      $typeOptions[] = [
+        'id' => (int)($sp->id ?? 0),
+        'name' => (string)($sp->name ?? ''),
+        'total' => max(0, (int)($sp->devices_count ?? 0))
+          + max(0, (int)($sp->classroom_devices ?? 0))
+          + max(0, (int)($sp->assets_count ?? 0)),
+      ];
+    }
+    usort($typeOptions, fn($a, $b) => ($b['total'] <=> $a['total'])
+      ?: strnatcasecmp($a['name'], $b['name']));
+    $this->view('assets/distribution_map', [
+      'map' => $map,
+      'selected' => $selected,
+      'type_options' => $typeOptions,
+      'open_campus' => trim((string)($_GET['campus'] ?? '')),
+      'can_labs' => !function_exists('can') || can('labs.view'),
+      'can_classrooms' => !function_exists('can') || can('classrooms.view'),
+      'can_assets' => !function_exists('can') || can('assets.view'),
+    ]);
+  }
+
+  /** قلب توزيع الأنواع إلى مقرات ← أماكن ← أنواع، مع خصم التكرار المؤكد */
+  private function buildVisualMap(array $specs, array $built): array
+  {
+    $model = $this->deviceSpecModel();
+    $tierOf = [];
+    $nameOf = [];
+    foreach ($specs as $sp) {
+      $sid = (int)($sp->id ?? 0);
+      $nameOf[$sid] = (string)($sp->name ?? '');
+      $tierOf[$sid] = ($model && method_exists($model, 'tierFor'))
+        ? (string)($model->tierFor($sp)['tier'] ?? 'unknown') : 'unknown';
+    }
+
+    $campuses = [];
+    $campusRef = function (string $name) use (&$campuses): string {
+      $key = mb_strtolower(trim($name));
+      if (!isset($campuses[$key])) {
+        $campuses[$key] = [
+          'key' => $key, 'name' => trim($name),
+          'labs' => 0, 'classrooms' => 0, 'assets' => 0,
+          'raw' => 0, 'deduct' => 0, 'old' => 0, 'old_deduct' => 0,
+          'types' => [], 'lab_places' => [], 'room_places' => [],
+          'asset_rows' => [], 'hidden' => 0,
+        ];
+      }
+      return $key;
+    };
+    $placeRef = function (array &$places, int $id, string $name, string $building = ''): int {
+      if (!isset($places[$id])) {
+        $places[$id] = [
+          'id' => $id, 'name' => $name, 'building' => $building,
+          'total' => 0, 'deduct' => 0, 'old' => 0, 'old_deduct' => 0,
+          'types' => [],
+        ];
+      }
+      return $id;
+    };
+    $addType = function (array &$place, int $sid, int $devices) use ($nameOf, $tierOf) {
+      if (!isset($place['types'][$sid])) {
+        $place['types'][$sid] = [
+          'id' => $sid, 'name' => $nameOf[$sid] ?? '',
+          'tier' => $tierOf[$sid] ?? 'unknown', 'devices' => 0, 'deduct' => 0,
+        ];
+      }
+      $place['types'][$sid]['devices'] += $devices;
+    };
+
+    $serialOccurrences = []; // norm => [ [kind,campus_key,place_id,spec_id,label,serial] ]
+    $normSerial = function (string $s): string {
+      $s = mb_strtoupper(trim($s));
+      return preg_replace('/[^A-Z0-9]/u', '', $s) ?? '';
+    };
+    $hiddenTotal = 0;
+
+    foreach (($built['by_spec'] ?? []) as $sid => $dist) {
+      $sid = (int)$sid;
+      $isOld = ($tierOf[$sid] ?? '') === 'old';
+      $hiddenTotal += (int)($dist['hidden']['total'] ?? 0);
+      foreach (($dist['campuses'] ?? []) as $c) {
+        $key = $campusRef((string)($c['name'] ?? ''));
+        $campuses[$key]['labs'] += (int)$c['labs'];
+        $campuses[$key]['classrooms'] += (int)$c['classrooms'];
+        $campuses[$key]['assets'] += (int)$c['assets'];
+        $campuses[$key]['raw'] += (int)$c['total'];
+        if ($isOld) $campuses[$key]['old'] += (int)$c['total'];
+        if ((int)$c['total'] > 0) $campuses[$key]['types'][$sid] = true;
+
+        foreach (($c['lab_rows'] ?? []) as $lab) {
+          $pid = $placeRef($campuses[$key]['lab_places'], (int)$lab['id'], (string)$lab['name']);
+          $campuses[$key]['lab_places'][$pid]['total'] += (int)$lab['devices'];
+          if ($isOld) $campuses[$key]['lab_places'][$pid]['old'] += (int)$lab['devices'];
+          $addType($campuses[$key]['lab_places'][$pid], $sid, (int)$lab['devices']);
+        }
+        foreach (($c['room_rows'] ?? []) as $room) {
+          $pid = $placeRef($campuses[$key]['room_places'], (int)$room['id'],
+            (string)$room['name'], (string)($room['building'] ?? ''));
+          $campuses[$key]['room_places'][$pid]['total'] += (int)$room['devices'];
+          if ($isOld) $campuses[$key]['room_places'][$pid]['old'] += (int)$room['devices'];
+          $addType($campuses[$key]['room_places'][$pid], $sid, (int)$room['devices']);
+          foreach (($room['items'] ?? []) as $item) {
+            $norm = $normSerial((string)($item['serial'] ?? ''));
+            if (mb_strlen($norm) >= 4) {
+              $serialOccurrences[$norm][] = [
+                'kind' => 'classroom', 'campus_key' => $key, 'place_id' => $pid,
+                'spec_id' => $sid, 'serial' => trim((string)$item['serial']),
+                'label' => (string)$room['name'],
+              ];
+            }
+          }
+        }
+        foreach (($c['asset_rows'] ?? []) as $asset) {
+          $asset['spec_id'] = $sid;
+          $asset['spec_name'] = $nameOf[$sid] ?? '';
+          $asset['tier'] = $tierOf[$sid] ?? 'unknown';
+          $campuses[$key]['asset_rows'][] = $asset;
+          $norm = $normSerial((string)($asset['serial'] ?? ''));
+          if (mb_strlen($norm) >= 4) {
+            $serialOccurrences[$norm][] = [
+              'kind' => 'asset', 'campus_key' => $key, 'place_id' => 0,
+              'spec_id' => $sid, 'serial' => trim((string)$asset['serial']),
+              'label' => (string)(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])),
+            ];
+          }
+        }
+      }
+    }
+
+    // تكرار مؤكد بالسيريال: النسخة الأولى تبقى، وكل نسخة زائدة تُخصم مرة
+    $duplicates = [];
+    $deductTotal = 0;
+    foreach ($serialOccurrences as $occurrences) {
+      if (count($occurrences) < 2) continue;
+      // الأصل الفردي هو المرجع، فتُخصم نسخ القاعات/الأصول الزائدة بعده
+      usort($occurrences, fn($a, $b) => (($a['kind'] === 'asset' ? 0 : 1)
+        <=> ($b['kind'] === 'asset' ? 0 : 1)));
+      $duplicates[] = [
+        'serial' => $occurrences[0]['serial'],
+        'sources' => $occurrences,
+        'extra' => count($occurrences) - 1,
+      ];
+      foreach (array_slice($occurrences, 1) as $extra) {
+        $deductTotal++;
+        $key = $extra['campus_key'];
+        if (!isset($campuses[$key])) continue;
+        $campuses[$key]['deduct']++;
+        if (($tierOf[$extra['spec_id']] ?? '') === 'old') $campuses[$key]['old_deduct']++;
+        if ($extra['kind'] === 'classroom') {
+          $campuses[$key]['classrooms'] = max(0, $campuses[$key]['classrooms'] - 1);
+          $pid = (int)$extra['place_id'];
+          if (isset($campuses[$key]['room_places'][$pid])) {
+            $campuses[$key]['room_places'][$pid]['deduct']++;
+            if (($tierOf[$extra['spec_id']] ?? '') === 'old') {
+              $campuses[$key]['room_places'][$pid]['old_deduct']++;
+            }
+            if (isset($campuses[$key]['room_places'][$pid]['types'][$extra['spec_id']])) {
+              $campuses[$key]['room_places'][$pid]['types'][$extra['spec_id']]['deduct']++;
+            }
+          }
+        } else {
+          $campuses[$key]['assets'] = max(0, $campuses[$key]['assets'] - 1);
+        }
+      }
+    }
+
+    // احتمال تكرار عهدة/معمل: أصل موقعه معمل فيه مجموعات من نفس النوع
+    $possibleDuplicates = [];
+    foreach ($campuses as $campus) {
+      foreach ($campus['asset_rows'] as $asset) {
+        $loc = trim((string)($asset['location'] ?? ''));
+        if ($loc === '') continue;
+        foreach ($campus['lab_places'] as $lab) {
+          $labName = trim((string)$lab['name']);
+          if ($labName === '' || !isset($lab['types'][(int)$asset['spec_id']])) continue;
+          if (mb_stripos($loc, $labName) !== false || mb_stripos($labName, $loc) !== false) {
+            $possibleDuplicates[] = [
+              'tag' => (string)(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])),
+              'serial' => (string)($asset['serial'] ?? ''),
+              'spec_name' => (string)$asset['spec_name'],
+              'lab' => $labName,
+              'campus' => (string)$campus['name'],
+            ];
+            break;
+          }
+        }
+        if (count($possibleDuplicates) >= 20) break 2;
+      }
+    }
+
+    $rawTotal = 0;
+    $oldTotal = 0;
+    foreach ($campuses as &$campus) {
+      $campus['total'] = max(0, $campus['raw'] - $campus['deduct']);
+      $campus['old'] = max(0, $campus['old'] - $campus['old_deduct']);
+      $campus['old_pct'] = $campus['total'] > 0
+        ? (int)round($campus['old'] * 100 / $campus['total']) : 0;
+      $campus['types_count'] = count($campus['types']);
+      foreach (['lab_places', 'room_places'] as $placeKey) {
+        foreach ($campus[$placeKey] as &$place) {
+          $place['total'] = max(0, $place['total'] - $place['deduct']);
+          $place['old'] = max(0, $place['old'] - $place['old_deduct']);
+          $place['old_pct'] = $place['total'] > 0
+            ? (int)round($place['old'] * 100 / $place['total']) : 0;
+          $types = array_values($place['types']);
+          foreach ($types as &$tp) {
+            $tp['devices'] = max(0, $tp['devices'] - $tp['deduct']);
+          }
+          unset($tp);
+          usort($types, fn($a, $b) => ($b['devices'] <=> $a['devices'])
+            ?: strnatcasecmp($a['name'], $b['name']));
+          $place['types'] = $types;
+        }
+        unset($place);
+        $places = array_values($campus[$placeKey]);
+        usort($places, fn($a, $b) => ($b['total'] <=> $a['total'])
+          ?: strnatcasecmp($a['name'], $b['name']));
+        $campus[$placeKey] = $places;
+      }
+      $rawTotal += $campus['raw'];
+      $oldTotal += $campus['old'];
+    }
+    unset($campus);
+
+    $campusList = array_values($campuses);
+    usort($campusList, function ($a, $b) {
+      $aEmpty = ($a['name'] === '') ? 1 : 0;
+      $bEmpty = ($b['name'] === '') ? 1 : 0;
+      return ($aEmpty <=> $bEmpty) ?: (($b['total'] <=> $a['total'])
+        ?: strnatcasecmp($a['name'], $b['name']));
+    });
+    $netTotal = max(0, $rawTotal - $deductTotal);
+
+    return [
+      'campuses' => $campusList,
+      'raw_total' => $rawTotal,
+      'deduct_total' => $deductTotal,
+      'net_total' => $netTotal,
+      'old_total' => $oldTotal,
+      'old_pct' => $netTotal > 0 ? (int)round($oldTotal * 100 / $netTotal) : 0,
+      'types_count' => count($specs),
+      'hidden_total' => $hiddenTotal,
+      'duplicates' => $duplicates,
+      'possible_duplicates' => $possibleDuplicates,
+    ];
+  }
+
   /** طباعة رسمية لتوزيع نوع واحد، أو لكل الأنواع بدون id */
   public function specDistributionPrint()
   {

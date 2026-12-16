@@ -29,6 +29,7 @@ $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true)
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
 $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
 $canLicenses   = $logged && function_exists('featureLicensesEnabled') && featureLicensesEnabled() && (function_exists('can') ? can('licenses.view') : false);
+$canDistMap    = $logged && (function_exists('can') ? can('device_types.view') : false);
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
@@ -241,7 +242,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=20' : 'css/app.css?V=20' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=21' : 'css/app.css?V=21' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -628,13 +629,19 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </a>
 
         <?php if ($canAssets): ?>
-          <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
+          <a class="<?= (strpos(pageKey(), 'assets') === 0 && strpos(pageKey(), 'assets/distribution_map') !== 0) ? ' active' : '' ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
             <div class="l">
               <i class="bi bi-pc-display"></i><span><?= t('nav.assets') ?></span>
               <?php if (!empty($assetsCount)): ?>
                 <span class="badge bg-primary ms-auto"><?= htmlspecialchars((string)$assetsCount) ?></span>
               <?php endif; ?>
             </div>
+          </a>
+        <?php endif; ?>
+
+        <?php if ($canDistMap): ?>
+          <a class="<?= activeClass('assets/distribution_map') ?>" href="index.php?page=assets/distribution_map" data-label="خريطة التوزيع المقرات المعامل القاعات أنواع الأجهزة">
+            <div class="l"><i class="bi bi-grid-3x3-gap"></i><span><?= t('nav.distribution_map') ?></span></div>
           </a>
         <?php endif; ?>
 

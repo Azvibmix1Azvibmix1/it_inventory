@@ -69,6 +69,10 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
       <a href="index.php?page=assets/index&view=catalog" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('dist_back_catalog') ?>
       </a>
+      <a href="index.php?page=assets/distribution_map&spec_id=<?= $specId ?>"
+         class="btn btn-outline-primary btn-soft">
+        <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
+      </a>
       <a href="index.php?page=assets/spec_distribution_print&id=<?= $specId ?>" target="_blank"
          class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('dist_print') ?>
