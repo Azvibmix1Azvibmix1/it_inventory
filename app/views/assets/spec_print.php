@@ -17,6 +17,7 @@ $filterLabels = [
 ];
 $usageLabels = [
     'labs' => t('specs_usage_labs_only'), 'assets' => t('specs_usage_assets_only'),
+    'classrooms' => t('specs_usage_classrooms_only'),
     'unused' => t('specs_usage_unused'),
 ];
 $summaryParts = [];
@@ -48,11 +49,12 @@ $backHref = 'index.php?page=assets/index&view=catalog'
     . (!empty($backParams) ? '&' . http_build_query($backParams) : '');
 $filterSummary = $summaryParts ? implode(' • ', $summaryParts) : t('specs_filter_none');
 
-$totalAssets = $totalGroups = $totalDevices = 0;
+$totalAssets = $totalGroups = $totalDevices = $totalClassroomDevices = 0;
 foreach ($specs as $sp) {
     $totalAssets  += (int)($sp->assets_count ?? 0);
     $totalGroups  += (int)($sp->groups_count ?? 0);
     $totalDevices += (int)($sp->devices_count ?? 0);
+    $totalClassroomDevices += (int)($sp->classroom_devices ?? 0);
 }
 $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 ?>
@@ -151,6 +153,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
     <div class="stat"><div class="label"><?= $h(t('specs_total_assets')) ?></div><div class="value"><?= $totalAssets ?></div></div>
     <div class="stat"><div class="label"><?= $h(t('specs_total_groups')) ?></div><div class="value"><?= $totalGroups ?></div></div>
     <div class="stat"><div class="label"><?= $h(t('specs_total_devices')) ?></div><div class="value"><?= $totalDevices ?></div></div>
+    <div class="stat"><div class="label"><?= $h(t('specs_total_classroom_devices')) ?></div><div class="value"><?= $totalClassroomDevices ?></div></div>
   </div>
   <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierSummary')): ?>
   <?php $tierSummary = DeviceSpec::tierSummary($specs); ?>

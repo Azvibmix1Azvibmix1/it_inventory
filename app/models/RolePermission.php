@@ -1356,7 +1356,8 @@ class RolePermission
         }
 
         $effective = [];
-        foreach (self::allPermissionKeys() as $pk) {
+        // العرض والعدّاد للصلاحيات الظاهرة فقط (المعطّلة مؤقتاً مخفية)
+        foreach (self::visiblePermissionKeys() as $pk) {
             if ($slug === 'superadmin') {
                 $effective[$pk] = ['allowed' => true, 'source' => 'superadmin'];
                 continue;

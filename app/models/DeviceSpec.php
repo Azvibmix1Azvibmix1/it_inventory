@@ -56,6 +56,7 @@ class DeviceSpec
                 $this->addColumnIfMissing('assets', $f, "VARCHAR({$len}) NOT NULL DEFAULT ''");
             }
             $this->addColumnIfMissing('lab_device_groups', 'spec_id', 'INT UNSIGNED NULL');
+            $this->addColumnIfMissing('classroom_items', 'spec_id', 'INT UNSIGNED NULL');
             // لا نعلّم الفحص منجزاً إلا بعد نجاحه فعلاً: لو فشل إنشاء
             // الجدول (مثلاً بعد حذف يدوي) تُعاد المحاولة بالطلب التالي
             // بدل أن تفشل كل عمليات الكتالوج بصمت طوال الطلب.
@@ -460,30 +461,72 @@ class DeviceSpec
                     error_log('[DeviceSpec::getAll usage] ' . $e->getMessage());
                 }
             }
-            // استخدام القاعات: عناصر القاعات ما فيها spec_id، فالمطابقة
-            // باسم الموديل المكتوب بعنصر القاعة (brand_model) مع اسم النوع.
+            // استخدام القاعات: الربط الصريح classroom_items.spec_id هو الأساس.
+            // للعناصر القديمة غير المرتبطة لا نطابق إلا اسماً تاماً بعد
+            // التطبيع ويشير لنوع واحد فقط، فلا يُعدّ العنصر بأكثر من نوع.
+            // والمطابقة التامة الفريدة تُحفظ spec_id (backfill) مرة واحدة.
             if ($rows && $this->tableExists('classroom_items') && $this->tableExists('classrooms')) {
                 try {
+                    $hasSpecId = $this->columnExists('classroom_items', 'spec_id');
+                    $normName = static function ($v): string {
+                        $v = mb_strtolower(trim((string)$v));
+                        $v = preg_replace('/\s+/u', ' ', $v) ?? $v;
+                        return trim($v, " \t\n\r\0\x0B-_/.,;|");
+                    };
+                    $this->db->query("SELECT id, name FROM device_specs");
+                    $specIds = [];
+                    $idsByName = [];
+                    foreach ($this->db->resultSet() ?: [] as $sp) {
+                        $specIds[(int)$sp->id] = true;
+                        $key = $normName($sp->name ?? '');
+                        if ($key !== '') $idsByName[$key][] = (int)$sp->id;
+                    }
+                    $specSelect = $hasSpecId ? 'ci.spec_id AS spec_id,' : 'NULL AS spec_id,';
                     $this->db->query(
-                        "SELECT ds.id AS spec_id, c.id AS classroom_id, c.campus AS campus,
-                                c.name AS room_name,
-                                COALESCE(SUM(ci.quantity),0) AS devices
+                        "SELECT ci.id AS item_id, {$specSelect} ci.brand_model AS brand_model,
+                                c.id AS classroom_id, c.campus AS campus,
+                                c.name AS room_name, ci.quantity AS quantity
                          FROM classroom_items ci
                          JOIN classrooms c ON c.id = ci.classroom_id
-                         JOIN device_specs ds
-                           ON CHAR_LENGTH(TRIM(ci.brand_model)) >= 4 AND CHAR_LENGTH(TRIM(ds.name)) >= 4
-                          AND (LOWER(TRIM(ci.brand_model)) = LOWER(TRIM(ds.name))
-                               OR LOWER(ci.brand_model) LIKE CONCAT('%', LOWER(TRIM(ds.name)), '%')
-                               OR LOWER(TRIM(ds.name)) LIKE CONCAT('%', LOWER(TRIM(ci.brand_model)), '%'))
-                         GROUP BY ds.id, c.id, c.campus, c.name
-                         ORDER BY c.campus ASC, c.name ASC"
+                         ORDER BY c.campus ASC, c.name ASC, ci.id ASC"
                     );
+                    $items = $this->db->resultSet() ?: [];
                     $roomsBySpec = [];
-                    foreach ($this->db->resultSet() ?: [] as $u) {
-                        $roomsBySpec[(int)$u->spec_id][] = $u;
+                    foreach ($items as $item) {
+                        $sid = (int)($item->spec_id ?? 0);
+                        if ($sid <= 0 || !isset($specIds[$sid])) {
+                            $sid = 0;
+                            $key = $normName($item->brand_model ?? '');
+                            $candidates = $key !== '' ? ($idsByName[$key] ?? []) : [];
+                            if (count($candidates) === 1) {
+                                $sid = (int)$candidates[0];
+                                if ($hasSpecId) {
+                                    try {
+                                        $this->db->query("UPDATE classroom_items SET spec_id = :sid
+                                                          WHERE id = :id AND (spec_id IS NULL OR spec_id = 0)");
+                                        $this->db->bind(':sid', $sid);
+                                        $this->db->bind(':id', (int)$item->item_id);
+                                        $this->db->execute();
+                                    } catch (Throwable $e) {
+                                        error_log('[DeviceSpec::getAll classroom backfill] ' . $e->getMessage());
+                                    }
+                                }
+                            }
+                        }
+                        if ($sid <= 0) continue;
+                        $roomId = (int)$item->classroom_id;
+                        if (!isset($roomsBySpec[$sid][$roomId])) {
+                            $roomsBySpec[$sid][$roomId] = (object)[
+                                'campus' => (string)$item->campus,
+                                'room_name' => (string)$item->room_name,
+                                'classroom_id' => $roomId,
+                                'devices' => 0,
+                            ];
+                        }
+                        $roomsBySpec[$sid][$roomId]->devices += max(0, (int)$item->quantity);
                     }
                     foreach ($rows as $row) {
-                        $list = $roomsBySpec[(int)$row->id] ?? [];
+                        $list = array_values($roomsBySpec[(int)$row->id] ?? []);
                         $row->classrooms_count = count($list);
                         $row->classroom_devices = array_sum(array_map(fn($u) => (int)$u->devices, $list));
                         $row->usage_classrooms = implode(';;', array_map(
@@ -491,6 +534,13 @@ class DeviceSpec
                                 . '||' . (int)$u->devices . '||' . (int)$u->classroom_id,
                             $list
                         ));
+                        // مقر القاعة يدخل فلتر المقر مثل مقر المعمل
+                        $campuses = array_filter(array_map('trim', explode('||', (string)($row->campuses ?? ''))));
+                        foreach ($list as $u) {
+                            $campus = trim((string)$u->campus);
+                            if ($campus !== '' && !in_array($campus, $campuses, true)) $campuses[] = $campus;
+                        }
+                        $row->campuses = implode('||', $campuses);
                     }
                 } catch (Throwable $e) {
                     error_log('[DeviceSpec::getAll classrooms] ' . $e->getMessage());
@@ -751,7 +801,7 @@ class DeviceSpec
 
     public function usageCounts(int $id): array
     {
-        $out = ['assets' => 0, 'groups' => 0, 'devices' => 0];
+        $out = ['assets' => 0, 'groups' => 0, 'devices' => 0, 'classrooms' => 0, 'classroom_devices' => 0];
         try {
             if ($this->tableExists('assets')) {
                 $this->db->query("SELECT COUNT(*) AS c FROM assets WHERE spec_id = :id");
@@ -765,6 +815,15 @@ class DeviceSpec
                 $row = $this->db->single();
                 $out['groups'] = (int)($row->c ?? 0);
                 $out['devices'] = (int)($row->d ?? 0);
+            }
+            if ($this->tableExists('classroom_items') && $this->columnExists('classroom_items', 'spec_id')) {
+                $this->db->query("SELECT COUNT(DISTINCT classroom_id) AS c,
+                                         COALESCE(SUM(quantity),0) AS d
+                                  FROM classroom_items WHERE spec_id = :id");
+                $this->db->bind(':id', $id);
+                $row = $this->db->single();
+                $out['classrooms'] = (int)($row->c ?? 0);
+                $out['classroom_devices'] = (int)($row->d ?? 0);
             }
         } catch (Throwable $e) {
         }
@@ -787,6 +846,11 @@ class DeviceSpec
             }
             if ($this->tableExists('assets')) {
                 $this->db->query("UPDATE assets SET spec_id = NULL WHERE spec_id = :id");
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+            }
+            if ($this->tableExists('classroom_items') && $this->columnExists('classroom_items', 'spec_id')) {
+                $this->db->query("UPDATE classroom_items SET spec_id = NULL WHERE spec_id = :id");
                 $this->db->bind(':id', $id);
                 $this->db->execute();
             }

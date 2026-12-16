@@ -235,6 +235,7 @@ class ClassroomsController extends Controller
         $this->view('classrooms/show', [
             'room'  => $room,
             'items' => $this->roomModel->getItems($id),
+            'specs' => $this->roomModel->getDeviceSpecs(),
         ]);
     }
 
@@ -340,6 +341,7 @@ class ClassroomsController extends Controller
             'quantity'    => max(0, (int)($_POST['quantity'] ?? 0)),
             'status'      => Classroom::normalizeStatus((string)($_POST['status'] ?? 'working')),
             'brand_model' => trim((string)($_POST['brand_model'] ?? '')),
+            'spec_id'     => max(0, (int)($_POST['spec_id'] ?? 0)),
             'serial'      => trim((string)($_POST['serial'] ?? '')),
             'notes'       => trim((string)($_POST['notes'] ?? '')),
         ];
