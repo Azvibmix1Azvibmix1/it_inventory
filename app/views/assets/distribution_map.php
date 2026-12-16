@@ -136,11 +136,22 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <?php endif; ?>
     </summary>
     <div class="cardx-body pt-0 small">
-      <p class="mb-1"><?= t('vmap_counting_method', [
-        'raw' => (int)($map['raw_total'] ?? 0),
-        'deduct' => (int)($map['deduct_total'] ?? 0),
-        'net' => $netTotal,
-      ]) ?></p>
+      <?php
+        $countLabs = 0; $countRooms = 0; $countAssets = 0;
+        foreach ($campuses as $c) {
+          $countLabs += (int)($c['labs'] ?? 0);
+          $countRooms += (int)($c['classrooms'] ?? 0);
+          $countAssets += (int)($c['assets'] ?? 0);
+        }
+        $deductTotal = (int)($map['deduct_total'] ?? 0);
+      ?>
+      <ul class="mb-1">
+        <li><?= t('vmap_count_total_line', ['net' => $netTotal]) ?></li>
+        <li><?= t('vmap_count_from_line', ['labs' => $countLabs, 'classrooms' => $countRooms, 'assets' => $countAssets]) ?></li>
+        <li><?= $deductTotal > 0
+          ? t('vmap_count_dup', ['deduct' => $deductTotal, 'net' => $netTotal])
+          : t('vmap_count_no_dup', ['net' => $netTotal]) ?></li>
+      </ul>
       <?php if (!empty($map['duplicates'])): ?>
       <div class="fw-bold mt-2"><i class="bi bi-exclamation-triangle text-warning ms-1"></i><?= t('vmap_dup_confirmed') ?></div>
       <ul class="mb-1">
