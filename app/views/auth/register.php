@@ -137,9 +137,6 @@ if (!is_array($data)) $data = [];
     <p class="login-help-note">
       <a href="index.php?page=login" class="fw-bold text-decoration-none"><?= t('auth_back_to_login') ?></a>
     </p>
-    <p class="login-help-note">
-      <a href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>" class="fw-bold text-decoration-none"><?= t('nav.language') ?></a>
-    </p>
 
   </div>
 </div>

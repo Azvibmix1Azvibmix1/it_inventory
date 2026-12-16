@@ -683,7 +683,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           <div class="menu-group<?= $adminMenuActive ? ' open has-active' : '' ?>" id="adminMenuGroup" data-admin-active="<?= $adminMenuActive ? '1' : '0' ?>">
             <button type="button" class="menu-group-toggle" id="adminMenuToggle"
                     aria-expanded="<?= $adminMenuActive ? 'true' : 'false' ?>" aria-controls="adminMenuItems"
-                    data-label="الإدارة المستخدمون طلبات التسجيل الصلاحيات سجل الإجراءات">
+                    data-label="الإدارة المستخدمون طلبات التسجيل الصلاحيات سجل الإجراءات admin administration users requests roles permissions actions log">
               <div class="l">
                 <i class="bi bi-shield-lock"></i><span><?= t('nav.admin') ?></span>
                 <?php if ($adminMenuBadge > 0): ?>
@@ -753,14 +753,14 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
       </div>
 
-      <div class="panel-sec-title"><?= t('nav.preferences') ?></div>
-      <div class="menu">
+      <div class="panel-sec-title"><?= t('nav.system') ?></div>
+      <div class="menu" id="systemMenuList">
         <?php if ($canSettings): ?>
-          <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات">
+          <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات settings">
             <div class="l"><i class="bi bi-gear"></i><span><?= t('nav.settings') ?></span></div>
           </a>
         <?php endif; ?>
-        <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة">
+        <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة help">
           <div class="l"><i class="bi bi-question-circle"></i><span><?= t('nav.help') ?></span></div>
         </a>
       </div>

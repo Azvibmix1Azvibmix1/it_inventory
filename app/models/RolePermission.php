@@ -3,6 +3,8 @@
 class RolePermission
 {
     private $db;
+    private int $priorSchemaVersion = 0;
+    private bool $freshSeed = false;
     private static bool $bootstrapped = false;
     private static array $permCache = [];
     private static array $scopeCache = [];
@@ -26,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '6';
+    private const SCHEMA_VERSION = '7';
 
     public function ensureTablesAndSeed(): void
     {
@@ -39,7 +41,8 @@ class RolePermission
         try {
             $this->db->query("SELECT setting_value FROM system_settings WHERE setting_key = 'rbac_schema_version' LIMIT 1");
             $row = $this->db->single();
-            if ($row && (int)($row->setting_value ?? 0) >= (int)self::SCHEMA_VERSION) {
+            $this->priorSchemaVersion = $row ? (int)($row->setting_value ?? 0) : 0;
+            if ($this->priorSchemaVersion >= (int)self::SCHEMA_VERSION) {
                 return;
             }
         } catch (Throwable $e) {
@@ -47,6 +50,15 @@ class RolePermission
         }
 
         try {
+            // جدول الإعدادات أولاً: يحمل ختم النسخة وعلامات إنجاز كل خطوة
+            // ترحيل على حدة، حتى لا تعيد أي إعادة تشغيل منحاً أزاله المشرف
+            $this->db->query("CREATE TABLE IF NOT EXISTS `system_settings` (
+                `setting_key` VARCHAR(100) PRIMARY KEY,
+                `setting_value` TEXT NULL,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+
             // 1) إنشاء الجداول بالبنية الحديثة إن لم تكن موجودة أصلاً
             $this->db->query("CREATE TABLE IF NOT EXISTS `roles` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -113,9 +125,14 @@ class RolePermission
             // 2) ترحيل آمن من البنية القديمة إلى البنية الحديثة (يعمل فقط عند اكتشاف الأعمدة القديمة)
             $this->migrateLegacySchemaIfNeeded();
 
-            // 3) زراعة الأدوار الافتراضية السبعة إذا كان جدول roles فارغاً
+            // 3) زراعة الأدوار الافتراضية السبعة إذا كان جدول roles فارغاً.
+            //    التثبيت الجديد فعلاً = لا أدوار ولا منح سابقة؛ غير ذلك قد
+            //    تكون المنح مفرّغة يدوياً فلا نعيد زراعتها فوق قرار المشرف
             $this->db->query("SELECT COUNT(*) AS cnt FROM `roles`");
             $rolesCount = (int)($this->db->single()->cnt ?? 0);
+            $this->db->query("SELECT COUNT(*) AS cnt FROM `role_permissions`");
+            $rpCountBefore = (int)($this->db->single()->cnt ?? 0);
+            $this->freshSeed = ($rolesCount === 0 && $rpCountBefore === 0);
             if ($rolesCount === 0) {
                 $this->seedDefaults();
             }
@@ -125,7 +142,7 @@ class RolePermission
             $this->cleanupLegacyPermissionKeys();
             $this->db->query("SELECT COUNT(*) AS cnt FROM `role_permissions`");
             $rpCount = (int)($this->db->single()->cnt ?? 0);
-            if ($rpCount === 0) {
+            if ($rpCount === 0 && $this->freshSeed) {
                 $this->seedDefaultRolePermissions();
             }
 
@@ -142,21 +159,19 @@ class RolePermission
             //    المخزن/الموظف؛ يبقى للمشرف والمدير والفني (مع عرض التقارير)
             $officialOk = $this->ensureOfficialReportsPermissionV6();
 
+            // 8) v7: سجل الإجراءات ليس من صلاحيات الفني الافتراضية؛ قد
+            //    يكون وصله بوراثة reports.view عند إعادة تشغيل ترحيل سابق
+            $actionsOk = $this->ensureTechnicianNoActionsLogV7();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk || !$officialOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
 
             // ختم نسخة البنية حتى لا يتكرر الفحص مع كل طلب
             try {
-                $this->db->query("CREATE TABLE IF NOT EXISTS `system_settings` (
-                    `setting_key` VARCHAR(100) PRIMARY KEY,
-                    `setting_value` TEXT NULL,
-                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-                $this->db->execute();
                 $this->db->query("INSERT INTO system_settings (setting_key, setting_value) VALUES ('rbac_schema_version', :v)
                                   ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
                 $this->db->bind(':v', self::SCHEMA_VERSION);
@@ -387,6 +402,36 @@ class RolePermission
     }
 
     /**
+     * علامة إنجاز خطوة ترحيل واحدة في system_settings. وجودها يعني أن
+     * الخطوة نُفذت بنجاح من قبل، فلا تُعاد أبداً مهما فشل ختم النسخة أو
+     * رُفعت نسخة البنية لاحقاً — وإلا عاد منحٌ أزاله المشرف يدوياً.
+     */
+    private function migrationDone(string $name): bool
+    {
+        try {
+            $this->db->query("SELECT setting_value FROM system_settings WHERE setting_key = :k LIMIT 1");
+            $this->db->bind(':k', 'rbac_migration_' . $name);
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function markMigrationDone(string $name): bool
+    {
+        try {
+            $this->db->query("INSERT INTO system_settings (setting_key, setting_value) VALUES (:k, '1')
+                              ON DUPLICATE KEY UPDATE setting_value = '1'");
+            $this->db->bind(':k', 'rbac_migration_' . $name);
+            $this->db->execute();
+            return true;
+        } catch (Throwable $e) {
+            error_log('[RolePermission markMigrationDone] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * وحدة المعامل (أُضيفت لاحقاً): زراعة مفاتيحها في كتالوج الصلاحيات
      * ومنح الافتراضي للأدوار الجاهزة فقط إن لم يكن للدور أي صلاحية معامل
      * مسبقاً، حتى لا نطمس تخصيصاً يدوياً سابقاً.
@@ -407,6 +452,11 @@ class RolePermission
                 $this->db->query("INSERT IGNORE INTO `permissions` ({$names}) VALUES ({$vals})");
                 foreach ($fields as $k => $v) $this->db->bind(':' . $k, $v);
                 $this->db->execute();
+            }
+            // المنح مرة واحدة فقط: علامة الإنجاز، أو نسخة سابقة وصلت v3
+            // (المعامل دخلت عندها)، أو تثبيت جديد زرع الافتراضي أصلاً
+            if ($this->migrationDone('labs_grants') || $this->priorSchemaVersion >= 3 || $this->freshSeed) {
+                return $this->markMigrationDone('labs_grants');
             }
             $grants = [
                 'manager'       => ['labs.view', 'labs.create', 'labs.edit', 'labs.delete'],
@@ -430,7 +480,7 @@ class RolePermission
                 }
             }
             self::$permCache = [];
-            return true;
+            return $this->markMigrationDone('labs_grants');
         } catch (Throwable $e) {
             error_log('[RolePermission ensureLabsPermissions] ' . $e->getMessage());
             return false;
@@ -458,9 +508,77 @@ class RolePermission
                 }
             }
 
+            // وراثة المنح مرة واحدة لكل مفتاح، وقبل إدخاله الكتالوج:
+            // مفتاح جديد ← المفتاح الذي كان يحكم الميزة فعلياً.
+            // لا وراثة إن وُجدت علامة إنجاز المفتاح، أو كان المفتاح موجوداً
+            // أصلاً بجدول permissions (ورث بتشغيل سابق حتى لو فشل الختم)،
+            // أو وصلت النسخة السابقة لنسخة إدخاله، أو هذا تثبيت جديد زرع
+            // الافتراضي. بهذا لا تعيد إعادة التشغيل منحاً أزاله المشرف،
+            // ولا يرث الفني reports.actions من reports.view التي أخذها بـv6.
+            $inherit = [
+                // المفتاح الجديد => [المفتاح القديم, نسخة الإدخال]
+                'device_types.view'   => ['assets.view', 4],
+                'device_types.create' => ['assets.create', 4],
+                'device_types.edit'   => ['assets.edit', 4],
+                'device_types.delete' => ['assets.delete', 4],
+                'reports.actions'     => ['reports.view', 4],
+                'reports.create'      => ['reports.export', 5],
+                'users.requests'      => ['users.edit', 4],
+                'settings.backup'     => ['settings.edit', 4],
+            ];
+            $this->db->query("SELECT perm_key FROM `permissions`");
+            $existingKeys = array_map(
+                fn($r) => (string)(is_object($r) ? ($r->perm_key ?? '') : ($r['perm_key'] ?? '')),
+                $this->db->resultSet() ?: []
+            );
+            $inheritOk = true;
+            $failedKeys = [];
+            foreach ($inherit as $newKey => [$oldKey, $introducedIn]) {
+                $marker = 'inherit_' . str_replace('.', '_', $newKey);
+                if ($this->migrationDone($marker)
+                    || in_array($newKey, $existingKeys, true)
+                    || $this->priorSchemaVersion >= $introducedIn
+                    || $this->freshSeed) {
+                    if (!$this->markMigrationDone($marker)) {
+                        $inheritOk = false;
+                    }
+                    continue;
+                }
+                try {
+                    $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
+                                      SELECT role_slug, :new_key FROM role_permissions WHERE perm_key = :old_key");
+                    $this->db->bind(':new_key', $newKey);
+                    $this->db->bind(':old_key', $oldKey);
+                    $this->db->execute();
+
+                    // الاستثناءات الفردية أيضاً، حتى لا يتسرب منح/سحب قديم
+                    $this->db->query("INSERT IGNORE INTO user_permissions
+                                        (user_id, perm_key, effect, expires_at, reason, granted_by)
+                                      SELECT user_id, :new_key, effect, expires_at, reason, granted_by
+                                      FROM user_permissions WHERE perm_key = :old_key");
+                    $this->db->bind(':new_key', $newKey);
+                    $this->db->bind(':old_key', $oldKey);
+                    $this->db->execute();
+
+                    if (!$this->markMigrationDone($marker)) {
+                        $inheritOk = false;
+                        $failedKeys[] = $newKey;
+                    }
+                } catch (Throwable $e) {
+                    // فشل جزئي بالوراثة: لا علامة ولا ختم، والمفتاح لا
+                    // يدخل الكتالوج حتى تنجح المحاولة التالية كاملة
+                    $inheritOk = false;
+                    $failedKeys[] = $newKey;
+                    error_log('[RolePermission ensureCatalogPermissions inherit] ' . $e->getMessage());
+                }
+            }
+
             foreach (self::modulesCatalog() as $mod => $def) {
                 $dangerList = $def['danger'] ?? [];
                 foreach (array_merge($def['crud'], $def['special']) as $act => $lbl) {
+                    if (in_array("{$mod}.{$act}", $failedKeys, true)) {
+                        continue;
+                    }
                     $fields = ['perm_key' => "{$mod}.{$act}", 'module' => $mod, 'label_ar' => $lbl];
                     if (in_array('action_key', $cols, true)) $fields['action_key'] = $act;
                     if (in_array('is_dangerous', $cols, true)) $fields['is_dangerous'] = in_array($act, $dangerList, true) ? 1 : 0;
@@ -477,40 +595,6 @@ class RolePermission
                 }
             }
 
-            // وراثة المنح: مفتاح جديد ← المفتاح الذي كان يحكم الميزة
-            $inherit = [
-                'device_types.view'   => 'assets.view',
-                'device_types.create' => 'assets.create',
-                'device_types.edit'   => 'assets.edit',
-                'device_types.delete' => 'assets.delete',
-                'reports.actions'     => 'reports.view',
-                'reports.create'      => 'reports.export',
-                'users.requests'      => 'users.edit',
-                'settings.backup'     => 'settings.edit',
-            ];
-            $inheritOk = true;
-            foreach ($inherit as $newKey => $oldKey) {
-                $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
-                                  SELECT role_slug, :new_key FROM role_permissions WHERE perm_key = :old_key");
-                $this->db->bind(':new_key', $newKey);
-                $this->db->bind(':old_key', $oldKey);
-                $this->db->execute();
-
-                // الاستثناءات الفردية أيضاً، حتى لا يتسرب منح/سحب قديم
-                try {
-                    $this->db->query("INSERT IGNORE INTO user_permissions
-                                        (user_id, perm_key, effect, expires_at, reason, granted_by)
-                                      SELECT user_id, :new_key, effect, expires_at, reason, granted_by
-                                      FROM user_permissions WHERE perm_key = :old_key");
-                    $this->db->bind(':new_key', $newKey);
-                    $this->db->bind(':old_key', $oldKey);
-                    $this->db->execute();
-                } catch (Throwable $e) {
-                    // فشل جزئي بالوراثة: لا ختم، تُعاد المحاولة بالطلب التالي
-                    $inheritOk = false;
-                    error_log('[RolePermission ensureCatalogPermissions inherit] ' . $e->getMessage());
-                }
-            }
             self::$permCache = [];
             return $inheritOk;
         } catch (Throwable $e) {
@@ -529,6 +613,11 @@ class RolePermission
     private function ensureOfficialReportsPermissionV6(): bool
     {
         try {
+            // مرة واحدة فقط: إعادة التشغيل كانت ستحذف منحاً يدوياً لاحقاً
+            // للمدقق، وتعيد منح الفني ما أزاله المشرف
+            if ($this->migrationDone('official_reports_v6') || $this->priorSchemaVersion >= 6 || $this->freshSeed) {
+                return $this->markMigrationDone('official_reports_v6');
+            }
             $this->db->query("DELETE FROM role_permissions
                               WHERE perm_key = 'reports.create'
                                 AND role_slug IN ('auditor', 'stock_auditor', 'storekeeper', 'user')");
@@ -541,9 +630,32 @@ class RolePermission
                 $this->db->execute();
             }
             self::$permCache = [];
-            return true;
+            return $this->markMigrationDone('official_reports_v6');
         } catch (Throwable $e) {
             error_log('[RolePermission ensureOfficialReportsPermissionV6] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * ترحيل v7: إزالة reports.actions من الفني مرة واحدة. ليست بافتراضي
+     * الفني، لكن إعادة تشغيل وراثة v4 بعد منح الفني reports.view بـv6
+     * كانت تمنحها له. العلامة تمنع تكرار الحذف لو منحها المشرف لاحقاً
+     * عن قصد. الاستثناءات الفردية لا تُمس.
+     */
+    private function ensureTechnicianNoActionsLogV7(): bool
+    {
+        try {
+            if ($this->migrationDone('technician_no_actions_v7') || $this->freshSeed) {
+                return $this->markMigrationDone('technician_no_actions_v7');
+            }
+            $this->db->query("DELETE FROM role_permissions
+                              WHERE perm_key = 'reports.actions' AND role_slug = 'technician'");
+            $this->db->execute();
+            self::$permCache = [];
+            return $this->markMigrationDone('technician_no_actions_v7');
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureTechnicianNoActionsLogV7] ' . $e->getMessage());
             return false;
         }
     }
@@ -755,8 +867,11 @@ class RolePermission
             $this->db->execute();
         }
 
-        // 3) زراعة صلاحيات كل دور جاهز (خريطة واحدة موحدة)
-        $this->seedDefaultRolePermissions();
+        // 3) زراعة صلاحيات كل دور جاهز (خريطة واحدة موحدة) — بالتثبيت
+        //    الجديد فقط، حتى لا نطمس منحاً موجودة أصلاً بقاعدة قديمة
+        if ($this->freshSeed) {
+            $this->seedDefaultRolePermissions();
+        }
     }
 
     public function getRoles(): array

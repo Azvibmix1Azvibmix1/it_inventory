@@ -272,7 +272,7 @@ if (defined('APPROOT')) {
 
   <?php if (function_exists('flash')) { flash('profile_msg'); flash('access_denied'); } ?>
 
-  <form method="POST" enctype="multipart/form-data" autocomplete="off">
+  <form method="POST" enctype="multipart/form-data" autocomplete="off" id="profileForm">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
     <div class="row g-3">
@@ -335,8 +335,8 @@ if (defined('APPROOT')) {
             <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
               <span class="fw-bold"><i class="bi bi-translate ms-1 text-primary"></i> <?= t('users_profile_language') ?></span>
               <div class="btn-group" role="group" aria-label="<?= t('users_profile_language') ?>">
-                <a href="<?= h($langUrlFor('ar')) ?>" class="btn btn-soft <?= $profileLang === 'ar' ? 'btn-primary' : 'btn-light border' ?>"><?= t('users_profile_lang_ar') ?></a>
-                <a href="<?= h($langUrlFor('en')) ?>" class="btn btn-soft <?= $profileLang === 'en' ? 'btn-primary' : 'btn-light border' ?>"><?= t('users_profile_lang_en') ?></a>
+                <a href="<?= h($langUrlFor('ar')) ?>" data-profile-lang-link class="btn btn-soft <?= $profileLang === 'ar' ? 'btn-primary' : 'btn-light border' ?>"><?= t('users_profile_lang_ar') ?></a>
+                <a href="<?= h($langUrlFor('en')) ?>" data-profile-lang-link class="btn btn-soft <?= $profileLang === 'en' ? 'btn-primary' : 'btn-light border' ?>"><?= t('users_profile_lang_en') ?></a>
               </div>
             </div>
             <input type="hidden" name="lang" value="<?= h($profileLang) ?>">
@@ -421,6 +421,61 @@ function previewFile(input) {
   };
   reader.readAsDataURL(file);
 }
+
+// تبديل اللغة يعيد تحميل الصفحة: نحفظ تعديلات الحقول النصية غير
+// المحفوظة ونستعيدها بعد التبديل، ونحذّر لو فيه كلمة مرور أو صورة
+// جديدة لأنها لا تُحفظ بالمسودة
+(function () {
+  var form = document.getElementById('profileForm');
+  if (!form) return;
+  var KEY = 'uj_profile_draft';
+  var fields = ['name', 'email', 'phone'];
+  function fieldEl(name) { return form.querySelector('[name="' + name + '"]'); }
+
+  try {
+    var draft = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+    if (draft) {
+      sessionStorage.removeItem(KEY);
+      var restored = false;
+      fields.forEach(function (name) {
+        var el = fieldEl(name);
+        if (el && typeof draft[name] === 'string' && el.value !== draft[name]) {
+          el.value = draft[name];
+          restored = true;
+        }
+      });
+      if (restored) {
+        var note = document.createElement('div');
+        note.className = 'alert alert-info flash-banner';
+        note.setAttribute('role', 'status');
+        note.textContent = <?= json_encode(t('users_profile_draft_restored'), JSON_UNESCAPED_UNICODE) ?>;
+        form.parentNode.insertBefore(note, form);
+      }
+    }
+  } catch (e) {}
+
+  form.addEventListener('submit', function () {
+    try { sessionStorage.removeItem(KEY); } catch (e) {}
+  });
+
+  document.querySelectorAll('[data-profile-lang-link]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      var pass = fieldEl('new_password');
+      var avatar = document.getElementById('avatarUpload');
+      var sensitiveDirty = (pass && pass.value !== '') || (avatar && avatar.files && avatar.files.length > 0);
+      if (sensitiveDirty && !window.confirm(<?= json_encode(t('users_profile_lang_unsaved_warn'), JSON_UNESCAPED_UNICODE) ?>)) {
+        e.preventDefault();
+        return;
+      }
+      var draft = {};
+      fields.forEach(function (name) {
+        var el = fieldEl(name);
+        if (el) draft[name] = el.value;
+      });
+      try { sessionStorage.setItem(KEY, JSON.stringify(draft)); } catch (err) {}
+    });
+  });
+})();
 
 // مزامنة زر الوضع الليلي ببطاقة التفضيلات مع الثيم الفعلي
 // (التبديل نفسه يتم بسكربت الفوتر على #themeToggle، وهنا نعكس الحالة فقط)

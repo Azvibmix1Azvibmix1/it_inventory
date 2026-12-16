@@ -276,6 +276,7 @@ document.addEventListener('DOMContentLoaded', function () {
       'import.commit' => t('actions_perm_import_commit'),
       'reports.view' => t('actions_perm_reports_view'),
       'reports.export' => t('actions_perm_reports_export'),
+      'reports.create' => t('actions_perm_reports_create'),
       'locations.view' => t('actions_perm_locations_view'),
       'locations.create' => t('actions_perm_locations_create'),
       'locations.edit' => t('actions_perm_locations_edit'),
