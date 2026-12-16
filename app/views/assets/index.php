@@ -287,7 +287,7 @@ $statusOptions = [
       <a class="nav-link <?= $viewMode === 'catalog' ? 'active' : '' ?>"
          href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'cq' => $sharedQ !== '' ? $sharedQ : null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
         <i class="bi bi-collection ms-1"></i> <?= t('specs_tab_catalog') ?>
-        <span class="badge rounded-pill <?= $viewMode === 'catalog' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= (int)($sharedQ !== '' ? $specsMatch : $specsTotal) ?></span>
+        <span class="badge rounded-pill <?= $viewMode === 'catalog' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= (int)$specsMatch ?></span>
       </a>
     </li>
     <?php endif; ?>
@@ -450,6 +450,7 @@ $statusOptions = [
           <option value=""><?= t('specs_filter_usage') ?></option>
           <option value="labs" <?= ($catalogFilters['usage'] ?? '') === 'labs' ? 'selected' : '' ?>><?= t('specs_usage_labs_only') ?></option>
           <option value="assets" <?= ($catalogFilters['usage'] ?? '') === 'assets' ? 'selected' : '' ?>><?= t('specs_usage_assets_only') ?></option>
+          <option value="classrooms" <?= ($catalogFilters['usage'] ?? '') === 'classrooms' ? 'selected' : '' ?>><?= t('specs_usage_classrooms_only') ?></option>
           <option value="unused" <?= ($catalogFilters['usage'] ?? '') === 'unused' ? 'selected' : '' ?>><?= t('specs_usage_unused') ?></option>
         </select>
         <button class="btn btn-outline-secondary btn-soft" type="button"

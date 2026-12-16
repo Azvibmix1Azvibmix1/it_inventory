@@ -122,11 +122,8 @@ class AssetsController extends Controller
       }
       $allSpecs = $this->loadSpecs('');
       $specsTotal = count($allSpecs);
-      $specsMatch = $catalogQ === '' ? $specsTotal
-        : count($this->filterSpecs($allSpecs, array_merge($catalogFilters, [
-            'brand' => '', 'ram' => '', 'os' => '', 'cpu' => '', 'gpu' => '',
-            'storage' => '', 'campus' => '', 'usage' => '', 'tier' => '',
-          ])));
+      // عدّاد التبويب يطابق النتائج المعروضة فعلاً بكل الفلاتر النشطة
+      $specsMatch = count($this->filterSpecs($allSpecs, $catalogFilters));
       $specsOk = $this->deviceSpecModel() !== null;
     }
     if ($viewMode === 'catalog') {
@@ -1000,7 +997,7 @@ class AssetsController extends Controller
       $v = isset($src[$k]) && is_scalar($src[$k]) ? trim((string)$src[$k]) : '';
       if ($v !== '') $params[$k] = mb_substr($v, 0, 190);
     }
-    if (isset($params['cusage']) && !in_array($params['cusage'], ['labs', 'assets', 'unused'], true)) {
+    if (isset($params['cusage']) && !in_array($params['cusage'], ['labs', 'assets', 'classrooms', 'unused'], true)) {
       unset($params['cusage']);
     }
     if (isset($params['ctier']) && !in_array($params['ctier'], ['modern', 'mid', 'old', 'unknown'], true)) {
@@ -1221,9 +1218,12 @@ class AssetsController extends Controller
         if ($tier !== $f['tier']) return false;
       }
       $usage = $f['usage'] ?? '';
-      if ($usage === 'labs' && (int)($sp->groups_count ?? 0) <= 0) return false;
+      if ($usage === 'labs' && (int)($sp->devices_count ?? 0) <= 0) return false;
       if ($usage === 'assets' && (int)($sp->assets_count ?? 0) <= 0) return false;
-      if ($usage === 'unused' && ((int)($sp->groups_count ?? 0) > 0 || (int)($sp->assets_count ?? 0) > 0)) return false;
+      if ($usage === 'classrooms' && (int)($sp->classroom_devices ?? 0) <= 0) return false;
+      if ($usage === 'unused' && ((int)($sp->devices_count ?? 0) > 0
+          || (int)($sp->assets_count ?? 0) > 0
+          || (int)($sp->classroom_devices ?? 0) > 0)) return false;
       return true;
     }));
     return $this->sortSpecs($filtered, (string)($f['sort'] ?? 'name'));
@@ -1243,8 +1243,9 @@ class AssetsController extends Controller
         // غير المصنفة أخيراً
         'tier'  => ($model && method_exists($model, 'tierFor'))
           ? ($model->tierFor($sp)['score'] ?? -1) : -1,
+        // نفس مجموع «أين يستخدم؟» المعروض: معامل + أصول + قاعات
         'usage' => (int)($sp->devices_count ?? 0) + (int)($sp->assets_count ?? 0)
-          + (int)($sp->groups_count ?? 0),
+          + (int)($sp->classroom_devices ?? 0),
         'ram'   => $this->ramSizeGb((string)($sp->ram ?? '')),
         default => 0,
       };

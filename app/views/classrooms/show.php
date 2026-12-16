@@ -13,6 +13,9 @@ $statusBadge = [
     'missing'           => 'bg-danger-subtle text-danger',
     'damaged'           => 'bg-danger-subtle text-danger',
 ];
+$specs     = $data['specs'] ?? [];
+$specNames = [];
+foreach ($specs as $sp) { $specNames[(int)$sp->id] = (string)$sp->name; }
 $placeParts = array_filter([
     trim((string)$room->campus),
     trim((string)$room->building),
@@ -140,7 +143,11 @@ $placeParts = array_filter([
                     </span>
                   <?php endif; ?>
                 </td>
-                <td><?= htmlspecialchars((string)($item->brand_model ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                <td><?= htmlspecialchars((string)($item->brand_model ?: '-'), ENT_QUOTES, 'UTF-8') ?>
+                  <?php if (!empty($item->spec_id) && isset($specNames[(int)$item->spec_id])): ?>
+                    <div class="small text-muted"><?= t('classrooms_device_type') ?>: <?= htmlspecialchars($specNames[(int)$item->spec_id], ENT_QUOTES, 'UTF-8') ?></div>
+                  <?php endif; ?>
+                </td>
                 <td dir="ltr" class="text-start"><?= htmlspecialchars((string)($item->serial ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="text-center text-nowrap">
                   <?php if ($canTicket && (string)$item->status !== 'working'): ?>
@@ -157,6 +164,7 @@ $placeParts = array_filter([
                             data-item-quantity="<?= (int)$item->quantity ?>"
                             data-item-status="<?= htmlspecialchars((string)$item->status, ENT_QUOTES, 'UTF-8') ?>"
                             data-item-brand="<?= htmlspecialchars((string)$item->brand_model, ENT_QUOTES, 'UTF-8') ?>"
+                            data-item-spec="<?= (int)($item->spec_id ?? 0) ?>"
                             data-item-serial="<?= htmlspecialchars((string)$item->serial, ENT_QUOTES, 'UTF-8') ?>"
                             data-item-notes="<?= htmlspecialchars((string)($item->notes ?? ''), ENT_QUOTES, 'UTF-8') ?>">
                       <i class="bi bi-pencil"></i>
@@ -221,6 +229,15 @@ $placeParts = array_filter([
               <?php endforeach; ?>
             </select>
           </div>
+          <div class="col-md-12">
+            <label class="form-label fw-bold"><?= t('classrooms_device_type') ?></label>
+            <select name="spec_id" id="itemFormSpec" class="form-select">
+              <option value="0"><?= t('classrooms_device_type_none') ?></option>
+              <?php foreach ($specs as $sp): ?>
+                <option value="<?= (int)$sp->id ?>" data-spec-name="<?= htmlspecialchars((string)$sp->name, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)$sp->name, ENT_QUOTES, 'UTF-8') ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
           <div class="col-md-6">
             <label class="form-label fw-bold"><?= t('classrooms_brand_model') ?></label>
             <input type="text" name="brand_model" id="itemFormBrand" class="form-control" maxlength="190">
@@ -253,6 +270,14 @@ $placeParts = array_filter([
     customInput.required = isCustom;
   }
   typeSelect.addEventListener('change', syncCustom);
+  var specSelectEl = document.getElementById('itemFormSpec');
+  if (specSelectEl) specSelectEl.addEventListener('change', function () {
+    var opt = specSelectEl.options[specSelectEl.selectedIndex];
+    var brandInput = document.getElementById('itemFormBrand');
+    if (opt && opt.dataset.specName && brandInput && !brandInput.value) {
+      brandInput.value = opt.dataset.specName;
+    }
+  });
   document.getElementById('itemFormModal')?.addEventListener('show.bs.modal', function (e) {
     var b = e.relatedTarget;
     var isEdit = b && b.dataset.itemId;
@@ -268,6 +293,8 @@ $placeParts = array_filter([
     document.getElementById('itemFormQuantity').value = isEdit ? (b.dataset.itemQuantity || 0) : 1;
     document.getElementById('itemFormStatus').value = isEdit ? (b.dataset.itemStatus || 'working') : 'working';
     document.getElementById('itemFormBrand').value = isEdit ? (b.dataset.itemBrand || '') : '';
+    var specSelect = document.getElementById('itemFormSpec');
+    if (specSelect) specSelect.value = isEdit ? (b.dataset.itemSpec || 0) : 0;
     document.getElementById('itemFormSerial').value = isEdit ? (b.dataset.itemSerial || '') : '';
     document.getElementById('itemFormNotes').value = isEdit ? (b.dataset.itemNotes || '') : '';
     document.getElementById('itemFormTitle').textContent =
