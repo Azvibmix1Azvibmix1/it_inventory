@@ -36,7 +36,8 @@ class AssetsController extends Controller
   {
     requireCan('assets.view', 'dashboard/index');
 
-    $q               = trim($_GET['q'] ?? '');
+    // بحث موحّد: نفس الكلمة تبحث بالأجهزة والأنواع معاً (q أو cq)
+    $q               = trim((string)($_GET['q'] ?? ($_GET['cq'] ?? '')));
     $status          = trim($_GET['status'] ?? '');
     $type            = trim($_GET['type'] ?? '');
     $locationId      = isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0;
@@ -103,10 +104,25 @@ class AssetsController extends Controller
     $catalogPresets = [];
     $specOptions = ['brand' => [], 'ram' => [], 'os' => [], 'campus' => []];
     $specsOk   = false;
-    if ($viewMode === 'catalog') {
-      // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
-      $this->syncSpecCatalog();
+    $specsTotal = 0;
+    $specsMatch = 0;
+    $specAssets = [];
+    $canViewSpec = !function_exists('can') || can('device_types.view');
+    if ($canViewSpec) {
+      if ($viewMode === 'catalog') {
+        // مزامنة بطاقات مجموعات المعامل أولاً (محمية: لا تكسر الصفحة أبداً)
+        $this->syncSpecCatalog();
+      }
       $allSpecs = $this->loadSpecs('');
+      $specsTotal = count($allSpecs);
+      $specsMatch = $catalogQ === '' ? $specsTotal
+        : count($this->filterSpecs($allSpecs, array_merge($catalogFilters, [
+            'brand' => '', 'ram' => '', 'os' => '', 'cpu' => '', 'gpu' => '',
+            'storage' => '', 'campus' => '', 'usage' => '', 'tier' => '',
+          ])));
+      $specsOk = $this->deviceSpecModel() !== null;
+    }
+    if ($viewMode === 'catalog') {
       $specOptions = $this->specFilterOptions($allSpecs);
       if (!function_exists('can') || can('device_types.edit')) {
         $specModel = $this->deviceSpecModel();
@@ -116,7 +132,21 @@ class AssetsController extends Controller
       }
       $specs   = $this->filterSpecs($allSpecs, $catalogFilters);
       $catalogPresets = $this->loadCatalogPresets();
-      $specsOk = $this->deviceSpecModel() !== null;
+      // الأجهزة الفردية لكل نوع (ضمن نطاق المستخدم) لمودال تفاصيل النوع
+      $scopedAssets = method_exists($this->assetModel, 'getAssetsFiltered')
+        ? $this->assetModel->getAssetsFiltered([], $allowedLocationIds) : [];
+      foreach ((array)$scopedAssets as $sa) {
+        $sid = (int)($sa->spec_id ?? 0);
+        if ($sid <= 0) continue;
+        $specAssets[$sid][] = [
+          'id' => (int)($sa->id ?? 0),
+          'tag' => (string)($sa->asset_tag ?? ''),
+          'serial' => (string)($sa->serial_no ?? ''),
+          'location' => (string)($sa->location_name ?? ''),
+          'assigned' => (string)($sa->assigned_name ?? ''),
+          'status' => (string)($sa->status ?? ''),
+        ];
+      }
       $specModel = $this->deviceSpecModel();
       if ($specModel && method_exists($specModel, 'tierSummary')) {
         try { $tierSummary = $specModel->tierSummary($allSpecs); } catch (Throwable $e) { $tierSummary = []; }
@@ -145,6 +175,11 @@ class AssetsController extends Controller
       'similar_groups'  => $similarGroups,
       'tier_summary'    => $tierSummary,
       'catalog_presets' => $catalogPresets,
+      'assets_total'    => count($assets),
+      'specs_total'     => $specsTotal,
+      'specs_match'     => $specsMatch,
+      'spec_assets'     => $specAssets,
+      'shared_q'        => $q,
     ];
 
     $this->view('assets/index', $data);
@@ -300,13 +335,22 @@ class AssetsController extends Controller
       return;
     }
 
-    // GET: يولّد Tag جاهز للفورم
+    // GET: يولّد Tag جاهز للفورم — ومع ?spec_id= تتعبأ المواصفات من النوع
+    $prefillSpec = null;
+    $prefillSpecId = isset($_GET['spec_id']) ? (int)$_GET['spec_id'] : 0;
+    if ($prefillSpecId > 0) {
+      $sm = $this->deviceSpecModel();
+      if ($sm && method_exists($sm, 'getById')) {
+        try { $prefillSpec = $sm->getById($prefillSpecId); } catch (Throwable $e) { $prefillSpec = null; }
+      }
+      if (!$prefillSpec) $prefillSpecId = 0;
+    }
     $data = [
       'asset_tag'          => $this->generateUniqueAssetTag(),
       'serial_no'          => '',
-      'brand'              => '',
-      'model'              => '',
-      'type'               => '',
+      'brand'              => $prefillSpec ? (string)($prefillSpec->brand ?? '') : '',
+      'model'              => $prefillSpec ? (string)($prefillSpec->name ?? '') : '',
+      'type'               => $prefillSpec ? ((string)($prefillSpec->type ?? '') !== '' ? (string)$prefillSpec->type : 'Desktop') : '',
       'location_id'        => '',
       'assigned_to'        => '',
       'users_list'         => $users_list,
@@ -314,9 +358,14 @@ class AssetsController extends Controller
       'can_assign_custody' => $canAssignCustody,
       'asset_err'          => '',
       'specs'              => $this->loadSpecs(''),
-      'spec_id'            => '',
-      'cpu' => '', 'gpu' => '', 'ram' => '', 'storage' => '',
-      'psu' => '', 'os' => '', 'network' => '',
+      'spec_id'            => $prefillSpecId > 0 ? $prefillSpecId : '',
+      'cpu' => $prefillSpec ? (string)($prefillSpec->cpu ?? '') : '',
+      'gpu' => $prefillSpec ? (string)($prefillSpec->gpu ?? '') : '',
+      'ram' => $prefillSpec ? (string)($prefillSpec->ram ?? '') : '',
+      'storage' => $prefillSpec ? (string)($prefillSpec->storage ?? '') : '',
+      'psu' => $prefillSpec ? (string)($prefillSpec->psu ?? '') : '',
+      'os' => $prefillSpec ? (string)($prefillSpec->os ?? '') : '',
+      'network' => $prefillSpec ? (string)($prefillSpec->network ?? '') : '',
     ];
 
     $this->view('assets/add', $data);
@@ -1131,6 +1180,8 @@ class AssetsController extends Controller
         $hay = mb_strtolower(implode(' ', [
           (string)($sp->name ?? ''), (string)($sp->brand ?? ''), (string)($sp->type ?? ''),
           (string)($sp->cpu ?? ''), (string)($sp->gpu ?? ''), (string)($sp->ram ?? ''),
+          (string)($sp->storage ?? ''), (string)($sp->os ?? ''), (string)($sp->network ?? ''),
+          (string)($sp->psu ?? ''), (string)($sp->notes ?? ''),
         ]));
         if (mb_strpos($hay, mb_strtolower($f['q'])) === false) return false;
       }
