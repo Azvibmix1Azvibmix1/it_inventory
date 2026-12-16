@@ -35,6 +35,7 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
     <div>
       <h1 class="page-title"><i class="bi bi-door-open text-primary"></i> <?= t('classrooms_title') ?></h1>
       <div class="page-sub"><?= t('classrooms_subtitle') ?></div>
+      <div class="page-sub small text-muted"><?= t('classrooms_readiness_hint') ?></div>
     </div>
     <div class="page-actions">
       <a href="index.php?page=classrooms/print<?= $exportSuffix ?>" target="_blank" class="btn btn-light border">
@@ -218,14 +219,14 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
                   <td class="small">
                     <?php
                       $issues = [];
-                      if ((int)$room->maintenance_qty > 0) {
-                          $issues[] = t('classrooms_issue_maintenance', ['count' => (int)$room->maintenance_qty]);
+                      if ((int)$room->maintenance_items > 0) {
+                          $issues[] = t('classrooms_issue_maintenance', ['count' => (int)$room->maintenance_items]);
                       }
-                      if ((int)$room->missing_qty > 0) {
-                          $issues[] = t('classrooms_issue_missing', ['count' => (int)$room->missing_qty]);
+                      if ((int)$room->missing_items > 0) {
+                          $issues[] = t('classrooms_issue_missing', ['count' => (int)$room->missing_items]);
                       }
-                      if ((int)$room->damaged_qty > 0) {
-                          $issues[] = t('classrooms_issue_damaged', ['count' => (int)$room->damaged_qty]);
+                      if ((int)$room->damaged_items > 0) {
+                          $issues[] = t('classrooms_issue_damaged', ['count' => (int)$room->damaged_items]);
                       }
                       echo $issues
                           ? '<span class="text-danger fw-bold">' . htmlspecialchars(implode(' · ', $issues), ENT_QUOTES, 'UTF-8') . '</span>'

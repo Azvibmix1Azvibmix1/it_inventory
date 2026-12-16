@@ -105,21 +105,23 @@ class Classroom
     }
 
     /**
-     * نسبة الجاهزية: كمية العناصر الشغالة من إجمالي الكميات.
+     * نسبة الجاهزية بالعناصر لا بالعدد: كل صف عنصر له نفس الوزن،
+     * فكراسي الطلاب (30) لا تغطي على بروجكتر أو كمبيوتر ناقص.
      * قاعة بلا عناصر = 0 (غير مجهزة بعد).
      */
-    public static function readiness(int $workingQty, int $totalQty): int
+    public static function readiness(int $workingItems, int $totalItems): int
     {
-        if ($totalQty <= 0) {
+        if ($totalItems <= 0) {
             return 0;
         }
-        return (int)round(max(0, min($workingQty, $totalQty)) * 100 / $totalQty);
+        return (int)round(max(0, min($workingItems, $totalItems)) * 100 / $totalItems);
     }
 
     /**
      * كل القاعات مع مجاميع عناصرها، مقيدة بنطاق المواقع:
-     * $allowedLocs = null كل المواقع | [] لا شيء (وضع «عهدتي فقط») |
-     * [ids] مواقع محددة وفروعها (تشمل موقع القاعة وموقع مقرها).
+     * $allowedLocs = null كل المواقع (يشمل وضع «عهدتي فقط» مثل المعامل،
+     * فهو نطاق عهدة/تذاكر لا يخفي القاعات) | [] لا شيء (مواقع محددة
+     * بدون اختيار) | [ids] مواقع محددة وفروعها.
      */
     public function getAll(string $q = '', string $campus = '', ?array $allowedLocs = null): array
     {
@@ -144,11 +146,12 @@ class Classroom
         }
         $sql = "SELECT c.*,
                        COUNT(i.id) AS items_count,
-                       COALESCE(SUM(i.quantity), 0) AS items_total,
-                       COALESCE(SUM(CASE WHEN i.status = 'working' THEN i.quantity ELSE 0 END), 0) AS working_qty,
-                       COALESCE(SUM(CASE WHEN i.status = 'needs_maintenance' THEN i.quantity ELSE 0 END), 0) AS maintenance_qty,
-                       COALESCE(SUM(CASE WHEN i.status = 'missing' THEN i.quantity ELSE 0 END), 0) AS missing_qty,
-                       COALESCE(SUM(CASE WHEN i.status = 'damaged' THEN i.quantity ELSE 0 END), 0) AS damaged_qty
+                       COUNT(i.id) AS items_total,
+                       COALESCE(SUM(i.quantity), 0) AS quantity_total,
+                       COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END), 0) AS working_items,
+                       COALESCE(SUM(CASE WHEN i.status = 'needs_maintenance' THEN 1 ELSE 0 END), 0) AS maintenance_items,
+                       COALESCE(SUM(CASE WHEN i.status = 'missing' THEN 1 ELSE 0 END), 0) AS missing_items,
+                       COALESCE(SUM(CASE WHEN i.status = 'damaged' THEN 1 ELSE 0 END), 0) AS damaged_items
                 FROM classrooms c
                 LEFT JOIN classroom_items i ON i.classroom_id = c.id"
             . ($where ? " WHERE " . implode(' AND ', $where) : "")
@@ -188,8 +191,9 @@ class Classroom
     {
         $this->db->query("SELECT c.*,
                                  COUNT(i.id) AS items_count,
-                                 COALESCE(SUM(i.quantity), 0) AS items_total,
-                                 COALESCE(SUM(CASE WHEN i.status = 'working' THEN i.quantity ELSE 0 END), 0) AS working_qty
+                                 COUNT(i.id) AS items_total,
+                                 COALESCE(SUM(i.quantity), 0) AS quantity_total,
+                                 COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END), 0) AS working_items
                           FROM classrooms c
                           LEFT JOIN classroom_items i ON i.classroom_id = c.id
                           WHERE c.id = :id GROUP BY c.id LIMIT 1");
@@ -416,20 +420,135 @@ class Classroom
         $out = [];
         try {
             $this->db->query("SELECT c.id AS classroom_id, c.location_id,
-                                     COALESCE(SUM(i.quantity),0) AS items_total,
-                                     COALESCE(SUM(CASE WHEN i.status = 'working' THEN i.quantity ELSE 0 END),0) AS working_qty
+                                     COUNT(i.id) AS items_total,
+                                     COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END),0) AS working_items
                               FROM classrooms c LEFT JOIN classroom_items i ON i.classroom_id = c.id
                               WHERE c.location_id IS NOT NULL
                               GROUP BY c.id, c.location_id");
             foreach ($this->db->resultSet() ?: [] as $r) {
                 $out[(int)$r->location_id] = [
                     'classroom_id' => (int)$r->classroom_id,
-                    'readiness' => self::readiness((int)$r->working_qty, (int)$r->items_total),
+                    'readiness' => self::readiness((int)$r->working_items, (int)$r->items_total),
                     'items_total' => (int)$r->items_total,
                 ];
             }
         } catch (Throwable $e) {}
         return $out;
+    }
+
+
+    // ---------- نطاق المواقع على مستوى المبنى/القاعة ----------
+
+    /** كل المواقع (id, parent_id, name_ar, type) لبناء الشجرة */
+    private function locationTree(): array
+    {
+        try {
+            $this->db->query("SELECT id, parent_id, name_ar, type FROM locations");
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /** معرفات شجرة موقع (هو وفروعه) */
+    public function locationSubtreeIds(int $rootId): array
+    {
+        if ($rootId <= 0) return [];
+        $children = [];
+        foreach ($this->locationTree() as $loc) {
+            $children[(int)($loc->parent_id ?? 0)][] = (int)$loc->id;
+        }
+        $out = [];
+        $queue = [$rootId];
+        while ($queue) {
+            $cur = array_shift($queue);
+            if (isset($out[$cur])) continue;
+            $out[$cur] = true;
+            foreach ($children[$cur] ?? [] as $child) {
+                $queue[] = $child;
+            }
+        }
+        return array_keys($out);
+    }
+
+    /**
+     * هل داخل هذا المقر أي موقع مصرح (المقر نفسه أو مبنى/قاعة تحته)؟
+     * نطاق على مستوى مبنى أو قاعة لا يمنع الإنشاء/التعديل/الاستيراد
+     * بمقره لمجرد أن جذر المقر نفسه ليس داخل النطاق.
+     */
+    public function campusHasAllowedLocation(string $campus, array $allowedLocs): bool
+    {
+        $campusLocId = $this->campusLocationId($campus);
+        if ($campusLocId === null || $allowedLocs === []) {
+            return false;
+        }
+        $allowed = array_map('intval', $allowedLocs);
+        if (in_array($campusLocId, $allowed, true)) {
+            return true;
+        }
+        return array_intersect($this->locationSubtreeIds($campusLocId), $allowed) !== [];
+    }
+
+    /**
+     * مواقع قاعات تدخل بنطاق مبنى: نطاق جذره مبنى (موقع وسيط تحت مقر)
+     * لا يشمل موقع القاعة لأنه فرع مباشر للمقر، فنطابق اسم المبنى
+     * مع حقل مبنى القاعة داخل نفس المقر.
+     */
+    public function classroomLocationIdsForBuildingScope(array $rootIds): array
+    {
+        $rootIds = array_values(array_filter(array_map('intval', $rootIds), fn($id) => $id > 0));
+        if ($rootIds === []) return [];
+        $tree = $this->locationTree();
+        $byId = [];
+        foreach ($tree as $loc) {
+            $byId[(int)$loc->id] = $loc;
+        }
+        $buildingScopes = []; // [campusName, buildingName]
+        foreach ($rootIds as $rootId) {
+            $node = $byId[$rootId] ?? null;
+            if (!$node || (int)($node->parent_id ?? 0) <= 0
+                || (string)($node->type ?? '') === 'Classroom') {
+                continue; // جذر مقر أو قاعة بعينها: التوسيع العادي يكفي
+            }
+            // الصعود لجذر المقر
+            $cur = $node;
+            $guard = 0;
+            while ((int)($cur->parent_id ?? 0) > 0 && isset($byId[(int)$cur->parent_id]) && $guard++ < 20) {
+                $cur = $byId[(int)$cur->parent_id];
+            }
+            $buildingScopes[] = [trim((string)$cur->name_ar), trim((string)$node->name_ar)];
+        }
+        if ($buildingScopes === []) return [];
+        $out = [];
+        try {
+            $this->db->query("SELECT location_id, campus, building FROM classrooms
+                              WHERE location_id IS NOT NULL");
+            foreach ($this->db->resultSet() ?: [] as $room) {
+                foreach ($buildingScopes as [$campusName, $buildingName]) {
+                    $roomBuilding = trim((string)($room->building ?? ''));
+                    if (trim((string)$room->campus) === $campusName && $roomBuilding !== ''
+                        && (mb_stripos($roomBuilding, $buildingName) !== false
+                            || mb_stripos($buildingName, $roomBuilding) !== false)) {
+                        $out[] = (int)$room->location_id;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable $e) {}
+        return array_values(array_unique($out));
+    }
+
+    /** عنصر مكرر بنفس القاعة + النوع + الرقم التسلسلي (لمنع الدهس الصامت) */
+    public function findDuplicateItem(int $classroomId, string $itemType, string $serial, int $excludeId = 0)
+    {
+        $this->db->query("SELECT * FROM classroom_items
+                          WHERE classroom_id = :cid AND item_type = :type AND serial = :serial
+                            AND id <> :exclude LIMIT 1");
+        $this->db->bind(':cid', $classroomId);
+        $this->db->bind(':type', mb_substr(trim($itemType), 0, 190));
+        $this->db->bind(':serial', mb_substr(trim($serial), 0, 190));
+        $this->db->bind(':exclude', $excludeId);
+        return $this->db->single() ?: null;
     }
 
     // ---------- عناصر القاعة ----------
@@ -463,7 +582,9 @@ class Classroom
 
     /**
      * إضافة عنصر أو تحديثه عند تطابق (القاعة + النوع + الرقم التسلسلي):
-     * إعادة استيراد نفس الملف تحدّث العدد والحالة بدل التكرار.
+     * إعادة استيراد نفس الملف تحدّث العدد والحالة بدل التكرار،
+     * والماركة/الملاحظات الفارغة بالملف لا تمسح الموجود.
+     * الإضافة اليدوية المكررة تُمنع بالكنترولر قبل الوصول هنا.
      */
     public function addItem(int $classroomId, array $d): int
     {
@@ -473,8 +594,8 @@ class Classroom
                           ON DUPLICATE KEY UPDATE
                             quantity = VALUES(quantity),
                             status = VALUES(status),
-                            brand_model = VALUES(brand_model),
-                            notes = VALUES(notes),
+                            brand_model = IF(VALUES(brand_model) = '', brand_model, VALUES(brand_model)),
+                            notes = IF(VALUES(notes) IS NULL OR VALUES(notes) = '', notes, VALUES(notes)),
                             id = LAST_INSERT_ID(id)");
         $this->db->bind(':cid', $classroomId);
         $this->bindItem($d);
