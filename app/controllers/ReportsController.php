@@ -689,30 +689,13 @@ class ReportsController extends Controller
     }
 
     /**
-     * مسار قرص آمن لمرفق تذكرة: uploads/tickets/ticket_<id>/<file> فقط،
-     * وداخل public/uploads/tickets فعلياً (realpath) حتى لا يُقرأ غيره.
+     * مسار قرص آمن لمرفق تذكرة: التخزين الخاص الجديد
+     * storage/tickets/ticket_<id>/<file> أو القديم uploads/tickets/...،
+     * باحتواء realpath داخل قاعدة التخزين (انظر OfficialReport).
      */
     private function officialResolveTicketAttachmentPath(string $path, int $ticketId): ?string
     {
-        $path = str_replace('\\', '/', trim($path));
-        $path = ltrim($path, '/');
-        if (strpos($path, 'public/') === 0) {
-            $path = substr($path, 7);
-        }
-        if (!preg_match('#^uploads/tickets/ticket_(\d+)/([A-Za-z0-9._-]+)$#', $path, $m)
-            || (int)$m[1] !== $ticketId
-            || basename($m[2]) !== $m[2]) {
-            return null;
-        }
-        $baseDir = dirname(APPROOT) . '/public/uploads/tickets/';
-        $realBase = realpath($baseDir);
-        $realFile = realpath($baseDir . 'ticket_' . $ticketId . '/' . $m[2]);
-        if ($realBase === false || $realFile === false
-            || strpos($realFile, rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) !== 0
-            || !is_file($realFile)) {
-            return null;
-        }
-        return $realFile;
+        return OfficialReport::resolveTicketAttachmentPath($path, $ticketId);
     }
 
     public function officialIndex()

@@ -9,6 +9,7 @@ class Ticket
     private static bool $hasLabsTable = false;
     private static bool $hasClassroomsTable = false;
     private static bool $hasTicketPlacesTable = false;
+    private static array $columnExistsCache = [];
 
     public function __construct()
     {
@@ -142,7 +143,7 @@ class Ticket
 
     /**
      * أماكن مجموعة تذاكر دفعة واحدة: [ticket_id => [place,...]]
-     * كل مكان: junction_id, place_type, place_id, status, name, campus, building, label
+     * كل مكان: junction_id, place_type, place_id, status, name, campus, building, location_id, label
      */
     public function getPlacesForTickets(array $ticketIds): array
     {
@@ -156,8 +157,10 @@ class Ticket
         }
         $labJoin = self::$hasLabsTable ? " LEFT JOIN labs lb ON tp.place_type = 'lab' AND lb.id = tp.place_id" : '';
         $roomJoin = self::$hasClassroomsTable ? " LEFT JOIN classrooms cr ON tp.place_type = 'classroom' AND cr.id = tp.place_id" : '';
-        $labCols = self::$hasLabsTable ? "lb.name AS lab_name, lb.campus AS lab_campus," : "NULL AS lab_name, NULL AS lab_campus,";
-        $roomCols = self::$hasClassroomsTable ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building" : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building";
+        $labLoc = (self::$hasLabsTable && $this->columnExists('labs', 'location_id')) ? "lb.location_id AS lab_location_id," : "NULL AS lab_location_id,";
+        $roomLoc = (self::$hasClassroomsTable && $this->columnExists('classrooms', 'location_id')) ? "cr.location_id AS classroom_location_id" : "NULL AS classroom_location_id";
+        $labCols = self::$hasLabsTable ? "lb.name AS lab_name, lb.campus AS lab_campus, {$labLoc}" : "NULL AS lab_name, NULL AS lab_campus, NULL AS lab_location_id,";
+        $roomCols = self::$hasClassroomsTable ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc}" : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id";
         try {
             $this->db->query("SELECT tp.id AS junction_id, tp.ticket_id, tp.place_type, tp.place_id, tp.status,
                                      {$labCols} {$roomCols}
@@ -180,6 +183,7 @@ class Ticket
             $label = trim($campus) !== '' ? trim($campus) . ' - ' : '';
             if (trim($building) !== '') $label .= trim($building) . ' - ';
             $label .= trim($name);
+            $locRaw = $isLab ? ($r->lab_location_id ?? null) : ($r->classroom_location_id ?? null);
             $map[(int)$r->ticket_id][] = (object)[
                 'junction_id' => (int)$r->junction_id,
                 'ticket_id' => (int)$r->ticket_id,
@@ -189,6 +193,7 @@ class Ticket
                 'name' => $name,
                 'campus' => $campus,
                 'building' => $building,
+                'location_id' => ($locRaw !== null && (int)$locRaw > 0) ? (int)$locRaw : null,
                 'label' => $label,
             ];
         }
@@ -208,7 +213,8 @@ class Ticket
                     $label .= trim((string)($t->lab_name ?? ('#' . (int)$t->lab_id)));
                     $places[] = (object)['junction_id' => null, 'ticket_id' => (int)$t->id, 'place_type' => 'lab',
                         'place_id' => (int)$t->lab_id, 'status' => 'pending', 'name' => (string)($t->lab_name ?? ''),
-                        'campus' => (string)($t->lab_campus ?? ''), 'building' => '', 'label' => $label];
+                        'campus' => (string)($t->lab_campus ?? ''), 'building' => '',
+                        'location_id' => !empty($t->lab_location_id) ? (int)$t->lab_location_id : null, 'label' => $label];
                 }
                 if (!empty($t->classroom_id)) {
                     $label = trim((string)($t->classroom_campus ?? '')) !== '' ? trim((string)$t->classroom_campus) . ' - ' : '';
@@ -216,7 +222,8 @@ class Ticket
                     $label .= trim((string)($t->classroom_name ?? ('#' . (int)$t->classroom_id)));
                     $places[] = (object)['junction_id' => null, 'ticket_id' => (int)$t->id, 'place_type' => 'classroom',
                         'place_id' => (int)$t->classroom_id, 'status' => 'pending', 'name' => (string)($t->classroom_name ?? ''),
-                        'campus' => (string)($t->classroom_campus ?? ''), 'building' => (string)($t->classroom_building ?? ''), 'label' => $label];
+                        'campus' => (string)($t->classroom_campus ?? ''), 'building' => (string)($t->classroom_building ?? ''),
+                        'location_id' => !empty($t->classroom_location_id) ? (int)$t->classroom_location_id : null, 'label' => $label];
                 }
             }
             $t->places = $places;
@@ -349,12 +356,14 @@ class Ticket
 
     private function placeSelectSql(): string
     {
+        $labLoc = $this->columnExists('labs', 'location_id') ? "lb.location_id AS lab_location_id," : "NULL AS lab_location_id,";
+        $roomLoc = $this->columnExists('classrooms', 'location_id') ? "cr.location_id AS classroom_location_id," : "NULL AS classroom_location_id,";
         $lab = (self::$hasLabColumn && self::$hasLabsTable)
-            ? "lb.name AS lab_name, lb.campus AS lab_campus,"
-            : "NULL AS lab_name, NULL AS lab_campus,";
+            ? "lb.name AS lab_name, lb.campus AS lab_campus, {$labLoc}"
+            : "NULL AS lab_name, NULL AS lab_campus, NULL AS lab_location_id,";
         $room = (self::$hasClassroomColumn && self::$hasClassroomsTable)
-            ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building,"
-            : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building,";
+            ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc}"
+            : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id,";
         $counts = self::$hasTicketPlacesTable
             ? "(SELECT COUNT(*) FROM ticket_places tp WHERE tp.ticket_id = t.id) AS places_total,"
               . " (SELECT COUNT(*) FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.status = 'done') AS places_done,"
@@ -381,6 +390,131 @@ class Ticket
         if (self::$hasLabColumn && self::$hasLabsTable) $sql .= " LEFT JOIN labs lb ON lb.id = t.lab_id";
         if (self::$hasClassroomColumn && self::$hasClassroomsTable) $sql .= " LEFT JOIN classrooms cr ON cr.id = t.classroom_id";
         return $sql;
+    }
+
+    /** وجود عمود بجدول (مخزّن مؤقتاً) — لحماية SQL النطاق من مخططات قديمة */
+    private function columnExists(string $table, string $column): bool
+    {
+        $key = $table . '.' . $column;
+        if (isset(self::$columnExistsCache[$key])) {
+            return self::$columnExistsCache[$key];
+        }
+        try {
+            $this->db->query('SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table
+                                AND COLUMN_NAME = :column LIMIT 1');
+            $this->db->bind(':table', $table);
+            $this->db->bind(':column', $column);
+            return self::$columnExistsCache[$key] = (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return self::$columnExistsCache[$key] = false;
+        }
+    }
+
+    /** قائمة placeholders مربوطة للمواقع المسموحة (مفاتيح فريدة لكل ظهور) */
+    private function allowedInList(array &$binds, string $prefix, string $tag, array $cleanLocs): string
+    {
+        $placeholders = [];
+        foreach ($cleanLocs as $idx => $lid) {
+            $key = ':' . $prefix . '_' . $tag . $idx;
+            $placeholders[] = $key;
+            $binds[$key] = $lid;
+        }
+        return implode(',', $placeholders);
+    }
+
+    /**
+     * شرط مطابقة مكان واحد (معمل/قاعة بالاسم المستعار $alias) لنطاق المواقع:
+     * location_id ضمن المسموح، أو اسم المقر (campus) يطابق اسم موقع مسموح
+     * (name_ar/name_en — بديل للأماكن غير المتزامنة مع locations)، وللقاعات
+     * أيضاً اسم المبنى أو «المبنى - القاعة» بشرط أن يكون الموقع الأب هو
+     * المقر نفسه، حتى لا تتسرب قاعة من مقر آخر يحمل مبناه الاسم نفسه.
+     * يرجع null إن لم يتوفر أي شرط (جداول/أعمدة ناقصة).
+     */
+    private function placeMatchSql(string $alias, bool $isClassroom, array &$binds, string $prefix, string $tag, array $cleanLocs): ?string
+    {
+        $table = $isClassroom ? 'classrooms' : 'labs';
+        $conds = [];
+        if ($this->columnExists($table, 'location_id')) {
+            $conds[] = "{$alias}.location_id IN (" . $this->allowedInList($binds, $prefix, $tag . 'l', $cleanLocs) . ')';
+        }
+        $locationsOk = $this->columnExists('locations', 'name_ar')
+            && $this->columnExists('locations', 'name_en')
+            && $this->columnExists('locations', 'parent_id');
+        if ($locationsOk && $this->columnExists($table, 'campus')) {
+            $cl = $prefix . '_' . $tag . 'cl';
+            $conds[] = "(TRIM({$alias}.campus) <> '' AND EXISTS (
+                SELECT 1 FROM locations {$cl}
+                WHERE {$cl}.id IN (" . $this->allowedInList($binds, $prefix, $tag . 'c', $cleanLocs) . ")
+                  AND (TRIM({$cl}.name_ar) = TRIM({$alias}.campus)
+                       OR TRIM({$cl}.name_en) = TRIM({$alias}.campus))))";
+            if ($isClassroom
+                && $this->columnExists('classrooms', 'building')
+                && $this->columnExists('classrooms', 'name')) {
+                $bl = $prefix . '_' . $tag . 'bl';
+                $bp = $prefix . '_' . $tag . 'bp';
+                $conds[] = "(TRIM({$alias}.building) <> '' AND TRIM({$alias}.campus) <> '' AND EXISTS (
+                    SELECT 1 FROM locations {$bl}
+                    JOIN locations {$bp} ON {$bp}.id = {$bl}.parent_id
+                    WHERE {$bl}.id IN (" . $this->allowedInList($binds, $prefix, $tag . 'b', $cleanLocs) . ")
+                      AND (TRIM({$bl}.name_ar) = TRIM({$alias}.building)
+                           OR TRIM({$bl}.name_en) = TRIM({$alias}.building)
+                           OR TRIM({$bl}.name_ar) = CONCAT(TRIM({$alias}.building), ' - ', TRIM({$alias}.name))
+                           OR TRIM({$bl}.name_en) = CONCAT(TRIM({$alias}.building), ' - ', TRIM({$alias}.name)))
+                      AND (TRIM({$bp}.name_ar) = TRIM({$alias}.campus)
+                           OR TRIM({$bp}.name_en) = TRIM({$alias}.campus))))";
+            }
+        }
+        return $conds === [] ? null : '(' . implode(' OR ', $conds) . ')';
+    }
+
+    /**
+     * شرط رؤية التذكرة (بالاسم المستعار t) عبر أي مكان مرتبط بها ضمن
+     * النطاق: جدول الربط ticket_places أو عمودا lab_id/classroom_id
+     * القديمين. الأسماء المستعارة داخل EXISTS مسبوقة بـ $prefix فلا
+     * تتصادم مع t/a/lb/cr في الاستعلام الخارجي. يرجع '' عند غياب
+     * جداول الأماكن كلها.
+     */
+    private function placeScopeSql(array &$binds, string $prefix, array $cleanLocs): string
+    {
+        $exists = [];
+        if (self::$hasTicketPlacesTable && self::$hasLabsTable) {
+            $tp = $prefix . '_tpl_tp';
+            $pl = $prefix . '_tpl';
+            $match = $this->placeMatchSql($pl, false, $binds, $prefix, 'tpl', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
+                    JOIN labs {$pl} ON {$pl}.id = {$tp}.place_id
+                    WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type = 'lab' AND {$match})";
+            }
+        }
+        if (self::$hasTicketPlacesTable && self::$hasClassroomsTable) {
+            $tp = $prefix . '_tpc_tp';
+            $pl = $prefix . '_tpc';
+            $match = $this->placeMatchSql($pl, true, $binds, $prefix, 'tpc', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
+                    JOIN classrooms {$pl} ON {$pl}.id = {$tp}.place_id
+                    WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type = 'classroom' AND {$match})";
+            }
+        }
+        if (self::$hasLabColumn && self::$hasLabsTable) {
+            $pl = $prefix . '_ll';
+            $match = $this->placeMatchSql($pl, false, $binds, $prefix, 'll', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM labs {$pl}
+                    WHERE {$pl}.id = t.lab_id AND {$match})";
+            }
+        }
+        if (self::$hasClassroomColumn && self::$hasClassroomsTable) {
+            $pl = $prefix . '_lc';
+            $match = $this->placeMatchSql($pl, true, $binds, $prefix, 'lc', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM classrooms {$pl}
+                    WHERE {$pl}.id = t.classroom_id AND {$match})";
+            }
+        }
+        return $exists === [] ? '' : '(' . implode(' OR ', $exists) . ')';
     }
 
     /**
@@ -420,16 +554,52 @@ class Ticket
             return " AND {$ownExpr} ";
         }
 
-        // [1,2,...] => نطاق مواقع محددة وفروعها + التذاكر المرتبطة بالموظف شخصياً
-        $locPlaceholders = [];
-        foreach ($cleanLocs as $idx => $lid) {
-            $pKey              = ':' . $prefix . '_loc' . $idx;
-            $locPlaceholders[] = $pKey;
-            $binds[$pKey]      = $lid;
-        }
-        $inList = implode(',', $locPlaceholders);
+        // [1,2,...] => نطاق مواقع محددة وفروعها: تذاكر أجهزة تلك المواقع
+        // أو أي مكان مرتبط بالتذكرة (معمل/قاعة) داخل النطاق،
+        // + التذاكر المرتبطة بالموظف شخصياً
+        $inList = $this->allowedInList($binds, $prefix, 'loc', $cleanLocs);
+        $placeScope = $this->placeScopeSql($binds, $prefix, $cleanLocs);
 
-        return " AND (a.location_id IN ({$inList}) OR {$ownExpr}) ";
+        return " AND (a.location_id IN ({$inList})"
+            . ($placeScope !== '' ? " OR {$placeScope}" : '')
+            . " OR {$ownExpr}) ";
+    }
+
+    /**
+     * هل أي مكان مرتبط بهذه التذكرة (ticket_places أو lab_id/classroom_id)
+     * داخل نطاق مواقع المستخدم الحالي؟ للفحص الإضافي عند فتح تذكرة واحدة.
+     * يرجع true فقط في وضع المواقع المحددة وعند المطابقة؛ false في وضعي
+     * الكل (null) والشخصي ([]) حتى لا يوسّع ما تحسمه الفحوص القائمة.
+     */
+    public function ticketPlaceInScope(int $ticketId): bool
+    {
+        if ($ticketId <= 0 || !function_exists('getAllowedLocationIds')) {
+            return false;
+        }
+        try {
+            $allowedLocs = getAllowedLocationIds();
+            if ($allowedLocs === null) {
+                return false;
+            }
+            $cleanLocs = array_values(array_unique(array_filter(array_map('intval', (array)$allowedLocs), fn($v) => $v > 0)));
+            if ($cleanLocs === []) {
+                return false;
+            }
+            $binds = [];
+            $placeScope = $this->placeScopeSql($binds, 'rb_tps', $cleanLocs);
+            if ($placeScope === '') {
+                return false;
+            }
+            $binds[':rb_tps_tid'] = $ticketId;
+            $this->db->query("SELECT 1 AS ok FROM tickets t WHERE t.id = :rb_tps_tid AND {$placeScope} LIMIT 1");
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            error_log('[Ticket::ticketPlaceInScope] ' . $e->getMessage());
+            return false;
+        }
     }
 
     /**
@@ -940,6 +1110,27 @@ class Ticket
             return $this->db->resultSet();
         } catch (Throwable $e) {
             return [];
+        }
+    }
+
+    /** مرفق واحد بمعرفه (id, ticket_id, file_path, original_name, uploaded_by) أو null */
+    public function getAttachmentById(int $id)
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        try {
+            $this->db->query("
+                SELECT id, ticket_id, file_path, original_name, uploaded_by
+                FROM ticket_attachments
+                WHERE id = :id
+                LIMIT 1
+            ");
+            $this->db->bind(':id', $id);
+            return $this->db->single() ?: null;
+        } catch (Throwable $e) {
+            error_log('[Ticket::getAttachmentById] ' . $e->getMessage());
+            return null;
         }
     }
 

@@ -19,6 +19,12 @@ $selectedRoomIds = array_map('intval', is_array($data['selected_classroom_ids'] 
   : (!empty($data['classroom_id']) ? [(int)$data['classroom_id']] : []));
 $startStep = max(1, min(4, (int)($data['start_step'] ?? 1)));
 $prefilled = !empty($data['prefilled']);
+$uploadLimits = is_array($data['upload_limits'] ?? null) ? $data['upload_limits'] : [];
+$maxFileBytes = (int)($uploadLimits['max_file_bytes'] ?? 5 * 1024 * 1024);
+$maxFileLabel = (string)($uploadLimits['max_file_label'] ?? '5 MB');
+$maxPhotos = (int)($uploadLimits['max_photos'] ?? 10);
+$maxTotalBytes = (int)($uploadLimits['max_total_photo_bytes'] ?? 0);
+$maxTotalLabel = (string)($uploadLimits['max_total_label'] ?? '');
 $labs = is_array($data['labs'] ?? null) ? $data['labs'] : [];
 $rooms = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
 $teamOptions = function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : ['IT' => t('tickets_team_it_field')];
@@ -58,6 +64,9 @@ $steps = [
 
   <form id="ticketWizardForm" action="<?= h($urlRoot . '/index.php?page=tickets/add') ?>" method="post" enctype="multipart/form-data" autocomplete="off"
         data-start-step="<?= $startStep ?>" data-prefilled="<?= $prefilled ? '1' : '0' ?>"
+        data-max-file-bytes="<?= $maxFileBytes ?>" data-max-file-label="<?= h($maxFileLabel) ?>"
+        data-max-photos="<?= $maxPhotos ?>" data-max-total-bytes="<?= $maxTotalBytes ?>"
+        data-max-total-label="<?= h($maxTotalLabel) ?>"
         data-duplicates-url="<?= h($urlRoot . '/index.php?page=tickets/duplicates') ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="place_type" id="placeType" value="<?= h($placeType) ?>">
@@ -129,6 +138,7 @@ $steps = [
           </div>
           <div class="ticket-place-chips mt-2" id="placeChips"></div>
         </div>
+        <div class="alert alert-warning py-2" id="assetIgnoredNote" hidden><?= t('tickets_asset_ignored_note') ?></div>
         <div class="alert alert-warning ticket-dup-warning" hidden></div>
 
         <div data-place-pane="lab">
@@ -225,7 +235,9 @@ $steps = [
           <div class="col-12 col-md-6">
             <label class="form-label fw-bold"><?= t('tickets_photos_label') ?></label>
             <input type="file" name="files[]" id="ticketPhotos" class="form-control input-soft" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple>
-            <div class="help"><?= t('tickets_photos_help') ?></div>
+            <div class="help"><?= $maxTotalLabel !== ''
+              ? t('tickets_photos_help_limits', ['count' => $maxPhotos, 'limit' => $maxFileLabel, 'total' => $maxTotalLabel])
+              : t('tickets_photos_help') ?></div>
             <div class="invalid-feedback d-block" id="ticketPhotoErr"><?= h($data['photo_err'] ?? '') ?></div>
             <div class="ticket-photo-thumbs" id="ticketPhotoThumbs"></div>
           </div>
@@ -247,7 +259,7 @@ $steps = [
           <div class="row g-3 mt-1">
             <div class="col-12 col-md-6">
               <label class="form-label fw-bold"><?= t('tickets_open_for_optional') ?></label>
-              <select name="requested_for_user_id" class="form-select select-soft">
+              <select name="requested_for_user_id" id="requestedForSelect" class="form-select select-soft">
                 <option value=""><?= t('tickets_for_myself') ?></option>
                 <?php foreach ($data['users'] as $u): $uid=(int)($u->id??0); ?>
                   <option value="<?= $uid ?>" <?= $selectedReqFor === $uid ? 'selected' : '' ?>><?= h($u->name ?? ($u->username ?? $u->email ?? '')) ?></option>
@@ -257,7 +269,7 @@ $steps = [
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label fw-bold"><?= t('tickets_assign_optional') ?></label>
-              <select name="assigned_to" class="form-select select-soft">
+              <select name="assigned_to" id="assignedToSelect" class="form-select select-soft">
                 <option value=""><?= t('tickets_no_assign_now') ?></option>
                 <?php foreach ($data['users'] as $u): $uid=(int)($u->id??0); ?>
                   <option value="<?= $uid ?>" <?= $selectedAssigned === $uid ? 'selected' : '' ?>><?= h($u->name ?? ($u->username ?? $u->email ?? '')) ?></option>
@@ -295,8 +307,9 @@ $steps = [
     required:<?= json_encode(t('tickets_wizard_required')) ?>,
     placeRequired:<?= json_encode(t('tickets_wizard_place_required')) ?>,
     photoInvalid:<?= json_encode(t('msg_ticket_photo_invalid', ['file'=>'{file}'])) ?>,
-    photoBig:<?= json_encode(t('msg_ticket_photo_too_big', ['file'=>'{file}'])) ?>,
-    photoMany:<?= json_encode(t('msg_ticket_photos_too_many')) ?>,
+    photoBigLimit:<?= json_encode(t('msg_ticket_photo_too_big_limit', ['file'=>'{file}','limit'=>'{limit}'])) ?>,
+    photoTotalBig:<?= json_encode(t('msg_ticket_photos_total_too_big', ['file'=>'{file}','limit'=>'{limit}'])) ?>,
+    photoManyLimit:<?= json_encode(t('msg_ticket_photos_too_many_limit', ['count'=>'{count}'])) ?>,
     photosCount:<?= json_encode(t('tickets_review_photos', ['count'=>'{count}'])) ?>,
     subjectSuggest:<?= json_encode(t('tickets_subject_suggest_lab', ['team'=>'{team}','place'=>'{place}'])) ?>,
     placesCount:<?= json_encode(t('tickets_places_selected_count', ['count'=>'{count}'])) ?>,
@@ -376,6 +389,10 @@ $steps = [
       chips.appendChild(chip);
     });
     document.getElementById('placeGeneralNote').hidden=places.length===0;
+    // أماكن مختارة تلغي ربط الأصل فوراً (تغيير مكان/تبويب/استعادة مسودة)
+    var assetSel=document.getElementById('assetSelect');
+    if(places.length&&assetSel&&assetSel.value) assetSel.value='';
+    document.getElementById('assetIgnoredNote').hidden=places.length===0;
     suggestSubject();
   }
   function clearPlaces(){
@@ -414,12 +431,20 @@ $steps = [
 
   function photoError(){
     var input=document.getElementById('ticketPhotos'), files=Array.from(input.files||[]);
-    if(files.length>10) return L.photoMany;
+    var maxPhotos=parseInt(form.dataset.maxPhotos||'10',10);
+    var maxFile=parseInt(form.dataset.maxFileBytes||String(5*1024*1024),10);
+    var maxTotal=parseInt(form.dataset.maxTotalBytes||'0',10);
+    if(files.length>maxPhotos) return L.photoManyLimit.replace('{count}',maxPhotos);
+    var total=0, largest=null;
     for(var i=0;i<files.length;i++){
       var f=files[i], ok=['image/jpeg','image/png','image/webp'].indexOf(f.type)>-1 || /\.(jpe?g|png|webp)$/i.test(f.name);
       if(!ok) return L.photoInvalid.replace('{file}',f.name);
-      if(f.size>5*1024*1024) return L.photoBig.replace('{file}',f.name);
+      if(f.size>maxFile) return L.photoBigLimit.replace('{file}',f.name).replace('{limit}',form.dataset.maxFileLabel||'5 MB');
+      total+=f.size;
+      if(!largest||f.size>largest.size) largest=f;
     }
+    if(maxTotal>0&&total>maxTotal&&largest)
+      return L.photoTotalBig.replace('{file}',largest.name).replace('{limit}',form.dataset.maxTotalLabel||'');
     return '';
   }
   var thumbs=document.getElementById('ticketPhotoThumbs');
@@ -559,7 +584,6 @@ $steps = [
   // مسودة محلية (بدون ملفات) — تُمسح من صفحة القائمة بعد نجاح الحفظ
   var KEY='uj_ticket_wizard_draft_v1';
   function saveDraft(){
-    if(form.dataset.prefilled==='1') return;
     var d={place_type:placeType.value,subject:subject.value,subjectTouched:subjectTouched,
       description:document.getElementById('ticketDescription').value,
       contact:document.getElementById('ticketContact').value,
@@ -567,9 +591,12 @@ $steps = [
     selectedPlaces().forEach(function(p){d[p.type==='lab'?'lab_ids':'classroom_ids'].push(p.id);});
     ['team','priority'].forEach(function(name){var r=checked(name);d[name]=r?r.value:'';});
     var asset=document.getElementById('assetSelect'); d.asset_id=asset?asset.value:'';
+    var reqFor=document.getElementById('requestedForSelect'); d.requested_for=reqFor?reqFor.value:'';
+    var assigned=document.getElementById('assignedToSelect'); d.assigned_to=assigned?assigned.value:'';
     try{localStorage.setItem(KEY,JSON.stringify(d));}catch(e){}
   }
   form.addEventListener('input',saveDraft); form.addEventListener('change',saveDraft);
+  var draftRestored=false;
   if(form.dataset.prefilled!=='1'){
     try{
       var raw=localStorage.getItem(KEY);
@@ -596,15 +623,45 @@ $steps = [
         document.getElementById('ticketDescription').value=d.description||'';
         document.getElementById('ticketContact').value=d.contact||'';
         var asset=document.getElementById('assetSelect'); if(asset&&d.asset_id)asset.value=d.asset_id;
+        var reqFor=document.getElementById('requestedForSelect'); if(reqFor&&d.requested_for)reqFor.value=d.requested_for;
+        var assigned=document.getElementById('assignedToSelect'); if(assigned&&d.assigned_to)assigned.value=d.assigned_to;
         document.getElementById('ticketDraftNotice').hidden=false;
+        draftRestored=true;
       }
     }catch(e){}
   }
   document.getElementById('ticketDraftDiscard').addEventListener('click',function(){
     try{localStorage.removeItem(KEY);}catch(e){}
     document.getElementById('ticketDraftNotice').hidden=true;
+    form.querySelectorAll('input[name="team"]').forEach(function(r,i){r.checked=i===0;});
+    var priRadios=form.querySelectorAll('input[name="priority"]'), hasMedium=false;
+    priRadios.forEach(function(r){if(r.value==='Medium')hasMedium=true;});
+    priRadios.forEach(function(r,i){r.checked=hasMedium?r.value==='Medium':i===0;});
+    form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"]').forEach(function(r){r.checked=false;});
+    var asset=document.getElementById('assetSelect'); if(asset)asset.value='';
+    subject.value=''; subjectTouched=false;
+    document.getElementById('ticketDescription').value='';
+    document.getElementById('ticketContact').value='';
+    document.getElementById('ticketPhotos').value='';
+    thumbs.innerHTML=''; document.getElementById('ticketPhotoErr').textContent='';
+    form.querySelectorAll('.ticket-place-search').forEach(function(input){
+      input.value=''; input.dispatchEvent(new Event('input'));
+    });
+    ['requestedForSelect','assignedToSelect'].forEach(function(id){
+      var sel=document.getElementById(id); if(sel)sel.value='';
+    });
+    placeType.value='general';
+    dupTickets=[]; dupSignature=''; renderDupWarning();
+    document.getElementById('ticketDupConfirm').checked=false;
+    warn.hidden=true;
+    maxReached=1;
+    refreshPlace(); showStep(1);
   });
-  refreshPlace(); showStep(step); scheduleDupCheck();
+  refreshPlace();
+  // تعبئة مسبقة: لا تستعيد مسودة قديمة فوقها، بل احفظ حالتها الحالية مسودةً
+  // حتى تبقى بعد التحديث أو تجاوز post_max. والمستعادة تُحفظ بعد إلغاء الأصل إن وجدت أماكن.
+  if(form.dataset.prefilled==='1'||draftRestored) saveDraft();
+  showStep(step); scheduleDupCheck();
 })();
 </script>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

@@ -75,6 +75,17 @@ class TicketsController extends Controller
             return true;
         }
 
+        // 1ب) مكان التذكرة (معمل/قاعة) داخل نطاق مواقع المستخدم
+        if (method_exists($this->ticketModel, 'ticketPlaceInScope')) {
+            try {
+                if ($this->ticketModel->ticketPlaceInScope((int)($ticket->id ?? 0))) {
+                    return true;
+                }
+            } catch (Throwable $e) {
+                error_log('[Tickets place scope] ' . $e->getMessage());
+            }
+        }
+
         $me         = (int)($_SESSION['user_id'] ?? 0);
         $createdBy  = isset($ticket->created_by) ? (int)$ticket->created_by : 0;
         $requested  = isset($ticket->requested_for_user_id) ? (int)$ticket->requested_for_user_id : 0;
@@ -198,55 +209,145 @@ class TicketsController extends Controller
             || (int)($ticket->assigned_to ?? 0) === $me);
     }
 
-    /** تحقق صور الإنشاء قبل الحفظ: JPG/PNG/WebP، 5MB، حتى 10 */
+    /** تحويل قيم php.ini مثل 2M / 512K إلى بايت (0 أو -1 = بلا حد عملياً) */
+    private function ticketIniBytes(string $name): int
+    {
+        $raw = trim((string)ini_get($name));
+        if ($raw === '' || $raw === '-1' || $raw === '0') return 0;
+        $unit = strtolower(substr($raw, -1));
+        $multiplier = ['k' => 1024, 'm' => 1024 ** 2, 'g' => 1024 ** 3][$unit] ?? 1;
+        return max(0, (int)round((float)$raw * $multiplier));
+    }
+
+    private function ticketFormatBytes(int $bytes): string
+    {
+        if ($bytes >= 1024 * 1024) {
+            $mb = $bytes / (1024 * 1024);
+            return rtrim(rtrim(number_format($mb, 1, '.', ''), '0'), '.') . ' MB';
+        }
+        return max(1, (int)round($bytes / 1024)) . ' KB';
+    }
+
+    /**
+     * حدود رفع صور التذاكر الفعلية: حد التطبيق 5MB للصورة و10 صور،
+     * مقيداً بحدود الخادم (upload_max_filesize / post_max_size / max_file_uploads)
+     * حتى يتحقق المتصفح قبل الإرسال ولا يضيع الطلب كاملاً.
+     */
+    private function ticketUploadLimits(): array
+    {
+        $appMaxFile = 5 * 1024 * 1024;
+        $iniMaxFile = $this->ticketIniBytes('upload_max_filesize');
+        $maxFile = $iniMaxFile > 0 ? min($appMaxFile, $iniMaxFile) : $appMaxFile;
+        $postMax = $this->ticketIniBytes('post_max_size');
+        // هامش لحقول النموذج وحدود multipart حتى لا يصل الطلب لحد post_max
+        $maxTotal = $postMax > 0 ? max(1, $postMax - 256 * 1024) : 0;
+        $maxFileUploads = (int)ini_get('max_file_uploads');
+        return [
+            'max_file_bytes' => $maxFile,
+            'max_file_label' => $this->ticketFormatBytes($maxFile),
+            'post_max_bytes' => $postMax,
+            'post_max_label' => $postMax > 0 ? $this->ticketFormatBytes($postMax) : '',
+            'max_total_photo_bytes' => $maxTotal,
+            'max_total_label' => $maxTotal > 0 ? $this->ticketFormatBytes($maxTotal) : $this->ticketFormatBytes($appMaxFile * 10),
+            'max_photos' => $maxFileUploads > 0 ? min(10, $maxFileUploads) : 10,
+            'max_file_uploads' => $maxFileUploads > 0 ? $maxFileUploads : 0,
+        ];
+    }
+
+    /** تحقق صور الإنشاء قبل الحفظ: JPG/PNG/WebP ضمن حدود التطبيق والخادم */
     private function validateTicketPhotos(): string
     {
         if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return '';
+        $limits = $this->ticketUploadLimits();
         $files = $_FILES['files'];
-        $count = 0;
+        $entries = [];
         foreach ($files['name'] as $i => $name) {
             $err = (int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE);
             if ($err === UPLOAD_ERR_NO_FILE) continue;
-            $count++;
-            if ($count > 10) return t('msg_ticket_photos_too_many');
-            if ($err !== UPLOAD_ERR_OK) return t('msg_ticket_photo_invalid', ['file' => (string)$name]);
-            if ((int)($files['size'][$i] ?? 0) > 5 * 1024 * 1024) return t('msg_ticket_photo_too_big', ['file' => (string)$name]);
-            $ext = strtolower(pathinfo((string)$name, PATHINFO_EXTENSION));
+            $clean = basename((string)$name);
+            $entries[] = [$i, $clean !== '' ? $clean : ('#' . ((int)$i + 1)), $err];
+        }
+        if (count($entries) > $limits['max_photos']) {
+            return t('msg_ticket_photos_too_many_limit', ['count' => $limits['max_photos']]);
+        }
+        $total = 0;
+        $largestName = '';
+        $largestSize = -1;
+        foreach ($entries as [$i, $name, $err]) {
+            $size = (int)($files['size'][$i] ?? 0);
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE || $size > $limits['max_file_bytes']) {
+                return t('msg_ticket_photo_too_big_limit', ['file' => $name, 'limit' => $limits['max_file_label']]);
+            }
+            if ($err !== UPLOAD_ERR_OK) {
+                // PARTIAL / NO_TMP_DIR / CANT_WRITE / EXTENSION وغيرها
+                return t('msg_ticket_photo_upload_failed', ['file' => $name]);
+            }
+            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
             $info = @getimagesize((string)($files['tmp_name'][$i] ?? ''));
             $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
             if (!in_array($ext, ['jpg','jpeg','png','webp'], true) || !in_array($mime, ['image/jpeg','image/png','image/webp'], true)) {
-                return t('msg_ticket_photo_invalid', ['file' => (string)$name]);
+                return t('msg_ticket_photo_invalid', ['file' => $name]);
             }
+            $total += $size;
+            if ($size > $largestSize) {
+                $largestSize = $size;
+                $largestName = $name;
+            }
+        }
+        if ($limits['max_total_photo_bytes'] > 0 && $total > $limits['max_total_photo_bytes']) {
+            return t('msg_ticket_photos_total_too_big', ['file' => $largestName, 'limit' => $limits['max_total_label']]);
         }
         return '';
     }
 
-    /** حفظ مرفقات تذكرة (صور الإنشاء أو رفع لاحق) */
-    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false): bool
+    /**
+     * حفظ مرفقات تذكرة خارج public (storage/tickets) وتقديمها عبر tickets/attachment.
+     * يرجع ['saved' => n, 'failed' => [أسماء الملفات الفاشلة]] — لا فشل صامت.
+     */
+    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false): array
     {
-        if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return false;
+        $result = ['saved' => 0, 'failed' => []];
+        if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return $result;
         $allowed = $imagesOnly ? ['jpg','jpeg','png','webp'] : ['jpg','jpeg','png','webp','pdf','doc','docx','xls','xlsx','txt','zip'];
-        $uploadDir = dirname(__DIR__, 2) . '/public/uploads/tickets/ticket_' . $ticketId . '/';
+        $root = defined('APPROOT') ? dirname(APPROOT) : dirname(__DIR__, 2);
+        $baseDir = $root . '/storage/tickets/';
+        $uploadDir = $baseDir . 'ticket_' . $ticketId . '/';
         if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
-        $files = $_FILES['files']; $saved = false;
-        foreach ($files['name'] as $i => $originalName) {
-            if ((int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) continue;
-            $ext = strtolower(pathinfo((string)$originalName, PATHINFO_EXTENSION));
-            if (!in_array($ext, $allowed, true)) continue;
-            $newName = 'file_' . time() . '_' . $i . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-            if (move_uploaded_file($files['tmp_name'][$i], $uploadDir . $newName)) {
-                $saved = true;
-                if (method_exists($this->ticketModel, 'addAttachment')) {
-                    $this->ticketModel->addAttachment([
-                        'ticket_id' => $ticketId,
-                        'file_path' => 'uploads/tickets/ticket_' . $ticketId . '/' . $newName,
-                        'original_name' => (string)$originalName,
-                        'uploaded_by' => (int)($_SESSION['user_id'] ?? 0),
-                    ]);
-                }
-            }
+        // حماية مجلد التخزين نفسه لو أُنشئ حديثاً على الخادم
+        if (is_dir($baseDir)) {
+            if (!is_file($baseDir . '.htaccess')) @file_put_contents($baseDir . '.htaccess', "Require all denied\n");
+            if (!is_file($baseDir . 'index.html')) @file_put_contents($baseDir . 'index.html', '');
         }
-        return $saved;
+        $files = $_FILES['files'];
+        foreach ($files['name'] as $i => $originalName) {
+            $err = (int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+            if ($err === UPLOAD_ERR_NO_FILE) continue;
+            $name = basename((string)$originalName);
+            if ($name === '') $name = '#' . ((int)$i + 1);
+            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if ($err !== UPLOAD_ERR_OK || !in_array($ext, $allowed, true) || !is_dir($uploadDir)) {
+                $result['failed'][] = $name;
+                continue;
+            }
+            $newName = 'file_' . time() . '_' . $i . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            if (!@move_uploaded_file((string)($files['tmp_name'][$i] ?? ''), $uploadDir . $newName)) {
+                $result['failed'][] = $name;
+                continue;
+            }
+            $stored = method_exists($this->ticketModel, 'addAttachment') && $this->ticketModel->addAttachment([
+                'ticket_id' => $ticketId,
+                'file_path' => 'storage/tickets/ticket_' . $ticketId . '/' . $newName,
+                'original_name' => (string)$originalName,
+                'uploaded_by' => (int)($_SESSION['user_id'] ?? 0),
+            ]);
+            if (!$stored) {
+                @unlink($uploadDir . $newName);
+                $result['failed'][] = $name;
+                continue;
+            }
+            $result['saved']++;
+        }
+        return $result;
     }
 
     // ---------------- Actions ----------------
@@ -356,6 +457,44 @@ class TicketsController extends Controller
             || (function_exists('isManager') && isManager());
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            // تجاوز post_max_size يفرّغ $_POST/$_FILES فيبدو كخطأ CSRF؛
+            // نعيد عرض النموذج نفسه والمسودة المحلية تعبّئ الحقول (لا تُحذف).
+            $uploadLimits = $this->ticketUploadLimits();
+            $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+            if ($uploadLimits['post_max_bytes'] > 0 && $contentLength > $uploadLimits['post_max_bytes']
+                && empty($_POST) && empty($_FILES)) {
+                $places = $this->getPlacesForForm();
+                $this->view('tickets/add', [
+                    'assets'                => $this->getAssetsForCurrentUser(),
+                    'users'                 => $this->getUsersForForm(),
+                    'labs'                  => $places['labs'],
+                    'classrooms'            => $places['classrooms'],
+                    'team'                  => $this->firstDepartmentCode(),
+                    'priority'              => 'Medium',
+                    'asset_id'              => 0,
+                    'place_type'            => 'general',
+                    'lab_id'                => null,
+                    'classroom_id'          => null,
+                    'places'                => [],
+                    'selected_lab_ids'      => [],
+                    'selected_classroom_ids'=> [],
+                    'subject'               => '',
+                    'description'           => '',
+                    'contact_info'          => '',
+                    'requested_for_user_id' => '',
+                    'assigned_to'           => '',
+                    'subject_err'           => '',
+                    'description_err'       => '',
+                    'contact_err'           => '',
+                    'place_err'             => '',
+                    'photo_err'             => t('msg_ticket_post_too_large', ['limit' => $uploadLimits['post_max_label']]),
+                    'start_step'            => 3,
+                    'prefilled'             => false,
+                    'upload_limits'         => $uploadLimits,
+                ]);
+                return;
+            }
+
             if (function_exists('verify_csrf')) {
                 verify_csrf('index.php?page=tickets/index');
             }
@@ -414,6 +553,8 @@ class TicketsController extends Controller
             } elseif ($data['selected_classroom_ids'] !== []) {
                 $data['place_type'] = 'classroom';
             }
+            // أماكن مختارة = لا ربط أصل صامت باقٍ من تبويب «عام»
+            if ($data['places'] !== []) $data['asset_id'] = null;
             $data['photo_err'] = $this->validateTicketPhotos();
 
             if ($data['subject'] === '') {
@@ -429,7 +570,9 @@ class TicketsController extends Controller
             if ($data['subject_err'] === '' && $data['description_err'] === '' && $data['contact_err'] === '' && $data['place_err'] === '' && $data['photo_err'] === '') {
                 $newTicketId = $this->ticketModel->add($data);
                 if ($newTicketId) {
-                    if ((int)$newTicketId > 0) $this->saveTicketFiles((int)$newTicketId, true);
+                    $photoResult = (int)$newTicketId > 0
+                        ? $this->saveTicketFiles((int)$newTicketId, true)
+                        : ['saved' => 0, 'failed' => []];
                     $_SESSION['ticket_draft_clear'] = 1;
                     if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
                         require_once APPROOT . '/models/ActionLog.php';
@@ -445,8 +588,15 @@ class TicketsController extends Controller
                         ]);
                     }
 
-                    flash('ticket_msg', t('msg_ticket_created'));
-                    redirect('index.php?page=tickets/index');
+                    if (!empty($photoResult['failed'])) {
+                        flash('ticket_msg', t('msg_ticket_created_photos_failed', [
+                            'files' => implode('، ', $photoResult['failed']),
+                        ]), 'alert alert-warning');
+                        redirect('index.php?page=tickets/show&id=' . (int)$newTicketId);
+                    } else {
+                        flash('ticket_msg', t('msg_ticket_created'));
+                        redirect('index.php?page=tickets/index');
+                    }
                     exit;
                 }
                 die('حدث خطأ في قاعدة البيانات أثناء إضافة التذكرة');
@@ -458,6 +608,10 @@ class TicketsController extends Controller
             $data['classrooms'] = $places['classrooms'];
             $data['start_step'] = $data['photo_err'] !== '' ? 3 : (($data['subject_err'] !== '' || $data['description_err'] !== '' || $data['contact_err'] !== '') ? 3 : 2);
             $data['prefilled'] = true;
+            // إعادة تعبئة دقيقة لاختياري «فتح لصالح/إسناد» كما أُرسلا فعلاً
+            $data['requested_for_user_id'] = !empty($_POST['requested_for_user_id']) ? (int)$_POST['requested_for_user_id'] : '';
+            $data['assigned_to'] = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : '';
+            $data['upload_limits'] = $uploadLimits;
 
             $this->view('tickets/add', $data);
             return;
@@ -497,6 +651,7 @@ class TicketsController extends Controller
             'photo_err'             => '',
             'start_step'            => ($labId || $classroomId) ? ($subject !== '' ? 3 : 2) : 1,
             'prefilled'             => (bool)($labId || $classroomId || $subject !== ''),
+            'upload_limits'         => $this->ticketUploadLimits(),
         ]);
     }
 
@@ -756,16 +911,91 @@ class TicketsController extends Controller
             exit;
         }
 
-        $savedAny = $this->saveTicketFiles($ticketId, false);
+        $result = $this->saveTicketFiles($ticketId, false);
 
-        if ($savedAny) {
+        if ($result['saved'] > 0 && $result['failed'] === []) {
             flash('ticket_msg', t('msg_ticket_attachments_uploaded'));
+        } elseif ($result['saved'] > 0) {
+            flash('ticket_msg', t('msg_ticket_attachments_partial_failed', [
+                'files' => implode('، ', $result['failed']),
+            ]), 'alert alert-warning');
+        } elseif ($result['failed'] !== []) {
+            flash('ticket_msg', t('msg_ticket_attachments_failed', [
+                'files' => implode('، ', $result['failed']),
+            ]), 'alert alert-warning');
         } else {
             flash('ticket_msg', t('msg_ticket_no_file_uploaded'), 'alert alert-warning');
         }
 
         redirect('index.php?page=tickets/show&id=' . $ticketId);
         exit;
+    }
+
+    /** تقديم مرفق تذكرة عبر المتحكم فقط بعد التحقق من الوصول للتذكرة */
+    public function attachment()
+    {
+        $deny = function (int $code, string $text): void {
+            http_response_code($code);
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('X-Content-Type-Options: nosniff');
+            echo $text;
+            exit;
+        };
+        $id = (int)($_GET['id'] ?? 0);
+        $att = ($id > 0 && method_exists($this->ticketModel, 'getAttachmentById'))
+            ? $this->ticketModel->getAttachmentById($id) : null;
+        if (!$att) $deny(404, 'Not found');
+        $field = fn(string $k) => is_array($att) ? ($att[$k] ?? null) : ($att->$k ?? null);
+        $ticketId = (int)$field('ticket_id');
+        $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
+        if (!$ticket) $deny(404, 'Not found');
+        if (!$this->canAccessTicket($ticket)) $deny(403, 'Forbidden');
+        $full = $this->resolveTicketAttachmentPath((string)$field('file_path'), $ticketId);
+        if ($full === null || !is_file($full)) $deny(404, 'Not found');
+        $ext = strtolower(pathinfo($full, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
+            'webp' => 'image/webp', 'gif' => 'image/gif',
+            'pdf' => 'application/pdf', 'txt' => 'text/plain; charset=UTF-8',
+        ];
+        $mime = $mimeMap[$ext] ?? 'application/octet-stream';
+        $disposition = isset($mimeMap[$ext]) ? 'inline' : 'attachment';
+        $downloadName = trim((string)($field('original_name') ?? ''));
+        if ($downloadName === '') $downloadName = basename($full);
+        $downloadName = (string)preg_replace('/["\r\n\\\\]/', '_', $downloadName);
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($full));
+        header('Content-Disposition: ' . $disposition . '; filename="' . $downloadName
+            . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
+        header('Cache-Control: private, max-age=3600');
+        header('X-Content-Type-Options: nosniff');
+        readfile($full);
+        exit;
+    }
+
+    /** حل مسار مرفق: الجديد storage/tickets أو القديم public/uploads/tickets، باحتواء صارم */
+    private function resolveTicketAttachmentPath(string $path, int $ticketId): ?string
+    {
+        $path = str_replace('\\', '/', trim($path));
+        $root = defined('APPROOT') ? dirname(APPROOT) : dirname(__DIR__, 2);
+        if (preg_match('#(^|/)storage/tickets/ticket_(\d+)/([A-Za-z0-9._-]+)$#', $path, $m)) {
+            $dir = $root . '/storage/tickets/ticket_' . $ticketId . '/';
+        } elseif (preg_match('#(^|/)(?:public/)?uploads/tickets/ticket_(\d+)/([A-Za-z0-9._-]+)$#', $path, $m)) {
+            $dir = $root . '/public/uploads/tickets/ticket_' . $ticketId . '/';
+        } else {
+            return null;
+        }
+        if ((int)$m[2] !== $ticketId) return null;
+        $base = $m[3];
+        if ($base === '.' || $base === '..' || basename($base) !== $base) return null;
+        $realDir = realpath($dir);
+        $realFile = realpath($dir . $base);
+        if ($realDir === false || $realFile === false) return null;
+        if (strpos($realFile, rtrim($realDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) !== 0) return null;
+        return $realFile;
     }
 
     /** تعليم مكان واحد في التذكرة كمنجز/قيد الانتظار (POST + CSRF) */

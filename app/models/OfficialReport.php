@@ -722,11 +722,115 @@ class OfficialReport
         }
     }
 
+    /** قائمة placeholders مربوطة للمواقع المسموحة (مفاتيح فريدة لكل ظهور) */
+    private function allowedInList(array &$binds, string $prefix, string $tag, array $cleanLocs): string
+    {
+        $placeholders = [];
+        foreach ($cleanLocs as $idx => $lid) {
+            $key = ':' . $prefix . '_' . $tag . $idx;
+            $placeholders[] = $key;
+            $binds[$key] = $lid;
+        }
+        return implode(',', $placeholders);
+    }
+
+    /**
+     * شرط مطابقة مكان واحد (معمل/قاعة بالاسم المستعار $alias) لنطاق
+     * المواقع — نفس منطق Ticket::placeMatchSql: location_id ضمن المسموح،
+     * أو اسم المقر يطابق اسم موقع مسموح (بديل غير المتزامن)، وللقاعات
+     * اسم المبنى أو «المبنى - القاعة» بشرط أن يكون الموقع الأب هو المقر
+     * نفسه (منع تسرب عبر المقرات بنفس اسم المبنى). null عند نقص الجداول.
+     */
+    private function placeMatchSql(string $alias, bool $isClassroom, array &$binds, string $prefix, string $tag, array $cleanLocs): ?string
+    {
+        $table = $isClassroom ? 'classrooms' : 'labs';
+        $conds = [];
+        if ($this->columnExists($table, 'location_id')) {
+            $conds[] = "{$alias}.location_id IN (" . $this->allowedInList($binds, $prefix, $tag . 'l', $cleanLocs) . ')';
+        }
+        $locationsOk = $this->columnExists('locations', 'name_ar')
+            && $this->columnExists('locations', 'name_en')
+            && $this->columnExists('locations', 'parent_id');
+        if ($locationsOk && $this->columnExists($table, 'campus')) {
+            $cl = $prefix . '_' . $tag . 'cl';
+            $conds[] = "(TRIM({$alias}.campus) <> '' AND EXISTS (
+                SELECT 1 FROM locations {$cl}
+                WHERE {$cl}.id IN (" . $this->allowedInList($binds, $prefix, $tag . 'c', $cleanLocs) . ")
+                  AND (TRIM({$cl}.name_ar) = TRIM({$alias}.campus)
+                       OR TRIM({$cl}.name_en) = TRIM({$alias}.campus))))";
+            if ($isClassroom
+                && $this->columnExists('classrooms', 'building')
+                && $this->columnExists('classrooms', 'name')) {
+                $bl = $prefix . '_' . $tag . 'bl';
+                $bp = $prefix . '_' . $tag . 'bp';
+                $conds[] = "(TRIM({$alias}.building) <> '' AND TRIM({$alias}.campus) <> '' AND EXISTS (
+                    SELECT 1 FROM locations {$bl}
+                    JOIN locations {$bp} ON {$bp}.id = {$bl}.parent_id
+                    WHERE {$bl}.id IN (" . $this->allowedInList($binds, $prefix, $tag . 'b', $cleanLocs) . ")
+                      AND (TRIM({$bl}.name_ar) = TRIM({$alias}.building)
+                           OR TRIM({$bl}.name_en) = TRIM({$alias}.building)
+                           OR TRIM({$bl}.name_ar) = CONCAT(TRIM({$alias}.building), ' - ', TRIM({$alias}.name))
+                           OR TRIM({$bl}.name_en) = CONCAT(TRIM({$alias}.building), ' - ', TRIM({$alias}.name)))
+                      AND (TRIM({$bp}.name_ar) = TRIM({$alias}.campus)
+                           OR TRIM({$bp}.name_en) = TRIM({$alias}.campus))))";
+            }
+        }
+        return $conds === [] ? null : '(' . implode(' OR ', $conds) . ')';
+    }
+
+    /**
+     * شرط رؤية التذكرة (بالاسم المستعار t) عبر أي مكان مرتبط بها ضمن
+     * النطاق: ticket_places أو عمودا lab_id/classroom_id القديمين.
+     * الأسماء المستعارة داخل EXISTS مسبوقة بـ $prefix فلا تتصادم مع
+     * p/t/a/lb/cr في استعلامي التذاكر المنجزة وخريطة الأعطال.
+     */
+    private function placeScopeSql(array &$binds, string $prefix, array $cleanLocs): string
+    {
+        $exists = [];
+        if ($this->tableExists('ticket_places') && $this->tableExists('labs')) {
+            $tp = $prefix . '_tpl_tp';
+            $pl = $prefix . '_tpl';
+            $match = $this->placeMatchSql($pl, false, $binds, $prefix, 'tpl', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
+                    JOIN labs {$pl} ON {$pl}.id = {$tp}.place_id
+                    WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type = 'lab' AND {$match})";
+            }
+        }
+        if ($this->tableExists('ticket_places') && $this->tableExists('classrooms')) {
+            $tp = $prefix . '_tpc_tp';
+            $pl = $prefix . '_tpc';
+            $match = $this->placeMatchSql($pl, true, $binds, $prefix, 'tpc', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
+                    JOIN classrooms {$pl} ON {$pl}.id = {$tp}.place_id
+                    WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type = 'classroom' AND {$match})";
+            }
+        }
+        if ($this->columnExists('tickets', 'lab_id') && $this->tableExists('labs')) {
+            $pl = $prefix . '_ll';
+            $match = $this->placeMatchSql($pl, false, $binds, $prefix, 'll', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM labs {$pl}
+                    WHERE {$pl}.id = t.lab_id AND {$match})";
+            }
+        }
+        if ($this->columnExists('tickets', 'classroom_id') && $this->tableExists('classrooms')) {
+            $pl = $prefix . '_lc';
+            $match = $this->placeMatchSql($pl, true, $binds, $prefix, 'lc', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM classrooms {$pl}
+                    WHERE {$pl}.id = t.classroom_id AND {$match})";
+            }
+        }
+        return $exists === [] ? '' : '(' . implode(' OR ', $exists) . ')';
+    }
+
     /**
      * شرط نطاق رؤية التذاكر — نفس منطق Ticket::buildRbacScopeSql حرفياً:
      * null = الكل، [] = تذاكره (أنشأها/طُلبت له/أُسندت إليه)،
-     * [مواقع] = تذاكر أجهزة تلك المواقع + تذاكره. يفترض alias t للتذاكر
-     * و a للأصول إن كان $hasAssetJoin.
+     * [مواقع] = تذاكر أجهزة تلك المواقع أو أي مكان مرتبط بها داخل النطاق
+     * + تذاكره. يفترض alias t للتذاكر و a للأصول إن كان $hasAssetJoin.
      */
     private function ticketScopeSql(array &$binds, string $prefix, bool $hasAssetJoin): string
     {
@@ -751,16 +855,19 @@ class OfficialReport
         }
         $ownExpr = $ownParts ? '(' . implode(' OR ', $ownParts) . ')' : '1=0';
         $cleanLocs = array_values(array_unique(array_filter(array_map('intval', (array)$allowedLocs), fn($v) => $v > 0)));
-        if (empty($cleanLocs) || !$hasAssetJoin) {
+        if (empty($cleanLocs)) {
             return " AND {$ownExpr} ";
         }
-        $placeholders = [];
-        foreach ($cleanLocs as $idx => $lid) {
-            $key = ':' . $prefix . '_loc' . $idx;
-            $placeholders[] = $key;
-            $binds[$key] = $lid;
+        $conds = [];
+        if ($hasAssetJoin) {
+            $conds[] = 'a.location_id IN (' . $this->allowedInList($binds, $prefix, 'loc', $cleanLocs) . ')';
         }
-        return ' AND (a.location_id IN (' . implode(',', $placeholders) . ") OR {$ownExpr}) ";
+        $placeScope = $this->placeScopeSql($binds, $prefix, $cleanLocs);
+        if ($placeScope !== '') {
+            $conds[] = $placeScope;
+        }
+        $conds[] = $ownExpr;
+        return ' AND (' . implode(' OR ', $conds) . ') ';
     }
 
     /**
@@ -950,6 +1057,42 @@ class OfficialReport
         }
 
         return array_values($tickets);
+    }
+
+    /**
+     * مسار قرص آمن لمرفق تذكرة، بصيغتيه: الجديدة الخاصة
+     * storage/tickets/ticket_<id>/<file> (خارج public، تحت جذر المشروع)
+     * والقديمة uploads/tickets/ticket_<id>/<file> (داخل public).
+     * يتحقق من تطابق معرف التذكرة ومن بقاء الملف فعلياً (realpath) داخل
+     * مجلد الصيغة نفسها، ويرجع null عند أي اختلاف.
+     */
+    public static function resolveTicketAttachmentPath(string $path, int $ticketId): ?string
+    {
+        if ($ticketId <= 0 || !defined('APPROOT')) {
+            return null;
+        }
+        $path = str_replace('\\', '/', trim($path));
+        $path = ltrim($path, '/');
+        if (strpos($path, 'public/') === 0) {
+            $path = substr($path, 7);
+        }
+        if (!preg_match('#^(storage|uploads)/tickets/ticket_(\d+)/([A-Za-z0-9._-]+)$#', $path, $m)
+            || (int)$m[2] !== $ticketId
+            || $m[3] === '.' || $m[3] === '..'
+            || basename($m[3]) !== $m[3]) {
+            return null;
+        }
+        $baseDir = $m[1] === 'storage'
+            ? dirname(APPROOT) . '/storage/tickets/'
+            : dirname(APPROOT) . '/public/uploads/tickets/';
+        $realBase = realpath($baseDir);
+        $realFile = realpath($baseDir . 'ticket_' . $ticketId . '/' . $m[3]);
+        if ($realBase === false || $realFile === false
+            || strpos($realFile, rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) !== 0
+            || !is_file($realFile)) {
+            return null;
+        }
+        return $realFile;
     }
 
     /** مرفقات التذاكر المختارة (للنسخ كصور تقرير) مرتبة بالتذكرة ثم الإنشاء */
