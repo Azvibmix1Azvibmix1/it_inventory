@@ -160,6 +160,44 @@ class TicketsController extends Controller
         return [null, null, ''];
     }
 
+    /**
+     * التحقق من عدة أماكن مختارة (معامل وقاعات معاً) مقابل المتاح ضمن النطاق.
+     * يرجع [places, labIds, classroomIds, error] — أي مكان غير موجود/خارج النطاق = خطأ.
+     */
+    private function resolvePlaces(array $labIds, array $classroomIds, array $places): array
+    {
+        $labIds = array_values(array_unique(array_filter(array_map('intval', $labIds), fn($v) => $v > 0)));
+        $classroomIds = array_values(array_unique(array_filter(array_map('intval', $classroomIds), fn($v) => $v > 0)));
+        if (count($labIds) + count($classroomIds) > 200) {
+            return [[], $labIds, $classroomIds, t('msg_ticket_place_invalid')];
+        }
+        $validLabs = array_map(fn($l) => (int)$l->id, $places['labs']);
+        $validRooms = array_map(fn($r) => (int)$r->id, $places['classrooms']);
+        foreach ($labIds as $id) {
+            if (!in_array($id, $validLabs, true)) return [[], $labIds, $classroomIds, t('msg_ticket_place_invalid')];
+        }
+        foreach ($classroomIds as $id) {
+            if (!in_array($id, $validRooms, true)) return [[], $labIds, $classroomIds, t('msg_ticket_place_invalid')];
+        }
+        $out = [];
+        foreach ($labIds as $id) $out[] = ['type' => 'lab', 'id' => $id];
+        foreach ($classroomIds as $id) $out[] = ['type' => 'classroom', 'id' => $id];
+        return [$out, $labIds, $classroomIds, ''];
+    }
+
+    /** من يقدر يعلّم مكاناً كمنجز/قيد الانتظار (بعد التأكد من رؤية التذكرة) */
+    private function canToggleTicketPlace($ticket): bool
+    {
+        if (!$ticket) return false;
+        if (function_exists('isSuperAdmin') && isSuperAdmin()) return true;
+        if (function_exists('isManager') && isManager()) return true;
+        if (function_exists('can') && can('tickets.edit')) return true;
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        return $me > 0 && ((int)($ticket->created_by ?? 0) === $me
+            || (int)($ticket->requested_for_user_id ?? 0) === $me
+            || (int)($ticket->assigned_to ?? 0) === $me);
+    }
+
     /** تحقق صور الإنشاء قبل الحفظ: JPG/PNG/WebP، 5MB، حتى 10 */
     private function validateTicketPhotos(): string
     {
@@ -275,6 +313,11 @@ class TicketsController extends Controller
             }
         }
 
+        // ملخص أماكن كل تذكرة للقائمة (أول مكان + العدد + التقدم)
+        if (is_array($tickets) && method_exists($this->ticketModel, 'attachPlaces')) {
+            $tickets = $this->ticketModel->attachPlaces($tickets);
+        }
+
         $pages = max(1, (int)ceil($total / $perPage));
         if ($page > $pages) {
             $page = $pages;
@@ -337,6 +380,9 @@ class TicketsController extends Controller
                 'place_type'            => in_array(($_POST['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_POST['place_type'] : 'general',
                 'lab_id'                => !empty($_POST['lab_id']) ? (int)$_POST['lab_id'] : null,
                 'classroom_id'          => !empty($_POST['classroom_id']) ? (int)$_POST['classroom_id'] : null,
+                'places'                => [],
+                'selected_lab_ids'      => [],
+                'selected_classroom_ids'=> [],
                 'team'                  => $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode(),
                 'priority'              => trim((string)($_POST['priority'] ?? 'Medium')),
                 'subject'               => trim((string)($_POST['subject'] ?? '')),
@@ -351,10 +397,23 @@ class TicketsController extends Controller
                 'photo_err'             => '',
             ];
             $places = $this->getPlacesForForm();
-            [$data['lab_id'], $data['classroom_id'], $data['place_err']] = $this->resolvePlace(
-                $data['place_type'], (int)($data['lab_id'] ?? 0), (int)($data['classroom_id'] ?? 0), $places);
-            if ($data['lab_id']) $data['place_type'] = 'lab';
-            elseif ($data['classroom_id']) $data['place_type'] = 'classroom';
+            // أماكن متعددة: lab_ids[]/classroom_ids[] مع بديل الحقلين المفردين القدامى
+            $postedLabIds = is_array($_POST['lab_ids'] ?? null) ? $_POST['lab_ids']
+                : (!empty($_POST['lab_id']) ? [(int)$_POST['lab_id']] : []);
+            $postedRoomIds = is_array($_POST['classroom_ids'] ?? null) ? $_POST['classroom_ids']
+                : (!empty($_POST['classroom_id']) ? [(int)$_POST['classroom_id']] : []);
+            [$data['places'], $data['selected_lab_ids'], $data['selected_classroom_ids'], $data['place_err']] =
+                $this->resolvePlaces($postedLabIds, $postedRoomIds, $places);
+            // عمودا التوافق = أول معمل وأول قاعة
+            $data['lab_id'] = $data['selected_lab_ids'][0] ?? null;
+            $data['classroom_id'] = $data['selected_classroom_ids'][0] ?? null;
+            if ($data['places'] === [] && $data['place_err'] === '') {
+                $data['place_type'] = 'general';
+            } elseif ($data['selected_lab_ids'] !== []) {
+                $data['place_type'] = 'lab';
+            } elseif ($data['selected_classroom_ids'] !== []) {
+                $data['place_type'] = 'classroom';
+            }
             $data['photo_err'] = $this->validateTicketPhotos();
 
             if ($data['subject'] === '') {
@@ -381,7 +440,8 @@ class TicketsController extends Controller
                             'action_type' => 'create',
                             'item_id'     => 0,
                             'item_name'   => 'تذكرة جديدة: ' . $data['subject'],
-                            'note'        => 'الأولوية: ' . $data['priority'] . ' | الفريق: ' . $data['team'],
+                            'note'        => 'الأولوية: ' . $data['priority'] . ' | الفريق: ' . $data['team']
+                                . (!empty($data['places']) ? ' | الأماكن: ' . count($data['places']) : ''),
                         ]);
                     }
 
@@ -422,6 +482,9 @@ class TicketsController extends Controller
             'place_type'            => $placeType,
             'lab_id'                => $labId,
             'classroom_id'          => $classroomId,
+            'places'                => [],
+            'selected_lab_ids'      => $labId ? [(int)$labId] : [],
+            'selected_classroom_ids'=> $classroomId ? [(int)$classroomId] : [],
             'subject'               => $subject,
             'description'           => mb_substr(trim((string)($_GET['description'] ?? '')), 0, 2000),
             'contact_info'          => '',
@@ -462,8 +525,14 @@ class TicketsController extends Controller
 
         $users = $this->getUsersForForm();
 
+        if (method_exists($this->ticketModel, 'attachPlaces')) {
+            $this->ticketModel->attachPlaces([$ticket]);
+        }
+
         $this->view('tickets/show', [
             'ticket'      => $ticket,
+            'places'      => $ticket->places ?? [],
+            'can_toggle_places' => $this->canToggleTicketPlace($ticket),
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
@@ -696,6 +765,132 @@ class TicketsController extends Controller
         }
 
         redirect('index.php?page=tickets/show&id=' . $ticketId);
+        exit;
+    }
+
+    /** تعليم مكان واحد في التذكرة كمنجز/قيد الانتظار (POST + CSRF) */
+    public function toggle_place()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=tickets/index');
+            exit;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=tickets/index');
+        }
+
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        $placeType = in_array(($_POST['place_type'] ?? ''), ['lab', 'classroom'], true) ? (string)$_POST['place_type'] : '';
+        $placeId = (int)($_POST['place_id'] ?? 0);
+        $status = (($_POST['status'] ?? '') === 'done') ? 'done' : 'pending';
+
+        $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
+        if (!$this->canAccessTicket($ticket) || !$this->canToggleTicketPlace($ticket)) {
+            flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
+            redirect('index.php?page=tickets/index');
+            exit;
+        }
+        if ($placeType === '' || $placeId <= 0 || !method_exists($this->ticketModel, 'setPlaceStatus')) {
+            flash('ticket_msg', t('msg_ticket_place_not_found'), 'alert alert-danger');
+            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            exit;
+        }
+
+        $place = $this->ticketModel->setPlaceStatus($ticketId, $placeType, $placeId, $status);
+        if (!$place) {
+            flash('ticket_msg', t('msg_ticket_place_not_found'), 'alert alert-danger');
+            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            exit;
+        }
+
+        $placeLabel = (string)($place->label ?? ('#' . $placeId));
+        $note = ($status === 'done' ? 'تم إنجاز المكان: ' : 'أُعيد المكان لقيد الانتظار: ') . $placeLabel;
+        if (method_exists($this->ticketModel, 'addUpdate')) {
+            $this->ticketModel->addUpdate([
+                'ticket_id'  => $ticketId,
+                'user_id'    => (int)($_SESSION['user_id'] ?? 0),
+                'old_status' => (string)($ticket->status ?? ''),
+                'new_status' => (string)($ticket->status ?? ''),
+                'comment'    => $note,
+            ]);
+        }
+        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'tickets',
+                'action_type' => 'update',
+                'item_id'     => $ticketId,
+                'item_name'   => 'تذكرة #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
+                'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
+                'note'        => $note,
+            ]);
+        }
+
+        flash('ticket_msg', t('msg_ticket_place_updated'));
+        redirect('index.php?page=tickets/show&id=' . $ticketId);
+        exit;
+    }
+
+    /**
+     * AJAX: تحذير تكرار — تذاكر مفتوحة لنفس الأماكن ونفس القسم/عنوان مشابه.
+     * تحذير فقط ولا يمنع الإنشاء أبداً. POST + CSRF + نطاق الأماكن والتذاكر.
+     */
+    public function duplicates()
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $deny = function (int $code): void {
+            http_response_code($code);
+            echo json_encode(['ok' => false, 'duplicates' => []]);
+            exit;
+        };
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') $deny(405);
+        $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+        $postToken = (string)($_POST['csrf_token'] ?? '');
+        if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) $deny(403);
+        if (function_exists('can') && !can('tickets.create')
+            && !(function_exists('isSuperAdmin') && isSuperAdmin())) $deny(403);
+
+        $postedLabIds = is_array($_POST['lab_ids'] ?? null) ? $_POST['lab_ids'] : [];
+        $postedRoomIds = is_array($_POST['classroom_ids'] ?? null) ? $_POST['classroom_ids'] : [];
+        // أماكن خارج النطاق تُتجاهل بصمت هنا (التحذير لا يسرّب ولا يمنع)
+        $available = $this->getPlacesForForm();
+        $validLabs = array_map(fn($l) => (int)$l->id, $available['labs']);
+        $validRooms = array_map(fn($r) => (int)$r->id, $available['classrooms']);
+        $postedLabIds = array_values(array_intersect(array_map('intval', $postedLabIds), $validLabs));
+        $postedRoomIds = array_values(array_intersect(array_map('intval', $postedRoomIds), $validRooms));
+        [$places] = $this->resolvePlaces($postedLabIds, $postedRoomIds, $available);
+        if ($places === []) {
+            echo json_encode(['ok' => true, 'duplicates' => []]);
+            exit;
+        }
+        $team = $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? trim((string)($_POST['team'] ?? ''));
+        $subject = mb_substr(trim((string)($_POST['subject'] ?? '')), 0, 190);
+        $rows = method_exists($this->ticketModel, 'findOpenDuplicates')
+            ? $this->ticketModel->findOpenDuplicates($places, $team, $subject)
+            : [];
+
+        $selectedKeys = array_map(fn($p) => $p['type'] . ':' . $p['id'], $places);
+        $urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
+        $out = [];
+        foreach ((array)$rows as $r) {
+            $matched = [];
+            foreach (($r->places ?? []) as $p) {
+                if (in_array($p->place_type . ':' . $p->place_id, $selectedKeys, true)) $matched[] = (string)$p->label;
+            }
+            $out[] = [
+                'id' => (int)$r->id,
+                'ticket_no' => (string)($r->ticket_no ?? ('TCK-' . str_pad((string)(int)$r->id, 6, '0', STR_PAD_LEFT))),
+                'subject' => (string)($r->subject ?? ''),
+                'status' => (string)($r->status ?? ''),
+                'team' => function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)($r->team ?? '')) : (string)($r->team ?? ''),
+                'created_at' => (string)($r->created_at ?? ''),
+                'places' => array_values(array_unique($matched)),
+                'url' => ($urlRoot !== '' ? $urlRoot . '/' : '') . 'index.php?page=tickets/show&id=' . (int)$r->id,
+            ];
+        }
+        echo json_encode(['ok' => true, 'duplicates' => $out], JSON_UNESCAPED_UNICODE);
         exit;
     }
 }

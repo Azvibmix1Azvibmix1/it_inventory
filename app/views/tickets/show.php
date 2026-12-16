@@ -63,6 +63,8 @@ $data        = $data ?? [];
 if (!is_array($data)) $data = [];
 
 $ticket      = $data['ticket'] ?? null;
+$ticketPlaces = is_array($data['places'] ?? null) ? $data['places'] : (is_array($ticket->places ?? null) ? $ticket->places : []);
+$canTogglePlaces = !empty($data['can_toggle_places']);
 $updates     = is_array($data['updates'] ?? null) ? $data['updates'] : [];
 $attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [];
 $users       = is_array($data['users'] ?? null) ? $data['users'] : [];
@@ -90,6 +92,7 @@ $priority = (string)($ticket->priority ?? '');
 [$stCls, $stLbl, $stIcon] = ticketStatusUi($status);
 [$prCls, $prLbl, $prIcon] = ticketPriorityUi($priority);
 
+$togglePlaceUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/toggle_place' : 'index.php?page=tickets/toggle_place');
 $updateUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/update_status' : 'index.php?page=tickets/update_status');
 $escUrl    = ($prefix !== '' ? $prefix . '/index.php?page=tickets/escalate' : 'index.php?page=tickets/escalate');
 $uploadUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/upload' : 'index.php?page=tickets/upload');
@@ -106,6 +109,22 @@ $assignee  = (string)($ticket->assigned_to_name ?? t('tickets_unassigned'));
 $createdAt = $ticket->created_at ?? null;
 $closedAt  = $ticket->closed_at ?? null;
 $assetTag  = (string)($ticket->asset_tag ?? (!empty($ticket->asset_id) ? ('ID: ' . (int)$ticket->asset_id) : '—'));
+
+// بديل قديم إن لم تصل الأماكن من الكنترولر
+if ($ticketPlaces === [] && (!empty($ticket->lab_id) || !empty($ticket->classroom_id))) {
+  if (!empty($ticket->lab_id)) {
+    $ticketPlaces[] = (object)['place_type' => 'lab', 'place_id' => (int)$ticket->lab_id, 'status' => 'pending',
+      'label' => trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)($ticket->lab_name ?? ('#' . (int)$ticket->lab_id)))];
+  }
+  if (!empty($ticket->classroom_id)) {
+    $ticketPlaces[] = (object)['place_type' => 'classroom', 'place_id' => (int)$ticket->classroom_id, 'status' => 'pending',
+      'label' => trim((string)($ticket->classroom_campus ?? ''))
+        . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '')
+        . ' - ' . trim((string)($ticket->classroom_name ?? ('#' . (int)$ticket->classroom_id)))];
+  }
+}
+$placesTotal = count($ticketPlaces);
+$placesDone = count(array_filter($ticketPlaces, fn($p) => ($p->status ?? '') === 'done'));
 
 $statusOptions = [
   'Open'        => t('tickets_status_open_opt'),
@@ -194,22 +213,6 @@ $statusOptions = [
               <div class="k"><?= t('tickets_contact_label') ?></div>
               <div class="v" dir="ltr" style="text-align:right;"><?= h($contact) ?></div>
             </div>
-            <?php if (!empty($ticket->lab_id) || !empty($ticket->classroom_id)): ?>
-            <div class="kv">
-              <div class="k"><?= t('tickets_review_place') ?></div>
-              <div class="v">
-                <?php if (!empty($ticket->lab_id)): ?>
-                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=labs/show&id=' . (int)$ticket->lab_id) ?>" class="text-decoration-none">
-                    <i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)($ticket->lab_name ?? ('#' . (int)$ticket->lab_id)))) ?>
-                  </a>
-                <?php else: ?>
-                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=classrooms/show&id=' . (int)$ticket->classroom_id) ?>" class="text-decoration-none">
-                    <i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)($ticket->classroom_name ?? ('#' . (int)$ticket->classroom_id)))) ?>
-                  </a>
-                <?php endif; ?>
-              </div>
-            </div>
-            <?php endif; ?>
             <div class="kv">
               <div class="k"><?= t('tickets_related_asset') ?></div>
               <div class="v" dir="ltr" style="text-align:right;">
@@ -232,6 +235,66 @@ $statusOptions = [
           </div>
         </div>
       </div>
+
+      <?php if ($placesTotal > 0): ?>
+      <!-- أماكن التذكرة وحالة كل مكان -->
+      <div class="cardx mb-3">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-geo-alt text-primary"></i>
+            <span><?= t('tickets_places_title') ?></span>
+          </div>
+          <span class="badgex <?= $placesDone === $placesTotal ? 'ok' : 'info' ?>">
+            <?= t('tickets_places_progress', ['done' => $placesDone, 'total' => $placesTotal]) ?>
+          </span>
+        </div>
+        <div class="cardx-body">
+          <div class="official-wizard-progress mb-3" aria-hidden="true">
+            <span style="width: <?= $placesTotal > 0 ? (int)round($placesDone * 100 / $placesTotal) : 0 ?>%"></span>
+          </div>
+          <?php if ($placesDone === $placesTotal && !in_array($status, ['Closed', 'Resolved'], true)): ?>
+            <div class="alert alert-success py-2"><?= t('tickets_places_all_done') ?></div>
+          <?php endif; ?>
+          <?php foreach (['lab' => 'tickets_place_lab', 'classroom' => 'tickets_place_classroom'] as $groupType => $groupKey): ?>
+            <?php $groupPlaces = array_values(array_filter($ticketPlaces, fn($p) => ($p->place_type ?? '') === $groupType)); ?>
+            <?php if ($groupPlaces === []) continue; ?>
+            <div class="td-muted small fw-bold mb-2 mt-2">
+              <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i>
+              <?= t($groupKey) ?> <span class="badge bg-secondary"><?= count($groupPlaces) ?></span>
+            </div>
+            <div class="d-flex flex-column gap-2">
+              <?php foreach ($groupPlaces as $place): ?>
+                <?php $isDone = ($place->status ?? '') === 'done'; ?>
+                <div class="ticket-place-row">
+                  <a class="text-decoration-none fw-bold" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=' . ($groupType === 'lab' ? 'labs/show' : 'classrooms/show') . '&id=' . (int)$place->place_id) ?>">
+                    <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($place->label ?? ('#' . (int)$place->place_id)) ?>
+                  </a>
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="badgex <?= $isDone ? 'ok' : 'warn' ?>">
+                      <i class="bi <?= $isDone ? 'bi-check2-circle' : 'bi-hourglass-split' ?>"></i>
+                      <?= $isDone ? t('tickets_place_done') : t('tickets_place_pending') ?>
+                    </span>
+                    <?php if ($canTogglePlaces): ?>
+                      <form method="post" action="<?= h($togglePlaceUrl) ?>" class="no-print">
+                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                        <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+                        <input type="hidden" name="place_type" value="<?= h($groupType) ?>">
+                        <input type="hidden" name="place_id" value="<?= (int)$place->place_id ?>">
+                        <input type="hidden" name="status" value="<?= $isDone ? 'pending' : 'done' ?>">
+                        <button type="submit" class="btn btn-sm <?= $isDone ? 'btn-outline-secondary' : 'btn-outline-success' ?>">
+                          <i class="bi <?= $isDone ? 'bi-arrow-counterclockwise' : 'bi-check2' ?>"></i>
+                          <?= $isDone ? t('tickets_place_mark_pending') : t('tickets_place_mark_done') ?>
+                        </button>
+                      </form>
+                    <?php endif; ?>
+                  </div>
+                </div>
+              <?php endforeach; ?>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <?php endif; ?>
 
       <!-- سجل التحديثات -->
       <div class="cardx mb-3">

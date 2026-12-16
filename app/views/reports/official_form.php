@@ -135,6 +135,97 @@ $oldExistingCaptions = $hasOldInput ? (array)($oldInput['caption'] ?? []) : [];
 $oldExistingOrders = $hasOldInput ? (array)($oldInput['photo_order'] ?? []) : [];
 $oldDeletePhotoIds = $hasOldInput ? array_map('intval', (array)($oldInput['delete_photo'] ?? [])) : [];
 
+// التذاكر المنجزة القابلة للسحب + تعبئة التحويل من قائمة التذاكر
+$completedTickets = is_array($data['completedTickets'] ?? null) ? $data['completedTickets'] : [];
+$prefill = (!$isEdit && !$hasOldInput && is_array($data['prefill'] ?? null)) ? $data['prefill'] : [];
+$hasPrefill = !empty($prefill);
+$savedTickets = $field('selected_tickets_list', []);
+$savedTickets = is_array($savedTickets) ? $savedTickets : [];
+if ($hasOldInput && array_key_exists('selected_ticket_ids', $oldInput)) {
+    $selectedTicketIds = array_values(array_unique(array_filter(
+        array_map('intval', (array)$oldInput['selected_ticket_ids']),
+        fn($ticketId) => $ticketId > 0
+    )));
+} elseif ($hasPrefill) {
+    $selectedTicketIds = array_map('intval', (array)($prefill['ticket_ids'] ?? []));
+} else {
+    $selectedTicketIds = [];
+    foreach ($savedTickets as $savedTicket) {
+        $savedTicket = (array)$savedTicket;
+        if ((int)($savedTicket['id'] ?? 0) > 0) {
+            $selectedTicketIds[] = (int)$savedTicket['id'];
+        }
+    }
+}
+if ($hasPrefill) {
+    $selectedCampuses = array_values(array_unique(array_merge(
+        $selectedCampuses,
+        array_map('strval', (array)($prefill['campuses'] ?? []))
+    )));
+    $extraCampuses = array_values(array_diff($selectedCampuses, $campusNames));
+    $campusesExtraValue = implode('، ', $extraCampuses);
+    $selectedLabIds = array_values(array_unique(array_merge(
+        $selectedLabIds,
+        array_map('intval', (array)($prefill['lab_ids'] ?? []))
+    )));
+    $teamList = array_values(array_unique(array_merge(
+        $teamList,
+        array_map('strval', (array)($prefill['team'] ?? []))
+    )));
+    $extraTeam = array_values(array_diff($teamList, $userNames));
+}
+// صفوف عرض التذاكر: المنجزة الحالية + لقطة محفوظة لم تعد بالقائمة
+$ticketRows = [];
+$knownTicketIds = [];
+$formatTicketPlaces = function ($places): string {
+    $labels = [];
+    foreach ((array)$places as $place) {
+        $place = (array)$place;
+        $placeName = trim((string)($place['name'] ?? ''));
+        $placeCampus = trim((string)($place['campus'] ?? ''));
+        if ($placeName !== '') {
+            $labels[] = $placeCampus !== '' ? $placeCampus . ' — ' . $placeName : $placeName;
+        }
+    }
+    return implode('، ', $labels);
+};
+foreach ($completedTickets as $ticketRow) {
+    $ticketRow = (array)$ticketRow;
+    $ticketId = (int)($ticketRow['id'] ?? 0);
+    if ($ticketId <= 0 || trim((string)($ticketRow['subject'] ?? '')) === '') {
+        continue;
+    }
+    $knownTicketIds[] = $ticketId;
+    $ticketRows[] = [
+        'id' => $ticketId,
+        'ticket_no' => (string)($ticketRow['ticket_no'] ?? ''),
+        'subject' => (string)$ticketRow['subject'],
+        'closed_at' => (string)($ticketRow['closed_at'] ?? ''),
+        'places_text' => $formatTicketPlaces($ticketRow['places'] ?? []),
+        'assignee' => (string)($ticketRow['assignee'] ?? ''),
+        'attachment_count' => (int)($ticketRow['attachment_count'] ?? 0),
+        'snapshot' => false,
+    ];
+}
+foreach ($savedTickets as $savedTicket) {
+    $savedTicket = (array)$savedTicket;
+    $ticketId = (int)($savedTicket['id'] ?? 0);
+    if ($ticketId <= 0 || in_array($ticketId, $knownTicketIds, true)
+        || trim((string)($savedTicket['subject'] ?? '')) === '') {
+        continue;
+    }
+    $ticketRows[] = [
+        'id' => $ticketId,
+        'ticket_no' => (string)($savedTicket['ticket_no'] ?? ''),
+        'subject' => (string)$savedTicket['subject'],
+        'closed_at' => (string)($savedTicket['closed_at'] ?? ''),
+        'places_text' => $formatTicketPlaces($savedTicket['places'] ?? []),
+        'assignee' => (string)($savedTicket['assignee'] ?? ''),
+        'attachment_count' => 0,
+        'snapshot' => true,
+    ];
+}
+
 $wizardSteps = [
     1 => ['label' => t('official_wizard_step_basic'), 'icon' => 'bi-info-circle'],
     2 => ['label' => t('official_wizard_step_scope'), 'icon' => 'bi-geo-alt'],
@@ -160,11 +251,15 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 <?php if ($hasOldInput): ?>
   <div class="alert alert-warning" role="alert"><?= h(t('official_old_input_restored')) ?></div>
 <?php endif; ?>
+<?php if ($hasPrefill): ?>
+  <div class="alert alert-info" role="alert"><?= h(t('official_tickets_prefill_notice', ['count' => count($selectedTicketIds)])) ?></div>
+<?php endif; ?>
 
 <form method="POST" action="index.php?page=reports/official_save" enctype="multipart/form-data"
       id="officialReportForm" class="official-wizard" novalidate
       data-is-edit="<?= $isEdit ? '1' : '0' ?>"
       data-has-old-input="<?= $hasOldInput ? '1' : '0' ?>"
+      data-has-prefill="<?= $hasPrefill ? '1' : '0' ?>"
       data-clear-draft="<?= $clearDraft ? '1' : '0' ?>"
       data-manual-campuses="<?= h(json_encode($manualCampuses, JSON_UNESCAPED_UNICODE)) ?>"
       data-max-photo-bytes="<?= (int)($uploadLimits['max_file_bytes'] ?? 5 * 1024 * 1024) ?>"
@@ -237,7 +332,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <label class="form-label small fw-bold" for="officialSubject"><?= t('official_subject') ?> <span class="text-danger">*</span></label>
         <input type="text" name="subject" id="officialSubject" class="form-control" required
                placeholder="<?= h(t('official_subject_placeholder')) ?>"
-               value="<?= h($field('subject')) ?>">
+               value="<?= h($field('subject', (string)($prefill['subject'] ?? ''))) ?>">
       </div>
 
       <div class="col-md-4">
@@ -249,12 +344,12 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 
       <div class="col-md-4">
         <label class="form-label small fw-bold" for="officialDateFrom"><?= t('reports_date_from') ?></label>
-        <input type="date" name="date_from" id="officialDateFrom" class="form-control" value="<?= h($field('date_from')) ?>">
+        <input type="date" name="date_from" id="officialDateFrom" class="form-control" value="<?= h($field('date_from', (string)($prefill['date_from'] ?? ''))) ?>">
       </div>
 
       <div class="col-md-4">
         <label class="form-label small fw-bold" for="officialDateTo"><?= t('reports_date_to') ?></label>
-        <input type="date" name="date_to" id="officialDateTo" class="form-control" value="<?= h($field('date_to')) ?>">
+        <input type="date" name="date_to" id="officialDateTo" class="form-control" value="<?= h($field('date_to', (string)($prefill['date_to'] ?? ''))) ?>">
       </div>
 
       <div class="col-12">
@@ -385,13 +480,91 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   </div>
 
   <div class="official-wizard-panel" data-wizard-panel="3" hidden>
+
+  <!-- التذاكر المنجزة المسحوبة للتقرير -->
+  <div class="cardx p-4 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+      <h5 class="fw-bold mb-0"><i class="bi bi-ticket-detailed text-primary ms-1"></i> <?= t('official_tickets_title') ?></h5>
+      <span class="badge bg-primary-subtle text-primary-emphasis" id="officialTicketsCount"></span>
+    </div>
+    <div class="form-text mb-3"><?= t('official_tickets_hint') ?></div>
+
+    <div class="row g-2 align-items-end mb-3">
+      <div class="col-md-5">
+        <label class="form-label small fw-bold" for="officialTicketsSearch"><?= t('official_tickets_search') ?></label>
+        <input type="search" id="officialTicketsSearch" class="form-control"
+               placeholder="<?= h(t('official_tickets_search_placeholder')) ?>" autocomplete="off">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-bold" for="officialTicketsFrom"><?= t('reports_date_from') ?></label>
+        <input type="date" id="officialTicketsFrom" class="form-control"
+               value="<?= h($field('date_from', (string)($prefill['date_from'] ?? ''))) ?>">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-bold" for="officialTicketsTo"><?= t('reports_date_to') ?></label>
+        <input type="date" id="officialTicketsTo" class="form-control"
+               value="<?= h($field('date_to', (string)($prefill['date_to'] ?? ''))) ?>">
+      </div>
+      <div class="col-md-3 d-flex flex-wrap gap-2">
+        <button type="button" id="officialTicketsPeriodBtn" class="btn btn-sm btn-outline-secondary">
+          <?= t('official_tickets_period_report') ?>
+        </button>
+        <button type="button" id="officialTicketsFillBtn" class="btn btn-sm btn-outline-primary">
+          <i class="bi bi-magic me-1"></i> <?= t('official_tickets_fill_work') ?>
+        </button>
+      </div>
+    </div>
+
+    <?php if (empty($ticketRows)): ?>
+      <div class="text-muted small"><?= t('official_tickets_empty') ?></div>
+    <?php else: ?>
+      <div id="officialTicketsList" style="max-height: 340px; overflow-y: auto;">
+        <?php foreach ($ticketRows as $ticketRow): ?>
+          <?php
+            $ticketChecked = in_array((int)$ticketRow['id'], $selectedTicketIds, true);
+            $ticketSearch = mb_strtolower(trim(
+                $ticketRow['ticket_no'] . ' ' . $ticketRow['subject'] . ' '
+                . $ticketRow['places_text'] . ' ' . $ticketRow['assignee']
+            ));
+          ?>
+          <label class="d-flex gap-2 align-items-start border rounded-3 p-2 mb-2 official-ticket-item"
+                 data-search="<?= h($ticketSearch) ?>">
+            <input class="form-check-input official-ticket-check mt-1" type="checkbox"
+                   name="selected_ticket_ids[]" value="<?= (int)$ticketRow['id'] ?>"
+                   data-subject="<?= h($ticketRow['subject']) ?>"
+                   data-places="<?= h($ticketRow['places_text']) ?>"
+                   data-closed="<?= h($ticketRow['closed_at']) ?>"
+                   data-assignee="<?= h($ticketRow['assignee']) ?>"
+                   <?= $ticketChecked ? 'checked' : '' ?>>
+            <span class="flex-grow-1" style="min-width: 0;">
+              <span class="fw-bold d-block"><?= h($ticketRow['subject']) ?></span>
+              <span class="small text-muted d-block">
+                <?php if ($ticketRow['ticket_no'] !== ''): ?><span dir="ltr"><?= h($ticketRow['ticket_no']) ?></span> · <?php endif; ?>
+                <?php if ($ticketRow['closed_at'] !== ''): ?><?= h($ticketRow['closed_at']) ?> · <?php endif; ?>
+                <?php if ($ticketRow['places_text'] !== ''): ?><?= h($ticketRow['places_text']) ?> · <?php endif; ?>
+                <?= h($ticketRow['assignee'] !== '' ? $ticketRow['assignee'] : t('official_tickets_unassigned')) ?>
+                <?php if ((int)$ticketRow['attachment_count'] > 0): ?>
+                  · <i class="bi bi-paperclip" aria-hidden="true"></i><?= (int)$ticketRow['attachment_count'] ?>
+                <?php endif; ?>
+                <?php if (!empty($ticketRow['snapshot'])): ?>
+                  <span class="badge bg-secondary-subtle text-secondary-emphasis"><?= t('official_tickets_snapshot') ?></span>
+                <?php endif; ?>
+              </span>
+            </span>
+          </label>
+        <?php endforeach; ?>
+        <div id="officialTicketsNoMatch" class="text-muted small py-2" hidden><?= t('official_tickets_no_match') ?></div>
+      </div>
+    <?php endif; ?>
+  </div>
+
   <div class="cardx p-4 mb-3">
     <h5 class="fw-bold mb-3"><i class="bi bi-clipboard-check text-primary ms-1"></i> <?= t('official_work_details') ?></h5>
     <div class="row g-3">
       <div class="col-12">
         <label class="visually-hidden" for="officialWorkDetails"><?= t('official_work_details') ?></label>
         <textarea name="work_details" id="officialWorkDetails" class="form-control" rows="3"
-                  placeholder="<?= h(t('official_work_details_placeholder')) ?>"><?= h($field('labs')) ?></textarea>
+                  placeholder="<?= h(t('official_work_details_placeholder')) ?>"><?= h($field('labs', (string)($prefill['work_details'] ?? ''))) ?></textarea>
       </div>
     </div>
   </div>
@@ -531,6 +704,11 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <section class="official-preview-section" id="officialPreviewWorkSection">
           <h6><?= t('official_wizard_preview_work_details') ?>:</h6>
           <div id="officialPreviewWorkDetails"></div>
+        </section>
+
+        <section class="official-preview-section" id="officialPreviewTicketsSection">
+          <h6><?= t('official_tickets_preview_title') ?>:</h6>
+          <ul id="officialPreviewTickets"></ul>
         </section>
 
         <section class="official-preview-section">
@@ -853,6 +1031,102 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   syncAllCampusCheckboxes();
   refreshLabsPicker();
 
+  // ---- منتقي التذاكر المنجزة: بحث + فترة + عدّاد + تعبئة تفاصيل العمل ----
+  var ticketsCountLabel = <?= json_encode(t('official_tickets_selected'), JSON_UNESCAPED_UNICODE) ?>;
+
+  function selectedTicketBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.official-ticket-check:checked'));
+  }
+
+  function refreshTicketsCount() {
+    var countEl = document.getElementById('officialTicketsCount');
+    if (countEl) {
+      countEl.textContent = ticketsCountLabel.replace('{count}', selectedTicketBoxes().length);
+    }
+  }
+
+  function ticketWorkLine(box) {
+    var line = '- ' + (box.getAttribute('data-subject') || '');
+    var places = (box.getAttribute('data-places') || '').trim();
+    var closed = (box.getAttribute('data-closed') || '').trim();
+    if (places) { line += ' (' + places + ')'; }
+    if (closed) { line += ' — ' + closed; }
+    return line;
+  }
+
+  function filterTickets() {
+    var search = document.getElementById('officialTicketsSearch');
+    var from = document.getElementById('officialTicketsFrom');
+    var to = document.getElementById('officialTicketsTo');
+    var query = search ? search.value.trim().toLowerCase() : '';
+    var fromValue = from ? from.value : '';
+    var toValue = to ? to.value : '';
+    var anyVisible = false;
+    document.querySelectorAll('.official-ticket-item').forEach(function (item) {
+      var box = item.querySelector('.official-ticket-check');
+      var closed = box ? (box.getAttribute('data-closed') || '') : '';
+      var matchSearch = query === '' || (item.getAttribute('data-search') || '').indexOf(query) !== -1;
+      // المحددة تبقى ظاهرة رغم الفترة حتى لا تختفي عن المستخدم
+      var matchPeriod = (box && box.checked)
+        || ((!fromValue || (closed && closed >= fromValue))
+            && (!toValue || (closed && closed <= toValue)));
+      var visible = matchSearch && matchPeriod;
+      item.style.display = visible ? '' : 'none';
+      anyVisible = anyVisible || visible;
+    });
+    var noMatch = document.getElementById('officialTicketsNoMatch');
+    if (noMatch) { noMatch.hidden = anyVisible; }
+  }
+
+  ['officialTicketsSearch', 'officialTicketsFrom', 'officialTicketsTo'].forEach(function (id) {
+    var element = document.getElementById(id);
+    if (!element) { return; }
+    element.addEventListener('input', function () {
+      if (id !== 'officialTicketsSearch') { element.setAttribute('data-touched', '1'); }
+      filterTickets();
+    });
+  });
+
+  var ticketsPeriodBtn = document.getElementById('officialTicketsPeriodBtn');
+  if (ticketsPeriodBtn) {
+    ticketsPeriodBtn.addEventListener('click', function () {
+      var from = document.getElementById('officialTicketsFrom');
+      var to = document.getElementById('officialTicketsTo');
+      if (from) { from.value = fieldValue('officialDateFrom'); from.removeAttribute('data-touched'); }
+      if (to) { to.value = fieldValue('officialDateTo'); to.removeAttribute('data-touched'); }
+      filterTickets();
+    });
+  }
+
+  var ticketsFillBtn = document.getElementById('officialTicketsFillBtn');
+  if (ticketsFillBtn) {
+    ticketsFillBtn.addEventListener('click', function () {
+      var work = document.getElementById('officialWorkDetails');
+      if (!work) { return; }
+      var additions = [];
+      selectedTicketBoxes().forEach(function (box) {
+        var subject = box.getAttribute('data-subject') || '';
+        if (subject && work.value.indexOf(subject) === -1) {
+          additions.push(ticketWorkLine(box));
+        }
+      });
+      if (additions.length) {
+        work.value = (work.value.trim() ? work.value.trim() + '\n' : '') + additions.join('\n');
+        saveDraft();
+      }
+      work.focus();
+    });
+  }
+
+  document.querySelectorAll('.official-ticket-check').forEach(function (box) {
+    box.addEventListener('change', function () {
+      refreshTicketsCount();
+      filterTickets();
+    });
+  });
+  refreshTicketsCount();
+  filterTickets();
+
   function buildFromTemplate() {
     var template = templates[typeSelect.value] || '';
     if (!template) {
@@ -868,6 +1142,11 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     Object.keys(values).forEach(function (placeholder) {
       template = template.split(placeholder).join(values[placeholder]);
     });
+    var ticketBoxes = selectedTicketBoxes();
+    if (ticketBoxes.length) {
+      template += '\n\nوقد شملت الأعمال المنجزة من التذاكر ما يلي:\n'
+        + ticketBoxes.map(ticketWorkLine).join('\n');
+    }
     return template;
   }
 
@@ -1174,6 +1453,19 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (workSection) { workSection.hidden = workDetails === ''; }
     fillParagraphs(document.getElementById('officialPreviewWorkDetails'), workDetails);
 
+    var ticketsSection = document.getElementById('officialPreviewTicketsSection');
+    var ticketsListEl = document.getElementById('officialPreviewTickets');
+    var previewTicketBoxes = selectedTicketBoxes();
+    if (ticketsListEl) {
+      ticketsListEl.innerHTML = '';
+      previewTicketBoxes.forEach(function (box) {
+        var item = document.createElement('li');
+        item.textContent = ticketWorkLine(box).replace(/^- /, '');
+        ticketsListEl.appendChild(item);
+      });
+    }
+    if (ticketsSection) { ticketsSection.hidden = previewTicketBoxes.length === 0; }
+
     var teamNames = [];
     document.querySelectorAll('.team-user-check:checked').forEach(function (box) {
       var name = (box.getAttribute('data-name') || '').trim();
@@ -1287,6 +1579,22 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (nextLabel && !(currentStep === 2 && noLabsWarned)) {
       nextLabel.textContent = wizardLabels.next;
     }
+    if (currentStep === 3) {
+      var ticketsFrom = document.getElementById('officialTicketsFrom');
+      var ticketsTo = document.getElementById('officialTicketsTo');
+      var periodChanged = false;
+      if (ticketsFrom && !ticketsFrom.hasAttribute('data-touched')
+          && ticketsFrom.value !== fieldValue('officialDateFrom')) {
+        ticketsFrom.value = fieldValue('officialDateFrom');
+        periodChanged = true;
+      }
+      if (ticketsTo && !ticketsTo.hasAttribute('data-touched')
+          && ticketsTo.value !== fieldValue('officialDateTo')) {
+        ticketsTo.value = fieldValue('officialDateTo');
+        periodChanged = true;
+      }
+      if (periodChanged) { filterTickets(); }
+    }
     if (currentStep === 5) { renderPreview(); }
     if (options.scroll !== false) {
       var head = document.querySelector('.official-wizard-head');
@@ -1370,6 +1678,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         campuses: checkedValues('.campus-check'),
         manualCampuses: Array.from(manualCampusNames),
         labs: checkedValues('.official-lab-check'),
+        tickets: checkedValues('.official-ticket-check'),
         teamUsers: checkedValues('.team-user-check'),
         savedAt: new Date().toISOString()
       }));
@@ -1392,10 +1701,13 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       return;
     }
     if (isEditMode || !window.localStorage) { return; }
-    if (wizardForm && wizardForm.getAttribute('data-has-old-input') === '1') {
-      // مدخلات الخادم المستعادة أحدث من المسودة: لا نطمسها، ونزامن المسودة معها
+    if (wizardForm && (wizardForm.getAttribute('data-has-old-input') === '1'
+        || wizardForm.getAttribute('data-has-prefill') === '1')) {
+      // مدخلات الخادم المستعادة/تعبئة التحويل أحدث من المسودة: لا نطمسها
       syncAllCampusCheckboxes();
       refreshLabsPicker();
+      refreshTicketsCount();
+      filterTickets();
       saveDraft();
       return;
     }
@@ -1422,6 +1734,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     }
     restoreChecks('.campus-check', draft.campuses);
     restoreChecks('.official-lab-check', draft.labs);
+    restoreChecks('.official-ticket-check', draft.tickets);
     restoreChecks('.team-user-check', draft.teamUsers);
     manualCampusNames = new Set(
       Array.isArray(draft.manualCampuses)
@@ -1441,6 +1754,8 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       if (hasSelected) { setCampusOpen(group, true); }
     });
     refreshLabsPicker();
+    refreshTicketsCount();
+    filterTickets();
     var notice = document.getElementById('officialWizardDraftNotice');
     if (notice) { notice.hidden = false; }
   }
@@ -1455,7 +1770,10 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 
   if (wizardForm) {
     wizardForm.addEventListener('input', function (event) {
-      if (event.target && event.target.id !== 'officialLabsSearch') {
+      if (event.target && event.target.id !== 'officialLabsSearch'
+          && event.target.id !== 'officialTicketsSearch'
+          && event.target.id !== 'officialTicketsFrom'
+          && event.target.id !== 'officialTicketsTo') {
         scheduleDraftSave();
       }
       if (event.target && event.target.classList) {
