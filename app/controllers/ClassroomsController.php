@@ -336,12 +336,16 @@ class ClassroomsController extends Controller
         if ($type === '__custom') {
             $type = trim((string)($_POST['item_type_custom'] ?? ''));
         }
+        $specId = max(0, (int)($_POST['spec_id'] ?? 0));
         return [
             'item_type'   => $type,
             'quantity'    => max(0, (int)($_POST['quantity'] ?? 0)),
             'status'      => Classroom::normalizeStatus((string)($_POST['status'] ?? 'working')),
             'brand_model' => trim((string)($_POST['brand_model'] ?? '')),
-            'spec_id'     => max(0, (int)($_POST['spec_id'] ?? 0)),
+            'spec_id'     => $specId,
+            // اختيار «بدون ربط بنوع» بالنموذج فكّ صريح يثبت،
+            // فلا تعيد مطابقة الموديل الربط عند الحفظ
+            'spec_unlinked' => $specId === 0 ? 1 : 0,
             'serial'      => trim((string)($_POST['serial'] ?? '')),
             'notes'       => trim((string)($_POST['notes'] ?? '')),
         ];
