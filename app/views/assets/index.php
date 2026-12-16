@@ -123,7 +123,7 @@ $catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_fi
 $specOptions    = is_array($data['spec_options'] ?? null) ? $data['spec_options'] : ['brand'=>[],'ram'=>[],'os'=>[],'campus'=>[]];
 $catalogPresets = is_array($data['catalog_presets'] ?? null) ? $data['catalog_presets'] : [];
 $catalogParamMap = [
-  'cq' => 'q', 'cbrand' => 'brand', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
+  'cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
   'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
   'ctier' => 'tier', 'csort' => 'sort',
 ];
@@ -349,7 +349,7 @@ $statusOptions = [
       <?php
         // الفلاتر المتقدمة مطوية افتراضياً وتُفتح تلقائياً إن كان أيٌّ منها نشطاً
         $advancedActive = 0;
-        foreach (['brand', 'ram', 'os', 'cpu', 'gpu', 'storage'] as $advKey) {
+        foreach (['ram', 'os', 'cpu', 'gpu', 'storage'] as $advKey) {
           if (trim((string)($catalogFilters[$advKey] ?? '')) !== '') $advancedActive++;
         }
         if ((($catalogFilters['sort'] ?? 'name') !== 'name')) $advancedActive++;
@@ -394,12 +394,6 @@ $statusOptions = [
         </a>
         <div class="collapse w-100 <?= $advancedActive > 0 ? 'show' : '' ?>" id="catalogAdvancedFilters">
           <div class="d-flex flex-wrap gap-2 pt-1">
-            <select class="form-select select-soft" style="width:auto;min-width:130px" name="cbrand">
-              <option value=""><?= t('specs_filter_brand') ?></option>
-              <?php foreach (($specOptions['brand'] ?? []) as $opt): ?>
-                <option value="<?= h($opt) ?>" <?= ($catalogFilters['brand'] ?? '') === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
-              <?php endforeach; ?>
-            </select>
             <select class="form-select select-soft" style="width:auto;min-width:120px" name="cram">
               <option value=""><?= t('specs_filter_ram') ?></option>
               <?php foreach (($specOptions['ram'] ?? []) as $opt): ?>
@@ -634,8 +628,6 @@ $statusOptions = [
           <thead>
             <tr>
               <th><?= t('specs_name') ?></th>
-              <th><?= t('specs_brand') ?></th>
-              <th><?= t('specs_type') ?></th>
               <?php foreach ($specColumns as $col): ?>
                 <th><?= t('specs_' . $col) ?></th>
               <?php endforeach; ?>
@@ -667,8 +659,6 @@ $statusOptions = [
                   <?php endif; ?>
                   <?php if (!empty($sp->notes)): ?><div class="td-muted small fw-normal"><?= h($sp->notes) ?></div><?php endif; ?>
                 </td>
-                <td><?= h(($sp->brand ?? '') !== '' ? $sp->brand : '—') ?></td>
-                <td><?= h(($sp->type ?? '') !== '' ? $sp->type : '—') ?></td>
                 <?php foreach ($specColumns as $col): ?>
                   <td class="text-nowrap"><?= h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
                 <?php endforeach; ?>
@@ -725,7 +715,6 @@ $statusOptions = [
                 <?php endif; ?>
                 <?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?>
               </div>
-              <div class="td-muted small"><?= h(trim((string)($sp->brand ?? '') . ' • ' . (string)($sp->type ?? ''), ' •')) ?></div>
               <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
                 <div class="mt-1"><?= DeviceSpec::tierBadgeHtml($sp) ?></div>
               <?php endif; ?>

@@ -11,7 +11,7 @@ $dir  = function_exists('langDir') ? langDir() : 'rtl';
 $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
 $filterLabels = [
-    'q' => t('specs_search_placeholder'), 'brand' => t('specs_brand'), 'ram' => t('specs_ram'),
+    'q' => t('specs_search_placeholder'), 'ram' => t('specs_ram'),
     'os' => t('specs_os'), 'cpu' => t('specs_cpu'), 'gpu' => t('specs_gpu'),
     'campus' => t('specs_filter_campus_label'),
 ];
@@ -38,7 +38,7 @@ if (!empty($filters['sort']) && in_array($filters['sort'], ['tier', 'usage', 'ra
 }
 // رابط الرجوع يحافظ على كل الفلاتر
 $backParams = [];
-foreach (['cq' => 'q', 'cbrand' => 'brand', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
+foreach (['cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
           'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
           'ctier' => 'tier', 'csort' => 'sort'] as $param => $key) {
     $v = (string)($filters[$key] ?? '');
@@ -167,15 +167,13 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
       <tr>
         <th><?= $h(t('specs_name')) ?></th>
         <th><?= $h(t('specs_tier')) ?></th>
-        <th><?= $h(t('specs_brand')) ?></th>
-        <th><?= $h(t('specs_type')) ?></th>
         <?php foreach ($cols as $col): ?><th><?= $h(t('specs_' . $col)) ?></th><?php endforeach; ?>
         <th><?= $h(t('specs_usage')) ?></th>
       </tr>
     </thead>
     <tbody>
       <?php if (empty($specs)): ?>
-        <tr><td colspan="12" class="empty"><?= $h(t('specs_print_empty')) ?></td></tr>
+        <tr><td colspan="10" class="empty"><?= $h(t('specs_print_empty')) ?></td></tr>
       <?php else: ?>
         <?php foreach ($specs as $sp): ?>
           <tr>
@@ -185,8 +183,6 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
                   ? DeviceSpec::tierFor($sp)['tier'] : 'unknown';
               echo $h(t('specs_tier_' . $tierKey));
             ?></td>
-            <td><?= $h(($sp->brand ?? '') !== '' ? $sp->brand : '—') ?></td>
-            <td><?= $h(($sp->type ?? '') !== '' ? $sp->type : '—') ?></td>
             <?php foreach ($cols as $col): ?>
               <td><?= $h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
             <?php endforeach; ?>

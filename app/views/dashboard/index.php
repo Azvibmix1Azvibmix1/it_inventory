@@ -10,6 +10,7 @@
 ?>
 
 <div class="page-wrap">
+  <?php if (function_exists('flash')) { flash('access_denied'); } ?>
 
   <div class="page-head">
     <div>

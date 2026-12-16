@@ -3,6 +3,9 @@
 if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
     require_once APPROOT . '/helpers/rbac_helper.php';
 }
+if (!function_exists('featureLicensesEnabled') && defined('APPROOT') && is_file(APPROOT . '/helpers/feature_flags_helper.php')) {
+    require_once APPROOT . '/helpers/feature_flags_helper.php';
+}
 
 class SearchController extends Controller
 {
@@ -60,7 +63,7 @@ class SearchController extends Controller
         }
 
         // 4) التراخيص
-        if ($canCheck('licenses.view')) {
+        if (function_exists('featureLicensesEnabled') && featureLicensesEnabled() && $canCheck('licenses.view')) {
             $licenses = $this->searchLicenses($q);
             if (!empty($licenses)) {
                 $groups[] = ['title' => 'التراخيص والبرمجيات', 'icon' => 'bi-patch-check', 'items' => $licenses];

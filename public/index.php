@@ -51,6 +51,7 @@ $helpers = [
   APPROOT . '/helpers/url_helper.php',
   APPROOT . '/helpers/flash_helper.php',
   APPROOT . '/helpers/rbac_helper.php',
+  APPROOT . '/helpers/feature_flags_helper.php',
 ];
 
 foreach ($helpers as $h) {
@@ -468,6 +469,22 @@ $routes = [
 // -------------------------
 $route = normalize_route((string)($_GET['page'] ?? 'dashboard/index'));
 $routeKey = strtolower($route);
+
+// وحدات معطّلة مؤقتاً (التراخيص والجرد بالـ QR): الكود والبيانات باقية،
+// لكن المسارات لا تُفتح حتى يُعاد تفعيل العلم في feature_flags_helper.
+$disabledFeatureModule = null;
+if (($routeKey === 'licenses' || str_starts_with($routeKey, 'licenses/'))
+    && !(function_exists('featureLicensesEnabled') && featureLicensesEnabled())) {
+  $disabledFeatureModule = 'licenses';
+} elseif (($routeKey === 'stocktake' || str_starts_with($routeKey, 'stocktake/'))
+    && !(function_exists('featureStocktakeEnabled') && featureStocktakeEnabled())) {
+  $disabledFeatureModule = 'stocktake';
+}
+if ($disabledFeatureModule !== null) {
+  flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذه الميزة معطّلة حالياً.', 'alert alert-warning');
+  redirect('index.php?page=dashboard/index');
+  exit;
+}
 
 try {
   // Special routes that need method_exists protection (print/labels)

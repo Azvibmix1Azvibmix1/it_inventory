@@ -539,7 +539,7 @@ class UsersController extends Controller
                 $effective = $rp->getUserEffectiveDetails($id, (string)($user->role ?? 'user'));
             } catch (Throwable $e) {}
             try {
-                $catalog = RolePermission::modulesCatalog();
+                $catalog = RolePermission::visibleModulesCatalog();
             } catch (Throwable $e) {}
             try {
                 $scope = $rp->getRoleScope((string)($user->role ?? 'user'));
