@@ -34,10 +34,44 @@ class ClassroomsController extends Controller
         }
     }
 
-    /** نطاق المواقع: null = الكل | [] = لا شيء | [ids] = مواقع محددة وفروعها */
+    /** نطاق الدور الخام: mode (all|locations|own) + جذور المواقع المحددة */
+    private function roleScope(): array
+    {
+        if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
+            return ['mode' => 'all', 'location_ids' => []];
+        }
+        try {
+            $role = function_exists('normalizedUserRole')
+                ? normalizedUserRole()
+                : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+            return (new RolePermission())->getRoleScope((string)$role);
+        } catch (Throwable $e) {
+            // فشل قراءة النطاق: إغلاق لا فتح
+            return ['mode' => 'locations', 'location_ids' => []];
+        }
+    }
+
+    /**
+     * نطاق مواقع القاعات: null = الكل | [] = لا شيء | [ids] = مواقع محددة وفروعها.
+     * وضع «عهدتي فقط» (own) نطاق أصول/تذاكر شخصية، والمعامل لا تطبقه؛
+     * فلا يخفي القاعات عن فني عنده عرض/تعديل. التقييد يكون فقط عند
+     * اختيار مواقع محددة صراحة، ويشمل قاعات مبنى مصرح به.
+     */
     private function allowedLocs(): ?array
     {
-        return function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        $scope = $this->roleScope();
+        if (($scope['mode'] ?? 'all') !== 'locations') {
+            return null;
+        }
+        $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowed === null) {
+            return null;
+        }
+        if ($allowed === []) {
+            return [];
+        }
+        $extra = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+        return array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
     }
 
     private function roomInScope($room): bool
@@ -54,12 +88,41 @@ class ClassroomsController extends Controller
         if ($locId > 0 && in_array($locId, $allowed, true)) {
             return true;
         }
-        // قاعة لم تُزامن بعد: يكفي أن مقرها داخل النطاق
-        $campusLocId = $this->roomModel->campusLocationId((string)($room->campus ?? ''));
-        return $campusLocId !== null && in_array($campusLocId, $allowed, true);
+        // قاعة لم تُزامن بعد أو موقعها خارج التوسيع: يكفي أن مقرها
+        // أو مبنى/قاعة تحته داخل النطاق (نطاق على مستوى مبنى)
+        return $this->roomModel->campusHasAllowedLocation((string)($room->campus ?? ''), $allowed)
+            && $this->buildingMatchesScope($room, $allowed);
     }
 
-    /** هل يحق للمستخدم إنشاء/نقل قاعة إلى هذا المقر ضمن نطاقه؟ */
+    /**
+     * لقاعة موقعها ليس داخل التوسيع: إن كان النطاق على مستوى مبنى
+     * فلا تظهر إلا قاعات نفس المبنى، وإن كان جذر المقر مصرحاً فالكل.
+     */
+    private function buildingMatchesScope($room, array $allowed): bool
+    {
+        $campusLocId = $this->roomModel->campusLocationId((string)($room->campus ?? ''));
+        if ($campusLocId !== null && in_array($campusLocId, $allowed, true)) {
+            return true;
+        }
+        $locId = (int)($room->location_id ?? 0);
+        if ($locId > 0 && in_array($locId, $allowed, true)) {
+            return true;
+        }
+        // مبنى مصرح: allowedLocs أضافت مواقع قاعاته المطابقة أصلاً،
+        // فوصولنا هنا يعني مبنى مختلفاً أو قاعة غير مزامنة بمبنى غير مطابق
+        if ($locId > 0) {
+            return false;
+        }
+        $scope = $this->roleScope();
+        $matched = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+        return $matched === [] && trim((string)($room->building ?? '')) === '';
+    }
+
+    /**
+     * هل يحق للمستخدم إنشاء/نقل/استيراد قاعة بهذا المقر ضمن نطاقه؟
+     * يكفي أن يكون المقر نفسه أو أي مبنى/قاعة تحته داخل النطاق،
+     * فلا يُشترط أن يكون جذر المقر مصرحاً به.
+     */
     private function campusInScope(string $campus): bool
     {
         $allowed = $this->allowedLocs();
@@ -69,9 +132,7 @@ class ClassroomsController extends Controller
         if ($allowed === []) {
             return false;
         }
-        $campusLocId = $this->roomModel->campusLocationId($campus);
-        return $campusLocId !== null
-            && in_array($campusLocId, array_map('intval', $allowed), true);
+        return $this->roomModel->campusHasAllowedLocation($campus, $allowed);
     }
 
     private function guardRoom(int $id)
@@ -115,16 +176,16 @@ class ClassroomsController extends Controller
                    'maintenance' => 0, 'missing' => 0, 'damaged' => 0,
                    'working' => 0, 'readiness' => 0];
         foreach ($rooms as $room) {
-            $room->readiness = Classroom::readiness((int)$room->working_qty, (int)$room->items_total);
+            $room->readiness = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
             $totals['rooms']++;
             if ((int)$room->items_total > 0 && $room->readiness >= 90) {
                 $totals['ready_rooms']++;
             }
             $totals['items']       += (int)$room->items_total;
-            $totals['working']     += (int)$room->working_qty;
-            $totals['maintenance'] += (int)$room->maintenance_qty;
-            $totals['missing']     += (int)$room->missing_qty;
-            $totals['damaged']     += (int)$room->damaged_qty;
+            $totals['working']     += (int)$room->working_items;
+            $totals['maintenance'] += (int)$room->maintenance_items;
+            $totals['missing']     += (int)$room->missing_items;
+            $totals['damaged']     += (int)$room->damaged_items;
         }
         $totals['readiness'] = Classroom::readiness($totals['working'], $totals['items']);
 
@@ -146,7 +207,7 @@ class ClassroomsController extends Controller
             $c = trim((string)($room->campus ?? '')) !== '' ? (string)$room->campus : t('classrooms_no_campus');
             $byCampus[$c]['rooms'][] = $room;
             $byCampus[$c]['items']   = ($byCampus[$c]['items'] ?? 0) + (int)$room->items_total;
-            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + (int)$room->working_qty;
+            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + (int)$room->working_items;
         }
         foreach ($byCampus as $c => $block) {
             $byCampus[$c]['readiness'] = Classroom::readiness($block['working'], $block['items']);
@@ -170,7 +231,7 @@ class ClassroomsController extends Controller
         if (!$room) {
             return;
         }
-        $room->readiness = Classroom::readiness((int)$room->working_qty, (int)$room->items_total);
+        $room->readiness = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
         $this->view('classrooms/show', [
             'room'  => $room,
             'items' => $this->roomModel->getItems($id),
@@ -301,6 +362,15 @@ class ClassroomsController extends Controller
         $d = $this->itemDataFromPost();
         if ($d['item_type'] === '') {
             flash('classrooms_msg', t('msg_classrooms_item_type_required'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/show&id=' . $roomId);
+            return;
+        }
+        // منع الدهس الصامت: عنصر بنفس النوع والرقم التسلسلي موجود أصلاً
+        $duplicate = $this->roomModel->findDuplicateItem($roomId, $d['item_type'], $d['serial'], $itemId);
+        if ($duplicate) {
+            flash('classrooms_msg', t('msg_classrooms_item_exists', [
+                'item' => Classroom::itemTypeLabel($d['item_type']),
+            ]), 'alert alert-warning');
             redirect('index.php?page=classrooms/show&id=' . $roomId);
             return;
         }
@@ -492,7 +562,7 @@ class ClassroomsController extends Controller
         $rooms = $this->roomModel->getAll($q, $campus, $allowed);
         $keepIds = [];
         foreach ($rooms as $room) {
-            $pct = Classroom::readiness((int)$room->working_qty, (int)$room->items_total);
+            $pct = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
             if ($readiness === 'ready' && !((int)$room->items_total > 0 && $pct >= 90)) continue;
             if ($readiness === 'empty' && (int)$room->items_total !== 0) continue;
             if ($readiness === 'attention' && !((int)$room->items_total > 0 && $pct < 90)) continue;
@@ -651,9 +721,10 @@ class ClassroomsController extends Controller
             }
             if (!empty($r->id)) {
                 $byCampus[$c]['rooms'][$roomKey]['items'][] = $r;
-                $totals['items'] += (int)$r->quantity;
+                // الجاهزية بالعناصر: كل صف عنصر بوزن واحد مهما كان عدده
+                $totals['items']++;
                 if ((string)$r->status === 'working') {
-                    $totals['working'] += (int)$r->quantity;
+                    $totals['working']++;
                 }
             }
             $roomsSeen[$roomKey] = true;
@@ -686,7 +757,8 @@ class ClassroomsController extends Controller
             'classroom' => 'room_name', 'room' => 'room_name', 'classroom name' => 'room_name',
             'room name' => 'room_name', 'room number' => 'room_name',
             'السعة' => 'capacity', 'سعة القاعة' => 'capacity', 'عدد الطلاب' => 'capacity',
-            'capacity' => 'capacity', 'seats' => 'capacity',
+            'السعة (طالب)' => 'capacity', 'سعة (طالب)' => 'capacity',
+            'capacity' => 'capacity', 'capacity (students)' => 'capacity', 'seats' => 'capacity',
             'العنصر' => 'item_type', 'عنصر' => 'item_type', 'نوع العنصر' => 'item_type',
             'التجهيز' => 'item_type', 'التجهيزات' => 'item_type', 'الصنف' => 'item_type',
             'item' => 'item_type', 'item type' => 'item_type', 'equipment' => 'item_type',
