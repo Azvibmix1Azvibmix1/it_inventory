@@ -114,6 +114,7 @@ class AssetsController extends Controller
     $specsMatch = 0;
     $specAssets = [];
     $allSpecs = [];
+    $distOverview = null;
     $canViewSpec = !function_exists('can') || can('device_types.view');
     if ($canViewSpec) {
       if ($viewMode === 'catalog') {
@@ -122,6 +123,15 @@ class AssetsController extends Controller
       }
       $allSpecs = $this->loadSpecs('');
       $specsTotal = count($allSpecs);
+      // خريطة التوزيع: لوحة النظرة العامة + تنبيهات كل نوع (لفلتر calert)
+      if ($viewMode === 'catalog' || ($catalogFilters['alert'] ?? '') !== '') {
+        try {
+          $distOverview = $this->attachDistributionAlerts($allSpecs)['overview'];
+        } catch (Throwable $e) {
+          error_log('[AssetsController::index distribution] ' . $e->getMessage());
+          $distOverview = null;
+        }
+      }
       // عدّاد التبويب يطابق النتائج المعروضة فعلاً بكل الفلاتر النشطة
       $specsMatch = count($this->filterSpecs($allSpecs, $catalogFilters));
       $specsOk = $this->deviceSpecModel() !== null;
@@ -188,6 +198,7 @@ class AssetsController extends Controller
       'specs_total'     => $specsTotal,
       'specs_match'     => $specsMatch,
       'spec_assets'     => $specAssets,
+      'dist_overview'   => $distOverview,
       'shared_q'        => $q,
     ];
 
@@ -986,7 +997,7 @@ class AssetsController extends Controller
 
   /** مفاتيح باراميترات فلاتر الكتالوج في الرابط (للطباعة والقوالب المحفوظة) */
   private const CATALOG_PARAM_KEYS = [
-    'cq', 'cram', 'cos', 'ccpu', 'cgpu', 'cstorage', 'ccampus', 'cusage', 'ctier', 'csort',
+    'cq', 'cram', 'cos', 'ccpu', 'cgpu', 'cstorage', 'ccampus', 'cusage', 'ctier', 'csort', 'calert',
   ];
 
   /** تنظيف باراميترات فلاتر الكتالوج من أي مصدر (GET/POST/قالب محفوظ) */
@@ -1009,6 +1020,9 @@ class AssetsController extends Controller
     if (isset($params['csort']) && !in_array($params['csort'], ['name', 'tier', 'usage', 'ram'], true)) {
       unset($params['csort']);
     }
+    if (isset($params['calert']) && !in_array($params['calert'], ['concentration', 'noloc', 'override', 'unused'], true)) {
+      unset($params['calert']);
+    }
     return $params;
   }
 
@@ -1030,6 +1044,7 @@ class AssetsController extends Controller
       'usage'   => $p['cusage'] ?? '',
       'tier'    => $p['ctier'] ?? '',
       'sort'    => $p['csort'] ?? 'name',
+      'alert'   => $p['calert'] ?? '',
     ];
   }
 
@@ -1217,6 +1232,8 @@ class AssetsController extends Controller
           ? $model->tierFor($sp)['tier'] : 'unknown';
         if ($tier !== $f['tier']) return false;
       }
+      if (($f['alert'] ?? '') !== ''
+          && !in_array($f['alert'], (array)($sp->dist_alert_kinds ?? []), true)) return false;
       $usage = $f['usage'] ?? '';
       if ($usage === 'labs' && (int)($sp->devices_count ?? 0) <= 0) return false;
       if ($usage === 'assets' && (int)($sp->assets_count ?? 0) <= 0) return false;
@@ -1259,13 +1276,705 @@ class AssetsController extends Controller
     return $specs;
   }
 
+  /* ==========================
+   * خريطة توزيع أنواع الأجهزة (Distribution Map)
+   * ========================== */
+
+  /** نطاق الدور الخام: mode (all|locations|own) + جذور المواقع — مثل القاعات */
+  private function distributionRoleScope(): array
+  {
+    if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
+      return ['mode' => 'all', 'location_ids' => []];
+    }
+    try {
+      $role = function_exists('normalizedUserRole')
+        ? normalizedUserRole()
+        : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+      return (new RolePermission())->getRoleScope((string)$role);
+    } catch (Throwable $e) {
+      return ['mode' => 'locations', 'location_ids' => []];
+    }
+  }
+
+  private function classroomModelSafe()
+  {
+    try {
+      if (!class_exists('Classroom') && defined('APPROOT')
+          && is_file(APPROOT . '/models/Classroom.php')) {
+        require_once APPROOT . '/models/Classroom.php';
+      }
+      return class_exists('Classroom') ? new Classroom() : null;
+    } catch (Throwable $e) {
+      return null;
+    }
+  }
+
+  /**
+   * نطاق عرض تفاصيل التوزيع:
+   * - الأصول: نفس قائمة الأصول (كل المواقع | مواقع محددة وفروعها + عهدتي | عهدتي فقط).
+   * - القاعات: نفس صفحة القاعات (التقييد فقط عند اختيار مواقع محددة،
+   *   ويشمل قاعات مبنى مصرح به؛ وضع «عهدتي فقط» لا يخفي القاعات).
+   * - المعامل: صفحة المعامل لا تطبق نطاق مواقع، فتبقى ظاهرة.
+   * الإجماليات نفسها عالمية دائماً لتطابق عدّادات «أين يُستخدم؟»،
+   * وما حُجب من التفاصيل يظهر رقماً واحداً «خارج نطاقك» للمطابقة.
+   */
+  private function distributionScope(): array
+  {
+    $locationsAll = [];
+    try {
+      $locationsAll = method_exists($this->locationModel, 'getAll')
+        ? ($this->locationModel->getAll() ?: []) : [];
+    } catch (Throwable $e) {
+      $locationsAll = [];
+    }
+    [$childrenMap] = $this->buildLocationMaps($locationsAll);
+
+    $assetLocs = $this->getAllowedLocationIdsForAssets();
+    if (is_array($assetLocs) && $assetLocs !== []) {
+      $assetLocs = $this->expandIdsWithDescendants($assetLocs, $childrenMap);
+    }
+
+    $roomModel = $this->classroomModelSafe();
+    $roomLocs = null;
+    $scope = $this->distributionRoleScope();
+    if (($scope['mode'] ?? 'all') === 'locations') {
+      $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+      if ($allowed === null) {
+        $roomLocs = null;
+      } elseif ($allowed === []) {
+        $roomLocs = [];
+      } else {
+        $extra = ($roomModel && method_exists($roomModel, 'classroomLocationIdsForBuildingScope'))
+          ? $roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? [])
+          : [];
+        $roomLocs = array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
+      }
+    }
+
+    return [
+      'asset_locs' => $assetLocs,
+      'asset_loc_set' => is_array($assetLocs) ? array_flip(array_map('intval', $assetLocs)) : null,
+      'room_locs' => $roomLocs,
+      'room_loc_set' => is_array($roomLocs) ? array_flip(array_map('intval', $roomLocs)) : null,
+      'room_model' => $roomModel,
+      'uid' => (int)($_SESSION['user_id'] ?? 0),
+    ];
+  }
+
+  private function distributionAssetVisible($row, array $scope): bool
+  {
+    if ($scope['asset_locs'] === null) {
+      return true;
+    }
+    $uid = (int)$scope['uid'];
+    if ($uid > 0 && (int)($row->assigned_to ?? 0) === $uid) {
+      return true;
+    }
+    $locId = (int)($row->location_id ?? 0);
+    return $locId > 0 && isset($scope['asset_loc_set'][$locId]);
+  }
+
+  private function distributionRoomVisible($row, array $scope): bool
+  {
+    if ($scope['room_locs'] === null) {
+      return true;
+    }
+    if ($scope['room_locs'] === []) {
+      return false;
+    }
+    $locId = (int)($row->location_id ?? 0);
+    if ($locId > 0 && isset($scope['room_loc_set'][$locId])) {
+      return true;
+    }
+    $roomModel = $scope['room_model'];
+    $campus = trim((string)($row->campus ?? ''));
+    if ($roomModel && $campus !== '' && method_exists($roomModel, 'campusLocationId')) {
+      $campusLocId = $roomModel->campusLocationId($campus);
+      if ($campusLocId !== null && isset($scope['room_loc_set'][(int)$campusLocId])) {
+        return true;
+      }
+      // قاعة غير مزامنة بعد بلا مبنى داخل مقر فيه موقع مصرح: مثل صفحة القاعات
+      if ($locId <= 0 && trim((string)($row->building ?? '')) === ''
+          && method_exists($roomModel, 'campusHasAllowedLocation')
+          && $roomModel->campusHasAllowedLocation($campus, $scope['room_locs'])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** اسم مقر الأصل: جذر شجرة موقعه (المقر أعلى الشجرة عادةً) */
+  private function distributionCampusOfLocation(int $locId, array $locById): string
+  {
+    if ($locId <= 0 || !isset($locById[$locId])) {
+      return '';
+    }
+    $cur = $locById[$locId];
+    $guard = 0;
+    while ((int)($cur->parent_id ?? 0) > 0 && isset($locById[(int)$cur->parent_id]) && $guard++ < 30) {
+      $cur = $locById[(int)$cur->parent_id];
+    }
+    return trim((string)($cur->name_ar ?? ''));
+  }
+
+  /** إرفاق أنواع تنبيهات التوزيع بكل نوع (لفلتر calert) وإرجاع التجميع */
+  private function attachDistributionAlerts(array $specs): array
+  {
+    $built = $this->buildDistribution($specs);
+    foreach ($specs as $spRow) {
+      $spRow->dist_alert_kinds = $built['by_spec'][(int)($spRow->id ?? 0)]['alert_kinds'] ?? [];
+    }
+    return $built;
+  }
+
+  /**
+   * تجميع خريطة التوزيع لأنواع معطاة من صفوف spec_id الخام:
+   * إجماليات مطابقة لعدّادات الاستخدام، جدول مقرات، شجرة تفاصيل
+   * مقيدة بالنطاق، وتنبيهات عدم التوازن.
+   *
+   * @return array{by_spec:array<int,array>,overview:array}
+   */
+  private function buildDistribution(array $specs, ?int $onlySpecId = null): array
+  {
+    $model = $this->deviceSpecModel();
+    $rows = ['labs' => [], 'classrooms' => [], 'assets' => [], 'locations' => []];
+    if ($model && method_exists($model, 'distributionRows')) {
+      try {
+        $rows = array_merge($rows, (array)$model->distributionRows($onlySpecId));
+      } catch (Throwable $e) {
+        error_log('[AssetsController::buildDistribution] ' . $e->getMessage());
+      }
+    }
+    $scope = $this->distributionScope();
+    $locById = [];
+    foreach ((array)$rows['locations'] as $loc) {
+      $locById[(int)($loc->id ?? 0)] = $loc;
+    }
+
+    $bySpec = [];
+    foreach ($specs as $sp) {
+      $sid = (int)($sp->id ?? 0);
+      if ($sid <= 0) continue;
+      $labsDevices = max(0, (int)($sp->devices_count ?? 0));
+      $roomDevices = max(0, (int)($sp->classroom_devices ?? 0));
+      $assetsCount = max(0, (int)($sp->assets_count ?? 0));
+      $bySpec[$sid] = [
+        'spec' => $sp,
+        'totals' => [
+          'labs' => $labsDevices,
+          'classrooms' => $roomDevices,
+          'assets' => $assetsCount,
+          'total' => $labsDevices + $roomDevices + $assetsCount,
+          'labs_places' => max(0, (int)($sp->labs_count ?? 0)),
+          'rooms_places' => max(0, (int)($sp->classrooms_count ?? 0)),
+          'groups' => max(0, (int)($sp->groups_count ?? 0)),
+        ],
+        'campuses' => [],
+        'visible' => ['labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0],
+        'alerts' => [],
+        'alert_kinds' => [],
+        'override_assets' => [],
+        'override_count' => 0,
+        'no_location' => 0,
+        'top_campus' => null,
+      ];
+    }
+
+    $campusEntry = function (array &$dist, string $campus): string {
+      $key = mb_strtolower(trim($campus));
+      if (!isset($dist['campuses'][$key])) {
+        $dist['campuses'][$key] = [
+          'key' => $key, 'name' => trim($campus),
+          'labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0,
+          'labs_places' => [], 'rooms_places' => [], 'assets_places' => 0,
+          'lab_rows' => [], 'room_rows' => [], 'asset_rows' => [],
+        ];
+      }
+      return $key;
+    };
+
+    // المعامل: كلها ظاهرة (لا نطاق مواقع بصفحة المعامل)
+    foreach ((array)$rows['labs'] as $r) {
+      $sid = (int)($r->spec_id ?? 0);
+      if (!isset($bySpec[$sid])) continue;
+      $devices = (int)($r->devices ?? 0);
+      $campus = trim((string)($r->campus ?? ''));
+      if ($campus === '') {
+        $campus = $this->distributionCampusOfLocation((int)($r->location_id ?? 0), $locById);
+      }
+      $key = $campusEntry($bySpec[$sid], $campus);
+      $bySpec[$sid]['campuses'][$key]['labs'] += $devices;
+      $bySpec[$sid]['campuses'][$key]['total'] += $devices;
+      $bySpec[$sid]['campuses'][$key]['labs_places'][(int)($r->lab_id ?? 0)] = true;
+      $bySpec[$sid]['campuses'][$key]['lab_rows'][] = [
+        'id' => (int)($r->lab_id ?? 0),
+        'name' => (string)($r->lab_name ?? ''),
+        'devices' => $devices,
+        'groups' => (int)($r->groups_count ?? 0),
+      ];
+      $bySpec[$sid]['visible']['labs'] += $devices;
+      if ($campus === '') $bySpec[$sid]['no_location'] += max(0, $devices);
+    }
+
+    // القاعات: عناصر صفاً صفاً، والتفاصيل مقيدة بنطاق القاعات
+    foreach ((array)$rows['classrooms'] as $r) {
+      $sid = (int)($r->spec_id ?? 0);
+      if (!isset($bySpec[$sid])) continue;
+      $qty = max(0, (int)($r->quantity ?? 0));
+      $campus = trim((string)($r->campus ?? ''));
+      if ($campus === '') {
+        $campus = $this->distributionCampusOfLocation((int)($r->location_id ?? 0), $locById);
+      }
+      $key = $campusEntry($bySpec[$sid], $campus);
+      $bySpec[$sid]['campuses'][$key]['classrooms'] += $qty;
+      $bySpec[$sid]['campuses'][$key]['total'] += $qty;
+      $roomId = (int)($r->classroom_id ?? 0);
+      $bySpec[$sid]['campuses'][$key]['rooms_places'][$roomId] = true;
+      if ($campus === '') $bySpec[$sid]['no_location'] += $qty;
+      if (!$this->distributionRoomVisible($r, $scope)) continue;
+      $bySpec[$sid]['visible']['classrooms'] += $qty;
+      if (!isset($bySpec[$sid]['campuses'][$key]['room_rows'][$roomId])) {
+        $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId] = [
+          'id' => $roomId,
+          'name' => (string)($r->room_name ?? ''),
+          'building' => trim((string)($r->building ?? '')),
+          'devices' => 0,
+          'items' => [],
+        ];
+      }
+      $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId]['devices'] += $qty;
+      $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId]['items'][] = [
+        'item_type' => (string)($r->item_type ?? ''),
+        'brand_model' => (string)($r->brand_model ?? ''),
+        'serial' => (string)($r->serial ?? ''),
+        'status' => (string)($r->status ?? ''),
+        'quantity' => $qty,
+      ];
+    }
+
+    // الأصول الفردية: المقر من جذر الموقع، والتفاصيل مقيدة بنطاق الأصول
+    foreach ((array)$rows['assets'] as $r) {
+      $sid = (int)($r->spec_id ?? 0);
+      if (!isset($bySpec[$sid])) continue;
+      $sp = $bySpec[$sid]['spec'];
+      $locId = (int)($r->location_id ?? 0);
+      $campus = $this->distributionCampusOfLocation($locId, $locById);
+      $key = $campusEntry($bySpec[$sid], $campus);
+      $bySpec[$sid]['campuses'][$key]['assets']++;
+      $bySpec[$sid]['campuses'][$key]['total']++;
+      $bySpec[$sid]['campuses'][$key]['assets_places']++;
+      if ($locId <= 0) $bySpec[$sid]['no_location']++;
+
+      // تجاوز مواصفة فردي مختلف عن مواصفة النوع
+      $diffs = [];
+      foreach (['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'] as $f) {
+        $own = trim((string)($r->$f ?? ''));
+        if ($own === '') continue;
+        $ownNorm = class_exists('DeviceSpec') ? DeviceSpec::normalizeField($f, $own) : $own;
+        $typeNorm = class_exists('DeviceSpec')
+          ? DeviceSpec::normalizeField($f, (string)($sp->$f ?? ''))
+          : trim((string)($sp->$f ?? ''));
+        if (mb_strtolower($ownNorm) !== mb_strtolower($typeNorm)) {
+          $diffs[] = ['field' => $f, 'own' => $ownNorm, 'type' => $typeNorm];
+        }
+      }
+      $visible = $this->distributionAssetVisible($r, $scope);
+      if ($diffs !== []) {
+        $bySpec[$sid]['override_count']++;
+        if ($visible) {
+          $bySpec[$sid]['override_assets'][] = [
+            'id' => (int)($r->id ?? 0),
+            'tag' => (string)($r->asset_tag ?? ''),
+            'serial' => (string)($r->serial_no ?? ''),
+            'diffs' => $diffs,
+          ];
+        }
+      }
+      if (!$visible) continue;
+      $bySpec[$sid]['visible']['assets']++;
+      $bySpec[$sid]['campuses'][$key]['asset_rows'][] = [
+        'id' => (int)($r->id ?? 0),
+        'tag' => (string)($r->asset_tag ?? ''),
+        'serial' => (string)($r->serial_no ?? ''),
+        'status' => (string)($r->status ?? ''),
+        'location' => (string)($r->location_name ?? ''),
+        'assigned' => (string)($r->assigned_name ?? ''),
+        'has_override' => $diffs !== [],
+      ];
+    }
+
+    $overview = [
+      'types' => count($bySpec), 'total' => 0,
+      'labs' => 0, 'classrooms' => 0, 'assets' => 0,
+      'labs_places' => [], 'rooms_places' => [],
+      'campuses' => [],
+      'alert_counts' => ['concentration' => 0, 'noloc' => 0, 'override' => 0, 'unused' => 0],
+    ];
+
+    foreach ($bySpec as $sid => &$dist) {
+      $total = (int)$dist['totals']['total'];
+      // ترتيب المقرات: الأكبر أولاً و«بدون مقر» أخيراً دائماً
+      $campuses = array_values($dist['campuses']);
+      foreach ($campuses as &$c) {
+        $c['labs_places'] = count($c['labs_places']);
+        $c['rooms_places'] = count($c['rooms_places']);
+        $c['room_rows'] = array_values($c['room_rows']);
+        $c['share'] = $total > 0 ? (int)round($c['total'] * 100 / $total) : 0;
+      }
+      unset($c);
+      usort($campuses, function ($a, $b) {
+        $aEmpty = ($a['name'] === '') ? 1 : 0;
+        $bEmpty = ($b['name'] === '') ? 1 : 0;
+        return ($aEmpty <=> $bEmpty) ?: (($b['total'] <=> $a['total'])
+          ?: strnatcasecmp($a['name'], $b['name']));
+      });
+      $dist['campuses'] = $campuses;
+
+      $dist['visible']['total'] = $dist['visible']['labs']
+        + $dist['visible']['classrooms'] + $dist['visible']['assets'];
+      $dist['hidden'] = [
+        'labs' => max(0, $dist['totals']['labs'] - $dist['visible']['labs']),
+        'classrooms' => max(0, $dist['totals']['classrooms'] - $dist['visible']['classrooms']),
+        'assets' => max(0, $dist['totals']['assets'] - $dist['visible']['assets']),
+      ];
+      $dist['hidden']['total'] = $dist['hidden']['labs']
+        + $dist['hidden']['classrooms'] + $dist['hidden']['assets'];
+
+      // أعلى مقر (غير فارغ) لتنبيه التركز
+      foreach ($campuses as $c) {
+        if ($c['name'] !== '') {
+          $dist['top_campus'] = [
+            'name' => $c['name'], 'total' => (int)$c['total'],
+            'share' => $total > 0 ? (int)round($c['total'] * 100 / $total) : 0,
+          ];
+          break;
+        }
+      }
+
+      // تنبيهات عدم التوازن
+      if ($total === 0) {
+        $dist['alerts'][] = ['kind' => 'unused', 'count' => 0];
+      }
+      // تركز 75%+ بمقر واحد — من 4 أجهزة فأكثر حتى لا يزعج نوع بجهاز أو جهازين
+      if ($total >= 4 && $dist['top_campus'] !== null
+          && $dist['top_campus']['total'] * 100 >= 75 * $total) {
+        $dist['alerts'][] = [
+          'kind' => 'concentration',
+          'count' => (int)$dist['top_campus']['total'],
+          'campus' => (string)$dist['top_campus']['name'],
+          'share' => (int)$dist['top_campus']['share'],
+        ];
+      }
+      if ($dist['no_location'] > 0) {
+        $dist['alerts'][] = ['kind' => 'noloc', 'count' => (int)$dist['no_location']];
+      }
+      if ($dist['override_count'] > 0) {
+        $dist['alerts'][] = ['kind' => 'override', 'count' => (int)$dist['override_count']];
+      }
+      $dist['alert_kinds'] = array_map(fn($a) => $a['kind'], $dist['alerts']);
+      foreach ($dist['alert_kinds'] as $kind) {
+        if (isset($overview['alert_counts'][$kind])) $overview['alert_counts'][$kind]++;
+      }
+
+      $overview['total'] += $total;
+      $overview['labs'] += $dist['totals']['labs'];
+      $overview['classrooms'] += $dist['totals']['classrooms'];
+      $overview['assets'] += $dist['totals']['assets'];
+      foreach ($campuses as $c) {
+        $key = $c['key'];
+        if (!isset($overview['campuses'][$key])) {
+          $overview['campuses'][$key] = [
+            'key' => $key, 'name' => $c['name'],
+            'labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0,
+            'labs_places' => 0, 'rooms_places' => 0, 'types' => 0,
+          ];
+        }
+        $overview['campuses'][$key]['labs'] += $c['labs'];
+        $overview['campuses'][$key]['classrooms'] += $c['classrooms'];
+        $overview['campuses'][$key]['assets'] += $c['assets'];
+        $overview['campuses'][$key]['total'] += $c['total'];
+        $overview['campuses'][$key]['labs_places'] += $c['labs_places'];
+        $overview['campuses'][$key]['rooms_places'] += $c['rooms_places'];
+        if ($c['total'] > 0) $overview['campuses'][$key]['types']++;
+      }
+    }
+    unset($dist);
+
+    // أماكن مميزة بالإجمالي من الصفوف الخام (معمل/قاعة قد يحمل أكثر من نوع)
+    foreach ((array)$rows['labs'] as $r) {
+      if (isset($bySpec[(int)($r->spec_id ?? 0)])) {
+        $overview['labs_places'][(int)($r->lab_id ?? 0)] = true;
+      }
+    }
+    foreach ((array)$rows['classrooms'] as $r) {
+      if (isset($bySpec[(int)($r->spec_id ?? 0)])) {
+        $overview['rooms_places'][(int)($r->classroom_id ?? 0)] = true;
+      }
+    }
+    $overview['labs_places'] = count($overview['labs_places']);
+    $overview['rooms_places'] = count($overview['rooms_places']);
+
+    $ovCampuses = array_values($overview['campuses']);
+    foreach ($ovCampuses as &$c) {
+      $c['share'] = $overview['total'] > 0
+        ? (int)round($c['total'] * 100 / $overview['total']) : 0;
+    }
+    unset($c);
+    usort($ovCampuses, function ($a, $b) {
+      $aEmpty = ($a['name'] === '') ? 1 : 0;
+      $bEmpty = ($b['name'] === '') ? 1 : 0;
+      return ($aEmpty <=> $bEmpty) ?: (($b['total'] <=> $a['total'])
+        ?: strnatcasecmp($a['name'], $b['name']));
+    });
+    $overview['campuses'] = $ovCampuses;
+
+    return ['by_spec' => $bySpec, 'overview' => $overview];
+  }
+
+  /** نص تنبيه واحد بلغة الواجهة (للعرض والتصدير والطباعة) */
+  private function distributionAlertText(array $alert): string
+  {
+    return match ($alert['kind'] ?? '') {
+      'concentration' => t('dist_alert_concentration', [
+        'share' => (int)($alert['share'] ?? 0),
+        'campus' => (string)($alert['campus'] ?? ''),
+        'count' => (int)($alert['count'] ?? 0),
+      ]),
+      'noloc' => t('dist_alert_noloc', ['count' => (int)($alert['count'] ?? 0)]),
+      'override' => t('dist_alert_override', ['count' => (int)($alert['count'] ?? 0)]),
+      'unused' => t('dist_alert_unused'),
+      default => '',
+    };
+  }
+
+  /** صفحة «أين يوجد؟» لنوع جهاز واحد: خريطة توزيعه الكاملة */
+  public function specDistribution()
+  {
+    requireCan('device_types.view', 'dashboard/index');
+    $this->syncSpecCatalog();
+    $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    $spec = null;
+    foreach ($this->loadSpecs('') as $sp) {
+      if ((int)($sp->id ?? 0) === $id) { $spec = $sp; break; }
+    }
+    if ($spec === null) {
+      flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
+      redirect('index.php?page=assets/index&view=catalog');
+      return;
+    }
+    $dist = $this->buildDistribution([$spec], $id)['by_spec'][$id] ?? null;
+    $this->view('assets/spec_distribution', [
+      'spec' => $spec,
+      'dist' => $dist,
+      'can_labs' => !function_exists('can') || can('labs.view'),
+      'can_classrooms' => !function_exists('can') || can('classrooms.view'),
+      'can_assets' => !function_exists('can') || can('assets.view'),
+      'can_export' => !function_exists('can') || can('reports.export'),
+    ]);
+  }
+
+  /** طباعة رسمية لتوزيع نوع واحد، أو لكل الأنواع بدون id */
+  public function specDistributionPrint()
+  {
+    requireCan('device_types.view', 'dashboard/index');
+    $this->syncSpecCatalog();
+    $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    $all = $this->loadSpecs('');
+    if ($id > 0) {
+      $all = array_values(array_filter($all, fn($sp) => (int)($sp->id ?? 0) === $id));
+      if ($all === []) {
+        flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
+        redirect('index.php?page=assets/index&view=catalog');
+        return;
+      }
+    }
+    $built = $this->buildDistribution($all, $id > 0 ? $id : null);
+    $this->view('assets/spec_distribution_print', [
+      'specs' => $all,
+      'by_spec' => $built['by_spec'],
+      'overview' => $built['overview'],
+      'single_id' => $id,
+      'alert_text' => fn(array $a): string => $this->distributionAlertText($a),
+    ]);
+  }
+
+  /** أوراق Excel لتوزيع الأنواع: ملخص + مقرات + أماكن بالتفصيل */
+  private function distributionExportSheets(array $specs, array $built): array
+  {
+    $model = $this->deviceSpecModel();
+    $summary = [[
+      t('specs_name'), t('specs_brand'), t('specs_tier'), t('dist_total_devices'),
+      t('dist_in_labs'), t('dist_in_classrooms'), t('dist_in_assets'),
+      t('dist_labs_places'), t('dist_rooms_places'),
+      t('dist_top_campus'), t('dist_share'), t('dist_alerts'),
+    ]];
+    $campusRows = [[
+      t('specs_name'), t('specs_filter_campus_label'),
+      t('dist_in_labs'), t('dist_in_classrooms'), t('dist_in_assets'),
+      t('dist_total_devices'), t('dist_share'),
+    ]];
+    $placeRows = [[
+      t('specs_name'), t('specs_filter_campus_label'), t('dist_place_kind'),
+      t('dist_place_name'), t('dist_count'), t('dist_detail'),
+    ]];
+    foreach ($specs as $sp) {
+      $sid = (int)($sp->id ?? 0);
+      $dist = $built['by_spec'][$sid] ?? null;
+      if ($dist === null) continue;
+      $tier = ($model && method_exists($model, 'tierFor'))
+        ? (string)($model->tierFor($sp)['tier'] ?? 'unknown') : 'unknown';
+      $alertTexts = array_filter(array_map(
+        fn($a) => $this->distributionAlertText($a), $dist['alerts']));
+      $summary[] = [
+        (string)($sp->name ?? ''), (string)($sp->brand ?? ''),
+        t('specs_tier_' . $tier),
+        $dist['totals']['total'], $dist['totals']['labs'],
+        $dist['totals']['classrooms'], $dist['totals']['assets'],
+        $dist['totals']['labs_places'], $dist['totals']['rooms_places'],
+        (string)($dist['top_campus']['name'] ?? ''),
+        isset($dist['top_campus']['share']) ? $dist['top_campus']['share'] . '%' : '',
+        implode('؛ ', $alertTexts),
+      ];
+      foreach ($dist['campuses'] as $c) {
+        $campusName = $c['name'] !== '' ? $c['name'] : t('dist_no_campus');
+        $campusRows[] = [
+          (string)($sp->name ?? ''), $campusName,
+          $c['labs'], $c['classrooms'], $c['assets'], $c['total'],
+          $c['share'] . '%',
+        ];
+        foreach ($c['lab_rows'] as $lab) {
+          $placeRows[] = [
+            (string)($sp->name ?? ''), $campusName, t('dist_kind_lab'),
+            $lab['name'], $lab['devices'],
+            t('dist_groups_count', ['count' => $lab['groups']]),
+          ];
+        }
+        foreach ($c['room_rows'] as $room) {
+          $itemBits = [];
+          foreach ($room['items'] as $item) {
+            $label = class_exists('Classroom')
+              ? Classroom::itemTypeLabel((string)$item['item_type'])
+              : (string)$item['item_type'];
+            $itemBits[] = $label . ' ×' . $item['quantity']
+              . ($item['serial'] !== '' ? ' (' . $item['serial'] . ')' : '');
+          }
+          $placeRows[] = [
+            (string)($sp->name ?? ''), $campusName, t('dist_kind_classroom'),
+            ($room['building'] !== '' ? $room['building'] . ' — ' : '') . $room['name'],
+            $room['devices'], implode('؛ ', $itemBits),
+          ];
+        }
+        foreach ($c['asset_rows'] as $asset) {
+          $detail = array_filter([
+            $asset['serial'] !== '' ? 'SN: ' . $asset['serial'] : '',
+            $asset['location'], $asset['assigned'], $asset['status'],
+            !empty($asset['has_override']) ? t('dist_override_flag') : '',
+          ]);
+          $placeRows[] = [
+            (string)($sp->name ?? ''), $campusName, t('dist_kind_asset'),
+            $asset['tag'] !== '' ? $asset['tag'] : ('#' . $asset['id']),
+            1, implode(' · ', $detail),
+          ];
+        }
+      }
+      if (($dist['hidden']['total'] ?? 0) > 0) {
+        $placeRows[] = [
+          (string)($sp->name ?? ''), '', t('dist_outside_scope'),
+          '', $dist['hidden']['total'], t('dist_outside_scope_hint'),
+        ];
+      }
+    }
+    return [
+      ['name' => t('specs_export_summary'), 'rows' => $summary,
+       'widths' => [34, 14, 12, 13, 13, 13, 13, 11, 11, 24, 10, 44], 'filter' => true],
+      ['name' => t('dist_sheet_campuses'), 'rows' => $campusRows,
+       'widths' => [34, 28, 13, 13, 13, 13, 10], 'filter' => true],
+      ['name' => t('dist_sheet_places'), 'rows' => $placeRows,
+       'widths' => [34, 28, 14, 30, 10, 50], 'filter' => true],
+    ];
+  }
+
+  /** تصدير توزيع نوع واحد (id) أو كل الأنواع إلى Excel */
+  public function specDistributionExport()
+  {
+    requireCan('device_types.view', 'dashboard/index');
+    requireCan('reports.export', 'assets/index&view=catalog');
+    $this->syncSpecCatalog();
+    $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    $specs = $this->loadSpecs('');
+    if ($id > 0) {
+      $specs = array_values(array_filter($specs, fn($sp) => (int)($sp->id ?? 0) === $id));
+      if ($specs === []) {
+        flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
+        redirect('index.php?page=assets/index&view=catalog');
+        return;
+      }
+    }
+    $built = $this->buildDistribution($specs, $id > 0 ? $id : null);
+    $sheets = $this->distributionExportSheets($specs, $built);
+    $stamp = date('Y-m-d_His');
+    $base = 'spec_distribution' . ($id > 0 ? '_' . $id : '_all') . '_' . $stamp;
+
+    $xlsx = null;
+    if ($this->censusExportLib()) {
+      $xlsx = CensusExcelExport::buildXlsx($sheets);
+    }
+    if (class_exists('ActionLog')) {
+      try {
+        ActionLog::record([
+          'module' => 'assets',
+          'action_type' => 'export',
+          'item_id' => $id,
+          'item_name' => $id > 0 ? (string)($specs[0]->name ?? '') : t('dist_title'),
+          'note' => t('dist_export_log', [
+            'count' => count($specs),
+            'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+          ]),
+        ]);
+      } catch (Throwable $e) {
+      }
+    }
+    while (ob_get_level() > 0) {
+      ob_end_clean();
+    }
+    if ($xlsx !== null) {
+      header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      header('Content-Disposition: attachment; filename="' . $base . '.xlsx"');
+      header('Content-Length: ' . strlen($xlsx));
+      header('Pragma: no-cache');
+      header('Expires: 0');
+      echo $xlsx;
+      exit;
+    }
+    // CSV احتياطي: ورقة المقرات (أوضح ورقة منفردة)
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $base . '.csv"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    foreach ((array)($sheets[1]['rows'] ?? []) as $row) {
+      $safe = array_map(function ($v) {
+        if (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0])) {
+          return "'" . $v;
+        }
+        return $v;
+      }, (array)$row);
+      fputcsv($out, $safe, ';', '"', '');
+    }
+    fclose($out);
+    exit;
+  }
+
   /** طباعة كتالوج المواصفات بفلاتره الحالية — صفحة رسمية مستقلة */
   public function specPrint()
   {
     requireCan('device_types.view', 'dashboard/index');
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
-    $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
+    $allSpecs = $this->loadSpecs('');
+    if (($filters['alert'] ?? '') !== '') $this->attachDistributionAlerts($allSpecs);
+    $specs = $this->filterSpecs($allSpecs, $filters);
     $this->view('assets/spec_print', [
       'specs'   => $specs,
       'filters' => $filters,
@@ -1287,7 +1996,9 @@ class AssetsController extends Controller
     requireCan('reports.export', 'assets/index&view=catalog');
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
-    $specs = $this->filterSpecs($this->loadSpecs(''), $filters);
+    $allSpecs = $this->loadSpecs('');
+    if (($filters['alert'] ?? '') !== '') $this->attachDistributionAlerts($allSpecs);
+    $specs = $this->filterSpecs($allSpecs, $filters);
     $model = $this->deviceSpecModel();
 
     $sheets = $this->catalogExportSheets($specs, $model, $filters);

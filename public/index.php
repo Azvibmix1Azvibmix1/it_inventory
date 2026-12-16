@@ -292,6 +292,9 @@ $routes = [
   'assets/spec_export' => [AssetsController::class, 'specExport'],
   'assets/spec_merge'  => [AssetsController::class, 'specMerge'],
   'assets/spec_preset' => [AssetsController::class, 'specPreset'],
+  'assets/spec_distribution' => [AssetsController::class, 'specDistribution'],
+  'assets/spec_distribution_print' => [AssetsController::class, 'specDistributionPrint'],
+  'assets/spec_distribution_export' => [AssetsController::class, 'specDistributionExport'],
 
   // Locations
   'locations'        => [LocationsController::class, 'index'],

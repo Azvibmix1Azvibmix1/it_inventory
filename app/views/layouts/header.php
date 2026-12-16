@@ -241,7 +241,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=19' : 'css/app.css?V=19' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=20' : 'css/app.css?V=20' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -1068,6 +1068,7 @@ document.addEventListener('DOMContentLoaded', function () {
     ticketPrefix: <?= json_encode(t('search_ticket_prefix'), JSON_UNESCAPED_UNICODE) ?>,
     groups: {
       'الأصول والأجهزة': <?= json_encode(t('search_group_assets'), JSON_UNESCAPED_UNICODE) ?>,
+      'أنواع الأجهزة ومواصفاتها': <?= json_encode(t('search_group_device_types'), JSON_UNESCAPED_UNICODE) ?>,
       'قطع الغيار': <?= json_encode(t('search_group_parts'), JSON_UNESCAPED_UNICODE) ?>,
       'تذاكر الدعم الفني': <?= json_encode(t('search_group_tickets'), JSON_UNESCAPED_UNICODE) ?>,
       'التراخيص والبرمجيات': <?= json_encode(t('search_group_licenses'), JSON_UNESCAPED_UNICODE) ?>,

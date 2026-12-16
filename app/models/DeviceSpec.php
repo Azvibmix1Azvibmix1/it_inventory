@@ -585,6 +585,121 @@ class DeviceSpec
     }
 
     /**
+     * صفوف خريطة التوزيع الخام لكل الأنواع (أو نوع واحد عند تمرير معرفه):
+     * مجموعات المعامل مجمعة لكل معمل، وعناصر القاعات صفاً صفاً، والأصول
+     * الفردية مع موقعها وعهدتها وقيم تجاوز المواصفات، وشجرة المواقع
+     * لاستنتاج مقر الأصل من جذر موقعه. الربط كله عبر spec_id فقط حتى
+     * تطابق الإجماليات عدّادات الاستخدام في getAll() (يُستدعى قبلها
+     * عادةً فيحفظ ربط عناصر القاعات القديمة المطابقة تماماً).
+     * نطاق المواقع لا يُطبق هنا: الكنترولر يقيّد التفاصيل المعروضة
+     * ويبقي الإجماليات كما هي مع سطر «خارج نطاقك» للمطابقة.
+     *
+     * @return array{labs:array,classrooms:array,assets:array,locations:array}
+     */
+    public function distributionRows(?int $specId = null): array
+    {
+        $out = ['labs' => [], 'classrooms' => [], 'assets' => [], 'locations' => []];
+        $specId = ($specId !== null && $specId > 0) ? $specId : null;
+
+        if ($this->tableExists('lab_device_groups') && $this->tableExists('labs')
+            && $this->columnExists('lab_device_groups', 'spec_id')) {
+            try {
+                $cond = $specId !== null ? 'g.spec_id = :dist_spec_id'
+                    : 'g.spec_id IS NOT NULL AND g.spec_id <> 0';
+                $this->db->query(
+                    "SELECT g.spec_id AS spec_id, l.id AS lab_id, l.name AS lab_name,
+                            TRIM(l.campus) AS campus, l.location_id AS location_id,
+                            COUNT(*) AS groups_count,
+                            COALESCE(SUM(g.device_count),0) AS devices
+                     FROM lab_device_groups g
+                     JOIN labs l ON l.id = g.lab_id
+                     WHERE {$cond}
+                     GROUP BY g.spec_id, l.id, l.name, l.campus, l.location_id
+                     ORDER BY l.campus ASC, l.name ASC"
+                );
+                if ($specId !== null) $this->db->bind(':dist_spec_id', $specId);
+                $out['labs'] = $this->db->resultSet() ?: [];
+            } catch (Throwable $e) {
+                error_log('[DeviceSpec::distributionRows labs] ' . $e->getMessage());
+            }
+        }
+
+        if ($this->tableExists('classroom_items') && $this->tableExists('classrooms')
+            && $this->columnExists('classroom_items', 'spec_id')) {
+            try {
+                $hasBuilding = $this->columnExists('classrooms', 'building');
+                $hasUnlinked = $this->columnExists('classroom_items', 'spec_unlinked');
+                $buildingSelect = $hasBuilding ? 'c.building AS building,' : "'' AS building,";
+                $cond = $specId !== null ? 'ci.spec_id = :dist_spec_id'
+                    : 'ci.spec_id IS NOT NULL AND ci.spec_id <> 0';
+                if ($hasUnlinked) {
+                    $cond .= ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)';
+                }
+                $this->db->query(
+                    "SELECT ci.spec_id AS spec_id, ci.id AS item_id,
+                            c.id AS classroom_id, c.name AS room_name,
+                            TRIM(c.campus) AS campus, {$buildingSelect}
+                            c.location_id AS location_id,
+                            ci.item_type AS item_type, ci.brand_model AS brand_model,
+                            ci.serial AS serial, ci.status AS status,
+                            ci.quantity AS quantity
+                     FROM classroom_items ci
+                     JOIN classrooms c ON c.id = ci.classroom_id
+                     WHERE {$cond}
+                     ORDER BY c.campus ASC, c.name ASC, ci.id ASC"
+                );
+                if ($specId !== null) $this->db->bind(':dist_spec_id', $specId);
+                $out['classrooms'] = $this->db->resultSet() ?: [];
+            } catch (Throwable $e) {
+                error_log('[DeviceSpec::distributionRows classrooms] ' . $e->getMessage());
+            }
+        }
+
+        if ($this->tableExists('assets') && $this->columnExists('assets', 'spec_id')) {
+            $overrideCols = [];
+            foreach (self::SPEC_FIELDS as $f) {
+                $overrideCols[] = $this->columnExists('assets', $f)
+                    ? "a.{$f} AS {$f}" : "'' AS {$f}";
+            }
+            $cond = $specId !== null ? 'a.spec_id = :dist_spec_id'
+                : 'a.spec_id IS NOT NULL AND a.spec_id <> 0';
+            $hasLocations = $this->tableExists('locations');
+            $hasUsers = $this->tableExists('users');
+            $locSelect = $hasLocations ? 'loc.name_ar AS location_name,' : "'' AS location_name,";
+            $locJoin = $hasLocations ? 'LEFT JOIN locations loc ON loc.id = a.location_id' : '';
+            $userSelect = $hasUsers ? 'u.name AS assigned_name' : "'' AS assigned_name";
+            $userJoin = $hasUsers ? 'LEFT JOIN users u ON u.id = a.assigned_to' : '';
+            try {
+                $this->db->query(
+                    "SELECT a.id AS id, a.spec_id AS spec_id, a.asset_tag AS asset_tag,
+                            a.serial_no AS serial_no, a.status AS status,
+                            a.location_id AS location_id, a.assigned_to AS assigned_to,
+                            {$locSelect} {$userSelect},
+                            " . implode(', ', $overrideCols) . "
+                     FROM assets a {$locJoin} {$userJoin}
+                     WHERE {$cond}
+                     ORDER BY a.id ASC"
+                );
+                if ($specId !== null) $this->db->bind(':dist_spec_id', $specId);
+                $out['assets'] = $this->db->resultSet() ?: [];
+            } catch (Throwable $e) {
+                error_log('[DeviceSpec::distributionRows assets] ' . $e->getMessage());
+            }
+        }
+
+        if ($this->tableExists('locations')) {
+            try {
+                $this->db->query("SELECT id, parent_id, name_ar, type FROM locations");
+                $out['locations'] = $this->db->resultSet() ?: [];
+            } catch (Throwable $e) {
+                error_log('[DeviceSpec::distributionRows locations] ' . $e->getMessage());
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * استخدام البطاقات موزعاً على المقرات: صف لكل (بطاقة، مقر)
      * بعدد مجموعات المعامل والأجهزة في ذلك المقر فقط.
      *
