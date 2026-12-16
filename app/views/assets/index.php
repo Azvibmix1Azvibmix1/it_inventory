@@ -127,6 +127,9 @@ $specsTotal  = (int)($data['specs_total'] ?? count($specs));
 $specsMatch  = (int)($data['specs_match'] ?? $specsTotal);
 $sharedQ     = trim((string)($data['shared_q'] ?? ($q !== '' ? $q : $catalogQ)));
 $specAssetsMap = is_array($data['spec_assets'] ?? null) ? $data['spec_assets'] : [];
+$canLabsView = !empty($data['can_labs']);
+$canClassroomsView = !empty($data['can_classrooms']);
+$canAssetsView = !empty($data['can_assets']);
 $catalogParamMap = [
   'cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
   'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
@@ -141,7 +144,7 @@ $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) 
 $specExportHref = 'index.php?page=assets/spec_export' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 // سطر استخدام واحد واضح + بيانات تفاصيله للمودال
-$specPayloadAttr = function ($sp) use ($specAssetsMap) {
+$specPayloadAttr = function ($sp) use ($specAssetsMap, $canLabsView, $canClassroomsView, $canAssetsView) {
   $parsePlaces = function ($raw) {
     $rows = [];
     foreach (explode(';;', (string)$raw) as $part) {
@@ -155,10 +158,17 @@ $specPayloadAttr = function ($sp) use ($specAssetsMap) {
   return h(json_encode([
     'id' => (int)($sp->id ?? 0),
     'name' => (string)($sp->name ?? ''),
-    'assets' => array_values($specAssetsMap[(int)($sp->id ?? 0)] ?? []),
+    'assets' => $canAssetsView ? array_map(function ($a) use ($sp) {
+      $a['duplicate'] = in_array((string)(int)($a['id'] ?? 0),
+        array_filter(explode(',', (string)($sp->duplicate_asset_ids ?? ''))), true);
+      return $a;
+    }, array_values($specAssetsMap[(int)($sp->id ?? 0)] ?? [])) : [],
     'assets_count' => (int)($sp->assets_count ?? 0),
-    'labs' => $parsePlaces($sp->usage_labs ?? ''),
-    'rooms' => $parsePlaces($sp->usage_classrooms ?? ''),
+    'labs' => $canLabsView ? $parsePlaces($sp->usage_labs ?? '') : [],
+    'rooms' => $canClassroomsView ? $parsePlaces($sp->usage_classrooms ?? '') : [],
+    'hidden' => ($canLabsView ? 0 : max(0, (int)($sp->devices_count ?? 0)))
+      + ($canClassroomsView ? 0 : max(0, (int)($sp->classroom_devices ?? 0)))
+      + ($canAssetsView ? 0 : max(0, (int)($sp->assets_count ?? 0))),
   ], JSON_UNESCAPED_UNICODE));
 };
 $specUsageHtml = function ($sp) use ($specPayloadAttr) {
@@ -181,7 +191,10 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
     [t('specs_usage_custody_short'), $assets],
     [t('specs_usage_classrooms_short'), $roomDevices],
   ];
-  $ariaParts = [t('specs_usage_total') . ' ' . $total];
+  $duplicateDeduct = max(0, (int)($sp->duplicate_deduct ?? 0));
+  $ariaParts = [$duplicateDeduct > 0
+    ? t('specs_duplicate_note', ['total' => $total, 'count' => $duplicateDeduct])
+    : t('specs_usage_total') . ' ' . $total];
   $itemsHtml = '';
   foreach ($items as $i => [$label, $count]) {
     $ariaParts[] = $label . ' ' . $count;
@@ -197,7 +210,12 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
     . ' aria-label="' . h(implode('، ', $ariaParts) . ' — ' . t('specs_open_type_details')) . '">'
     . '<span class="spec-usage-total"><span>' . h(t('specs_usage_total')) . '</span> '
     . '<strong>' . $total . '</strong></span>'
-    . '<span class="spec-usage-breakdown">' . $itemsHtml . '</span></button>';
+    . '<span class="spec-usage-breakdown">' . $itemsHtml . '</span>'
+    . ($duplicateDeduct > 0
+      ? '<span class="spec-usage-duplicate td-muted small d-block">'
+        . h(t('specs_duplicate_note', ['total' => $total, 'count' => $duplicateDeduct])) . '</span>'
+      : '')
+    . '</button>';
 };
 
 
@@ -404,7 +422,7 @@ $statusOptions = [
     section('specUsageAssets', <?= json_encode(t('specs_usage_individual'), JSON_UNESCAPED_UNICODE) ?>,
       data.assets || [], function (a) {
         var main = (a.tag || ('#' + a.id)) + (a.serial ? ' · ' + a.serial : '');
-        var side = [a.location, a.assigned].filter(Boolean).join(' · ');
+        var side = [a.location, a.assigned, a.duplicate ? <?= json_encode(t('vmap_asset_duplicate_badge'), JSON_UNESCAPED_UNICODE) ?> : ''].filter(Boolean).join(' · ');
         return line(main, side, 'index.php?page=assets/show&id=' + a.id);
       });
     section('specUsageLabs', <?= json_encode(t('specs_usage_labs_title'), JSON_UNESCAPED_UNICODE) ?>,
@@ -419,7 +437,14 @@ $statusOptions = [
           row.count + ' ' + deviceWord,
           row.id ? 'index.php?page=classrooms/show&id=' + row.id : null);
       });
-    if (!(data.assets || []).length && !(data.labs || []).length && !(data.rooms || []).length) {
+    if ((data.hidden || 0) > 0) {
+      var hiddenBox = document.getElementById('specUsageRooms');
+      var hiddenLine = document.createElement('div');
+      hiddenLine.className = 'td-muted small py-2';
+      hiddenLine.textContent = <?= json_encode(t('specs_hidden_details'), JSON_UNESCAPED_UNICODE) ?>.replace('{count}', data.hidden);
+      hiddenBox.appendChild(hiddenLine);
+    }
+    if (!(data.assets || []).length && !(data.labs || []).length && !(data.rooms || []).length && !(data.hidden > 0)) {
       var empty = document.getElementById('specUsageAssets');
       empty.className = 'td-muted text-center py-3';
       empty.textContent = <?= json_encode(t('specs_usage_none'), JSON_UNESCAPED_UNICODE) ?>;

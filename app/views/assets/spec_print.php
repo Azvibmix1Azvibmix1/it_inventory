@@ -52,12 +52,13 @@ $backHref = 'index.php?page=assets/index&view=catalog'
     . (!empty($backParams) ? '&' . http_build_query($backParams) : '');
 $filterSummary = $summaryParts ? implode(' • ', $summaryParts) : t('specs_filter_none');
 
-$totalAssets = $totalGroups = $totalDevices = $totalClassroomDevices = 0;
+$totalAssets = $totalGroups = $totalDevices = $totalClassroomDevices = $totalDuplicates = 0;
 foreach ($specs as $sp) {
     $totalAssets  += (int)($sp->assets_count ?? 0);
     $totalGroups  += (int)($sp->groups_count ?? 0);
     $totalDevices += (int)($sp->devices_count ?? 0);
     $totalClassroomDevices += (int)($sp->classroom_devices ?? 0);
+    $totalDuplicates += (int)($sp->duplicate_deduct ?? 0);
 }
 $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 ?>
@@ -150,6 +151,12 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
   <h1><?= $h(t('specs_print_title')) ?></h1>
 
   <div class="filters"><strong><?= $h(t('specs_filter_summary')) ?>:</strong> <?= $h($filterSummary) ?></div>
+  <?php if ($totalDuplicates > 0): ?>
+  <div class="filters"><?= $h(t('specs_duplicate_note', [
+    'total' => $totalDevices + $totalAssets + $totalClassroomDevices,
+    'count' => $totalDuplicates,
+  ])) ?></div>
+  <?php endif; ?>
 
   <div class="stats">
     <div class="stat"><div class="label"><?= $h(t('specs_total_cards')) ?></div><div class="value"><?= count($specs) ?></div></div>
@@ -199,7 +206,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
               $usageRooms = max(0, (int)($sp->classroom_devices ?? 0));
               $usageTotal = $usageLabs + $usageCustody + $usageRooms;
             ?>
-            <td class="usage-cell"><?php if ($usageTotal === 0): ?><?= $h(t('specs_usage_unused')) ?><?php else: ?><strong><?= $h(t('specs_usage_total')) ?> <?= $usageTotal ?></strong><br><?= $h(t('specs_usage_labs_short')) ?> <?= $usageLabs ?> · <?= $h(t('specs_usage_custody_short')) ?> <?= $usageCustody ?> · <?= $h(t('specs_usage_classrooms_short')) ?> <?= $usageRooms ?><?php endif; ?></td>
+            <td class="usage-cell"><?php if ($usageTotal === 0): ?><?= $h(t('specs_usage_unused')) ?><?php else: ?><strong><?= $h(t('specs_usage_total')) ?> <?= $usageTotal ?></strong><?php if ((int)($sp->duplicate_deduct ?? 0) > 0): ?><br><?= $h(t('specs_duplicate_note', ['total' => $usageTotal, 'count' => (int)$sp->duplicate_deduct])) ?><?php endif; ?><br><?= $h(t('specs_usage_labs_short')) ?> <?= $usageLabs ?> · <?= $h(t('specs_usage_custody_short')) ?> <?= $usageCustody ?> · <?= $h(t('specs_usage_classrooms_short')) ?> <?= $usageRooms ?><?php endif; ?></td>
           </tr>
         <?php endforeach; ?>
       <?php endif; ?>

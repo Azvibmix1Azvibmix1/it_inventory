@@ -56,6 +56,9 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
       </h1>
       <div class="page-sub">
         <?= t('dist_total_devices') ?>: <strong><?= $total ?></strong>
+        <?php if ((int)($dist['duplicate_deduct'] ?? 0) > 0): ?>
+          · <?= h(t('specs_duplicate_note', ['total' => $total, 'count' => (int)$dist['duplicate_deduct']])) ?>
+        <?php endif; ?>
         <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
           · <?= DeviceSpec::tierBadgeHtml($spec) ?>
         <?php endif; ?>
@@ -264,6 +267,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
                       ×<?= (int)$item['quantity'] ?>
                       <?php if (($item['brand_model'] ?? '') !== ''): ?>· <?= h($item['brand_model']) ?><?php endif; ?>
                       <?php if (($item['serial'] ?? '') !== ''): ?>· <?= h($item['serial']) ?><?php endif; ?>
+                      <?php if (!empty($item['duplicate_deduct'])): ?>· <?= h(t('vmap_asset_duplicate_badge')) ?><?php endif; ?>
                     </span>
                   <?php endforeach; ?>
                 </span>
@@ -284,6 +288,9 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
                   <?php endif; ?>
                   <?php if (($asset['serial'] ?? '') !== ''): ?>
                     <span class="td-muted small">· <?= h($asset['serial']) ?></span>
+                  <?php endif; ?>
+                  <?php if (!empty($asset['is_duplicate_deducted'])): ?>
+                    <span class="badgex warn"><?= h(t('vmap_asset_duplicate_badge')) ?></span>
                   <?php endif; ?>
                   <?php if (!empty($asset['has_override'])): ?>
                     <span class="badgex warn"><i class="bi bi-exclamation-triangle"></i> <?= t('dist_override_flag') ?></span>
@@ -314,7 +321,8 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
       <div class="td-muted small mt-2">
         <i class="bi bi-eye-slash ms-1"></i>
         <?= t('dist_hidden_line', ['count' => (int)$dist['hidden']['total']]) ?>
-        (<?= t('specs_usage_classrooms_short') ?> <?= (int)($dist['hidden']['classrooms'] ?? 0) ?> ·
+        (<?= t('specs_usage_labs_short') ?> <?= (int)($dist['hidden']['labs'] ?? 0) ?> ·
+         <?= t('specs_usage_classrooms_short') ?> <?= (int)($dist['hidden']['classrooms'] ?? 0) ?> ·
          <?= t('specs_usage_custody_short') ?> <?= (int)($dist['hidden']['assets'] ?? 0) ?>)
       </div>
       <?php endif; ?>

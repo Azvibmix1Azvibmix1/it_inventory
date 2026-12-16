@@ -3,6 +3,9 @@
 if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
     require_once APPROOT . '/helpers/rbac_helper.php';
 }
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+    require_once APPROOT . '/models/DeviceSpec.php';
+}
 if (!function_exists('featureLicensesEnabled') && defined('APPROOT') && is_file(APPROOT . '/helpers/feature_flags_helper.php')) {
     require_once APPROOT . '/helpers/feature_flags_helper.php';
 }
@@ -213,15 +216,52 @@ class SearchController extends Controller
             foreach ([':q1', ':q2', ':q3', ':q4', ':q5'] as $ph) {
                 $this->db->bind($ph, $kw);
             }
-            foreach ($this->db->resultSet() ?: [] as $sp) {
+            $foundSpecs = $this->db->resultSet() ?: [];
+            // خصم المكرر بنفس طريقة الخريطة والكتالوج حتى يكون المجموع واحداً
+            $deductBySpec = [];
+            if ($foundSpecs && class_exists('DeviceSpec')) {
+                try {
+                    $specIds = array_map(fn($sp) => (int)$sp->id, $foundSpecs);
+                    $in = implode(',', array_map('intval', $specIds));
+                    $occurrences = [];
+                    $this->db->query("SELECT id, spec_id, serial_no FROM assets WHERE spec_id IN ({$in})");
+                    foreach ($this->db->resultSet() ?: [] as $a) {
+                        $occurrences[] = ['kind' => 'asset', 'spec_id' => (int)$a->spec_id,
+                            'serial' => trim((string)($a->serial_no ?? '')),
+                            'asset_id' => (int)$a->id, 'item_id' => 0, 'quantity' => 1];
+                    }
+                    if ($hasClassroomSpec) {
+                        $this->db->query("SELECT id, spec_id, serial, quantity FROM classroom_items
+                                          WHERE spec_id IN ({$in}){$unlinkedCond}");
+                        foreach ($this->db->resultSet() ?: [] as $ci) {
+                            $occurrences[] = ['kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
+                                'serial' => trim((string)($ci->serial ?? '')),
+                                'asset_id' => 0, 'item_id' => (int)$ci->id,
+                                'quantity' => max(0, (int)$ci->quantity)];
+                        }
+                    }
+                    foreach (DeviceSpec::duplicateExtras($occurrences)['extras'] as $extra) {
+                        $deductBySpec[(int)$extra['spec_id']][$extra['kind']] =
+                            (int)($deductBySpec[(int)$extra['spec_id']][$extra['kind']] ?? 0) + 1;
+                    }
+                } catch (Throwable $e) {
+                    $deductBySpec = [];
+                }
+            }
+            foreach ($foundSpecs as $sp) {
                 $labs = max(0, (int)($sp->labs_devices ?? 0));
-                $rooms = max(0, (int)($sp->classroom_devices ?? 0));
-                $assets = max(0, (int)($sp->assets_count ?? 0));
+                $rooms = max(0, (int)($sp->classroom_devices ?? 0)
+                    - (int)($deductBySpec[(int)$sp->id]['classroom'] ?? 0));
+                $assets = max(0, (int)($sp->assets_count ?? 0)
+                    - (int)($deductBySpec[(int)$sp->id]['asset'] ?? 0));
+                $deduct = (int)($deductBySpec[(int)$sp->id]['classroom'] ?? 0)
+                    + (int)($deductBySpec[(int)$sp->id]['asset'] ?? 0);
                 $total = $labs + $rooms + $assets;
                 $subtitle = function_exists('t')
-                    ? t('dist_search_summary', [
+                    ? t($deduct > 0 ? 'dist_search_summary_dup' : 'dist_search_summary', [
                         'total' => $total, 'labs' => $labs,
                         'classrooms' => $rooms, 'assets' => $assets,
+                        'count' => $deduct,
                       ])
                     : "المجموع {$total}: معامل {$labs} · قاعات {$rooms} · أصول {$assets}";
                 $items[] = [

@@ -107,6 +107,12 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
   </div>
 
   <h1><?= $h($title) ?></h1>
+  <?php if ((int)($overview['duplicate_deduct'] ?? 0) > 0): ?>
+    <div class="alerts"><?= $h(t('specs_duplicate_note', [
+      'total' => (int)($overview['total'] ?? 0),
+      'count' => (int)$overview['duplicate_deduct'],
+    ])) ?></div>
+  <?php endif; ?>
 
   <div class="stats">
     <div class="stat"><div class="label"><?= $h(t('dist_types_count')) ?></div><div class="value"><?= (int)($overview['types'] ?? count($specs)) ?></div></div>
@@ -160,6 +166,12 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
       (<?= $h(t('specs_usage_labs_short')) ?> <?= (int)$dist['totals']['labs'] ?> ·
        <?= $h(t('specs_usage_classrooms_short')) ?> <?= (int)$dist['totals']['classrooms'] ?> ·
        <?= $h(t('specs_usage_custody_short')) ?> <?= (int)$dist['totals']['assets'] ?>)
+      <?php if ((int)($dist['duplicate_deduct'] ?? 0) > 0): ?>
+        · <?= $h(t('specs_duplicate_note', [
+          'total' => (int)$dist['totals']['total'],
+          'count' => (int)$dist['duplicate_deduct'],
+        ])) ?>
+      <?php endif; ?>
     </h2>
     <?php if ($specBits !== []): ?>
       <div class="specs-line"><?= $h(implode(' • ', $specBits)) ?></div>
