@@ -159,7 +159,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
         <li>
           <span dir="ltr" class="fw-bold"><?= h($dup['serial']) ?></span> —
           <?php foreach ($dup['sources'] as $si => $src): ?>
-            <?= $si > 0 ? ' + ' : '' ?><?= t($src['kind'] === 'asset' ? 'dist_kind_asset' : 'dist_kind_classroom') ?>: <?= h($src['label']) ?>
+            <?= $si > 0 ? ' + ' : '' ?><?= t($src['kind'] === 'asset' ? 'dist_kind_asset' : 'dist_kind_classroom') ?>: <?= !empty($src['visible']) ? h($src['label']) : t('vmap_dup_hidden_place') ?>
           <?php endforeach; ?>
           (<?= t('vmap_dup_extra', ['count' => (int)$dup['extra']]) ?>)
         </li>
@@ -238,6 +238,13 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
         <i class="bi bi-building text-primary ms-1"></i><?= h($campusName) ?>
         <span class="td-muted small fw-normal">— <?= (int)$campus['total'] ?> <?= t('specs_usage_device_word') ?> · <?= t('vmap_hint_place') ?></span>
       </div>
+      <?php if ((int)($campus['hidden_detail'] ?? 0) > 0): ?>
+      <div class="td-muted small mt-1"><i class="bi bi-eye-slash ms-1"></i><?= t('vmap_campus_hidden_line', [
+        'visible' => (int)($campus['visible_detail'] ?? 0),
+        'hidden' => (int)$campus['hidden_detail'],
+        'total' => (int)$campus['total'],
+      ]) ?></div>
+      <?php endif; ?>
 
       <?php if (!empty($campus['lab_places'])): ?>
       <div class="fw-bold small mt-2 mb-1"><i class="bi bi-pc-display ms-1"></i><?= t('specs_usage_labs_title') ?></div>
@@ -284,6 +291,9 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
                 <?= ($asset['assigned'] ?? '') !== '' ? '· ' . t('dist_custody') . ': ' . h($asset['assigned']) : '' ?>
                 <?= ($asset['location'] ?? '') !== '' ? '· ' . h($asset['location']) : '' ?>
               </span>
+              <?php if (!empty($asset['is_duplicate_deducted'])): ?>
+              <span class="badgex warn"><?= t('vmap_asset_duplicate_badge') ?></span>
+              <?php endif; ?>
             </div>
             <?php endforeach; ?>
             <?php if (count($campus['asset_rows']) > 50): ?>

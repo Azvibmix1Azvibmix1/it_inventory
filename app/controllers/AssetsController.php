@@ -1414,6 +1414,40 @@ class AssetsController extends Controller
     return trim((string)($cur->name_ar ?? ''));
   }
 
+  /**
+   * هل موقع الأصل هو هذا المعمل بالضبط؟ مطابقة اسم كاملة،
+   * أو اسم المعمل جزء كامل من موقع مركّب مثل «مبنى 1 - معمل 1».
+   * «معمل 1» ما يطابق «معمل 10» أبداً.
+   */
+  private function distributionLocationMatchesPlace(string $location, string $placeName): bool
+  {
+    $norm = function (string $v): string {
+      $v = mb_strtolower(trim($v));
+      return preg_replace('/\s+/u', ' ', $v) ?? $v;
+    };
+    $segments = function (string $v) use ($norm): array {
+      $parts = preg_split('/[-\x{2013}\x{2014}\/|,\x{060C}:;()]+/u', $v) ?: [];
+      $out = [];
+      foreach ($parts as $part) {
+        $part = $norm($part);
+        if ($part !== '') $out[] = $part;
+      }
+      return $out;
+    };
+    $locNorm = $norm($location);
+    $placeNorm = $norm($placeName);
+    if ($locNorm === '' || $placeNorm === '') return false;
+    if ($locNorm === $placeNorm) return true;
+    $locParts = $segments($location);
+    $placeParts = $segments($placeName);
+    if ($placeParts === [] || count($placeParts) > count($locParts)) return false;
+    // اسم المعمل كاملاً كأجزاء متتالية داخل الموقع المركّب
+    for ($i = 0; $i + count($placeParts) <= count($locParts); $i++) {
+      if (array_slice($locParts, $i, count($placeParts)) === $placeParts) return true;
+    }
+    return false;
+  }
+
   /** إرفاق أنواع تنبيهات التوزيع بكل نوع (لفلتر calert) وإرجاع التجميع */
   private function attachDistributionAlerts(array $specs): array
   {
@@ -1472,6 +1506,7 @@ class AssetsController extends Controller
         'alert_kinds' => [],
         'override_assets' => [],
         'override_count' => 0,
+        'serial_rows' => [],
         'no_location' => 0,
         'top_campus' => null,
       ];
@@ -1528,7 +1563,19 @@ class AssetsController extends Controller
       $roomId = (int)($r->classroom_id ?? 0);
       $bySpec[$sid]['campuses'][$key]['rooms_places'][$roomId] = true;
       if ($campus === '') $bySpec[$sid]['no_location'] += $qty;
-      if (!$this->distributionRoomVisible($r, $scope)) continue;
+      $roomVisible = $this->distributionRoomVisible($r, $scope);
+      // صف السيريال يدخل حساب التكرار دائماً (حتى لو التفاصيل خارج
+      // صلاحية المستخدم) حتى ما يتغير الخصم حسب المستخدم. الكمية
+      // صفر ما تمثل جهازاً فما تدخل ولا تخفي جهازاً حقيقياً.
+      if ($qty > 0) {
+        $bySpec[$sid]['serial_rows'][] = [
+          'kind' => 'classroom', 'campus_key' => $key, 'place_id' => $roomId,
+          'spec_id' => $sid, 'serial' => trim((string)($r->serial ?? '')),
+          'label' => (string)($r->room_name ?? ''), 'visible' => $roomVisible,
+          'asset_id' => 0, 'item_id' => (int)($r->item_id ?? 0), 'quantity' => $qty,
+        ];
+      }
+      if (!$roomVisible) continue;
       $bySpec[$sid]['visible']['classrooms'] += $qty;
       if (!isset($bySpec[$sid]['campuses'][$key]['room_rows'][$roomId])) {
         $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId] = [
@@ -1541,6 +1588,7 @@ class AssetsController extends Controller
       }
       $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId]['devices'] += $qty;
       $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId]['items'][] = [
+        'item_id' => (int)($r->item_id ?? 0),
         'item_type' => (string)($r->item_type ?? ''),
         'brand_model' => (string)($r->brand_model ?? ''),
         'serial' => (string)($r->serial ?? ''),
@@ -1587,6 +1635,13 @@ class AssetsController extends Controller
           ];
         }
       }
+      $bySpec[$sid]['serial_rows'][] = [
+        'kind' => 'asset', 'campus_key' => $key, 'place_id' => 0,
+        'spec_id' => $sid, 'serial' => trim((string)($r->serial_no ?? '')),
+        'label' => (string)(($r->asset_tag ?? '') !== '' ? $r->asset_tag : ('#' . (int)($r->id ?? 0))),
+        'visible' => $visible, 'asset_id' => (int)($r->id ?? 0),
+        'item_id' => 0, 'quantity' => 1,
+      ];
       if (!$visible) continue;
       $bySpec[$sid]['visible']['assets']++;
       $bySpec[$sid]['campuses'][$key]['asset_rows'][] = [
@@ -1788,6 +1843,19 @@ class AssetsController extends Controller
     requireCan('device_types.view', 'dashboard/index');
     $this->syncSpecCatalog();
     $allSpecs = $this->loadSpecs('');
+    $rawSpecId = $_GET['spec_id'] ?? null;
+    if ($rawSpecId !== null
+        && (!is_scalar($rawSpecId) || !preg_match('/^\d+$/', trim((string)$rawSpecId)))) {
+      flash('asset_msg', t('vmap_invalid_type'), 'alert alert-danger');
+      redirect('index.php?page=assets/distribution_map');
+      return;
+    }
+    $rawCampus = $_GET['campus'] ?? null;
+    if ($rawCampus !== null && !is_scalar($rawCampus)) {
+      flash('asset_msg', t('vmap_invalid_campus'), 'alert alert-danger');
+      redirect('index.php?page=assets/distribution_map');
+      return;
+    }
     $specId = isset($_GET['spec_id']) ? (int)$_GET['spec_id'] : 0;
     $selected = null;
     foreach ($allSpecs as $sp) {
@@ -1801,6 +1869,22 @@ class AssetsController extends Controller
     $specs = $selected !== null ? [$selected] : $allSpecs;
     $built = $this->buildDistribution($specs, $selected !== null ? $specId : null);
     $map = $this->buildVisualMap($specs, $built);
+    $openCampus = trim((string)($rawCampus ?? ''));
+    if ($openCampus !== '') {
+      $campusKnown = false;
+      foreach (($map['campuses'] ?? []) as $c) {
+        if (mb_strtolower($openCampus) === (string)($c['key'] ?? '')) {
+          $campusKnown = true;
+          break;
+        }
+      }
+      if (!$campusKnown) {
+        flash('asset_msg', t('vmap_invalid_campus'), 'alert alert-danger');
+        redirect('index.php?page=assets/distribution_map'
+          . ($specId > 0 ? '&spec_id=' . $specId : ''));
+        return;
+      }
+    }
     $typeOptions = [];
     foreach ($allSpecs as $sp) {
       $typeOptions[] = [
@@ -1817,7 +1901,7 @@ class AssetsController extends Controller
       'map' => $map,
       'selected' => $selected,
       'type_options' => $typeOptions,
-      'open_campus' => trim((string)($_GET['campus'] ?? '')),
+      'open_campus' => $openCampus,
       'can_labs' => !function_exists('can') || can('labs.view'),
       'can_classrooms' => !function_exists('can') || can('classrooms.view'),
       'can_assets' => !function_exists('can') || can('assets.view'),
@@ -1871,17 +1955,33 @@ class AssetsController extends Controller
       $place['types'][$sid]['devices'] += $devices;
     };
 
-    $serialOccurrences = []; // norm => [ [kind,campus_key,place_id,spec_id,label,serial] ]
+    // التكرار المؤكد: نفس الرقم التسلسلي الحقيقي + نفس نوع الجهاز.
+    // أرقام وهمية مثل 0000 أو NONE أو N/A أو - ما تنحسب تكراراً،
+    // ونفس الرقم على نوعين مختلفين ما ينخصم.
+    $serialOccurrences = []; // "spec_id|norm" => occurrences
     $normSerial = function (string $s): string {
       $s = mb_strtoupper(trim($s));
       return preg_replace('/[^A-Z0-9]/u', '', $s) ?? '';
+    };
+    $isRealSerial = function (string $norm): bool {
+      if (mb_strlen($norm) < 4) return false;
+      $placeholders = [
+        'NONE', 'NA', 'NULL', 'UNKNOWN', 'TBD', 'NIL', 'NO',
+        'NOTAVAILABLE', 'NOTAPPLICABLE', 'MISSING', 'TEST', 'DEFAULT',
+        'SERIAL', 'NOSERIAL', 'WITHOUTSERIAL', 'TOBEFILLEDBYOEM', 'OEM',
+        'EMPTY', '1234', '12345', '123456', '1234567', '12345678',
+        '0123456789',
+      ];
+      if (in_array($norm, $placeholders, true)) return false;
+      // 0000 أو 111111 أو XXXX: حرف واحد مكرر، مو رقم جهاز حقيقي
+      if (preg_match('/^(.)\1+$/u', $norm)) return false;
+      return true;
     };
     $hiddenTotal = 0;
 
     foreach (($built['by_spec'] ?? []) as $sid => $dist) {
       $sid = (int)$sid;
       $isOld = ($tierOf[$sid] ?? '') === 'old';
-      $hiddenTotal += (int)($dist['hidden']['total'] ?? 0);
       foreach (($dist['campuses'] ?? []) as $c) {
         $key = $campusRef((string)($c['name'] ?? ''));
         $campuses[$key]['labs'] += (int)$c['labs'];
@@ -1903,47 +2003,53 @@ class AssetsController extends Controller
           $campuses[$key]['room_places'][$pid]['total'] += (int)$room['devices'];
           if ($isOld) $campuses[$key]['room_places'][$pid]['old'] += (int)$room['devices'];
           $addType($campuses[$key]['room_places'][$pid], $sid, (int)$room['devices']);
-          foreach (($room['items'] ?? []) as $item) {
-            $norm = $normSerial((string)($item['serial'] ?? ''));
-            if (mb_strlen($norm) >= 4) {
-              $serialOccurrences[$norm][] = [
-                'kind' => 'classroom', 'campus_key' => $key, 'place_id' => $pid,
-                'spec_id' => $sid, 'serial' => trim((string)$item['serial']),
-                'label' => (string)$room['name'],
-              ];
-            }
-          }
         }
         foreach (($c['asset_rows'] ?? []) as $asset) {
           $asset['spec_id'] = $sid;
           $asset['spec_name'] = $nameOf[$sid] ?? '';
           $asset['tier'] = $tierOf[$sid] ?? 'unknown';
+          $asset['is_duplicate_deducted'] = false;
           $campuses[$key]['asset_rows'][] = $asset;
-          $norm = $normSerial((string)($asset['serial'] ?? ''));
-          if (mb_strlen($norm) >= 4) {
-            $serialOccurrences[$norm][] = [
-              'kind' => 'asset', 'campus_key' => $key, 'place_id' => 0,
-              'spec_id' => $sid, 'serial' => trim((string)$asset['serial']),
-              'label' => (string)(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])),
-            ];
-          }
         }
+      }
+      // كل صفوف السيريال (الظاهرة والمخفية عن المستخدم) حتى يكون
+      // الخصم واحداً لكل المستخدمين، وبنفس النوع فقط حتى ما يتغير
+      // عند فلترة الخريطة بنوع واحد.
+      foreach (($dist['serial_rows'] ?? []) as $occ) {
+        if (($occ['kind'] ?? '') === 'classroom' && (int)($occ['quantity'] ?? 0) <= 0) continue;
+        $norm = $normSerial((string)($occ['serial'] ?? ''));
+        if (!$isRealSerial($norm)) continue;
+        $serialOccurrences[$sid . '|' . $norm][] = $occ;
       }
     }
 
     // تكرار مؤكد بالسيريال: النسخة الأولى تبقى، وكل نسخة زائدة تُخصم مرة
     $duplicates = [];
     $deductTotal = 0;
+    $deductedAssetIds = [];
     foreach ($serialOccurrences as $occurrences) {
       if (count($occurrences) < 2) continue;
       // الأصل الفردي هو المرجع، فتُخصم نسخ القاعات/الأصول الزائدة بعده
-      usort($occurrences, fn($a, $b) => (($a['kind'] === 'asset' ? 0 : 1)
-        <=> ($b['kind'] === 'asset' ? 0 : 1)));
-      $duplicates[] = [
-        'serial' => $occurrences[0]['serial'],
-        'sources' => $occurrences,
-        'extra' => count($occurrences) - 1,
-      ];
+      usort($occurrences, function ($a, $b) {
+        $kindOrder = (($a['kind'] === 'asset' ? 0 : 1) <=> ($b['kind'] === 'asset' ? 0 : 1));
+        if ($kindOrder !== 0) return $kindOrder;
+        $aId = (int)(($a['asset_id'] ?? 0) ?: ($a['item_id'] ?? 0));
+        $bId = (int)(($b['asset_id'] ?? 0) ?: ($b['item_id'] ?? 0));
+        return $aId <=> $bId;
+      });
+      // قائمة التكرار تظهر بس إذا واحد من الأماكن يقدر المستخدم يشوفه،
+      // والخصم نفسه ثابت بكل الأحوال.
+      $anyVisible = false;
+      foreach ($occurrences as $occ) {
+        if (!empty($occ['visible'])) { $anyVisible = true; break; }
+      }
+      if ($anyVisible) {
+        $duplicates[] = [
+          'serial' => $occurrences[0]['serial'],
+          'sources' => $occurrences,
+          'extra' => count($occurrences) - 1,
+        ];
+      }
       foreach (array_slice($occurrences, 1) as $extra) {
         $deductTotal++;
         $key = $extra['campus_key'];
@@ -1964,9 +2070,22 @@ class AssetsController extends Controller
           }
         } else {
           $campuses[$key]['assets'] = max(0, $campuses[$key]['assets'] - 1);
+          if ((int)($extra['asset_id'] ?? 0) > 0) {
+            $deductedAssetIds[(int)$extra['asset_id']] = true;
+          }
         }
       }
     }
+
+    // الأصل المكرر المخصوم يبقى بالقائمة لكن معلّماً، ما يظهر كجهاز ثانٍ
+    foreach ($campuses as &$campusMark) {
+      foreach ($campusMark['asset_rows'] as &$assetRow) {
+        $assetRow['is_duplicate_deducted'] =
+          !empty($deductedAssetIds[(int)($assetRow['id'] ?? 0)]);
+      }
+      unset($assetRow);
+    }
+    unset($campusMark);
 
     // احتمال تكرار عهدة/معمل: أصل موقعه معمل فيه مجموعات من نفس النوع
     $possibleDuplicates = [];
@@ -1977,7 +2096,7 @@ class AssetsController extends Controller
         foreach ($campus['lab_places'] as $lab) {
           $labName = trim((string)$lab['name']);
           if ($labName === '' || !isset($lab['types'][(int)$asset['spec_id']])) continue;
-          if (mb_stripos($loc, $labName) !== false || mb_stripos($labName, $loc) !== false) {
+          if ($this->distributionLocationMatchesPlace($loc, $labName)) {
             $possibleDuplicates[] = [
               'tag' => (string)(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])),
               'serial' => (string)($asset['serial'] ?? ''),
@@ -2021,6 +2140,17 @@ class AssetsController extends Controller
           ?: strnatcasecmp($a['name'], $b['name']));
         $campus[$placeKey] = $places;
       }
+      // اللي يشوفه المستخدم + اللي ما يقدر يشوف تفاصيله = مجموع المقر
+      $visibleDetail = 0;
+      foreach (['lab_places', 'room_places'] as $placeKey) {
+        foreach ($campus[$placeKey] as $place) $visibleDetail += (int)$place['total'];
+      }
+      foreach ($campus['asset_rows'] as $assetRow) {
+        if (empty($assetRow['is_duplicate_deducted'])) $visibleDetail++;
+      }
+      $campus['visible_detail'] = $visibleDetail;
+      $campus['hidden_detail'] = max(0, (int)$campus['total'] - $visibleDetail);
+      $hiddenTotal += $campus['hidden_detail'];
       $rawTotal += $campus['raw'];
       $oldTotal += $campus['old'];
     }

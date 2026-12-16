@@ -2519,5 +2519,10 @@ return [
     'vmap_no_places' => 'No places you can see in this campus.',
     'vmap_empty' => 'No devices are recorded with types yet, so the map is empty.',
     'vmap_open_map' => 'Distribution map',
+    'vmap_invalid_type' => 'That device type link is not right, so we showed all types.',
+    'vmap_invalid_campus' => 'We could not find the campus you asked for, so we showed the map from the start.',
+    'vmap_dup_hidden_place' => 'a place whose details you cannot see',
+    'vmap_campus_hidden_line' => 'You can see {visible} devices here, and {hidden} more whose details you cannot see. The total is {total}.',
+    'vmap_asset_duplicate_badge' => 'Repeated, not counted twice',
     'search_group_device_types' => 'Device types & specs',
 ];

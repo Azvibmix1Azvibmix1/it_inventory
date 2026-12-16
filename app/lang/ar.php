@@ -2519,5 +2519,10 @@ return [
     'vmap_no_places' => 'ما فيه أماكن تقدر تشوفها في هذا المقر.',
     'vmap_empty' => 'ما فيه أجهزة مسجلة بأنواع بعد، فالخريطة فاضية.',
     'vmap_open_map' => 'خريطة التوزيع',
+    'vmap_invalid_type' => 'رابط نوع الجهاز مو صحيح، فعرضنا كل الأنواع.',
+    'vmap_invalid_campus' => 'ما لقينا المقر اللي طلبته، فعرضنا الخريطة من البداية.',
+    'vmap_dup_hidden_place' => 'مكان ما تقدر تشوف تفاصيله',
+    'vmap_campus_hidden_line' => 'اللي تشوفه هنا {visible} جهاز، وفيه {hidden} جهاز ما تقدر تشوف تفاصيله، والمجموع {total}.',
+    'vmap_asset_duplicate_badge' => 'مكرر، ما حسبناه مرة ثانية',
     'search_group_device_types' => 'أنواع الأجهزة ومواصفاتها',
 ];
