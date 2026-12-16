@@ -114,7 +114,6 @@ class AssetsController extends Controller
     $specsMatch = 0;
     $specAssets = [];
     $allSpecs = [];
-    $distOverview = null;
     $canViewSpec = !function_exists('can') || can('device_types.view');
     if ($canViewSpec) {
       if ($viewMode === 'catalog') {
@@ -123,13 +122,12 @@ class AssetsController extends Controller
       }
       $allSpecs = $this->loadSpecs('');
       $specsTotal = count($allSpecs);
-      // خريطة التوزيع: لوحة النظرة العامة + تنبيهات كل نوع (لفلتر calert)
-      if ($viewMode === 'catalog' || ($catalogFilters['alert'] ?? '') !== '') {
+      // تنبيهات التوزيع عند تفعيل فلتر calert فقط (بدون لوحة نظرة عامة بالكتالوج)
+      if (($catalogFilters['alert'] ?? '') !== '') {
         try {
-          $distOverview = $this->attachDistributionAlerts($allSpecs)['overview'];
+          $this->attachDistributionAlerts($allSpecs);
         } catch (Throwable $e) {
           error_log('[AssetsController::index distribution] ' . $e->getMessage());
-          $distOverview = null;
         }
       }
       // عدّاد التبويب يطابق النتائج المعروضة فعلاً بكل الفلاتر النشطة
@@ -198,7 +196,6 @@ class AssetsController extends Controller
       'specs_total'     => $specsTotal,
       'specs_match'     => $specsMatch,
       'spec_assets'     => $specAssets,
-      'dist_overview'   => $distOverview,
       'shared_q'        => $q,
     ];
 

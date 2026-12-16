@@ -2907,8 +2907,6 @@ body.theme-dark .official-wizard-step.is-active { background: rgba(13, 110, 253,
 .dist-campus-row:last-child { border-bottom: 0; }
 .dist-campus-name { font-weight: 700; overflow-wrap: anywhere; }
 .dist-campus-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dist-alert-chip { display: inline-flex; align-items: center; gap: .35rem; }
-.dist-alert-chip.is-active { outline: 2px solid currentColor; outline-offset: 1px; }
 .dist-tree details { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sub); margin-bottom: 8px; }
 .dist-tree summary { cursor: pointer; padding: 10px 12px; font-weight: 800; list-style: none; }
 .dist-tree summary::-webkit-details-marker { display: none; }
