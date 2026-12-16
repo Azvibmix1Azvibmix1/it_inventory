@@ -193,6 +193,12 @@ class Asset
         OR assets.model LIKE :q6
         OR assets.type LIKE :q7
         OR assets.notes LIKE :q8
+        OR ds.name LIKE :q9
+        OR ds.cpu LIKE :q10
+        OR ds.gpu LIKE :q11
+        OR ds.ram LIKE :q12
+        OR ds.storage LIKE :q13
+        OR ds.os LIKE :q14
       )";
     }
 
@@ -228,7 +234,7 @@ class Asset
     // bind البحث النصي
     if ($q !== '') {
       $like = '%' . $q . '%';
-      for ($qi = 1; $qi <= 8; $qi++) {
+      for ($qi = 1; $qi <= 14; $qi++) {
         $this->db->bind(':q' . $qi, $like);
       }
     }

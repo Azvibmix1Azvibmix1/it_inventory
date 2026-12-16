@@ -1,3 +1,29 @@
+  <!-- تبويبات موحّدة: الأجهزة | أنواع الأجهزة ومواصفاتها -->
+  <ul class="nav nav-pills gap-2 mb-2 no-print flex-wrap">
+    <li class="nav-item">
+      <a class="nav-link <?= $viewMode === 'list' ? 'active' : '' ?>"
+         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null, 'q' => $sharedQ !== '' ? $sharedQ : null, 'cram' => null, 'cos' => null, 'ccpu' => null, 'cgpu' => null, 'cstorage' => null, 'ccampus' => null, 'cusage' => null, 'ctier' => null, 'csort' => null])) ?>">
+        <i class="bi bi-pc-display ms-1"></i> <?= t('specs_tab_assets') ?>
+        <span class="badge rounded-pill <?= $viewMode === 'list' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= $assetsTotal ?></span>
+      </a>
+    </li>
+    <?php if ($canViewSpec): ?>
+    <li class="nav-item">
+      <a class="nav-link <?= $viewMode === 'catalog' ? 'active' : '' ?>"
+         href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'cq' => $sharedQ !== '' ? $sharedQ : null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
+        <i class="bi bi-collection ms-1"></i> <?= t('specs_tab_catalog') ?>
+        <span class="badge rounded-pill <?= $viewMode === 'catalog' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= $sharedQ !== '' ? $specsMatch : $specsTotal ?></span>
+      </a>
+    </li>
+    <?php endif; ?>
+  </ul>
+  <div class="td-muted small mb-3 no-print">
+    <i class="bi bi-info-circle ms-1"></i><?= t('assets_unified_hint') ?>
+    <?php if ($sharedQ !== ''): ?>
+      <span class="d-block d-md-inline"> <?= t('assets_unified_search_hint') ?></span>
+    <?php endif; ?>
+  </div>
+
 <?php
 // app/views/assets/index.php
 
@@ -122,6 +148,11 @@ $canDeleteSpec  = !empty($data['can_delete_spec']);
 $catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_filters'] : ['q'=>'','brand'=>'','ram'=>'','os'=>'','cpu'=>'','gpu'=>'','storage'=>'','campus'=>'','usage'=>'','tier'=>'','sort'=>'name'];
 $specOptions    = is_array($data['spec_options'] ?? null) ? $data['spec_options'] : ['brand'=>[],'ram'=>[],'os'=>[],'campus'=>[]];
 $catalogPresets = is_array($data['catalog_presets'] ?? null) ? $data['catalog_presets'] : [];
+$assetsTotal = (int)($data['assets_total'] ?? $resultsCount);
+$specsTotal  = (int)($data['specs_total'] ?? count($specs));
+$specsMatch  = (int)($data['specs_match'] ?? $specsTotal);
+$sharedQ     = trim((string)($data['shared_q'] ?? ($q !== '' ? $q : $catalogQ)));
+$specAssetsMap = is_array($data['spec_assets'] ?? null) ? $data['spec_assets'] : [];
 $catalogParamMap = [
   'cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
   'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
@@ -136,31 +167,40 @@ $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) 
 $specExportHref = 'index.php?page=assets/spec_export' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 // سطر استخدام واحد واضح + بيانات تفاصيله للمودال
-$specUsageHtml = function ($sp) {
+$specPayloadAttr = function ($sp) use ($specAssetsMap) {
+  $parsePlaces = function ($raw) {
+    $rows = [];
+    foreach (explode(';;', (string)$raw) as $part) {
+      if ($part === '') continue;
+      $bits = explode('||', $part);
+      $rows[] = ['campus' => $bits[0] ?? '', 'name' => $bits[1] ?? '',
+                 'count' => (int)($bits[2] ?? 0), 'id' => (int)($bits[3] ?? 0)];
+    }
+    return $rows;
+  };
+  return h(json_encode([
+    'name' => (string)($sp->name ?? ''),
+    'assets' => array_values($specAssetsMap[(int)($sp->id ?? 0)] ?? []),
+    'assets_count' => (int)($sp->assets_count ?? 0),
+    'labs' => $parsePlaces($sp->usage_labs ?? ''),
+    'rooms' => $parsePlaces($sp->usage_classrooms ?? ''),
+  ], JSON_UNESCAPED_UNICODE));
+};
+$specUsageHtml = function ($sp) use ($specPayloadAttr) {
   $devices = (int)($sp->devices_count ?? 0);
   $labs    = (int)($sp->labs_count ?? 0);
   $assets  = (int)($sp->assets_count ?? 0);
-  if ($devices > 0 && $assets > 0) {
-    $label = sprintf(t('specs_usage_line_both'), $devices, $labs, $assets);
-  } elseif ($devices > 0) {
-    $label = sprintf(t('specs_usage_line_labs'), $devices, $labs);
-  } elseif ($assets > 0) {
-    $label = sprintf(t('specs_usage_line_assets'), $assets);
-  } else {
-    return '<span class="td-muted">' . h(t('specs_usage_unused')) . '</span>';
-  }
-  $labRows = [];
-  foreach (explode(';;', (string)($sp->usage_labs ?? '')) as $part) {
-    if ($part === '') continue;
-    $bits = explode('||', $part);
-    $labRows[] = ['campus' => $bits[0] ?? '', 'lab' => $bits[1] ?? '', 'count' => (int)($bits[2] ?? 0)];
-  }
-  $payload = h(json_encode([
-    'name' => (string)($sp->name ?? ''), 'assets' => $assets, 'labs' => $labRows,
-  ], JSON_UNESCAPED_UNICODE));
+  $rooms   = (int)($sp->classrooms_count ?? 0);
+  $roomDevices = (int)($sp->classroom_devices ?? 0);
+  $parts = [];
+  if ($assets > 0) $parts[] = sprintf(t('specs_usage_line_assets'), $assets);
+  if ($devices > 0) $parts[] = sprintf(t('specs_usage_line_labs'), $devices, $labs);
+  if ($rooms > 0) $parts[] = sprintf(t('specs_usage_line_classrooms'), $roomDevices, $rooms);
+  $label = $parts ? implode(' + ', $parts) : t('specs_usage_unused');
+  $payload = $specPayloadAttr($sp);
   return '<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold spec-usage-btn"'
     . ' data-bs-toggle="modal" data-bs-target="#specUsageModal" data-usage="' . $payload . '"'
-    . ' title="' . h(t('specs_usage_details_hint')) . '">' . h($label)
+    . ' title="' . h(t('specs_open_type_details')) . '">' . h($label)
     . ' <i class="bi bi-chevron-down small"></i></button>';
 };
 
@@ -316,31 +356,63 @@ $statusOptions = [
 
   document.addEventListener('show.bs.modal', function (ev) {
     if (!ev.target || ev.target.id !== 'specUsageModal') return;
-      var btn = ev.relatedTarget;
-      var data = {};
-      try { data = JSON.parse((btn && btn.getAttribute('data-usage')) || '{}'); } catch (e) { data = {}; }
-      document.getElementById('specUsageTitle').textContent =
-        <?= json_encode(t('specs_usage_details'), JSON_UNESCAPED_UNICODE) ?> + (data.name ? ' — ' + data.name : '');
-      var assetsBox = document.getElementById('specUsageAssets');
-      assetsBox.textContent = '';
-      if (data.assets > 0) {
-        var a = document.createElement('div');
-        a.className = 'fw-bold';
-        a.textContent = <?= json_encode(t('specs_usage_line_assets'), JSON_UNESCAPED_UNICODE) ?>.replace('%d', data.assets);
-        assetsBox.appendChild(a);
+    var btn = ev.relatedTarget;
+    var data = {};
+    try { data = JSON.parse((btn && btn.getAttribute('data-usage')) || '{}'); } catch (e) { data = {}; }
+    document.getElementById('specUsageTitle').textContent =
+      <?= json_encode(t('specs_usage_details'), JSON_UNESCAPED_UNICODE) ?> + (data.name ? ' — ' + data.name : '');
+    var deviceWord = <?= json_encode(t('specs_usage_device_word'), JSON_UNESCAPED_UNICODE) ?>;
+    function section(boxId, title, rows, renderRow) {
+      var box = document.getElementById(boxId);
+      box.textContent = '';
+      if (!rows || !rows.length) return;
+      var h = document.createElement('div');
+      h.className = 'fw-bold mb-1';
+      h.textContent = title;
+      box.appendChild(h);
+      rows.slice(0, 50).forEach(function (row) { box.appendChild(renderRow(row)); });
+      if (rows.length > 50) {
+        var more = document.createElement('div');
+        more.className = 'td-muted small py-1';
+        more.textContent = <?= json_encode(t('specs_usage_more'), JSON_UNESCAPED_UNICODE) ?>.replace('%d', rows.length - 50);
+        box.appendChild(more);
       }
-      var labsBox = document.getElementById('specUsageLabs');
-      labsBox.textContent = '';
-      (data.labs || []).forEach(function (row) {
-        var line = document.createElement('div');
-        line.className = 'd-flex justify-content-between border-bottom py-2';
-        var where = document.createElement('span');
-        where.textContent = (row.campus ? row.campus + ' — ' : '') + row.lab;
-        var count = document.createElement('strong');
-        count.textContent = row.count + ' ' + <?= json_encode(t('specs_usage_device_word'), JSON_UNESCAPED_UNICODE) ?>;
-        line.appendChild(where); line.appendChild(count);
-        labsBox.appendChild(line);
+    }
+    function line(main, side, href) {
+      var el = document.createElement('div');
+      el.className = 'd-flex justify-content-between align-items-center gap-2 border-bottom py-2';
+      var left = href ? document.createElement('a') : document.createElement('span');
+      if (href) { left.href = href; left.className = 'text-decoration-none fw-bold'; }
+      left.textContent = main;
+      var right = document.createElement('span');
+      right.className = 'td-muted small text-nowrap';
+      right.textContent = side || '';
+      el.appendChild(left); el.appendChild(right);
+      return el;
+    }
+    section('specUsageAssets', <?= json_encode(t('specs_usage_individual'), JSON_UNESCAPED_UNICODE) ?>,
+      data.assets || [], function (a) {
+        var main = (a.tag || ('#' + a.id)) + (a.serial ? ' · ' + a.serial : '');
+        var side = [a.location, a.assigned].filter(Boolean).join(' · ');
+        return line(main, side, 'index.php?page=assets/show&id=' + a.id);
       });
+    section('specUsageLabs', <?= json_encode(t('specs_usage_labs_title'), JSON_UNESCAPED_UNICODE) ?>,
+      data.labs || [], function (row) {
+        return line((row.campus ? row.campus + ' — ' : '') + row.name,
+          row.count + ' ' + deviceWord,
+          row.id ? 'index.php?page=labs/show&id=' + row.id : null);
+      });
+    section('specUsageRooms', <?= json_encode(t('specs_usage_classrooms_title'), JSON_UNESCAPED_UNICODE) ?>,
+      data.rooms || [], function (row) {
+        return line((row.campus ? row.campus + ' — ' : '') + row.name,
+          row.count + ' ' + deviceWord,
+          row.id ? 'index.php?page=classrooms/show&id=' + row.id : null);
+      });
+    if (!(data.assets || []).length && !(data.labs || []).length && !(data.rooms || []).length) {
+      var empty = document.getElementById('specUsageAssets');
+      empty.className = 'td-muted text-center py-3';
+      empty.textContent = <?= json_encode(t('specs_usage_none'), JSON_UNESCAPED_UNICODE) ?>;
+    }
   });
 </script>
   <!-- ===== أنواع الأجهزة ومواصفاتها ===== -->
@@ -358,7 +430,7 @@ $statusOptions = [
         <input type="hidden" name="page" value="assets/index">
         <input type="hidden" name="view" value="catalog">
         <input type="text" class="form-control input-soft" style="flex:1;min-width:200px" name="cq"
-               value="<?= h($catalogQ) ?>" placeholder="<?= t('specs_search_placeholder') ?>">
+               value="<?= h($catalogQ) ?>" placeholder="<?= t('assets_unified_search_placeholder') ?>">
         <select class="form-select select-soft" style="width:auto;min-width:160px" name="ccampus">
           <option value=""><?= t('specs_filter_campus') ?></option>
           <?php foreach (($specOptions['campus'] ?? []) as $opt): ?>
@@ -653,7 +725,10 @@ $statusOptions = [
                            data-name="<?= h(($sp->name ?? '') !== '' ? $sp->name : ('#' . $spId)) ?>"
                            title="<?= t('specs_merge_select') ?>" aria-label="<?= t('specs_merge_select') ?>">
                   <?php endif; ?>
-                  <?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?>
+                  <button type="button" class="btn btn-link p-0 text-decoration-none fw-bold text-start"
+                          data-bs-toggle="modal" data-bs-target="#specUsageModal"
+                          data-usage="<?= $specPayloadAttr($sp) ?>"
+                          title="<?= t('specs_open_type_details') ?>"><?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?></button>
                   <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
                     <div class="mt-1"><?= DeviceSpec::tierBadgeHtml($sp) ?></div>
                   <?php endif; ?>
@@ -665,6 +740,12 @@ $statusOptions = [
                 <td class="small text-nowrap"><?= $specUsageHtml($sp) ?></td>
                 <td class="text-center text-nowrap no-print">
                   <div class="d-inline-flex gap-1 align-items-center">
+                    <?php if ($canCreateAssets): ?>
+                      <a class="icon-btn text-success" title="<?= t('specs_add_asset_from_type') ?>"
+                         href="index.php?page=assets/add&spec_id=<?= $spId ?>">
+                        <i class="bi bi-plus-circle"></i>
+                      </a>
+                    <?php endif; ?>
                     <?php if ($canEditSpec): ?>
                       <button type="button" class="icon-btn text-primary" title="<?= t('specs_edit') ?>"
                               data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="<?= $spJson ?>">
@@ -713,13 +794,22 @@ $statusOptions = [
                          data-name="<?= h(($sp->name ?? '') !== '' ? $sp->name : ('#' . $spId)) ?>"
                          title="<?= t('specs_merge_select') ?>" aria-label="<?= t('specs_merge_select') ?>">
                 <?php endif; ?>
-                <?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?>
+                <button type="button" class="btn btn-link p-0 text-decoration-none fw-bold text-start"
+                        data-bs-toggle="modal" data-bs-target="#specUsageModal"
+                        data-usage="<?= $specPayloadAttr($sp) ?>"
+                        title="<?= t('specs_open_type_details') ?>"><?= h(($sp->name ?? '') !== '' ? $sp->name : '—') ?></button>
               </div>
               <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
                 <div class="mt-1"><?= DeviceSpec::tierBadgeHtml($sp) ?></div>
               <?php endif; ?>
             </div>
             <div class="d-inline-flex gap-1 no-print">
+              <?php if ($canCreateAssets): ?>
+                <a class="icon-btn text-success" title="<?= t('specs_add_asset_from_type') ?>"
+                   href="index.php?page=assets/add&spec_id=<?= $spId ?>">
+                  <i class="bi bi-plus-circle"></i>
+                </a>
+              <?php endif; ?>
               <?php if ($canEditSpec): ?>
                 <button type="button" class="icon-btn text-primary" title="<?= t('specs_edit') ?>"
                         data-bs-toggle="modal" data-bs-target="#specFormModal" data-spec="<?= $spJson ?>">
@@ -764,7 +854,8 @@ $statusOptions = [
         </div>
         <div class="modal-body">
           <div id="specUsageAssets" class="mb-3"></div>
-          <div id="specUsageLabs"></div>
+          <div id="specUsageLabs" class="mb-3"></div>
+          <div id="specUsageRooms"></div>
         </div>
       </div>
     </div>
@@ -929,7 +1020,7 @@ $statusOptions = [
 
         <input type="text" class="form-control input-soft" name="q"
                value="<?= h($q) ?>"
-               placeholder="<?= t('assets_search_placeholder') ?>">
+               placeholder="<?= t('assets_unified_search_placeholder') ?>">
 
         <select class="form-select select-soft" name="status">
           <option value=""><?= t('assets_all_statuses') ?></option>
@@ -1023,7 +1114,16 @@ $statusOptions = [
                   <td class="td-muted text-nowrap" dir="ltr"><?= h($serial !== '' ? $serial : '—') ?></td>
                   <td class="td-muted text-nowrap small" dir="ltr"><?= h($mac !== '' ? $mac : '—') ?></td>
                   <td class="text-nowrap"><?= h($typeV !== '' ? $typeV : '—') ?></td>
-                  <td><?= h($bm !== '' ? $bm : '—') ?></td>
+                  <td>
+                    <?= h($bm !== '' ? $bm : '—') ?>
+                    <?php if ($canViewSpec && !empty($a->spec_name)): ?>
+                      <div class="small">
+                        <span class="td-muted"><?= t('assets_type_link_label') ?>:</span>
+                        <a class="text-decoration-none fw-bold"
+                           href="index.php?page=assets/index&view=catalog&cq=<?= h(urlencode((string)$a->spec_name)) ?>"><?= h($a->spec_name) ?></a>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                   <td class="td-muted text-nowrap"><?= h($loc !== '' ? $loc : t('assets_unspecified')) ?></td>
 
                   <td>

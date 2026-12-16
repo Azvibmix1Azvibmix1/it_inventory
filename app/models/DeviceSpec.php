@@ -406,6 +406,9 @@ class DeviceSpec
                        {$devicesCount} AS devices_count,
                        {$labsCount} AS labs_count,
                        '' AS usage_labs,
+                       '' AS usage_classrooms,
+                       0 AS classrooms_count,
+                       0 AS classroom_devices,
                        '' AS campuses
                 FROM device_specs ds";
         $q = trim($q);
@@ -426,7 +429,7 @@ class DeviceSpec
             if ($rows && $hasGroups && $this->tableExists('labs')) {
                 try {
                     $this->db->query(
-                        "SELECT g.spec_id AS spec_id, l.campus AS campus, l.name AS lab_name,
+                        "SELECT g.spec_id AS spec_id, l.id AS lab_id, l.campus AS campus, l.name AS lab_name,
                                 COALESCE(SUM(g.device_count),0) AS devices
                          FROM lab_device_groups g
                          JOIN labs l ON l.id = g.lab_id
@@ -439,7 +442,7 @@ class DeviceSpec
                     foreach ($this->db->resultSet() ?: [] as $u) {
                         $sid = (int)$u->spec_id;
                         $usageBySpec[$sid][] = (string)$u->campus . '||' . (string)$u->lab_name
-                            . '||' . (int)$u->devices;
+                            . '||' . (int)$u->devices . '||' . (int)($u->lab_id ?? 0);
                         $campus = trim((string)$u->campus);
                         if ($campus !== '') {
                             $campusesBySpec[$sid][$campus] = true;
@@ -457,6 +460,42 @@ class DeviceSpec
                     error_log('[DeviceSpec::getAll usage] ' . $e->getMessage());
                 }
             }
+            // استخدام القاعات: عناصر القاعات ما فيها spec_id، فالمطابقة
+            // باسم الموديل المكتوب بعنصر القاعة (brand_model) مع اسم النوع.
+            if ($rows && $this->tableExists('classroom_items') && $this->tableExists('classrooms')) {
+                try {
+                    $this->db->query(
+                        "SELECT ds.id AS spec_id, c.id AS classroom_id, c.campus AS campus,
+                                c.name AS room_name,
+                                COALESCE(SUM(ci.quantity),0) AS devices
+                         FROM classroom_items ci
+                         JOIN classrooms c ON c.id = ci.classroom_id
+                         JOIN device_specs ds
+                           ON CHAR_LENGTH(TRIM(ci.brand_model)) >= 4 AND CHAR_LENGTH(TRIM(ds.name)) >= 4
+                          AND (LOWER(TRIM(ci.brand_model)) = LOWER(TRIM(ds.name))
+                               OR LOWER(ci.brand_model) LIKE CONCAT('%', LOWER(TRIM(ds.name)), '%')
+                               OR LOWER(TRIM(ds.name)) LIKE CONCAT('%', LOWER(TRIM(ci.brand_model)), '%'))
+                         GROUP BY ds.id, c.id, c.campus, c.name
+                         ORDER BY c.campus ASC, c.name ASC"
+                    );
+                    $roomsBySpec = [];
+                    foreach ($this->db->resultSet() ?: [] as $u) {
+                        $roomsBySpec[(int)$u->spec_id][] = $u;
+                    }
+                    foreach ($rows as $row) {
+                        $list = $roomsBySpec[(int)$row->id] ?? [];
+                        $row->classrooms_count = count($list);
+                        $row->classroom_devices = array_sum(array_map(fn($u) => (int)$u->devices, $list));
+                        $row->usage_classrooms = implode(';;', array_map(
+                            fn($u) => (string)$u->campus . '||' . (string)$u->room_name
+                                . '||' . (int)$u->devices . '||' . (int)$u->classroom_id,
+                            $list
+                        ));
+                    }
+                } catch (Throwable $e) {
+                    error_log('[DeviceSpec::getAll classrooms] ' . $e->getMessage());
+                }
+            }
             return $rows;
         } catch (Throwable $e) {
             error_log('[DeviceSpec::getAll] ' . $e->getMessage());
@@ -465,7 +504,9 @@ class DeviceSpec
             try {
                 $sql = "SELECT ds.*, 0 AS assets_count, 0 AS groups_count,
                                0 AS devices_count, 0 AS labs_count,
-                               '' AS usage_labs, '' AS campuses
+                               '' AS usage_labs, '' AS usage_classrooms,
+                               0 AS classrooms_count, 0 AS classroom_devices,
+                               '' AS campuses
                         FROM device_specs ds";
                 if ($q !== '') {
                     $sql .= " WHERE ds.name LIKE :q OR ds.brand LIKE :q OR ds.type LIKE :q
