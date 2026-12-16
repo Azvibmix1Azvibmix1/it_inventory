@@ -826,6 +826,32 @@ class RolePermission
         ];
     }
 
+    /** كتالوج الوحدات الظاهرة حالياً (يخفي الوحدات المعطّلة مؤقتاً دون حذف صلاحياتها) */
+    public static function visibleModulesCatalog(): array
+    {
+        if (!function_exists('featureModuleEnabled') && defined('APPROOT') && is_file(APPROOT . '/helpers/feature_flags_helper.php')) {
+            require_once APPROOT . '/helpers/feature_flags_helper.php';
+        }
+        $catalog = self::modulesCatalog();
+        foreach (array_keys($catalog) as $mod) {
+            if (function_exists('featureModuleEnabled') && !featureModuleEnabled((string)$mod)) {
+                unset($catalog[$mod]);
+            }
+        }
+        return $catalog;
+    }
+
+    public static function visiblePermissionKeys(): array
+    {
+        $keys = [];
+        foreach (self::visibleModulesCatalog() as $mod => $def) {
+            foreach (array_merge($def['crud'] ?? [], $def['special'] ?? []) as $act => $lbl) {
+                $keys[] = "{$mod}.{$act}";
+            }
+        }
+        return $keys;
+    }
+
     public static function allPermissionKeys(): array
     {
         $keys = [];
@@ -898,9 +924,26 @@ class RolePermission
                           FROM roles r
                           ORDER BY r.is_system DESC, r.id ASC");
         $rows = $this->db->resultSet() ?: [];
+        // العدّاد يعرض الصلاحيات الظاهرة فقط (الوحدات المعطّلة مؤقتاً مخفية
+        // ومنحها محفوظة بقاعدة البيانات وتعود عند إعادة التفعيل)
+        $visibleKeys = array_flip(self::visiblePermissionKeys());
+        $visibleCounts = [];
+        try {
+            $this->db->query("SELECT role_slug, perm_key FROM role_permissions WHERE perm_key IS NOT NULL");
+            foreach ($this->db->resultSet() ?: [] as $rp) {
+                if (isset($visibleKeys[(string)$rp->perm_key])) {
+                    $slugKey = self::normalizeRoleSlug((string)$rp->role_slug);
+                    $visibleCounts[$slugKey] = ($visibleCounts[$slugKey] ?? 0) + 1;
+                }
+            }
+        } catch (Throwable $e) {
+            $visibleCounts = null;
+        }
         foreach ($rows as $r) {
             if (self::normalizeRoleSlug((string)($r->slug ?? '')) === 'superadmin') {
-                $r->perms_count = count(self::allPermissionKeys());
+                $r->perms_count = count($visibleKeys);
+            } elseif (is_array($visibleCounts)) {
+                $r->perms_count = (int)($visibleCounts[self::normalizeRoleSlug((string)($r->slug ?? ''))] ?? 0);
             }
         }
         return $rows;

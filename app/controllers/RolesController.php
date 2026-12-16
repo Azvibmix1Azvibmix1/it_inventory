@@ -92,7 +92,7 @@ class RolesController extends Controller
             'selected_role'        => $selectedRole,
             'selected_slug'        => $selectedSlug,
             'active_tab'           => $activeTab,
-            'catalog'              => RolePermission::modulesCatalog(),
+            'catalog'              => RolePermission::visibleModulesCatalog(),
             'role_perms'           => $rolePerms,
             'role_scope'           => $roleScope,
             'locations'            => $locations,
@@ -140,6 +140,11 @@ class RolesController extends Controller
         if (!isSuperAdmin()) {
             $newPerms = array_values(array_filter($newPerms, fn($pk) => can($pk)));
         }
+
+        // صلاحيات الوحدات المعطّلة مؤقتاً مخفية من المصفوفة: نحتفظ بمنحها
+        // الحالية كما هي حتى لا يمسحها الحفظ، وتعود عند إعادة التفعيل.
+        $hiddenPerms = array_values(array_diff(RolePermission::allPermissionKeys(), RolePermission::visiblePermissionKeys()));
+        $newPerms = array_values(array_unique(array_merge($newPerms, array_intersect($oldPerms, $hiddenPerms))));
 
         $this->rpModel->replaceRolePermissions($slug, $newPerms);
 

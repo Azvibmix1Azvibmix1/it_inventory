@@ -5,6 +5,9 @@ if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers
 if (!function_exists('t') && defined('APPROOT') && is_file(APPROOT . '/helpers/lang_helper.php')) {
   require_once APPROOT . '/helpers/lang_helper.php';
 }
+if (!function_exists('featureLicensesEnabled') && defined('APPROOT') && is_file(APPROOT . '/helpers/feature_flags_helper.php')) {
+  require_once APPROOT . '/helpers/feature_flags_helper.php';
+}
 if (!function_exists('siteName') && defined('APPROOT') && is_file(APPROOT . '/helpers/site_helper.php')) {
   require_once APPROOT . '/helpers/site_helper.php';
 }
@@ -25,10 +28,10 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
 $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
-$canLicenses   = $logged && (function_exists('can') ? can('licenses.view') : false);
+$canLicenses   = $logged && function_exists('featureLicensesEnabled') && featureLicensesEnabled() && (function_exists('can') ? can('licenses.view') : false);
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
-$canStocktake  = $logged && (function_exists('can') ? can('stocktake.view') : false);
+$canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
 $canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
 $canReports    = $logged && (function_exists('can') ? can('reports.view') : false);

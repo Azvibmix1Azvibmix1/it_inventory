@@ -96,8 +96,15 @@ $permFullLabel = function (string $permKey) use ($catalog, $permModLabel, $permA
   return $permKey;
 };
 
-$enabledCount = count(array_filter($effective, fn($i) => !empty($i['allowed'])));
-$totalPerms   = count($effective);
+$visiblePermKeys = [];
+foreach ($catalog as $mKey => $mDef) {
+  foreach (array_merge($mDef['crud'] ?? [], $mDef['special'] ?? []) as $aKey => $aLbl) {
+    $visiblePermKeys[] = $mKey . '.' . $aKey;
+  }
+}
+$visibleEffective = array_intersect_key($effective, array_flip($visiblePermKeys));
+$enabledCount = count(array_filter($visibleEffective, fn($i) => !empty($i['allowed'])));
+$totalPerms   = count($visiblePermKeys);
 
 $fmtDate = function ($v, bool $withTime = false): string {
   $v = trim((string)$v);

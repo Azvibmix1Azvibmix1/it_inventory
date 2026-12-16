@@ -9,6 +9,7 @@ return [
     'nav.tickets' => 'Tickets',
     'nav.licenses' => 'Licenses',
     'nav.stocktake' => 'QR Stocktake',
+    'msg_feature_disabled' => 'This feature is currently disabled.',
     'nav.import' => 'Bulk Import',
     'nav.locations' => 'Locations & Labs',
     'nav.locations_rail' => 'Locations',

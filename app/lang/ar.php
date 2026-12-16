@@ -9,6 +9,7 @@ return [
     'nav.tickets' => 'التذاكر',
     'nav.licenses' => 'التراخيص',
     'nav.stocktake' => 'الجرد بالـ QR',
+    'msg_feature_disabled' => 'هذه الميزة معطّلة حالياً.',
     'nav.import' => 'الاستيراد الجماعي',
     'nav.locations' => 'المواقع والمعامل',
     'nav.locations_rail' => 'المواقع',

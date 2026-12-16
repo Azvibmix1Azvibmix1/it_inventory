@@ -54,7 +54,8 @@ $allOverrides = $data['all_active_overrides'] ?? [];
 $isSuperRole  = ($selectedSlug === 'superadmin');
 $isSelfRole   = (!isSuperAdmin() && $selectedSlug === normalizedUserRole());
 $isLocked     = ($isSuperRole || $isSelfRole);
-$totalKeys    = count(RolePermission::allPermissionKeys());
+$totalKeys    = count(RolePermission::visiblePermissionKeys());
+$visibleKeys  = RolePermission::visiblePermissionKeys();
 
 $roleNamesMap = [];
 foreach ($roles as $rItem) {
@@ -354,7 +355,7 @@ $moduleHint = function (string $modKey, array $def): string {
 
       <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 py-3" style="position: sticky; bottom: 0; z-index: 5; background: var(--bs-body-bg, #fff);">
         <div class="small text-muted fw-bold">
-          <?= t('roles_active_perms') ?> <span class="text-primary fs-6" id="activePermsCount"><?= count($rolePerms) ?></span> <?= t('roles_of') ?> <span dir="ltr"><?= $totalKeys ?></span>
+          <?= t('roles_active_perms') ?> <span class="text-primary fs-6" id="activePermsCount"><?= count(array_intersect($rolePerms, $visibleKeys)) ?></span> <?= t('roles_of') ?> <span dir="ltr"><?= $totalKeys ?></span>
         </div>
 
         <?php if (!$isLocked) { ?>
