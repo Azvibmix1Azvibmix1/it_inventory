@@ -98,9 +98,6 @@ $passwordErr = (string)($data['password_err'] ?? '');
     <p class="login-help-note">
       <?= t('login.no_account') ?> <a href="index.php?page=register" class="fw-bold text-decoration-none"><?= t('login.register') ?></a>
     </p>
-    <p class="login-help-note">
-      <a href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>" class="fw-bold text-decoration-none"><?= t('nav.language') ?></a>
-    </p>
 
   </div>
 </div>

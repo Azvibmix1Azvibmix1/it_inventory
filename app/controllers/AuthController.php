@@ -188,6 +188,18 @@ class AuthController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+      // النموذج يطبع توكن CSRF، وهنا يُتحقق منه فعلياً قبل أي معالجة
+      if (function_exists('verify_csrf')) {
+        verify_csrf('index.php?page=login');
+      } else {
+        $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+        $postToken    = (string)($_POST['csrf_token'] ?? '');
+        if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
+          redirect('index.php?page=login');
+          return;
+        }
+      }
+
       $data = [
         'email'        => trim((string)($_POST['email'] ?? '')),
         'password'     => (string)($_POST['password'] ?? ''),

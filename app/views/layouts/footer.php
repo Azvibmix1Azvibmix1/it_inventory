@@ -119,23 +119,37 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 // البحث السريع في القائمة
 (function () {
   const searchInput = document.getElementById('menuSearch');
-  const menuItems = document.querySelectorAll('#menuList a');
+  const menuItems = document.querySelectorAll('#menuList a, #systemMenuList a');
   const adminGroup = document.getElementById('adminMenuGroup');
+  const adminToggle = document.getElementById('adminMenuToggle');
   if (!searchInput || menuItems.length === 0) return;
 
   searchInput.addEventListener('input', function () {
     const q = this.value.trim().toLowerCase();
-    let adminMatch = false;
+    // عنوان المجموعة نفسه جزء من البحث: «الإدارة» أو admin تفتح المجموعة
+    // وتظهر كل عناصرها، لا تختفي لأن عناصرها لا تحمل اسم المجموعة
+    // اسم المجموعة فقط، حتى لا يُظهر بحث «المستخدمون» كل عناصر الإدارة
+    const adminHeaderLabel = adminToggle
+      ? ((adminToggle.textContent || '') + ' admin administration').toLowerCase()
+      : '';
+    const adminHeaderMatch = q !== '' && adminHeaderLabel.includes(q);
+    let adminMatch = adminHeaderMatch;
     menuItems.forEach(function (item) {
-      const label = (item.dataset.label || item.textContent || '').toLowerCase();
-      const show = label.includes(q);
+      const inAdmin = !!(adminGroup && adminGroup.contains(item));
+      const label = ((item.dataset.label || '') + ' ' + (item.textContent || '')).toLowerCase();
+      const show = q === '' || label.includes(q) || (inAdmin && adminHeaderMatch);
       item.style.display = show ? '' : 'none';
-      if (show && adminGroup && adminGroup.contains(item)) adminMatch = true;
+      if (show && inAdmin) adminMatch = true;
     });
     if (adminGroup) {
-      // أثناء البحث: تفتح المجموعة لو طابق أحد عناصرها، وتختفي لو ما طابق شيء
+      // أثناء البحث: تفتح المجموعة لو طابق عنوانها أو أحد عناصرها،
+      // وتختفي لو ما طابق شيء
       adminGroup.classList.toggle('search-open', q !== '' && adminMatch);
       adminGroup.style.display = (q === '' || adminMatch) ? '' : 'none';
+      if (adminToggle) {
+        adminToggle.setAttribute('aria-expanded',
+          (adminGroup.classList.contains('open') || adminGroup.classList.contains('search-open')) ? 'true' : 'false');
+      }
     }
   });
 })();
