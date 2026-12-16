@@ -1,29 +1,3 @@
-  <!-- تبويبات موحّدة: الأجهزة | أنواع الأجهزة ومواصفاتها -->
-  <ul class="nav nav-pills gap-2 mb-2 no-print flex-wrap">
-    <li class="nav-item">
-      <a class="nav-link <?= $viewMode === 'list' ? 'active' : '' ?>"
-         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null, 'q' => $sharedQ !== '' ? $sharedQ : null, 'cram' => null, 'cos' => null, 'ccpu' => null, 'cgpu' => null, 'cstorage' => null, 'ccampus' => null, 'cusage' => null, 'ctier' => null, 'csort' => null])) ?>">
-        <i class="bi bi-pc-display ms-1"></i> <?= t('specs_tab_assets') ?>
-        <span class="badge rounded-pill <?= $viewMode === 'list' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= $assetsTotal ?></span>
-      </a>
-    </li>
-    <?php if ($canViewSpec): ?>
-    <li class="nav-item">
-      <a class="nav-link <?= $viewMode === 'catalog' ? 'active' : '' ?>"
-         href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'cq' => $sharedQ !== '' ? $sharedQ : null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
-        <i class="bi bi-collection ms-1"></i> <?= t('specs_tab_catalog') ?>
-        <span class="badge rounded-pill <?= $viewMode === 'catalog' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= $sharedQ !== '' ? $specsMatch : $specsTotal ?></span>
-      </a>
-    </li>
-    <?php endif; ?>
-  </ul>
-  <div class="td-muted small mb-3 no-print">
-    <i class="bi bi-info-circle ms-1"></i><?= t('assets_unified_hint') ?>
-    <?php if ($sharedQ !== ''): ?>
-      <span class="d-block d-md-inline"> <?= t('assets_unified_search_hint') ?></span>
-    <?php endif; ?>
-  </div>
-
 <?php
 // app/views/assets/index.php
 
@@ -279,22 +253,30 @@ $statusOptions = [
 
 
   <!-- تبويبات: قائمة الأجهزة | أنواع الأجهزة ومواصفاتها -->
-  <ul class="nav nav-pills gap-2 mb-3 no-print">
+  <ul class="nav nav-pills gap-2 mb-2 no-print flex-wrap">
     <li class="nav-item">
       <a class="nav-link <?= $viewMode === 'list' ? 'active' : '' ?>"
-         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null])) ?>">
+         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null, 'q' => $sharedQ !== '' ? $sharedQ : null, 'cram' => null, 'cos' => null, 'ccpu' => null, 'cgpu' => null, 'cstorage' => null, 'ccampus' => null, 'cusage' => null, 'ctier' => null, 'csort' => null])) ?>">
         <i class="bi bi-pc-display ms-1"></i> <?= t('specs_tab_assets') ?>
+        <span class="badge rounded-pill <?= $viewMode === 'list' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= (int)$assetsTotal ?></span>
       </a>
     </li>
     <?php if ($canViewSpec): ?>
     <li class="nav-item">
       <a class="nav-link <?= $viewMode === 'catalog' ? 'active' : '' ?>"
-         href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
+         href="<?= h(buildAssetsUrl(['view' => 'catalog', 'q' => null, 'cq' => $sharedQ !== '' ? $sharedQ : null, 'status' => null, 'type' => null, 'location_id' => null, 'warranty' => null, 'include_children' => null])) ?>">
         <i class="bi bi-collection ms-1"></i> <?= t('specs_tab_catalog') ?>
+        <span class="badge rounded-pill <?= $viewMode === 'catalog' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= (int)($sharedQ !== '' ? $specsMatch : $specsTotal) ?></span>
       </a>
     </li>
     <?php endif; ?>
   </ul>
+  <div class="td-muted small mb-3 no-print">
+    <i class="bi bi-info-circle ms-1"></i><?= t('assets_unified_hint') ?>
+    <?php if ($sharedQ !== ''): ?>
+      <span class="d-block d-md-inline"> <?= t('assets_unified_search_hint') ?></span>
+    <?php endif; ?>
+  </div>
 
   <?php if ($viewMode === 'catalog'): ?>
   <!-- شرح مبسط: وش يعني نوع جهاز؟ (قابل للإخفاء، يُحفظ الاختيار بالمتصفح) -->
