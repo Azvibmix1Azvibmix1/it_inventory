@@ -2810,3 +2810,40 @@ body.theme-dark .official-wizard-step.is-active { background: rgba(13, 110, 253,
   .official-preview-photos { grid-template-columns: 1fr; }
   .official-preview-photos.is-single { grid-template-columns: 1fr; }
 }
+
+/* ===== Ticket creation wizard (labs & classrooms) ===== */
+.ticket-wizard-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ticket-choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ticket-choice input, .ticket-place-card input { position: absolute; opacity: 0; pointer-events: none; }
+.ticket-choice {
+  position: relative; display: flex; align-items: center; justify-content: center; min-height: 48px;
+  padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sub);
+  color: var(--muted); font-weight: 700; text-align: center; cursor: pointer;
+}
+.ticket-choice:has(input:checked), .ticket-place-card:has(input:checked) {
+  border-color: #0d6efd; background: rgba(13,110,253,.10); color: var(--text);
+  box-shadow: 0 0 0 1px rgba(13,110,253,.30) inset;
+}
+.ticket-choice:has(input:focus-visible), .ticket-place-card:has(input:focus-visible) { outline: 2px solid rgba(13,110,253,.65); outline-offset: 2px; }
+.ticket-place-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.ticket-place-tabs .btn { min-height: 44px; border-radius: 12px; padding-inline: 18px; font-weight: 700; }
+.ticket-place-list { max-height: 430px; overflow-y: auto; padding-inline-end: 4px; }
+.ticket-place-campus { margin-bottom: 16px; }
+.ticket-place-campus-name { font-weight: 800; margin-bottom: 8px; }
+.ticket-place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.ticket-place-card {
+  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 11px 13px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sub); cursor: pointer;
+}
+.ticket-place-card[hidden] { display: none !important; }
+.ticket-place-name { font-weight: 700; unicode-bidi: plaintext; }
+.ticket-place-meta { color: var(--muted); font-size: .82rem; }
+.ticket-photo-thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.ticket-photo-thumbs img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
+[data-theme="dark"] .ticket-choice:has(input:checked), body.theme-dark .ticket-choice:has(input:checked),
+[data-theme="dark"] .ticket-place-card:has(input:checked), body.theme-dark .ticket-place-card:has(input:checked) { background: rgba(13,110,253,.20); }
+@media screen and (max-width: 767px) {
+  .ticket-place-grid, .ticket-choice-grid { grid-template-columns: 1fr 1fr; }
+  .ticket-place-tabs .btn { flex: 1 1 0; padding-inline: 6px; }
+}
+@media screen and (max-width: 420px) { .ticket-place-grid { grid-template-columns: 1fr; } }

@@ -43,6 +43,11 @@ $fields = [
       <a href="index.php?page=labs/index" class="btn btn-light border">
         <i class="bi bi-arrow-right"></i> <?= t('labs_back') ?>
       </a>
+      <?php if (function_exists('can') && can('tickets.create')): ?>
+        <a href="index.php?page=tickets/add&lab_id=<?= (int)$lab->id ?>" class="btn btn-outline-warning">
+          <i class="bi bi-ticket-perforated"></i> <?= t('tickets_lab_ticket') ?>
+        </a>
+      <?php endif; ?>
       <?php if ($canCreate): ?>
         <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#groupFormModal">
           <i class="bi bi-plus-lg"></i> <?= t('labs_group_add') ?>

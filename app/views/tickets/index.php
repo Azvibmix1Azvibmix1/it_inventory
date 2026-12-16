@@ -78,6 +78,11 @@ $status   = (string)($filters['status'] ?? ($_GET['status'] ?? ''));
 $priority = (string)($filters['priority'] ?? ($_GET['priority'] ?? ''));
 $team     = (string)($filters['team'] ?? ($_GET['team'] ?? ''));
 $assTo    = (string)($filters['assigned_to'] ?? ($_GET['assigned_to'] ?? ''));
+$placeTypeF = (string)($filters['place_type'] ?? '');
+$labIdF = (int)($filters['lab_id'] ?? 0);
+$roomIdF = (int)($filters['classroom_id'] ?? 0);
+$labsList = is_array($data['labs'] ?? null) ? $data['labs'] : [];
+$roomsList = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
 
 $teamsList = $data['teams'] ?? [];
 $usersList = $data['users'] ?? [];
@@ -185,12 +190,31 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
           <?php endforeach; ?>
         </select>
 
+        <select class="form-select select-soft" name="place_type" aria-label="<?= t('tickets_filter_place_type') ?>">
+          <option value=""><?= t('tickets_filter_all_places') ?></option>
+          <option value="lab" <?= $placeTypeF === 'lab' ? 'selected' : '' ?>><?= t('tickets_place_lab') ?></option>
+          <option value="classroom" <?= $placeTypeF === 'classroom' ? 'selected' : '' ?>><?= t('tickets_place_classroom') ?></option>
+          <option value="general" <?= $placeTypeF === 'general' ? 'selected' : '' ?>><?= t('tickets_place_general') ?></option>
+        </select>
+        <select class="form-select select-soft" name="lab_id" aria-label="<?= t('tickets_filter_all_labs') ?>">
+          <option value=""><?= t('tickets_filter_all_labs') ?></option>
+          <?php foreach ($labsList as $lab): ?>
+            <option value="<?= (int)$lab->id ?>" <?= $labIdF === (int)$lab->id ? 'selected' : '' ?>><?= h(trim((string)$lab->campus) . ' - ' . trim((string)$lab->name)) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select class="form-select select-soft" name="classroom_id" aria-label="<?= t('tickets_filter_all_classrooms') ?>">
+          <option value=""><?= t('tickets_filter_all_classrooms') ?></option>
+          <?php foreach ($roomsList as $room): ?>
+            <option value="<?= (int)$room->id ?>" <?= $roomIdF === (int)$room->id ? 'selected' : '' ?>><?= h(trim((string)$room->campus) . (trim((string)($room->building ?? '')) !== '' ? ' - ' . trim((string)$room->building) : '') . ' - ' . trim((string)$room->name)) ?></option>
+          <?php endforeach; ?>
+        </select>
+
         <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('tickets_apply') ?>
           </button>
           <a class="btn btn-light border btn-soft"
-             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'p' => 1])) ?>">
+             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'p' => 1])) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
           </a>
         </div>
@@ -268,6 +292,11 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
                   <td style="min-width: 240px;">
                     <div class="fw-bold"><?= h($subject !== '' ? $subject : '—') ?></div>
+                    <?php if (!empty($ticket->lab_id) && !empty($ticket->lab_name)): ?>
+                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=labs/show&id=' . (int)$ticket->lab_id) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
+                    <?php elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)): ?>
+                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=classrooms/show&id=' . (int)$ticket->classroom_id) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
+                    <?php endif; ?>
                     <?php if (trim($desc) !== ''): ?>
                       <div class="td-muted small mt-1"><?= h($short) ?></div>
                     <?php endif; ?>
@@ -333,6 +362,9 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
 </div>
 
+<?php if (!empty($data['clear_draft'])): ?>
+<script>try{localStorage.removeItem('uj_ticket_wizard_draft_v1');}catch(e){}</script>
+<?php endif; ?>
 <?php
 if (defined('APPROOT')) {
   require_once APPROOT . '/views/layouts/footer.php';
