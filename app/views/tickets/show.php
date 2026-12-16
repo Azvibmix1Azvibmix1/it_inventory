@@ -194,6 +194,22 @@ $statusOptions = [
               <div class="k"><?= t('tickets_contact_label') ?></div>
               <div class="v" dir="ltr" style="text-align:right;"><?= h($contact) ?></div>
             </div>
+            <?php if (!empty($ticket->lab_id) || !empty($ticket->classroom_id)): ?>
+            <div class="kv">
+              <div class="k"><?= t('tickets_review_place') ?></div>
+              <div class="v">
+                <?php if (!empty($ticket->lab_id)): ?>
+                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=labs/show&id=' . (int)$ticket->lab_id) ?>" class="text-decoration-none">
+                    <i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)($ticket->lab_name ?? ('#' . (int)$ticket->lab_id)))) ?>
+                  </a>
+                <?php else: ?>
+                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=classrooms/show&id=' . (int)$ticket->classroom_id) ?>" class="text-decoration-none">
+                    <i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)($ticket->classroom_name ?? ('#' . (int)$ticket->classroom_id)))) ?>
+                  </a>
+                <?php endif; ?>
+              </div>
+            </div>
+            <?php endif; ?>
             <div class="kv">
               <div class="k"><?= t('tickets_related_asset') ?></div>
               <div class="v" dir="ltr" style="text-align:right;">

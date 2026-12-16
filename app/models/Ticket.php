@@ -3,10 +3,70 @@
 class Ticket
 {
     private $db;
+    private static bool $placeSchemaChecked = false;
+    private static bool $hasLabColumn = false;
+    private static bool $hasClassroomColumn = false;
+    private static bool $hasLabsTable = false;
+    private static bool $hasClassroomsTable = false;
 
     public function __construct()
     {
         $this->db = new Database;
+        $this->ensurePlaceColumns();
+    }
+
+    /** إضافة lab_id/classroom_id تلقائياً إن نقصت، دون كسر النسخ القديمة */
+    public function ensurePlaceColumns(): void
+    {
+        if (self::$placeSchemaChecked) return;
+        self::$placeSchemaChecked = true;
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(fn($r) => (string)($r->Field ?? ''), $this->db->resultSet() ?: []);
+            foreach (['lab_id', 'classroom_id'] as $col) {
+                if (!in_array($col, $cols, true)) {
+                    $this->db->query("ALTER TABLE `tickets` ADD COLUMN `{$col}` INT UNSIGNED NULL");
+                    $this->db->execute();
+                    $cols[] = $col;
+                }
+            }
+            self::$hasLabColumn = in_array('lab_id', $cols, true);
+            self::$hasClassroomColumn = in_array('classroom_id', $cols, true);
+            foreach (['labs' => 'hasLabsTable', 'classrooms' => 'hasClassroomsTable'] as $table => $prop) {
+                $this->db->query("SHOW TABLES LIKE :t");
+                $this->db->bind(':t', $table);
+                self::$$prop = (bool)$this->db->single();
+            }
+            if (self::$hasLabColumn) {
+                $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_lab'");
+                if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_lab` (`lab_id`)"); $this->db->execute(); }
+            }
+            if (self::$hasClassroomColumn) {
+                $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_classroom'");
+                if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_classroom` (`classroom_id`)"); $this->db->execute(); }
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::ensurePlaceColumns] ' . $e->getMessage());
+        }
+    }
+
+    private function placeSelectSql(): string
+    {
+        $lab = (self::$hasLabColumn && self::$hasLabsTable)
+            ? "lb.name AS lab_name, lb.campus AS lab_campus,"
+            : "NULL AS lab_name, NULL AS lab_campus,";
+        $room = (self::$hasClassroomColumn && self::$hasClassroomsTable)
+            ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building,"
+            : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building,";
+        return $lab . ' ' . $room;
+    }
+
+    private function placeJoinSql(): string
+    {
+        $sql = '';
+        if (self::$hasLabColumn && self::$hasLabsTable) $sql .= " LEFT JOIN labs lb ON lb.id = t.lab_id";
+        if (self::$hasClassroomColumn && self::$hasClassroomsTable) $sql .= " LEFT JOIN classrooms cr ON cr.id = t.classroom_id";
+        return $sql;
     }
 
     /**
@@ -75,6 +135,7 @@ class Ticket
               a.brand,
               a.model,
               a.location_id AS asset_location_id,
+              " . $this->placeSelectSql() . "
 
               /* عدّادات السجل/المرفقات */
               (SELECT COUNT(*) FROM ticket_updates tu WHERE tu.ticket_id = t.id) AS updates_count,
@@ -85,6 +146,7 @@ class Ticket
             LEFT JOIN users rf ON t.requested_for_user_id = rf.id
             LEFT JOIN users au ON t.assigned_to = au.id
             LEFT JOIN assets a ON t.asset_id = a.id
+            " . $this->placeJoinSql() . "
             WHERE 1=1
         ";
     }
@@ -97,6 +159,7 @@ class Ticket
             LEFT JOIN users rf ON t.requested_for_user_id = rf.id
             LEFT JOIN users au ON t.assigned_to = au.id
             LEFT JOIN assets a ON t.asset_id = a.id
+            " . $this->placeJoinSql() . "
             WHERE 1=1
         ";
     }
@@ -113,7 +176,7 @@ class Ticket
                       OR a.asset_tag LIKE :q
                       OR u.name LIKE :q
                       OR rf.name LIKE :q
-                      OR au.name LIKE :q)";
+                      OR au.name LIKE :q" . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . ")";
             $binds[':q'] = '%' . $filters['q'] . '%';
         }
 
@@ -130,6 +193,20 @@ class Ticket
         if (!empty($filters['team'])) {
             $where[] = "t.team = :team";
             $binds[':team'] = $filters['team'];
+        }
+
+        if (!empty($filters['lab_id']) && (int)$filters['lab_id'] > 0) {
+            $where[] = self::$hasLabColumn ? "t.lab_id = :lab_id" : "1=0";
+            if (self::$hasLabColumn) $binds[':lab_id'] = (int)$filters['lab_id'];
+        }
+        if (!empty($filters['classroom_id']) && (int)$filters['classroom_id'] > 0) {
+            $where[] = self::$hasClassroomColumn ? "t.classroom_id = :classroom_id" : "1=0";
+            if (self::$hasClassroomColumn) $binds[':classroom_id'] = (int)$filters['classroom_id'];
+        }
+        if (!empty($filters['place_type'])) {
+            if ($filters['place_type'] === 'lab') $where[] = self::$hasLabColumn ? "t.lab_id IS NOT NULL" : "1=0";
+            elseif ($filters['place_type'] === 'classroom') $where[] = self::$hasClassroomColumn ? "t.classroom_id IS NOT NULL" : "1=0";
+            elseif ($filters['place_type'] === 'general') $where[] = (self::$hasLabColumn && self::$hasClassroomColumn) ? "(t.lab_id IS NULL AND t.classroom_id IS NULL)" : "1=1";
         }
 
         if (!empty($filters['assigned_to']) && (int)$filters['assigned_to'] > 0) {
@@ -199,63 +276,36 @@ class Ticket
         return $this->db->resultSet();
     }
 
+    /** يرجع رقم التذكرة الجديدة أو false */
     public function add($data)
     {
-        $this->db->query("
-            INSERT INTO tickets (
-                created_by,
-                requested_for_user_id,
-                assigned_to,
-                asset_id,
-                subject,
-                description,
-                contact_info,
-                team,
-                status,
-                priority
-            ) VALUES (
-                :created_by,
-                :requested_for_user_id,
-                :assigned_to,
-                :asset_id,
-                :subject,
-                :description,
-                :contact_info,
-                :team,
-                'Open',
-                :priority
-            )
-        ");
-
+        $cols = ['created_by','requested_for_user_id','assigned_to','asset_id'];
+        if (self::$hasLabColumn) $cols[] = 'lab_id';
+        if (self::$hasClassroomColumn) $cols[] = 'classroom_id';
+        $cols = array_merge($cols, ['subject','description','contact_info','team','status','priority']);
+        $vals = array_map(fn($c) => $c === 'status' ? "'Open'" : ':' . $c, $cols);
+        $this->db->query('INSERT INTO tickets (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')');
         $this->db->bind(':created_by', (int)($data['created_by'] ?? $data['user_id'] ?? 0));
         $this->db->bind(':requested_for_user_id', !empty($data['requested_for_user_id']) ? (int)$data['requested_for_user_id'] : null);
         $this->db->bind(':assigned_to', !empty($data['assigned_to']) ? (int)$data['assigned_to'] : null);
         $this->db->bind(':asset_id', !empty($data['asset_id']) ? (int)$data['asset_id'] : null);
-
+        if (self::$hasLabColumn) $this->db->bind(':lab_id', !empty($data['lab_id']) ? (int)$data['lab_id'] : null);
+        if (self::$hasClassroomColumn) $this->db->bind(':classroom_id', !empty($data['classroom_id']) ? (int)$data['classroom_id'] : null);
         $this->db->bind(':subject', $data['subject'] ?? '');
         $this->db->bind(':description', $data['description'] ?? '');
         $this->db->bind(':contact_info', $data['contact_info'] ?? null);
-
         $this->db->bind(':team', $data['team'] ?? 'IT');
         $this->db->bind(':priority', $data['priority'] ?? 'Medium');
-
-        $ok = $this->db->execute();
-        if (!$ok) return false;
-
-        // تعبئة ticket_no إن كان موجود
-        if (method_exists($this->db, 'lastInsertId')) {
-            $id = (int)$this->db->lastInsertId();
-            if ($id > 0) {
-                $this->db->query("
-                    UPDATE tickets
-                    SET ticket_no = CONCAT('TCK-', LPAD(id, 6, '0'))
-                    WHERE id = :id AND (ticket_no IS NULL OR ticket_no = '')
-                ");
+        if (!$this->db->execute()) return false;
+        $id = method_exists($this->db, 'lastInsertId') ? (int)$this->db->lastInsertId() : 0;
+        if ($id > 0) {
+            try {
+                $this->db->query("UPDATE tickets SET ticket_no = CONCAT('TCK-', LPAD(id, 6, '0')) WHERE id = :id AND (ticket_no IS NULL OR ticket_no = '')");
                 $this->db->bind(':id', $id);
                 $this->db->execute();
-            }
+            } catch (Throwable $e) { /* ticket_no اختياري ببعض النسخ */ }
+            return $id;
         }
-
         return true;
     }
 

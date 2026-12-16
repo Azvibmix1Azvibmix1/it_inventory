@@ -114,6 +114,103 @@ class TicketsController extends Controller
         return (string)($departments[0]['code'] ?? 'IT');
     }
 
+
+    /** المعامل والقاعات المتاحة للمنتقي (القاعات بنطاق المواقع مثل صفحتها) */
+    private function getPlacesForForm(): array
+    {
+        $labs = []; $rooms = [];
+        try {
+            if (!class_exists('Lab') && defined('APPROOT')) require_once APPROOT . '/models/Lab.php';
+            if (class_exists('Lab')) $labs = (new Lab())->getAll();
+        } catch (Throwable $e) { error_log('[Tickets labs] ' . $e->getMessage()); }
+        try {
+            if (!class_exists('Classroom') && defined('APPROOT')) require_once APPROOT . '/models/Classroom.php';
+            if (class_exists('Classroom')) {
+                $allowed = null;
+                $scope = null;
+                if (class_exists('RolePermission') && !(function_exists('isSuperAdmin') && isSuperAdmin())) {
+                    $role = function_exists('normalizedUserRole') ? normalizedUserRole()
+                        : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+                    $scope = (new RolePermission())->getRoleScope((string)$role);
+                }
+                if (is_array($scope) && ($scope['mode'] ?? 'all') === 'locations') {
+                    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+                    if (is_array($allowed) && $allowed !== []) {
+                        $extra = (new Classroom())->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+                        $allowed = array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
+                    }
+                }
+                $rooms = (new Classroom())->getAll('', '', $allowed);
+            }
+        } catch (Throwable $e) { error_log('[Tickets classrooms] ' . $e->getMessage()); }
+        return ['labs' => $labs ?: [], 'classrooms' => $rooms ?: []];
+    }
+
+    /** التحقق أن المعمل/القاعة المختارة موجودة فعلاً؛ يرجع [labId, classroomId, error] */
+    private function resolvePlace(string $placeType, int $labId, int $classroomId, array $places): array
+    {
+        if ($placeType === 'lab' || ($placeType === '' && $labId > 0)) {
+            foreach ($places['labs'] as $lab) if ((int)$lab->id === $labId) return [$labId, null, ''];
+            return [null, null, t('msg_ticket_place_invalid')];
+        }
+        if ($placeType === 'classroom' || ($placeType === '' && $classroomId > 0)) {
+            foreach ($places['classrooms'] as $room) if ((int)$room->id === $classroomId) return [null, $classroomId, ''];
+            return [null, null, t('msg_ticket_place_invalid')];
+        }
+        return [null, null, ''];
+    }
+
+    /** تحقق صور الإنشاء قبل الحفظ: JPG/PNG/WebP، 5MB، حتى 10 */
+    private function validateTicketPhotos(): string
+    {
+        if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return '';
+        $files = $_FILES['files'];
+        $count = 0;
+        foreach ($files['name'] as $i => $name) {
+            $err = (int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+            if ($err === UPLOAD_ERR_NO_FILE) continue;
+            $count++;
+            if ($count > 10) return t('msg_ticket_photos_too_many');
+            if ($err !== UPLOAD_ERR_OK) return t('msg_ticket_photo_invalid', ['file' => (string)$name]);
+            if ((int)($files['size'][$i] ?? 0) > 5 * 1024 * 1024) return t('msg_ticket_photo_too_big', ['file' => (string)$name]);
+            $ext = strtolower(pathinfo((string)$name, PATHINFO_EXTENSION));
+            $info = @getimagesize((string)($files['tmp_name'][$i] ?? ''));
+            $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+            if (!in_array($ext, ['jpg','jpeg','png','webp'], true) || !in_array($mime, ['image/jpeg','image/png','image/webp'], true)) {
+                return t('msg_ticket_photo_invalid', ['file' => (string)$name]);
+            }
+        }
+        return '';
+    }
+
+    /** حفظ مرفقات تذكرة (صور الإنشاء أو رفع لاحق) */
+    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false): bool
+    {
+        if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return false;
+        $allowed = $imagesOnly ? ['jpg','jpeg','png','webp'] : ['jpg','jpeg','png','webp','pdf','doc','docx','xls','xlsx','txt','zip'];
+        $uploadDir = dirname(__DIR__, 2) . '/public/uploads/tickets/ticket_' . $ticketId . '/';
+        if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
+        $files = $_FILES['files']; $saved = false;
+        foreach ($files['name'] as $i => $originalName) {
+            if ((int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) continue;
+            $ext = strtolower(pathinfo((string)$originalName, PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowed, true)) continue;
+            $newName = 'file_' . time() . '_' . $i . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            if (move_uploaded_file($files['tmp_name'][$i], $uploadDir . $newName)) {
+                $saved = true;
+                if (method_exists($this->ticketModel, 'addAttachment')) {
+                    $this->ticketModel->addAttachment([
+                        'ticket_id' => $ticketId,
+                        'file_path' => 'uploads/tickets/ticket_' . $ticketId . '/' . $newName,
+                        'original_name' => (string)$originalName,
+                        'uploaded_by' => (int)($_SESSION['user_id'] ?? 0),
+                    ]);
+                }
+            }
+        }
+        return $saved;
+    }
+
     // ---------------- Actions ----------------
 
     public function index()
@@ -124,6 +221,9 @@ class TicketsController extends Controller
             'priority'    => trim((string)($_GET['priority'] ?? '')),
             'team'        => trim((string)($_GET['team'] ?? '')),
             'assigned_to' => (int)($_GET['assigned_to'] ?? 0),
+            'lab_id'      => (int)($_GET['lab_id'] ?? 0),
+            'classroom_id'=> (int)($_GET['classroom_id'] ?? 0),
+            'place_type'  => in_array(($_GET['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_GET['place_type'] : '',
         ];
 
         $teams = method_exists($this->ticketModel, 'getDistinctTeams')
@@ -180,7 +280,13 @@ class TicketsController extends Controller
             $page = $pages;
         }
 
+        $places = $this->getPlacesForForm();
+        $clearDraft = !empty($_SESSION['ticket_draft_clear']);
+        unset($_SESSION['ticket_draft_clear']);
         $this->view('tickets/index', [
+            'labs'       => $places['labs'],
+            'classrooms' => $places['classrooms'],
+            'clear_draft'=> $clearDraft,
             'tickets'    => $tickets,
             'filters'    => $filters,
             'teams'      => $teams,
@@ -228,6 +334,9 @@ class TicketsController extends Controller
                 'requested_for_user_id' => $requestedFor,
                 'assigned_to'           => $assignedTo,
                 'asset_id'              => !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null,
+                'place_type'            => in_array(($_POST['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_POST['place_type'] : 'general',
+                'lab_id'                => !empty($_POST['lab_id']) ? (int)$_POST['lab_id'] : null,
+                'classroom_id'          => !empty($_POST['classroom_id']) ? (int)$_POST['classroom_id'] : null,
                 'team'                  => $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode(),
                 'priority'              => trim((string)($_POST['priority'] ?? 'Medium')),
                 'subject'               => trim((string)($_POST['subject'] ?? '')),
@@ -238,7 +347,15 @@ class TicketsController extends Controller
                 'subject_err'           => '',
                 'description_err'       => '',
                 'contact_err'           => '',
+                'place_err'             => '',
+                'photo_err'             => '',
             ];
+            $places = $this->getPlacesForForm();
+            [$data['lab_id'], $data['classroom_id'], $data['place_err']] = $this->resolvePlace(
+                $data['place_type'], (int)($data['lab_id'] ?? 0), (int)($data['classroom_id'] ?? 0), $places);
+            if ($data['lab_id']) $data['place_type'] = 'lab';
+            elseif ($data['classroom_id']) $data['place_type'] = 'classroom';
+            $data['photo_err'] = $this->validateTicketPhotos();
 
             if ($data['subject'] === '') {
                 $data['subject_err'] = t('msg_ticket_subject_required');
@@ -250,8 +367,11 @@ class TicketsController extends Controller
                 $data['contact_err'] = t('msg_ticket_contact_required');
             }
 
-            if ($data['subject_err'] === '' && $data['description_err'] === '' && $data['contact_err'] === '') {
-                if ($this->ticketModel->add($data)) {
+            if ($data['subject_err'] === '' && $data['description_err'] === '' && $data['contact_err'] === '' && $data['place_err'] === '' && $data['photo_err'] === '') {
+                $newTicketId = $this->ticketModel->add($data);
+                if ($newTicketId) {
+                    if ((int)$newTicketId > 0) $this->saveTicketFiles((int)$newTicketId, true);
+                    $_SESSION['ticket_draft_clear'] = 1;
                     if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
                         require_once APPROOT . '/models/ActionLog.php';
                     }
@@ -274,19 +394,35 @@ class TicketsController extends Controller
 
             $data['assets'] = $this->getAssetsForCurrentUser();
             $data['users']  = $this->getUsersForForm();
+            $data['labs'] = $places['labs'];
+            $data['classrooms'] = $places['classrooms'];
+            $data['start_step'] = $data['photo_err'] !== '' ? 3 : (($data['subject_err'] !== '' || $data['description_err'] !== '' || $data['contact_err'] !== '') ? 3 : 2);
+            $data['prefilled'] = true;
 
             $this->view('tickets/add', $data);
             return;
         }
 
-        // GET
+        // GET — تعبئة مسبقة من معمل/قاعة تفتح المعالج عند الخطوة المناسبة
+        $places = $this->getPlacesForForm();
+        $labId = (int)($_GET['lab_id'] ?? 0);
+        $classroomId = (int)($_GET['classroom_id'] ?? 0);
+        $placeType = $labId > 0 ? 'lab' : ($classroomId > 0 ? 'classroom' : 'general');
+        [$labId, $classroomId, $placeErr] = $this->resolvePlace($placeType, $labId, $classroomId, $places);
+        if (!$labId && !$classroomId) $placeType = 'general';
+        $subject = mb_substr(trim((string)($_GET['subject'] ?? '')), 0, 190);
         $this->view('tickets/add', [
             'assets'                => $this->getAssetsForCurrentUser(),
             'users'                 => $this->getUsersForForm(),
+            'labs'                  => $places['labs'],
+            'classrooms'            => $places['classrooms'],
             'team'                  => $this->firstDepartmentCode(),
-            'priority'              => 'Medium',
-            'asset_id'              => '',
-            'subject'               => mb_substr(trim((string)($_GET['subject'] ?? '')), 0, 190),
+            'priority'              => in_array(($_GET['priority'] ?? ''), ['Low','Medium','High','Critical'], true) ? (string)$_GET['priority'] : 'Medium',
+            'asset_id'              => (int)($_GET['asset_id'] ?? 0),
+            'place_type'            => $placeType,
+            'lab_id'                => $labId,
+            'classroom_id'          => $classroomId,
+            'subject'               => $subject,
             'description'           => mb_substr(trim((string)($_GET['description'] ?? '')), 0, 2000),
             'contact_info'          => '',
             'requested_for_user_id' => '',
@@ -294,6 +430,10 @@ class TicketsController extends Controller
             'subject_err'           => '',
             'description_err'       => '',
             'contact_err'           => '',
+            'place_err'             => $placeErr,
+            'photo_err'             => '',
+            'start_step'            => ($labId || $classroomId) ? ($subject !== '' ? 3 : 2) : 1,
+            'prefilled'             => (bool)($labId || $classroomId || $subject !== ''),
         ]);
     }
 
@@ -547,43 +687,7 @@ class TicketsController extends Controller
             exit;
         }
 
-        $allowed   = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'zip'];
-        $uploadDir = dirname(__DIR__, 2) . '/public/uploads/tickets/ticket_' . $ticketId . '/';
-        if (!is_dir($uploadDir)) {
-            @mkdir($uploadDir, 0755, true);
-        }
-
-        $files    = $_FILES['files'];
-        $count    = is_array($files['name']) ? count($files['name']) : 0;
-        $savedAny = false;
-
-        for ($i = 0; $i < $count; $i++) {
-            if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-                continue;
-            }
-
-            $originalName = (string)$files['name'][$i];
-            $ext          = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-            if (!in_array($ext, $allowed, true)) {
-                continue;
-            }
-
-            $newName = 'file_' . time() . '_' . $i . '.' . $ext;
-            $dest    = $uploadDir . $newName;
-
-            if (move_uploaded_file($files['tmp_name'][$i], $dest)) {
-                $savedAny = true;
-
-                if (method_exists($this->ticketModel, 'addAttachment')) {
-                    $this->ticketModel->addAttachment([
-                        'ticket_id'     => $ticketId,
-                        'file_path'     => 'uploads/tickets/ticket_' . $ticketId . '/' . $newName,
-                        'original_name' => $originalName,
-                        'uploaded_by'   => (int)($_SESSION['user_id'] ?? 0),
-                    ]);
-                }
-            }
-        }
+        $savedAny = $this->saveTicketFiles($ticketId, false);
 
         if ($savedAny) {
             flash('ticket_msg', t('msg_ticket_attachments_uploaded'));
