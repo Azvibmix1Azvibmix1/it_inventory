@@ -224,14 +224,34 @@ if (!function_exists('canAccessTicketRow')) {
 
         $uid        = (int)($_SESSION['user_id'] ?? 0);
         $createdBy  = (int)(is_object($ticket) ? ($ticket->created_by ?? ($ticket->user_id ?? 0)) : ($ticket['created_by'] ?? ($ticket['user_id'] ?? 0)));
+        $requestedFor = (int)(is_object($ticket) ? ($ticket->requested_for_user_id ?? 0) : ($ticket['requested_for_user_id'] ?? 0));
         $assignedTo = (int)(is_object($ticket) ? ($ticket->assigned_to ?? 0) : ($ticket['assigned_to'] ?? 0));
         $locId      = (int)(is_object($ticket) ? ($ticket->location_id ?? ($ticket->asset_location_id ?? 0)) : ($ticket['location_id'] ?? ($ticket['asset_location_id'] ?? 0)));
 
-        if ($uid > 0 && ($createdBy === $uid || $assignedTo === $uid)) {
+        if ($uid > 0 && ($createdBy === $uid || $requestedFor === $uid || $assignedTo === $uid)) {
             return true;
         }
-        if (!empty($allowedLocs) && $locId > 0 && in_array($locId, array_map('intval', $allowedLocs), true)) {
-            return true;
+        if (!empty($allowedLocs)) {
+            $allowed = array_map('intval', $allowedLocs);
+            if ($locId > 0 && in_array($locId, $allowed, true)) {
+                return true;
+            }
+            // أماكن التذكرة (معمل/قاعة): موقع أي مكان ضمن النطاق يكفي
+            $placeLocIds = [
+                (int)(is_object($ticket) ? ($ticket->lab_location_id ?? 0) : ($ticket['lab_location_id'] ?? 0)),
+                (int)(is_object($ticket) ? ($ticket->classroom_location_id ?? 0) : ($ticket['classroom_location_id'] ?? 0)),
+            ];
+            $places = is_object($ticket) ? ($ticket->places ?? []) : ($ticket['places'] ?? []);
+            if (is_array($places)) {
+                foreach ($places as $place) {
+                    $placeLocIds[] = (int)(is_object($place) ? ($place->location_id ?? 0) : (is_array($place) ? ($place['location_id'] ?? 0) : 0));
+                }
+            }
+            foreach ($placeLocIds as $placeLocId) {
+                if ($placeLocId > 0 && in_array($placeLocId, $allowed, true)) {
+                    return true;
+                }
+            }
         }
         return false;
     }

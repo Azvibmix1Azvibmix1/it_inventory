@@ -323,6 +323,7 @@ $routes = [
   'tickets/upload'        => [TicketsController::class, 'upload'],
   'tickets/toggle_place'  => [TicketsController::class, 'toggle_place'],
   'tickets/duplicates'    => [TicketsController::class, 'duplicates'],
+  'tickets/attachment'    => [TicketsController::class, 'attachment'],
 
   // SpareParts
   'spareParts/adjust'    => ['SparePartsController', 'adjust'],

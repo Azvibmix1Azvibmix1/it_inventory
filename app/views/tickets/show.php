@@ -368,11 +368,15 @@ $statusOptions = [
               <?php foreach ($attachments as $a): ?>
                 <?php
                   $path = (string)($a->file_path ?? '');
-                  if ($path === '') continue;
+                  $attId = (int)($a->id ?? 0);
+                  if ($path === '' && $attId <= 0) continue;
                   $name  = (string)($a->original_name ?? basename($path));
-                  $ext   = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+                  $ext   = strtolower(pathinfo($path !== '' ? $path : $name, PATHINFO_EXTENSION));
                   $isImg = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
-                  $url   = ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
+                  // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول
+                  $url   = $attId > 0
+                    ? ($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=tickets/attachment&id=' . $attId
+                    : ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
                 ?>
                 <div class="attach-card">
                   <div class="attach-thumb">

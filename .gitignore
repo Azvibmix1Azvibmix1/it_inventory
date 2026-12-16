@@ -10,6 +10,13 @@ storage/official-reports/*
 !storage/official-reports/.gitkeep
 !storage/official-reports/.htaccess
 !storage/official-reports/index.html
+public/uploads/tickets/*
+!public/uploads/tickets/.htaccess
+!public/uploads/tickets/index.html
+storage/tickets/*
+!storage/tickets/.gitkeep
+!storage/tickets/.htaccess
+!storage/tickets/index.html
 # نسخ قاعدة البيانات لا تُرفع إلى المستودع
 *.sql
 backup_*
