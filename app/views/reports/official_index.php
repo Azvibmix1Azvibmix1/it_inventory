@@ -11,6 +11,12 @@ $reports   = $data['reports'] ?? [];
 $filters   = $data['filters'] ?? [];
 $types     = $data['types'] ?? [];
 $canCreate = !empty($data['canCreate']);
+$faultMap  = is_array($data['faultMap'] ?? null) ? $data['faultMap'] : [];
+$faultDays = (int)($data['faultDays'] ?? 90);
+$faultMax  = 0;
+foreach ($faultMap as $faultRow) {
+    $faultMax = max($faultMax, (int)($faultRow['ticket_count'] ?? 0));
+}
 
 $typeBadgeClass = [
     'software' => 'bg-primary-subtle text-primary border border-primary-subtle',
@@ -87,6 +93,82 @@ $typeBadgeClass = [
       <a href="index.php?page=reports/official" class="btn btn-sm btn-light border" style="border-radius: 10px;"><?= t('reports_reset') ?></a>
     </div>
   </form>
+</div>
+
+<!-- خريطة الأعطال: أكثر المعامل والقاعات بلاغات -->
+<div class="cardx p-3 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h5 class="fw-bold mb-0">
+      <i class="bi bi-bar-chart-line text-primary ms-1"></i> <?= t('official_fault_map_title') ?>
+    </h5>
+    <div class="d-flex flex-wrap gap-1" role="group" aria-label="<?= h(t('official_fault_map_title')) ?>">
+      <?php foreach ([30, 90, 180, 365] as $daysOption): ?>
+        <?php
+          $faultParams = array_filter([
+              'page' => 'reports/official',
+              'q' => $filters['q'] ?? '',
+              'type' => $filters['type'] ?? '',
+              'date_from' => $filters['date_from'] ?? '',
+              'date_to' => $filters['date_to'] ?? '',
+              'fault_days' => $daysOption,
+          ], fn($v) => $v !== '' && $v !== null);
+        ?>
+        <a href="index.php?<?= h(http_build_query($faultParams)) ?>"
+           class="btn btn-sm <?= $faultDays === $daysOption ? 'btn-primary' : 'btn-light border' ?>"
+           style="border-radius: 10px;">
+          <?= h(t('official_fault_map_days', ['days' => $daysOption])) ?>
+        </a>
+      <?php endforeach; ?>
+    </div>
+  </div>
+  <div class="form-text mb-3"><?= t('official_fault_map_hint') ?></div>
+  <?php if (empty($faultMap)): ?>
+    <div class="text-muted small"><?= t('official_fault_map_empty') ?></div>
+  <?php else: ?>
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead>
+          <tr>
+            <th style="width: 3rem;">#</th>
+            <th><?= t('official_fault_map_place') ?></th>
+            <th><?= t('official_fault_map_campus') ?></th>
+            <th style="min-width: 180px;"><?= t('official_fault_map_count') ?></th>
+            <th><?= t('official_fault_map_last') ?></th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($faultMap as $faultIndex => $faultRow): ?>
+            <?php
+              $faultCount = (int)($faultRow['ticket_count'] ?? 0);
+              $faultWidth = $faultMax > 0 ? max(4, (int)round($faultCount / $faultMax * 100)) : 0;
+              $isLab = ($faultRow['place_type'] ?? '') === 'lab';
+            ?>
+            <tr>
+              <td class="text-muted"><?= $faultIndex + 1 ?></td>
+              <td class="fw-bold">
+                <i class="bi <?= $isLab ? 'bi-easel2' : 'bi-door-open' ?> text-primary ms-1" aria-hidden="true"></i>
+                <?= h($faultRow['name'] ?? '') ?>
+                <span class="badge bg-secondary-subtle text-secondary-emphasis">
+                  <?= t($isLab ? 'official_fault_map_lab' : 'official_fault_map_classroom') ?>
+                </span>
+              </td>
+              <td><?= h(($faultRow['campus'] ?? '') !== '' ? $faultRow['campus'] : '—') ?></td>
+              <td>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="fw-bold" dir="ltr"><?= $faultCount ?></span>
+                  <div class="progress flex-grow-1" style="height: 8px;" role="progressbar"
+                       aria-valuenow="<?= $faultCount ?>" aria-valuemin="0" aria-valuemax="<?= $faultMax ?>">
+                    <div class="progress-bar" style="width: <?= $faultWidth ?>%;"></div>
+                  </div>
+                </div>
+              </td>
+              <td class="text-nowrap"><?= h(($faultRow['last_at'] ?? '') !== '' ? $faultRow['last_at'] : '—') ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
 </div>
 
 <div class="cardx p-0 overflow-hidden">

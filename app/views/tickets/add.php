@@ -13,8 +13,10 @@ $selectedTeam = (string)($data['team'] ?? 'IT');
 $selectedPriority = (string)($data['priority'] ?? 'Medium');
 $selectedAsset = (int)($data['asset_id'] ?? 0);
 $placeType = in_array(($data['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$data['place_type'] : 'general';
-$selectedLab = (int)($data['lab_id'] ?? 0);
-$selectedRoom = (int)($data['classroom_id'] ?? 0);
+$selectedLabIds = array_map('intval', is_array($data['selected_lab_ids'] ?? null) ? $data['selected_lab_ids']
+  : (!empty($data['lab_id']) ? [(int)$data['lab_id']] : []));
+$selectedRoomIds = array_map('intval', is_array($data['selected_classroom_ids'] ?? null) ? $data['selected_classroom_ids']
+  : (!empty($data['classroom_id']) ? [(int)$data['classroom_id']] : []));
 $startStep = max(1, min(4, (int)($data['start_step'] ?? 1)));
 $prefilled = !empty($data['prefilled']);
 $labs = is_array($data['labs'] ?? null) ? $data['labs'] : [];
@@ -55,7 +57,8 @@ $steps = [
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
   <form id="ticketWizardForm" action="<?= h($urlRoot . '/index.php?page=tickets/add') ?>" method="post" enctype="multipart/form-data" autocomplete="off"
-        data-start-step="<?= $startStep ?>" data-prefilled="<?= $prefilled ? '1' : '0' ?>">
+        data-start-step="<?= $startStep ?>" data-prefilled="<?= $prefilled ? '1' : '0' ?>"
+        data-duplicates-url="<?= h($urlRoot . '/index.php?page=tickets/duplicates') ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="place_type" id="placeType" value="<?= h($placeType) ?>">
 
@@ -113,14 +116,20 @@ $steps = [
       <div class="cardx-body">
         <h2 class="h5 fw-bold mb-3"><?= t('tickets_wizard_step2') ?></h2>
         <?php if (!empty($data['place_err'])): ?><div class="alert alert-danger"><?= h($data['place_err']) ?></div><?php endif; ?>
+        <div class="help mb-3"><?= t('tickets_places_multi_help') ?></div>
         <div class="ticket-place-tabs mb-3" role="tablist">
-          <button type="button" class="btn btn-outline-primary" data-place-tab="lab"><i class="bi bi-easel2"></i> <?= t('tickets_place_lab') ?></button>
-          <button type="button" class="btn btn-outline-primary" data-place-tab="classroom"><i class="bi bi-door-open"></i> <?= t('tickets_place_classroom') ?></button>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="lab"><i class="bi bi-easel2"></i> <?= t('tickets_place_lab') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="lab" hidden>0</span></button>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="classroom"><i class="bi bi-door-open"></i> <?= t('tickets_place_classroom') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="classroom" hidden>0</span></button>
           <button type="button" class="btn btn-outline-primary" data-place-tab="general"><i class="bi bi-box-seam"></i> <?= t('tickets_place_general') ?></button>
         </div>
         <div class="alert alert-success py-2" id="placeSelectedBar" hidden>
-          <strong><?= t('tickets_place_selected') ?>:</strong> <span id="placeSelectedText"></span>
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <strong id="placeSelectedText"></strong>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="placeClearAll"><?= t('tickets_places_clear') ?></button>
+          </div>
+          <div class="ticket-place-chips mt-2" id="placeChips"></div>
         </div>
+        <div class="alert alert-warning ticket-dup-warning" hidden></div>
 
         <div data-place-pane="lab">
           <input type="search" class="form-control input-soft mb-3 ticket-place-search" placeholder="<?= t('tickets_place_search') ?>">
@@ -132,7 +141,7 @@ $steps = [
                   <?php foreach ($rows as $lab): ?>
                     <?php $label = trim((string)$lab->campus) . ' - ' . trim((string)$lab->name); ?>
                     <label class="ticket-place-card" data-search="<?= h(mb_strtolower($label)) ?>">
-                      <input type="radio" name="lab_id" value="<?= (int)$lab->id ?>" data-place-label="<?= h($label) ?>" <?= $selectedLab === (int)$lab->id ? 'checked' : '' ?>>
+                      <input type="checkbox" name="lab_ids[]" value="<?= (int)$lab->id ?>" data-place-label="<?= h($label) ?>" <?= in_array((int)$lab->id, $selectedLabIds, true) ? 'checked' : '' ?>>
                       <span class="ticket-place-name"><?= h($lab->name) ?></span>
                       <span class="ticket-place-meta"><?= t('tickets_place_devices', ['count' => (int)($lab->devices_total ?? 0)]) ?></span>
                     </label>
@@ -156,7 +165,7 @@ $steps = [
                       . (trim((string)($room->building ?? '')) !== '' ? ' - ' . trim((string)$room->building) : '')
                       . ' - ' . trim((string)$room->name); ?>
                     <label class="ticket-place-card" data-search="<?= h(mb_strtolower($label)) ?>">
-                      <input type="radio" name="classroom_id" value="<?= (int)$room->id ?>" data-place-label="<?= h($label) ?>" <?= $selectedRoom === (int)$room->id ? 'checked' : '' ?>>
+                      <input type="checkbox" name="classroom_ids[]" value="<?= (int)$room->id ?>" data-place-label="<?= h($label) ?>" <?= in_array((int)$room->id, $selectedRoomIds, true) ? 'checked' : '' ?>>
                       <span class="ticket-place-name"><?= h(trim((string)($room->building ?? '')) !== '' ? $room->building . ' - ' . $room->name : $room->name) ?></span>
                       <span class="ticket-place-meta"><?= t('tickets_place_capacity', ['count' => (int)($room->capacity ?? 0)]) ?></span>
                     </label>
@@ -169,6 +178,10 @@ $steps = [
         </div>
 
         <div data-place-pane="general" hidden>
+          <div class="alert alert-info py-2" id="placeGeneralNote" hidden>
+            <?= t('tickets_places_general_note') ?>
+            <button type="button" class="btn btn-sm btn-outline-primary ms-2" id="placeClearAllGeneral"><?= t('tickets_places_clear') ?></button>
+          </div>
           <p class="help"><?= t('tickets_place_general_help') ?></p>
           <label class="form-label fw-bold"><?= t('tickets_related_asset_optional') ?></label>
           <select name="asset_id" id="assetSelect" class="form-select select-soft">
@@ -225,6 +238,11 @@ $steps = [
       <div class="cardx-body">
         <h2 class="h5 fw-bold mb-3"><?= t('tickets_review_title') ?></h2>
         <div class="ticket-review" id="ticketReview"></div>
+        <div class="alert alert-warning ticket-dup-warning mt-3" hidden></div>
+        <div class="form-check mt-2" id="ticketDupConfirmWrap" hidden>
+          <input class="form-check-input" type="checkbox" id="ticketDupConfirm">
+          <label class="form-check-label fw-bold" for="ticketDupConfirm"><?= t('tickets_dup_confirm') ?></label>
+        </div>
         <?php if ($canAssign && !empty($data['users'])): ?>
           <div class="row g-3 mt-1">
             <div class="col-12 col-md-6">
@@ -281,8 +299,13 @@ $steps = [
     photoMany:<?= json_encode(t('msg_ticket_photos_too_many')) ?>,
     photosCount:<?= json_encode(t('tickets_review_photos', ['count'=>'{count}'])) ?>,
     subjectSuggest:<?= json_encode(t('tickets_subject_suggest_lab', ['team'=>'{team}','place'=>'{place}'])) ?>,
+    placesCount:<?= json_encode(t('tickets_places_selected_count', ['count'=>'{count}'])) ?>,
+    placesBreakdown:<?= json_encode(t('tickets_places_breakdown', ['labs'=>'{labs}','classrooms'=>'{classrooms}'])) ?>,
+    dupTitle:<?= json_encode(t('tickets_dup_warning_title')) ?>,
+    dupHelp:<?= json_encode(t('tickets_dup_warning_help')) ?>,
+    dupConfirmRequired:<?= json_encode(t('tickets_dup_confirm_required')) ?>,
     labels:{team:<?= json_encode(t('tickets_team_category')) ?>,priority:<?= json_encode(t('tickets_priority_importance')) ?>,
-      place:<?= json_encode(t('tickets_review_place')) ?>,subject:<?= json_encode(t('tickets_subject_label')) ?>,
+      place:<?= json_encode(t('tickets_review_place')) ?>,places:<?= json_encode(t('tickets_places_title')) ?>,subject:<?= json_encode(t('tickets_subject_label')) ?>,
       description:<?= json_encode(t('tickets_description_label')) ?>,contact:<?= json_encode(t('tickets_contact_info')) ?>,
       asset:<?= json_encode(t('tickets_related_asset_optional')) ?>,general:<?= json_encode(t('tickets_place_general')) ?>,
       lab:<?= json_encode(t('tickets_place_lab')) ?>,classroom:<?= json_encode(t('tickets_place_classroom')) ?>}
@@ -297,9 +320,19 @@ $steps = [
   subject.addEventListener('input',function(){subjectTouched=true;});
 
   function checked(name){return form.querySelector('input[name="'+name+'"]:checked');}
+  function selectedPlaces(){
+    var out=[];
+    form.querySelectorAll('input[name="lab_ids[]"]:checked').forEach(function(r){
+      out.push({type:'lab',id:r.value,label:r.dataset.placeLabel,input:r});
+    });
+    form.querySelectorAll('input[name="classroom_ids[]"]:checked').forEach(function(r){
+      out.push({type:'classroom',id:r.value,label:r.dataset.placeLabel,input:r});
+    });
+    return out;
+  }
   function placeLabel(){
-    var r=placeType.value==='lab'?checked('lab_id'):placeType.value==='classroom'?checked('classroom_id'):null;
-    return r?r.dataset.placeLabel:'';
+    var places=selectedPlaces();
+    return places.length?places[0].label:'';
   }
   function suggestSubject(){
     if(subjectTouched) return;
@@ -313,24 +346,54 @@ $steps = [
       b.setAttribute('aria-selected',on?'true':'false');
     });
     form.querySelectorAll('[data-place-pane]').forEach(function(p){p.hidden=p.dataset.placePane!==placeType.value;});
-    var label=placeLabel(), bar=document.getElementById('placeSelectedBar');
-    bar.hidden=!label; document.getElementById('placeSelectedText').textContent=label;
+    var places=selectedPlaces();
+    var labs=places.filter(function(p){return p.type==='lab';}).length;
+    var rooms=places.length-labs;
+    form.querySelectorAll('[data-tab-count]').forEach(function(badge){
+      var n=badge.dataset.tabCount==='lab'?labs:rooms;
+      badge.textContent=n; badge.hidden=n===0;
+    });
+    var bar=document.getElementById('placeSelectedBar');
+    bar.hidden=places.length===0;
+    document.getElementById('placeSelectedText').textContent=places.length
+      ? L.placesCount.replace('{count}',places.length)+' ('+L.placesBreakdown.replace('{labs}',labs).replace('{classrooms}',rooms)+')'
+      : '';
+    var chips=document.getElementById('placeChips');
+    chips.innerHTML='';
+    places.forEach(function(p){
+      var chip=document.createElement('span');
+      chip.className='ticket-place-chip';
+      var icon=document.createElement('i');
+      icon.className='bi '+(p.type==='lab'?'bi-easel2':'bi-door-open');
+      var text=document.createElement('span'); text.textContent=p.label;
+      var remove=document.createElement('button');
+      remove.type='button'; remove.className='ticket-place-chip-remove'; remove.textContent='×';
+      remove.setAttribute('aria-label','×');
+      remove.addEventListener('click',function(){
+        p.input.checked=false; refreshPlace(); saveDraft(); scheduleDupCheck();
+      });
+      chip.appendChild(icon); chip.appendChild(text); chip.appendChild(remove);
+      chips.appendChild(chip);
+    });
+    document.getElementById('placeGeneralNote').hidden=places.length===0;
     suggestSubject();
   }
+  function clearPlaces(){
+    form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"]').forEach(function(r){r.checked=false;});
+    refreshPlace(); saveDraft(); scheduleDupCheck();
+  }
+  document.getElementById('placeClearAll').addEventListener('click',clearPlaces);
+  document.getElementById('placeClearAllGeneral').addEventListener('click',clearPlaces);
   form.querySelectorAll('[data-place-tab]').forEach(function(b){
     b.addEventListener('click',function(){
+      // التبويبات للعرض فقط: اختيار المعامل والقاعات يبقى معاً
       placeType.value=b.dataset.placeTab;
-      if(placeType.value!=='lab') form.querySelectorAll('input[name="lab_id"]').forEach(function(r){r.checked=false;});
-      if(placeType.value!=='classroom') form.querySelectorAll('input[name="classroom_id"]').forEach(function(r){r.checked=false;});
       refreshPlace(); saveDraft();
     });
   });
-  form.querySelectorAll('input[name="lab_id"],input[name="classroom_id"]').forEach(function(r){
+  form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"]').forEach(function(r){
     r.addEventListener('change',function(){
-      placeType.value=r.name==='lab_id'?'lab':'classroom';
-      var other=r.name==='lab_id'?'classroom_id':'lab_id';
-      form.querySelectorAll('input[name="'+other+'"]').forEach(function(x){x.checked=false;});
-      refreshPlace(); saveDraft();
+      refreshPlace(); saveDraft(); scheduleDupCheck();
     });
   });
   form.querySelectorAll('.ticket-place-search').forEach(function(input){
@@ -386,15 +449,18 @@ $steps = [
   function esc(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
   function renderReview(){
     var team=checked('team'), pri=checked('priority');
-    var place=placeLabel()||L.labels.general;
+    var places=selectedPlaces();
+    var place=places.length
+      ? places.map(function(p){return (p.type==='lab'?L.labels.lab:L.labels.classroom)+': '+p.label;}).join('\n')
+      : L.labels.general;
     var asset=document.getElementById('assetSelect');
     var rows=[
       [L.labels.team,team?team.dataset.label:''],[L.labels.priority,pri?pri.dataset.label:''],
-      [L.labels.place,place],
+      [places.length>1?L.labels.places:L.labels.place,place],
       [L.labels.subject,subject.value],[L.labels.description,document.getElementById('ticketDescription').value],
       [L.labels.contact,document.getElementById('ticketContact').value]
     ];
-    if(placeType.value==='general'&&asset&&asset.value) rows.push([L.labels.asset,asset.options[asset.selectedIndex].text]);
+    if(places.length===0&&asset&&asset.value) rows.push([L.labels.asset,asset.options[asset.selectedIndex].text]);
     var n=(document.getElementById('ticketPhotos').files||[]).length;
     if(n) rows.push([L.photosCount.replace('{count}',n),'']);
     document.getElementById('ticketReview').innerHTML=rows.map(function(r){
@@ -414,7 +480,7 @@ $steps = [
       L.progress.replace('{step}',n).replace('{total}','4');
     document.getElementById('ticketWizardProgressBar').style.width=(n*25)+'%';
     prev.hidden=n===1; next.hidden=n===4; submit.hidden=n!==4;
-    if(n===4) renderReview();
+    if(n===4){renderReview();checkDuplicates();}
     var panel=form.querySelector('[data-step-panel="'+n+'"]'); if(panel) panel.focus({preventScroll:true});
   }
   next.addEventListener('click',function(){if(validateStep(step)) showStep(Math.min(4,step+1));});
@@ -428,7 +494,67 @@ $steps = [
   });
   form.addEventListener('submit',function(e){
     for(var n=1;n<=3;n++){ if(!validateStep(n)){e.preventDefault();showStep(n);return;} }
+    // تحذير التكرار لا يمنع الإنشاء: يكفي تأكيد المراجعة
+    if(dupTickets.length&&!document.getElementById('ticketDupConfirm').checked){
+      e.preventDefault(); showStep(4);
+      warn.textContent=L.dupConfirmRequired; warn.hidden=false;
+      document.getElementById('ticketDupConfirm').focus();
+    }
   });
+
+  // تحذير تكرار: تذاكر مفتوحة لنفس الأماكن ونفس القسم/عنوان مشابه (غير مانع)
+  var dupTickets=[], dupSignature='', dupTimer=null;
+  function renderDupWarning(){
+    var boxes=form.querySelectorAll('.ticket-dup-warning');
+    var wrap=document.getElementById('ticketDupConfirmWrap');
+    if(!dupTickets.length){
+      boxes.forEach(function(b){b.hidden=true;b.innerHTML='';});
+      wrap.hidden=true;
+      return;
+    }
+    var html='<div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> '+esc(L.dupTitle)+'</div>'
+      +'<div class="small mb-2">'+esc(L.dupHelp)+'</div><ul class="mb-0">';
+    dupTickets.forEach(function(d){
+      html+='<li><a href="'+esc(d.url)+'" target="_blank" rel="noopener" class="fw-bold">'
+        +esc(d.ticket_no)+' — '+esc(d.subject)+'</a>'
+        +(d.places&&d.places.length?' <span class="text-muted">('+esc(d.places.join('، '))+')</span>':'')
+        +' <span class="text-muted small">'+esc(d.team)+' · '+esc(d.created_at)+'</span></li>';
+    });
+    html+='</ul>';
+    boxes.forEach(function(b){b.innerHTML=html;b.hidden=false;});
+    wrap.hidden=false;
+  }
+  function checkDuplicates(){
+    var places=selectedPlaces();
+    if(!places.length||!form.dataset.duplicatesUrl){dupTickets=[];dupSignature='';renderDupWarning();return;}
+    var team=checked('team');
+    var body=new FormData();
+    var csrf=form.querySelector('input[name="csrf_token"]');
+    if(csrf) body.append('csrf_token',csrf.value);
+    places.forEach(function(p){body.append(p.type==='lab'?'lab_ids[]':'classroom_ids[]',p.id);});
+    body.append('team',team?team.value:'');
+    body.append('subject',subject.value);
+    fetch(form.dataset.duplicatesUrl,{method:'POST',body:body,credentials:'same-origin'})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(data){
+        if(!data||!data.ok) return; // فشل الفحص لا يمنع الإنشاء
+        var list=Array.isArray(data.duplicates)?data.duplicates:[];
+        var signature=list.map(function(d){return d.id;}).join(',');
+        if(signature!==dupSignature){
+          dupSignature=signature;
+          document.getElementById('ticketDupConfirm').checked=false;
+        }
+        dupTickets=list;
+        renderDupWarning();
+      })
+      .catch(function(){});
+  }
+  function scheduleDupCheck(){
+    clearTimeout(dupTimer);
+    dupTimer=setTimeout(checkDuplicates,600);
+  }
+  form.querySelectorAll('input[name="team"]').forEach(function(r){r.addEventListener('change',scheduleDupCheck);});
+  subject.addEventListener('input',scheduleDupCheck);
 
   // مسودة محلية (بدون ملفات) — تُمسح من صفحة القائمة بعد نجاح الحفظ
   var KEY='uj_ticket_wizard_draft_v1';
@@ -436,8 +562,10 @@ $steps = [
     if(form.dataset.prefilled==='1') return;
     var d={place_type:placeType.value,subject:subject.value,subjectTouched:subjectTouched,
       description:document.getElementById('ticketDescription').value,
-      contact:document.getElementById('ticketContact').value};
-    ['team','priority','lab_id','classroom_id'].forEach(function(name){var r=checked(name);d[name]=r?r.value:'';});
+      contact:document.getElementById('ticketContact').value,
+      lab_ids:[],classroom_ids:[]};
+    selectedPlaces().forEach(function(p){d[p.type==='lab'?'lab_ids':'classroom_ids'].push(p.id);});
+    ['team','priority'].forEach(function(name){var r=checked(name);d[name]=r?r.value:'';});
     var asset=document.getElementById('assetSelect'); d.asset_id=asset?asset.value:'';
     try{localStorage.setItem(KEY,JSON.stringify(d));}catch(e){}
   }
@@ -448,9 +576,20 @@ $steps = [
       if(raw){
         var d=JSON.parse(raw);
         placeType.value=d.place_type||'general';
-        ['team','priority','lab_id','classroom_id'].forEach(function(name){
+        ['team','priority'].forEach(function(name){
           if(!d[name])return;
           var r=form.querySelector('input[name="'+name+'"][value="'+CSS.escape(d[name])+'"]');
+          if(r)r.checked=true;
+        });
+        // أماكن متعددة، مع قراءة مسودة قديمة فيها lab_id/classroom_id مفرد
+        var draftLabs=Array.isArray(d.lab_ids)?d.lab_ids:(d.lab_id?[d.lab_id]:[]);
+        var draftRooms=Array.isArray(d.classroom_ids)?d.classroom_ids:(d.classroom_id?[d.classroom_id]:[]);
+        draftLabs.forEach(function(id){
+          var r=form.querySelector('input[name="lab_ids[]"][value="'+CSS.escape(String(id))+'"]');
+          if(r)r.checked=true;
+        });
+        draftRooms.forEach(function(id){
+          var r=form.querySelector('input[name="classroom_ids[]"][value="'+CSS.escape(String(id))+'"]');
           if(r)r.checked=true;
         });
         subject.value=d.subject||''; subjectTouched=!!d.subjectTouched;
@@ -465,7 +604,7 @@ $steps = [
     try{localStorage.removeItem(KEY);}catch(e){}
     document.getElementById('ticketDraftNotice').hidden=true;
   });
-  refreshPlace(); showStep(step);
+  refreshPlace(); showStep(step); scheduleDupCheck();
 })();
 </script>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

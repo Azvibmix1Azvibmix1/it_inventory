@@ -110,6 +110,9 @@ $priorityOptions = [
 // URLs
 $prefix = urlroot_prefix();
 $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php?page=tickets/add');
+// PART B: تحويل التذاكر المغلقة لتقرير رسمي (reports.create فقط)
+$canConvertToReport = function_exists('can') && can('reports.create');
+$convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/official_form&from_tickets=' : 'index.php?page=reports/official_form&from_tickets=');
 ?>
 
 <div class="page-wrap">
@@ -224,11 +227,28 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
   <!-- جدول التذاكر -->
   <div class="cardx">
+    <?php if ($canConvertToReport): ?>
+      <!-- PART B: شريط تحويل المحدد لتقرير رسمي -->
+      <div class="cardx-body border-bottom d-flex flex-wrap align-items-center gap-2 no-print" id="ticketConvertBar">
+        <span class="small fw-bold" id="ticketConvertCount"><?= h(t('official_tickets_convert_count', ['count' => 0])) ?></span>
+        <button type="button" class="btn btn-primary btn-soft btn-sm" id="ticketConvertBtn"
+                data-base-url="<?= h($convertReportUrl) ?>" disabled>
+          <i class="bi bi-file-earmark-text ms-1"></i> <?= t('official_tickets_convert') ?>
+        </button>
+        <span class="small td-muted"><?= t('official_tickets_convert_hint') ?></span>
+      </div>
+    <?php endif; ?>
     <div class="cardx-body p-0">
       <div class="table-responsive">
         <table class="table table-hover tablex mb-0">
           <thead>
             <tr>
+              <?php if ($canConvertToReport): ?>
+                <th class="text-center no-print" style="width: 2.5rem;">
+                  <input class="form-check-input" type="checkbox" id="ticketConvertAll"
+                         aria-label="<?= h(t('official_tickets_convert_select_all')) ?>">
+                </th>
+              <?php endif; ?>
               <th><?= t('tickets_col_number') ?></th>
               <th><?= t('tickets_col_subject') ?></th>
               <th><?= t('tickets_col_requester') ?></th>
@@ -247,7 +267,7 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
           <tbody>
             <?php if (empty($tickets)): ?>
               <tr>
-                <td colspan="13" class="text-center td-muted py-5">
+                <td colspan="<?= $canConvertToReport ? 14 : 13 ?>" class="text-center td-muted py-5">
                   <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
                   <?= t('tickets_empty') ?>
                 </td>
@@ -288,11 +308,30 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
                   }
                 ?>
                 <tr>
+                  <?php if ($canConvertToReport): ?>
+                    <?php $ticketConvertible = in_array(trim((string)($ticket->status ?? '')), ['Closed', 'Resolved'], true); ?>
+                    <td class="text-center no-print">
+                      <input class="form-check-input ticket-convert-check" type="checkbox" value="<?= $id ?>"
+                             <?= $ticketConvertible ? '' : 'disabled' ?>
+                             title="<?= h(t($ticketConvertible ? 'official_tickets_convert' : 'official_tickets_convert_closed_only')) ?>"
+                             aria-label="<?= h(t('official_tickets_convert')) ?>">
+                    </td>
+                  <?php endif; ?>
                   <td class="td-muted text-nowrap fw-semibold" dir="ltr"><?= h($ticketNo) ?></td>
 
                   <td style="min-width: 240px;">
                     <div class="fw-bold"><?= h($subject !== '' ? $subject : '—') ?></div>
-                    <?php if (!empty($ticket->lab_id) && !empty($ticket->lab_name)): ?>
+                    <?php $rowPlaces = is_array($ticket->places ?? null) ? $ticket->places : []; ?>
+                    <?php if ($rowPlaces !== []): ?>
+                      <?php $firstPlace = $rowPlaces[0]; ?>
+                      <div class="small mt-1">
+                        <a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=' . (($firstPlace->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show') . '&id=' . (int)$firstPlace->place_id) ?>"><i class="bi <?= ($firstPlace->place_type ?? '') === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($firstPlace->label ?? '') ?></a>
+                        <?php if (count($rowPlaces) > 1): ?>
+                          <span class="badge bg-secondary"><?= t('tickets_places_more', ['count' => count($rowPlaces) - 1]) ?></span>
+                          <span class="td-muted fw-bold"><?= t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]) ?></span>
+                        <?php endif; ?>
+                      </div>
+                    <?php elseif (!empty($ticket->lab_id) && !empty($ticket->lab_name)): ?>
                       <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=labs/show&id=' . (int)$ticket->lab_id) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
                     <?php elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)): ?>
                       <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=classrooms/show&id=' . (int)$ticket->classroom_id) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
@@ -362,6 +401,51 @@ $addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php
 
 </div>
 
+<?php if ($canConvertToReport): ?>
+<script>
+// PART B: تحديد التذاكر المغلقة/المحلولة وتحويلها لتقرير رسمي
+(function () {
+  var countLabel = <?= json_encode(t('official_tickets_convert_count'), JSON_UNESCAPED_UNICODE) ?>;
+  var button = document.getElementById('ticketConvertBtn');
+  var countEl = document.getElementById('ticketConvertCount');
+  var selectAll = document.getElementById('ticketConvertAll');
+  function enabledBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.ticket-convert-check:not(:disabled)'));
+  }
+  function selectedIds() {
+    return enabledBoxes().filter(function (box) { return box.checked; })
+      .map(function (box) { return box.value; });
+  }
+  function refresh() {
+    var ids = selectedIds();
+    if (countEl) { countEl.textContent = countLabel.replace('{count}', ids.length); }
+    if (button) { button.disabled = ids.length === 0; }
+    if (selectAll) {
+      var enabled = enabledBoxes();
+      selectAll.checked = enabled.length > 0 && ids.length === enabled.length;
+      selectAll.indeterminate = ids.length > 0 && ids.length < enabled.length;
+    }
+  }
+  document.querySelectorAll('.ticket-convert-check').forEach(function (box) {
+    box.addEventListener('change', refresh);
+  });
+  if (selectAll) {
+    selectAll.addEventListener('change', function () {
+      enabledBoxes().forEach(function (box) { box.checked = selectAll.checked; });
+      refresh();
+    });
+  }
+  if (button) {
+    button.addEventListener('click', function () {
+      var ids = selectedIds();
+      if (!ids.length) { return; }
+      window.location.href = button.getAttribute('data-base-url') + ids.join(',');
+    });
+  }
+  refresh();
+})();
+</script>
+<?php endif; ?>
 <?php if (!empty($data['clear_draft'])): ?>
 <script>try{localStorage.removeItem('uj_ticket_wizard_draft_v1');}catch(e){}</script>
 <?php endif; ?>

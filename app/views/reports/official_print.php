@@ -53,6 +53,10 @@ if (is_array($selectedLabs)) {
 // تفاصيل العمل نص حر (عمود labs؛ بالتقارير القديمة كان يحمل المعامل/التفاصيل معاً)
 $workDetails = trim((string)$field('labs'));
 
+// لقطة التذاكر المنجزة المسحوبة للتقرير (تبقى حتى لو حُذفت التذكرة)
+$selectedTickets = $field('selected_tickets_list', []);
+$selectedTickets = is_array($selectedTickets) ? $selectedTickets : [];
+
 $paragraphs = $body === '' ? [] : preg_split('/\R{2,}/', $body);
 
 $metaParts = [];
@@ -199,6 +203,34 @@ if ($dateFrom !== '' && $dateTo !== '') {
     <div class="scope">
       <div class="scope-title">تفاصيل العمل:</div>
       <p><?= nl2br(h($workDetails)) ?></p>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!empty($selectedTickets)): ?>
+    <div class="scope">
+      <div class="scope-title">أعمال منجزة من التذاكر:</div>
+      <ul>
+        <?php foreach ($selectedTickets as $snapshotTicket): ?>
+          <?php
+            $snapshotTicket = (array)$snapshotTicket;
+            $ticketPlaces = [];
+            foreach ((array)($snapshotTicket['places'] ?? []) as $ticketPlace) {
+                $ticketPlace = (array)$ticketPlace;
+                $placeName = trim((string)($ticketPlace['name'] ?? ''));
+                $placeCampus = trim((string)($ticketPlace['campus'] ?? ''));
+                if ($placeName !== '') {
+                    $ticketPlaces[] = $placeCampus !== '' ? $placeCampus . ' — ' . $placeName : $placeName;
+                }
+            }
+            $ticketMeta = array_filter([
+                implode('، ', $ticketPlaces),
+                trim((string)($snapshotTicket['closed_at'] ?? '')),
+                trim((string)($snapshotTicket['assignee'] ?? '')),
+            ], fn($part) => $part !== '');
+          ?>
+          <li><?= h($snapshotTicket['subject'] ?? '') ?><?php if (!empty($ticketMeta)): ?> (<?= h(implode(' — ', $ticketMeta)) ?>)<?php endif; ?></li>
+        <?php endforeach; ?>
+      </ul>
     </div>
   <?php endif; ?>
 

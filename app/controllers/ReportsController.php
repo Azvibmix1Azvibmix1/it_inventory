@@ -410,7 +410,6 @@ class ReportsController extends Controller
         return (int)$this->officialPhotoField($photo, ['sort_order', 'sort', 'sort_no'], 0);
     }
 
-
     /** تحويل قيم php.ini مثل 2M / 512K / 1G إلى بايت (0 أو -1 = بلا حد عملياً) */
     private function officialIniBytes(string $name): int
     {
@@ -468,7 +467,7 @@ class ReportsController extends Controller
             'type', 'subject', 'semester', 'date_from', 'date_to', 'org_line',
             'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids',
             'work_details', 'labs', 'body', 'team_users', 'team_extra',
-            'photo_captions', 'caption', 'photo_order', 'delete_photo',
+            'photo_captions', 'caption', 'photo_order', 'delete_photo', 'selected_ticket_ids',
         ];
         $clean = function ($value, int $depth = 0) use (&$clean) {
             if (is_array($value)) {
@@ -572,6 +571,150 @@ class ReportsController extends Controller
         ]);
     }
 
+    /** أرقام تذاكر نظيفة من نص CSV أو مصفوفة (تحويل من قائمة التذاكر أو النموذج) */
+    private function officialParseTicketIds($raw): array
+    {
+        if (is_string($raw)) {
+            $raw = preg_split('/[^0-9]+/', $raw) ?: [];
+        }
+        if (!is_array($raw)) {
+            return [];
+        }
+        $ids = [];
+        foreach ($raw as $value) {
+            $id = is_scalar($value) ? (int)$value : 0;
+            if ($id > 0 && !in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+            if (count($ids) >= 200) {
+                break;
+            }
+        }
+        return $ids;
+    }
+
+    /** أسطر أعمال التذاكر لنص الخطاب/تفاصيل العمل (عربي دائماً كقوالب الخطاب) */
+    private function officialTicketWorkLines(array $snapshot): array
+    {
+        $lines = [];
+        foreach ($snapshot as $ticket) {
+            $places = [];
+            foreach ((array)($ticket['places'] ?? []) as $place) {
+                $label = OfficialReport::formatTicketPlace((array)$place);
+                if ($label !== '') {
+                    $places[] = $label;
+                }
+            }
+            $line = '- ' . (string)($ticket['subject'] ?? '');
+            if (!empty($places)) {
+                $line .= ' (' . implode('، ', $places) . ')';
+            }
+            if (!empty($ticket['closed_at'])) {
+                $line .= ' — ' . $ticket['closed_at'];
+            }
+            $lines[] = $line;
+        }
+        return $lines;
+    }
+
+    /**
+     * تعبئة مسبقة لمعالج التقرير من تذاكر محددة بقائمة التذاكر
+     * (?from_tickets=1,2,3): تُتحقق الأرقام هنا بالنطاق والحالة المنجزة،
+     * فلا تتسرب تذكرة لا يراها المستخدم أو غير مغلقة.
+     */
+    private function officialPrefillFromTickets(array $ticketIds): array
+    {
+        if (empty($ticketIds)) {
+            return [];
+        }
+        $tickets = $this->officialModel()->getCompletedTickets($ticketIds);
+        if (empty($tickets)) {
+            return [];
+        }
+        $dates = [];
+        $labIds = [];
+        $campuses = [];
+        $team = [];
+        foreach ($tickets as $ticket) {
+            $date = (string)($ticket['closed_at'] ?? '');
+            if ($date === '') {
+                $date = substr((string)($ticket['created_at'] ?? ''), 0, 10);
+            }
+            if ($date !== '') {
+                $dates[] = $date;
+            }
+            foreach ((array)($ticket['places'] ?? []) as $place) {
+                if (($place['type'] ?? '') === 'lab' && (int)($place['id'] ?? 0) > 0) {
+                    $labIds[] = (int)$place['id'];
+                }
+                if (trim((string)($place['campus'] ?? '')) !== '') {
+                    $campuses[] = trim((string)$place['campus']);
+                }
+            }
+            if (trim((string)($ticket['assignee'] ?? '')) !== '') {
+                $team[] = trim((string)$ticket['assignee']);
+            }
+        }
+        sort($dates);
+        return [
+            'ticket_ids' => array_map(fn($ticket) => (int)$ticket['id'], $tickets),
+            // موضوع الخطاب عربي دائماً كقالب الخطاب وصفحة الطباعة
+            'subject' => 'أعمال منجزة من التذاكر',
+            'date_from' => $dates[0] ?? '',
+            'date_to' => $dates ? $dates[count($dates) - 1] : '',
+            'lab_ids' => array_values(array_unique($labIds)),
+            'campuses' => $this->officialDedupeList($campuses),
+            // القاعات لا تدخل منتقي المعامل، فتظهر أسماؤها هنا ضمن أسطر الأعمال
+            'work_details' => implode("\n", $this->officialTicketWorkLines(
+                OfficialReport::normalizeSelectedTickets($tickets)
+            )),
+            'team' => $this->officialDedupeList($team),
+        ];
+    }
+
+    /** مجلد تخزين صور التقرير جاهزاً للكتابة أو null عند الفشل */
+    private function officialEnsurePhotoStorageDir(): ?string
+    {
+        $dir = $this->officialPhotoStorageDir();
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+            return null;
+        }
+        if (!is_file($dir . 'index.html')) {
+            @file_put_contents($dir . 'index.html', '');
+        }
+        if (!is_file($dir . '.htaccess')) {
+            @file_put_contents($dir . '.htaccess', "Require all denied\n");
+        }
+        return $dir;
+    }
+
+    /**
+     * مسار قرص آمن لمرفق تذكرة: uploads/tickets/ticket_<id>/<file> فقط،
+     * وداخل public/uploads/tickets فعلياً (realpath) حتى لا يُقرأ غيره.
+     */
+    private function officialResolveTicketAttachmentPath(string $path, int $ticketId): ?string
+    {
+        $path = str_replace('\\', '/', trim($path));
+        $path = ltrim($path, '/');
+        if (strpos($path, 'public/') === 0) {
+            $path = substr($path, 7);
+        }
+        if (!preg_match('#^uploads/tickets/ticket_(\d+)/([A-Za-z0-9._-]+)$#', $path, $m)
+            || (int)$m[1] !== $ticketId
+            || basename($m[2]) !== $m[2]) {
+            return null;
+        }
+        $baseDir = dirname(APPROOT) . '/public/uploads/tickets/';
+        $realBase = realpath($baseDir);
+        $realFile = realpath($baseDir . 'ticket_' . $ticketId . '/' . $m[2]);
+        if ($realBase === false || $realFile === false
+            || strpos($realFile, rtrim($realBase, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) !== 0
+            || !is_file($realFile)) {
+            return null;
+        }
+        return $realFile;
+    }
+
     public function officialIndex()
     {
         $types = $this->officialTypes();
@@ -590,11 +733,18 @@ class ReportsController extends Controller
 
         $reports = $this->officialModel()->getAll($filters);
 
+        $faultDays = (int)($_GET['fault_days'] ?? 90);
+        if (!in_array($faultDays, [30, 90, 180, 365], true)) {
+            $faultDays = 90;
+        }
+
         $this->view('reports/official_index', [
             'reports'   => is_array($reports) ? $reports : [],
             'filters'   => $filters,
             'types'     => $types,
             'canCreate' => $this->canCreateOfficial(),
+            'faultMap'  => $this->officialModel()->getFaultMap($faultDays),
+            'faultDays' => $faultDays,
         ]);
     }
 
@@ -675,6 +825,16 @@ class ReportsController extends Controller
         $clearDraft = !empty($_SESSION['official_report_clear_draft']);
         unset($_SESSION['official_report_clear_draft']);
 
+        // تذاكر منجزة قابلة للسحب (بنطاق رؤية المستخدم) + تعبئة التحويل
+        // من قائمة التذاكر لتقرير جديد فقط
+        $completedTickets = $model->getCompletedTickets([], 200);
+        $prefill = [];
+        if ($id <= 0 && empty($oldInput) && isset($_GET['from_tickets'])) {
+            $prefill = $this->officialPrefillFromTickets(
+                $this->officialParseTicketIds((string)$_GET['from_tickets'])
+            );
+        }
+
         $this->view('reports/official_form', [
             'report'    => $report,
             'photos'    => $photos,
@@ -687,6 +847,8 @@ class ReportsController extends Controller
             'oldInput'  => $oldInput,
             'uploadLimits' => $this->officialUploadLimits(),
             'clearDraft' => $clearDraft,
+            'completedTickets' => $completedTickets,
+            'prefill' => $prefill,
         ]);
     }
 
@@ -837,6 +999,41 @@ class ReportsController extends Controller
         $teamExtra = preg_split('/\r\n|\r|\n/', (string)($_POST['team_extra'] ?? '')) ?: [];
         $team = $this->officialDedupeList(array_merge($team, $teamExtra));
 
+        // ---- التذاكر المنجزة المختارة: تحقق بالنطاق والحالة + لقطة ----
+        // ما لا يراه المستخدم أو لم يعد منجزاً يُسقط، إلا إن كان بلقطة
+        // التقرير المحفوظة وبقي محدداً بالنموذج (تذكرة حُذفت/أُعيد فتحها):
+        // تبقى لقطته حتى لا تضيع الطباعة، ويقدر يلغي تحديده لحذفها.
+        $postedTicketIds = $this->officialParseTicketIds($_POST['selected_ticket_ids'] ?? []);
+        $freshTickets = [];
+        if (!empty($postedTicketIds)) {
+            foreach ($model->getCompletedTickets($postedTicketIds) as $ticket) {
+                $freshTickets[(int)$ticket['id']] = $ticket;
+            }
+        }
+        $previousTicketIds = [];
+        $preservedTickets = [];
+        if ($existing) {
+            foreach ((array)($existing->selected_tickets_list ?? []) as $snapshotTicket) {
+                $snapshotId = (int)($snapshotTicket['id'] ?? 0);
+                if ($snapshotId > 0) {
+                    $previousTicketIds[] = $snapshotId;
+                    if (in_array($snapshotId, $postedTicketIds, true) && !isset($freshTickets[$snapshotId])) {
+                        $preservedTickets[] = $snapshotTicket;
+                    }
+                }
+            }
+        }
+        $selectedTickets = OfficialReport::normalizeSelectedTickets(
+            array_merge(array_values($freshTickets), $preservedTickets)
+        );
+        if ($workDetails === '' && !empty($selectedTickets)) {
+            $workDetails = mb_substr(
+                implode("\n", $this->officialTicketWorkLines($selectedTickets)),
+                0,
+                10000
+            );
+        }
+
         $body = trim((string)($_POST['body'] ?? ''));
         if ($body === '') {
             try {
@@ -851,6 +1048,10 @@ class ReportsController extends Controller
                 ]);
             } catch (Throwable $e) {
                 $body = '';
+            }
+            if ($body !== '' && !empty($selectedTickets)) {
+                $body .= "\n\nوقد شملت الأعمال المنجزة من التذاكر ما يلي:\n"
+                    . implode("\n", $this->officialTicketWorkLines($selectedTickets));
             }
         }
 
@@ -951,6 +1152,68 @@ class ReportsController extends Controller
             return;
         }
 
+        // ---- تخطيط نسخ صور التذاكر المختارة (قبل الحفظ لحساب الحد) ----
+        // تُنسخ الملفات فعلياً لمجلد صور التقرير بأسماء جديدة، ولا تُمس
+        // أصول التذاكر. المنع من التكرار بمصدر المرفق المحفوظ على الصورة؛
+        // صورة منسوخة عُلّمت للحذف بهذا الحفظ لا تُعاد نسخها بنفس الحفظ.
+        $ticketPhotoCopies = [];
+        $ticketPhotoNotice = '';
+        if (!empty($freshTickets)) {
+            $alreadyCopied = [];
+            foreach ($existingPhotos as $existingPhoto) {
+                $sourceId = (int)($this->officialPhotoField($existingPhoto, ['source_ticket_attachment_id'], 0));
+                if ($sourceId > 0) {
+                    $alreadyCopied[$sourceId] = true;
+                }
+            }
+            $capacity = 20 - $remainingPhotos - count($uploads);
+            $skippedNew = 0;
+            $skippedCapacity = 0;
+            $ticketMimeMap = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
+            foreach ($model->getTicketAttachments(array_keys($freshTickets)) as $attachment) {
+                $attachmentId = (int)($attachment->id ?? 0);
+                $attachmentTicketId = (int)($attachment->ticket_id ?? 0);
+                if ($attachmentId <= 0 || isset($alreadyCopied[$attachmentId])
+                    || !isset($freshTickets[$attachmentTicketId])) {
+                    continue;
+                }
+                $isNewTicket = !in_array($attachmentTicketId, $previousTicketIds, true);
+                $sourcePath = $this->officialResolveTicketAttachmentPath(
+                    (string)($attachment->file_path ?? ''),
+                    $attachmentTicketId
+                );
+                $info = $sourcePath !== null ? @getimagesize($sourcePath) : false;
+                $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+                if ($sourcePath === null || !isset($ticketMimeMap[$mime])
+                    || (int)@filesize($sourcePath) > 5 * 1024 * 1024) {
+                    // غير صورة مدعومة أو أكبر من 5MB: تخطٍّ مع تنبيه عند أول سحب
+                    if ($isNewTicket) {
+                        $skippedNew++;
+                    }
+                    continue;
+                }
+                if ($capacity <= 0) {
+                    $skippedCapacity++;
+                    continue;
+                }
+                $capacity--;
+                $ticketPhotoCopies[] = [
+                    'src' => $sourcePath,
+                    'ext' => $ticketMimeMap[$mime],
+                    'caption' => mb_substr((string)$freshTickets[$attachmentTicketId]['subject'], 0, 255),
+                    'source_id' => $attachmentId,
+                ];
+            }
+            $noticeParts = [];
+            if ($skippedCapacity > 0) {
+                $noticeParts[] = t('official_tickets_photos_skipped_limit', ['count' => $skippedCapacity]);
+            }
+            if ($skippedNew > 0) {
+                $noticeParts[] = t('official_tickets_photos_skipped', ['count' => $skippedNew]);
+            }
+            $ticketPhotoNotice = implode(' ', $noticeParts);
+        }
+
         // ---- حفظ التقرير ----
         $data = [
             'type'       => $type,
@@ -961,6 +1224,7 @@ class ReportsController extends Controller
             'campuses'   => $campuses,
             'labs'       => $workDetails,
             'selected_labs' => $selectedLabs,
+            'selected_tickets' => $selectedTickets,
             'org_line'   => $orgLine,
             'body'       => $body,
             'team'       => $team,
@@ -1013,24 +1277,16 @@ class ReportsController extends Controller
         }
 
         // ---- رفع الصور الجديدة ----
+        $sortCursor = 0;
+        foreach ($existingPhotos as $p) {
+            $sortCursor = max($sortCursor, $this->officialPhotoSort($p));
+        }
         if (!empty($uploads)) {
-            $dir = $this->officialPhotoStorageDir();
-            if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+            $dir = $this->officialEnsurePhotoStorageDir();
+            if ($dir === null) {
                 $photoFailed = true;
             } else {
-                if (!is_file($dir . 'index.html')) {
-                    @file_put_contents($dir . 'index.html', '');
-                }
-                if (!is_file($dir . '.htaccess')) {
-                    @file_put_contents($dir . '.htaccess', "Require all denied\n");
-                }
-
-                $maxSort = 0;
-                foreach ($existingPhotos as $p) {
-                    $maxSort = max($maxSort, $this->officialPhotoSort($p));
-                }
-
-                foreach ($uploads as $idx => $up) {
+                foreach ($uploads as $up) {
                     $fileName = 'report_' . bin2hex(random_bytes(10)) . '.' . $up['ext'];
                     if (!move_uploaded_file($up['tmp'], $dir . $fileName)) {
                         $photoFailed = true;
@@ -1040,7 +1296,34 @@ class ReportsController extends Controller
                         $reportId,
                         'storage/official-reports/' . $fileName,
                         $up['caption'],
-                        $maxSort + $idx + 1
+                        ++$sortCursor
+                    );
+                    if ($photoId <= 0) {
+                        @unlink($dir . $fileName);
+                        $photoFailed = true;
+                    }
+                }
+            }
+        }
+
+        // ---- نسخ صور التذاكر المختارة (الأصول تبقى مكانها) ----
+        if (!empty($ticketPhotoCopies)) {
+            $dir = $this->officialEnsurePhotoStorageDir();
+            if ($dir === null) {
+                $photoFailed = true;
+            } else {
+                foreach ($ticketPhotoCopies as $copy) {
+                    $fileName = 'report_' . bin2hex(random_bytes(10)) . '.' . $copy['ext'];
+                    if (!@copy($copy['src'], $dir . $fileName)) {
+                        $photoFailed = true;
+                        continue;
+                    }
+                    $photoId = (int)$model->addPhoto(
+                        $reportId,
+                        'storage/official-reports/' . $fileName,
+                        $copy['caption'],
+                        ++$sortCursor,
+                        (int)$copy['source_id']
                     );
                     if ($photoId <= 0) {
                         @unlink($dir . $fileName);
@@ -1054,12 +1337,15 @@ class ReportsController extends Controller
             $isUpdate ? 'update' : 'create',
             $reportId,
             $subject,
-            $isUpdate ? 'تعديل تقرير رسمي' : 'إنشاء تقرير رسمي'
+            ($isUpdate ? 'تعديل تقرير رسمي' : 'إنشاء تقرير رسمي')
+                . (!empty($selectedTickets) ? ' — تذاكر منجزة: ' . count($selectedTickets) : '')
         );
 
         $_SESSION['official_report_clear_draft'] = 1;
         if ($photoFailed) {
             flash('official_msg', t('official_save_error'), 'alert alert-danger');
+        } elseif ($ticketPhotoNotice !== '') {
+            flash('official_msg', t('official_saved') . ' ' . $ticketPhotoNotice, 'alert alert-warning');
         } else {
             flash('official_msg', t('official_saved'), 'alert alert-success');
         }

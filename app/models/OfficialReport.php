@@ -35,6 +35,7 @@ class OfficialReport
                 `campuses` TEXT NULL,
                 `labs` TEXT NULL,
                 `selected_labs` TEXT NULL,
+                `selected_tickets` TEXT NULL,
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
                 `body` TEXT NULL,
                 `team` TEXT NULL,
@@ -52,6 +53,7 @@ class OfficialReport
                 `file_path` VARCHAR(255) NOT NULL DEFAULT '',
                 `caption` VARCHAR(255) NOT NULL DEFAULT '',
                 `sort_order` INT NOT NULL DEFAULT 0,
+                `source_ticket_attachment_id` INT UNSIGNED NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 KEY `idx_official_photo_report` (`report_id`),
                 KEY `idx_official_photo_path` (`file_path`),
@@ -60,14 +62,24 @@ class OfficialReport
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            // لقطة المعامل المختارة من المعامل المسجلة (للتقارير المنشأة قبلها يبقى NULL)
-            $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-                              WHERE TABLE_SCHEMA = DATABASE()
-                                AND TABLE_NAME = 'official_reports'
-                                AND COLUMN_NAME = 'selected_labs' LIMIT 1");
-            if (!$this->db->single()) {
-                $this->db->query("ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`");
-                $this->db->execute();
+            // أعمدة لاحقة للجداول القائمة: لقطة المعامل + لقطة التذاكر المنجزة
+            // + مصدر الصورة المنسوخة من مرفق تذكرة (لمنع تكرار النسخ عند إعادة الحفظ)
+            $laterColumns = [
+                ['official_reports', 'selected_labs', "ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`"],
+                ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` TEXT NULL AFTER `selected_labs`"],
+                ['official_report_photos', 'source_ticket_attachment_id', "ALTER TABLE `official_report_photos` ADD COLUMN `source_ticket_attachment_id` INT UNSIGNED NULL AFTER `sort_order`"],
+            ];
+            foreach ($laterColumns as [$table, $column, $alterSql]) {
+                $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                                  WHERE TABLE_SCHEMA = DATABASE()
+                                    AND TABLE_NAME = :table
+                                    AND COLUMN_NAME = :column LIMIT 1");
+                $this->db->bind(':table', $table);
+                $this->db->bind(':column', $column);
+                if (!$this->db->single()) {
+                    $this->db->query($alterSql);
+                    $this->db->execute();
+                }
             }
         } catch (Throwable $e) {
             error_log('[OfficialReport::ensureTables] ' . $e->getMessage());
@@ -235,9 +247,9 @@ class OfficialReport
         try {
             $d = self::normalizeData($data);
             $this->db->query("INSERT INTO official_reports
-                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, org_line, body, team, created_by)
+                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_tickets, org_line, body, team, created_by)
                               VALUES
-                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :org_line, :body, :team, :created_by)");
+                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_tickets, :org_line, :body, :team, :created_by)");
             $this->bindData($d, true);
             $this->db->execute();
             return (int)$this->db->lastInsertId();
@@ -258,7 +270,7 @@ class OfficialReport
             $this->db->query("UPDATE official_reports SET
                                 type = :type, subject = :subject, semester = :semester,
                                 date_from = :date_from, date_to = :date_to,
-                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, org_line = :org_line,
+                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_tickets = :selected_tickets, org_line = :org_line,
                                 body = :body, team = :team
                               WHERE id = :id");
             $this->bindData($d, false);
@@ -324,6 +336,7 @@ class OfficialReport
             'campuses'   => $source->campuses_list,
             'labs'       => (string)($source->labs ?? ''),
             'selected_labs' => $source->selected_labs_list ?? [],
+            'selected_tickets' => $source->selected_tickets_list ?? [],
             'org_line'   => (string)$source->org_line,
             'body'       => (string)($source->body ?? ''),
             'team'       => $source->team_list,
@@ -333,7 +346,9 @@ class OfficialReport
             return 0;
         }
         foreach ($this->getPhotos($id) as $photo) {
-            $this->addPhoto($newId, (string)$photo->file_path, (string)$photo->caption, (int)$photo->sort_order);
+            $this->addPhoto($newId, (string)$photo->file_path, (string)$photo->caption, (int)$photo->sort_order,
+                isset($photo->source_ticket_attachment_id) && $photo->source_ticket_attachment_id !== null
+                    ? (int)$photo->source_ticket_attachment_id : null);
         }
         return $newId;
     }
@@ -357,23 +372,36 @@ class OfficialReport
         }
     }
 
-    public function addPhoto(int $reportId, string $path, string $caption, int $sort): int
+    public function addPhoto(int $reportId, string $path, string $caption, int $sort, ?int $sourceTicketAttachmentId = null): int
     {
         if ($reportId <= 0 || trim($path) === '') {
             return 0;
         }
         try {
-            $this->db->query('INSERT INTO official_report_photos (report_id, file_path, caption, sort_order)
-                              VALUES (:report_id, :file_path, :caption, :sort_order)');
+            $this->db->query('INSERT INTO official_report_photos (report_id, file_path, caption, sort_order, source_ticket_attachment_id)
+                              VALUES (:report_id, :file_path, :caption, :sort_order, :source_id)');
             $this->db->bind(':report_id', $reportId);
             $this->db->bind(':file_path', mb_substr(trim($path), 0, 255));
             $this->db->bind(':caption', mb_substr(trim($caption), 0, 255));
             $this->db->bind(':sort_order', $sort);
+            $this->db->bind(':source_id', $sourceTicketAttachmentId !== null && $sourceTicketAttachmentId > 0 ? $sourceTicketAttachmentId : null);
             $this->db->execute();
             return (int)$this->db->lastInsertId();
         } catch (Throwable $e) {
-            error_log('[OfficialReport::addPhoto] ' . $e->getMessage());
-            return 0;
+            // عمود المصدر قد لا يكون أُضيف بعد بقاعدة قديمة: أعد المحاولة بدونه
+            try {
+                $this->db->query('INSERT INTO official_report_photos (report_id, file_path, caption, sort_order)
+                                  VALUES (:report_id, :file_path, :caption, :sort_order)');
+                $this->db->bind(':report_id', $reportId);
+                $this->db->bind(':file_path', mb_substr(trim($path), 0, 255));
+                $this->db->bind(':caption', mb_substr(trim($caption), 0, 255));
+                $this->db->bind(':sort_order', $sort);
+                $this->db->execute();
+                return (int)$this->db->lastInsertId();
+            } catch (Throwable $e2) {
+                error_log('[OfficialReport::addPhoto] ' . $e2->getMessage());
+                return 0;
+            }
         }
     }
 
@@ -453,6 +481,7 @@ class OfficialReport
         $row->campuses_list = self::decodeList($row->campuses ?? null);
         $row->team_list = self::decodeList($row->team ?? null);
         $row->selected_labs_list = self::normalizeSelectedLabs($row->selected_labs ?? null);
+        $row->selected_tickets_list = self::normalizeSelectedTickets($row->selected_tickets ?? null);
         if (isset($row->photo_count)) {
             $row->photo_count = (int)$row->photo_count;
         }
@@ -570,6 +599,475 @@ class OfficialReport
         return implode('؛ ', $parts);
     }
 
+    /**
+     * لقطة التذاكر المنجزة المختارة:
+     * [{id, ticket_no, subject, closed_at, places:[{type,id,name,campus}], assignee}, ...]
+     * تُحفظ كما كانت وقت الحفظ حتى تبقى الطباعة سليمة لو حُذفت التذكرة لاحقاً.
+     */
+    public static function normalizeSelectedTickets($value): array
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+            if ($value === '') {
+                return [];
+            }
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($value)) {
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($value as $item) {
+            $item = is_object($item) ? (array)$item : $item;
+            if (!is_array($item)) {
+                continue;
+            }
+            $id = (int)($item['id'] ?? 0);
+            $subject = mb_substr(trim((string)($item['subject'] ?? '')), 0, 255);
+            if ($id <= 0 || $subject === '' || isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $places = [];
+            $seenPlaces = [];
+            foreach ((array)($item['places'] ?? []) as $place) {
+                if (is_string($place)) {
+                    $place = ['type' => '', 'id' => 0, 'name' => $place, 'campus' => ''];
+                }
+                $place = is_object($place) ? (array)$place : $place;
+                if (!is_array($place)) {
+                    continue;
+                }
+                $placeType = in_array(($place['type'] ?? ''), ['lab', 'classroom'], true) ? (string)$place['type'] : '';
+                $placeId = (int)($place['id'] ?? 0);
+                $placeName = mb_substr(trim((string)($place['name'] ?? '')), 0, 190);
+                $placeCampus = mb_substr(trim((string)($place['campus'] ?? '')), 0, 190);
+                if ($placeName === '') {
+                    continue;
+                }
+                $placeKey = $placeType . ':' . $placeId . ':' . $placeCampus . '|' . $placeName;
+                if (isset($seenPlaces[$placeKey])) {
+                    continue;
+                }
+                $seenPlaces[$placeKey] = true;
+                $places[] = ['type' => $placeType, 'id' => $placeId, 'name' => $placeName, 'campus' => $placeCampus];
+            }
+            $closedAt = trim((string)($item['closed_at'] ?? ''));
+            $out[] = [
+                'id' => $id,
+                'ticket_no' => mb_substr(trim((string)($item['ticket_no'] ?? '')), 0, 40),
+                'subject' => $subject,
+                'closed_at' => preg_match('/^\d{4}-\d{2}-\d{2}/', $closedAt) ? substr($closedAt, 0, 10) : '',
+                'places' => $places,
+                'assignee' => mb_substr(trim((string)($item['assignee'] ?? '')), 0, 190),
+            ];
+            if (count($out) >= 200) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** سطر واحد لعرض مكان من لقطة تذكرة: «المقر — الاسم» */
+    public static function formatTicketPlace(array $place): string
+    {
+        $name = trim((string)($place['name'] ?? ''));
+        $campus = trim((string)($place['campus'] ?? ''));
+        return $campus !== '' && $name !== '' ? $campus . ' — ' . $name : ($name !== '' ? $name : $campus);
+    }
+
+    // ---------- ربط التذاكر المنجزة بالتقرير ----------
+    // ملاحظة: جدول ticket_places (تذكرة بعدة أماكن) قد يوجد أو لا؛ كل
+    // الاستعلامات هنا تتحقق من وجوده وتدمج أماكنه مع lab_id/classroom_id
+    // القديمة في tickets (بدون تكرار) حتى تعمل قبل الترحيل وبعده.
+
+    /** حالات التذكرة المنجزة القابلة للسحب للتقرير */
+    public const COMPLETED_TICKET_STATUSES = ['Closed', 'Resolved', 'مغلقة', 'مغلق', 'تم الحل'];
+
+    private static array $tableExistsCache = [];
+    private static array $columnExistsCache = [];
+
+    private function tableExists(string $table): bool
+    {
+        if (isset(self::$tableExistsCache[$table])) {
+            return self::$tableExistsCache[$table];
+        }
+        try {
+            $this->db->query('SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table LIMIT 1');
+            $this->db->bind(':table', $table);
+            return self::$tableExistsCache[$table] = (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return self::$tableExistsCache[$table] = false;
+        }
+    }
+
+    private function columnExists(string $table, string $column): bool
+    {
+        $key = $table . '.' . $column;
+        if (isset(self::$columnExistsCache[$key])) {
+            return self::$columnExistsCache[$key];
+        }
+        try {
+            $this->db->query('SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table
+                                AND COLUMN_NAME = :column LIMIT 1');
+            $this->db->bind(':table', $table);
+            $this->db->bind(':column', $column);
+            return self::$columnExistsCache[$key] = (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return self::$columnExistsCache[$key] = false;
+        }
+    }
+
+    /**
+     * شرط نطاق رؤية التذاكر — نفس منطق Ticket::buildRbacScopeSql حرفياً:
+     * null = الكل، [] = تذاكره (أنشأها/طُلبت له/أُسندت إليه)،
+     * [مواقع] = تذاكر أجهزة تلك المواقع + تذاكره. يفترض alias t للتذاكر
+     * و a للأصول إن كان $hasAssetJoin.
+     */
+    private function ticketScopeSql(array &$binds, string $prefix, bool $hasAssetJoin): string
+    {
+        if (!function_exists('getAllowedLocationIds')) {
+            return '';
+        }
+        $allowedLocs = getAllowedLocationIds();
+        if ($allowedLocs === null) {
+            return '';
+        }
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return ' AND 1=0 ';
+        }
+        $ownParts = [];
+        foreach (['created_by', 'requested_for_user_id', 'assigned_to'] as $i => $col) {
+            if ($this->columnExists('tickets', $col)) {
+                $key = ':' . $prefix . '_u' . $i;
+                $binds[$key] = $uid;
+                $ownParts[] = "t.{$col} = {$key}";
+            }
+        }
+        $ownExpr = $ownParts ? '(' . implode(' OR ', $ownParts) . ')' : '1=0';
+        $cleanLocs = array_values(array_unique(array_filter(array_map('intval', (array)$allowedLocs), fn($v) => $v > 0)));
+        if (empty($cleanLocs) || !$hasAssetJoin) {
+            return " AND {$ownExpr} ";
+        }
+        $placeholders = [];
+        foreach ($cleanLocs as $idx => $lid) {
+            $key = ':' . $prefix . '_loc' . $idx;
+            $placeholders[] = $key;
+            $binds[$key] = $lid;
+        }
+        return ' AND (a.location_id IN (' . implode(',', $placeholders) . ") OR {$ownExpr}) ";
+    }
+
+    /**
+     * التذاكر المنجزة (Closed/Resolved) المرئية للمستخدم الحالي،
+     * كل عنصر بشكل لقطة التقرير + حقول مساعدة للواجهة والتحويل.
+     * $onlyIds غير فارغة = تحقق/جلب تلك التذاكر فقط (نفس النطاق والحالة).
+     */
+    public function getCompletedTickets(array $onlyIds = [], int $limit = 200): array
+    {
+        if (!$this->tableExists('tickets')) {
+            return [];
+        }
+        try {
+            $hasLabs = $this->tableExists('labs') && $this->columnExists('tickets', 'lab_id');
+            $hasRooms = $this->tableExists('classrooms') && $this->columnExists('tickets', 'classroom_id');
+            $hasAssets = $this->tableExists('assets') && $this->columnExists('tickets', 'asset_id');
+            $closedExpr = $this->columnExists('tickets', 'closed_at')
+                ? 'COALESCE(t.closed_at, t.updated_at, t.created_at)'
+                : ($this->columnExists('tickets', 'updated_at') ? 'COALESCE(t.updated_at, t.created_at)' : 't.created_at');
+
+            $binds = [];
+            $statusPlaceholders = [];
+            foreach (self::COMPLETED_TICKET_STATUSES as $i => $status) {
+                $key = ':st' . $i;
+                $statusPlaceholders[] = $key;
+                $binds[$key] = $status;
+            }
+            $where = 't.status IN (' . implode(',', $statusPlaceholders) . ')';
+            $onlyIds = array_values(array_unique(array_filter(array_map('intval', $onlyIds), fn($v) => $v > 0)));
+            if (!empty($onlyIds)) {
+                $idPlaceholders = [];
+                foreach (array_slice($onlyIds, 0, 200) as $i => $tid) {
+                    $key = ':tid' . $i;
+                    $idPlaceholders[] = $key;
+                    $binds[$key] = $tid;
+                }
+                $where .= ' AND t.id IN (' . implode(',', $idPlaceholders) . ')';
+            }
+            $scope = $this->ticketScopeSql($binds, 'rb_or', $hasAssets);
+            $binds[':lim'] = max(1, min(500, $limit));
+
+            $sql = 'SELECT t.id, t.subject, t.status, t.created_at, '
+                . ($this->columnExists('tickets', 'ticket_no') ? 't.ticket_no,' : "NULL AS ticket_no,")
+                . " {$closedExpr} AS closed_at,"
+                . ($this->columnExists('tickets', 'assigned_to') ? ' t.assigned_to,' : ' NULL AS assigned_to,')
+                . ' au.name AS assignee_name,'
+                . ($hasLabs ? ' t.lab_id, lb.name AS lab_name, lb.campus AS lab_campus,' : ' NULL AS lab_id, NULL AS lab_name, NULL AS lab_campus,')
+                . ($hasRooms ? ' t.classroom_id, cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building' : ' NULL AS classroom_id, NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building')
+                . ' FROM tickets t'
+                . ' LEFT JOIN users au ON au.id = t.assigned_to'
+                . ($hasAssets ? ' LEFT JOIN assets a ON a.id = t.asset_id' : '')
+                . ($hasLabs ? ' LEFT JOIN labs lb ON lb.id = t.lab_id' : '')
+                . ($hasRooms ? ' LEFT JOIN classrooms cr ON cr.id = t.classroom_id' : '')
+                . " WHERE {$where} {$scope}"
+                . ' ORDER BY closed_at DESC, t.id DESC LIMIT :lim';
+            $this->db->query($sql);
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            $rows = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[OfficialReport::getCompletedTickets] ' . $e->getMessage());
+            return [];
+        }
+
+        $tickets = [];
+        foreach ($rows as $row) {
+            $places = [];
+            if (!empty($row->lab_id) && trim((string)($row->lab_name ?? '')) !== '') {
+                $places[] = ['type' => 'lab', 'id' => (int)$row->lab_id,
+                             'name' => trim((string)$row->lab_name), 'campus' => trim((string)($row->lab_campus ?? ''))];
+            }
+            if (!empty($row->classroom_id) && trim((string)($row->classroom_name ?? '')) !== '') {
+                $roomName = trim((string)$row->classroom_name);
+                $building = trim((string)($row->classroom_building ?? ''));
+                $places[] = ['type' => 'classroom', 'id' => (int)$row->classroom_id,
+                             'name' => $building !== '' ? $building . ' - ' . $roomName : $roomName,
+                             'campus' => trim((string)($row->classroom_campus ?? ''))];
+            }
+            $tickets[(int)$row->id] = [
+                'id' => (int)$row->id,
+                'ticket_no' => trim((string)($row->ticket_no ?? '')) !== ''
+                    ? trim((string)$row->ticket_no)
+                    : 'TCK-' . str_pad((string)(int)$row->id, 6, '0', STR_PAD_LEFT),
+                'subject' => trim((string)($row->subject ?? '')),
+                'status' => trim((string)($row->status ?? '')),
+                'created_at' => (string)($row->created_at ?? ''),
+                'closed_at' => substr((string)($row->closed_at ?? ''), 0, 10),
+                'places' => $places,
+                'assignee' => trim((string)($row->assignee_name ?? '')),
+                'assignee_id' => (int)($row->assigned_to ?? 0),
+                'attachment_count' => 0,
+            ];
+        }
+        if (empty($tickets)) {
+            return [];
+        }
+
+        // أماكن إضافية من جدول الربط ticket_places إن وُجد (دمج بدون تكرار)
+        if ($this->tableExists('ticket_places')) {
+            try {
+                $ids = array_keys($tickets);
+                $placeholders = [];
+                $binds = [];
+                foreach ($ids as $i => $tid) {
+                    $key = ':tp' . $i;
+                    $placeholders[] = $key;
+                    $binds[$key] = $tid;
+                }
+                $hasLabsTable = $this->tableExists('labs');
+                $hasRoomsTable = $this->tableExists('classrooms');
+                $sql = 'SELECT tp.ticket_id, tp.place_type, tp.place_id,'
+                    . ($hasLabsTable ? ' lb.name AS lab_name, lb.campus AS lab_campus,' : ' NULL AS lab_name, NULL AS lab_campus,')
+                    . ($hasRoomsTable ? ' cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building' : ' NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building')
+                    . ' FROM ticket_places tp'
+                    . ($hasLabsTable ? " LEFT JOIN labs lb ON tp.place_type = 'lab' AND lb.id = tp.place_id" : '')
+                    . ($hasRoomsTable ? " LEFT JOIN classrooms cr ON tp.place_type = 'classroom' AND cr.id = tp.place_id" : '')
+                    . ' WHERE tp.ticket_id IN (' . implode(',', $placeholders) . ')'
+                    . ' ORDER BY tp.ticket_id ASC, tp.place_type ASC, tp.place_id ASC';
+                $this->db->query($sql);
+                foreach ($binds as $k => $v) {
+                    $this->db->bind($k, $v);
+                }
+                foreach (($this->db->resultSet() ?: []) as $placeRow) {
+                    $tid = (int)$placeRow->ticket_id;
+                    if (!isset($tickets[$tid])) {
+                        continue;
+                    }
+                    $type = (string)$placeRow->place_type;
+                    if ($type === 'lab') {
+                        $name = trim((string)($placeRow->lab_name ?? ''));
+                        $campus = trim((string)($placeRow->lab_campus ?? ''));
+                    } elseif ($type === 'classroom') {
+                        $name = trim((string)($placeRow->classroom_name ?? ''));
+                        $building = trim((string)($placeRow->classroom_building ?? ''));
+                        if ($building !== '' && $name !== '') {
+                            $name = $building . ' - ' . $name;
+                        }
+                        $campus = trim((string)($placeRow->classroom_campus ?? ''));
+                    } else {
+                        continue;
+                    }
+                    if ($name === '') {
+                        continue;
+                    }
+                    $place = ['type' => $type, 'id' => (int)$placeRow->place_id, 'name' => $name, 'campus' => $campus];
+                    $exists = false;
+                    foreach ($tickets[$tid]['places'] as $existingPlace) {
+                        if ($existingPlace['type'] === $place['type'] && (int)$existingPlace['id'] === $place['id']) {
+                            $exists = true;
+                            break;
+                        }
+                    }
+                    if (!$exists) {
+                        $tickets[$tid]['places'][] = $place;
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[OfficialReport::getCompletedTickets places] ' . $e->getMessage());
+            }
+        }
+
+        // عدد المرفقات لكل تذكرة (لتنبيه نسخ الصور بالواجهة)
+        if ($this->tableExists('ticket_attachments')) {
+            try {
+                $placeholders = [];
+                $binds = [];
+                foreach (array_keys($tickets) as $i => $tid) {
+                    $key = ':ta' . $i;
+                    $placeholders[] = $key;
+                    $binds[$key] = $tid;
+                }
+                $this->db->query('SELECT ticket_id, COUNT(*) AS cnt FROM ticket_attachments
+                                  WHERE ticket_id IN (' . implode(',', $placeholders) . ')
+                                  GROUP BY ticket_id');
+                foreach ($binds as $k => $v) {
+                    $this->db->bind($k, $v);
+                }
+                foreach (($this->db->resultSet() ?: []) as $countRow) {
+                    if (isset($tickets[(int)$countRow->ticket_id])) {
+                        $tickets[(int)$countRow->ticket_id]['attachment_count'] = (int)$countRow->cnt;
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[OfficialReport::getCompletedTickets attachments] ' . $e->getMessage());
+            }
+        }
+
+        return array_values($tickets);
+    }
+
+    /** مرفقات التذاكر المختارة (للنسخ كصور تقرير) مرتبة بالتذكرة ثم الإنشاء */
+    public function getTicketAttachments(array $ticketIds): array
+    {
+        $ticketIds = array_values(array_unique(array_filter(array_map('intval', $ticketIds), fn($v) => $v > 0)));
+        if (empty($ticketIds) || !$this->tableExists('ticket_attachments')) {
+            return [];
+        }
+        try {
+            $placeholders = [];
+            $binds = [];
+            foreach (array_slice($ticketIds, 0, 200) as $i => $tid) {
+                $key = ':at' . $i;
+                $placeholders[] = $key;
+                $binds[$key] = $tid;
+            }
+            $this->db->query('SELECT id, ticket_id, file_path, original_name FROM ticket_attachments
+                              WHERE ticket_id IN (' . implode(',', $placeholders) . ')
+                              ORDER BY ticket_id ASC, id ASC');
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[OfficialReport::getTicketAttachments] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * خريطة الأعطال: أكثر 10 معامل/قاعات بلاغات خلال آخر $days يوم
+     * (حسب تاريخ إنشاء التذكرة)، ضمن نطاق رؤية المستخدم.
+     * الأماكن من ticket_places إن وُجد مدموجة مع lab_id/classroom_id
+     * القديمة (UNION يمنع عدّ نفس التذكرة مرتين لنفس المكان).
+     */
+    public function getFaultMap(int $days = 90, int $limit = 10): array
+    {
+        if (!$this->tableExists('tickets')) {
+            return [];
+        }
+        $days = in_array($days, [30, 90, 180, 365], true) ? $days : 90;
+        try {
+            $parts = [];
+            if ($this->tableExists('ticket_places')) {
+                $parts[] = "SELECT ticket_id, place_type, place_id FROM ticket_places
+                            WHERE place_type IN ('lab', 'classroom')";
+            }
+            if ($this->columnExists('tickets', 'lab_id')) {
+                $parts[] = "SELECT id AS ticket_id, 'lab' AS place_type, lab_id AS place_id
+                            FROM tickets WHERE lab_id IS NOT NULL";
+            }
+            if ($this->columnExists('tickets', 'classroom_id')) {
+                $parts[] = "SELECT id AS ticket_id, 'classroom' AS place_type, classroom_id AS place_id
+                            FROM tickets WHERE classroom_id IS NOT NULL";
+            }
+            if (empty($parts)) {
+                return [];
+            }
+            $hasLabsTable = $this->tableExists('labs');
+            $hasRoomsTable = $this->tableExists('classrooms');
+            $hasAssets = $this->tableExists('assets') && $this->columnExists('tickets', 'asset_id');
+
+            $binds = [':from_date' => date('Y-m-d', strtotime('-' . ($days - 1) . ' days'))];
+            $scope = $this->ticketScopeSql($binds, 'rb_fm', $hasAssets);
+            $binds[':lim'] = max(1, min(50, $limit));
+
+            $sql = 'SELECT p.place_type, p.place_id, COUNT(DISTINCT p.ticket_id) AS ticket_count,'
+                . ' MAX(t.created_at) AS last_at,'
+                . ($hasLabsTable ? ' lb.name AS lab_name, lb.campus AS lab_campus,' : ' NULL AS lab_name, NULL AS lab_campus,')
+                . ($hasRoomsTable ? ' cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building' : ' NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building')
+                . ' FROM (' . implode(' UNION ', $parts) . ') p'
+                . ' JOIN tickets t ON t.id = p.ticket_id'
+                . ($hasAssets ? ' LEFT JOIN assets a ON a.id = t.asset_id' : '')
+                . ($hasLabsTable ? " LEFT JOIN labs lb ON p.place_type = 'lab' AND lb.id = p.place_id" : '')
+                . ($hasRoomsTable ? " LEFT JOIN classrooms cr ON p.place_type = 'classroom' AND cr.id = p.place_id" : '')
+                . ' WHERE t.created_at >= :from_date' . $scope
+                . ' GROUP BY p.place_type, p.place_id, lab_name, lab_campus, classroom_name, classroom_campus, classroom_building'
+                . ' ORDER BY ticket_count DESC, last_at DESC LIMIT :lim';
+            $this->db->query($sql);
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            $rows = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[OfficialReport::getFaultMap] ' . $e->getMessage());
+            return [];
+        }
+
+        $out = [];
+        foreach ($rows as $row) {
+            $type = (string)$row->place_type;
+            if ($type === 'lab') {
+                $name = trim((string)($row->lab_name ?? ''));
+                $campus = trim((string)($row->lab_campus ?? ''));
+            } else {
+                $name = trim((string)($row->classroom_name ?? ''));
+                $building = trim((string)($row->classroom_building ?? ''));
+                if ($building !== '' && $name !== '') {
+                    $name = $building . ' - ' . $name;
+                }
+                $campus = trim((string)($row->classroom_campus ?? ''));
+            }
+            if ($name === '') {
+                continue; // مكان حُذف من السجلات
+            }
+            $out[] = [
+                'place_type' => $type,
+                'place_id' => (int)$row->place_id,
+                'name' => $name,
+                'campus' => $campus,
+                'ticket_count' => (int)$row->ticket_count,
+                'last_at' => substr((string)($row->last_at ?? ''), 0, 10),
+            ];
+        }
+        return $out;
+    }
+
     /** تاريخ Y-m-d صالح أو null (الفارغ وغير الصالح يصبح null) */
     private static function normalizeDate($value): ?string
     {
@@ -601,6 +1099,7 @@ class OfficialReport
             'campuses'   => json_encode(self::normalizeList($data['campuses'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'labs'       => trim((string)$labs),
             'selected_labs' => json_encode(self::normalizeSelectedLabs($data['selected_labs'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
+            'selected_tickets' => json_encode(self::normalizeSelectedTickets($data['selected_tickets'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'org_line'   => mb_substr(trim((string)($data['org_line'] ?? '')), 0, 190),
             'body'       => trim((string)($data['body'] ?? '')),
             'team'       => json_encode(self::normalizeList($data['team'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
@@ -611,7 +1110,7 @@ class OfficialReport
     private function bindData(array $d, bool $withCreator): void
     {
         foreach (['type', 'subject', 'semester', 'date_from', 'date_to',
-                  'campuses', 'labs', 'selected_labs', 'org_line', 'body', 'team'] as $field) {
+                  'campuses', 'labs', 'selected_labs', 'selected_tickets', 'org_line', 'body', 'team'] as $field) {
             $this->db->bind(':' . $field, $d[$field]);
         }
         if ($withCreator) {

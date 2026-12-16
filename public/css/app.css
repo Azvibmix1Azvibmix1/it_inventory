@@ -2838,6 +2838,23 @@ body.theme-dark .official-wizard-step.is-active { background: rgba(13, 110, 253,
 .ticket-place-card[hidden] { display: none !important; }
 .ticket-place-name { font-weight: 700; unicode-bidi: plaintext; }
 .ticket-place-meta { color: var(--muted); font-size: .82rem; }
+.ticket-place-tab-count { margin-inline-start: 4px; }
+.ticket-place-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ticket-place-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); font-size: .85rem; font-weight: 700;
+}
+.ticket-place-chip > span { unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-place-chip-remove {
+  border: 0; background: transparent; color: var(--muted); font-size: 1.05rem;
+  line-height: 1; padding: 2px 4px; cursor: pointer;
+}
+.ticket-place-chip-remove:hover { color: #dc3545; }
+.ticket-place-row {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sub);
+}
 .ticket-photo-thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .ticket-photo-thumbs img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
 [data-theme="dark"] .ticket-choice:has(input:checked), body.theme-dark .ticket-choice:has(input:checked),
