@@ -159,11 +159,14 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
         <li>
           <span dir="ltr" class="fw-bold"><?= h($dup['serial']) ?></span> —
           <?php foreach ($dup['sources'] as $si => $src): ?>
-            <?= $si > 0 ? ' + ' : '' ?><?= t($src['kind'] === 'asset' ? 'dist_kind_asset' : 'dist_kind_classroom') ?>: <?= !empty($src['visible']) ? h($src['label']) : t('vmap_dup_hidden_place') ?>
+            <?= $si > 0 ? ' + ' : '' ?><?= t($src['kind'] === 'asset' ? 'dist_kind_asset' : 'dist_kind_classroom') ?>: <?= !empty($src['visible']) ? h($src['label']) : t('vmap_dup_hidden_place') ?><?= !empty($src['visible']) && trim((string)($src['campus'] ?? '')) !== '' ? ' (' . h($src['campus']) . ')' : '' ?>
           <?php endforeach; ?>
           (<?= t('vmap_dup_extra', ['count' => (int)$dup['extra']]) ?>)
         </li>
         <?php endforeach; ?>
+        <?php if (count($map['duplicates']) > 20): ?>
+        <li><?= h(t('vmap_dup_more', ['count' => count($map['duplicates']) - 20])) ?></li>
+        <?php endif; ?>
       </ul>
       <?php endif; ?>
       <?php if (!empty($map['possible_duplicates'])): ?>
@@ -217,8 +220,8 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
         <span><span class="dist-dot dist-seg-assets"></span><?= t('specs_usage_custody_short') ?> <?= (int)$campus['assets'] ?></span>
       </span>
       <span class="vmap-square-sub">
-        <?= count($campus['lab_places']) ?> <?= t('dist_labs_places') ?> ·
-        <?= count($campus['room_places']) ?> <?= t('dist_rooms_places') ?> ·
+        <?= count($campus['lab_place_ids'] ?? $campus['lab_places']) ?> <?= t('dist_labs_places') ?> ·
+        <?= count($campus['room_place_ids'] ?? $campus['room_places']) ?> <?= t('dist_rooms_places') ?> ·
         <?= (int)$campus['types_count'] ?> <?= t('dist_types_count') ?>
       </span>
       <span class="vmap-old-badge"><?= t('vmap_old_pct', ['pct' => (int)$campus['old_pct']]) ?></span>
@@ -253,6 +256,8 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
           <?php $placeSquare($place, 'lab', (string)$campus['key'], $ci * 10000 + $pi); ?>
         <?php endforeach; ?>
       </div>
+      <?php elseif ((int)$campus['labs'] > 0): ?>
+      <div class="td-muted small mt-2"><i class="bi bi-eye-slash ms-1"></i><?= h(t('specs_hidden_details', ['count' => (int)$campus['labs']])) ?> (<?= t('specs_usage_labs_short') ?>)</div>
       <?php endif; ?>
 
       <?php if (!empty($campus['room_places'])): ?>
@@ -262,9 +267,11 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
           <?php $placeSquare($place, 'classroom', (string)$campus['key'], $ci * 10000 + 5000 + $pi); ?>
         <?php endforeach; ?>
       </div>
+      <?php elseif ((int)$campus['classrooms'] > 0): ?>
+      <div class="td-muted small mt-2"><i class="bi bi-eye-slash ms-1"></i><?= h(t('specs_hidden_details', ['count' => (int)$campus['classrooms']])) ?> (<?= t('specs_usage_classrooms_short') ?>)</div>
       <?php endif; ?>
 
-      <?php if ((int)$campus['assets'] > 0): ?>
+      <?php if ((int)$campus['assets'] > 0 || !empty($campus['asset_rows'])): ?>
       <div class="fw-bold small mt-3 mb-1"><i class="bi bi-person-badge ms-1"></i><?= t('specs_usage_individual') ?></div>
       <div class="vmap-grid vmap-grid-places">
         <div class="vmap-place-wrap">

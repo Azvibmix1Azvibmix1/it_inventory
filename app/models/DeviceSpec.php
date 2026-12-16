@@ -381,6 +381,69 @@ class DeviceSpec
         return sha1(implode('|', $parts));
     }
 
+
+    /** الرقم التسلسلي بصيغة موحدة للمقارنة (حروف وأرقام فقط) */
+    public static function normalizeSerial(string $serial): string
+    {
+        $serial = mb_strtoupper(trim($serial));
+        return preg_replace('/[^A-Z0-9]/u', '', $serial) ?? '';
+    }
+
+    /** هل الرقم التسلسلي حقيقي؟ أرقام مثل 0000 أو NONE ما تنحسب تكراراً */
+    public static function isRealSerial(string $norm): bool
+    {
+        if (mb_strlen($norm) < 4) return false;
+        $placeholders = [
+            'NONE', 'NA', 'NULL', 'UNKNOWN', 'TBD', 'NIL', 'NO',
+            'NOTAVAILABLE', 'NOTAPPLICABLE', 'MISSING', 'TEST', 'DEFAULT',
+            'SERIAL', 'NOSERIAL', 'WITHOUTSERIAL', 'TOBEFILLEDBYOEM', 'OEM',
+            'EMPTY', '1234', '12345', '123456', '1234567', '12345678',
+            '0123456789',
+        ];
+        if (in_array($norm, $placeholders, true)) return false;
+        if (preg_match('/^(.)\1+$/u', $norm)) return false;
+        return true;
+    }
+
+    /**
+     * النسخ الزائدة المكررة: نفس الرقم التسلسلي الحقيقي + نفس نوع الجهاز.
+     * النسخة الأولى تبقى (الأصل الفردي أولاً ثم الأصغر رقماً)، وكل
+     * نسخة بعدها مكررة ما تنحسب مرة ثانية. عنصر قاعة كميته صفر ما
+     * يمثل جهازاً فما يدخل الحساب.
+     * كل عنصر: kind, spec_id, serial, asset_id, item_id, quantity (+ أي حقول إضافية تمر كما هي)
+     */
+    public static function duplicateExtras(array $occurrences): array
+    {
+        $groups = [];
+        foreach ($occurrences as $occ) {
+            if (($occ['kind'] ?? '') === 'classroom' && (int)($occ['quantity'] ?? 0) <= 0) continue;
+            $norm = self::normalizeSerial((string)($occ['serial'] ?? ''));
+            if (!self::isRealSerial($norm)) continue;
+            $occ['serial_norm'] = $norm;
+            $groups[(int)($occ['spec_id'] ?? 0) . '|' . $norm][] = $occ;
+        }
+        $extras = [];
+        $duplicates = [];
+        foreach ($groups as $group) {
+            if (count($group) < 2) continue;
+            usort($group, function ($a, $b) {
+                $kindOrder = (($a['kind'] === 'asset' ? 0 : 1) <=> ($b['kind'] === 'asset' ? 0 : 1));
+                if ($kindOrder !== 0) return $kindOrder;
+                $aId = (int)(($a['asset_id'] ?? 0) ?: ($a['item_id'] ?? 0));
+                $bId = (int)(($b['asset_id'] ?? 0) ?: ($b['item_id'] ?? 0));
+                return $aId <=> $bId;
+            });
+            $duplicates[] = [
+                'serial' => $group[0]['serial'],
+                'spec_id' => (int)($group[0]['spec_id'] ?? 0),
+                'sources' => $group,
+                'extra' => count($group) - 1,
+            ];
+            foreach (array_slice($group, 1) as $extra) $extras[] = $extra;
+        }
+        return ['extras' => $extras, 'duplicates' => $duplicates];
+    }
+
     public function getAll(string $q = ''): array
     {
         $hasAssets = $this->tableExists('assets');
@@ -411,6 +474,8 @@ class DeviceSpec
                        '' AS usage_classrooms,
                        0 AS classrooms_count,
                        0 AS classroom_devices,
+                       0 AS duplicate_deduct,
+                       '' AS duplicate_asset_ids,
                        '' AS campuses
                 FROM device_specs ds";
         $q = trim($q);
@@ -555,6 +620,79 @@ class DeviceSpec
                     error_log('[DeviceSpec::getAll classrooms] ' . $e->getMessage());
                 }
             }
+            // خصم التكرار المؤكد حتى يكون مجموع كل نوع واحداً بكل الصفحات:
+            // نفس الرقم التسلسلي الحقيقي ونفس النوع بأصل وعنصر قاعة
+            // (أو أصلين) ينحسب مرة وحدة، والنسخة الزائدة تنخصم من
+            // عدّاد مصدرها. duplicate_deduct يبقى للتنبيه البسيط.
+            if ($rows) {
+                try {
+                    $occurrences = [];
+                    if ($hasAssets && $this->columnExists('assets', 'spec_id')) {
+                        $this->db->query(
+                            "SELECT id, spec_id, serial_no FROM assets
+                             WHERE spec_id IS NOT NULL AND spec_id <> 0"
+                        );
+                        foreach ($this->db->resultSet() ?: [] as $a) {
+                            $occurrences[] = [
+                                'kind' => 'asset', 'spec_id' => (int)$a->spec_id,
+                                'serial' => trim((string)($a->serial_no ?? '')),
+                                'asset_id' => (int)$a->id, 'item_id' => 0, 'quantity' => 1,
+                            ];
+                        }
+                    }
+                    if ($this->tableExists('classroom_items')
+                        && $this->columnExists('classroom_items', 'spec_id')) {
+                        $unlinkedCond = $this->columnExists('classroom_items', 'spec_unlinked')
+                            ? ' AND (spec_unlinked IS NULL OR spec_unlinked = 0)' : '';
+                        $this->db->query(
+                            "SELECT id, classroom_id, spec_id, serial, quantity FROM classroom_items
+                             WHERE spec_id IS NOT NULL AND spec_id <> 0{$unlinkedCond}"
+                        );
+                        foreach ($this->db->resultSet() ?: [] as $ci) {
+                            $occurrences[] = [
+                                'kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
+                                'serial' => trim((string)($ci->serial ?? '')),
+                                'asset_id' => 0, 'item_id' => (int)$ci->id,
+                                'classroom_id' => (int)$ci->classroom_id,
+                                'quantity' => max(0, (int)$ci->quantity),
+                            ];
+                        }
+                    }
+                    $dedup = self::duplicateExtras($occurrences);
+                    $rowById = [];
+                    foreach ($rows as $row) {
+                        $row->duplicate_deduct = 0;
+                        $row->duplicate_asset_ids = '';
+                        $rowById[(int)$row->id] = $row;
+                    }
+                    foreach ($dedup['extras'] as $extra) {
+                        $row = $rowById[(int)$extra['spec_id']] ?? null;
+                        if ($row === null) continue;
+                        $row->duplicate_deduct++;
+                        if ($extra['kind'] === 'asset') {
+                            $row->assets_count = max(0, (int)$row->assets_count - 1);
+                            $ids = array_filter(explode(',', (string)$row->duplicate_asset_ids));
+                            $ids[] = (string)(int)$extra['asset_id'];
+                            $row->duplicate_asset_ids = implode(',', $ids);
+                        } else {
+                            $row->classroom_devices = max(0, (int)$row->classroom_devices - 1);
+                            // عدد أجهزة القاعة بتفاصيل الاستخدام ينقص بنفس القدر
+                            $parts = [];
+                            foreach (explode(';;', (string)($row->usage_classrooms ?? '')) as $part) {
+                                if ($part === '') continue;
+                                $bits = explode('||', $part);
+                                if ((int)($bits[3] ?? 0) === (int)($extra['classroom_id'] ?? 0)) {
+                                    $bits[2] = (string)max(0, (int)($bits[2] ?? 0) - 1);
+                                }
+                                $parts[] = implode('||', $bits);
+                            }
+                            $row->usage_classrooms = implode(';;', $parts);
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('[DeviceSpec::getAll duplicates] ' . $e->getMessage());
+                }
+            }
             return $rows;
         } catch (Throwable $e) {
             error_log('[DeviceSpec::getAll] ' . $e->getMessage());
@@ -565,6 +703,8 @@ class DeviceSpec
                                0 AS devices_count, 0 AS labs_count,
                                '' AS usage_labs, '' AS usage_classrooms,
                                0 AS classrooms_count, 0 AS classroom_devices,
+                               0 AS duplicate_deduct,
+                               '' AS duplicate_asset_ids,
                                '' AS campuses
                         FROM device_specs ds";
                 if ($q !== '') {
