@@ -28,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '7';
+    private const SCHEMA_VERSION = '8';
 
     public function ensureTablesAndSeed(): void
     {
@@ -525,6 +525,11 @@ class RolePermission
                 'reports.create'      => ['reports.export', 5],
                 'users.requests'      => ['users.edit', 4],
                 'settings.backup'     => ['settings.edit', 4],
+                // v8: القاعات الدراسية ترث منح المعامل (نفس الإدارة)
+                'classrooms.view'     => ['labs.view', 8],
+                'classrooms.create'   => ['labs.create', 8],
+                'classrooms.edit'     => ['labs.edit', 8],
+                'classrooms.delete'   => ['labs.delete', 8],
             ];
             $this->db->query("SELECT perm_key FROM `permissions`");
             $existingKeys = array_map(
@@ -677,6 +682,7 @@ class RolePermission
                 'spare_parts.view', 'spare_parts.adjust',
                 'licenses.view', 'licenses.assign',
                 'labs.view', 'labs.edit',
+                'classrooms.view', 'classrooms.edit',
                 'stocktake.view', 'stocktake.edit',
                 'reports.view', 'reports.create',
                 'locations.view',
@@ -686,18 +692,18 @@ class RolePermission
                 'device_types.view', 'device_types.create', 'device_types.edit',
                 'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit',
-                'labs.view',
+                'labs.view', 'classrooms.view',
                 'locations.view',
             ],
             'stock_auditor' => [
                 'assets.view', 'device_types.view',
                 'spare_parts.view',
-                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view',
+                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view', 'classrooms.view',
                 'reports.view', 'reports.export', 'reports.actions',
                 'locations.view',
             ],
             'auditor' => [
-                'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view',
+                'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view', 'classrooms.view',
                 'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
             ],
             'user' => [
@@ -761,6 +767,14 @@ class RolePermission
                 'icon'    => 'bi-easel2',
                 'hint'    => 'المعامل ومجموعات الأجهزة داخلها، والتصدير يحتاج «تصدير Excel» من التقارير',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد معامل', 'edit' => 'تعديل', 'delete' => 'حذف'],
+                'special' => [],
+                'danger'  => ['delete'],
+            ],
+            'classrooms' => [
+                'label'   => 'القاعات الدراسية',
+                'icon'    => 'bi-door-open',
+                'hint'    => 'القاعات وعناصر تجهيزها وجاهزيتها، والتصدير يحتاج «تصدير Excel» من التقارير',
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد قاعات', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => [],
                 'danger'  => ['delete'],
             ],

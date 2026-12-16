@@ -7,6 +7,9 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
 if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab.php')) {
   require_once APPROOT . '/models/Lab.php';
 }
+if (!class_exists('Classroom') && defined('APPROOT') && is_file(APPROOT . '/models/Classroom.php')) {
+  require_once APPROOT . '/models/Classroom.php';
+}
 
 class LocationsController extends Controller
 {
@@ -72,8 +75,9 @@ class LocationsController extends Controller
 
   public function index()
   {
-    // مزامنة المعامل كموقع فرعي تحت مقرها (مرة واحدة بالطلب)
+    // مزامنة المعامل والقاعات كموقع فرعي تحت مقرها (مرة واحدة بالطلب)
     $labInfo = [];
+    $classroomInfo = [];
     try {
       if (class_exists('Lab')) {
         $labModel = new Lab();
@@ -81,14 +85,23 @@ class LocationsController extends Controller
         $labInfo = $labModel->labInfoByLocation();
       }
     } catch (Throwable $e) {}
+    try {
+      if (class_exists('Classroom')) {
+        $classroomModel = new Classroom();
+        $classroomModel->syncAllLocations();
+        $classroomInfo = $classroomModel->classroomInfoByLocation();
+      }
+    } catch (Throwable $e) {}
     $locations = $this->getScopedLocations();
-    // إبقاء معلومات المعامل ضمن نطاق المواقع المسموح فقط
+    // إبقاء معلومات المعامل والقاعات ضمن نطاق المواقع المسموح فقط
     $visibleIds = array_map(fn($l) => (int)($l->id ?? 0), $locations);
     $labInfo = array_filter($labInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
+    $classroomInfo = array_filter($classroomInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
 
     $data = [
       'locations' => $locations,
       'lab_info'  => $labInfo,
+      'classroom_info' => $classroomInfo,
       'name_ar'   => '',
       'name_en'   => '',
       'type'      => 'College',

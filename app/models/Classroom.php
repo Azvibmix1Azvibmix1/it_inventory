@@ -1,0 +1,579 @@
+<?php
+
+class Classroom
+{
+    private $db;
+    private static bool $schemaChecked = false;
+    private static bool $locationsSynced = false;
+
+    /** حالات عنصر القاعة */
+    public const STATUSES = ['working', 'needs_maintenance', 'missing', 'damaged'];
+
+    /**
+     * أنواع العناصر الجاهزة: مفتاح ثابت يُحفظ بقاعدة البيانات،
+     * والتسمية من ملفات اللغة (classrooms_item_<key>).
+     * النوع المخصص يُحفظ بنصه كما كُتب.
+     */
+    public const ITEM_TYPES = [
+        'teacher_computer', 'board', 'projection_screen', 'projector',
+        'student_chairs', 'teacher_chair', 'teacher_desk', 'speakers',
+        'microphone', 'display_screen',
+    ];
+
+    /** قالب التجهيز القياسي: [نوع العنصر, العدد الافتراضي] */
+    public const TEMPLATE = [
+        ['teacher_computer', 1],
+        ['board', 1],
+        ['projection_screen', 1],
+        ['projector', 1],
+        ['student_chairs', 30],
+        ['teacher_chair', 1],
+        ['teacher_desk', 1],
+        ['speakers', 2],
+        ['microphone', 1],
+    ];
+
+    public function __construct()
+    {
+        $this->db = new Database();
+        $this->ensureTables();
+    }
+
+    public function ensureTables(): void
+    {
+        if (self::$schemaChecked) {
+            return;
+        }
+        self::$schemaChecked = true;
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `classrooms` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `name` VARCHAR(190) NOT NULL,
+                `campus` VARCHAR(190) NOT NULL DEFAULT '',
+                `building` VARCHAR(190) NOT NULL DEFAULT '',
+                `capacity` INT NOT NULL DEFAULT 0,
+                `location_id` INT NULL,
+                `notes` TEXT NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY `uq_classroom_campus_building_name` (`campus`, `building`, `name`),
+                KEY `idx_classroom_location` (`location_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+
+            $this->db->query("CREATE TABLE IF NOT EXISTS `classroom_items` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `classroom_id` INT UNSIGNED NOT NULL,
+                `item_type` VARCHAR(190) NOT NULL DEFAULT '',
+                `quantity` INT NOT NULL DEFAULT 0,
+                `status` VARCHAR(32) NOT NULL DEFAULT 'working',
+                `brand_model` VARCHAR(190) NOT NULL DEFAULT '',
+                `serial` VARCHAR(190) NOT NULL DEFAULT '',
+                `notes` TEXT NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                KEY `idx_item_classroom` (`classroom_id`),
+                UNIQUE KEY `uq_item_room_type_serial` (`classroom_id`, `item_type`, `serial`),
+                CONSTRAINT `fk_classroom_item_room` FOREIGN KEY (`classroom_id`)
+                    REFERENCES `classrooms` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Classroom::ensureTables] ' . $e->getMessage());
+        }
+    }
+
+    public static function normalizeStatus(string $status): string
+    {
+        $status = mb_strtolower(trim($status));
+        return in_array($status, self::STATUSES, true) ? $status : 'working';
+    }
+
+    /** تسمية نوع العنصر باللغة الحالية؛ النوع المخصص يظهر بنصه */
+    public static function itemTypeLabel(string $type): string
+    {
+        if (in_array($type, self::ITEM_TYPES, true) && function_exists('t')) {
+            return t('classrooms_item_' . $type);
+        }
+        return $type;
+    }
+
+    public static function statusLabel(string $status): string
+    {
+        $status = self::normalizeStatus($status);
+        return function_exists('t') ? t('classrooms_status_' . $status) : $status;
+    }
+
+    /**
+     * نسبة الجاهزية: كمية العناصر الشغالة من إجمالي الكميات.
+     * قاعة بلا عناصر = 0 (غير مجهزة بعد).
+     */
+    public static function readiness(int $workingQty, int $totalQty): int
+    {
+        if ($totalQty <= 0) {
+            return 0;
+        }
+        return (int)round(max(0, min($workingQty, $totalQty)) * 100 / $totalQty);
+    }
+
+    /**
+     * كل القاعات مع مجاميع عناصرها، مقيدة بنطاق المواقع:
+     * $allowedLocs = null كل المواقع | [] لا شيء (وضع «عهدتي فقط») |
+     * [ids] مواقع محددة وفروعها (تشمل موقع القاعة وموقع مقرها).
+     */
+    public function getAll(string $q = '', string $campus = '', ?array $allowedLocs = null): array
+    {
+        if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
+        $where = [];
+        $params = [];
+        if ($q !== '') {
+            $where[] = "(c.name LIKE :q OR c.campus LIKE :q OR c.building LIKE :q OR EXISTS (
+                SELECT 1 FROM classroom_items i2 WHERE i2.classroom_id = c.id
+                AND (i2.item_type LIKE :q OR i2.brand_model LIKE :q OR i2.serial LIKE :q)))";
+            $params[':q'] = '%' . $q . '%';
+        }
+        if ($campus !== '') {
+            $where[] = "c.campus = :campus";
+            $params[':campus'] = $campus;
+        }
+        if ($allowedLocs !== null) {
+            $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
+            $where[] = "c.location_id IN ({$idsCsv})";
+        }
+        $sql = "SELECT c.*,
+                       COUNT(i.id) AS items_count,
+                       COALESCE(SUM(i.quantity), 0) AS items_total,
+                       COALESCE(SUM(CASE WHEN i.status = 'working' THEN i.quantity ELSE 0 END), 0) AS working_qty,
+                       COALESCE(SUM(CASE WHEN i.status = 'needs_maintenance' THEN i.quantity ELSE 0 END), 0) AS maintenance_qty,
+                       COALESCE(SUM(CASE WHEN i.status = 'missing' THEN i.quantity ELSE 0 END), 0) AS missing_qty,
+                       COALESCE(SUM(CASE WHEN i.status = 'damaged' THEN i.quantity ELSE 0 END), 0) AS damaged_qty
+                FROM classrooms c
+                LEFT JOIN classroom_items i ON i.classroom_id = c.id"
+            . ($where ? " WHERE " . implode(' AND ', $where) : "")
+            . " GROUP BY c.id ORDER BY c.campus ASC, c.building ASC, c.name ASC";
+        try {
+            $this->db->query($sql);
+            foreach ($params as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Classroom::getAll] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    public function getCampuses(?array $allowedLocs = null): array
+    {
+        if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
+        try {
+            $sql = "SELECT DISTINCT campus FROM classrooms WHERE campus <> ''";
+            if ($allowedLocs !== null) {
+                $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
+                $sql .= " AND location_id IN ({$idsCsv})";
+            }
+            $sql .= " ORDER BY campus ASC";
+            $this->db->query($sql);
+            return array_map(fn($r) => (string)$r->campus, $this->db->resultSet() ?: []);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    public function getById(int $id)
+    {
+        $this->db->query("SELECT c.*,
+                                 COUNT(i.id) AS items_count,
+                                 COALESCE(SUM(i.quantity), 0) AS items_total,
+                                 COALESCE(SUM(CASE WHEN i.status = 'working' THEN i.quantity ELSE 0 END), 0) AS working_qty
+                          FROM classrooms c
+                          LEFT JOIN classroom_items i ON i.classroom_id = c.id
+                          WHERE c.id = :id GROUP BY c.id LIMIT 1");
+        $this->db->bind(':id', $id);
+        return $this->db->single();
+    }
+
+    public function findByCampusBuildingName(string $campus, string $building, string $name)
+    {
+        $this->db->query("SELECT * FROM classrooms
+                          WHERE campus = :c AND building = :b AND name = :n LIMIT 1");
+        $this->db->bind(':c', trim($campus));
+        $this->db->bind(':b', trim($building));
+        $this->db->bind(':n', trim($name));
+        return $this->db->single();
+    }
+
+    public function create(array $data): int
+    {
+        $this->db->query("INSERT INTO classrooms (name, campus, building, capacity, location_id, notes)
+                          VALUES (:name, :campus, :building, :capacity, :loc, :notes)");
+        $this->bindClassroom($data);
+        $this->db->execute();
+        return (int)$this->db->lastInsertId();
+    }
+
+    public function update(int $id, array $data): bool
+    {
+        $this->db->query("UPDATE classrooms SET name = :name, campus = :campus,
+                                 building = :building, capacity = :capacity,
+                                 location_id = :loc, notes = :notes
+                          WHERE id = :id");
+        $this->bindClassroom($data);
+        $this->db->bind(':id', $id);
+        return (bool)$this->db->execute();
+    }
+
+    private function bindClassroom(array $data): void
+    {
+        $this->db->bind(':name', mb_substr(trim((string)$data['name']), 0, 190));
+        $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
+        $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+        $this->db->bind(':capacity', max(0, (int)($data['capacity'] ?? 0)));
+        $loc = (int)($data['location_id'] ?? 0);
+        $this->db->bind(':loc', $loc > 0 ? $loc : null);
+        $notes = trim((string)($data['notes'] ?? ''));
+        $this->db->bind(':notes', $notes !== '' ? $notes : null);
+    }
+
+    public function delete(int $id): bool
+    {
+        // العناصر تُحذف تلقائياً عبر ON DELETE CASCADE
+        $this->db->query("DELETE FROM classrooms WHERE id = :id");
+        $this->db->bind(':id', $id);
+        return (bool)$this->db->execute();
+    }
+
+    // ---------- مزامنة القاعات مع صفحة المواقع ----------
+
+    private function locationRow(int $id)
+    {
+        if ($id <= 0) return null;
+        $this->db->query("SELECT * FROM locations WHERE id = :id LIMIT 1");
+        $this->db->bind(':id', $id);
+        return $this->db->single() ?: null;
+    }
+
+    /** معرف موقع مقر موجود بالاسم (بدون إنشاء) — لفحص النطاق قبل الحفظ */
+    public function campusLocationId(string $campus): ?int
+    {
+        $campus = trim($campus);
+        if ($campus === '') return null;
+        try {
+            $this->db->query("SELECT id FROM locations
+                              WHERE TRIM(name_ar) = :n AND (parent_id IS NULL OR parent_id = 0)
+                              ORDER BY id ASC LIMIT 1");
+            $this->db->bind(':n', $campus);
+            $row = $this->db->single();
+            return $row ? (int)$row->id : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** موقع المقر الرئيسي: يُوجد بالاسم أو يُنشأ بنوع College (مثل المعامل) */
+    private function ensureCampusLocation(string $campus): ?int
+    {
+        $existing = $this->campusLocationId($campus);
+        if ($existing) return $existing;
+        if (trim($campus) === '') return null;
+        $this->db->query("INSERT INTO locations (name_ar, name_en, type, parent_id)
+                          VALUES (:n, '', 'College', NULL)");
+        $this->db->bind(':n', trim($campus));
+        $this->db->execute();
+        return (int)$this->db->lastInsertId();
+    }
+
+    /**
+     * مزامنة قاعة واحدة مع المواقع: موقع فرعي نوع Classroom تحت مقرها.
+     * اسم الموقع = المبنى - القاعة إن وُجد مبنى، حتى لا تتصادم قاعات
+     * بنفس الرقم في مبانٍ مختلفة تحت نفس المقر.
+     */
+    public function syncLocation(int $classroomId): ?int
+    {
+        try {
+            $this->db->query("SELECT * FROM classrooms WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', $classroomId);
+            $room = $this->db->single();
+            if (!$room) return null;
+            $parentId = $this->ensureCampusLocation((string)($room->campus ?? ''));
+            $building = trim((string)($room->building ?? ''));
+            $name = trim((string)$room->name);
+            $locName = $building !== '' ? $building . ' - ' . $name : $name;
+
+            $loc = $this->locationRow((int)($room->location_id ?? 0));
+            if (!$loc) {
+                $this->db->query("SELECT * FROM locations
+                                  WHERE TRIM(name_ar) = :n AND type = 'Classroom'
+                                    AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
+                                  ORDER BY id ASC LIMIT 1");
+                $this->db->bind(':n', $locName);
+                $this->db->bind(':p1', $parentId);
+                $this->db->bind(':p2', $parentId);
+                $loc = $this->db->single() ?: null;
+            }
+            if ($loc) {
+                $locId = (int)$loc->id;
+                if (trim((string)$loc->name_ar) !== $locName
+                    || (string)($loc->type ?? '') !== 'Classroom'
+                    || (int)($loc->parent_id ?? 0) !== (int)($parentId ?? 0)) {
+                    $this->db->query("UPDATE locations SET name_ar = :n, type = 'Classroom', parent_id = :p
+                                      WHERE id = :id");
+                    $this->db->bind(':n', $locName);
+                    $this->db->bind(':p', $parentId);
+                    $this->db->bind(':id', $locId);
+                    $this->db->execute();
+                }
+            } else {
+                $this->db->query("INSERT INTO locations (name_ar, name_en, type, parent_id)
+                                  VALUES (:n, '', 'Classroom', :p)");
+                $this->db->bind(':n', $locName);
+                $this->db->bind(':p', $parentId);
+                $this->db->execute();
+                $locId = (int)$this->db->lastInsertId();
+            }
+            if ((int)($room->location_id ?? 0) !== $locId) {
+                $this->db->query("UPDATE classrooms SET location_id = :loc WHERE id = :id");
+                $this->db->bind(':loc', $locId);
+                $this->db->bind(':id', $classroomId);
+                $this->db->execute();
+            }
+            return $locId;
+        } catch (Throwable $e) {
+            error_log('[Classroom::syncLocation] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /** ربط/تحديث كل القاعات القائمة مرة واحدة بالطلب (idempotent) */
+    public function syncAllLocations(): void
+    {
+        if (self::$locationsSynced) return;
+        self::$locationsSynced = true;
+        try {
+            $this->db->query("SELECT id FROM classrooms ORDER BY id ASC");
+            foreach ($this->db->resultSet() ?: [] as $r) {
+                $this->syncLocation((int)$r->id);
+            }
+        } catch (Throwable $e) {
+            error_log('[Classroom::syncAllLocations] ' . $e->getMessage());
+        }
+    }
+
+    /** هل الموقع مرتبط بعناصر تمنع حذفه؟ */
+    public function locationInUse(int $locId): bool
+    {
+        if ($locId <= 0) return false;
+        foreach ([
+            "SELECT 1 FROM locations WHERE parent_id = :id LIMIT 1",
+            "SELECT 1 FROM assets WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM spare_parts WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM parts WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM labs WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM classrooms WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM stocktake_sessions WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM role_location_scopes WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM spare_movements WHERE location_id = :id LIMIT 1",
+        ] as $sql) {
+            try {
+                $this->db->query($sql);
+                $this->db->bind(':id', $locId);
+                if ($this->db->single()) return true;
+            } catch (Throwable $e) {
+                // جدول غير موجود بهذه النسخة: تجاهل
+            }
+        }
+        return false;
+    }
+
+    /** حذف موقع القاعة إن لم يكن مستخدماً، وإلا إبقاؤه منفك الربط */
+    public function deleteSyncedLocation(?int $locId): bool
+    {
+        if (!$locId || $locId <= 0 || $this->locationInUse($locId)) return false;
+        try {
+            foreach (['locations_permissions', 'locations_audit'] as $tbl) {
+                try {
+                    $this->db->query("DELETE FROM {$tbl} WHERE location_id = :id");
+                    $this->db->bind(':id', $locId);
+                    $this->db->execute();
+                } catch (Throwable $e) {}
+            }
+            $this->db->query("DELETE FROM locations WHERE id = :id AND type = 'Classroom'");
+            $this->db->bind(':id', $locId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Classroom::deleteSyncedLocation] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** خريطة موقع => [classroom_id, readiness] لعرضها بصفحة المواقع */
+    public function classroomInfoByLocation(): array
+    {
+        $out = [];
+        try {
+            $this->db->query("SELECT c.id AS classroom_id, c.location_id,
+                                     COALESCE(SUM(i.quantity),0) AS items_total,
+                                     COALESCE(SUM(CASE WHEN i.status = 'working' THEN i.quantity ELSE 0 END),0) AS working_qty
+                              FROM classrooms c LEFT JOIN classroom_items i ON i.classroom_id = c.id
+                              WHERE c.location_id IS NOT NULL
+                              GROUP BY c.id, c.location_id");
+            foreach ($this->db->resultSet() ?: [] as $r) {
+                $out[(int)$r->location_id] = [
+                    'classroom_id' => (int)$r->classroom_id,
+                    'readiness' => self::readiness((int)$r->working_qty, (int)$r->items_total),
+                    'items_total' => (int)$r->items_total,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    // ---------- عناصر القاعة ----------
+
+    public function getItems(int $classroomId): array
+    {
+        $this->db->query("SELECT * FROM classroom_items WHERE classroom_id = :id
+                          ORDER BY FIELD(status, 'needs_maintenance', 'missing', 'damaged', 'working'),
+                                   item_type ASC, id ASC");
+        $this->db->bind(':id', $classroomId);
+        return $this->db->resultSet() ?: [];
+    }
+
+    public function getItemById(int $id)
+    {
+        $this->db->query("SELECT * FROM classroom_items WHERE id = :id LIMIT 1");
+        $this->db->bind(':id', $id);
+        return $this->db->single();
+    }
+
+    private function bindItem(array $d): void
+    {
+        $this->db->bind(':item_type', mb_substr(trim((string)($d['item_type'] ?? '')), 0, 190));
+        $this->db->bind(':quantity', max(0, (int)($d['quantity'] ?? 0)));
+        $this->db->bind(':status', self::normalizeStatus((string)($d['status'] ?? 'working')));
+        $this->db->bind(':brand_model', mb_substr(trim((string)($d['brand_model'] ?? '')), 0, 190));
+        $this->db->bind(':serial', mb_substr(trim((string)($d['serial'] ?? '')), 0, 190));
+        $notes = trim((string)($d['notes'] ?? ''));
+        $this->db->bind(':notes', $notes !== '' ? $notes : null);
+    }
+
+    /**
+     * إضافة عنصر أو تحديثه عند تطابق (القاعة + النوع + الرقم التسلسلي):
+     * إعادة استيراد نفس الملف تحدّث العدد والحالة بدل التكرار.
+     */
+    public function addItem(int $classroomId, array $d): int
+    {
+        $this->db->query("INSERT INTO classroom_items
+                            (classroom_id, item_type, quantity, status, brand_model, serial, notes)
+                          VALUES (:cid, :item_type, :quantity, :status, :brand_model, :serial, :notes)
+                          ON DUPLICATE KEY UPDATE
+                            quantity = VALUES(quantity),
+                            status = VALUES(status),
+                            brand_model = VALUES(brand_model),
+                            notes = VALUES(notes),
+                            id = LAST_INSERT_ID(id)");
+        $this->db->bind(':cid', $classroomId);
+        $this->bindItem($d);
+        $this->db->execute();
+        return (int)$this->db->lastInsertId();
+    }
+
+    public function updateItem(int $id, array $d): bool
+    {
+        $this->db->query("UPDATE classroom_items SET item_type = :item_type,
+                                 quantity = :quantity, status = :status,
+                                 brand_model = :brand_model, serial = :serial,
+                                 notes = :notes
+                          WHERE id = :id");
+        $this->bindItem($d);
+        $this->db->bind(':id', $id);
+        return (bool)$this->db->execute();
+    }
+
+    public function deleteItem(int $id): bool
+    {
+        $this->db->query("DELETE FROM classroom_items WHERE id = :id");
+        $this->db->bind(':id', $id);
+        return (bool)$this->db->execute();
+    }
+
+    /** تعديل سريع للعدد من أزرار + / − بدون النزول تحت الصفر */
+    public function adjustItemQuantity(int $id, int $delta): ?int
+    {
+        $this->db->query("UPDATE classroom_items
+                          SET quantity = GREATEST(0, quantity + :d)
+                          WHERE id = :id");
+        $this->db->bind(':d', $delta);
+        $this->db->bind(':id', $id);
+        $this->db->execute();
+        $item = $this->getItemById($id);
+        return $item ? (int)$item->quantity : null;
+    }
+
+    public function setItemStatus(int $id, string $status): bool
+    {
+        $this->db->query("UPDATE classroom_items SET status = :s WHERE id = :id");
+        $this->db->bind(':s', self::normalizeStatus($status));
+        $this->db->bind(':id', $id);
+        return (bool)$this->db->execute();
+    }
+
+    /**
+     * إضافة قالب التجهيز القياسي لقاعة: العناصر الموجودة أصلاً
+     * (نفس النوع بدون رقم تسلسلي) لا تُمس ولا تتكرر.
+     * يعيد عدد العناصر المضافة.
+     */
+    public function addTemplateItems(int $classroomId, ?int $capacity = null): int
+    {
+        $existing = [];
+        foreach ($this->getItems($classroomId) as $item) {
+            if (trim((string)($item->serial ?? '')) === '') {
+                $existing[(string)$item->item_type] = true;
+            }
+        }
+        $added = 0;
+        foreach (self::TEMPLATE as [$type, $qty]) {
+            if (isset($existing[$type])) {
+                continue;
+            }
+            if ($type === 'student_chairs' && $capacity !== null && $capacity > 0) {
+                $qty = $capacity;
+            }
+            $this->addItem($classroomId, [
+                'item_type' => $type,
+                'quantity' => $qty,
+                'status' => 'working',
+            ]);
+            $added++;
+        }
+        return $added;
+    }
+
+    /** كل العناصر مع بيانات قاعتها (للتصدير والطباعة)، مقيدة بالنطاق */
+    public function getAllItemsWithClassroom(?array $allowedLocs = null): array
+    {
+        if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
+        try {
+            $sql = "SELECT c.id AS classroom_id, c.campus, c.building, c.name AS classroom_name,
+                           c.capacity, c.location_id, i.*
+                    FROM classrooms c
+                    LEFT JOIN classroom_items i ON i.classroom_id = c.id";
+            if ($allowedLocs !== null) {
+                $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
+                $sql .= " WHERE c.location_id IN ({$idsCsv})";
+            }
+            $sql .= " ORDER BY c.campus ASC, c.building ASC, c.name ASC, i.id ASC";
+            $this->db->query($sql);
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Classroom::getAllItemsWithClassroom] ' . $e->getMessage());
+            return [];
+        }
+    }
+}
