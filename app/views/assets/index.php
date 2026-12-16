@@ -161,21 +161,42 @@ $specPayloadAttr = function ($sp) use ($specAssetsMap) {
   ], JSON_UNESCAPED_UNICODE));
 };
 $specUsageHtml = function ($sp) use ($specPayloadAttr) {
-  $devices = (int)($sp->devices_count ?? 0);
-  $labs    = (int)($sp->labs_count ?? 0);
-  $assets  = (int)($sp->assets_count ?? 0);
-  $rooms   = (int)($sp->classrooms_count ?? 0);
-  $roomDevices = (int)($sp->classroom_devices ?? 0);
-  $parts = [];
-  if ($assets > 0) $parts[] = sprintf(t('specs_usage_line_assets'), $assets);
-  if ($devices > 0) $parts[] = sprintf(t('specs_usage_line_labs'), $devices, $labs);
-  if ($rooms > 0) $parts[] = sprintf(t('specs_usage_line_classrooms'), $roomDevices, $rooms);
-  $label = $parts ? implode(' + ', $parts) : t('specs_usage_unused');
+  $labDevices  = max(0, (int)($sp->devices_count ?? 0));
+  $assets      = max(0, (int)($sp->assets_count ?? 0));
+  $roomDevices = max(0, (int)($sp->classroom_devices ?? 0));
+  $total = $labDevices + $assets + $roomDevices;
   $payload = $specPayloadAttr($sp);
-  return '<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold spec-usage-btn"'
+
+  if ($total === 0) {
+    return '<button type="button" class="spec-usage-btn is-unused"'
+      . ' data-bs-toggle="modal" data-bs-target="#specUsageModal" data-usage="' . $payload . '"'
+      . ' title="' . h(t('specs_open_type_details')) . '"'
+      . ' aria-label="' . h(t('specs_usage_unused') . ' — ' . t('specs_open_type_details')) . '">'
+      . '<span class="spec-usage-unused">' . h(t('specs_usage_unused')) . '</span></button>';
+  }
+
+  $items = [
+    [t('specs_usage_labs_short'), $labDevices],
+    [t('specs_usage_custody_short'), $assets],
+    [t('specs_usage_classrooms_short'), $roomDevices],
+  ];
+  $ariaParts = [t('specs_usage_total') . ' ' . $total];
+  $itemsHtml = '';
+  foreach ($items as $i => [$label, $count]) {
+    $ariaParts[] = $label . ' ' . $count;
+    if ($i > 0) $itemsHtml .= '<span class="spec-usage-sep" aria-hidden="true">·</span>';
+    $itemsHtml .= '<span class="spec-usage-item' . ($count === 0 ? ' is-zero' : '') . '">'
+      . '<span class="spec-usage-label">' . h($label) . '</span> '
+      . '<strong class="spec-usage-number">' . $count . '</strong></span>';
+  }
+
+  return '<button type="button" class="spec-usage-btn"'
     . ' data-bs-toggle="modal" data-bs-target="#specUsageModal" data-usage="' . $payload . '"'
-    . ' title="' . h(t('specs_open_type_details')) . '">' . h($label)
-    . ' <i class="bi bi-chevron-down small"></i></button>';
+    . ' title="' . h(t('specs_open_type_details')) . '"'
+    . ' aria-label="' . h(implode('، ', $ariaParts) . ' — ' . t('specs_open_type_details')) . '">'
+    . '<span class="spec-usage-total"><span>' . h(t('specs_usage_total')) . '</span> '
+    . '<strong>' . $total . '</strong></span>'
+    . '<span class="spec-usage-breakdown">' . $itemsHtml . '</span></button>';
 };
 
 
@@ -685,7 +706,7 @@ $statusOptions = [
               <?php foreach ($specColumns as $col): ?>
                 <th><?= t('specs_' . $col) ?></th>
               <?php endforeach; ?>
-              <th><?= t('specs_usage') ?></th>
+              <th class="spec-usage-heading"><?= t('specs_usage') ?></th>
               <th class="text-center no-print"><?= t('specs_actions') ?></th>
             </tr>
           </thead>
@@ -719,7 +740,7 @@ $statusOptions = [
                 <?php foreach ($specColumns as $col): ?>
                   <td class="text-nowrap"><?= h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
                 <?php endforeach; ?>
-                <td class="small text-nowrap"><?= $specUsageHtml($sp) ?></td>
+                <td class="spec-usage-cell"><?= $specUsageHtml($sp) ?></td>
                 <td class="text-center text-nowrap no-print">
                   <div class="d-inline-flex gap-1 align-items-center">
                     <?php if ($canCreateAssets): ?>
@@ -818,7 +839,7 @@ $statusOptions = [
             <?php endforeach; ?>
           </div>
           <?php if (!empty($sp->notes)): ?><div class="td-muted small mt-2"><?= h($sp->notes) ?></div><?php endif; ?>
-          <div class="mt-2 small"><?= $specUsageHtml($sp) ?></div>
+          <div class="spec-usage-mobile mt-2"><?= $specUsageHtml($sp) ?></div>
         </div></div>
       </div>
     <?php endforeach; ?>

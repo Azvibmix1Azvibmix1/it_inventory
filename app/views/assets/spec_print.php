@@ -102,6 +102,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
   th, td { border: 1px solid #666; padding: 4px 5px; text-align: start; vertical-align: top; }
   th { background: #eee; font-weight: 800; }
   .empty { text-align: center; padding: 18px; }
+  .usage-cell { min-width: 132px; }
   .signatures { display: flex; gap: 24px; text-align: center; margin-top: 38px;
     border-top: 1px solid #999; padding-top: 14px; page-break-inside: avoid; }
   .signatures > div { flex: 1; }
@@ -186,9 +187,13 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
             <?php foreach ($cols as $col): ?>
               <td><?= $h((($sp->$col ?? '') !== '' && ($sp->$col ?? null) !== null) ? $sp->$col : '—') ?></td>
             <?php endforeach; ?>
-            <td><?= (int)($sp->assets_count ?? 0) ?> <?= $h(t('specs_usage_assets')) ?> •
-                <?= (int)($sp->groups_count ?? 0) ?> <?= $h(t('specs_usage_groups')) ?> •
-                <?= (int)($sp->devices_count ?? 0) ?> <?= $h(t('specs_usage_devices')) ?></td>
+            <?php
+              $usageLabs = max(0, (int)($sp->devices_count ?? 0));
+              $usageCustody = max(0, (int)($sp->assets_count ?? 0));
+              $usageRooms = max(0, (int)($sp->classroom_devices ?? 0));
+              $usageTotal = $usageLabs + $usageCustody + $usageRooms;
+            ?>
+            <td class="usage-cell"><?php if ($usageTotal === 0): ?><?= $h(t('specs_usage_unused')) ?><?php else: ?><strong><?= $h(t('specs_usage_total')) ?> <?= $usageTotal ?></strong><br><?= $h(t('specs_usage_labs_short')) ?> <?= $usageLabs ?> · <?= $h(t('specs_usage_custody_short')) ?> <?= $usageCustody ?> · <?= $h(t('specs_usage_classrooms_short')) ?> <?= $usageRooms ?><?php endif; ?></td>
           </tr>
         <?php endforeach; ?>
       <?php endif; ?>
