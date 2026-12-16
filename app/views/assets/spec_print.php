@@ -34,6 +34,9 @@ if (!empty($filters['storage']) && in_array($filters['storage'], ['ssd', 'hdd', 
     $summaryParts[] = t('specs_storage') . ': '
         . ['ssd' => 'SSD', 'hdd' => 'HDD', 'nvme' => 'NVMe'][$filters['storage']];
 }
+if (!empty($filters['alert']) && in_array($filters['alert'], ['concentration', 'noloc', 'override', 'unused'], true)) {
+    $summaryParts[] = t('dist_alerts') . ': ' . t('dist_alert_chip_' . $filters['alert']);
+}
 if (!empty($filters['sort']) && in_array($filters['sort'], ['tier', 'usage', 'ram'], true)) {
     $summaryParts[] = t('specs_filter_sort') . ': ' . t('specs_sort_' . $filters['sort']);
 }
@@ -41,7 +44,7 @@ if (!empty($filters['sort']) && in_array($filters['sort'], ['tier', 'usage', 'ra
 $backParams = [];
 foreach (['cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
           'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
-          'ctier' => 'tier', 'csort' => 'sort'] as $param => $key) {
+          'ctier' => 'tier', 'csort' => 'sort', 'calert' => 'alert'] as $param => $key) {
     $v = (string)($filters[$key] ?? '');
     if ($v !== '' && !($key === 'sort' && $v === 'name')) $backParams[$param] = $v;
 }

@@ -46,7 +46,15 @@ class SearchController extends Controller
             }
         }
 
-        // 2) قطع الغيار
+        // 2) أنواع الأجهزة: ملخص توزيعها ورابط لخريطة «أين يوجد؟»
+        if ($canCheck('device_types.view')) {
+            $types = $this->searchDeviceTypes($q);
+            if (!empty($types)) {
+                $groups[] = ['title' => 'أنواع الأجهزة ومواصفاتها', 'icon' => 'bi-diagram-3', 'items' => $types];
+            }
+        }
+
+        // 3) قطع الغيار
         if ($canCheck('spare_parts.view')) {
             $parts = $this->searchSpareParts($q);
             if (!empty($parts)) {
@@ -152,6 +160,75 @@ class SearchController extends Controller
                     'subtitle' => $sn,
                     'badge'    => (string)($a->status ?? ''),
                     'url'      => 'index.php?page=assets/show&id=' . (int)$a->id,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $items;
+    }
+
+    private function searchDeviceTypes(string $q): array
+    {
+        $items = [];
+        try {
+            // عدّادات التوزيع عبر spec_id مثل كتالوج الأنواع تماماً،
+            // مع حماية غياب جداول/أعمدة القاعات في النسخ القديمة
+            $hasClassroomSpec = false;
+            try {
+                $this->db->query("SHOW COLUMNS FROM `classroom_items` LIKE 'spec_id'");
+                $hasClassroomSpec = (bool)$this->db->single();
+            } catch (Throwable $e) {
+                $hasClassroomSpec = false;
+            }
+            $hasUnlinked = false;
+            if ($hasClassroomSpec) {
+                try {
+                    $this->db->query("SHOW COLUMNS FROM `classroom_items` LIKE 'spec_unlinked'");
+                    $hasUnlinked = (bool)$this->db->single();
+                } catch (Throwable $e) {
+                    $hasUnlinked = false;
+                }
+            }
+            $unlinkedCond = $hasUnlinked
+                ? " AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)" : "";
+            $roomsCount = $hasClassroomSpec
+                ? "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
+                      FROM classroom_items ci
+                      WHERE ci.spec_id = ds.id{$unlinkedCond})"
+                : "0";
+            $kw = '%' . $q . '%';
+            $this->db->query("SELECT ds.id, ds.name, ds.brand,
+                    (SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g
+                      WHERE g.spec_id = ds.id) AS labs_devices,
+                    {$roomsCount} AS classroom_devices,
+                    (SELECT COUNT(*) FROM assets a WHERE a.spec_id = ds.id) AS assets_count,
+                    ((SELECT COALESCE(SUM(g2.device_count),0) FROM lab_device_groups g2
+                       WHERE g2.spec_id = ds.id)
+                     + {$roomsCount}
+                     + (SELECT COUNT(*) FROM assets a2 WHERE a2.spec_id = ds.id)) AS total_devices
+                  FROM device_specs ds
+                  WHERE ds.name LIKE :q1 OR ds.brand LIKE :q2 OR ds.type LIKE :q3
+                     OR ds.cpu LIKE :q4 OR ds.gpu LIKE :q5
+                  ORDER BY total_devices DESC, ds.name ASC
+                  LIMIT 5");
+            foreach ([':q1', ':q2', ':q3', ':q4', ':q5'] as $ph) {
+                $this->db->bind($ph, $kw);
+            }
+            foreach ($this->db->resultSet() ?: [] as $sp) {
+                $labs = max(0, (int)($sp->labs_devices ?? 0));
+                $rooms = max(0, (int)($sp->classroom_devices ?? 0));
+                $assets = max(0, (int)($sp->assets_count ?? 0));
+                $total = $labs + $rooms + $assets;
+                $subtitle = function_exists('t')
+                    ? t('dist_search_summary', [
+                        'total' => $total, 'labs' => $labs,
+                        'classrooms' => $rooms, 'assets' => $assets,
+                      ])
+                    : "المجموع {$total}: معامل {$labs} · قاعات {$rooms} · أصول {$assets}";
+                $items[] = [
+                    'title' => (string)($sp->name ?? ''),
+                    'subtitle' => $subtitle,
+                    'badge' => $total . ' ' . (function_exists('t') ? t('specs_usage_device_word') : 'جهاز'),
+                    'url' => 'index.php?page=assets/spec_distribution&id=' . (int)$sp->id,
                 ];
             }
         } catch (Throwable $e) {}

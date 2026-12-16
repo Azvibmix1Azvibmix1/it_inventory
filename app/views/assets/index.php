@@ -119,7 +119,7 @@ $canViewSpec    = !empty($data['can_view_spec']);
 $canCreateSpec  = !empty($data['can_create_spec']);
 $canEditSpec    = !empty($data['can_edit_spec']);
 $canDeleteSpec  = !empty($data['can_delete_spec']);
-$catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_filters'] : ['q'=>'','brand'=>'','ram'=>'','os'=>'','cpu'=>'','gpu'=>'','storage'=>'','campus'=>'','usage'=>'','tier'=>'','sort'=>'name'];
+$catalogFilters = is_array($data['catalog_filters'] ?? null) ? $data['catalog_filters'] : ['q'=>'','brand'=>'','ram'=>'','os'=>'','cpu'=>'','gpu'=>'','storage'=>'','campus'=>'','usage'=>'','tier'=>'','sort'=>'name','alert'=>''];
 $specOptions    = is_array($data['spec_options'] ?? null) ? $data['spec_options'] : ['brand'=>[],'ram'=>[],'os'=>[],'campus'=>[]];
 $catalogPresets = is_array($data['catalog_presets'] ?? null) ? $data['catalog_presets'] : [];
 $assetsTotal = (int)($data['assets_total'] ?? $resultsCount);
@@ -130,7 +130,7 @@ $specAssetsMap = is_array($data['spec_assets'] ?? null) ? $data['spec_assets'] :
 $catalogParamMap = [
   'cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
   'cgpu' => 'gpu', 'cstorage' => 'storage', 'ccampus' => 'campus', 'cusage' => 'usage',
-  'ctier' => 'tier', 'csort' => 'sort',
+  'ctier' => 'tier', 'csort' => 'sort', 'calert' => 'alert',
 ];
 $specPrintParams = [];
 foreach ($catalogParamMap as $param => $key) {
@@ -153,6 +153,7 @@ $specPayloadAttr = function ($sp) use ($specAssetsMap) {
     return $rows;
   };
   return h(json_encode([
+    'id' => (int)($sp->id ?? 0),
     'name' => (string)($sp->name ?? ''),
     'assets' => array_values($specAssetsMap[(int)($sp->id ?? 0)] ?? []),
     'assets_count' => (int)($sp->assets_count ?? 0),
@@ -277,7 +278,7 @@ $statusOptions = [
   <ul class="nav nav-pills gap-2 mb-2 no-print flex-wrap">
     <li class="nav-item">
       <a class="nav-link <?= $viewMode === 'list' ? 'active' : '' ?>"
-         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null, 'q' => $sharedQ !== '' ? $sharedQ : null, 'cram' => null, 'cos' => null, 'ccpu' => null, 'cgpu' => null, 'cstorage' => null, 'ccampus' => null, 'cusage' => null, 'ctier' => null, 'csort' => null])) ?>">
+         href="<?= h(buildAssetsUrl(['view' => null, 'cq' => null, 'q' => $sharedQ !== '' ? $sharedQ : null, 'cram' => null, 'cos' => null, 'ccpu' => null, 'cgpu' => null, 'cstorage' => null, 'ccampus' => null, 'cusage' => null, 'ctier' => null, 'csort' => null, 'calert' => null])) ?>">
         <i class="bi bi-pc-display ms-1"></i> <?= t('specs_tab_assets') ?>
         <span class="badge rounded-pill <?= $viewMode === 'list' ? 'bg-light text-dark' : 'bg-secondary' ?>"><?= (int)$assetsTotal ?></span>
       </a>
@@ -300,6 +301,151 @@ $statusOptions = [
   </div>
 
   <?php if ($viewMode === 'catalog'): ?>
+  <?php $distOverview = is_array($data['dist_overview'] ?? null) ? $data['dist_overview'] : null; ?>
+  <?php if ($distOverview !== null && (int)($distOverview['types'] ?? 0) > 0): ?>
+  <!-- لوحة نظرة عامة على توزيع أنواع الأجهزة + مقارنة المقرات + تنبيهات -->
+  <div class="cardx mb-3 no-print" id="distOverviewPanel">
+    <div class="cardx-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+          <strong><i class="bi bi-diagram-3 ms-1 text-primary"></i> <?= t('dist_overview_title') ?></strong>
+          <div class="td-muted small mt-1"><?= t('dist_overview_hint') ?></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="index.php?page=assets/spec_distribution_print" target="_blank" class="btn btn-light border btn-sm btn-soft">
+            <i class="bi bi-printer ms-1"></i> <?= t('dist_print') ?>
+          </a>
+          <?php if (!function_exists('can') || can('reports.export')): ?>
+          <a href="index.php?page=assets/spec_distribution_export" class="btn btn-success btn-sm btn-soft">
+            <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('dist_export_all') ?>
+          </a>
+          <?php endif; ?>
+        </div>
+      </div>
+      <?php
+        $ovTotal = max(0, (int)($distOverview['total'] ?? 0));
+        $ovPct = fn($n) => $ovTotal > 0 ? (int)round(max(0, (int)$n) * 100 / $ovTotal) : 0;
+        $ovSegs = [
+          ['labs', t('dist_in_labs'), (int)($distOverview['labs'] ?? 0),
+           (int)($distOverview['labs_places'] ?? 0) . ' ' . t('dist_labs_places')],
+          ['classrooms', t('dist_in_classrooms'), (int)($distOverview['classrooms'] ?? 0),
+           (int)($distOverview['rooms_places'] ?? 0) . ' ' . t('dist_rooms_places')],
+          ['assets', t('dist_in_assets'), (int)($distOverview['assets'] ?? 0),
+           (int)($distOverview['assets'] ?? 0) . ' ' . t('dist_assets_places')],
+        ];
+      ?>
+      <div class="dist-kpis mt-3">
+        <div class="dist-kpi">
+          <div class="dist-kpi-label"><?= t('dist_total_devices') ?></div>
+          <div class="dist-kpi-value"><?= $ovTotal ?></div>
+          <div class="dist-kpi-sub"><?= (int)($distOverview['types'] ?? 0) ?> <?= t('dist_types_count') ?></div>
+        </div>
+        <?php foreach ($ovSegs as [$segKey, $segLabel, $segCount, $segSub]): ?>
+        <div class="dist-kpi">
+          <div class="dist-kpi-label"><span class="dist-dot dist-seg-<?= $segKey ?>"></span><?= h($segLabel) ?></div>
+          <div class="dist-kpi-value"><?= $segCount ?> <span class="fs-6 td-muted"><?= $ovPct($segCount) ?>%</span></div>
+          <div class="dist-kpi-sub"><?= h($segSub) ?></div>
+        </div>
+        <?php endforeach; ?>
+      </div>
+      <?php if ($ovTotal > 0): ?>
+      <div class="dist-bar mt-3" role="img" aria-label="<?= h(t('dist_overview_title')) ?>">
+        <?php foreach ($ovSegs as [$segKey, $segLabel, $segCount, $segSub]): ?>
+          <?php if ($segCount > 0): ?>
+          <span class="dist-seg-<?= $segKey ?>" style="width:<?= max(1, $ovPct($segCount)) ?>%"
+                title="<?= h($segLabel . ': ' . $segCount . ' (' . $ovPct($segCount) . '%)') ?>"></span>
+          <?php endif; ?>
+        <?php endforeach; ?>
+      </div>
+      <div class="dist-legend mt-2">
+        <?php foreach ($ovSegs as [$segKey, $segLabel, $segCount, $segSub]): ?>
+        <span><span class="dist-dot dist-seg-<?= $segKey ?>"></span><?= h($segLabel) ?>:
+          <strong><?= $segCount ?></strong> (<?= $ovPct($segCount) ?>%)</span>
+        <?php endforeach; ?>
+      </div>
+      <?php endif; ?>
+
+      <?php
+        $alertCounts = is_array($distOverview['alert_counts'] ?? null) ? $distOverview['alert_counts'] : [];
+        $alertChipMeta = [
+          'concentration' => 'warn', 'noloc' => 'danger',
+          'override' => 'warn', 'unused' => 'muted',
+        ];
+        $activeAlert = (string)($catalogFilters['alert'] ?? '');
+        $anyAlert = false;
+        foreach ($alertChipMeta as $kind => $cls) {
+          if ((int)($alertCounts[$kind] ?? 0) > 0) $anyAlert = true;
+        }
+      ?>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        <span class="td-muted small fw-bold"><i class="bi bi-exclamation-triangle ms-1"></i><?= t('dist_alerts') ?>:</span>
+        <?php if (!$anyAlert): ?>
+          <span class="badgex ok"><i class="bi bi-check-circle"></i> <?= t('dist_alerts_none') ?></span>
+        <?php else: ?>
+          <?php foreach ($alertChipMeta as $kind => $cls): ?>
+            <?php $kindCount = (int)($alertCounts[$kind] ?? 0); if ($kindCount <= 0) continue; ?>
+            <?php $isActiveAlert = ($activeAlert === $kind); ?>
+            <a href="<?= h(buildAssetsUrl(['view' => 'catalog', 'calert' => $isActiveAlert ? null : $kind])) ?>"
+               class="badgex <?= $cls ?> text-decoration-none dist-alert-chip<?= $isActiveAlert ? ' is-active' : '' ?>"
+               title="<?= t('dist_alert_filter_hint') ?>">
+              <i class="bi bi-exclamation-triangle"></i>
+              <?= t('dist_alert_chip_' . $kind) ?>: <strong><?= $kindCount ?></strong> <?= t('specs_results') ?>
+            </a>
+          <?php endforeach; ?>
+          <?php if ($activeAlert !== ''): ?>
+            <a href="<?= h(buildAssetsUrl(['view' => 'catalog', 'calert' => null])) ?>"
+               class="btn btn-link btn-sm p-0 text-decoration-none">
+              <i class="bi bi-x-circle ms-1"></i><?= t('dist_alert_clear') ?>
+            </a>
+          <?php endif; ?>
+        <?php endif; ?>
+      </div>
+
+      <?php $ovCampuses = is_array($distOverview['campuses'] ?? null) ? $distOverview['campuses'] : []; ?>
+      <?php if (!empty($ovCampuses) && $ovTotal > 0): ?>
+      <?php $ovMaxCampus = max(1, max(array_map(fn($c) => (int)($c['total'] ?? 0), $ovCampuses))); ?>
+      <div class="mt-3">
+        <div class="fw-bold small"><i class="bi bi-bar-chart-steps ms-1 text-primary"></i><?= t('dist_campus_compare') ?></div>
+        <div class="td-muted small"><?= t('dist_campus_compare_hint') ?></div>
+        <div class="mt-1">
+          <?php foreach ($ovCampuses as $c): ?>
+          <div class="dist-campus-row">
+            <div class="dist-campus-name">
+              <?php if (($c['name'] ?? '') !== ''): ?>
+                <a class="text-decoration-none" href="<?= h(buildAssetsUrl(['view' => 'catalog', 'ccampus' => $c['name']])) ?>"><?= h($c['name']) ?></a>
+              <?php else: ?>
+                <?= t('dist_no_campus') ?>
+              <?php endif; ?>
+            </div>
+            <div style="width:<?= max(2, (int)round((int)$c['total'] * 100 / $ovMaxCampus)) ?>%">
+              <div class="dist-bar" role="img"
+                   aria-label="<?= h(($c['name'] !== '' ? $c['name'] : t('dist_no_campus')) . ': ' . (int)$c['total']) ?>">
+                <?php foreach (['labs', 'classrooms', 'assets'] as $segKey): ?>
+                  <?php if ((int)($c[$segKey] ?? 0) > 0): ?>
+                  <span class="dist-seg-<?= $segKey ?>"
+                        style="width:<?= max(1, (int)round((int)$c[$segKey] * 100 / max(1, (int)$c['total']))) ?>%"
+                        title="<?= h(t('dist_in_' . $segKey) . ': ' . (int)$c[$segKey]) ?>"></span>
+                  <?php endif; ?>
+                <?php endforeach; ?>
+              </div>
+            </div>
+            <div class="dist-campus-count">
+              <strong><?= (int)$c['total'] ?></strong> <?= t('specs_usage_device_word') ?>
+              <span class="td-muted">(<?= (int)($c['share'] ?? 0) ?>%)</span>
+              <div class="td-muted small">
+                <?= t('specs_usage_labs_short') ?> <?= (int)$c['labs'] ?> ·
+                <?= t('specs_usage_classrooms_short') ?> <?= (int)$c['classrooms'] ?> ·
+                <?= t('specs_usage_custody_short') ?> <?= (int)$c['assets'] ?>
+              </div>
+            </div>
+          </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <?php endif; ?>
+    </div>
+  </div>
+  <?php endif; ?>
   <!-- شرح مبسط: وش يعني نوع جهاز؟ (قابل للإخفاء، يُحفظ الاختيار بالمتصفح) -->
   <div class="cardx mb-3 no-print" id="catalogExplainBox" style="border-inline-start:4px solid var(--bs-primary,#0d6efd)">
     <div class="cardx-body">
@@ -362,6 +508,8 @@ $statusOptions = [
     var btn = ev.relatedTarget;
     var data = {};
     try { data = JSON.parse((btn && btn.getAttribute('data-usage')) || '{}'); } catch (e) { data = {}; }
+    var whereLink = document.getElementById('specUsageWhereLink');
+    if (whereLink) whereLink.href = 'index.php?page=assets/spec_distribution&id=' + (data.id || 0);
     document.getElementById('specUsageTitle').textContent =
       <?= json_encode(t('specs_usage_details'), JSON_UNESCAPED_UNICODE) ?> + (data.name ? ' — ' + data.name : '');
     var deviceWord = <?= json_encode(t('specs_usage_device_word'), JSON_UNESCAPED_UNICODE) ?>;
@@ -744,6 +892,10 @@ $statusOptions = [
                 <td class="spec-usage-cell"><?= $specUsageHtml($sp) ?></td>
                 <td class="text-center text-nowrap no-print">
                   <div class="d-inline-flex gap-1 align-items-center">
+                    <a class="btn btn-outline-primary btn-sm btn-soft text-nowrap" title="<?= t('dist_where_title') ?>"
+                         href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+                        <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
+                      </a>
                     <?php if ($canCreateAssets): ?>
                       <a class="icon-btn text-success" title="<?= t('specs_add_asset_from_type') ?>"
                          href="index.php?page=assets/add&spec_id=<?= $spId ?>">
@@ -841,6 +993,10 @@ $statusOptions = [
           </div>
           <?php if (!empty($sp->notes)): ?><div class="td-muted small mt-2"><?= h($sp->notes) ?></div><?php endif; ?>
           <div class="spec-usage-mobile mt-2"><?= $specUsageHtml($sp) ?></div>
+          <a class="btn btn-outline-primary btn-soft w-100 mt-2" title="<?= t('dist_where_title') ?>"
+             href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+            <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
+          </a>
         </div></div>
       </div>
     <?php endforeach; ?>
@@ -860,6 +1016,11 @@ $statusOptions = [
           <div id="specUsageAssets" class="mb-3"></div>
           <div id="specUsageLabs" class="mb-3"></div>
           <div id="specUsageRooms"></div>
+        </div>
+        <div class="modal-footer">
+          <a id="specUsageWhereLink" href="#" class="btn btn-primary btn-soft">
+            <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
+          </a>
         </div>
       </div>
     </div>
