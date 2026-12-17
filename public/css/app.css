@@ -2432,13 +2432,14 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
   .pagination { flex-wrap: wrap; gap: 4px; }
   .pagination .page-link { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
   .pagination .page-item.disabled .page-link { pointer-events: none; opacity: .55; }
-  .tickets-page-btn {
+  .tickets-page-btn, .actions-page-btn {
     min-height: 48px;
     min-width: 104px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
   }
+  .btn-diff-view { min-height: 44px; }
   .nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
   .nav-tabs .nav-link { white-space: nowrap; min-height: 42px; }
 

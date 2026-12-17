@@ -241,6 +241,10 @@ class ActionLog
     {
         $limit = 150;
         $role  = '';
+        if (is_array($filters) && isset($filters['limit'])) {
+            $limit = max(1, min(500, (int)$filters['limit']));
+            unset($filters['limit']);
+        }
 
         if (is_int($roleOrLimit)) {
             $limit = $roleOrLimit;
