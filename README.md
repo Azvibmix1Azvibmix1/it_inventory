@@ -10,7 +10,15 @@
    وعدّل بيانات قاعدة البيانات و`URLROOT` حسب بيئتك.
 3. أنشئ قاعدة بيانات MySQL/MariaDB باسم `it_inventory`
    (أو الاسم المضبوط في الإعدادات).
-4. وجّه خادم الويب إلى مجلد `public/`.
+4. ارفع ملفات المشروع كما هي إلى جذر الموقع (`htdocs` في InfinityFree،
+   أو مجلد المشروع داخل `htdocs` في XAMPP)؛ ملفا `.htaccess` بالجذر
+   و`public/` يوجّهان الطلبات داخلياً، فالروابط نظيفة بدون `/public`
+   وبدون `index.php?page=`، مثل `/login`.
+5. `URLROOT` في `config.php` هو عنوان الموقع نفسه بدون `/public`:
+   - InfinityFree: `https://itinventory.freehosting.dev`
+   - XAMPP: `http://localhost/it_inventory`
+   ولو الاستضافة ما تدعم `mod_rewrite` خلّي `PRETTY_URLS` على `false`
+   وارجع بـ `URLROOT` للصيغة القديمة آخرها `/public`.
 
 ## ملاحظات
 - `vendor/` و`config.php` وملفات SQL والنسخ الاحتياطية لا تُرفع إلى

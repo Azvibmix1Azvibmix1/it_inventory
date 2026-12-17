@@ -599,9 +599,8 @@ class SparePartsController extends Controller
 
     if ($returnTo !== '') {
       $isSafe =
-        str_starts_with($returnTo, 'index.php') ||
-        str_starts_with($returnTo, '/it_inventory/public/index.php') ||
-        str_contains($returnTo, 'index.php?page=');
+        (function_exists('isInternalUrl') && isInternalUrl($returnTo)) ||
+        str_starts_with($returnTo, 'index.php');
 
       if ($isSafe) {
         redirect($returnTo);

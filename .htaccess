@@ -1,4 +1,7 @@
 <IfModule mod_rewrite.c>
+  # روابط نظيفة: /login و/it_inventory/login بدون /public وبدون index.php?page=
+  # يشتغل على جذر الاستضافة (htdocs) وداخل مجلد XAMPP بنفس الملف،
+  # لأن القواعد نسبية وما فيها اسم مجلد مكتوب يدوياً.
   RewriteEngine On
   RewriteRule ^$ public/ [L]
   RewriteRule (.*) public/$1 [L]

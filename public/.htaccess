@@ -1,7 +1,11 @@
 <IfModule mod_rewrite.c>
   Options -Multiviews
   RewriteEngine On
-  RewriteBase /it_inventory/public
+  # بدون RewriteBase عمداً: المسار ينتج من مكان المجلد فعلياً،
+  # فيشتغل على جذر الاستضافة وداخل أي مجلد بـ XAMPP.
+  # الملفات الموجودة (css/js/img/uploads) تُقدّم مثل ما هي،
+  # وأي مسار ثاني يروح للراوتر: /login => index.php?page=login
+  DirectoryIndex index.php
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^(.+)$ index.php?page=$1 [QSA,L]

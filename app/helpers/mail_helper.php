@@ -148,9 +148,9 @@ function send_approval_email(string $toEmail, string $userName, string $role): a
 {
   $roleAr = ($role === 'manager') ? 'مدير (Manager)' : 'موظف (User)';
 
-  $loginUrl = defined('URLROOT') && URLROOT
-    ? rtrim(URLROOT, '/') . '/index.php?page=login'
-    : 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/it_inventory/public/index.php?page=login';
+  $loginUrl = function_exists('absoluteUrl')
+    ? absoluteUrl('login')
+    : rtrim((string)(defined('URLROOT') ? URLROOT : ''), '/') . '/index.php?page=login';
 
   $safeName = htmlspecialchars($userName, ENT_QUOTES, 'UTF-8');
   $safeRole = htmlspecialchars($roleAr, ENT_QUOTES, 'UTF-8');

@@ -30,7 +30,7 @@ class NotificationsController extends Controller
         }
         $back = trim((string)($_POST['back'] ?? ''));
         // السماح فقط بروابط داخلية
-        if ($back !== '' && str_starts_with($back, 'index.php?page=')) {
+        if ($back !== '' && ((function_exists('isInternalUrl') && isInternalUrl($back)) || str_starts_with($back, 'index.php?page='))) {
             redirect($back);
             return;
         }
@@ -52,7 +52,7 @@ class NotificationsController extends Controller
             (new NotificationCenter())->markAllRead($uid);
         }
         $back = trim((string)($_POST['back'] ?? ''));
-        if ($back !== '' && str_starts_with($back, 'index.php?page=')) {
+        if ($back !== '' && ((function_exists('isInternalUrl') && isInternalUrl($back)) || str_starts_with($back, 'index.php?page='))) {
             redirect($back);
             return;
         }
