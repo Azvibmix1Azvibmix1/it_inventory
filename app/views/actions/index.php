@@ -9,6 +9,28 @@ $q       = (string)($filters['q'] ?? ($_GET['q'] ?? ''));
 $dFrom   = (string)($filters['date_from'] ?? ($_GET['date_from'] ?? ''));
 $dTo     = (string)($filters['date_to'] ?? ($_GET['date_to'] ?? ''));
 
+$pagination = $data['pagination'] ?? ['page' => 1, 'perPage' => 25, 'total' => count($actions), 'pages' => 1];
+$pageNum = max(1, (int)($pagination['page'] ?? 1));
+$pages   = max(1, (int)($pagination['pages'] ?? 1));
+$total   = (int)($pagination['total'] ?? count($actions));
+
+if (!function_exists('buildActionsUrl')) {
+  function buildActionsUrl(array $overrides = []): string {
+    $base = $_GET ?? [];
+    // page اسم المسار من إعادة الكتابة بالروابط النظيفة، مو رقم الصفحة؛
+    // لو بقى بالرابط يضيع التنقل فعلياً (نفس إصلاح التذاكر)
+    unset($base['page']);
+    foreach ($overrides as $k => $v) { $base[$k] = $v; }
+    foreach ($base as $k => $v) {
+      if ($v === '' || $v === null) { unset($base[$k]); }
+    }
+    if (function_exists('url')) {
+      return url('actions/index', $base);
+    }
+    return 'index.php?' . http_build_query(['page' => 'actions/index'] + $base);
+  }
+}
+
 $moduleLabels = [
     'spare_parts' => [t('actions_mod_spare_parts'), 'bg-warning-subtle text-warning-emphasis border'],
     'assets'      => [t('actions_mod_assets'), 'bg-primary-subtle text-primary border'],
@@ -47,8 +69,11 @@ $actionLabels = [
 
 <!-- الفلاتر -->
 <div class="cardx p-3 mb-4">
-  <form method="GET" action="index.php" class="row g-2 align-items-end">
-    <input type="hidden" name="page" value="actions/index">
+  <form method="GET" action="<?= htmlspecialchars(function_exists('url') ? url('actions/index') : 'index.php', ENT_QUOTES, 'UTF-8') ?>" class="row g-2 align-items-end">
+    <?php if (!function_exists('url') || (function_exists('prettyUrlsEnabled') && !prettyUrlsEnabled())): ?>
+      <input type="hidden" name="page" value="actions/index">
+    <?php endif; ?>
+    <input type="hidden" name="p" value="1">
 
     <div class="col-md-3">
       <label class="form-label small fw-bold"><?= t('actions_search') ?></label>
@@ -89,7 +114,7 @@ $actionLabels = [
 
     <div class="col-md-1 d-flex gap-1">
       <button type="submit" class="btn btn-primary w-100" title="<?= t('actions_apply') ?>"><i class="bi bi-search"></i></button>
-      <a href="index.php?page=actions/index" class="btn btn-light border" title="<?= t('actions_clear') ?>"><i class="bi bi-x-lg"></i></a>
+      <a href="<?= htmlspecialchars(buildActionsUrl(['q' => '', 'module' => '', 'action_type' => '', 'user_id' => '', 'date_from' => '', 'date_to' => '', 'p' => 1]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border" title="<?= t('actions_clear') ?>"><i class="bi bi-x-lg"></i></a>
     </div>
   </form>
 </div>
@@ -98,7 +123,7 @@ $actionLabels = [
 <div class="cardx">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span class="fw-bold"><i class="bi bi-shield-check text-primary ms-1"></i> <?= t('actions_log_title') ?></span>
-    <span class="text-muted small"><?= t('actions_records_count') ?> <?= count($actions) ?></span>
+    <span class="text-muted small"><?= t('actions_records_count') ?> <?= $total ?></span>
   </div>
 
   <div class="table-responsive">
@@ -170,6 +195,35 @@ $actionLabels = [
       </tbody>
     </table>
   </div>
+
+  <!-- التنقل بين الصفحات -->
+  <div class="card-header border-top d-flex align-items-center justify-content-between flex-wrap gap-2 no-print">
+    <div class="text-muted fw-bold small">
+      <?= t('actions_pagination', ['total' => $total, 'page' => $pageNum, 'pages' => $pages]) ?>
+    </div>
+    <div class="d-flex gap-2">
+      <?php if ($pageNum <= 1): ?>
+        <span class="btn btn-light border btn-sm disabled actions-page-btn" aria-disabled="true">
+          <i class="bi bi-chevron-right ms-1"></i> <?= t('actions_prev') ?>
+        </span>
+      <?php else: ?>
+        <a class="btn btn-light border btn-sm actions-page-btn"
+           href="<?= htmlspecialchars(buildActionsUrl(['p' => $pageNum - 1]), ENT_QUOTES, 'UTF-8') ?>" rel="prev">
+          <i class="bi bi-chevron-right ms-1"></i> <?= t('actions_prev') ?>
+        </a>
+      <?php endif; ?>
+      <?php if ($pageNum >= $pages): ?>
+        <span class="btn btn-light border btn-sm disabled actions-page-btn" aria-disabled="true">
+          <?= t('actions_next') ?> <i class="bi bi-chevron-left me-1"></i>
+        </span>
+      <?php else: ?>
+        <a class="btn btn-light border btn-sm actions-page-btn"
+           href="<?= htmlspecialchars(buildActionsUrl(['p' => $pageNum + 1]), ENT_QUOTES, 'UTF-8') ?>" rel="next">
+          <?= t('actions_next') ?> <i class="bi bi-chevron-left me-1"></i>
+        </a>
+      <?php endif; ?>
+    </div>
+  </div>
 </div>
 
 <!-- نافذة مقارنة قبل / بعد -->
@@ -238,6 +292,17 @@ document.addEventListener('DOMContentLoaded', function () {
     try { before = JSON.parse(btn.getAttribute('data-before') || '{}'); } catch (err) {}
     try { after  = JSON.parse(btn.getAttribute('data-after') || '{}'); } catch (err) {}
 
+    const L = <?= json_encode([
+      'by' => t('actions_by'), 'none' => t('actions_none'),
+      'addedKey' => t('actions_added'), 'removedKey' => t('actions_removed'),
+      'permCountKey' => t('actions_perm_count'),
+      'before' => t('actions_before'), 'after' => t('actions_after'),
+      'addedCount' => t('actions_added_count'), 'removedCount' => t('actions_removed_count'),
+      'noPermChange' => t('actions_no_perm_change'),
+      'addedPerms' => t('actions_added_perms'), 'removedPerms' => t('actions_removed_perms'),
+      'fieldsChanged' => t('actions_fields_changed'), 'noChanges' => t('actions_no_changes'),
+    ], JSON_UNESCAPED_UNICODE) ?>;
+
     metaEl.textContent = `${item} — ${L.by} ${user} (${time})`;
 
     const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
@@ -301,16 +366,6 @@ document.addEventListener('DOMContentLoaded', function () {
       'reports.actions' => t('actions_perm_reports_actions'),
       'users.requests' => t('actions_perm_users_requests'),
       'settings.backup' => t('actions_perm_settings_backup'),
-    ], JSON_UNESCAPED_UNICODE) ?>;
-    const L = <?= json_encode([
-      'by' => t('actions_by'), 'none' => t('actions_none'),
-      'addedKey' => t('actions_added'), 'removedKey' => t('actions_removed'),
-      'permCountKey' => t('actions_perm_count'),
-      'before' => t('actions_before'), 'after' => t('actions_after'),
-      'addedCount' => t('actions_added_count'), 'removedCount' => t('actions_removed_count'),
-      'noPermChange' => t('actions_no_perm_change'),
-      'addedPerms' => t('actions_added_perms'), 'removedPerms' => t('actions_removed_perms'),
-      'fieldsChanged' => t('actions_fields_changed'), 'noChanges' => t('actions_no_changes'),
     ], JSON_UNESCAPED_UNICODE) ?>;
     const splitList = v => (!v || v === 'لا يوجد' || v === L.none) ? [] : String(v).split(/[,،]/).map(x => x.trim()).filter(Boolean).map(x => permLabels[x] || x);
     const added = splitList(after['المضافة'] ?? after[L.addedKey]);

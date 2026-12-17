@@ -63,7 +63,9 @@ class ActionsController extends Controller
             $filters['user_id'] = (string)$currentUserId;
         }
 
-        $actions = $this->actionModel->getFilteredActions($filters, $modelRole, $currentUserId) ?: [];
+        // نجلب لين 500 سجل (حد الموديل) عشان التصفية بالنطاق ثم التنقل بين الصفحات
+        $fetchFilters = $filters + ['limit' => 500];
+        $actions = $this->actionModel->getFilteredActions($fetchFilters, $modelRole, $currentUserId) ?: [];
         $users   = $this->actionModel->getUsersForFilter() ?: [];
 
         // تطبيق تصفية نطاق المواقع أو النطاق الشخصي على السجلات المسترجعة
@@ -114,11 +116,28 @@ class ActionsController extends Controller
             }
         }
 
+        // تنقل بين الصفحات بعد تصفية النطاق، بنفس نمط التذاكر:
+        // رقم الصفحة ببارامتر p (page اسم المسار بالروابط النظيفة)
+        $perPage = 25;
+        $total   = count($actions);
+        $pages   = max(1, (int)ceil($total / $perPage));
+        $pageNum = max(1, (int)($_GET['p'] ?? 1));
+        if ($pageNum > $pages) {
+            $pageNum = $pages;
+        }
+        $actionsPage = array_slice($actions, ($pageNum - 1) * $perPage, $perPage);
+
         $this->view('actions/index', [
-            'actions' => $actions,
-            'filters' => $filters,
-            'users'   => $users,
-            'role'    => $role,
+            'actions'    => $actionsPage,
+            'filters'    => $filters,
+            'users'      => $users,
+            'role'       => $role,
+            'pagination' => [
+                'page'    => $pageNum,
+                'perPage' => $perPage,
+                'total'   => $total,
+                'pages'   => $pages,
+            ],
         ]);
     }
 }
