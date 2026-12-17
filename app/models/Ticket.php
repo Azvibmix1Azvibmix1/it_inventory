@@ -10,6 +10,7 @@ class Ticket
     private static bool $hasClassroomsTable = false;
     private static bool $hasTicketPlacesTable = false;
     private static bool $hasReporterColumns = false;
+    private static bool $hasBeneficiaryColumn = false;
     private static array $columnExistsCache = [];
 
     public function __construct()
@@ -57,6 +58,12 @@ class Ticket
                 }
             }
             self::$hasReporterColumns = in_array('reporter_email', $cols, true);
+            if (!in_array('beneficiary_id', $cols, true)) {
+                $this->db->query("ALTER TABLE `tickets` ADD COLUMN `beneficiary_id` INT UNSIGNED NULL, ADD INDEX `idx_ticket_beneficiary` (`beneficiary_id`)");
+                $this->db->execute();
+                $cols[] = 'beneficiary_id';
+            }
+            self::$hasBeneficiaryColumn = in_array('beneficiary_id', $cols, true);
             if (self::$hasReporterColumns) {
                 $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_reporter_email'");
                 if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_reporter_email` (`reporter_email`)"); $this->db->execute(); }
@@ -815,6 +822,7 @@ class Ticket
         if (self::$hasClassroomColumn) $cols[] = 'classroom_id';
         $cols = array_merge($cols, ['subject','description','contact_info','team','status','priority']);
         if (self::$hasReporterColumns) $cols = array_merge($cols, ['reporter_email','reporter_phone','source']);
+        if (self::$hasBeneficiaryColumn) $cols[] = 'beneficiary_id';
         $vals = array_map(fn($c) => $c === 'status' ? "'Open'" : ':' . $c, $cols);
         $this->db->query('INSERT INTO tickets (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')');
         $this->db->bind(':created_by', (int)($data['created_by'] ?? $data['user_id'] ?? 0));
@@ -832,6 +840,9 @@ class Ticket
             $this->db->bind(':reporter_email', !empty($data['reporter_email']) ? mb_substr((string)$data['reporter_email'], 0, 190) : null);
             $this->db->bind(':reporter_phone', !empty($data['reporter_phone']) ? mb_substr((string)$data['reporter_phone'], 0, 50) : null);
             $this->db->bind(':source', mb_substr((string)($data['source'] ?? ''), 0, 50));
+        }
+        if (self::$hasBeneficiaryColumn) {
+            $this->db->bind(':beneficiary_id', !empty($data['beneficiary_id']) ? (int)$data['beneficiary_id'] : null);
         }
         if (!$this->db->execute()) return false;
         $id = method_exists($this->db, 'lastInsertId') ? (int)$this->db->lastInsertId() : 0;

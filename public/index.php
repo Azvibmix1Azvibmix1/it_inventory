@@ -459,6 +459,14 @@ $routes = [
   'qr/tickets'      => [QrReportController::class, 'tickets'],
   'qr/create'       => [QrReportController::class, 'create'],
   'qr/logout'       => [QrReportController::class, 'logout'],
+
+  // المستفيدون (بلاغات الباركود، بدون حساب أو صلاحية)
+  'beneficiaries'              => [BeneficiariesController::class, 'index'],
+  'beneficiaries/index'        => [BeneficiariesController::class, 'index'],
+  'beneficiaries/show'         => [BeneficiariesController::class, 'show'],
+  'beneficiaries/update'       => [BeneficiariesController::class, 'update'],
+  'beneficiaries/toggle_block' => [BeneficiariesController::class, 'toggleBlock'],
+  'beneficiaries/delete'       => [BeneficiariesController::class, 'delete'],
   'classrooms/qr_stickers' => [ClassroomsController::class, 'qrStickers'],
 
   // Software Licenses (تراخيص البرامج)
