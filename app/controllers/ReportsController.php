@@ -388,6 +388,92 @@ class ReportsController extends Controller
         return $labs;
     }
 
+    /** نطاق دور القاعات الخام: mode (all|locations|own) + جذور المواقع — نفس ClassroomsController */
+    private function officialClassroomRoleScope(): array
+    {
+        if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
+            return ['mode' => 'all', 'location_ids' => []];
+        }
+        try {
+            $role = function_exists('normalizedUserRole')
+                ? normalizedUserRole()
+                : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+            return (new RolePermission())->getRoleScope((string)$role);
+        } catch (Throwable $e) {
+            // فشل قراءة النطاق: إغلاق لا فتح
+            return ['mode' => 'locations', 'location_ids' => []];
+        }
+    }
+
+    /**
+     * نطاق مواقع القاعات لمنتقي التقرير — نفس منطق ClassroomsController::allowedLocs:
+     * null = الكل (يشمل وضع «عهدتي فقط» own فلا يخفي القاعات) | [] = لا شيء |
+     * [ids] = مواقع محددة وفروعها + مواقع قاعات مبنى مصرح به.
+     */
+    private function officialClassroomAllowedLocs($roomModel): ?array
+    {
+        $scope = $this->officialClassroomRoleScope();
+        if (($scope['mode'] ?? 'all') !== 'locations') {
+            return null;
+        }
+        $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowed === null) {
+            return null;
+        }
+        if ($allowed === []) {
+            return [];
+        }
+        $extra = method_exists($roomModel, 'classroomLocationIdsForBuildingScope')
+            ? $roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? [])
+            : [];
+        return array_values(array_unique(array_merge(array_map('intval', $allowed), array_map('intval', (array)$extra))));
+    }
+
+    /**
+     * القاعات المسجلة لمنتقي التقرير: id/الاسم/المقر/المبنى/السعة/الجاهزية.
+     * بدون صلاحية classrooms.view لا تظهر قاعات جديدة للاختيار (لقطة
+     * محفوظة بالتقرير تبقى ظاهرة بالنموذج حتى لا تضيع عند الحفظ).
+     */
+    private function officialClassroomsPickerData(): array
+    {
+        if (function_exists('can') && !can('classrooms.view')) {
+            return [];
+        }
+        $rooms = [];
+        try {
+            $roomModel = $this->model('Classroom');
+            if (!method_exists($roomModel, 'getAll')) {
+                return [];
+            }
+            $allowedLocs = $this->officialClassroomAllowedLocs($roomModel);
+            foreach (($roomModel->getAll('', '', $allowedLocs) ?: []) as $room) {
+                $id = (int)$this->extractField($room, 'id');
+                $name = trim((string)($this->extractField($room, 'name') ?? ''));
+                if ($id <= 0 || $name === '') {
+                    continue;
+                }
+                $itemsTotal = max(0, (int)($this->extractField($room, 'items_total') ?? 0));
+                $workingItems = max(0, (int)($this->extractField($room, 'working_items') ?? 0));
+                $rooms[] = [
+                    'id' => $id,
+                    'name' => $name,
+                    'campus' => trim((string)($this->extractField($room, 'campus') ?? '')),
+                    'building' => trim((string)($this->extractField($room, 'building') ?? '')),
+                    'capacity' => max(0, (int)($this->extractField($room, 'capacity') ?? 0)),
+                    // قاعة بلا عناصر: جاهزية غير معروفة (null) لا صفر مضلل
+                    'readiness' => $itemsTotal > 0
+                        ? (class_exists('Classroom') && method_exists('Classroom', 'readiness')
+                            ? Classroom::readiness($workingItems, $itemsTotal)
+                            : (int)round(min($workingItems, $itemsTotal) * 100 / $itemsTotal))
+                        : null,
+                ];
+            }
+        } catch (Throwable $e) {
+            return [];
+        }
+        return $rooms;
+    }
+
     /** استخراج حقل من كائن صورة مع بدائل محتملة لأسماء الأعمدة */
     private function officialPhotoField($photo, array $keys, $default = null)
     {
@@ -465,7 +551,7 @@ class ReportsController extends Controller
     {
         $fields = [
             'type', 'subject', 'semester', 'date_from', 'date_to', 'org_line',
-            'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids',
+            'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids', 'selected_classroom_ids',
             'work_details', 'labs', 'body', 'team_users', 'team_extra',
             'photo_captions', 'caption', 'photo_order', 'delete_photo', 'selected_ticket_ids',
         ];
@@ -633,6 +719,7 @@ class ReportsController extends Controller
         }
         $dates = [];
         $labIds = [];
+        $classroomIds = [];
         $campuses = [];
         $team = [];
         foreach ($tickets as $ticket) {
@@ -646,6 +733,9 @@ class ReportsController extends Controller
             foreach ((array)($ticket['places'] ?? []) as $place) {
                 if (($place['type'] ?? '') === 'lab' && (int)($place['id'] ?? 0) > 0) {
                     $labIds[] = (int)$place['id'];
+                }
+                if (($place['type'] ?? '') === 'classroom' && (int)($place['id'] ?? 0) > 0) {
+                    $classroomIds[] = (int)$place['id'];
                 }
                 if (trim((string)($place['campus'] ?? '')) !== '') {
                     $campuses[] = trim((string)$place['campus']);
@@ -663,8 +753,9 @@ class ReportsController extends Controller
             'date_from' => $dates[0] ?? '',
             'date_to' => $dates ? $dates[count($dates) - 1] : '',
             'lab_ids' => array_values(array_unique($labIds)),
+            'classroom_ids' => array_values(array_unique($classroomIds)),
             'campuses' => $this->officialDedupeList($campuses),
-            // القاعات لا تدخل منتقي المعامل، فتظهر أسماؤها هنا ضمن أسطر الأعمال
+            // أسماء الأماكن (معامل وقاعات) تظهر أيضاً ضمن أسطر الأعمال
             'work_details' => implode("\n", $this->officialTicketWorkLines(
                 OfficialReport::normalizeSelectedTickets($tickets)
             )),
@@ -753,6 +844,7 @@ class ReportsController extends Controller
         }
 
         $labs = $this->officialLabsPickerData();
+        $classrooms = $this->officialClassroomsPickerData();
         $campuses = [];
         try {
             $labModel = $this->model('Lab');
@@ -762,9 +854,12 @@ class ReportsController extends Controller
         } catch (Throwable $e) {
             $campuses = [];
         }
-        if (empty($campuses) && !empty($labs)) {
-            $campuses = $this->officialDedupeList(array_column($labs, 'campus'));
-        }
+        // مقرات المعامل والقاعات معاً حتى يظهر مقر قاعة بلا معامل
+        $campuses = $this->officialDedupeList(array_merge(
+            (array)$campuses,
+            array_column($labs, 'campus'),
+            array_column($classrooms, 'campus')
+        ));
 
         $users = [];
         try {
@@ -791,6 +886,7 @@ class ReportsController extends Controller
             'semester'  => '{semester}',
             'campuses'  => '{campuses}',
             'labs'      => '{labs}',
+            'classrooms' => '{classrooms}',
             'date_from' => '{date_from}',
             'date_to'   => '{date_to}',
             'org_line'  => '{org_line}',
@@ -823,6 +919,7 @@ class ReportsController extends Controller
             'photos'    => $photos,
             'campuses'  => $campuses,
             'labs'      => $labs,
+            'classrooms' => $classrooms,
             'users'     => $users,
             'types'     => $types,
             'templates' => $templates,
@@ -938,6 +1035,34 @@ class ReportsController extends Controller
                 }
             }
         }
+        // القاعات المختارة من المسجلة: لقطة (id/الاسم/المقر/المبنى/السعة/الجاهزية) وقت الحفظ
+        $selectedClassroomIds = [];
+        if (is_array($_POST['selected_classroom_ids'] ?? null)) {
+            foreach ($_POST['selected_classroom_ids'] as $classroomId) {
+                $classroomId = (int)$classroomId;
+                if ($classroomId > 0 && !in_array($classroomId, $selectedClassroomIds, true)) {
+                    $selectedClassroomIds[] = $classroomId;
+                }
+            }
+        }
+        $selectedClassrooms = [];
+        foreach ($this->officialClassroomsPickerData() as $room) {
+            if (in_array((int)$room['id'], $selectedClassroomIds, true)) {
+                $selectedClassrooms[] = $room;
+            }
+        }
+        // قاعة محفوظة بالتقرير وحُذفت/خرجت من النطاق لاحقاً: أبقِ لقطتها إن بقيت محددة بالنموذج
+        if ($existing) {
+            $currentClassroomIds = array_map(fn($room) => (int)$room['id'], $selectedClassrooms);
+            foreach ((array)($existing->selected_classrooms_list ?? []) as $snapshotRoom) {
+                $snapshotId = (int)($snapshotRoom['id'] ?? 0);
+                if ($snapshotId > 0
+                    && in_array($snapshotId, $selectedClassroomIds, true)
+                    && !in_array($snapshotId, $currentClassroomIds, true)) {
+                    $selectedClassrooms[] = $snapshotRoom;
+                }
+            }
+        }
         $orgLine  = mb_substr(trim((string)($_POST['org_line'] ?? '')), 0, 190);
         if ($orgLine === '') {
             $orgLine = 'إدارة المعامل والوسائل التعليمية';
@@ -949,8 +1074,9 @@ class ReportsController extends Controller
             $campuses = array_merge($campuses, $_POST['campuses']);
         }
         $campuses = array_merge($campuses, $this->officialSplitList((string)($_POST['campuses_extra'] ?? '')));
-        // اختيار معمل يعبّي مقره تلقائياً حتى لو لم يُعلَّم يدوياً
+        // اختيار معمل أو قاعة يعبّي مقره تلقائياً حتى لو لم يُعلَّم يدوياً
         $campuses = array_merge($campuses, array_column($selectedLabs, 'campus'));
+        $campuses = array_merge($campuses, array_column($selectedClassrooms, 'campus'));
         $campuses = $this->officialDedupeList($campuses);
 
         // فريق العمل: مستخدمون مختارون (تُحفظ أسماؤهم) + أسماء حرة سطراً بسطر
@@ -1025,6 +1151,7 @@ class ReportsController extends Controller
                     'semester'  => $semester,
                     'campuses'  => implode('، ', $campuses),
                     'labs'      => method_exists($model, 'formatSelectedLabs') ? $model->formatSelectedLabs($selectedLabs) : '',
+                    'classrooms' => method_exists($model, 'formatSelectedClassrooms') ? $model->formatSelectedClassrooms($selectedClassrooms) : '',
                     'date_from' => $dateFrom ?? '',
                     'date_to'   => $dateTo ?? '',
                     'org_line'  => $orgLine,
@@ -1207,6 +1334,7 @@ class ReportsController extends Controller
             'campuses'   => $campuses,
             'labs'       => $workDetails,
             'selected_labs' => $selectedLabs,
+            'selected_classrooms' => $selectedClassrooms,
             'selected_tickets' => $selectedTickets,
             'org_line'   => $orgLine,
             'body'       => $body,

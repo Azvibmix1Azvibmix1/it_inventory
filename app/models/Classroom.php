@@ -766,6 +766,80 @@ class Classroom
         return $added;
     }
 
+    /**
+     * تطبيق حالة بند من جولة ميدانية على عنصر القاعة:
+     * - العنصر الموجود (بدون رقم تسلسلي، أو الوحيد من نوعه) تتحدث
+     *   حالته وملاحظاته بس؛ العدد والماركة والرقم التسلسلي وربط
+     *   نوع الجهاز ما تنمسح، لأن الجولة تفحص الحالة ولا تعدّ.
+     * - العنصر غير الموجود ينشأ بعدد افتراضي: كراسي الطلاب بعدد
+     *   سعة القاعة (أو 1)، وبقية البنود 1.
+     * - ملاحظة الجولة تنضاف بتاريخها مرة واحدة، فحفظ الجولة أكثر
+     *   من مرة ما يكرر نفس السطر.
+     */
+    public function applyInspectionStatus(
+        int $classroomId,
+        string $itemKey,
+        string $status,
+        string $note = '',
+        string $tourDate = ''
+    ): bool {
+        $itemKey = trim($itemKey);
+        if ($classroomId <= 0 || !in_array($itemKey, self::ITEM_TYPES, true)) {
+            return false;
+        }
+        $status = self::normalizeStatus($status);
+        $note = trim($note);
+        $segment = 'جولة ميدانية' . (trim($tourDate) !== '' ? ' ' . trim($tourDate) : '')
+            . ($note !== '' ? ': ' . $note : '');
+        try {
+            $sameType = [];
+            $noSerial = null;
+            foreach ($this->getItems($classroomId) as $item) {
+                if ((string)$item->item_type !== $itemKey) {
+                    continue;
+                }
+                $sameType[] = $item;
+                if (trim((string)($item->serial ?? '')) === '' && $noSerial === null) {
+                    $noSerial = $item;
+                }
+            }
+            $existing = $noSerial ?? (count($sameType) === 1 ? $sameType[0] : null);
+            if ($existing) {
+                $existingNotes = trim((string)($existing->notes ?? ''));
+                $mergedNotes = $existingNotes;
+                if (!str_contains($existingNotes, $segment)) {
+                    $mergedNotes = $existingNotes !== ''
+                        ? $existingNotes . "\n" . $segment
+                        : $segment;
+                }
+                // تحديث مباشر للحالة والملاحظات فقط، حتى لا يمس الحفظ
+                // العدد/الماركة/التسلسلي/ربط النوع الموجودة
+                $this->db->query("UPDATE classroom_items SET status = :status, notes = :notes
+                                  WHERE id = :id");
+                $this->db->bind(':status', $status);
+                $this->db->bind(':notes', $mergedNotes !== '' ? $mergedNotes : null);
+                $this->db->bind(':id', (int)$existing->id);
+                return (bool)$this->db->execute();
+            }
+            $quantity = 1;
+            if ($itemKey === 'student_chairs') {
+                $room = $this->getById($classroomId);
+                $capacity = (int)($room->capacity ?? 0);
+                $quantity = $capacity > 0 ? $capacity : 1;
+            }
+            $this->addItem($classroomId, [
+                'item_type' => $itemKey,
+                'quantity' => $quantity,
+                'status' => $status,
+                'notes' => $segment,
+            ]);
+            return true;
+        } catch (Throwable $e) {
+            error_log('[Classroom::applyInspectionStatus] ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /** كل العناصر مع بيانات قاعتها (للتصدير والطباعة)، مقيدة بالنطاق */
     public function getAllItemsWithClassroom(?array $allowedLocs = null): array
     {

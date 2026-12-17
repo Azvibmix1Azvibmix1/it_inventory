@@ -32,6 +32,7 @@ $canLicenses   = $logged && function_exists('featureLicensesEnabled') && feature
 $canDistMap    = $logged && (function_exists('can') ? can('device_types.view') : false);
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
+$canInspections = $canLabs || $canClassrooms;
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
 $canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
@@ -116,6 +117,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'licenses') === 0)   return t('section.licenses');
     if (strpos($k, 'labs') === 0)       return t('section.labs');
     if (strpos($k, 'classrooms') === 0) return t('section.classrooms');
+    if (strpos($k, 'inspections') === 0) return t('section.inspections');
     if (strpos($k, 'stocktake') === 0)  return t('section.stocktake');
     if (strpos($k, 'import') === 0)     return t('section.import');
     if (strpos($k, 'locations') === 0)  return t('section.locations');
@@ -525,6 +527,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </button>
       <?php endif; ?>
 
+      <?php if ($canInspections): ?>
+        <button class="rail-btn<?= activeClass('inspections') ?>" title="<?= t('nav.inspections') ?>" onclick="location.href='index.php?page=inspections/index'">
+          <i class="bi bi-clipboard2-check"></i>
+        </button>
+      <?php endif; ?>
+
       <?php if ($canStocktake): ?>
         <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick="location.href='index.php?page=stocktake/index'">
           <i class="bi bi-qr-code-scan"></i>
@@ -685,6 +693,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php if ($canClassrooms): ?>
           <a class="<?= activeClass('classrooms') ?>" href="index.php?page=classrooms/index" data-label="القاعات الدراسية تجهيزات بروجكتر سبورة كراسي classrooms">
             <div class="l"><i class="bi bi-door-open"></i><span><?= t('nav.classrooms') ?></span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if ($canInspections): ?>
+          <a class="<?= activeClass('inspections') ?>" href="index.php?page=inspections/index" data-label="الجولات الميدانية فحص دوري معامل قاعات مشرف inspections tours">
+            <div class="l"><i class="bi bi-clipboard2-check"></i><span><?= t('nav.inspections') ?></span></div>
           </a>
         <?php endif; ?>
 

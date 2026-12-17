@@ -50,6 +50,23 @@ if (is_array($selectedLabs)) {
         ];
     }
 }
+// لقطة القاعات المختارة مجمعة بالمقر (تقارير قديمة بدونها: لا قسم قاعات)
+$selectedClassrooms = $field('selected_classrooms_list', []);
+$classroomsByCampus = [];
+if (is_array($selectedClassrooms)) {
+    foreach ($selectedClassrooms as $snapshotRoom) {
+        $snapshotRoom = (array)$snapshotRoom;
+        $roomName = trim((string)($snapshotRoom['name'] ?? ''));
+        if ($roomName === '') {
+            continue;
+        }
+        $roomBuilding = trim((string)($snapshotRoom['building'] ?? ''));
+        $classroomsByCampus[trim((string)($snapshotRoom['campus'] ?? ''))][] = [
+            'name' => $roomBuilding !== '' ? $roomBuilding . ' - ' . $roomName : $roomName,
+            'capacity' => max(0, (int)($snapshotRoom['capacity'] ?? 0)),
+        ];
+    }
+}
 // تفاصيل العمل نص حر (عمود labs؛ بالتقارير القديمة كان يحمل المعامل/التفاصيل معاً)
 $workDetails = trim((string)$field('labs'));
 
@@ -193,6 +210,22 @@ if ($dateFrom !== '' && $dateTo !== '') {
         <ul>
           <?php foreach ($campusLabs as $lab): ?>
             <li><?= h($lab['name']) ?><?php if ($lab['devices_total'] > 0): ?> (<?= (int)$lab['devices_total'] ?> جهاز)<?php endif; ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!empty($classroomsByCampus)): ?>
+    <div class="scope">
+      <div class="scope-title">القاعات المشمولة:</div>
+      <?php foreach ($classroomsByCampus as $campusName => $campusRooms): ?>
+        <?php if ($campusName !== ''): ?>
+          <div class="campus-name"><?= h($campusName) ?>:</div>
+        <?php endif; ?>
+        <ul>
+          <?php foreach ($campusRooms as $room): ?>
+            <li><?= h($room['name']) ?><?php if ($room['capacity'] > 0): ?> (السعة <?= (int)$room['capacity'] ?> طالب)<?php endif; ?></li>
           <?php endforeach; ?>
         </ul>
       <?php endforeach; ?>
