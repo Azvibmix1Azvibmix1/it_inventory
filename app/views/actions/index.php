@@ -23,6 +23,7 @@ $moduleLabels = [
     'stocktake'   => [t('actions_mod_stocktake'), 'bg-warning-subtle text-warning-emphasis border'],
     'import'      => [t('actions_mod_import'), 'bg-secondary-subtle text-body border'],
     'inventory'   => [t('actions_mod_inventory'), 'bg-success-subtle text-success border'],
+    'inspections' => [t('actions_mod_inspections'), 'bg-primary-subtle text-primary border'],
 ];
 
 $actionLabels = [

@@ -451,6 +451,18 @@ $routes = [
   'classrooms/import_commit' => [ClassroomsController::class, 'importCommit'],
   'classrooms/import_clear'  => [ClassroomsController::class, 'importClear'],
 
+  // الجولات الميدانية الدورية (معامل وقاعات، أي موظف مخوّل)
+  'inspections'              => [InspectionsController::class, 'index'],
+  'inspections/index'        => [InspectionsController::class, 'index'],
+  'inspections/show'         => [InspectionsController::class, 'show'],
+  'inspections/create'       => [InspectionsController::class, 'create'],
+  'inspections/save'         => [InspectionsController::class, 'save'],
+  'inspections/finish'       => [InspectionsController::class, 'finish'],
+  'inspections/reopen'       => [InspectionsController::class, 'reopen'],
+  'inspections/delete'       => [InspectionsController::class, 'delete'],
+  'inspections/print'        => [InspectionsController::class, 'printTour'],
+  'inspections/export_excel' => [InspectionsController::class, 'exportExcel'],
+
   // بلاغ قاعة بالباركود (بريد جامعي + رمز، تذاكر فقط)
   'qr'              => [QrReportController::class, 'classroom'],
   'qr/classroom'    => [QrReportController::class, 'classroom'],

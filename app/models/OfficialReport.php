@@ -35,6 +35,7 @@ class OfficialReport
                 `campuses` TEXT NULL,
                 `labs` TEXT NULL,
                 `selected_labs` TEXT NULL,
+                `selected_classrooms` TEXT NULL,
                 `selected_tickets` TEXT NULL,
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
                 `body` TEXT NULL,
@@ -66,6 +67,7 @@ class OfficialReport
             // + مصدر الصورة المنسوخة من مرفق تذكرة (لمنع تكرار النسخ عند إعادة الحفظ)
             $laterColumns = [
                 ['official_reports', 'selected_labs', "ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`"],
+                ['official_reports', 'selected_classrooms', "ALTER TABLE `official_reports` ADD COLUMN `selected_classrooms` TEXT NULL AFTER `selected_labs`"],
                 ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` TEXT NULL AFTER `selected_labs`"],
                 ['official_report_photos', 'source_ticket_attachment_id', "ALTER TABLE `official_report_photos` ADD COLUMN `source_ticket_attachment_id` INT UNSIGNED NULL AFTER `sort_order`"],
             ];
@@ -99,7 +101,7 @@ class OfficialReport
 
     /**
      * نص خطاب رسمي جاهز حسب النوع (بدون التحية؛ صفحة الطباعة تضيفها).
-     * العناصر النائبة {semester} {campuses} {labs} {date_from} {date_to}
+     * العناصر النائبة {semester} {campuses} {labs} {classrooms} {date_from} {date_to}
      * تُستبدل من $vars إن وُجدت (نص أو مصفوفة)، وإلا تبقى فراغات مقروءة
      * بين قوسين مربعين ليكملها المستخدم يدوياً.
      */
@@ -138,6 +140,7 @@ class OfficialReport
             'semester'  => '[الفصل الدراسي]',
             'campuses'  => '[المقرات]',
             'labs'      => '[المعامل]',
+            'classrooms' => '[القاعات]',
             'date_from' => '[تاريخ البداية]',
             'date_to'   => '[تاريخ النهاية]',
         ];
@@ -176,12 +179,13 @@ class OfficialReport
         $q = trim((string)($filters['q'] ?? ''));
         if ($q !== '') {
             $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
-            $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3 OR r.labs LIKE :q4 OR r.selected_labs LIKE :q5)';
+            $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3 OR r.labs LIKE :q4 OR r.selected_labs LIKE :q5 OR r.selected_classrooms LIKE :q6)';
             $params[':q1'] = $like;
             $params[':q2'] = $like;
             $params[':q3'] = $like;
             $params[':q4'] = $like;
             $params[':q5'] = $like;
+            $params[':q6'] = $like;
         }
         $dateFrom = self::normalizeDate($filters['date_from'] ?? null);
         if ($dateFrom !== null) {
@@ -247,9 +251,9 @@ class OfficialReport
         try {
             $d = self::normalizeData($data);
             $this->db->query("INSERT INTO official_reports
-                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_tickets, org_line, body, team, created_by)
+                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_classrooms, selected_tickets, org_line, body, team, created_by)
                               VALUES
-                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_tickets, :org_line, :body, :team, :created_by)");
+                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_classrooms, :selected_tickets, :org_line, :body, :team, :created_by)");
             $this->bindData($d, true);
             $this->db->execute();
             return (int)$this->db->lastInsertId();
@@ -270,7 +274,7 @@ class OfficialReport
             $this->db->query("UPDATE official_reports SET
                                 type = :type, subject = :subject, semester = :semester,
                                 date_from = :date_from, date_to = :date_to,
-                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_tickets = :selected_tickets, org_line = :org_line,
+                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_classrooms = :selected_classrooms, selected_tickets = :selected_tickets, org_line = :org_line,
                                 body = :body, team = :team
                               WHERE id = :id");
             $this->bindData($d, false);
@@ -336,6 +340,7 @@ class OfficialReport
             'campuses'   => $source->campuses_list,
             'labs'       => (string)($source->labs ?? ''),
             'selected_labs' => $source->selected_labs_list ?? [],
+            'selected_classrooms' => $source->selected_classrooms_list ?? [],
             'selected_tickets' => $source->selected_tickets_list ?? [],
             'org_line'   => (string)$source->org_line,
             'body'       => (string)($source->body ?? ''),
@@ -481,6 +486,7 @@ class OfficialReport
         $row->campuses_list = self::decodeList($row->campuses ?? null);
         $row->team_list = self::decodeList($row->team ?? null);
         $row->selected_labs_list = self::normalizeSelectedLabs($row->selected_labs ?? null);
+        $row->selected_classrooms_list = self::normalizeSelectedClassrooms($row->selected_classrooms ?? null);
         $row->selected_tickets_list = self::normalizeSelectedTickets($row->selected_tickets ?? null);
         if (isset($row->photo_count)) {
             $row->photo_count = (int)$row->photo_count;
@@ -594,6 +600,86 @@ class OfficialReport
         $parts = [];
         foreach (self::groupSelectedLabs($value) as $campus => $labs) {
             $names = implode('، ', array_map(fn($lab) => $lab['name'], $labs));
+            $parts[] = $campus !== '' ? $campus . ': ' . $names : $names;
+        }
+        return implode('؛ ', $parts);
+    }
+
+    /**
+     * لقطة القاعات المختارة:
+     * [{id, name, campus, building, capacity, readiness}, ...]
+     * readiness نسبة جاهزية وقت الحفظ (0-100) أو null لقاعة بلا عناصر.
+     * تُحفظ كما كانت وقت إنشاء/تعديل التقرير حتى لو تغيرت القاعة لاحقاً.
+     */
+    public static function normalizeSelectedClassrooms($value): array
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+            if ($value === '') {
+                return [];
+            }
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($value)) {
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($value as $item) {
+            $item = is_object($item) ? (array)$item : $item;
+            if (!is_array($item)) {
+                continue;
+            }
+            $id = (int)($item['id'] ?? 0);
+            $name = mb_substr(trim((string)($item['name'] ?? '')), 0, 190);
+            $campus = mb_substr(trim((string)($item['campus'] ?? '')), 0, 190);
+            $building = mb_substr(trim((string)($item['building'] ?? '')), 0, 190);
+            if ($name === '') {
+                continue;
+            }
+            $key = $id > 0 ? 'id:' . $id : 'name:' . $campus . '|' . $building . '|' . $name;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $readiness = $item['readiness'] ?? null;
+            $out[] = [
+                'id' => $id,
+                'name' => $name,
+                'campus' => $campus,
+                'building' => $building,
+                'capacity' => max(0, (int)($item['capacity'] ?? 0)),
+                'readiness' => is_numeric($readiness)
+                    ? max(0, min(100, (int)round((float)$readiness)))
+                    : null,
+            ];
+            if (count($out) >= 500) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** تجميع لقطة القاعات حسب المقر مع الحفاظ على ترتيب ظهور المقرات */
+    public static function groupSelectedClassrooms($value): array
+    {
+        $groups = [];
+        foreach (self::normalizeSelectedClassrooms($value) as $room) {
+            $groups[$room['campus']][] = $room;
+        }
+        return $groups;
+    }
+
+    /** صياغة القاعات المختارة كنص لعنصر {classrooms} في قالب الخطاب */
+    public static function formatSelectedClassrooms($value): string
+    {
+        $parts = [];
+        foreach (self::groupSelectedClassrooms($value) as $campus => $rooms) {
+            $names = implode('، ', array_map(
+                fn($room) => $room['building'] !== '' ? $room['building'] . ' - ' . $room['name'] : $room['name'],
+                $rooms
+            ));
             $parts[] = $campus !== '' ? $campus . ': ' . $names : $names;
         }
         return implode('؛ ', $parts);
@@ -1242,6 +1328,7 @@ class OfficialReport
             'campuses'   => json_encode(self::normalizeList($data['campuses'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'labs'       => trim((string)$labs),
             'selected_labs' => json_encode(self::normalizeSelectedLabs($data['selected_labs'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
+            'selected_classrooms' => json_encode(self::normalizeSelectedClassrooms($data['selected_classrooms'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'selected_tickets' => json_encode(self::normalizeSelectedTickets($data['selected_tickets'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'org_line'   => mb_substr(trim((string)($data['org_line'] ?? '')), 0, 190),
             'body'       => trim((string)($data['body'] ?? '')),
@@ -1253,7 +1340,7 @@ class OfficialReport
     private function bindData(array $d, bool $withCreator): void
     {
         foreach (['type', 'subject', 'semester', 'date_from', 'date_to',
-                  'campuses', 'labs', 'selected_labs', 'selected_tickets', 'org_line', 'body', 'team'] as $field) {
+                  'campuses', 'labs', 'selected_labs', 'selected_classrooms', 'selected_tickets', 'org_line', 'body', 'team'] as $field) {
             $this->db->bind(':' . $field, $d[$field]);
         }
         if ($withCreator) {
