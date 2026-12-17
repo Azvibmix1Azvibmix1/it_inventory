@@ -6,6 +6,9 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
 if (!class_exists('Classroom') && defined('APPROOT') && is_file(APPROOT . '/models/Classroom.php')) {
     require_once APPROOT . '/models/Classroom.php';
 }
+if (!class_exists('Beneficiary') && defined('APPROOT') && is_file(APPROOT . '/models/Beneficiary.php')) {
+    require_once APPROOT . '/models/Beneficiary.php';
+}
 if (!class_exists('Ticket') && defined('APPROOT') && is_file(APPROOT . '/models/Ticket.php')) {
     require_once APPROOT . '/models/Ticket.php';
 }
@@ -21,6 +24,7 @@ class QrReportController extends Controller
     private $reporterModel;
     private $roomModel;
     private $ticketModel;
+    private $beneficiaryModel;
 
     /** مشاكل جاهزة: مفتاح ثابت => مفتاح لغة */
     public const PROBLEMS = [
@@ -38,6 +42,7 @@ class QrReportController extends Controller
         $this->reporterModel = new QrReporter();
         $this->roomModel = new Classroom();
         $this->ticketModel = new Ticket();
+        $this->beneficiaryModel = new Beneficiary();
     }
 
     private function render(array $data): void
@@ -57,6 +62,23 @@ class QrReportController extends Controller
             return null;
         }
         return $r;
+    }
+
+    /** هوية المبلّغ: واتساب أو بريد حسب القناة */
+    private function identityParts(string $identity, string $channel): array
+    {
+        return $channel === 'whatsapp_demo'
+            ? [$identity, '']
+            : ['', $identity];
+    }
+
+    private function renderBlocked($room, string $identity = ''): void
+    {
+        unset($_SESSION['qr_reporter'], $_SESSION['qr_pending']);
+        $this->render($this->pageData($room, 'email', [
+            'email' => $identity,
+            'error' => t('qr_msg_blocked'),
+        ]));
     }
 
     private function roomOr404(int $id)
@@ -92,6 +114,11 @@ class QrReportController extends Controller
         $room = $this->roomOr404((int)($_GET['id'] ?? 0));
         $reporter = $this->reporterSession();
         if ($reporter !== null) {
+            [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
+            if ($this->beneficiaryModel->isBlocked($wa, $em)) {
+                $this->renderBlocked($room);
+                return;
+            }
             // مسح قاعة ثانية وهو متحقق: التذكرة الجديدة لهذي القاعة
             $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
             $this->render($this->pageData($room, 'tickets', [
@@ -137,6 +164,14 @@ class QrReportController extends Controller
             }
             // وضع تجربة للعرض: بدون رسالة وبدون رمز، دخول مباشر لصفحة التذاكر
             $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
+            $beneficiary = $this->beneficiaryModel->enterFromQr($email, '', $name, (int)$room->id);
+            if ($beneficiary === null) {
+                $this->renderBlocked($room, $email);
+                return;
+            }
+            if ($name === '') {
+                $name = trim((string)($beneficiary->name ?? ''));
+            }
             $reporter = $this->reporterModel->upsertReporter($email, $email, 'whatsapp_demo', $name);
             unset($_SESSION['qr_pending']);
             if (session_status() === PHP_SESSION_ACTIVE) {
@@ -144,6 +179,7 @@ class QrReportController extends Controller
             }
             $_SESSION['qr_reporter'] = [
                 'id' => (int)($reporter->id ?? 0),
+                'beneficiary_id' => (int)($beneficiary->id ?? 0),
                 'email' => $email,
                 'channel' => 'whatsapp_demo',
                 'name' => $name,
@@ -167,6 +203,10 @@ class QrReportController extends Controller
             }
         }
 
+        if ($this->beneficiaryModel->isBlocked('', $email)) {
+            $this->renderBlocked($room, $email);
+            return;
+        }
         $limitError = $this->reporterModel->sendLimitError($email, QrReporter::clientIp());
         if ($limitError !== '') {
             $this->render($this->pageData($room, 'email', [
@@ -266,6 +306,12 @@ class QrReportController extends Controller
             return;
         }
 
+        [$wa, $em] = $this->identityParts($email, $channel);
+        $beneficiary = $this->beneficiaryModel->enterFromQr($wa, $em, '', (int)$room->id);
+        if ($beneficiary === null) {
+            $this->renderBlocked($room, $email);
+            return;
+        }
         $reporter = $this->reporterModel->upsertReporter($email, $channel === 'whatsapp_demo' ? $email : '', $channel);
         unset($_SESSION['qr_pending']);
         // جلسة جديدة بعد التحقق، وبدون أي صلاحية بالموقع غير التذاكر
@@ -274,8 +320,10 @@ class QrReportController extends Controller
         }
         $_SESSION['qr_reporter'] = [
             'id' => (int)($reporter->id ?? 0),
+            'beneficiary_id' => (int)($beneficiary->id ?? 0),
             'email' => $email,
             'channel' => $channel,
+            'name' => trim((string)($beneficiary->name ?? '')),
             'classroom_id' => (int)$room->id,
             'verified_at' => time(),
             'expires_at' => time() + 8 * 3600,
@@ -293,6 +341,11 @@ class QrReportController extends Controller
         }
         $roomId = (int)($_GET['id'] ?? $reporter['classroom_id'] ?? 0);
         $room = $this->roomOr404($roomId);
+        [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
+        if ($this->beneficiaryModel->isBlocked($wa, $em)) {
+            $this->renderBlocked($room);
+            return;
+        }
         $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
         $this->render($this->pageData($room, 'tickets', [
             'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
@@ -316,6 +369,11 @@ class QrReportController extends Controller
         }
         $room = $this->roomOr404((int)($_POST['classroom_id'] ?? $reporter['classroom_id'] ?? 0));
         verify_csrf('index.php?page=qr/tickets');
+        [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
+        if ($this->beneficiaryModel->isBlocked($wa, $em)) {
+            $this->renderBlocked($room);
+            return;
+        }
 
         $problem = (string)($_POST['problem'] ?? '');
         if (!isset(self::PROBLEMS[$problem])) {
@@ -349,12 +407,29 @@ class QrReportController extends Controller
             }
         } else {
             $fullDescription .= "\n" . t('qr_ticket_reporter_line', ['email' => (string)$reporter['email']]);
+            if (trim((string)($reporter['name'] ?? '')) !== '') {
+                $fullDescription .= "\n" . t('qr_ticket_name_line', ['name' => (string)$reporter['name']]);
+            }
             if ($phone !== '') {
                 $fullDescription .= "\n" . t('qr_ticket_phone_line', ['phone' => $phone]);
             }
         }
 
+        // مستفيد بدون حساب/صلاحية: ينشأ/يتحدث من هوية البلاغ ويرتبط بالتذكرة
+        $beneficiary = $this->beneficiaryModel->enterFromQr(
+            $isWhatsapp ? $phone : ($phone !== '' ? QrReporter::normalizeWhatsapp($phone) : ''),
+            $isWhatsapp ? '' : (string)$reporter['email'],
+            trim((string)($reporter['name'] ?? '')),
+            (int)$room->id
+        );
+        if ($beneficiary === null) {
+            $this->renderBlocked($room);
+            return;
+        }
+        $_SESSION['qr_reporter']['beneficiary_id'] = (int)$beneficiary->id;
+
         $ticketId = $this->ticketModel->add([
+            'beneficiary_id' => (int)$beneficiary->id,
             'created_by' => $this->reporterModel->systemUserId(),
             'classroom_id' => (int)$room->id,
             'places' => [['type' => 'classroom', 'id' => (int)$room->id]],

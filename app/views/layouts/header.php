@@ -39,6 +39,7 @@ $canReports    = $logged && (function_exists('can') ? can('reports.view') : fals
 $canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
+$canBeneficiaries = $logged && function_exists('can') && (can('users.view') || can('tickets.view'));
 
 // ===== Sidebar Badges (Global) =====
 if (!isset($openTicketsCount)) {
@@ -120,6 +121,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'locations') === 0)  return t('section.locations');
     if (strpos($k, 'actions') === 0)    return t('section.actions');
     if (strpos($k, 'reports') === 0)    return t('section.reports');
+    if (strpos($k, 'beneficiaries') === 0) return t('section.beneficiaries');
     if (strpos($k, 'users') === 0)      return t('section.users');
     if (strpos($k, 'roles') === 0)      return t('section.roles');
     if (strpos($k, 'settings') === 0)   return t('section.settings');
@@ -206,9 +208,10 @@ if ($canRequestsNav) {
 // ===== مجموعة الإدارة القابلة للطي في القائمة الجانبية =====
 $canRequests   = $canRequestsNav;
 $canActions    = $logged && (function_exists('can') ? can('reports.actions') : $canReports);
-$showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions;
+$showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions || $canBeneficiaries;
 $adminMenuActive = $showAdminMenu && (
   (isActive('users') && !isActive('users/profile'))
+  || isActive('beneficiaries')
   || isActive('roles')
   || isActive('actions')
 );
@@ -707,7 +710,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           <div class="menu-group<?= $adminMenuActive ? ' open has-active' : '' ?>" id="adminMenuGroup" data-admin-active="<?= $adminMenuActive ? '1' : '0' ?>">
             <button type="button" class="menu-group-toggle" id="adminMenuToggle"
                     aria-expanded="<?= $adminMenuActive ? 'true' : 'false' ?>" aria-controls="adminMenuItems"
-                    data-label="الإدارة المستخدمون طلبات التسجيل الصلاحيات سجل الإجراءات admin administration users requests roles permissions actions log">
+                    data-label="الإدارة المستخدمون المستفيدون طلبات التسجيل الصلاحيات سجل الإجراءات admin administration users beneficiaries requests roles permissions actions log">
               <div class="l">
                 <i class="bi bi-shield-lock"></i><span><?= t('nav.admin') ?></span>
                 <?php if ($adminMenuBadge > 0): ?>
@@ -726,6 +729,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                         <span class="badge bg-success ms-auto"><?= htmlspecialchars((string)$usersCount) ?></span>
                       <?php endif; ?>
                     </div>
+                  </a>
+                <?php endif; ?>
+
+                <?php if ($canBeneficiaries): ?>
+                  <a class="<?= activeClass('beneficiaries') ?>" href="index.php?page=beneficiaries/index" data-label="المستفيدون بلاغات الباركود beneficiaries">
+                    <div class="l"><i class="bi bi-person-heart"></i><span><?= t('nav.beneficiaries') ?></span></div>
                   </a>
                 <?php endif; ?>
 
