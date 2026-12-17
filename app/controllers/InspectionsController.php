@@ -650,8 +650,19 @@ class InspectionsController extends Controller
         $this->processSave(true);
     }
 
+    /** رد JSON لحفظ الدفعات من صفحة الجولة (جولات كبيرة) */
+    private function saveJson(bool $ok, array $extra = [], int $status = 200): void
+    {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(array_merge(['ok' => $ok], $extra), JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     private function processSave(bool $finishing): void
     {
+        $isAjax = !empty($_POST['ajax']);
+        $isPartial = !empty($_POST['partial']);
         $tourId = (int)($_POST['id'] ?? 0);
         if (!$this->requirePostCsrf($tourId > 0 ? 'inspections/show&id=' . $tourId : 'inspections/index')) {
             return;
@@ -663,23 +674,37 @@ class InspectionsController extends Controller
         $allItems = $this->tourModel->getItems($tourId);
         if (!$this->canEditTour($tour, $allItems)
             || ($finishing && !$this->canFinishTour($tour, $allItems))) {
+            if ($isAjax) {
+                $this->saveJson(false, ['message' => t('inspections_no_permission')], 403);
+            }
             flash('inspections_msg', t('inspections_no_permission'), 'alert alert-danger');
             redirect('index.php?page=inspections/show&id=' . $tourId);
             return;
         }
         $alreadyCompleted = (string)$tour->status === 'completed';
 
-        // المنسق واعتماده وملاحظات الجولة تنحفظ حتى بعد الإنهاء
-        $this->tourModel->updateMeta(
-            $tourId,
-            trim((string)($_POST['coordinator_name'] ?? '')),
-            !empty($_POST['coordinator_approved']),
-            trim((string)($_POST['notes'] ?? ''))
-        );
+        // كشف نقص الوصول: النموذج يرسل expected_items بأوله، فإذا وصلت
+        // بنود أقل منه فالخادم قصّ آخر الطلب (max_input_vars) ولا نكمل
+        // بصمت: نحفظ اللي وصل، ونوقف الإنهاء والبلاغات، وننبّه بوضوح.
+        // الحفظ العادي من الصفحة يمشي دفعات فما يوصل لهذا الحد أصلاً.
+        $postedItems = is_array($_POST['items'] ?? null) ? $_POST['items'] : [];
+        $expectedItems = isset($_POST['expected_items']) ? (int)$_POST['expected_items'] : null;
+        $truncated = $expectedItems !== null && count($postedItems) < $expectedItems;
 
-        $changedIds = [];
+        // المنسق واعتماده وملاحظات الجولة تنحفظ حتى بعد الإنهاء،
+        // بس إذا وصلت حقولها فعلاً (قصّ الطلب ممكن يشيلها من الآخر)
+        if (array_key_exists('coordinator_name', $_POST)) {
+            $this->tourModel->updateMeta(
+                $tourId,
+                trim((string)($_POST['coordinator_name'] ?? '')),
+                !empty($_POST['coordinator_approved']),
+                trim((string)($_POST['notes'] ?? ''))
+            );
+        }
+
+        $statusChangedIds = [];
         if (!$alreadyCompleted) {
-            $posted = is_array($_POST['items'] ?? null) ? $_POST['items'] : [];
+            $posted = $postedItems;
             $updates = [];
             foreach ($allItems as $item) {
                 $itemId = (int)$item->id;
@@ -694,22 +719,25 @@ class InspectionsController extends Controller
                     'notes'  => (string)($posted[$itemId]['notes'] ?? ''),
                 ];
             }
-            $changedIds = $this->tourModel->updateItems(
+            $result = $this->tourModel->updateItems(
                 $tourId,
                 $updates,
                 $this->currentUserId(),
                 $this->currentUserName()
             );
+            $statusChangedIds = $result['status_changed'] ?? [];
             $allItems = $this->tourModel->getItems($tourId);
 
-            // تطبيق حالات القاعات: عند الحفظ المتغيّر بس، وعند الإنهاء كل المفحوص
+            // تطبيق حالات القاعات على اللي تغيرت حالته بهذا الحفظ بس،
+            // حتى عند الإنهاء: إنهاء بدون تغيير ما يعيد كتابة الحالات،
+            // فإصلاح يدوي صار بين الحفظ والإنهاء ما ينمسح.
             foreach ($allItems as $item) {
                 if ((string)$item->place_type !== 'classroom'
                     || (string)$item->status === 'pending'
                     || !$this->itemEditable($item)) {
                     continue;
                 }
-                if (!$finishing && !in_array((int)$item->id, $changedIds, true)) {
+                if (!in_array((int)$item->id, $statusChangedIds, true)) {
                     continue;
                 }
                 $this->roomModel->applyInspectionStatus(
@@ -720,6 +748,37 @@ class InspectionsController extends Controller
                     (string)$tour->tour_date
                 );
             }
+        }
+
+        if ($truncated) {
+            // وصل جزء بس: اللي وصل انحفظ فوق، والباقي ما نفقده بصمت
+            if ($isAjax) {
+                $this->saveJson(false, [
+                    'truncated' => true,
+                    'message' => t('inspections_save_truncated', [
+                        'received' => count($postedItems),
+                        'expected' => (int)$expectedItems,
+                    ]),
+                ], 422);
+            }
+            flash('inspections_warn', t('inspections_save_truncated', [
+                'received' => count($postedItems),
+                'expected' => (int)$expectedItems,
+            ]), 'alert alert-warning');
+            redirect('index.php?page=inspections/show&id=' . $tourId);
+            return;
+        }
+
+        if ($isPartial && !$finishing) {
+            // دفعة من حفظ كبير: البلاغات والإنهاء بطلب أخير منفصل
+            if (!empty($_POST['last_batch']) && empty($_POST['create_tickets'])) {
+                flash('inspections_msg', t('inspections_saved'));
+            }
+            if ($isAjax) {
+                $this->saveJson(true, ['saved' => count($postedItems)]);
+            }
+            redirect('index.php?page=inspections/show&id=' . $tourId);
+            return;
         }
 
         if ($finishing && !$alreadyCompleted) {
@@ -743,7 +802,7 @@ class InspectionsController extends Controller
         }
 
         // بلاغات تلقائية للبنود اللي تحتاج متابعة
-        if (!empty($_POST['create_tickets'])) {
+        if (!empty($_POST['create_tickets']) && !$isPartial) {
             if (!function_exists('can') || !can('tickets.create')) {
                 flash('inspections_warn', t('inspections_ticket_no_permission'), 'alert alert-warning');
             } else {
@@ -768,6 +827,12 @@ class InspectionsController extends Controller
             }
         }
 
+        if ($isAjax) {
+            $this->saveJson(true, [
+                'saved' => count($postedItems),
+                'redirect' => 'index.php?page=inspections/show&id=' . $tourId,
+            ]);
+        }
         redirect('index.php?page=inspections/show&id=' . $tourId);
     }
 

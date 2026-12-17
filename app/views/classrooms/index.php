@@ -192,7 +192,7 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
                 'rooms' => count($block['rooms']),
                 'items' => (int)($block['items'] ?? 0),
             ]) ?>
-            <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['items'] ?? 0)) ?>
+            <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['readiness_items'] ?? $block['items'] ?? 0)) ?>
           </span>
         </div>
         <div class="table-responsive">
@@ -219,10 +219,10 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
                   </td>
                   <td><?= htmlspecialchars((string)($room->building ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
                   <td class="text-center"><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></td>
-                  <td class="text-center"><span class="badge bg-info-subtle text-info border"><?= (int)$room->items_total ?></span></td>
+                  <td class="text-center"><span class="badge bg-info-subtle text-info border"><?= Classroom::roomReadinessTotal($room) ?></span></td>
                   <td class="text-center" style="min-width:130px">
-                    <?= $readinessBadge((int)$room->readiness, (int)$room->items_total) ?>
-                    <?php if ((int)$room->items_total > 0): ?>
+                    <?= $readinessBadge((int)$room->readiness, Classroom::roomReadinessTotal($room)) ?>
+                    <?php if (Classroom::roomReadinessTotal($room) > 0): ?>
                       <div class="progress mt-1" style="height:6px">
                         <div class="progress-bar <?= (int)$room->readiness >= 90 ? 'bg-success' : ((int)$room->readiness >= 60 ? 'bg-warning' : 'bg-danger') ?>"
                              role="progressbar" style="width:<?= (int)$room->readiness ?>%"

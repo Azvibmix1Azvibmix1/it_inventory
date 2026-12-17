@@ -12,6 +12,15 @@ $departments = $data['departments'] ?? [];
 $completed  = (string)$tour->status === 'completed';
 $checklistLocked = !$canEdit || $completed;
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+// عدد البنود القابلة للتعديل، يرسل بأول النموذج عشان السيرفر يكشف
+// لو قصّ الخادم آخر الطلب (max_input_vars) بجولة كبيرة
+$expectedItems = 0;
+foreach ($places as $placeRow) {
+    $placeEditableRow = $canEdit && !empty($data[$placeRow['place_type'] === 'lab' ? 'edit_lab' : 'edit_classroom']);
+    if (!$checklistLocked && $placeEditableRow) {
+        $expectedItems += count($placeRow['items']);
+    }
+}
 $statusBtn = [
     'pending'           => 'btn-outline-secondary',
     'working'           => 'btn-outline-success',
@@ -54,6 +63,7 @@ $statusBtn = [
           · <span class="text-danger fw-bold"><?= t('inspections_bad_count', ['count' => (int)$data['items_bad']]) ?></span>
         <?php endif; ?>
       </div>
+      <div class="small text-muted mt-1"><?= t('inspections_readiness_note') ?></div>
       <div class="progress mt-2" style="height:12px;max-width:520px">
         <div class="progress-bar <?= (int)$data['progress'] >= 100 ? 'bg-success' : 'bg-primary' ?>"
              role="progressbar" style="width:<?= (int)$data['progress'] ?>%"
@@ -89,9 +99,12 @@ $statusBtn = [
     <div class="alert alert-success"><i class="bi bi-check2-circle"></i> <?= t('inspections_completed_hint') ?></div>
   <?php endif; ?>
 
-  <form method="POST" action="index.php?page=inspections/save" id="insp-form">
+  <form method="POST" action="index.php?page=inspections/save" id="insp-form"
+        data-saving-batch="<?= $h(t('inspections_saving_batch')) ?>"
+        data-save-batch-failed="<?= $h(t('inspections_save_batch_failed')) ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="id" value="<?= (int)$tour->id ?>">
+    <input type="hidden" name="expected_items" value="<?= (int)$expectedItems ?>">
 
     <?php if (empty($places)): ?>
       <div class="cardx p-5 text-center text-muted">
@@ -104,7 +117,7 @@ $statusBtn = [
       $placeEditable = $canEdit && !empty($data[$place['place_type'] === 'lab' ? 'edit_lab' : 'edit_classroom']);
       $itemLocked = $checklistLocked || !$placeEditable;
     ?>
-    <div class="cardx p-3 mb-3">
+    <div class="cardx p-3 mb-3 insp-place">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
         <h5 class="fw-bold mb-0">
           <i class="bi <?= $place['place_type'] === 'lab' ? 'bi-easel2' : 'bi-door-open' ?> text-primary"></i>
@@ -217,7 +230,7 @@ $statusBtn = [
 
     <div class="insp-actions cardx p-3 mb-4">
       <div class="d-flex flex-wrap gap-2">
-        <button type="submit" class="btn btn-primary btn-lg flex-fill">
+        <button type="submit" class="btn btn-primary btn-lg flex-fill" id="insp-save">
           <i class="bi bi-save"></i> <?= t('inspections_save_progress') ?>
         </button>
         <?php if (!$completed && $canFinish): ?>
@@ -230,6 +243,8 @@ $statusBtn = [
         <?php endif; ?>
       </div>
     </div>
+    <div class="alert alert-info d-none" id="insp-save-progress" role="status"></div>
+    <div class="alert alert-danger d-none" id="insp-save-error" role="alert"></div>
     <?php endif; ?>
   </form>
 
@@ -275,6 +290,164 @@ $statusBtn = [
     if (!window.confirm(message)) {
       event.preventDefault();
     }
+  });
+})();
+
+// حفظ الجولات الكبيرة على دفعات مكان مكان، عشان حد max_input_vars
+// بالخادم ما يقص آخر الطلب بصمت. الجولات الصغيرة تحفظ عادي.
+(function () {
+  var form = document.getElementById('insp-form');
+  if (!form || !window.fetch || !window.FormData) return;
+  var BATCH_ITEMS = 100;
+  var progressBox = document.getElementById('insp-save-progress');
+  var errorBox = document.getElementById('insp-save-error');
+
+  function enabledItems() {
+    var items = [];
+    form.querySelectorAll('.insp-place').forEach(function (place) {
+      var placeItems = [];
+      place.querySelectorAll('.insp-status:checked').forEach(function (radio) {
+        if (radio.disabled) return;
+        var match = radio.name.match(/^items\[(\d+)\]\[status\]$/);
+        if (!match) return;
+        var notes = place.querySelector('input[name="items[' + match[1] + '][notes]"]');
+        placeItems.push({
+          id: match[1],
+          status: radio.value,
+          notes: notes && !notes.disabled ? notes.value : ''
+        });
+      });
+      if (placeItems.length) items.push(placeItems);
+    });
+    return items;
+  }
+
+  function baseData() {
+    var data = new FormData();
+    form.querySelectorAll('input[type="hidden"]').forEach(function (input) {
+      if (input.name && input.name !== 'expected_items') data.append(input.name, input.value);
+    });
+    var coordinator = document.getElementById('insp-coordinator-name');
+    if (coordinator) data.append('coordinator_name', coordinator.value);
+    var approved = document.getElementById('insp-coordinator-approved');
+    if (approved && approved.checked) data.append('coordinator_approved', '1');
+    var notes = document.getElementById('insp-notes');
+    if (notes) data.append('notes', notes.value);
+    return data;
+  }
+
+  function post(url, data) {
+    return fetch(url, {
+      method: 'POST',
+      body: data,
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var json = null;
+        try { json = JSON.parse(text); } catch (e) { json = null; }
+        if (!json || !json.ok) {
+          throw new Error(json && json.message ? json.message : 'save_failed');
+        }
+        return json;
+      });
+    });
+  }
+
+  var lastSubmitterId = '';
+  form.querySelectorAll('button[type="submit"]').forEach(function (btn) {
+    btn.addEventListener('click', function () { lastSubmitterId = btn.id || ''; });
+  });
+
+  form.addEventListener('submit', function (event) {
+    var places = enabledItems();
+    var totalItems = places.reduce(function (sum, place) { return sum + place.length; }, 0);
+    if (totalItems <= 120) return; // جولة صغيرة: حفظ عادي بطلب واحد
+    event.preventDefault();
+
+    var finishing = (event.submitter && event.submitter.id === 'insp-finish')
+      || lastSubmitterId === 'insp-finish';
+    var createTickets = document.getElementById('insp-create-tickets');
+    var wantTickets = !!(createTickets && createTickets.checked && !createTickets.disabled);
+    var department = document.getElementById('insp-department');
+
+    var batches = [];
+    var current = [];
+    var currentCount = 0;
+    places.forEach(function (place) {
+      if (currentCount > 0 && currentCount + place.length > BATCH_ITEMS) {
+        batches.push(current);
+        current = [];
+        currentCount = 0;
+      }
+      current = current.concat(place);
+      currentCount += place.length;
+    });
+    if (current.length) batches.push(current);
+
+    var buttons = form.querySelectorAll('button[type="submit"]');
+    buttons.forEach(function (btn) { btn.disabled = true; });
+    if (errorBox) errorBox.classList.add('d-none');
+    if (progressBox) progressBox.classList.remove('d-none');
+
+    var chain = Promise.resolve();
+    batches.forEach(function (batch, index) {
+      chain = chain.then(function () {
+        if (progressBox) {
+          progressBox.textContent = form.dataset.savingBatch
+            .replace('{batch}', index + 1).replace('{total}', batches.length);
+        }
+        var data = baseData();
+        data.append('ajax', '1');
+        data.append('partial', '1');
+        data.append('expected_items', String(batch.length));
+        if (index === batches.length - 1 && !finishing && !wantTickets) {
+          data.append('last_batch', '1');
+        }
+        batch.forEach(function (item) {
+          data.append('items[' + item.id + '][status]', item.status);
+          data.append('items[' + item.id + '][notes]', item.notes);
+        });
+        return post('index.php?page=inspections/save', data).catch(function (err) {
+          err.batch = index + 1;
+          throw err;
+        });
+      });
+    });
+
+    chain.then(function () {
+      if (!finishing && !wantTickets) {
+        window.location.href = 'index.php?page=inspections/show&id=' +
+          encodeURIComponent(form.querySelector('input[name="id"]').value);
+        return null;
+      }
+      // طلب أخير صغير: الإنهاء و/أو البلاغات، بدون بنود
+      var data = baseData();
+      data.append('ajax', '1');
+      data.append('expected_items', '0');
+      if (wantTickets) {
+        data.append('create_tickets', '1');
+        if (department) data.append('ticket_department', department.value);
+      }
+      return post(finishing ? 'index.php?page=inspections/finish' : 'index.php?page=inspections/save', data)
+        .then(function (json) {
+          window.location.href = json.redirect ||
+            ('index.php?page=inspections/show&id=' +
+             encodeURIComponent(form.querySelector('input[name="id"]').value));
+        });
+    }).catch(function (err) {
+      buttons.forEach(function (btn) { btn.disabled = false; });
+      if (progressBox) progressBox.classList.add('d-none');
+      if (errorBox) {
+        errorBox.textContent = err && err.message && err.message !== 'save_failed'
+          ? err.message
+          : form.dataset.saveBatchFailed
+              .replace('{batch}', (err && err.batch) || 1)
+              .replace('{total}', batches.length);
+        errorBox.classList.remove('d-none');
+        errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
   });
 })();
 </script>

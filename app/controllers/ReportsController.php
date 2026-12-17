@@ -452,8 +452,11 @@ class ReportsController extends Controller
                 if ($id <= 0 || $name === '') {
                     continue;
                 }
-                $itemsTotal = max(0, (int)($this->extractField($room, 'items_total') ?? 0));
-                $workingItems = max(0, (int)($this->extractField($room, 'working_items') ?? 0));
+                // الجاهزية على عناصر التجهيز بس، بنود الجولة برا النسبة
+                $itemsTotal = max(0, (int)($this->extractField($room, 'readiness_total')
+                    ?? $this->extractField($room, 'items_total') ?? 0));
+                $workingItems = max(0, (int)($this->extractField($room, 'readiness_working')
+                    ?? $this->extractField($room, 'working_items') ?? 0));
                 $rooms[] = [
                     'id' => $id,
                     'name' => $name,
