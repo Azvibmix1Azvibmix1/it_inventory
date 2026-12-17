@@ -17,10 +17,6 @@ storage/tickets/*
 !storage/tickets/.gitkeep
 !storage/tickets/.htaccess
 !storage/tickets/index.html
-storage/fun/*
-!storage/fun/.gitkeep
-!storage/fun/.htaccess
-!storage/fun/index.html
 # نسخ قاعدة البيانات لا تُرفع إلى المستودع
 *.sql
 backup_*
