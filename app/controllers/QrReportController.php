@@ -89,7 +89,7 @@ class QrReportController extends Controller
             $this->render(['step' => 'not_found', 'room' => null]);
             exit;
         }
-        $room->readiness = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
+        $room->readiness = Classroom::roomReadiness($room);
         return $room;
     }
 

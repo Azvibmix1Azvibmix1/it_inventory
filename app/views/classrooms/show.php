@@ -41,7 +41,7 @@ $placeParts = array_filter([
         <div class="small text-muted mt-1"><?= nl2br(htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8')) ?></div>
       <?php endif; ?>
       <div class="small text-muted mt-1"><?= t('classrooms_readiness_hint') ?></div>
-      <?php if ((int)$room->items_total > 0): ?>
+      <?php if (Classroom::roomReadinessTotal($room) > 0): ?>
         <div class="progress mt-2" style="height:8px;max-width:420px">
           <div class="progress-bar <?= (int)$room->readiness >= 90 ? 'bg-success' : ((int)$room->readiness >= 60 ? 'bg-warning' : 'bg-danger') ?>"
                role="progressbar" style="width:<?= (int)$room->readiness ?>%"

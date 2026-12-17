@@ -333,18 +333,22 @@ class InspectionTour
 
     /**
      * حفظ جماعي لحالات/ملاحظات بنود: $updates = [item_id => ['status'=>, 'notes'=>]]
-     * يحدّث المتغيّر فقط، ويسجّل مين فحص ومتى. يعيد معرفات البنود المتغيرة.
+     * يحدّث المتغيّر فقط، ويسجّل مين فحص ومتى.
+     * يعيد ['changed'=>كل المتغير, 'status_changed'=>اللي تغيرت حالته فعلاً]
+     * عشان تطبيق حالات القاعات يصير على المتغير بهذا الحفظ بس،
+     * وما يدهس إصلاحاً يدوياً صار بعد حفظ سابق.
      */
     public function updateItems(int $tourId, array $updates, int $checkedBy, string $checkedByName): array
     {
         if ($updates === []) {
-            return [];
+            return ['changed' => [], 'status_changed' => []];
         }
         $current = [];
         foreach ($this->getItems($tourId) as $item) {
             $current[(int)$item->id] = $item;
         }
         $changed = [];
+        $statusChanged = [];
         foreach ($updates as $itemId => $update) {
             $itemId = (int)$itemId;
             if (!isset($current[$itemId])) {
@@ -377,11 +381,14 @@ class InspectionTour
                 $this->db->bind(':tour_id', $tourId);
                 $this->db->execute();
                 $changed[] = $itemId;
+                if ((string)$old->status !== $status) {
+                    $statusChanged[] = $itemId;
+                }
             } catch (Throwable $e) {
                 error_log('[InspectionTour::updateItems] ' . $e->getMessage());
             }
         }
-        return $changed;
+        return ['changed' => $changed, 'status_changed' => $statusChanged];
     }
 
     /** حفظ اسم المنسق واعتماده وملاحظات الجولة */

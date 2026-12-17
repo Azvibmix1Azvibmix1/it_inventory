@@ -634,7 +634,7 @@ $statusOptions = [
             </div>
             <div class="alert alert-danger py-2 small mb-2">
               <i class="bi bi-exclamation-octagon ms-1"></i>
-              <?= t('specs_merge_warning', ['names' => implode('، ', array_map(fn($c) => (string)($c->name ?? ('#' . (int)($c->id ?? 0))), $gCards))]) ?>
+              <?= t('specs_merge_warning', ['names' => implode('، ', array_map(fn($c) => h((string)($c->name ?? ('#' . (int)($c->id ?? 0)))), $gCards))]) ?>
             </div>
             <div class="table-responsive">
               <table class="table table-sm tablex mb-2 align-middle">
@@ -1009,7 +1009,7 @@ $statusOptions = [
     var keeperSel = document.getElementById('manualMergeKeeper');
     var idsBox = document.getElementById('manualMergeIds');
     var countEl = document.getElementById('manualMergeCount');
-    var countTpl = <?= json_encode(t('specs_merge_selected'), JSON_UNESCAPED_UNICODE) ?>;
+    var countTpl = <?= json_encode(t('specs_merge_selected'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     window.confirmSpecMerge = function (mergeForm) {
       var keeperName = '';
       var checked = mergeForm.querySelector('input[name="keeper_id"]:checked');
@@ -1018,7 +1018,7 @@ $statusOptions = [
         var sel = mergeForm.querySelector('select[name="keeper_id"]');
         if (sel && sel.selectedIndex >= 0) keeperName = sel.options[sel.selectedIndex].textContent;
       }
-      var tpl = <?= json_encode(t('specs_merge_confirm'), JSON_UNESCAPED_UNICODE) ?>;
+      var tpl = <?= json_encode(t('specs_merge_confirm'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
       return confirm(tpl.replace('{keeper}', keeperName || '—'));
     };
     if (!form) return;

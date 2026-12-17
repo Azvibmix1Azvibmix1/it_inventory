@@ -21,6 +21,13 @@ class Classroom
         'lighting',
     ];
 
+    /**
+     * بنود جولة فقط (نظافة/تكييف/إضاءة): تنفحص وتنحفظ كعناصر،
+     * لكنها مو تجهيزات فما تدخل نسبة الجاهزية. كذا أول جولة
+     * ما تغيّر النسبة بس لأنها أضافت هذي البنود للقاعة.
+     */
+    public const TOUR_ONLY_ITEMS = ['cleanliness', 'air_conditioning', 'lighting'];
+
     /** قالب التجهيز القياسي: [نوع العنصر, العدد الافتراضي] */
     public const TEMPLATE = [
         ['teacher_computer', 1],
@@ -143,6 +150,33 @@ class Classroom
         return (int)round(max(0, min($workingItems, $totalItems)) * 100 / $totalItems);
     }
 
+    /** هل هذا العنصر بند جولة فقط ما يدخل نسبة الجاهزية؟ */
+    public static function isTourOnlyItem(string $itemType): bool
+    {
+        return in_array(trim($itemType), self::TOUR_ONLY_ITEMS, true);
+    }
+
+    /**
+     * جاهزية قاعة من صفها: الأساس عناصر التجهيز بس
+     * (readiness_total/readiness_working)، وبنود الجولة برا الحساب.
+     * صفوف قديمة بدون هذي الحقول ترجع لمجموع العناصر.
+     */
+    public static function roomReadiness($room): int
+    {
+        $total = isset($room->readiness_total)
+            ? (int)$room->readiness_total : (int)($room->items_total ?? 0);
+        $working = isset($room->readiness_working)
+            ? (int)$room->readiness_working : (int)($room->working_items ?? 0);
+        return self::readiness($working, $total);
+    }
+
+    /** عدد عناصر التجهيز اللي تنحسب عليها الجاهزية */
+    public static function roomReadinessTotal($room): int
+    {
+        return isset($room->readiness_total)
+            ? (int)$room->readiness_total : (int)($room->items_total ?? 0);
+    }
+
     /**
      * كل القاعات مع مجاميع عناصرها، مقيدة بنطاق المواقع:
      * $allowedLocs = null كل المواقع (يشمل وضع «عهدتي فقط» مثل المعامل،
@@ -175,6 +209,8 @@ class Classroom
                        COUNT(i.id) AS items_total,
                        COALESCE(SUM(i.quantity), 0) AS quantity_total,
                        COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END), 0) AS working_items,
+                       COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END), 0) AS readiness_total,
+                       COALESCE(SUM(CASE WHEN i.status = 'working' AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END), 0) AS readiness_working,
                        COALESCE(SUM(CASE WHEN i.status = 'needs_maintenance' THEN 1 ELSE 0 END), 0) AS maintenance_items,
                        COALESCE(SUM(CASE WHEN i.status = 'missing' THEN 1 ELSE 0 END), 0) AS missing_items,
                        COALESCE(SUM(CASE WHEN i.status = 'damaged' THEN 1 ELSE 0 END), 0) AS damaged_items
@@ -219,7 +255,9 @@ class Classroom
                                  COUNT(i.id) AS items_count,
                                  COUNT(i.id) AS items_total,
                                  COALESCE(SUM(i.quantity), 0) AS quantity_total,
-                                 COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END), 0) AS working_items
+                                 COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END), 0) AS working_items,
+                                 COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END), 0) AS readiness_total,
+                                 COALESCE(SUM(CASE WHEN i.status = 'working' AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END), 0) AS readiness_working
                           FROM classrooms c
                           LEFT JOIN classroom_items i ON i.classroom_id = c.id
                           WHERE c.id = :id GROUP BY c.id LIMIT 1");
@@ -447,14 +485,16 @@ class Classroom
         try {
             $this->db->query("SELECT c.id AS classroom_id, c.location_id,
                                      COUNT(i.id) AS items_total,
-                                     COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END),0) AS working_items
+                                     COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END),0) AS working_items,
+                                     COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END),0) AS readiness_total,
+                                     COALESCE(SUM(CASE WHEN i.status = 'working' AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END),0) AS readiness_working
                               FROM classrooms c LEFT JOIN classroom_items i ON i.classroom_id = c.id
                               WHERE c.location_id IS NOT NULL
                               GROUP BY c.id, c.location_id");
             foreach ($this->db->resultSet() ?: [] as $r) {
                 $out[(int)$r->location_id] = [
                     'classroom_id' => (int)$r->classroom_id,
-                    'readiness' => self::readiness((int)$r->working_items, (int)$r->items_total),
+                    'readiness' => self::roomReadiness($r),
                     'items_total' => (int)$r->items_total,
                 ];
             }

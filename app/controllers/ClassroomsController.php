@@ -176,13 +176,14 @@ class ClassroomsController extends Controller
                    'maintenance' => 0, 'missing' => 0, 'damaged' => 0,
                    'working' => 0, 'readiness' => 0];
         foreach ($rooms as $room) {
-            $room->readiness = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
+            $room->readiness = Classroom::roomReadiness($room);
             $totals['rooms']++;
-            if ((int)$room->items_total > 0 && $room->readiness >= 90) {
+            if (Classroom::roomReadinessTotal($room) > 0 && $room->readiness >= 90) {
                 $totals['ready_rooms']++;
             }
-            $totals['items']       += (int)$room->items_total;
-            $totals['working']     += (int)$room->working_items;
+            // مجاميع الجاهزية على عناصر التجهيز بس، بنود الجولة برا النسبة
+            $totals['items']       += Classroom::roomReadinessTotal($room);
+            $totals['working']     += (int)($room->readiness_working ?? $room->working_items);
             $totals['maintenance'] += (int)$room->maintenance_items;
             $totals['missing']     += (int)$room->missing_items;
             $totals['damaged']     += (int)$room->damaged_items;
@@ -192,13 +193,13 @@ class ClassroomsController extends Controller
         if ($readiness !== '') {
             $rooms = array_values(array_filter($rooms, function ($room) use ($readiness) {
                 if ($readiness === 'ready') {
-                    return (int)$room->items_total > 0 && $room->readiness >= 90;
+                    return Classroom::roomReadinessTotal($room) > 0 && $room->readiness >= 90;
                 }
                 if ($readiness === 'empty') {
-                    return (int)$room->items_total === 0;
+                    return Classroom::roomReadinessTotal($room) === 0;
                 }
-                // attention: فيها عناصر ناقصة/تالفة/تحتاج صيانة أو جاهزيتها منخفضة
-                return (int)$room->items_total > 0 && $room->readiness < 90;
+                // attention: جاهزية تجهيزاتها منخفضة
+                return Classroom::roomReadinessTotal($room) > 0 && $room->readiness < 90;
             }));
         }
 
@@ -207,10 +208,11 @@ class ClassroomsController extends Controller
             $c = trim((string)($room->campus ?? '')) !== '' ? (string)$room->campus : t('classrooms_no_campus');
             $byCampus[$c]['rooms'][] = $room;
             $byCampus[$c]['items']   = ($byCampus[$c]['items'] ?? 0) + (int)$room->items_total;
-            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + (int)$room->working_items;
+            $byCampus[$c]['readiness_items']   = ($byCampus[$c]['readiness_items'] ?? 0) + Classroom::roomReadinessTotal($room);
+            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + (int)($room->readiness_working ?? $room->working_items);
         }
         foreach ($byCampus as $c => $block) {
-            $byCampus[$c]['readiness'] = Classroom::readiness($block['working'], $block['items']);
+            $byCampus[$c]['readiness'] = Classroom::readiness($block['working'], $block['readiness_items'] ?? $block['items']);
         }
 
         $this->view('classrooms/index', [
@@ -231,7 +233,7 @@ class ClassroomsController extends Controller
         if (!$room) {
             return;
         }
-        $room->readiness = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
+        $room->readiness = Classroom::roomReadiness($room);
         $this->view('classrooms/show', [
             'room'  => $room,
             'items' => $this->roomModel->getItems($id),
@@ -569,10 +571,10 @@ class ClassroomsController extends Controller
         $rooms = $this->roomModel->getAll($q, $campus, $allowed);
         $keepIds = [];
         foreach ($rooms as $room) {
-            $pct = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
-            if ($readiness === 'ready' && !((int)$room->items_total > 0 && $pct >= 90)) continue;
-            if ($readiness === 'empty' && (int)$room->items_total !== 0) continue;
-            if ($readiness === 'attention' && !((int)$room->items_total > 0 && $pct < 90)) continue;
+            $pct = Classroom::roomReadiness($room);
+            if ($readiness === 'ready' && !(Classroom::roomReadinessTotal($room) > 0 && $pct >= 90)) continue;
+            if ($readiness === 'empty' && Classroom::roomReadinessTotal($room) !== 0) continue;
+            if ($readiness === 'attention' && !(Classroom::roomReadinessTotal($room) > 0 && $pct < 90)) continue;
             $keepIds[(int)$room->id] = $pct;
         }
 
@@ -755,10 +757,12 @@ class ClassroomsController extends Controller
             }
             if (!empty($r->id)) {
                 $byCampus[$c]['rooms'][$roomKey]['items'][] = $r;
-                // الجاهزية بالعناصر: كل صف عنصر بوزن واحد مهما كان عدده
-                $totals['items']++;
-                if ((string)$r->status === 'working') {
-                    $totals['working']++;
+                // الجاهزية بعناصر التجهيز بس: بنود الجولة (نظافة/تكييف/إضاءة) برا النسبة
+                if (!Classroom::isTourOnlyItem((string)($r->item_type ?? ''))) {
+                    $totals['items']++;
+                    if ((string)$r->status === 'working') {
+                        $totals['working']++;
+                    }
                 }
             }
             $roomsSeen[$roomKey] = true;
@@ -939,6 +943,10 @@ class ClassroomsController extends Controller
             'طاولات وكراسي' => 'student_chairs',
             'البروجيكتر' => 'projector', 'البروجكتر' => 'projector',
             'السبورة' => 'board', 'السبوره' => 'board',
+            'ستارة العرض' => 'projection_screen', 'ستاره العرض' => 'projection_screen',
+            'ستارة عرض' => 'projection_screen', 'ستاره عرض' => 'projection_screen',
+            'كمبيوتر المعلم' => 'teacher_computer', 'كمبيوتر معلم' => 'teacher_computer',
+            'حاسب المعلم' => 'teacher_computer', 'حاسب معلم' => 'teacher_computer',
             'الملاحظات' => 'notes', 'ملاحظات' => 'notes',
         ];
         $headerMap = [];
@@ -1019,6 +1027,8 @@ class ClassroomsController extends Controller
             'student_chairs' => ['student_chairs', 'طاولات وكراسي الطلاب'],
             'projector' => ['projector', 'البروجيكتر'],
             'board' => ['board', 'السبورة'],
+            'projection_screen' => ['projection_screen', 'ستارة العرض'],
+            'teacher_computer' => ['teacher_computer', 'كمبيوتر المعلم'],
         ];
         $colByField = array_flip($colMap);
         $rooms = [];
@@ -1084,8 +1094,14 @@ class ClassroomsController extends Controller
                     'preserve_quantity' => true,
                 ];
             }
-            // ستارة العرض المقطوعة من الملاحظات عنصر ستارة تالف
+            // ستارة العرض المقطوعة من الملاحظات عنصر ستارة تالف،
+            // إلا إذا عمود ستارة العرض موجود فحالته هي المعتمدة والملاحظة تنضاف له
             if ($note !== '' && (str_contains($noteNorm, 'ستاره العرض')
+                || str_contains($noteNorm, 'ستاره عرض'))
+                && isset($items['projection_screen|'])) {
+                $items['projection_screen|']['notes'] = mb_substr(
+                    $items['projection_screen|']['notes'] . ' — ' . $note, 0, 2000);
+            } elseif ($note !== '' && (str_contains($noteNorm, 'ستاره العرض')
                 || str_contains($noteNorm, 'ستاره عرض'))) {
                 $items['projection_screen|'] = [
                     'item_type' => 'projection_screen', 'quantity' => 1,
