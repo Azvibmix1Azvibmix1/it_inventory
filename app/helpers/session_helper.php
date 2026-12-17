@@ -56,6 +56,10 @@ function flash($name = '', $message = '', $class = 'alert alert-success')
  */
 function redirect($location)
 {
+  // الروابط القديمة index.php?page=... تتحوّل للنظيفة تلقائياً
+  if (function_exists('cleanLegacyUrl')) {
+    $location = cleanLegacyUrl((string) $location);
+  }
   header('Location: ' . $location);
   exit;
 }

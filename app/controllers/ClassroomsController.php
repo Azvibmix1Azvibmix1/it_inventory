@@ -721,14 +721,11 @@ class ClassroomsController extends Controller
             $campus = trim((string)($_GET['campus'] ?? ''));
             $rooms = $this->roomModel->getAll($q, $campus, $this->allowedLocs());
         }
-        // رابط مطلق يفتحه جوال المعلم: URLROOT من الإعدادات، وإلا من الطلب الحالي
-        $base = defined('URLROOT') && trim((string)URLROOT) !== ''
-            ? rtrim((string)URLROOT, '/')
-            : ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://')
-                . (string)($_SERVER['HTTP_HOST'] ?? 'localhost')
-                . rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/');
+        // رابط مطلق نظيف يفتحه جوال المعلم: من URLROOT (بدون /public)
         foreach ($rooms as $room) {
-            $room->qr_url = $base . '/index.php?page=qr/classroom&id=' . (int)$room->id;
+            $room->qr_url = function_exists('absoluteUrl')
+                ? absoluteUrl('qr/classroom', ['id' => (int)$room->id])
+                : rtrim((string)(defined('URLROOT') ? URLROOT : ''), '/') . '/index.php?page=qr/classroom&id=' . (int)$room->id;
         }
         $this->view('classrooms/qr_stickers', ['rooms' => $rooms]);
     }

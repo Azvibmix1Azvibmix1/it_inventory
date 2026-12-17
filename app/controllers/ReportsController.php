@@ -16,7 +16,7 @@ class ReportsController extends Controller
         } elseif (function_exists('requirePermission')) {
             requirePermission('reports.view', 'dashboard/index');
         } elseif (function_exists('isLoggedIn') && !isLoggedIn()) {
-            header('Location: index.php?page=login');
+            redirect('index.php?page=login');
             exit;
         }
 

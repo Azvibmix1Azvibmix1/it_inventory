@@ -48,7 +48,7 @@ $lang = function_exists('currentLang') ? currentLang() : 'ar';
   <?php endforeach; ?>
 </div>
 <?php endif; ?>
-<script src="js/qr-local.js"></script>
+<script src="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('js/qr-local.js') : 'js/qr-local.js', ENT_QUOTES, 'UTF-8') ?>"></script>
 <script>
   document.querySelectorAll('[data-qr-url]').forEach(function (el) {
     QrLocal.draw(el, el.getAttribute('data-qr-url'), 210);

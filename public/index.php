@@ -74,6 +74,55 @@ if (!function_exists('flash')) {
 }
 
 // -------------------------
+// روابط نظيفة: تحويل الرابط القديم و/public للصيغة النظيفة (GET فقط،
+// عشان نماذج POST القديمة تشتغل مثل ما هي بدون فقدان البيانات)
+// -------------------------
+if (function_exists('prettyUrlsEnabled') && prettyUrlsEnabled()
+    && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)) {
+  $reqPath = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
+  $basePath = siteBasePath();
+  $relPath = $reqPath;
+  if ($basePath !== '' && ($relPath === $basePath || str_starts_with($relPath, $basePath . '/'))) {
+    $relPath = substr($relPath, strlen($basePath));
+  }
+  $relPath = '/' . ltrim($relPath, '/');
+
+  $canonical = null;
+  if ($relPath === '/index.php' || $relPath === '/public/index.php' || $relPath === '/public' || $relPath === '/public/') {
+    $params = $_GET;
+    $route = trim(str_replace('\\', '/', (string)($params['page'] ?? 'dashboard/index')), '/');
+    unset($params['page']);
+    $canonical = url($route !== '' ? $route : 'dashboard/index', $params);
+  } elseif (str_starts_with($relPath, '/public/')) {
+    $params = $_GET;
+    unset($params['page']);
+    $canonical = url(substr($relPath, strlen('/public/')), $params);
+  }
+
+  if ($canonical !== null) {
+    header('Location: ' . $canonical, true, 301);
+    exit;
+  }
+}
+
+// طلب POST قديم على /public/... يوصل هنا بمسار يبدأ بـ public/، نشيلها
+if (isset($_GET['page']) && is_string($_GET['page'])) {
+  $pageParam = trim(str_replace('\\', '/', $_GET['page']), '/');
+  if (str_starts_with($pageParam, 'public/')) {
+    $_GET['page'] = substr($pageParam, strlen('public/'));
+  }
+}
+
+// تحويل روابط index.php?page=... القديمة وقت الإخراج (HTML/JSON فقط،
+// وملفات التصدير والتنزيل مستثناة داخل الدالة وبفحص المسار هنا)
+if (function_exists('rewriteLegacyUrlsInOutput') && prettyUrlsEnabled() && php_sapi_name() !== 'cli') {
+  $outRoute = strtolower(trim((string)($_GET['page'] ?? ''), '/'));
+  if (!preg_match('#(export|download|attachment|official_photo|template)#', $outRoute)) {
+    ob_start('rewriteLegacyUrlsInOutput');
+  }
+}
+
+// -------------------------
 // Read-Only Guard during Impersonation (حارس القراءة فقط أثناء المعاينة)
 // -------------------------
 if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {

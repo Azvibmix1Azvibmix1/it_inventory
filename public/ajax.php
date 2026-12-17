@@ -2,6 +2,7 @@
 // public/ajax.php
 require_once '../app/config/config.php';
 require_once '../app/helpers/session_helper.php';
+require_once '../app/helpers/url_helper.php';
 require_once '../app/libraries/Database.php';
 if (!defined('APPROOT')) define('APPROOT', dirname(__DIR__) . '/app');
 require_once '../app/helpers/rbac_helper.php';
@@ -59,7 +60,8 @@ if (isset($_POST['query'])) {
             $model = htmlspecialchars((string)($row->model ?? ''), ENT_QUOTES, 'UTF-8');
             $host  = htmlspecialchars((string)($row->host_name ?? ''), ENT_QUOTES, 'UTF-8');
 
-            echo "<a href='index.php?page=assets/show&id={$id}' class='list-group-item list-group-item-action'>";
+            $assetLink = function_exists('url') ? url('assets/show', ['id' => $id]) : "index.php?page=assets/show&id={$id}";
+            echo "<a href='" . htmlspecialchars($assetLink, ENT_QUOTES, 'UTF-8') . "' class='list-group-item list-group-item-action'>";
             echo "<i class='fa fa-laptop'></i> <strong>{$tag}</strong> - {$brand} {$model}";
             if ($host !== '') {
                 echo " <small class='text-muted'>({$host})</small>";

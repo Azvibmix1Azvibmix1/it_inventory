@@ -11,7 +11,7 @@ if (!$canManageUsers) {
   if (function_exists('redirect')) {
     redirect('index.php?page=users/index');
   } else {
-    header('Location: index.php?page=users/index');
+    redirect('index.php?page=users/index');
   }
   exit;
 }

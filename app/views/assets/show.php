@@ -83,15 +83,9 @@ $canEditThisAsset = (!function_exists('can') || can('assets.edit'))
 if (!empty($data['qrUrl'])) {
   $viewUrl = (string)$data['qrUrl'];
 } else {
-  $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-  $hostName = $_SERVER['HTTP_HOST'] ?? 'localhost';
-  $script   = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '/index.php');
-  $base     = preg_replace('#/index\.php$#', '', $script);
-  $viewUrl  = $scheme . '://' . $hostName . $base . '/index.php?page=assets/show&id=' . $id;
-
-  if (defined('URLROOT') && URLROOT) {
-    $viewUrl = rtrim(URLROOT, '/') . '/index.php?page=assets/show&id=' . $id;
-  }
+  $viewUrl = function_exists('absoluteUrl')
+    ? absoluteUrl('assets/show', ['id' => $id])
+    : rtrim((string)(defined('URLROOT') ? URLROOT : ''), '/') . '/index.php?page=assets/show&id=' . $id;
 }
 
 $qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&data=' . rawurlencode(trim($viewUrl));
