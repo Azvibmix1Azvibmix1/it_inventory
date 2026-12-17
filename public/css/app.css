@@ -2213,6 +2213,13 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
    inside a max-width screen query. RTL physical layout
    (rail/panel on the right) is preserved.
    ========================================================= */
+/* بطاقات القاعات: للجوال فقط، والجدول للشاشات الكبيرة */
+.classroom-cards { display: none; }
+@media print {
+  .classroom-cards { display: none !important; }
+  .classroom-table-wrap { display: block !important; }
+}
+
 @media screen and (max-width: 991px) {
   html, body { overflow-x: hidden; }
   img, video, canvas, svg { max-width: 100%; }
@@ -2369,8 +2376,69 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
   }
   .table .btn, .tablex .btn { min-height: 38px; }
   .icon-btn { width: 40px; height: 40px; }
+  /* العمود الأول الثابت ما يغطي الشاشة كلها لو فيه ملاحظة طويلة */
+  .table-responsive .table th:first-child,
+  .table-responsive .table td:first-child,
+  .table-responsive .tablex th:first-child,
+  .table-responsive .tablex td:first-child {
+    max-width: 46vw;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .page-wrap, .cardx { min-width: 0; max-width: 100%; }
+
+  /* --- القاعات بالجوال: بطاقات بدل جدول عريض --- */
+  .classroom-table-wrap { display: none; }
+  .classroom-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+  }
+  .classroom-card {
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 14px;
+    padding: 14px;
+    background: var(--card, #fff);
+    min-width: 0;
+  }
+  .classroom-card-name { font-size: 1.05rem; overflow-wrap: anywhere; }
+  .classroom-card-progress { height: 8px; margin-top: 10px; }
+  .classroom-card-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    margin: 12px 0 0;
+  }
+  .classroom-card-meta dt { font-size: 12px; color: var(--muted, #6b7280); font-weight: 600; }
+  .classroom-card-meta dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+  .classroom-card-notes { margin-top: 10px; overflow-wrap: anywhere; }
+  .classroom-card-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .classroom-card-actions .btn {
+    min-width: 48px;
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .classroom-card-actions .classroom-card-view { flex: 1 1 auto; }
+  .classroom-card-actions form { display: contents; }
+
   .pagination { flex-wrap: wrap; gap: 4px; }
-  .pagination .page-link { min-width: 40px; min-height: 40px; display: grid; place-items: center; }
+  .pagination .page-link { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+  .pagination .page-item.disabled .page-link { pointer-events: none; opacity: .55; }
+  .tickets-page-btn {
+    min-height: 48px;
+    min-width: 104px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
   .nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
   .nav-tabs .nav-link { white-space: nowrap; min-height: 42px; }
 

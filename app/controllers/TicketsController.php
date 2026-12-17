@@ -392,12 +392,18 @@ class TicketsController extends Controller
 
         $page    = max(1, (int)($_GET['p'] ?? 1));
         $perPage = 15;
-        $offset  = ($page - 1) * $perPage;
 
         // موديل Ticket يطبّق نطاق المواقع والصلاحيات تلقائياً (all / locations / own)
         $total = method_exists($this->ticketModel, 'countSearchAll')
             ? $this->ticketModel->countSearchAll($filters)
             : 0;
+
+        // نثبّت رقم الصفحة قبل الجلب، عشان ?p=999 ما يجيب قائمة فاضية
+        $pages = max(1, (int)ceil($total / $perPage));
+        if ($total > 0 && $page > $pages) {
+            $page = $pages;
+        }
+        $offset = ($page - 1) * $perPage;
 
         $tickets = method_exists($this->ticketModel, 'searchAllPaged')
             ? $this->ticketModel->searchAllPaged($filters, $perPage, $offset)
@@ -426,9 +432,6 @@ class TicketsController extends Controller
         }
 
         $pages = max(1, (int)ceil($total / $perPage));
-        if ($page > $pages) {
-            $page = $pages;
-        }
 
         $places = $this->getPlacesForForm();
         $clearDraft = !empty($_SESSION['ticket_draft_clear']);

@@ -23,7 +23,9 @@ if (!function_exists('urlroot_prefix')) {
 if (!function_exists('buildTicketsUrl')) {
   function buildTicketsUrl(array $overrides = []): string {
     $base = $_GET ?? [];
-    $base['page'] = 'tickets/index';
+    // page هنا اسم المسار من إعادة الكتابة، مو فلتر؛ لو بقى بالرابط
+    // النظيف يصير ?page=tickets/index&p=2 ويضيع رقم الصفحة فعلياً
+    unset($base['page']);
 
     foreach ($overrides as $k => $v) {
       $base[$k] = $v;
@@ -35,8 +37,12 @@ if (!function_exists('buildTicketsUrl')) {
       }
     }
 
+    if (function_exists('url')) {
+      return url('tickets/index', $base);
+    }
     $prefix = urlroot_prefix();
-    return ($prefix !== '' ? $prefix . '/index.php?' : 'index.php?') . http_build_query($base);
+    return ($prefix !== '' ? $prefix . '/index.php?' : 'index.php?')
+      . http_build_query(['page' => 'tickets/index'] + $base);
   }
 }
 
@@ -386,15 +392,27 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
         <?php $prev = max(1, $page - 1); ?>
         <?php $next = min($pages, $page + 1); ?>
 
-        <a class="btn btn-light border btn-soft btn-sm <?= $page <= 1 ? 'disabled' : '' ?>"
-           href="<?= h(buildTicketsUrl(['p' => $prev])) ?>">
-          <i class="bi bi-chevron-right ms-1"></i> <?= t('tickets_prev') ?>
-        </a>
+        <?php if ($page <= 1): ?>
+          <span class="btn btn-light border btn-soft btn-sm disabled tickets-page-btn" aria-disabled="true">
+            <i class="bi bi-chevron-right ms-1"></i> <?= t('tickets_prev') ?>
+          </span>
+        <?php else: ?>
+          <a class="btn btn-light border btn-soft btn-sm tickets-page-btn"
+             href="<?= h(buildTicketsUrl(['p' => $prev])) ?>" rel="prev">
+            <i class="bi bi-chevron-right ms-1"></i> <?= t('tickets_prev') ?>
+          </a>
+        <?php endif; ?>
 
-        <a class="btn btn-light border btn-soft btn-sm <?= $page >= $pages ? 'disabled' : '' ?>"
-           href="<?= h(buildTicketsUrl(['p' => $next])) ?>">
-          <?= t('tickets_next') ?> <i class="bi bi-chevron-left me-1"></i>
-        </a>
+        <?php if ($page >= $pages): ?>
+          <span class="btn btn-light border btn-soft btn-sm disabled tickets-page-btn" aria-disabled="true">
+            <?= t('tickets_next') ?> <i class="bi bi-chevron-left me-1"></i>
+          </span>
+        <?php else: ?>
+          <a class="btn btn-light border btn-soft btn-sm tickets-page-btn"
+             href="<?= h(buildTicketsUrl(['p' => $next])) ?>" rel="next">
+            <?= t('tickets_next') ?> <i class="bi bi-chevron-left me-1"></i>
+          </a>
+        <?php endif; ?>
       </div>
     </div>
   </div>

@@ -28,6 +28,52 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
         : ($pct >= 60 ? 'bg-warning-subtle text-warning-emphasis' : 'bg-danger-subtle text-danger');
     return '<span class="badge ' . $cls . ' border" dir="ltr">' . $pct . '%</span>';
 };
+$roomIssuesHtml = function ($room): string {
+    $issues = [];
+    if ((int)$room->maintenance_items > 0) {
+        $issues[] = t('classrooms_issue_maintenance', ['count' => (int)$room->maintenance_items]);
+    }
+    if ((int)$room->missing_items > 0) {
+        $issues[] = t('classrooms_issue_missing', ['count' => (int)$room->missing_items]);
+    }
+    if ((int)$room->damaged_items > 0) {
+        $issues[] = t('classrooms_issue_damaged', ['count' => (int)$room->damaged_items]);
+    }
+    return $issues
+        ? '<span class="text-danger fw-bold">' . htmlspecialchars(implode(' · ', $issues), ENT_QUOTES, 'UTF-8') . '</span>'
+        : '<span class="text-muted">-</span>';
+};
+$roomActionsHtml = function ($room) use ($canEdit, $canDelete): string {
+    ob_start(); ?>
+    <a href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-primary classroom-card-view">
+      <i class="bi bi-eye"></i> <?= t('classrooms_view') ?>
+    </a>
+    <?php if ($canEdit): ?>
+      <button type="button" class="btn btn-sm btn-light border" title="<?= t('classrooms_edit') ?>"
+              aria-label="<?= t('classrooms_edit') ?>"
+              data-bs-toggle="modal" data-bs-target="#classroomFormModal"
+              data-room-id="<?= (int)$room->id ?>"
+              data-room-name="<?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>"
+              data-room-campus="<?= htmlspecialchars((string)$room->campus, ENT_QUOTES, 'UTF-8') ?>"
+              data-room-building="<?= htmlspecialchars((string)$room->building, ENT_QUOTES, 'UTF-8') ?>"
+              data-room-capacity="<?= (int)$room->capacity ?>"
+              data-room-notes="<?= htmlspecialchars((string)($room->notes ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+        <i class="bi bi-pencil"></i>
+      </button>
+    <?php endif; ?>
+    <?php if ($canDelete): ?>
+      <form method="POST" action="index.php?page=classrooms/delete" class="d-inline"
+            onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('classrooms_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="id" value="<?= (int)$room->id ?>">
+        <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= t('classrooms_delete') ?>"
+                aria-label="<?= t('classrooms_delete') ?>">
+          <i class="bi bi-trash"></i>
+        </button>
+      </form>
+    <?php endif; ?>
+    <?php return (string)ob_get_clean();
+};
 ?>
 
 <div class="page-wrap">
@@ -195,7 +241,7 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
             <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['readiness_items'] ?? $block['items'] ?? 0)) ?>
           </span>
         </div>
-        <div class="table-responsive">
+        <div class="table-responsive classroom-table-wrap">
           <table class="table table-hover align-middle mb-0">
             <thead><tr>
               <th><?= t('classrooms_col_room') ?></th>
@@ -230,54 +276,44 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
                       </div>
                     <?php endif; ?>
                   </td>
-                  <td class="small">
-                    <?php
-                      $issues = [];
-                      if ((int)$room->maintenance_items > 0) {
-                          $issues[] = t('classrooms_issue_maintenance', ['count' => (int)$room->maintenance_items]);
-                      }
-                      if ((int)$room->missing_items > 0) {
-                          $issues[] = t('classrooms_issue_missing', ['count' => (int)$room->missing_items]);
-                      }
-                      if ((int)$room->damaged_items > 0) {
-                          $issues[] = t('classrooms_issue_damaged', ['count' => (int)$room->damaged_items]);
-                      }
-                      echo $issues
-                          ? '<span class="text-danger fw-bold">' . htmlspecialchars(implode(' · ', $issues), ENT_QUOTES, 'UTF-8') . '</span>'
-                          : '<span class="text-muted">-</span>';
-                    ?>
-                  </td>
-                  <td class="text-center text-nowrap">
-                    <a href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-primary">
-                      <i class="bi bi-eye"></i> <?= t('classrooms_view') ?>
-                    </a>
-                    <?php if ($canEdit): ?>
-                      <button type="button" class="btn btn-sm btn-light border" title="<?= t('classrooms_edit') ?>"
-                              data-bs-toggle="modal" data-bs-target="#classroomFormModal"
-                              data-room-id="<?= (int)$room->id ?>"
-                              data-room-name="<?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>"
-                              data-room-campus="<?= htmlspecialchars((string)$room->campus, ENT_QUOTES, 'UTF-8') ?>"
-                              data-room-building="<?= htmlspecialchars((string)$room->building, ENT_QUOTES, 'UTF-8') ?>"
-                              data-room-capacity="<?= (int)$room->capacity ?>"
-                              data-room-notes="<?= htmlspecialchars((string)($room->notes ?? ''), ENT_QUOTES, 'UTF-8') ?>">
-                        <i class="bi bi-pencil"></i>
-                      </button>
-                    <?php endif; ?>
-                    <?php if ($canDelete): ?>
-                      <form method="POST" action="index.php?page=classrooms/delete" class="d-inline"
-                            onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('classrooms_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
-                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                        <input type="hidden" name="id" value="<?= (int)$room->id ?>">
-                        <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= t('classrooms_delete') ?>">
-                          <i class="bi bi-trash"></i>
-                        </button>
-                      </form>
-                    <?php endif; ?>
-                  </td>
+                  <td class="small"><?= $roomIssuesHtml($room) ?></td>
+                  <td class="text-center text-nowrap"><?= $roomActionsHtml($room) ?></td>
                 </tr>
               <?php endforeach; ?>
             </tbody>
           </table>
+        </div>
+        <div class="classroom-cards">
+          <?php foreach ($block['rooms'] as $room): $readyTotal = Classroom::roomReadinessTotal($room); ?>
+            <article class="classroom-card">
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <a class="fw-bold text-decoration-none classroom-card-name" href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>">
+                  <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
+                </a>
+                <?= $readinessBadge((int)$room->readiness, $readyTotal) ?>
+              </div>
+              <?php if ($readyTotal > 0): ?>
+                <div class="progress classroom-card-progress" role="progressbar"
+                     aria-valuenow="<?= (int)$room->readiness ?>" aria-valuemin="0" aria-valuemax="100"
+                     aria-label="<?= t('classrooms_readiness') ?>">
+                  <div class="progress-bar <?= (int)$room->readiness >= 90 ? 'bg-success' : ((int)$room->readiness >= 60 ? 'bg-warning' : 'bg-danger') ?>"
+                       style="width:<?= (int)$room->readiness ?>%"></div>
+                </div>
+              <?php endif; ?>
+              <dl class="classroom-card-meta">
+                <div><dt><?= t('classrooms_building') ?></dt>
+                     <dd><?= htmlspecialchars((string)($room->building ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
+                <div><dt><?= t('classrooms_capacity') ?></dt>
+                     <dd><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></dd></div>
+                <div><dt><?= t('classrooms_items') ?></dt><dd><?= $readyTotal ?></dd></div>
+                <div><dt><?= t('classrooms_issues') ?></dt><dd><?= $roomIssuesHtml($room) ?></dd></div>
+              </dl>
+              <?php if (!empty($room->notes)): ?>
+                <div class="small text-muted classroom-card-notes"><?= htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8') ?></div>
+              <?php endif; ?>
+              <div class="classroom-card-actions"><?= $roomActionsHtml($room) ?></div>
+            </article>
+          <?php endforeach; ?>
         </div>
       </div>
     <?php endforeach; ?>

@@ -115,7 +115,7 @@ if (!function_exists('absoluteUrl')) {
 if (!function_exists('assetUrl')) {
     /**
      * ملف ثابت داخل public: css/js/img/uploads.
-     * assetUrl('css/app.css?V=22') => /css/app.css?V=22
+     * assetUrl('css/app.css?V=23') => /css/app.css?V=23
      * (قاعدة .htaccess بالجذر توصّله لـ public/css/app.css)
      */
     function assetUrl(string $path): string
