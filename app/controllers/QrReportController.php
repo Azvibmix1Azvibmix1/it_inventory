@@ -12,7 +12,8 @@ if (!class_exists('Ticket') && defined('APPROOT') && is_file(APPROOT . '/models/
 
 /**
  * بلاغ مشكلة قاعة بالباركود على الباب.
- * المسح يفتح صفحة القاعة، ورفع التذكرة يحتاج بريد جامعي + رمز تحقق.
+ * المسح يفتح صفحة القاعة. وضع التجربة للعرض: رقم واتساب (+ الاسم اختياري)
+ * ودخول مباشر بدون أي رمز. أو بريد + رمز تحقق، حسب الإعدادات.
  * بعد التحقق الجلسة محدودة: صفحة التذاكر فقط (الحارس في public/index.php).
  */
 class QrReportController extends Controller
@@ -79,6 +80,7 @@ class QrReportController extends Controller
             'reporter' => $this->reporterSession(),
             'my_tickets' => [],
             'email' => '',
+            'mode' => QrReporter::verificationMode(),
             'error' => '',
             'notice' => '',
         ], $extra);
@@ -100,7 +102,9 @@ class QrReportController extends Controller
         $pending = $_SESSION['qr_pending'] ?? null;
         if (is_array($pending) && (int)($pending['classroom_id'] ?? 0) === (int)$room->id
             && trim((string)($pending['email'] ?? '')) !== '') {
-            $this->render($this->pageData($room, 'code', ['email' => (string)$pending['email']]));
+            $this->render($this->pageData($room, 'code', [
+                'email' => (string)$pending['email'],
+            ]));
             return;
         }
         $this->render($this->pageData($room, 'email'));
@@ -116,16 +120,51 @@ class QrReportController extends Controller
         $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
         verify_csrf('index.php?page=qr/classroom&id=' . (int)$room->id);
 
-        $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
-        if (!QrReporter::emailAllowed($email)) {
-            $domains = QrReporter::allowedDomains();
-            $this->render($this->pageData($room, 'email', [
-                'email' => $email,
-                'error' => $domains === []
-                    ? t('qr_msg_email_invalid')
-                    : t('qr_msg_email_domain', ['domain' => implode('، ', $domains)]),
-            ]));
+        $mode = QrReporter::verificationMode();
+        if ($mode === 'whatsapp_official') {
+            $this->render($this->pageData($room, 'email', ['error' => t('qr_msg_whatsapp_official')]));
             return;
+        }
+        $isWhatsapp = $mode === 'whatsapp_demo';
+        if ($isWhatsapp) {
+            $email = QrReporter::normalizeWhatsapp((string)($_POST['whatsapp'] ?? $_POST['email'] ?? ''));
+            if ($email === '') {
+                $this->render($this->pageData($room, 'email', [
+                    'email' => trim((string)($_POST['whatsapp'] ?? '')),
+                    'error' => t('qr_msg_whatsapp_invalid'),
+                ]));
+                return;
+            }
+            // وضع تجربة للعرض: بدون رسالة وبدون رمز، دخول مباشر لصفحة التذاكر
+            $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
+            $reporter = $this->reporterModel->upsertReporter($email, $email, 'whatsapp_demo', $name);
+            unset($_SESSION['qr_pending']);
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            $_SESSION['qr_reporter'] = [
+                'id' => (int)($reporter->id ?? 0),
+                'email' => $email,
+                'channel' => 'whatsapp_demo',
+                'name' => $name,
+                'classroom_id' => (int)$room->id,
+                'verified_at' => time(),
+                'expires_at' => time() + 8 * 3600,
+            ];
+            redirect('index.php?page=qr/tickets');
+            return;
+        } else {
+            $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
+            if (!QrReporter::emailAllowed($email)) {
+                $domains = QrReporter::allowedDomains();
+                $this->render($this->pageData($room, 'email', [
+                    'email' => $email,
+                    'error' => $domains === []
+                        ? t('qr_msg_email_invalid')
+                        : t('qr_msg_email_domain', ['domain' => implode('، ', $domains)]),
+                ]));
+                return;
+            }
         }
 
         $limitError = $this->reporterModel->sendLimitError($email, QrReporter::clientIp());
@@ -138,7 +177,8 @@ class QrReportController extends Controller
         }
 
         $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        $codeId = $this->reporterModel->storeCode($email, $code, (int)$room->id, QrReporter::clientIp());
+        $channel = 'email';
+        $codeId = $this->reporterModel->storeCode($email, $code, (int)$room->id, QrReporter::clientIp(), $channel);
         if ($codeId <= 0 || !$this->sendCodeEmail($email, $code, $room)) {
             if ($codeId > 0) {
                 $this->reporterModel->deleteCode($codeId);
@@ -150,7 +190,11 @@ class QrReportController extends Controller
             return;
         }
 
-        $_SESSION['qr_pending'] = ['email' => $email, 'classroom_id' => (int)$room->id];
+        $_SESSION['qr_pending'] = [
+            'email' => $email,
+            'channel' => $channel,
+            'classroom_id' => (int)$room->id,
+        ];
         $this->render($this->pageData($room, 'code', [
             'email' => $email,
             'notice' => t('qr_msg_code_sent', ['email' => $email]),
@@ -194,9 +238,16 @@ class QrReportController extends Controller
         verify_csrf('index.php?page=qr/classroom&id=' . (int)$room->id);
 
         $pending = $_SESSION['qr_pending'] ?? null;
-        $email = is_array($pending) ? mb_strtolower(trim((string)($pending['email'] ?? ''))) : '';
+        $channel = is_array($pending) ? (string)($pending['channel'] ?? 'email') : 'email';
+        $email = is_array($pending) ? trim((string)($pending['email'] ?? '')) : '';
+        if ($channel !== 'whatsapp_demo') {
+            $email = mb_strtolower($email);
+        }
         $code = preg_replace('/\D+/', '', (string)($_POST['code'] ?? '')) ?? '';
-        if ($email === '' || !QrReporter::emailAllowed($email)) {
+        $identityOk = $channel === 'whatsapp_demo'
+            ? QrReporter::normalizeWhatsapp($email) === $email && $email !== ''
+            : QrReporter::emailAllowed($email);
+        if ($email === '' || !$identityOk) {
             unset($_SESSION['qr_pending']);
             $this->render($this->pageData($room, 'email', ['error' => t('qr_msg_code_expired')]));
             return;
@@ -215,7 +266,7 @@ class QrReportController extends Controller
             return;
         }
 
-        $reporter = $this->reporterModel->upsertReporter($email);
+        $reporter = $this->reporterModel->upsertReporter($email, $channel === 'whatsapp_demo' ? $email : '', $channel);
         unset($_SESSION['qr_pending']);
         // جلسة جديدة بعد التحقق، وبدون أي صلاحية بالموقع غير التذاكر
         if (session_status() === PHP_SESSION_ACTIVE) {
@@ -224,6 +275,7 @@ class QrReportController extends Controller
         $_SESSION['qr_reporter'] = [
             'id' => (int)($reporter->id ?? 0),
             'email' => $email,
+            'channel' => $channel,
             'classroom_id' => (int)$room->id,
             'verified_at' => time(),
             'expires_at' => time() + 8 * 3600,
@@ -244,7 +296,9 @@ class QrReportController extends Controller
         $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
         $this->render($this->pageData($room, 'tickets', [
             'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
-            'notice' => trim((string)($_GET['done'] ?? '')) !== '' ? t('qr_msg_ticket_created') : '',
+            'notice' => trim((string)($_GET['done'] ?? '')) !== ''
+                ? t('qr_msg_ticket_created_no', ['no' => trim((string)$_GET['done'])])
+                : '',
         ]));
     }
 
@@ -286,9 +340,18 @@ class QrReportController extends Controller
         if ($description !== '') {
             $fullDescription .= "\n" . $description;
         }
-        $fullDescription .= "\n" . t('qr_ticket_reporter_line', ['email' => (string)$reporter['email']]);
-        if ($phone !== '') {
-            $fullDescription .= "\n" . t('qr_ticket_phone_line', ['phone' => $phone]);
+        $isWhatsapp = ($reporter['channel'] ?? '') === 'whatsapp_demo';
+        if ($isWhatsapp) {
+            $phone = (string)$reporter['email']; // رقم الواتساب المتحقق منه
+            $fullDescription .= "\n" . t('qr_ticket_whatsapp_line', ['phone' => $phone]);
+            if (trim((string)($reporter['name'] ?? '')) !== '') {
+                $fullDescription .= "\n" . t('qr_ticket_name_line', ['name' => (string)$reporter['name']]);
+            }
+        } else {
+            $fullDescription .= "\n" . t('qr_ticket_reporter_line', ['email' => (string)$reporter['email']]);
+            if ($phone !== '') {
+                $fullDescription .= "\n" . t('qr_ticket_phone_line', ['phone' => $phone]);
+            }
         }
 
         $ticketId = $this->ticketModel->add([
@@ -300,9 +363,9 @@ class QrReportController extends Controller
             'contact_info' => $phone !== '' ? $phone : (string)$reporter['email'],
             'team' => QrReporter::classroomsDepartmentCode(),
             'priority' => 'Medium',
-            'reporter_email' => (string)$reporter['email'],
+            'reporter_email' => $isWhatsapp ? '' : (string)$reporter['email'],
             'reporter_phone' => $phone,
-            'source' => 'qr_classroom',
+            'source' => $isWhatsapp ? 'qr_whatsapp_demo' : 'qr_classroom',
         ]);
         if (!is_int($ticketId) || $ticketId <= 0) {
             $this->render($this->pageData($room, 'tickets', [
@@ -314,7 +377,8 @@ class QrReportController extends Controller
 
         $this->reporterModel->savePhone((string)$reporter['email'], $phone);
         $photoSaved = $this->savePhoto($ticketId);
-        redirect('index.php?page=qr/tickets&done=1' . ($photoSaved ? '' : '&photo_failed=1'));
+        $ticketNo = 'TCK-' . str_pad((string)$ticketId, 6, '0', STR_PAD_LEFT);
+        redirect('index.php?page=qr/tickets&done=' . urlencode($ticketNo) . ($photoSaved ? '' : '&photo_failed=1'));
     }
 
     private function validatePhoto(): string

@@ -6,6 +6,7 @@ $openTickets = $data['open_tickets'] ?? [];
 $myTickets = $data['my_tickets'] ?? [];
 $problems = $data['problems'] ?? [];
 $email = (string)($data['email'] ?? '');
+$mode = (string)($data['mode'] ?? 'whatsapp_demo');
 $error = (string)($data['error'] ?? '');
 $notice = (string)($data['notice'] ?? '');
 if (!empty($_GET['photo_failed'])) {
@@ -88,7 +89,28 @@ $statusLabel = static function (string $status): string {
       </div>
     <?php endif; ?>
 
-    <?php if ($step === 'email'): ?>
+    <?php if ($step === 'email' && $mode === 'whatsapp_official'): ?>
+      <div class="card">
+        <h2><?= htmlspecialchars(t('qr_email_title'), ENT_QUOTES, 'UTF-8') ?></h2>
+        <p class="muted"><?= htmlspecialchars(t('qr_msg_whatsapp_official'), ENT_QUOTES, 'UTF-8') ?></p>
+      </div>
+    <?php elseif ($step === 'email' && $mode === 'whatsapp_demo'): ?>
+      <div class="card">
+        <h2><?= htmlspecialchars(t('qr_email_title'), ENT_QUOTES, 'UTF-8') ?></h2>
+        <p class="muted"><?= htmlspecialchars(t('qr_whatsapp_hint'), ENT_QUOTES, 'UTF-8') ?></p>
+        <form method="POST" action="index.php?page=qr/send_code">
+          <?= csrf_field() ?>
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <label for="whatsapp"><?= htmlspecialchars(t('qr_whatsapp_label'), ENT_QUOTES, 'UTF-8') ?></label>
+          <input type="tel" id="whatsapp" name="whatsapp" required dir="ltr" autocomplete="tel" inputmode="tel"
+                 placeholder="05xxxxxxxx" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
+          <label for="name"><?= htmlspecialchars(t('qr_name_label'), ENT_QUOTES, 'UTF-8') ?></label>
+          <input type="text" id="name" name="name" autocomplete="name" maxlength="120"
+                 placeholder="<?= htmlspecialchars(t('qr_name_placeholder'), ENT_QUOTES, 'UTF-8') ?>">
+          <button class="btn" type="submit"><?= htmlspecialchars(t('qr_whatsapp_enter'), ENT_QUOTES, 'UTF-8') ?></button>
+        </form>
+      </div>
+    <?php elseif ($step === 'email'): ?>
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_email_title'), ENT_QUOTES, 'UTF-8') ?></h2>
         <p class="muted"><?= htmlspecialchars(t('qr_email_hint'), ENT_QUOTES, 'UTF-8') ?></p>
@@ -141,8 +163,10 @@ $statusLabel = static function (string $status): string {
                     placeholder="<?= htmlspecialchars(t('qr_description_placeholder'), ENT_QUOTES, 'UTF-8') ?>"></textarea>
           <label for="photo"><?= htmlspecialchars(t('qr_photo_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
+          <?php if ($mode !== 'whatsapp_demo'): ?>
           <label for="phone"><?= htmlspecialchars(t('qr_phone_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="tel" id="phone" name="phone" dir="ltr" autocomplete="tel" maxlength="20" placeholder="05xxxxxxxx">
+          <?php endif; ?>
           <button class="btn" type="submit"><?= htmlspecialchars(t('qr_submit'), ENT_QUOTES, 'UTF-8') ?></button>
         </form>
       </div>

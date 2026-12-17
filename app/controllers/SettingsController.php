@@ -539,6 +539,8 @@ class SettingsController extends Controller
             'announcement_text_ar'   => mb_substr(trim((string)($_POST['announcement_text_ar'] ?? '')), 0, 500),
             'announcement_text_en'   => mb_substr(trim((string)($_POST['announcement_text_en'] ?? '')), 0, 500),
             'announcement_until'     => $announcementUntil,
+            'qr_verification_mode' => in_array((string)($_POST['qr_verification_mode'] ?? ''), ['whatsapp_demo', 'email', 'whatsapp_official'], true)
+                ? (string)$_POST['qr_verification_mode'] : 'whatsapp_demo',
             'qr_allowed_email_domains' => self::cleanEmailDomains((string)($_POST['qr_allowed_email_domains'] ?? '')),
         ];
 
@@ -567,6 +569,7 @@ class SettingsController extends Controller
                         'announcement_text_ar'   => 'نص الإعلان (عربي)',
                         'announcement_text_en'   => 'نص الإعلان (إنجليزي)',
                         'announcement_until'     => 'انتهاء الإعلان',
+                        'qr_verification_mode' => 'طريقة تحقق بلاغات الباركود',
                         'qr_allowed_email_domains' => 'نطاقات بريد بلاغات الباركود',
                     ],
                     [
