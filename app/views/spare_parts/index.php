@@ -40,7 +40,6 @@ if (!function_exists('spareSortIcon')) {
 if (!function_exists('sparePageUrl')) {
   function sparePageUrl(int $p, array $f): string {
     $params = [
-      'page'        => 'spareparts/index',
       'q'           => $f['q'] ?? '',
       'location_id' => (int)($f['location_id'] ?? 0),
       'status'      => $f['status'] ?? '',
@@ -48,7 +47,10 @@ if (!function_exists('sparePageUrl')) {
       'dir'         => $f['dir'] ?? 'asc',
       'p'           => $p,
     ];
-    return 'index.php?' . http_build_query($params);
+    if (function_exists('url')) {
+      return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
+    }
+    return 'index.php?' . http_build_query(['page' => 'spareparts/index'] + $params);
   }
 }
 
@@ -410,7 +412,11 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
         <nav>
           <ul class="pagination justify-content-center flex-wrap mb-0">
             <li class="page-item <?= $current <= 1 ? 'disabled' : '' ?>">
-              <a class="page-link" href="<?= $current <= 1 ? '#' : h(sparePageUrl($current - 1, $f)) ?>"><?= t('parts_prev') ?></a>
+              <?php if ($current <= 1): ?>
+                <span class="page-link" aria-disabled="true"><?= t('parts_prev') ?></span>
+              <?php else: ?>
+                <a class="page-link" href="<?= h(sparePageUrl($current - 1, $f)) ?>" rel="prev"><?= t('parts_prev') ?></a>
+              <?php endif; ?>
             </li>
 
             <?php if ($start > 1): ?>
@@ -434,7 +440,11 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
             <?php endif; ?>
 
             <li class="page-item <?= $current >= $total ? 'disabled' : '' ?>">
-              <a class="page-link" href="<?= $current >= $total ? '#' : h(sparePageUrl($current + 1, $f)) ?>"><?= t('parts_next') ?></a>
+              <?php if ($current >= $total): ?>
+                <span class="page-link" aria-disabled="true"><?= t('parts_next') ?></span>
+              <?php else: ?>
+                <a class="page-link" href="<?= h(sparePageUrl($current + 1, $f)) ?>" rel="next"><?= t('parts_next') ?></a>
+              <?php endif; ?>
             </li>
           </ul>
         </nav>
