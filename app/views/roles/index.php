@@ -137,6 +137,16 @@ $moduleHint = function (string $modKey, array $def): string {
       <?php } ?>
     </div>
 
+    <?php if ($selectedRole && !$isLocked && RolePermission::defaultPermissionsFor($selectedSlug) !== null) { ?>
+      <form method="POST" action="index.php?page=roles/restore_defaults" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_restore_defaults_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
+        <button type="submit" class="btn btn-sm btn-outline-warning" style="border-radius: 10px;">
+          <i class="bi bi-arrow-counterclockwise ms-1"></i> <?= t('roles_restore_defaults') ?>
+        </button>
+      </form>
+    <?php } ?>
+
     <?php if ($selectedRole && (int)($selectedRole->is_system ?? 0) === 0) { ?>
       <form method="POST" action="index.php?page=roles/delete_role" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>

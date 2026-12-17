@@ -1486,6 +1486,22 @@ class DeviceSpec
     }
 
     /**
+     * تعارض حقيقي بالمواصفات: نفس الحقل مكتوب بقيمتين مختلفتين
+     * (كرت شاشة أو مزود طاقة أو نظام مثلاً). الفراغ لا يتعارض مع شيء.
+     */
+    private static function specsConflict($a, $b): bool
+    {
+        foreach (self::SPEC_FIELDS as $f) {
+            $ka = self::fieldKey($f, $a->$f ?? '');
+            $kb = self::fieldKey($f, $b->$f ?? '');
+            if ($ka !== '' && $kb !== '' && $ka !== $kb) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * أسباب تشابه بطاقتين (فارغة = لا تشابه يستحق الدمج):
      * - same_model: نفس الموديل بعد تجاهل الحالة/المسافات/الترقيم
      * - subset: نفس الموديل ومواصفات إحداهما جزء من الأخرى (لا تعارض)
@@ -1494,27 +1510,23 @@ class DeviceSpec
     private static function similarityReasons($a, $b): array
     {
         $reasons = [];
+        // أي تعارض حقيقي بالمواصفات يعني إصدارات مختلفة مشروعة،
+        // لا تُقترح للدمج مهما تشابه الاسم أو المعالج والرام والذاكرة
+        if (self::specsConflict($a, $b)) {
+            return [];
+        }
         $sameModel = self::modelKey((string)($a->name ?? '')) !== ''
             && self::modelKey((string)($a->name ?? '')) === self::modelKey((string)($b->name ?? ''));
 
         if ($sameModel) {
-            $conflict = false;
             $hasSpec = false;
             foreach (self::SPEC_FIELDS as $f) {
-                $ka = self::fieldKey($f, $a->$f ?? '');
-                $kb = self::fieldKey($f, $b->$f ?? '');
-                if ($ka !== '' || $kb !== '') {
+                if (self::fieldKey($f, $a->$f ?? '') !== '' || self::fieldKey($f, $b->$f ?? '') !== '') {
                     $hasSpec = true;
-                }
-                if ($ka !== '' && $kb !== '' && $ka !== $kb) {
-                    $conflict = true;
                     break;
                 }
             }
-            // نفس الموديل بمواصفات متعارضة = إصدارات مختلفة مشروعة، لا تُقترح للدمج
-            if (!$conflict) {
-                $reasons[] = $hasSpec ? 'subset' : 'same_model';
-            }
+            $reasons[] = $hasSpec ? 'subset' : 'same_model';
         } else {
             $coreSame = true;
             foreach (['cpu', 'ram', 'storage'] as $f) {
@@ -1532,9 +1544,19 @@ class DeviceSpec
         return $reasons;
     }
 
+    /** مجموع أجهزة النوع: معامل + أصول + قاعات (بعد خصم المكرر) */
+    public static function totalDevices($card): int
+    {
+        return max(0, (int)($card->devices_count ?? 0))
+            + max(0, (int)($card->assets_count ?? 0))
+            + max(0, (int)($card->classroom_devices ?? 0));
+    }
+
     private static function keeperScore($card): int
     {
-        $usage = (int)($card->assets_count ?? 0) + (int)($card->groups_count ?? 0);
+        // الباقي المقترح هو الأكثر أجهزة فعلاً، لا الأكثر مجموعات:
+        // مجموعة معمل وحدة قد فيها 41 جهازاً وتفوق مجموعتين فيهما 21
+        $usage = self::totalDevices($card);
         $complete = 0;
         foreach (self::FIELDS as $f) {
             if (trim((string)($card->$f ?? '')) !== '') {
@@ -1545,7 +1567,7 @@ class DeviceSpec
     }
 
     /**
-     * مجموعات بطاقات يُشتبه أنها مكررة (union-find على أزواج متشابهة).
+     * مجموعات بطاقات يُشتبه أنها مكررة (أزواج متشابهة بدون تعارض مواصفات).
      * كل مجموعة: cards (مرتبة: المقترحة للبقاء أولاً)، reasons، keeper_id.
      */
     public function similarGroups(array $cards): array
@@ -1555,10 +1577,11 @@ class DeviceSpec
         if ($n < 2) {
             return [];
         }
-        $parent = range(0, $n - 1);
-        $find = function (int $x) use (&$parent, &$find): int {
-            return $parent[$x] === $x ? $x : ($parent[$x] = $find($parent[$x]));
-        };
+        // التجميع بسلسلة تشابه ممنوع إذا تعارضت المواصفات: لا ينضم
+        // نوع لمجموعة إلا إذا لم يتعارض مع أي نوع فيها، فلا يصير
+        // نوع وسيط جسراً يجمع نوعين مواصفاتهما مختلفة فعلاً
+        $buckets = [];
+        $bucketOf = [];
         $pairReasons = [];
         for ($i = 0; $i < $n; $i++) {
             for ($j = $i + 1; $j < $n; $j++) {
@@ -1566,18 +1589,46 @@ class DeviceSpec
                 if ($reasons === []) {
                     continue;
                 }
-                $ri = $find($i);
-                $rj = $find($j);
-                if ($ri !== $rj) {
-                    $parent[$ri] = $rj;
+                $bi = $bucketOf[$i] ?? null;
+                $bj = $bucketOf[$j] ?? null;
+                if ($bi !== null && $bi === $bj) {
+                    $pairReasons[] = [$i, $j, $reasons];
+                    continue;
+                }
+                $membersI = $bi !== null ? $buckets[$bi] : [$i];
+                $membersJ = $bj !== null ? $buckets[$bj] : [$j];
+                $conflict = false;
+                foreach ($membersI as $mi) {
+                    foreach ($membersJ as $mj) {
+                        if (self::specsConflict($cards[$mi], $cards[$mj])) {
+                            $conflict = true;
+                            break 2;
+                        }
+                    }
+                }
+                if ($conflict) {
+                    continue;
+                }
+                if ($bi === null && $bj === null) {
+                    $buckets[] = [$i, $j];
+                    $bucketOf[$i] = $bucketOf[$j] = count($buckets) - 1;
+                } elseif ($bj === null) {
+                    $buckets[$bi][] = $j;
+                    $bucketOf[$j] = $bi;
+                } elseif ($bi === null) {
+                    $buckets[$bj][] = $i;
+                    $bucketOf[$i] = $bj;
+                } else {
+                    foreach ($buckets[$bj] as $m) {
+                        $buckets[$bi][] = $m;
+                        $bucketOf[$m] = $bi;
+                    }
+                    $buckets[$bj] = [];
                 }
                 $pairReasons[] = [$i, $j, $reasons];
             }
         }
-        $buckets = [];
-        foreach ($cards as $i => $card) {
-            $buckets[$find($i)][] = $i;
-        }
+        $buckets = array_values(array_filter($buckets, fn($b) => count($b) >= 2));
         $groups = [];
         foreach ($buckets as $idxs) {
             if (count($idxs) < 2) {

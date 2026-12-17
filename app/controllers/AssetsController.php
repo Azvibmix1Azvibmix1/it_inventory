@@ -2167,6 +2167,8 @@ class AssetsController extends Controller
   public function specDistributionPrint()
   {
     requireCan('device_types.view', 'dashboard/index');
+    // الطباعة تعرض نفس بيانات التصدير، فتشترط صلاحية التصدير نفسها
+    requireCan('reports.export', 'assets/index&view=catalog');
     $this->syncSpecCatalog();
     $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     $all = $this->loadSpecs('');
@@ -2267,7 +2269,8 @@ class AssetsController extends Controller
           $placeRows[] = [
             (string)($sp->name ?? ''), $campusName, t('dist_kind_asset'),
             $asset['tag'] !== '' ? $asset['tag'] : ('#' . $asset['id']),
-            1, implode(' · ', $detail),
+            // المكرر المخصوم عدده صفر حتى يجمع عمود العدد للمجموع الصافي
+            !empty($asset['is_duplicate_deducted']) ? 0 : 1, implode(' · ', $detail),
           ];
         }
       }
@@ -2364,6 +2367,8 @@ class AssetsController extends Controller
   public function specPrint()
   {
     requireCan('device_types.view', 'dashboard/index');
+    // الطباعة تعرض نفس بيانات التصدير، فتشترط صلاحية التصدير نفسها
+    requireCan('reports.export', 'assets/index&view=catalog');
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $allSpecs = $this->loadSpecs('');
@@ -2624,6 +2629,11 @@ class AssetsController extends Controller
       $netTotal, $duplicateTotal,
     ];
 
+    // ملاحظة بلغة بسيطة: النوع الواحد قد يظهر بأكثر من مقر، فمجموع
+    // عمود الأنواع بالمقرات أكبر من إجمالي الأنواع المميزة، بينما
+    // أعمدة المجموعات والأجهزة تجمع للإجمالي، والمجموع الصافي يشمل
+    // المعامل والقاعات والأصول بعد خصم المكرر
+    $summaryRows[] = [t('specs_export_summary_note')];
     $sheets = [[
       'name'   => t('specs_export_summary'),
       'rows'   => $summaryRows,
