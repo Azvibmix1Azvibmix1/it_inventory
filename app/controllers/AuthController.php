@@ -183,7 +183,15 @@ class AuthController extends Controller
   // ---------- Login ----------
   public function login()
   {
-    if (function_exists('isLoggedIn') && isLoggedIn()) {
+    // وقت الصيانة: جلسة موظف غير مشرف عام كانت ترجع للوحة التحكم
+    // فتظهر صفحة الصيانة من جديد ويبدو زر «تسجيل دخول المشرف» معطّلاً.
+    // نمسح جلسة الدخول الحالية (بدون إنهاء الجلسة كلها) ونعرض النموذج
+    // عشان المشرف العام يقدر يدخل ويطفي الصيانة.
+    $maintenanceOn = function_exists('suiteSetting') && suiteSetting('maintenance_enabled', '0') === '1';
+    $isSuper = function_exists('isSuperAdminSession') && isSuperAdminSession();
+    if ($maintenanceOn && !$isSuper && function_exists('isLoggedIn') && isLoggedIn()) {
+      unset($_SESSION['user_id'], $_SESSION['user_email'], $_SESSION['user_name'], $_SESSION['user_role'], $_SESSION['last_activity']);
+    } elseif (function_exists('isLoggedIn') && isLoggedIn()) {
       redirect('index.php?page=dashboard/index');
     }
 
@@ -249,6 +257,15 @@ class AuthController extends Controller
         }
 
         if ($loggedInUser) {
+          // وقت الصيانة الدخول للمشرف العام بس، وغيره يبقى برا برسالة واضحة
+          if ($maintenanceOn) {
+            $loginRole = function_exists('normalizeRole') ? normalizeRole($loggedInUser->role ?? 'user') : mb_strtolower(trim((string)($loggedInUser->role ?? '')));
+            if (!in_array($loginRole, ['super_admin', 'superadmin'], true)) {
+              $data['password_err'] = function_exists('maintenanceMessage') ? maintenanceMessage() : t('maintenance_default_message');
+              $this->viewLogin($data);
+              return;
+            }
+          }
           $this->clearFailedLogins($data['email']);
           $this->createUserSession($loggedInUser);
           return;

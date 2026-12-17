@@ -10,6 +10,10 @@ $mntMsg   = function_exists('maintenanceMessage') ? maintenanceMessage() : '';
 $mntLogin = function_exists('t') ? t('maintenance_login_link') : 'تسجيل دخول المشرف';
 $mntOther = $mntLang === 'en' ? 'ar' : 'en';
 $mntOtherLabel = $mntLang === 'en' ? 'عربي' : 'EN';
+// رابط مطلق من جذر الموقع: الرابط النسبي index.php ينكسر إذا ظهرت
+// صفحة الصيانة على رابط عميق مثل /settings/index
+$mntLoginUrl = function_exists('url') ? url('login') : '/login';
+$mntLangUrl  = function_exists('url') ? url('dashboard/index', ['lang' => $mntOther]) : '/?lang=' . $mntOther;
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars($mntLang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= htmlspecialchars($mntDir, ENT_QUOTES, 'UTF-8') ?>">
@@ -60,8 +64,8 @@ $mntOtherLabel = $mntLang === 'en' ? 'عربي' : 'EN';
     <h1><?= htmlspecialchars($mntTitle, ENT_QUOTES, 'UTF-8') ?></h1>
     <p><?= htmlspecialchars($mntMsg, ENT_QUOTES, 'UTF-8') ?></p>
     <div class="actions">
-      <a class="btn" href="index.php?page=login"><?= htmlspecialchars($mntLogin, ENT_QUOTES, 'UTF-8') ?></a>
-      <a class="btn secondary" href="index.php?page=dashboard/index&amp;lang=<?= $mntOther ?>"><?= $mntOtherLabel ?></a>
+      <a class="btn" href="<?= htmlspecialchars($mntLoginUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($mntLogin, ENT_QUOTES, 'UTF-8') ?></a>
+      <a class="btn secondary" href="<?= htmlspecialchars($mntLangUrl, ENT_QUOTES, 'UTF-8') ?>"><?= $mntOtherLabel ?></a>
     </div>
   </main>
 </body>

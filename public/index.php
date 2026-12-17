@@ -192,7 +192,20 @@ spl_autoload_register(function (string $class): void {
 // يعمل بعد تحميل المساعدات والأوتولودر وقبل التوجيه، وأي خطأ لا يكسر الموقع.
 // -------------------------
 try {
-  $suiteRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? 'dashboard/index'))), "/ \t\n\r\0\x0B"));
+  $suiteRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? ''))), "/ \t\n\r\0\x0B"));
+  if ($suiteRoute === '') {
+    // احتياط: استنتج المسار من الرابط نفسه لو إعادة الكتابة ما مرّرت page
+    // (عشان /login تبقى متاحة وقت الصيانة مهما كانت إعدادات الخادم)
+    $uriPath = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
+    $basePath = function_exists('siteBasePath') ? siteBasePath() : '';
+    if ($basePath !== '' && ($uriPath === $basePath || str_starts_with($uriPath, $basePath . '/'))) {
+      $uriPath = substr($uriPath, strlen($basePath));
+    }
+    $uriPath = '/' . ltrim(str_replace('\\', '/', urldecode($uriPath)), '/');
+    if (str_starts_with($uriPath, '/public/')) $uriPath = substr($uriPath, strlen('/public'));
+    if ($uriPath === '/index.php' || $uriPath === '/public/index.php') $uriPath = '/dashboard/index';
+    $suiteRoute = trim($uriPath, '/');
+  }
   $suiteRoute = preg_replace('#/+#', '/', $suiteRoute) ?? $suiteRoute;
   if ($suiteRoute === '') $suiteRoute = 'dashboard/index';
 
@@ -247,7 +260,7 @@ try {
         . '</title><body style="font-family:sans-serif;text-align:center;padding:60px 20px;"><h1>'
         . htmlspecialchars(function_exists('t') ? t('maintenance_title') : 'الموقع تحت الصيانة', ENT_QUOTES, 'UTF-8')
         . '</h1><p>' . htmlspecialchars(function_exists('maintenanceMessage') ? maintenanceMessage() : '', ENT_QUOTES, 'UTF-8')
-        . '</p><p><a href="index.php?page=login">'
+        . '</p><p><a href="' . htmlspecialchars(function_exists('url') ? url('login') : '/login', ENT_QUOTES, 'UTF-8') . '">'
         . htmlspecialchars(function_exists('t') ? t('maintenance_login_link') : 'تسجيل دخول المشرف', ENT_QUOTES, 'UTF-8')
         . '</a></p></body></html>';
     }
