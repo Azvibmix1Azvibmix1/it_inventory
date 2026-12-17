@@ -17,7 +17,8 @@ class Classroom
     public const ITEM_TYPES = [
         'teacher_computer', 'board', 'projection_screen', 'projector',
         'student_chairs', 'teacher_chair', 'teacher_desk', 'speakers',
-        'microphone', 'display_screen',
+        'microphone', 'display_screen', 'cleanliness', 'air_conditioning',
+        'lighting',
     ];
 
     /** قالب التجهيز القياسي: [نوع العنصر, العدد الافتراضي] */

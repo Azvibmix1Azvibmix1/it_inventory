@@ -74,6 +74,17 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
             'scope_skipped' => (int)($st['scope_skipped'] ?? 0),
         ]) ?>
       </p>
+      <?php if (!empty($preview['tour'])): $tour = $preview['tour']; ?>
+        <p class="small mb-3">
+          <i class="bi bi-clipboard-check text-success"></i>
+          <?= t('classrooms_import_tour_desc', [
+              'campus' => htmlspecialchars((string)($tour['campus'] ?? ''), ENT_QUOTES, 'UTF-8'),
+              'buildings' => htmlspecialchars(implode('، ', (array)($tour['buildings'] ?? [])), ENT_QUOTES, 'UTF-8'),
+              'supervisor' => htmlspecialchars((string)($tour['supervisor'] ?? ''), ENT_QUOTES, 'UTF-8'),
+              'date' => htmlspecialchars((string)($tour['date'] ?? ''), ENT_QUOTES, 'UTF-8'),
+          ]) ?>
+        </p>
+      <?php endif; ?>
       <div class="table-responsive mb-3">
         <table class="table table-sm align-middle mb-0">
           <thead><tr>
