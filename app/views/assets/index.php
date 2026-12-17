@@ -621,7 +621,7 @@ $statusOptions = [
       <?php foreach ($similarGroups as $gi => $group): ?>
         <?php $gCards = $group['cards'] ?? []; if (count($gCards) < 2) continue; ?>
         <form method="post" action="index.php?page=assets/spec_merge" class="cardx mb-3"
-              onsubmit="return confirm(<?= h(json_encode(t('specs_merge_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+              onsubmit="return confirmSpecMerge(this);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <?php foreach ($gCards as $gc): ?>
             <input type="hidden" name="merge_ids[]" value="<?= (int)($gc->id ?? 0) ?>">
@@ -632,6 +632,10 @@ $statusOptions = [
                 <span class="badgex warn"><i class="bi bi-exclamation-triangle"></i> <?= t('specs_merge_reason_' . $reason) ?></span>
               <?php endforeach; ?>
             </div>
+            <div class="alert alert-danger py-2 small mb-2">
+              <i class="bi bi-exclamation-octagon ms-1"></i>
+              <?= t('specs_merge_warning', ['names' => implode('، ', array_map(fn($c) => (string)($c->name ?? ('#' . (int)($c->id ?? 0))), $gCards))]) ?>
+            </div>
             <div class="table-responsive">
               <table class="table table-sm tablex mb-2 align-middle">
                 <thead>
@@ -641,6 +645,7 @@ $statusOptions = [
                       <th style="min-width:180px">
                         <label class="d-flex align-items-center gap-2 mb-0" style="cursor:pointer">
                           <input type="radio" class="form-check-input mt-0" name="keeper_id" value="<?= (int)($gc->id ?? 0) ?>"
+                                 data-card-name="<?= h((string)($gc->name ?? ('#' . (int)($gc->id ?? 0)))) ?>"
                                  <?= (int)($gc->id ?? 0) === (int)($group['keeper_id'] ?? 0) ? 'checked' : '' ?>>
                           <span><?= t('specs_merge_keeper') ?><?= (int)($gc->id ?? 0) === (int)($group['keeper_id'] ?? 0) ? ' <span class="badgex ok">' . t('specs_merge_suggested') . '</span>' : '' ?></span>
                         </label>
@@ -668,6 +673,8 @@ $statusOptions = [
                         <span class="badgex muted" title="<?= t('specs_usage_assets_hint') ?>"><i class="bi bi-pc-display"></i> <?= (int)($gc->assets_count ?? 0) ?> <?= t('specs_usage_assets') ?></span>
                         <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($gc->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
                         <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($gc->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
+                        <span class="badgex muted"><i class="bi bi-door-open"></i> <?= (int)($gc->classroom_devices ?? 0) ?> <?= t('specs_usage_classrooms_short') ?></span>
+                        <span class="badgex ok"><strong><?= t('specs_usage_total') ?>: <?= (int)($gc->devices_count ?? 0) + (int)($gc->assets_count ?? 0) + (int)($gc->classroom_devices ?? 0) ?> <?= t('specs_usage_device_word') ?></strong></span>
                       </td>
                     <?php endforeach; ?>
                   </tr>
@@ -687,7 +694,7 @@ $statusOptions = [
   <?php if ($canEditSpec): ?>
   <!-- شريط الدمج اليدوي: يظهر عند تحديد بطاقتين أو أكثر -->
   <form method="post" action="index.php?page=assets/spec_merge" id="manualMergeForm" class="cardx mb-3 no-print d-none"
-        onsubmit="return confirm(<?= h(json_encode(t('specs_merge_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+        onsubmit="return confirmSpecMerge(this);">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="cardx-body d-flex flex-wrap align-items-center gap-2">
       <strong><i class="bi bi-intersect ms-1"></i> <?= t('specs_merge_manual') ?></strong>
@@ -999,11 +1006,22 @@ $statusOptions = [
   })();
   (function () {
     var form = document.getElementById('manualMergeForm');
-    if (!form) return;
     var keeperSel = document.getElementById('manualMergeKeeper');
     var idsBox = document.getElementById('manualMergeIds');
     var countEl = document.getElementById('manualMergeCount');
     var countTpl = <?= json_encode(t('specs_merge_selected'), JSON_UNESCAPED_UNICODE) ?>;
+    window.confirmSpecMerge = function (mergeForm) {
+      var keeperName = '';
+      var checked = mergeForm.querySelector('input[name="keeper_id"]:checked');
+      if (checked) keeperName = checked.getAttribute('data-card-name') || '';
+      if (!keeperName) {
+        var sel = mergeForm.querySelector('select[name="keeper_id"]');
+        if (sel && sel.selectedIndex >= 0) keeperName = sel.options[sel.selectedIndex].textContent;
+      }
+      var tpl = <?= json_encode(t('specs_merge_confirm'), JSON_UNESCAPED_UNICODE) ?>;
+      return confirm(tpl.replace('{keeper}', keeperName || '—'));
+    };
+    if (!form) return;
     function refresh() {
       var seen = {}, selected = [];
       document.querySelectorAll('.spec-merge-check:checked').forEach(function (cb) {

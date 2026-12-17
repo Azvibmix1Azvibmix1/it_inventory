@@ -245,7 +245,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=21' : 'css/app.css?V=21' ?>">
+  <link rel="stylesheet" href="<?= defined('URLROOT') ? rtrim(URLROOT, '/') . '/css/app.css?V=22' : 'css/app.css?V=22' ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */

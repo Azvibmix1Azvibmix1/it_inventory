@@ -103,11 +103,11 @@ body {
 
 /* ===== Rail (شريط الأيقونات) ===== */
 .app-rail {
-  right: 0;
+  inset-inline-start: 0;
   width: var(--rail-w);
   background: var(--rail);
   backdrop-filter: blur(14px);
-  border-left: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -176,18 +176,18 @@ body.theme-dark .rail-btn.active {
 
 /* ===== Panel (القائمة الجانبية) ===== */
 .app-panel {
-  right: var(--rail-w);
+  inset-inline-start: var(--rail-w);
   width: var(--panel-w);
   background: var(--panel);
   backdrop-filter: blur(16px);
-  border-left: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
   padding: 14px;
   gap: 12px;
-  border-top-left-radius: 18px;
-  border-bottom-left-radius: 18px;
+  border-start-end-radius: 18px;
+  border-end-end-radius: 18px;
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
@@ -516,10 +516,10 @@ body.theme-dark .menu a.active {
 /* ===== Main Content & Topbar ===== */
 .app-content {
   min-height: 100vh;
-  margin-right: var(--sb-offset);
+  margin-inline-start: var(--sb-offset);
   display: flex;
   flex-direction: column;
-  transition: margin-right 0.2s ease;
+  transition: margin-inline-start 0.2s ease;
 }
 
 .app-topbar {
@@ -619,7 +619,12 @@ body.sb-collapsed .app-panel {
 }
 
 body.sb-collapsed .app-content {
-  margin-right: var(--rail-w);
+  margin-inline-start: var(--rail-w);
+}
+
+/* بالإنجليزي القائمة على اليسار: الإخفاء ينزلق لليسار بدل اليمين */
+html[dir="ltr"] body.sb-collapsed .app-panel {
+  transform: translateX(-120%);
 }
 
 body.sb-open .app-panel {
@@ -635,12 +640,15 @@ body.sb-open .backdrop {
 
 @media (max-width: 991px) {
   .app-content {
-    margin-right: var(--rail-w);
+    margin-inline-start: var(--rail-w);
   }
   body:not(.sb-open) .app-panel {
     transform: translateX(120%);
     opacity: 0;
     pointer-events: none;
+  }
+  html[dir="ltr"] body:not(.sb-open) .app-panel {
+    transform: translateX(-120%);
   }
   .site-content {
     padding: 14px !important;
@@ -2190,7 +2198,9 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
     display: none !important;
   }
   .app-content {
+    margin-inline-start: 0 !important;
     margin-right: 0 !important;
+    margin-left: 0 !important;
   }
   body {
     background: #FFFFFF !important;
@@ -2237,6 +2247,12 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
     opacity: 1;
     pointer-events: auto;
   }
+  html[dir="ltr"] body:not(.sb-open) .app-rail {
+    transform: translateX(-115%);
+  }
+  html[dir="ltr"] body:not(.sb-open) .app-panel {
+    transform: translateX(calc(-100% - var(--rail-w) - 8px));
+  }
   body.sb-open { overflow: hidden; }
   .menu a, .menu-group-toggle { min-height: 44px; padding: 11px 12px; }
   .panel-close { width: 42px; height: 42px; flex: 0 0 auto; }
@@ -2246,7 +2262,9 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
   /* --- Content: full width, no rail margin --- */
   .app-content,
   body.sb-collapsed .app-content {
+    margin-inline-start: 0 !important;
     margin-right: 0 !important;
+    margin-left: 0 !important;
     width: 100%;
     min-width: 0;
   }

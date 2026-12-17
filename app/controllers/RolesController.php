@@ -186,6 +186,67 @@ class RolesController extends Controller
         redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=matrix');
     }
 
+    /** استعادة صلاحيات الدور الجاهز لافتراضيها (يصلح دوراً ناقص الزرع) */
+    public function restoreDefaults()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=roles/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=roles/index');
+        }
+
+        $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
+        $role = $this->rpModel->getRoleBySlug($slug);
+        if (!$role) {
+            flash('roles_msg', t('msg_role_not_found'), 'alert alert-danger');
+            redirect('index.php?page=roles/index');
+            return;
+        }
+        if ($slug === 'superadmin') {
+            flash('roles_msg', t('msg_role_superadmin_protected'), 'alert alert-warning');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            return;
+        }
+        if (!isSuperAdmin() && $slug === normalizedUserRole()) {
+            flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            return;
+        }
+        if (RolePermission::defaultPermissionsFor($slug) === null) {
+            flash('roles_msg', t('msg_role_no_defaults'), 'alert alert-warning');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            return;
+        }
+
+        $oldPerms = $this->rpModel->getRolePermissionKeys($slug);
+        $this->rpModel->restoreRoleDefaults($slug);
+        $newPerms = $this->rpModel->getRolePermissionKeys($slug);
+
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'roles',
+                'action_type' => 'update',
+                'item_id'     => (int)$role->id,
+                'item_name'   => 'استعادة افتراضي دور: ' . $role->name_ar,
+                'note'        => 'استعادة صلاحيات الدور الافتراضية (' . count($oldPerms) . ' ← ' . count($newPerms) . ' صلاحية)',
+                'before_data' => [
+                    '_rollback_type' => 'matrix',
+                    '_role_slug'     => $slug,
+                    '_perms'         => $oldPerms,
+                    'عدد الصلاحيات'  => count($oldPerms) . ' صلاحية',
+                ],
+                'after_data' => [
+                    'عدد الصلاحيات' => count($newPerms) . ' صلاحية',
+                ],
+            ]);
+        }
+
+        flash('roles_msg', t('msg_role_defaults_restored', ['role' => $role->name_ar, 'count' => count($newPerms)]));
+        redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=matrix');
+    }
+
     public function saveScope()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

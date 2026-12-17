@@ -19,6 +19,7 @@ storage/tickets/*
 !storage/tickets/index.html
 # نسخ قاعدة البيانات لا تُرفع إلى المستودع
 *.sql
+it_inventory.sql
 backup_*
 *.rar
 *.zip

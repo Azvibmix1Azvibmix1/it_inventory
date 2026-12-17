@@ -489,6 +489,7 @@ $routes = [
   'roles'             => [RolesController::class, 'index'],
   'roles/index'       => [RolesController::class, 'index'],
   'roles/save_matrix' => [RolesController::class, 'saveMatrix'],
+  'roles/restore_defaults' => [RolesController::class, 'restoreDefaults'],
   'roles/save_scope'  => [RolesController::class, 'saveScope'],
   'roles/create_role' => [RolesController::class, 'createRole'],
   'roles/delete_role' => [RolesController::class, 'deleteRole'],

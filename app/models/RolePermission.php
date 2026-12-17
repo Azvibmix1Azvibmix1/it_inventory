@@ -666,9 +666,10 @@ class RolePermission
     }
 
     /**
-     * زراعة الصلاحيات الافتراضية للأدوار الجاهزة السبعة إذا كان جدول role_permissions فارغاً
+     * صلاحيات كل دور جاهز الافتراضية (null = دور مخصص ما له افتراضي).
+     * المدير شبه كامل: كل الصلاحيات إلا إدارة الأدوار نفسها.
      */
-    public function seedDefaultRolePermissions(): void
+    public static function defaultPermissionsFor(string $slug): ?array
     {
         $allKeys = self::allPermissionKeys();
 
@@ -712,9 +713,28 @@ class RolePermission
             ],
         ];
 
-        foreach ($defaultsMap as $slug => $permList) {
-            $this->replaceRolePermissions($slug, $permList);
+        return $defaultsMap[self::normalizeRoleSlug($slug)] ?? null;
+    }
+
+    public function seedDefaultRolePermissions(): void
+    {
+        foreach (['superadmin', 'manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user'] as $slug) {
+            $permList = self::defaultPermissionsFor($slug);
+            if ($permList !== null) {
+                $this->replaceRolePermissions($slug, $permList);
+            }
         }
+    }
+
+    /** استعادة صلاحيات دور جاهز لافتراضيها. false = دور مخصص بلا افتراضي */
+    public function restoreRoleDefaults(string $slug): bool
+    {
+        $permList = self::defaultPermissionsFor($slug);
+        if ($permList === null) {
+            return false;
+        }
+        $this->replaceRolePermissions(self::normalizeRoleSlug($slug), $permList);
+        return true;
     }
     /**
      * تعريف وحدات النظام وصلاحياتها القياسية والخاصة
