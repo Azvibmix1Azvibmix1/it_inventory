@@ -53,6 +53,9 @@ $placeParts = array_filter([
       <a href="index.php?page=classrooms/index" class="btn btn-light border">
         <i class="bi bi-arrow-right"></i> <?= t('classrooms_back') ?>
       </a>
+      <a href="index.php?page=classrooms/qr_stickers&id=<?= (int)$room->id ?>" target="_blank" class="btn btn-light border">
+        <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
+      </a>
       <?php if ($canTicket): ?>
         <a href="index.php?page=classrooms/ticket&classroom_id=<?= (int)$room->id ?>" class="btn btn-outline-warning">
           <i class="bi bi-ticket-perforated"></i> <?= t('classrooms_ticket_room') ?>

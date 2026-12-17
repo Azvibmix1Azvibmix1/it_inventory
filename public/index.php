@@ -105,6 +105,20 @@ if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
 }
 
 // -------------------------
+// جلسة مبلّغ الباركود: صفحة التذاكر فقط، بدون بقية الموقع
+// -------------------------
+if (!empty($_SESSION['qr_reporter']) && is_array($_SESSION['qr_reporter']) && empty($_SESSION['user_id'])) {
+  $qrRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? ''))), "/ \t\n\r\0\x0B"));
+  $qrRoute = preg_replace('#/+#', '/', $qrRoute) ?? $qrRoute;
+  if ((int)($_SESSION['qr_reporter']['expires_at'] ?? 0) < time()) {
+    unset($_SESSION['qr_reporter']);
+  } elseif (!str_starts_with($qrRoute, 'qr/') && $qrRoute !== 'qr') {
+    redirect('index.php?page=qr/tickets');
+    exit;
+  }
+}
+
+// -------------------------
 // Autoloader
 // -------------------------
 spl_autoload_register(function (string $class): void {
@@ -158,6 +172,7 @@ try {
 
   // 4) وضع الصيانة: الجميع ما عدا المشرف العام، وصفحة الدخول/الخروج متاحة دائماً
   if (function_exists('suiteSetting') && suiteSetting('maintenance_enabled', '0') === '1'
+      && !str_starts_with($suiteRoute, 'qr/')
       && !in_array($suiteRoute, ['login', 'auth/login', 'users/login', 'logout', 'auth/logout', 'users/logout'], true)
       && !(function_exists('isSuperAdminSession') && isSuperAdminSession())) {
     $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
@@ -435,6 +450,16 @@ $routes = [
   'classrooms/import_preview'=> [ClassroomsController::class, 'importPreview'],
   'classrooms/import_commit' => [ClassroomsController::class, 'importCommit'],
   'classrooms/import_clear'  => [ClassroomsController::class, 'importClear'],
+
+  // بلاغ قاعة بالباركود (بريد جامعي + رمز، تذاكر فقط)
+  'qr'              => [QrReportController::class, 'classroom'],
+  'qr/classroom'    => [QrReportController::class, 'classroom'],
+  'qr/send_code'    => [QrReportController::class, 'sendCode'],
+  'qr/verify'       => [QrReportController::class, 'verify'],
+  'qr/tickets'      => [QrReportController::class, 'tickets'],
+  'qr/create'       => [QrReportController::class, 'create'],
+  'qr/logout'       => [QrReportController::class, 'logout'],
+  'classrooms/qr_stickers' => [ClassroomsController::class, 'qrStickers'],
 
   // Software Licenses (تراخيص البرامج)
   'licenses'          => [LicensesController::class, 'index'],
