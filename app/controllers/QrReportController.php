@@ -106,7 +106,7 @@ class QrReportController extends Controller
         $this->render($this->pageData($room, 'email'));
     }
 
-    /** إرسال رمز التحقق للبريد الجامعي */
+    /** إرسال رمز التحقق للبريد */
     public function sendCode(): void
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -118,9 +118,12 @@ class QrReportController extends Controller
 
         $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
         if (!QrReporter::emailAllowed($email)) {
+            $domains = QrReporter::allowedDomains();
             $this->render($this->pageData($room, 'email', [
                 'email' => $email,
-                'error' => t('qr_msg_email_domain', ['domain' => implode('، ', QrReporter::allowedDomains())]),
+                'error' => $domains === []
+                    ? t('qr_msg_email_invalid')
+                    : t('qr_msg_email_domain', ['domain' => implode('، ', $domains)]),
             ]));
             return;
         }

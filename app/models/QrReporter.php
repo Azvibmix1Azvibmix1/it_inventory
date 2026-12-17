@@ -52,34 +52,44 @@ class QrReporter
         }
     }
 
-    /** النطاقات المسموحة من الإعدادات (قائمة مفصولة بفواصل)، الافتراضي uj.edu.sa */
+    /**
+     * النطاقات المسموحة من الإعدادات (قائمة مفصولة بفواصل).
+     * فاضي أو * يعني أي بريد صحيح، وإذا انكتبت نطاقات ينحصر القبول فيها.
+     */
     public static function allowedDomains(): array
     {
         $raw = function_exists('suiteSetting')
-            ? trim(suiteSetting('qr_allowed_email_domains', 'uj.edu.sa'))
-            : 'uj.edu.sa';
-        if ($raw === '') {
-            $raw = 'uj.edu.sa';
+            ? trim(suiteSetting('qr_allowed_email_domains', ''))
+            : '';
+        if ($raw === '' || $raw === '*') {
+            return [];
         }
         $domains = [];
         foreach (preg_split('/[\s,;]+/', mb_strtolower($raw)) ?: [] as $d) {
             $d = trim($d, " \t\n\r\0\x0B@.");
+            if ($d === '*') {
+                return [];
+            }
             if ($d !== '' && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $d)) {
                 $domains[] = $d;
             }
         }
-        return $domains !== [] ? array_values(array_unique($domains)) : ['uj.edu.sa'];
+        return array_values(array_unique($domains));
     }
 
-    /** بريد جامعي صحيح؟ النطاق نفسه أو أي نطاق فرعي منه */
+    /** بريد صحيح ومسموح؟ بدون نطاقات محددة يقبل أي بريد، ومعها النطاق أو فرعي منه */
     public static function emailAllowed(string $email): bool
     {
         $email = mb_strtolower(trim($email));
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             return false;
         }
+        $allowedDomains = self::allowedDomains();
+        if ($allowedDomains === []) {
+            return true;
+        }
         $domain = substr(strrchr($email, '@') ?: '', 1);
-        foreach (self::allowedDomains() as $allowed) {
+        foreach ($allowedDomains as $allowed) {
             if ($domain === $allowed || str_ends_with($domain, '.' . $allowed)) {
                 return true;
             }

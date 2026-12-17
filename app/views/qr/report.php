@@ -97,7 +97,7 @@ $statusLabel = static function (string $status): string {
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <label for="email"><?= htmlspecialchars(t('qr_email_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="email" id="email" name="email" required dir="ltr" autocomplete="email"
-                 placeholder="name@uj.edu.sa" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
+                 placeholder="name@example.com" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
           <button class="btn" type="submit"><?= htmlspecialchars(t('qr_send_code'), ENT_QUOTES, 'UTF-8') ?></button>
         </form>
       </div>
