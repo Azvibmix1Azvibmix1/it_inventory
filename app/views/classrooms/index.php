@@ -41,6 +41,9 @@ $readinessBadge = function (int $pct, int $itemsTotal): string {
       <a href="index.php?page=classrooms/print<?= $exportSuffix ?>" target="_blank" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= t('classrooms_print') ?>
       </a>
+      <a href="index.php?page=classrooms/qr_stickers<?= $exportSuffix ?>" target="_blank" class="btn btn-light border">
+        <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
+      </a>
       <?php if ($canExport): ?>
       <a href="index.php?page=classrooms/export_excel<?= $exportSuffix ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('classrooms_export_excel') ?>

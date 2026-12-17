@@ -489,6 +489,20 @@ class SettingsController extends Controller
     }
 
 
+    /** تنظيف نطاقات البريد المسموحة لبلاغات الباركود (قائمة مفصولة بفواصل) */
+    private static function cleanEmailDomains(string $raw): string
+    {
+        $domains = [];
+        foreach (preg_split('/[\s,;]+/', mb_strtolower(trim($raw))) ?: [] as $d) {
+            $d = trim($d, " \t\n\r\0\x0B@.");
+            if ($d !== '' && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $d)) {
+                $domains[] = $d;
+            }
+        }
+        $domains = array_values(array_unique($domains));
+        return $domains !== [] ? implode(', ', $domains) : 'uj.edu.sa';
+    }
+
     /** حفظ إعدادات التشغيل والأمان: الصيانة/الجلسة/القفل/الإعلان (POST + CSRF) */
     public function suiteSave()
     {
@@ -519,6 +533,7 @@ class SettingsController extends Controller
             'announcement_text_ar'   => mb_substr(trim((string)($_POST['announcement_text_ar'] ?? '')), 0, 500),
             'announcement_text_en'   => mb_substr(trim((string)($_POST['announcement_text_en'] ?? '')), 0, 500),
             'announcement_until'     => $announcementUntil,
+            'qr_allowed_email_domains' => self::cleanEmailDomains((string)($_POST['qr_allowed_email_domains'] ?? 'uj.edu.sa')),
         ];
 
         if ($this->settingModel->setMany($payload)) {
@@ -546,6 +561,7 @@ class SettingsController extends Controller
                         'announcement_text_ar'   => 'نص الإعلان (عربي)',
                         'announcement_text_en'   => 'نص الإعلان (إنجليزي)',
                         'announcement_until'     => 'انتهاء الإعلان',
+                        'qr_allowed_email_domains' => 'نطاقات بريد بلاغات الباركود',
                     ],
                     [
                         'maintenance_enabled'  => $boolMap,

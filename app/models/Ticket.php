@@ -9,6 +9,7 @@ class Ticket
     private static bool $hasLabsTable = false;
     private static bool $hasClassroomsTable = false;
     private static bool $hasTicketPlacesTable = false;
+    private static bool $hasReporterColumns = false;
     private static array $columnExistsCache = [];
 
     public function __construct()
@@ -46,6 +47,19 @@ class Ticket
             if (self::$hasClassroomColumn) {
                 $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_classroom'");
                 if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_classroom` (`classroom_id`)"); $this->db->execute(); }
+            }
+            // بلاغات الباركود: بريد/جوال المبلّغ ومصدر التذكرة (بدون حساب بالموقع)
+            foreach (['reporter_email' => 'VARCHAR(190) NULL', 'reporter_phone' => 'VARCHAR(50) NULL', 'source' => "VARCHAR(50) NOT NULL DEFAULT ''"] as $col => $def) {
+                if (!in_array($col, $cols, true)) {
+                    $this->db->query("ALTER TABLE `tickets` ADD COLUMN `{$col}` {$def}");
+                    $this->db->execute();
+                    $cols[] = $col;
+                }
+            }
+            self::$hasReporterColumns = in_array('reporter_email', $cols, true);
+            if (self::$hasReporterColumns) {
+                $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_reporter_email'");
+                if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_reporter_email` (`reporter_email`)"); $this->db->execute(); }
             }
             $this->ensureTicketPlacesTable();
         } catch (Throwable $e) {
@@ -549,9 +563,14 @@ class Ticket
 
         $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
 
-        // [] => نطاق شخصي (own): التذاكر التي أنشأها أو طُلبت له أو أُسندت إليه فقط
+        // [] => نطاق شخصي (own): التذاكر التي أنشأها أو طُلبت له أو أُسندت إليه فقط،
+        // + بلاغات الباركود غير المسندة لمن يعالج التذاكر (tickets.edit)
+        // حتى يقدر قسم القاعات يلتقطها، دون كشفها للمستخدم العادي.
         if (empty($cleanLocs)) {
-            return " AND {$ownExpr} ";
+            $qrPool = (self::$hasReporterColumns && function_exists('can') && can('tickets.edit'))
+                ? " OR (t.assigned_to IS NULL AND t.reporter_email IS NOT NULL AND t.reporter_email <> '')"
+                : '';
+            return " AND ({$ownExpr}{$qrPool}) ";
         }
 
         // [1,2,...] => نطاق مواقع محددة وفروعها: تذاكر أجهزة تلك المواقع
@@ -611,8 +630,8 @@ class Ticket
         return "
             SELECT
               t.*,
-              u.name AS user_name,
-              u.email AS user_email,
+              COALESCE(NULLIF(t.reporter_email, ''), u.name) AS user_name,
+              COALESCE(NULLIF(t.reporter_email, ''), u.email) AS user_email,
               rf.name AS requested_for_name,
               au.name AS assigned_to_name,
               a.asset_tag,
@@ -626,7 +645,7 @@ class Ticket
               (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id) AS attachments_count
 
             FROM tickets t
-            JOIN users u ON t.created_by = u.id
+            LEFT JOIN users u ON t.created_by = u.id
             LEFT JOIN users rf ON t.requested_for_user_id = rf.id
             LEFT JOIN users au ON t.assigned_to = au.id
             LEFT JOIN assets a ON t.asset_id = a.id
@@ -639,7 +658,7 @@ class Ticket
     {
         return "
             FROM tickets t
-            JOIN users u ON t.created_by = u.id
+            LEFT JOIN users u ON t.created_by = u.id
             LEFT JOIN users rf ON t.requested_for_user_id = rf.id
             LEFT JOIN users au ON t.assigned_to = au.id
             LEFT JOIN assets a ON t.asset_id = a.id
@@ -659,6 +678,7 @@ class Ticket
                       OR t.description LIKE :q
                       OR a.asset_tag LIKE :q
                       OR u.name LIKE :q
+                      OR t.reporter_email LIKE :q
                       OR rf.name LIKE :q
                       OR au.name LIKE :q" . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . $this->placesSearchSql() . ")";
             $binds[':q'] = '%' . $filters['q'] . '%';
@@ -794,6 +814,7 @@ class Ticket
         if (self::$hasLabColumn) $cols[] = 'lab_id';
         if (self::$hasClassroomColumn) $cols[] = 'classroom_id';
         $cols = array_merge($cols, ['subject','description','contact_info','team','status','priority']);
+        if (self::$hasReporterColumns) $cols = array_merge($cols, ['reporter_email','reporter_phone','source']);
         $vals = array_map(fn($c) => $c === 'status' ? "'Open'" : ':' . $c, $cols);
         $this->db->query('INSERT INTO tickets (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')');
         $this->db->bind(':created_by', (int)($data['created_by'] ?? $data['user_id'] ?? 0));
@@ -807,6 +828,11 @@ class Ticket
         $this->db->bind(':contact_info', $data['contact_info'] ?? null);
         $this->db->bind(':team', $data['team'] ?? 'IT');
         $this->db->bind(':priority', $data['priority'] ?? 'Medium');
+        if (self::$hasReporterColumns) {
+            $this->db->bind(':reporter_email', !empty($data['reporter_email']) ? mb_substr((string)$data['reporter_email'], 0, 190) : null);
+            $this->db->bind(':reporter_phone', !empty($data['reporter_phone']) ? mb_substr((string)$data['reporter_phone'], 0, 50) : null);
+            $this->db->bind(':source', mb_substr((string)($data['source'] ?? ''), 0, 50));
+        }
         if (!$this->db->execute()) return false;
         $id = method_exists($this->db, 'lastInsertId') ? (int)$this->db->lastInsertId() : 0;
         if ($id > 0) {

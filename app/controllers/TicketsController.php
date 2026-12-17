@@ -86,6 +86,12 @@ class TicketsController extends Controller
             }
         }
 
+        // بلاغ باركود غير مسند: من يعالج التذاكر يقدر يفتحه ويلتقطه
+        if (empty($ticket->assigned_to) && trim((string)($ticket->reporter_email ?? '')) !== ''
+            && function_exists('can') && can('tickets.edit')) {
+            return true;
+        }
+
         $me         = (int)($_SESSION['user_id'] ?? 0);
         $createdBy  = isset($ticket->created_by) ? (int)$ticket->created_by : 0;
         $requested  = isset($ticket->requested_for_user_id) ? (int)$ticket->requested_for_user_id : 0;

@@ -273,6 +273,16 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       </div>
     </div>
 
+    <!-- بلاغات القاعات بالباركود -->
+    <div class="border rounded p-3 mb-3">
+      <div class="fw-bold small mb-1"><i class="bi bi-qr-code text-primary ms-1"></i><?= t('settings_qr_title') ?></div>
+      <div class="text-muted small mb-2"><?= t('settings_qr_desc') ?></div>
+      <label class="form-label small fw-bold"><?= t('settings_qr_domains') ?></label>
+      <input type="text" name="qr_allowed_email_domains" class="form-control" dir="ltr"
+             value="<?= htmlspecialchars((string)($s['qr_allowed_email_domains'] ?? 'uj.edu.sa'), ENT_QUOTES, 'UTF-8') ?>"
+             placeholder="uj.edu.sa">
+    </div>
+
     <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
       <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_suite_save') ?>
     </button>

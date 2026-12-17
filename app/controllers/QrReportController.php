@@ -1,0 +1,389 @@
+<?php
+
+if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/models/QrReporter.php')) {
+    require_once APPROOT . '/models/QrReporter.php';
+}
+if (!class_exists('Classroom') && defined('APPROOT') && is_file(APPROOT . '/models/Classroom.php')) {
+    require_once APPROOT . '/models/Classroom.php';
+}
+if (!class_exists('Ticket') && defined('APPROOT') && is_file(APPROOT . '/models/Ticket.php')) {
+    require_once APPROOT . '/models/Ticket.php';
+}
+
+/**
+ * بلاغ مشكلة قاعة بالباركود على الباب.
+ * المسح يفتح صفحة القاعة، ورفع التذكرة يحتاج بريد جامعي + رمز تحقق.
+ * بعد التحقق الجلسة محدودة: صفحة التذاكر فقط (الحارس في public/index.php).
+ */
+class QrReportController extends Controller
+{
+    private $reporterModel;
+    private $roomModel;
+    private $ticketModel;
+
+    /** مشاكل جاهزة: مفتاح ثابت => مفتاح لغة */
+    public const PROBLEMS = [
+        'projector' => 'qr_problem_projector',
+        'board'     => 'qr_problem_board',
+        'ac'        => 'qr_problem_ac',
+        'lighting'  => 'qr_problem_lighting',
+        'cleaning'  => 'qr_problem_cleaning',
+        'computer'  => 'qr_problem_computer',
+        'other'     => 'qr_problem_other',
+    ];
+
+    public function __construct()
+    {
+        $this->reporterModel = new QrReporter();
+        $this->roomModel = new Classroom();
+        $this->ticketModel = new Ticket();
+    }
+
+    private function render(array $data): void
+    {
+        $data['problems'] = self::PROBLEMS;
+        require APPROOT . '/views/qr/report.php';
+    }
+
+    private function reporterSession(): ?array
+    {
+        $r = $_SESSION['qr_reporter'] ?? null;
+        if (!is_array($r) || trim((string)($r['email'] ?? '')) === '') {
+            return null;
+        }
+        if ((int)($r['expires_at'] ?? 0) < time()) {
+            unset($_SESSION['qr_reporter']);
+            return null;
+        }
+        return $r;
+    }
+
+    private function roomOr404(int $id)
+    {
+        $room = $id > 0 ? $this->roomModel->getById($id) : null;
+        if (!$room) {
+            http_response_code(404);
+            $this->render(['step' => 'not_found', 'room' => null]);
+            exit;
+        }
+        $room->readiness = Classroom::readiness((int)$room->working_items, (int)$room->items_total);
+        return $room;
+    }
+
+    private function pageData($room, string $step, array $extra = []): array
+    {
+        return array_merge([
+            'step' => $step,
+            'room' => $room,
+            'open_tickets' => $room ? $this->reporterModel->openTicketsForClassroom((int)$room->id) : [],
+            'reporter' => $this->reporterSession(),
+            'my_tickets' => [],
+            'email' => '',
+            'error' => '',
+            'notice' => '',
+        ], $extra);
+    }
+
+    /** صفحة القاعة من الباركود: index.php?page=qr/classroom&id=.. */
+    public function classroom(): void
+    {
+        $room = $this->roomOr404((int)($_GET['id'] ?? 0));
+        $reporter = $this->reporterSession();
+        if ($reporter !== null) {
+            // مسح قاعة ثانية وهو متحقق: التذكرة الجديدة لهذي القاعة
+            $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
+            $this->render($this->pageData($room, 'tickets', [
+                'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+            ]));
+            return;
+        }
+        $pending = $_SESSION['qr_pending'] ?? null;
+        if (is_array($pending) && (int)($pending['classroom_id'] ?? 0) === (int)$room->id
+            && trim((string)($pending['email'] ?? '')) !== '') {
+            $this->render($this->pageData($room, 'code', ['email' => (string)$pending['email']]));
+            return;
+        }
+        $this->render($this->pageData($room, 'email'));
+    }
+
+    /** إرسال رمز التحقق للبريد الجامعي */
+    public function sendCode(): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=qr/classroom&id=' . (int)($_GET['id'] ?? 0));
+            return;
+        }
+        $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
+        verify_csrf('index.php?page=qr/classroom&id=' . (int)$room->id);
+
+        $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
+        if (!QrReporter::emailAllowed($email)) {
+            $this->render($this->pageData($room, 'email', [
+                'email' => $email,
+                'error' => t('qr_msg_email_domain', ['domain' => implode('، ', QrReporter::allowedDomains())]),
+            ]));
+            return;
+        }
+
+        $limitError = $this->reporterModel->sendLimitError($email, QrReporter::clientIp());
+        if ($limitError !== '') {
+            $this->render($this->pageData($room, 'email', [
+                'email' => $email,
+                'error' => t($limitError),
+            ]));
+            return;
+        }
+
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $codeId = $this->reporterModel->storeCode($email, $code, (int)$room->id, QrReporter::clientIp());
+        if ($codeId <= 0 || !$this->sendCodeEmail($email, $code, $room)) {
+            if ($codeId > 0) {
+                $this->reporterModel->deleteCode($codeId);
+            }
+            $this->render($this->pageData($room, 'email', [
+                'email' => $email,
+                'error' => t('qr_msg_send_failed'),
+            ]));
+            return;
+        }
+
+        $_SESSION['qr_pending'] = ['email' => $email, 'classroom_id' => (int)$room->id];
+        $this->render($this->pageData($room, 'code', [
+            'email' => $email,
+            'notice' => t('qr_msg_code_sent', ['email' => $email]),
+        ]));
+    }
+
+    private function sendCodeEmail(string $email, string $code, $room): bool
+    {
+        $subject = t('qr_email_subject');
+        $roomLabel = trim((string)$room->campus . ' - ' . (string)$room->building . ' - ' . (string)$room->name, ' -');
+        $html = '<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right;">'
+            . '<p>' . htmlspecialchars(t('qr_email_intro', ['room' => $roomLabel]), ENT_QUOTES, 'UTF-8') . '</p>'
+            . '<p style="font-size:32px;font-weight:bold;letter-spacing:6px;" dir="ltr">' . $code . '</p>'
+            . '<p>' . htmlspecialchars(t('qr_email_expiry'), ENT_QUOTES, 'UTF-8') . '</p>'
+            . '</body></html>';
+
+        $mailHelper = APPROOT . '/helpers/mail_helper.php';
+        if (is_file($mailHelper)) {
+            require_once $mailHelper;
+        }
+        if (function_exists('send_html_email')) {
+            $result = send_html_email($email, $subject, $html);
+            if (!empty($result['ok'])) {
+                return true;
+            }
+            error_log('[QrReport mail] ' . (string)($result['error'] ?? 'unknown'));
+            return false;
+        }
+        $headers = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n";
+        return @mail($email, '=?UTF-8?B?' . base64_encode($subject) . '?=', $html, $headers);
+    }
+
+    /** التحقق من الرمز وبدء جلسة المبلّغ المحدودة */
+    public function verify(): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=qr/classroom&id=' . (int)($_GET['id'] ?? 0));
+            return;
+        }
+        $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
+        verify_csrf('index.php?page=qr/classroom&id=' . (int)$room->id);
+
+        $pending = $_SESSION['qr_pending'] ?? null;
+        $email = is_array($pending) ? mb_strtolower(trim((string)($pending['email'] ?? ''))) : '';
+        $code = preg_replace('/\D+/', '', (string)($_POST['code'] ?? '')) ?? '';
+        if ($email === '' || !QrReporter::emailAllowed($email)) {
+            unset($_SESSION['qr_pending']);
+            $this->render($this->pageData($room, 'email', ['error' => t('qr_msg_code_expired')]));
+            return;
+        }
+
+        $error = $this->reporterModel->verifyCode($email, $code);
+        if ($error !== '') {
+            $step = $error === 'qr_msg_code_wrong' ? 'code' : 'email';
+            if ($step === 'email') {
+                unset($_SESSION['qr_pending']);
+            }
+            $this->render($this->pageData($room, $step, [
+                'email' => $email,
+                'error' => t($error),
+            ]));
+            return;
+        }
+
+        $reporter = $this->reporterModel->upsertReporter($email);
+        unset($_SESSION['qr_pending']);
+        // جلسة جديدة بعد التحقق، وبدون أي صلاحية بالموقع غير التذاكر
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        $_SESSION['qr_reporter'] = [
+            'id' => (int)($reporter->id ?? 0),
+            'email' => $email,
+            'classroom_id' => (int)$room->id,
+            'verified_at' => time(),
+            'expires_at' => time() + 8 * 3600,
+        ];
+        redirect('index.php?page=qr/tickets');
+    }
+
+    /** صفحة التذاكر الوحيدة للمبلّغ: بلاغ جديد + تذاكره */
+    public function tickets(): void
+    {
+        $reporter = $this->reporterSession();
+        if ($reporter === null) {
+            redirect('index.php?page=qr/classroom&id=' . (int)($_GET['id'] ?? 0));
+            return;
+        }
+        $roomId = (int)($_GET['id'] ?? $reporter['classroom_id'] ?? 0);
+        $room = $this->roomOr404($roomId);
+        $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
+        $this->render($this->pageData($room, 'tickets', [
+            'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+            'notice' => trim((string)($_GET['done'] ?? '')) !== '' ? t('qr_msg_ticket_created') : '',
+        ]));
+    }
+
+    /** رفع بلاغ: يروح مباشرة لقسم القاعات ومربوط بالقاعة */
+    public function create(): void
+    {
+        $reporter = $this->reporterSession();
+        if ($reporter === null) {
+            redirect('index.php?page=qr/classroom&id=' . (int)($_POST['classroom_id'] ?? 0));
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=qr/tickets');
+            return;
+        }
+        $room = $this->roomOr404((int)($_POST['classroom_id'] ?? $reporter['classroom_id'] ?? 0));
+        verify_csrf('index.php?page=qr/tickets');
+
+        $problem = (string)($_POST['problem'] ?? '');
+        if (!isset(self::PROBLEMS[$problem])) {
+            $problem = 'other';
+        }
+        $description = mb_substr(trim((string)($_POST['description'] ?? '')), 0, 2000);
+        $phone = mb_substr(preg_replace('/[^0-9+]/', '', (string)($_POST['phone'] ?? '')) ?? '', 0, 50);
+        $problemLabel = t(self::PROBLEMS[$problem]);
+        $roomLabel = trim((string)$room->campus . ' - ' . (string)$room->building . ' - ' . (string)$room->name, ' -');
+
+        // صورة اختيارية: تحقق قبل إنشاء التذكرة حتى لا تضيع الصورة بصمت
+        $photoError = $this->validatePhoto();
+        if ($photoError !== '') {
+            $this->render($this->pageData($room, 'tickets', [
+                'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                'error' => $photoError,
+            ]));
+            return;
+        }
+
+        $fullDescription = $problemLabel . ' — ' . $roomLabel;
+        if ($description !== '') {
+            $fullDescription .= "\n" . $description;
+        }
+        $fullDescription .= "\n" . t('qr_ticket_reporter_line', ['email' => (string)$reporter['email']]);
+        if ($phone !== '') {
+            $fullDescription .= "\n" . t('qr_ticket_phone_line', ['phone' => $phone]);
+        }
+
+        $ticketId = $this->ticketModel->add([
+            'created_by' => $this->reporterModel->systemUserId(),
+            'classroom_id' => (int)$room->id,
+            'places' => [['type' => 'classroom', 'id' => (int)$room->id]],
+            'subject' => t('qr_ticket_subject', ['problem' => $problemLabel, 'room' => (string)$room->name]),
+            'description' => $fullDescription,
+            'contact_info' => $phone !== '' ? $phone : (string)$reporter['email'],
+            'team' => QrReporter::classroomsDepartmentCode(),
+            'priority' => 'Medium',
+            'reporter_email' => (string)$reporter['email'],
+            'reporter_phone' => $phone,
+            'source' => 'qr_classroom',
+        ]);
+        if (!is_int($ticketId) || $ticketId <= 0) {
+            $this->render($this->pageData($room, 'tickets', [
+                'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                'error' => t('qr_msg_ticket_failed'),
+            ]));
+            return;
+        }
+
+        $this->reporterModel->savePhone((string)$reporter['email'], $phone);
+        $photoSaved = $this->savePhoto($ticketId);
+        redirect('index.php?page=qr/tickets&done=1' . ($photoSaved ? '' : '&photo_failed=1'));
+    }
+
+    private function validatePhoto(): string
+    {
+        $file = $_FILES['photo'] ?? null;
+        if (!is_array($file) || (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            return '';
+        }
+        if ((int)$file['error'] !== UPLOAD_ERR_OK) {
+            return t('qr_msg_photo_failed');
+        }
+        if ((int)($file['size'] ?? 0) > 5 * 1024 * 1024) {
+            return t('qr_msg_photo_big');
+        }
+        $info = @getimagesize((string)($file['tmp_name'] ?? ''));
+        $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            return t('qr_msg_photo_invalid');
+        }
+        return '';
+    }
+
+    private function savePhoto(int $ticketId): bool
+    {
+        $file = $_FILES['photo'] ?? null;
+        if (!is_array($file) || (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            return true;
+        }
+        $info = @getimagesize((string)($file['tmp_name'] ?? ''));
+        $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+        $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? '';
+        if ($ext === '') {
+            return false;
+        }
+        $root = defined('APPROOT') ? dirname(APPROOT) : dirname(__DIR__, 2);
+        $baseDir = $root . '/storage/tickets/';
+        $uploadDir = $baseDir . 'ticket_' . $ticketId . '/';
+        if (!is_dir($uploadDir)) {
+            @mkdir($uploadDir, 0755, true);
+        }
+        if (is_dir($baseDir)) {
+            if (!is_file($baseDir . '.htaccess')) {
+                @file_put_contents($baseDir . '.htaccess', "Require all denied\n");
+            }
+            if (!is_file($baseDir . 'index.html')) {
+                @file_put_contents($baseDir . 'index.html', '');
+            }
+        }
+        $newName = 'qr_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        if (!is_dir($uploadDir) || !@move_uploaded_file((string)$file['tmp_name'], $uploadDir . $newName)) {
+            return false;
+        }
+        $stored = $this->ticketModel->addAttachment([
+            'ticket_id' => $ticketId,
+            'file_path' => 'storage/tickets/ticket_' . $ticketId . '/' . $newName,
+            'original_name' => basename((string)($file['name'] ?? $newName)),
+            'uploaded_by' => 0,
+        ]);
+        if (!$stored) {
+            @unlink($uploadDir . $newName);
+            return false;
+        }
+        return true;
+    }
+
+    public function logout(): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            verify_csrf('index.php?page=qr/tickets');
+        }
+        $roomId = (int)($_SESSION['qr_reporter']['classroom_id'] ?? $_GET['id'] ?? 0);
+        unset($_SESSION['qr_reporter'], $_SESSION['qr_pending']);
+        redirect('index.php?page=qr/classroom&id=' . $roomId);
+    }
+}

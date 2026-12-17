@@ -704,6 +704,33 @@ class ClassroomsController extends Controller
     }
 
     /** كشف طباعة رسمي A4 للقاعات حسب الفلاتر الحالية */
+    /** ملصقات باركود أبواب القاعات: قاعة واحدة (?id=) أو الكل حسب الفلاتر */
+    public function qrStickers()
+    {
+        $id = (int)($_GET['id'] ?? 0);
+        if ($id > 0) {
+            $room = $this->guardRoom($id);
+            if (!$room) {
+                return;
+            }
+            $rooms = [$room];
+        } else {
+            $q = trim((string)($_GET['q'] ?? ''));
+            $campus = trim((string)($_GET['campus'] ?? ''));
+            $rooms = $this->roomModel->getAll($q, $campus, $this->allowedLocs());
+        }
+        // رابط مطلق يفتحه جوال المعلم: URLROOT من الإعدادات، وإلا من الطلب الحالي
+        $base = defined('URLROOT') && trim((string)URLROOT) !== ''
+            ? rtrim((string)URLROOT, '/')
+            : ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://')
+                . (string)($_SERVER['HTTP_HOST'] ?? 'localhost')
+                . rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/');
+        foreach ($rooms as $room) {
+            $room->qr_url = $base . '/index.php?page=qr/classroom&id=' . (int)$room->id;
+        }
+        $this->view('classrooms/qr_stickers', ['rooms' => $rooms]);
+    }
+
     public function printList()
     {
         $rows = $this->exportRows();
