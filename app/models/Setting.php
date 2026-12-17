@@ -81,6 +81,7 @@ class Setting
             'sla_hours_medium'     => '72',  // SLA الأولوية المتوسطة
             'sla_hours_low'        => '168', // SLA الأولوية المنخفضة
             'import_mapping_templates' => '{}', // قوالب مطابقة أعمدة الاستيراد JSON
+            'qr_verification_mode' => 'whatsapp_demo', // تحقق بلاغات الباركود: whatsapp_demo/email/whatsapp_official
             'qr_allowed_email_domains' => '', // نطاقات بريد بلاغات الباركود (فواصل، فاضي = أي بريد)
             'ticket_departments'   => '[{"code":"IT","ar":"الدعم الميداني (IT)","en":"Field Support (IT)"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الكهرباء","en":"Electricity"}]',
         ];

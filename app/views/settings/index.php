@@ -277,6 +277,13 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     <div class="border rounded p-3 mb-3">
       <div class="fw-bold small mb-1"><i class="bi bi-qr-code text-primary ms-1"></i><?= t('settings_qr_title') ?></div>
       <div class="text-muted small mb-2"><?= t('settings_qr_desc') ?></div>
+      <label class="form-label small fw-bold"><?= t('settings_qr_mode') ?></label>
+      <?php $qrMode = (string)($s['qr_verification_mode'] ?? 'whatsapp_demo'); ?>
+      <div class="mb-2">
+        <label class="d-block small mb-1"><input type="radio" name="qr_verification_mode" value="whatsapp_demo" <?= $qrMode === 'whatsapp_demo' ? 'checked' : '' ?>> <?= t('settings_qr_mode_whatsapp_demo') ?></label>
+        <label class="d-block small mb-1"><input type="radio" name="qr_verification_mode" value="email" <?= $qrMode === 'email' ? 'checked' : '' ?>> <?= t('settings_qr_mode_email') ?></label>
+        <label class="d-block small"><input type="radio" name="qr_verification_mode" value="whatsapp_official" <?= $qrMode === 'whatsapp_official' ? 'checked' : '' ?>> <?= t('settings_qr_mode_whatsapp_official') ?></label>
+      </div>
       <label class="form-label small fw-bold"><?= t('settings_qr_domains') ?></label>
       <input type="text" name="qr_allowed_email_domains" class="form-control" dir="ltr"
              value="<?= htmlspecialchars((string)($s['qr_allowed_email_domains'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"

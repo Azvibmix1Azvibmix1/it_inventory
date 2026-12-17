@@ -47,6 +47,22 @@ class QrReporter
                 KEY `idx_qr_code_ip` (`ip`, `created_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            // قناة التحقق (واتساب تجربة/بريد) — تنضاف للجداول الموجودة بدون كسرها
+            $this->db->query("SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'qr_reporters' AND COLUMN_NAME = 'name'");
+            if ((int)($this->db->single()->cnt ?? 0) === 0) {
+                $this->db->query("ALTER TABLE `qr_reporters` ADD COLUMN `name` VARCHAR(120) NOT NULL DEFAULT ''");
+                $this->db->execute();
+            }
+            foreach (['qr_reporters', 'qr_verification_codes'] as $table) {
+                $this->db->query("SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = 'channel'");
+                $this->db->bind(':t', $table);
+                if ((int)($this->db->single()->cnt ?? 0) === 0) {
+                    $this->db->query("ALTER TABLE `$table` ADD COLUMN `channel` VARCHAR(30) NOT NULL DEFAULT 'email'");
+                    $this->db->execute();
+                }
+            }
         } catch (Throwable $e) {
             error_log('[QrReporter::ensureTables] ' . $e->getMessage());
         }
@@ -97,6 +113,47 @@ class QrReporter
         return false;
     }
 
+    /** وضع التحقق من الإعدادات: whatsapp_demo (الافتراضي للعرض) / email / whatsapp_official */
+    public static function verificationMode(): string
+    {
+        $mode = function_exists('suiteSetting')
+            ? trim(suiteSetting('qr_verification_mode', 'whatsapp_demo'))
+            : 'whatsapp_demo';
+        return in_array($mode, ['whatsapp_demo', 'email', 'whatsapp_official'], true) ? $mode : 'whatsapp_demo';
+    }
+
+    /**
+     * تطبيع رقم واتساب: يقبل 05xxxxxxxx و9665xxxxxxxx و+9665xxxxxxxx
+     * وأي رقم دولي بصيغة + و8-15 رقم. يرجع +<أرقام> أو '' لو غلط.
+     */
+    public static function normalizeWhatsapp(string $raw): string
+    {
+        $raw = trim($raw);
+        // أرقام عربية مشرقية -> لاتينية
+        $raw = strtr($raw, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+        $hasPlus = str_starts_with($raw, '+');
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        if (!$hasPlus && str_starts_with($digits, '00')) {
+            $digits = substr($digits, 2);
+            $hasPlus = true;
+        }
+        if (!$hasPlus) {
+            if (preg_match('/^05\d{8}$/', $digits)) {
+                $digits = '966' . substr($digits, 1);
+            } elseif (preg_match('/^5\d{8}$/', $digits)) {
+                $digits = '966' . $digits;
+            } elseif (preg_match('/^9665\d{8}$/', $digits)) {
+                // سعودي بدون + ولا صفر: يبقى مثل ما هو
+            } else {
+                return '';
+            }
+        }
+        if (!preg_match('/^[1-9]\d{7,14}$/', $digits)) {
+            return '';
+        }
+        return '+' . $digits;
+    }
+
     public static function clientIp(): string
     {
         // REMOTE_ADDR فقط: ترويسات البروكسي قابلة للتزوير بدون بروكسي موثوق
@@ -139,7 +196,7 @@ class QrReporter
     }
 
     /** حفظ رمز جديد (مهشّم) وإلغاء الرموز السابقة لنفس البريد. يرجع id أو 0 */
-    public function storeCode(string $email, string $code, int $classroomId, string $ip): int
+    public function storeCode(string $email, string $code, int $classroomId, string $ip, string $channel = 'email'): int
     {
         try {
             $this->db->query("UPDATE qr_verification_codes SET used_at = NOW()
@@ -148,8 +205,9 @@ class QrReporter
             $this->db->execute();
 
             $this->db->query("INSERT INTO qr_verification_codes
-                                (email, code_hash, classroom_id, ip, expires_at)
-                              VALUES (:email, :hash, :cid, :ip, DATE_ADD(NOW(), INTERVAL 10 MINUTE))");
+                                (email, channel, code_hash, classroom_id, ip, expires_at)
+                              VALUES (:email, :channel, :hash, :cid, :ip, DATE_ADD(NOW(), INTERVAL 10 MINUTE))");
+            $this->db->bind(':channel', $channel);
             $this->db->bind(':email', $email);
             $this->db->bind(':hash', password_hash($code, PASSWORD_DEFAULT));
             $this->db->bind(':cid', $classroomId);
@@ -221,14 +279,21 @@ class QrReporter
     }
 
     /** إنشاء/تحديث المبلّغ بعد نجاح التحقق، ويرجع سجله */
-    public function upsertReporter(string $email, string $phone = '')
+    public function upsertReporter(string $email, string $phone = '', string $channel = 'email', string $name = '')
     {
         try {
-            $this->db->query("INSERT INTO qr_reporters (email, phone, last_verified_at)
-                              VALUES (:email, :phone, NOW())
+            $this->db->query("INSERT INTO qr_reporters (email, channel, name, phone, last_verified_at)
+                              VALUES (:email, :channel, :name, :phone, NOW())
                               ON DUPLICATE KEY UPDATE
+                                channel = :channel2,
+                                name = IF(:name2 <> '', :name3, name),
                                 phone = IF(:phone2 <> '', :phone3, phone),
                                 last_verified_at = NOW()");
+            $this->db->bind(':name', $name);
+            $this->db->bind(':name2', $name);
+            $this->db->bind(':name3', $name);
+            $this->db->bind(':channel', $channel);
+            $this->db->bind(':channel2', $channel);
             $this->db->bind(':email', $email);
             $this->db->bind(':phone', $phone);
             $this->db->bind(':phone2', $phone);
@@ -306,7 +371,7 @@ class QrReporter
         }
     }
 
-    /** تذاكر هذا المبلّغ فقط (ببريده) مع اسم القاعة */
+    /** تذاكر هذا المبلّغ فقط (ببريده أو رقم واتسابه) مع اسم القاعة */
     public function ticketsForReporter(string $email, int $limit = 50): array
     {
         try {
@@ -315,9 +380,10 @@ class QrReporter
                                      cr.name AS classroom_name, cr.building, cr.campus
                               FROM tickets t
                               LEFT JOIN classrooms cr ON cr.id = t.classroom_id
-                              WHERE t.reporter_email = :email
+                              WHERE t.reporter_email = :email OR t.reporter_phone = :email2
                               ORDER BY t.created_at DESC LIMIT " . max(1, min(100, $limit)));
             $this->db->bind(':email', $email);
+            $this->db->bind(':email2', $email);
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[QrReporter::ticketsForReporter] ' . $e->getMessage());
