@@ -124,6 +124,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'roles') === 0)      return t('section.roles');
     if (strpos($k, 'settings') === 0)   return t('section.settings');
     if (strpos($k, 'help') === 0)       return t('section.help');
+    if (strpos($k, 'fun') === 0)        return t('section.fun');
     return t('section.default');
   }
 }
@@ -206,11 +207,13 @@ if ($canRequestsNav) {
 // ===== مجموعة الإدارة القابلة للطي في القائمة الجانبية =====
 $canRequests   = $canRequestsNav;
 $canActions    = $logged && (function_exists('can') ? can('reports.actions') : $canReports);
-$showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions;
+$canFun        = $logged && function_exists('isSuperAdmin') && isSuperAdmin();
+$showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions || $canFun;
 $adminMenuActive = $showAdminMenu && (
   (isActive('users') && !isActive('users/profile'))
   || isActive('roles')
   || isActive('actions')
+  || isActive('fun')
 );
 $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 ?>
@@ -582,6 +585,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </button>
       <?php endif; ?>
 
+      <?php if ($canFun): ?>
+        <button class="rail-btn<?= activeClass('fun') ?>" title="<?= t('nav.fun') ?>" onclick="location.href='index.php?page=fun/index'">
+          <i class="bi bi-emoji-laughing"></i>
+        </button>
+      <?php endif; ?>
+
       <?php if ($canSettings): ?>
         <button class="rail-btn<?= activeClass('settings') ?>" title="<?= t('nav.settings') ?>" onclick="location.href='index.php?page=settings/index'">
           <i class="bi bi-gear"></i>
@@ -707,7 +716,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           <div class="menu-group<?= $adminMenuActive ? ' open has-active' : '' ?>" id="adminMenuGroup" data-admin-active="<?= $adminMenuActive ? '1' : '0' ?>">
             <button type="button" class="menu-group-toggle" id="adminMenuToggle"
                     aria-expanded="<?= $adminMenuActive ? 'true' : 'false' ?>" aria-controls="adminMenuItems"
-                    data-label="الإدارة المستخدمون طلبات التسجيل الصلاحيات سجل الإجراءات admin administration users requests roles permissions actions log">
+                    data-label="الإدارة المستخدمون طلبات التسجيل الصلاحيات سجل الإجراءات صفحة الضحك admin administration users requests roles permissions actions log fun laugh">
               <div class="l">
                 <i class="bi bi-shield-lock"></i><span><?= t('nav.admin') ?></span>
                 <?php if ($adminMenuBadge > 0): ?>
@@ -749,6 +758,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                 <?php if ($canActions): ?>
                   <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
                     <div class="l"><i class="bi bi-clock-history"></i><span><?= t('nav.actions') ?></span></div>
+                  </a>
+                <?php endif; ?>
+
+                <?php if ($canFun): ?>
+                  <a class="<?= activeClass('fun') ?>" href="index.php?page=fun/index" data-label="صفحة الضحك صور العيال fun laugh">
+                    <div class="l"><i class="bi bi-emoji-laughing"></i><span><?= t('nav.fun') ?></span></div>
                   </a>
                 <?php endif; ?>
               </div>

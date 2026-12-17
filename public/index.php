@@ -362,6 +362,14 @@ $routes = [
   'actions'       => [ActionsController::class, 'index'],
   'actions/index' => [ActionsController::class, 'index'],
 
+  // Fun (صفحة الضحك — للمشرف العام فقط)
+  'fun'        => [FunController::class, 'index'],
+  'fun/index'  => [FunController::class, 'index'],
+  'fun/upload' => [FunController::class, 'upload'],
+  'fun/delete' => [FunController::class, 'delete'],
+  'fun/laugh'  => [FunController::class, 'laugh'],
+  'fun/photo'  => [FunController::class, 'photo'],
+
   // Help
   'help'       => [HelpController::class, 'index'],
   'help/index' => [HelpController::class, 'index'],
