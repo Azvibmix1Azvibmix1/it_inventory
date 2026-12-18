@@ -215,8 +215,15 @@ class ClassroomsController extends Controller
             $byCampus[$c]['readiness'] = Classroom::readiness($block['working'], $block['readiness_items'] ?? $block['items']);
         }
 
+        // عناصر القاعات المعروضة بس (بعد فلتر الجاهزية)، باستعلام واحد،
+        // لتفاصيل التوسيع بنفس الصفحة — النطاق مطبق أصلاً على $rooms
+        $itemsByRoom = $this->roomModel->getItemsForClassrooms(
+            array_map(fn($room) => (int)$room->id, $rooms)
+        );
+
         $this->view('classrooms/index', [
             'by_campus' => $byCampus,
+            'items_by_room' => $itemsByRoom,
             'campuses'  => $this->roomModel->getCampuses($allowed),
             'q'         => $q,
             'campus'    => $campus,

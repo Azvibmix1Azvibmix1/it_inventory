@@ -143,18 +143,30 @@ foreach ($catalogParamMap as $param => $key) {
 $specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specExportHref = 'index.php?page=assets/spec_export' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
+// زر «التفاصيل» اللي يفتح تفاصيل الصف/البطاقة بنفس الصفحة
+$expandToggleHtml = function (string $targetId) {
+  return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print"'
+    . ' aria-expanded="false" aria-controls="' . $targetId . '"'
+    . ' data-label-show="' . h(t('expand_details')) . '"'
+    . ' data-label-hide="' . h(t('expand_hide_details')) . '">'
+    . '<i class="bi bi-chevron-down expand-chevron" aria-hidden="true"></i> '
+    . '<span class="expand-toggle-label">' . h(t('expand_details')) . '</span>'
+    . '</button>';
+};
+// أماكن استخدام نوع الجهاز: مقر||اسم||عدد||id مفصولة بـ ;;
+$parseSpecPlaces = function ($raw) {
+  $rows = [];
+  foreach (explode(';;', (string)$raw) as $part) {
+    if ($part === '') continue;
+    $bits = explode('||', $part);
+    $rows[] = ['campus' => $bits[0] ?? '', 'name' => $bits[1] ?? '',
+               'count' => (int)($bits[2] ?? 0), 'id' => (int)($bits[3] ?? 0)];
+  }
+  return $rows;
+};
 // سطر استخدام واحد واضح + بيانات تفاصيله للمودال
-$specPayloadAttr = function ($sp) use ($specAssetsMap, $canLabsView, $canClassroomsView, $canAssetsView) {
-  $parsePlaces = function ($raw) {
-    $rows = [];
-    foreach (explode(';;', (string)$raw) as $part) {
-      if ($part === '') continue;
-      $bits = explode('||', $part);
-      $rows[] = ['campus' => $bits[0] ?? '', 'name' => $bits[1] ?? '',
-                 'count' => (int)($bits[2] ?? 0), 'id' => (int)($bits[3] ?? 0)];
-    }
-    return $rows;
-  };
+$specPayloadAttr = function ($sp) use ($specAssetsMap, $canLabsView, $canClassroomsView, $canAssetsView, $parseSpecPlaces) {
+  $parsePlaces = $parseSpecPlaces;
   return h(json_encode([
     'id' => (int)($sp->id ?? 0),
     'name' => (string)($sp->name ?? ''),
@@ -218,6 +230,106 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
     . '</button>';
 };
 
+
+// محتوى تفاصيل نوع الجهاز القابلة للتوسيع (جدول الكتالوج وبطاقة الجوال).
+// أماكن الاستخدام محكومة بصلاحيات أقسامها مثل مودال الاستخدام بالضبط:
+// المعامل بـ labs.view، القاعات بـ classrooms.view، الأجهزة الفردية
+// (ضمن نطاق مواقع المستخدم أصلاً) بـ assets.view، والباقي عدّاد مخفي.
+$specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView, $canClassroomsView, $canAssetsView, $parseSpecPlaces) {
+  $spId = (int)($sp->id ?? 0);
+  $labDevices  = max(0, (int)($sp->devices_count ?? 0));
+  $assetsCount = max(0, (int)($sp->assets_count ?? 0));
+  $roomDevices = max(0, (int)($sp->classroom_devices ?? 0));
+  $hidden = ($canLabsView ? 0 : $labDevices)
+    + ($canClassroomsView ? 0 : $roomDevices)
+    + ($canAssetsView ? 0 : $assetsCount);
+  $labs  = $canLabsView ? $parseSpecPlaces($sp->usage_labs ?? '') : [];
+  $rooms = $canClassroomsView ? $parseSpecPlaces($sp->usage_classrooms ?? '') : [];
+  $indiv = $canAssetsView ? array_values($specAssetsMap[$spId] ?? []) : [];
+  $updated = (string)($sp->updated_at ?? '');
+  $placeLines = function (array $rows, string $page) {
+    $html = '';
+    foreach (array_slice($rows, 0, 6) as $row) {
+      $label = ($row['campus'] !== '' ? $row['campus'] . ' — ' : '') . $row['name'];
+      $html .= '<div class="expand-line">'
+        . ($row['id'] > 0
+            ? '<a class="expand-line-main text-decoration-none" href="index.php?page=' . $page . '&id=' . (int)$row['id'] . '">' . h($label) . '</a>'
+            : '<span class="expand-line-main">' . h($label) . '</span>')
+        . '<span class="badge bg-success-subtle text-success border">' . (int)$row['count'] . ' ' . h(t('specs_usage_device_word')) . '</span>'
+        . '</div>';
+    }
+    if (count($rows) > 6) {
+      $html .= '<div class="td-muted small py-1">'
+        . h(str_replace('%d', (string)(count($rows) - 6), t('specs_usage_more'))) . '</div>';
+    }
+    return $html;
+  };
+  ob_start(); ?>
+  <div class="expand-detail-inner">
+    <dl class="expand-meta">
+      <div><dt><?= t('specs_brand') ?></dt><dd><?= h(trim((string)($sp->brand ?? '')) !== '' ? $sp->brand : '—') ?></dd></div>
+      <div><dt><?= t('specs_type') ?></dt><dd><?= h(trim((string)($sp->type ?? '')) !== '' ? $sp->type : '—') ?></dd></div>
+      <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
+        <div><dt><?= t('specs_tier') ?></dt><dd><?= DeviceSpec::tierBadgeHtml($sp) ?></dd></div>
+      <?php endif; ?>
+      <div><dt><?= t('expand_last_update') ?></dt>
+           <dd dir="ltr" class="text-end"><?= $updated !== '' ? h(substr($updated, 0, 16)) : '—' ?></dd></div>
+    </dl>
+    <div class="expand-section-title"><?= t('specs_section_title') ?></div>
+    <dl class="expand-meta">
+      <?php foreach ($specColumns as $col): ?>
+        <div><dt><?= t('specs_' . $col) ?></dt>
+             <dd><?= h(trim((string)($sp->$col ?? '')) !== '' ? $sp->$col : '—') ?></dd></div>
+      <?php endforeach; ?>
+    </dl>
+    <div class="expand-section-title"><?= t('specs_usage') ?></div>
+    <div class="small mb-1">
+      <?= t('specs_usage_total') ?> <strong><?= $labDevices + $assetsCount + $roomDevices ?></strong>
+      · <?= t('specs_usage_labs_short') ?> <strong><?= $labDevices ?></strong>
+      · <?= t('specs_usage_custody_short') ?> <strong><?= $assetsCount ?></strong>
+      · <?= t('specs_usage_classrooms_short') ?> <strong><?= $roomDevices ?></strong>
+    </div>
+    <?php if ($labs): ?>
+      <div class="fw-bold small mt-2"><?= t('specs_usage_labs_title') ?></div>
+      <?= $placeLines($labs, 'labs/show') ?>
+    <?php endif; ?>
+    <?php if ($rooms): ?>
+      <div class="fw-bold small mt-2"><?= t('specs_usage_classrooms_title') ?></div>
+      <?= $placeLines($rooms, 'classrooms/show') ?>
+    <?php endif; ?>
+    <?php if ($indiv): ?>
+      <div class="fw-bold small mt-2"><?= t('specs_usage_individual') ?></div>
+      <?php foreach (array_slice($indiv, 0, 6) as $a): ?>
+        <div class="expand-line">
+          <a class="expand-line-main text-decoration-none" dir="ltr"
+             href="index.php?page=assets/show&id=<?= (int)($a['id'] ?? 0) ?>"><?= h(($a['tag'] ?? '') !== '' ? $a['tag'] : ('#' . (int)($a['id'] ?? 0))) ?></a>
+          <span class="expand-line-sub"><?= h(implode(' · ', array_filter([
+              (string)($a['serial'] ?? ''), (string)($a['location'] ?? ''), (string)($a['assigned'] ?? ''),
+          ], fn($v) => trim($v) !== ''))) ?></span>
+        </div>
+      <?php endforeach; ?>
+      <?php if (count($indiv) > 6): ?>
+        <div class="td-muted small py-1"><?= h(str_replace('%d', (string)(count($indiv) - 6), t('specs_usage_more'))) ?></div>
+      <?php endif; ?>
+    <?php endif; ?>
+    <?php if ($hidden > 0): ?>
+      <div class="td-muted small py-1"><?= h(t('specs_hidden_details', ['count' => $hidden])) ?></div>
+    <?php elseif (!$labs && !$rooms && !$indiv): ?>
+      <div class="td-muted small py-1"><?= t('specs_usage_none') ?></div>
+    <?php endif; ?>
+    <?php if (!empty($sp->notes)): ?>
+      <div class="small td-muted mt-2">
+        <span class="fw-bold"><?= t('specs_notes') ?>:</span> <?= nl2br(h($sp->notes)) ?>
+      </div>
+    <?php endif; ?>
+    <div class="expand-actions">
+      <a class="btn btn-sm btn-outline-primary" href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+        <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
+      </a>
+    </div>
+  </div>
+  <?php return (string)ob_get_clean();
+};
 
 // رابط تصدير CSV (يحافظ على الفلاتر)
 $q2 = $_GET ?? [];
@@ -784,6 +896,7 @@ $statusOptions = [
                 <td class="spec-usage-cell"><?= $specUsageHtml($sp) ?></td>
                 <td class="text-center text-nowrap no-print">
                   <div class="d-inline-flex gap-1 align-items-center">
+                    <?= $expandToggleHtml('spec-detail-t-' . $spId) ?>
                     <a class="btn btn-outline-primary btn-sm btn-soft text-nowrap" title="<?= t('dist_where_title') ?>"
                          href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
                         <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
@@ -812,6 +925,9 @@ $statusOptions = [
                     <?php endif; ?>
                   </div>
                 </td>
+              </tr>
+              <tr class="expand-detail no-print" id="spec-detail-t-<?= $spId ?>" hidden>
+                <td colspan="10" class="expand-detail-cell"><?= $specDetailHtml($sp) ?></td>
               </tr>
             <?php endforeach; ?>
           </tbody>
@@ -885,10 +1001,16 @@ $statusOptions = [
           </div>
           <?php if (!empty($sp->notes)): ?><div class="td-muted small mt-2"><?= h($sp->notes) ?></div><?php endif; ?>
           <div class="spec-usage-mobile mt-2"><?= $specUsageHtml($sp) ?></div>
-          <a class="btn btn-outline-primary btn-soft w-100 mt-2" title="<?= t('dist_where_title') ?>"
-             href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
-            <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
-          </a>
+          <div class="d-flex gap-2 mt-2">
+            <?= $expandToggleHtml('spec-detail-c-' . $spId) ?>
+            <a class="btn btn-outline-primary btn-soft flex-grow-1" title="<?= t('dist_where_title') ?>"
+               href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+              <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
+            </a>
+          </div>
+          <div class="expand-detail no-print mt-2" id="spec-detail-c-<?= $spId ?>" hidden>
+            <?= $specDetailHtml($sp) ?>
+          </div>
         </div></div>
       </div>
     <?php endforeach; ?>
@@ -1208,6 +1330,7 @@ $statusOptions = [
 
                   <td class="text-center text-nowrap no-print">
                     <div class="d-inline-flex gap-1 align-items-center">
+                      <?= $expandToggleHtml('asset-detail-' . $id) ?>
                       <a class="icon-btn" href="index.php?page=assets/show&id=<?= $id ?>" title="<?= t('assets_view_details') ?>">
                         <i class="bi bi-eye"></i>
                       </a>
@@ -1225,6 +1348,71 @@ $statusOptions = [
                       <a class="icon-btn text-success" target="_blank" href="<?= h($qrImg) ?>" title="<?= t('assets_qr_code') ?>">
                         <i class="bi bi-qr-code"></i>
                       </a>
+                    </div>
+                  </td>
+                </tr>
+                <?php
+                  // مواصفات الجهاز: قيمته الخاصة، وإلا قيمة نوعه بالكتالوج
+                  // (قيم الكتالوج بس لمن عنده device_types.view)
+                  $assetSpecs = [];
+                  foreach ($specColumns as $sf) {
+                    $own = trim((string)($a->$sf ?? ''));
+                    $cat = $canViewSpec ? trim((string)($a->{'spec_' . $sf} ?? '')) : '';
+                    $assetSpecs[$sf] = $own !== '' ? $own : $cat;
+                  }
+                  $assetUpdated = (string)($a->updated_at ?? ($a->created_at ?? ''));
+                  $custody = trim((string)($a->assigned_name ?? ''));
+                ?>
+                <tr class="expand-detail no-print" id="asset-detail-<?= $id ?>" hidden>
+                  <td colspan="10" class="expand-detail-cell">
+                    <div class="expand-detail-inner">
+                      <dl class="expand-meta">
+                        <div><dt><?= t('assets_custody') ?></dt>
+                             <dd><?= h($custody !== '' ? $custody : t('assets_custody_none')) ?></dd></div>
+                        <div><dt><?= t('assets_field_location') ?></dt>
+                             <dd><?= h($loc !== '' ? $loc : t('assets_unspecified')) ?></dd></div>
+                        <div><dt><?= t('assets_col_status') ?></dt>
+                             <dd><span class="badgex <?= h($stCls) ?>"><i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?></span></dd></div>
+                        <div><dt><?= t('assets_field_host') ?></dt>
+                             <dd dir="ltr" class="text-end"><?= h(trim((string)($a->host_name ?? '')) !== '' ? $a->host_name : '—') ?></dd></div>
+                        <div><dt><?= t('assets_field_purchase') ?></dt>
+                             <dd dir="ltr" class="text-end"><?= h(trim((string)($a->purchase_date ?? '')) !== '' ? $a->purchase_date : '—') ?></dd></div>
+                        <div><dt><?= t('assets_field_warranty_expiry') ?></dt>
+                             <dd><span class="badgex <?= h($wb['cls']) ?>"><i class="bi <?= h($wb['icon']) ?>"></i> <?= h($wb['text']) ?></span>
+                                 <?php if (trim(getWarrantyDate($a)) !== ''): ?>
+                                   <span class="td-muted small" dir="ltr"><?= h(getWarrantyDate($a)) ?></span>
+                                 <?php endif; ?></dd></div>
+                        <div><dt><?= t('expand_last_update') ?></dt>
+                             <dd dir="ltr" class="text-end"><?= $assetUpdated !== '' ? h(substr($assetUpdated, 0, 16)) : '—' ?></dd></div>
+                      </dl>
+                      <div class="expand-section-title"><?= t('specs_section_title') ?><?php if ($canViewSpec && !empty($a->spec_name)): ?> — <?= h($a->spec_name) ?><?php endif; ?></div>
+                      <?php if (implode('', $assetSpecs) === ''): ?>
+                        <div class="small td-muted"><?= t('specs_none') ?></div>
+                      <?php else: ?>
+                        <dl class="expand-meta">
+                          <?php foreach ($specColumns as $sf): ?>
+                            <div><dt><?= t('specs_' . $sf) ?></dt>
+                                 <dd><?= h($assetSpecs[$sf] !== '' ? $assetSpecs[$sf] : '—') ?></dd></div>
+                          <?php endforeach; ?>
+                        </dl>
+                      <?php endif; ?>
+                      <?php if (trim((string)($a->notes ?? '')) !== ''): ?>
+                        <div class="small td-muted mt-2">
+                          <span class="fw-bold"><?= t('assets_field_notes') ?>:</span>
+                          <?= nl2br(h($a->notes)) ?>
+                        </div>
+                      <?php endif; ?>
+                      <div class="expand-actions">
+                        <a href="index.php?page=assets/show&id=<?= $id ?>" class="btn btn-sm btn-outline-primary">
+                          <i class="bi bi-eye"></i> <?= t('assets_view_details') ?>
+                        </a>
+                        <?php if ($canViewSpec && !empty($a->spec_name)): ?>
+                          <a class="btn btn-sm btn-light border"
+                             href="index.php?page=assets/index&view=catalog&cq=<?= h(urlencode((string)$a->spec_name)) ?>">
+                            <i class="bi bi-collection"></i> <?= t('specs_tab_catalog') ?>
+                          </a>
+                        <?php endif; ?>
+                      </div>
                     </div>
                   </td>
                 </tr>

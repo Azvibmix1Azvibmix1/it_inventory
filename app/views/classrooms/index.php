@@ -14,6 +14,18 @@ $canCreate = function_exists('can') ? can('classrooms.create') : false;
 $canEdit   = function_exists('can') ? can('classrooms.edit') : false;
 $canDelete = function_exists('can') ? can('classrooms.delete') : false;
 $canExport = !function_exists('can') || can('reports.export');
+$canTicket = function_exists('can') ? can('tickets.create') : false;
+$itemsByRoom = $data['items_by_room'] ?? [];
+// زر «التفاصيل» اللي يفتح تفاصيل القاعة بنفس الصفحة
+$expandToggleHtml = function (string $targetId): string {
+    return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print"'
+        . ' aria-expanded="false" aria-controls="' . $targetId . '"'
+        . ' data-label-show="' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '"'
+        . ' data-label-hide="' . htmlspecialchars(t('expand_hide_details'), ENT_QUOTES, 'UTF-8') . '">'
+        . '<i class="bi bi-chevron-down expand-chevron" aria-hidden="true"></i> '
+        . '<span class="expand-toggle-label">' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '</span>'
+        . '</button>';
+};
 $exportQs  = http_build_query(array_filter(
     ['q' => $q, 'campus' => $campus, 'readiness' => $readiness],
     fn($v) => $v !== ''
@@ -43,8 +55,9 @@ $roomIssuesHtml = function ($room): string {
         ? '<span class="text-danger fw-bold">' . htmlspecialchars(implode(' · ', $issues), ENT_QUOTES, 'UTF-8') . '</span>'
         : '<span class="text-muted">-</span>';
 };
-$roomActionsHtml = function ($room) use ($canEdit, $canDelete): string {
+$roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $canDelete, $expandToggleHtml): string {
     ob_start(); ?>
+    <?php if ($detailTarget !== ''): ?><?= $expandToggleHtml($detailTarget) ?><?php endif; ?>
     <a href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-primary classroom-card-view">
       <i class="bi bi-eye"></i> <?= t('classrooms_view') ?>
     </a>
@@ -72,6 +85,80 @@ $roomActionsHtml = function ($room) use ($canEdit, $canDelete): string {
         </button>
       </form>
     <?php endif; ?>
+    <?php return (string)ob_get_clean();
+};
+// محتوى تفاصيل القاعة (يُستخدم بصف الجدول وبطاقة الجوال)
+$roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssuesHtml, $canTicket): string {
+    $items = $itemsByRoom[(int)$room->id] ?? [];
+    $updated = (string)($room->updated_at ?? '');
+    foreach ($items as $item) {
+        if ((string)($item->updated_at ?? '') > $updated) {
+            $updated = (string)$item->updated_at;
+        }
+    }
+    $statusBadge = [
+        'working'           => 'bg-success-subtle text-success',
+        'needs_maintenance' => 'bg-warning-subtle text-warning-emphasis',
+        'missing'           => 'bg-danger-subtle text-danger',
+        'damaged'           => 'bg-danger-subtle text-danger',
+    ];
+    ob_start(); ?>
+    <div class="expand-detail-inner">
+      <dl class="expand-meta">
+        <div><dt><?= t('classrooms_campus') ?></dt>
+             <dd><?= htmlspecialchars((string)($room->campus ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
+        <div><dt><?= t('classrooms_building') ?></dt>
+             <dd><?= htmlspecialchars((string)($room->building ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
+        <div><dt><?= t('classrooms_capacity') ?></dt>
+             <dd><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></dd></div>
+        <div><dt><?= t('classrooms_readiness') ?></dt>
+             <dd><?= $readinessBadge((int)$room->readiness, Classroom::roomReadinessTotal($room)) ?></dd></div>
+        <div><dt><?= t('classrooms_issues') ?></dt><dd class="small"><?= $roomIssuesHtml($room) ?></dd></div>
+        <div><dt><?= t('expand_last_update') ?></dt>
+             <dd dir="ltr" class="text-end"><?= $updated !== '' ? htmlspecialchars(substr($updated, 0, 16), ENT_QUOTES, 'UTF-8') : '—' ?></dd></div>
+      </dl>
+      <div class="expand-section-title"><?= t('classrooms_items') ?> (<?= count($items) ?>)</div>
+      <?php if (empty($items)): ?>
+        <div class="small text-muted"><?= t('classrooms_items_empty') ?></div>
+      <?php else: ?>
+        <?php foreach ($items as $item): ?>
+          <?php $st = Classroom::normalizeStatus((string)$item->status); ?>
+          <div class="expand-line">
+            <span class="expand-line-main"><?= htmlspecialchars(Classroom::itemTypeLabel((string)$item->item_type), ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="badge bg-info-subtle text-info border"><?= (int)$item->quantity ?></span>
+            <span class="badge <?= $statusBadge[$st] ?? 'bg-secondary-subtle text-secondary' ?> border">
+              <?= htmlspecialchars(Classroom::statusLabel($st), ENT_QUOTES, 'UTF-8') ?>
+            </span>
+            <?php
+              $itemSub = array_filter([
+                  trim((string)($item->brand_model ?? '')),
+                  trim((string)($item->serial ?? '')),
+                  trim((string)($item->notes ?? '')),
+              ], fn($v) => $v !== '');
+            ?>
+            <?php if ($itemSub): ?>
+              <span class="expand-line-sub"><?= htmlspecialchars(implode(' · ', $itemSub), ENT_QUOTES, 'UTF-8') ?></span>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+      <?php endif; ?>
+      <?php if (!empty($room->notes)): ?>
+        <div class="small text-muted mt-2">
+          <span class="fw-bold"><?= t('classrooms_notes') ?>:</span>
+          <?= nl2br(htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8')) ?>
+        </div>
+      <?php endif; ?>
+      <div class="expand-actions">
+        <a href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-primary">
+          <i class="bi bi-eye"></i> <?= t('classrooms_open_full') ?>
+        </a>
+        <?php if ($canTicket): ?>
+          <a href="index.php?page=classrooms/ticket&classroom_id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-ticket-perforated"></i> <?= t('classrooms_ticket_room') ?>
+          </a>
+        <?php endif; ?>
+      </div>
+    </div>
     <?php return (string)ob_get_clean();
 };
 ?>
@@ -277,7 +364,10 @@ $roomActionsHtml = function ($room) use ($canEdit, $canDelete): string {
                     <?php endif; ?>
                   </td>
                   <td class="small"><?= $roomIssuesHtml($room) ?></td>
-                  <td class="text-center text-nowrap"><?= $roomActionsHtml($room) ?></td>
+                  <td class="text-center text-nowrap"><?= $roomActionsHtml($room, 'room-detail-t-' . (int)$room->id) ?></td>
+                </tr>
+                <tr class="expand-detail no-print" id="room-detail-t-<?= (int)$room->id ?>" hidden>
+                  <td colspan="7" class="expand-detail-cell"><?= $roomDetailHtml($room) ?></td>
                 </tr>
               <?php endforeach; ?>
             </tbody>
@@ -311,7 +401,10 @@ $roomActionsHtml = function ($room) use ($canEdit, $canDelete): string {
               <?php if (!empty($room->notes)): ?>
                 <div class="small text-muted classroom-card-notes"><?= htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8') ?></div>
               <?php endif; ?>
-              <div class="classroom-card-actions"><?= $roomActionsHtml($room) ?></div>
+              <div class="classroom-card-actions"><?= $roomActionsHtml($room, 'room-detail-c-' . (int)$room->id) ?></div>
+              <div class="expand-detail no-print mt-2" id="room-detail-c-<?= (int)$room->id ?>" hidden>
+                <?= $roomDetailHtml($room) ?>
+              </div>
             </article>
           <?php endforeach; ?>
         </div>

@@ -149,8 +149,14 @@ class LabsController extends Controller
             $totals['groups']   += (int)$lab->groups_count;
         }
 
+        // مجموعات المعامل المعروضة بس، باستعلام واحد، لتفاصيل التوسيع بنفس الصفحة
+        $groupsByLab = $this->labModel->getGroupsForLabs(
+            array_map(fn($lab) => (int)$lab->id, $labs)
+        );
+
         $this->view('labs/index', [
             'by_campus' => $byCampus,
+            'groups_by_lab' => $groupsByLab,
             'campuses'  => $this->labModel->getCampuses(),
             'q'         => $q,
             'campus'    => $campus,

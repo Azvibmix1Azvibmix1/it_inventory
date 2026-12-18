@@ -3191,3 +3191,53 @@ body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
   .activity-item::before { inset-inline-start: 16px; top: 38px; }
   .activity-item { gap: 10px; }
 }
+
+/* =========================================================
+   Expandable details in lists (labs / assets / device types
+   / classrooms): a "التفاصيل" toggle opens a detail row or
+   block in place. Hidden in print; export/print pages are
+   separate views and untouched.
+   ========================================================= */
+.expand-toggle { white-space: nowrap; }
+.expand-toggle .expand-chevron { transition: transform .18s ease; }
+.expand-toggle[aria-expanded="true"] .expand-chevron { transform: rotate(180deg); }
+.expand-detail[hidden] { display: none !important; }
+.expand-detail-inner {
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  max-width: min(980px, 94vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* صف التفاصيل يمتد على عرض الجدول: لا يلتصق كعمود أول ثابت بالجوال/الكتالوج */
+.table-responsive .table tbody td.expand-detail-cell,
+.table-responsive .tablex tbody td.expand-detail-cell,
+.catalog-table-wrap td.expand-detail-cell {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  box-shadow: none;
+  background: var(--card);
+}
+.expand-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 18px;
+  margin-bottom: 12px;
+}
+.expand-meta dt { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 2px; }
+.expand-meta dd { margin: 0; font-weight: 700; color: var(--text); }
+.expand-section-title { font-weight: 800; margin: 10px 0 6px; color: var(--text); }
+.expand-line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  padding: 7px 0; border-bottom: 1px dashed var(--border);
+}
+.expand-line:last-child { border-bottom: 0; }
+.expand-line-main { font-weight: 700; color: var(--text); }
+.expand-line-sub { color: var(--muted); font-size: .85rem; flex: 1 1 220px; }
+.expand-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+@media print {
+  .expand-toggle, .expand-detail { display: none !important; }
+}

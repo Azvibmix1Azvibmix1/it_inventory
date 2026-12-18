@@ -2966,4 +2966,12 @@ return [
     'official_no_matching_classrooms' => 'No classrooms match your search.',
     'official_wizard_preview_classrooms' => 'Included classrooms',
     'official_wizard_no_places_warning' => 'You have not selected any labs or classrooms yet. You can continue now, or go back and select the labs or classrooms included in the report.',
+    // Expandable cards in lists (details in place)
+    'expand_details' => 'Details',
+    'expand_hide_details' => 'Hide details',
+    'expand_last_update' => 'Last update',
+    'labs_open_full' => 'Open the full lab page',
+    'classrooms_open_full' => 'Open the full classroom page',
+    'assets_custody' => 'In custody of',
+    'assets_custody_none' => 'Not assigned',
 ];
