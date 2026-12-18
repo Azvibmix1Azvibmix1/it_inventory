@@ -434,7 +434,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       <?php if ($defaultLogoUrl) { ?>
         <img src="<?= htmlspecialchars($defaultLogoUrl, ENT_QUOTES, 'UTF-8') ?>"
              alt="<?= htmlspecialchars(t('settings_identity_logo_none'), ENT_QUOTES, 'UTF-8') ?>"
-             style="max-height:64px;max-width:180px;object-fit:contain;border:1px solid var(--border,#e2e8f0);border-radius:12px;padding:6px;background:#fff;">
+             style="width:64px;height:64px;object-fit:cover;border-radius:14px;display:block;">
       <?php } ?>
       <div class="small text-muted border rounded p-2">
         <i class="bi bi-image ms-1"></i> <?= t('settings_identity_logo_none') ?>

@@ -23,10 +23,11 @@ $passwordErr = (string)($data['password_err'] ?? '');
 
     <!-- الشعار العلوي -->
     <?php $loginLogoUrl = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null); ?>
-    <div class="login-logo-box"<?= $loginLogoUrl ? ' style="background:#fff;"' : '' ?>>
+    <?php $loginLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false; ?>
+    <div class="login-logo-box<?= $loginLogoIsDefault ? ' login-logo-box--default' : '' ?>"<?= ($loginLogoUrl && !$loginLogoIsDefault) ? ' style="background:#fff;"' : '' ?>>
       <?php if ($loginLogoUrl) { ?>
         <img src="<?= h($loginLogoUrl) ?>" alt="<?= h(function_exists('siteName') ? siteName() : '') ?>"
-             style="max-width:44px;max-height:44px;object-fit:contain;">
+             class="<?= $loginLogoIsDefault ? 'login-logo-img--default' : 'login-logo-img--custom' ?>">
       <?php } else { ?>
         <i class="bi bi-pc-display-horizontal"></i>
       <?php } ?>

@@ -16,6 +16,7 @@ if (!function_exists('announcementData') && defined('APPROOT') && is_file(APPROO
 }
 $siteNameText = function_exists('siteName') ? siteName() : 'رَفد';
 $siteLogoUrl  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
+$siteLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
@@ -246,7 +247,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=31') : 'css/app.css?V=31', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=32') : 'css/app.css?V=32', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -484,7 +485,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
     <!-- Rail (أيقونات) -->
     <aside class="app-rail" aria-label="Sidebar rail">
-      <div class="rail-logo" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="max-width:36px;max-height:36px;object-fit:contain;"><?php } else { ?>ر<?php } ?></div>
+      <div class="rail-logo<?= $siteLogoIsDefault ? ' rail-logo--default' : '' ?>" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--rail' : 'brand-logo--custom-rail' ?>"><?php } else { ?>ر<?php } ?></div>
 
       <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick=\"location.href='<?= url('dashboard/index') ?>'\">
         <i class="bi bi-grid"></i>
@@ -618,7 +619,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     <aside class="app-panel" aria-label="Sidebar panel" id="sbPanel">
       <div class="panel-head">
         <div class="brand">
-          <?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="width:40px;height:40px;object-fit:contain;border-radius:14px;background:#fff;border:1px solid var(--border);flex:0 0 auto;"><?php } else { ?><div class="dot"><i class="bi bi-snow"></i></div><?php } ?>
+          <?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--panel' : 'brand-logo--custom-panel' ?>"><?php } else { ?><div class="dot"><i class="bi bi-snow"></i></div><?php } ?>
           <div class="txt">
             <div class="t1"><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></div>
             <div class="t2"><?= htmlspecialchars((function_exists('hasCustomOrgName') && hasCustomOrgName()) ? orgName() : t('nav.university'), ENT_QUOTES, 'UTF-8') ?></div>

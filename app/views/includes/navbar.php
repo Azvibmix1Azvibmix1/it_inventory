@@ -2,7 +2,7 @@
   <div class="container-fluid">
     
     <a class="navbar-brand fw-bold d-flex align-items-center" href="<?= url('dashboard') ?>">
-      <img src="<?= assetUrl('img/rafd-logo.png') ?>" alt="شعار النظام" height="45" class="d-inline-block align-text-top me-2 bg-white rounded p-1">
+      <img src="<?= assetUrl('img/rafd-logo.png') ?>" alt="شعار النظام" width="44" height="44" class="d-inline-block align-text-top me-2" style="object-fit:cover;border-radius:12px;">
       <span class="ms-2">نظام إدارة العهد</span>
     </a>
 

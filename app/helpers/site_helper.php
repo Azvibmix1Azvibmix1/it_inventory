@@ -153,3 +153,11 @@ if (!function_exists('brandLogoUrl')) {
         return siteLogoUrl() ?: defaultSiteLogoUrl();
     }
 }
+
+if (!function_exists('brandLogoIsDefault')) {
+    /** هل الشعار المعروض هو شعار «رَفد» الأساسي (لا شعار مرفوع بالإعدادات)؟ */
+    function brandLogoIsDefault(): bool
+    {
+        return siteLogoUrl() === null && defaultSiteLogoUrl() !== null;
+    }
+}
