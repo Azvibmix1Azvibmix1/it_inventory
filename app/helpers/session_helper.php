@@ -2,7 +2,15 @@
 // app/helpers/session_helper.php
 
 // ✅ أهم سطر: لازم تفتح Session قبل أي استخدام لـ $_SESSION
-if (session_status() === PHP_SESSION_NONE) {
+// عبر secureSessionStart عشان تنضبط كوكي الجلسة (HttpOnly/SameSite/
+// Secure عند https) وترويسات الأمان قبل بدء الجلسة، مهما كانت
+// نقطة الدخول (index أو ajax).
+if (is_file(__DIR__ . '/security_helper.php')) {
+  require_once __DIR__ . '/security_helper.php';
+}
+if (function_exists('secureSessionStart')) {
+  secureSessionStart();
+} elseif (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
 
@@ -105,6 +113,11 @@ function syncSessionRole()
       $newRole = normalizeRole($row->role);
       if (normalizeRole($_SESSION['user_role'] ?? null) !== $newRole) {
         $_SESSION['user_role'] = $newRole;
+        // الدور تغيّر من الإدارة أثناء الجلسة: معرّف جديد لمستوى
+        // الصلاحية الجديد (بدون تدوير CSRF عشان طلب POST الحالي ما ينكسر)
+        if (function_exists('regenerateSessionId')) {
+          regenerateSessionId();
+        }
       }
     }
   } catch (Exception $e) {
@@ -429,7 +442,7 @@ if (!function_exists('csrf_token')) {
   function csrf_token(): string
   {
     if (session_status() === PHP_SESSION_NONE) {
-      session_start();
+      secureSessionStart();
     }
     if (empty($_SESSION['_csrf_token'])) {
       $_SESSION['_csrf_token'] = bin2hex(random_bytes(32));
@@ -449,7 +462,7 @@ if (!function_exists('verify_csrf')) {
   function verify_csrf(string $redirectTo = 'index.php?page=dashboard/index'): void
   {
     if (session_status() === PHP_SESSION_NONE) {
-      session_start();
+      secureSessionStart();
     }
     $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
     $postToken    = (string)($_POST['csrf_token'] ?? '');

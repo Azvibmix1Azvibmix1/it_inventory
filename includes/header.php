@@ -1,6 +1,10 @@
 <?php
-// تأكد من بدء الجلسة
-if (session_status() === PHP_SESSION_NONE) {
+// تأكد من بدء الجلسة (بكوكي آمنة وترويسات أمان)
+$securityHelper = dirname(__DIR__) . '/app/helpers/security_helper.php';
+if (file_exists($securityHelper)) require_once $securityHelper;
+if (function_exists('secureSessionStart')) {
+    secureSessionStart();
+} elseif (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 

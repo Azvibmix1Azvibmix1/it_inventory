@@ -856,7 +856,8 @@ class UsersController extends Controller
             }
 
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
-                if ($data['password'] !== '') {
+                $passwordChanged = ($data['password'] !== '');
+                if ($passwordChanged) {
                     $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
                 } else {
                     $data['password'] = $user->password;
@@ -891,6 +892,12 @@ class UsersController extends Controller
                     if ($isSelf) {
                         $_SESSION['user_name']  = $data['name'];
                         $_SESSION['user_email'] = $data['email'];
+                        // غيّرت كلمة مرورك بنفسك: معرّف جلسة جديد + CSRF جديد.
+                        // (تغيير كلمة مرور موظف ثاني ما يقدر يجدد جلسته من هنا؛
+                        // ما فيه سجل جلسات بالخادم، وجلسته تنتهي بالخمول/الخروج.)
+                        if ($passwordChanged && function_exists('regenerateSessionId')) {
+                            regenerateSessionId(true);
+                        }
                     }
 
                     flash('user_message', t('msg_user_updated'));

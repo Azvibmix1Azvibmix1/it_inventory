@@ -2,7 +2,11 @@
 // app/views/users/profile.php
 
 if (session_status() === PHP_SESSION_NONE) {
-  session_start();
+  if (function_exists('secureSessionStart')) {
+    secureSessionStart();
+  } else {
+    session_start();
+  }
 }
 
 if (!function_exists('h')) {
@@ -174,6 +178,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
         $_SESSION['user_name']   = $nameInput;
         $_SESSION['user_email']  = $email;
         $_SESSION['user_avatar'] = $avatar_path;
+
+        // تغيّرت كلمة المرور: معرّف جلسة جديد + CSRF جديد
+        // (النموذج يعاد عرضه بعدها بالتوكن الجديد)
+        if ($newPass !== '' && function_exists('regenerateSessionId')) {
+          regenerateSessionId(true);
+        }
 
         // إعادة جلب البيانات المحدثة للعرض المباشر
         $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');

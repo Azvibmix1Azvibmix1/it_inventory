@@ -13,6 +13,14 @@ define('URLROOT', 'http://localhost/it_inventory');
 // وارجع بـ URLROOT للصيغة القديمة آخرها /public.
 define('PRETTY_URLS', true);
 
+// تحويل http إلى https يشتغل تلقائياً لو URLROOT نفسه https على
+// نطاق حقيقي (مثل الاستضافة)، فنسخة XAMPP المحلية على
+// http://localhost ما تتأثر وما تحتاج أي إعداد هنا.
+// فكّ التعليق عن السطر التالي فقط لو تبغى فرض التحويل دائماً
+// (ولا تفعّله على بيئة محلية بدون شهادة https)،
+// أو عرّفه false لو تبغى إطفاء التحويل التلقائي نهائياً.
+// define('FORCE_HTTPS', true);
+
 define('SITENAME', 'Rafd'); // الاسم الأساسي: رَفد / Rafd (المحفوظ بإعدادات الموقع يسبقه)
 define('DB_HOST', 'localhost');
 define('DB_USER', 'root');
