@@ -28,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '8';
+    private const SCHEMA_VERSION = '9';
 
     public function ensureTablesAndSeed(): void
     {
@@ -163,9 +163,12 @@ class RolePermission
             //    يكون وصله بوراثة reports.view عند إعادة تشغيل ترحيل سابق
             $actionsOk = $this->ensureTechnicianNoActionsLogV7();
 
+            // 9) v9: دورا مسؤول المعامل ومسؤول القاعات الجاهزان
+            $managerRolesOk = $this->ensureManagerRolesV9();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
@@ -665,6 +668,54 @@ class RolePermission
         }
     }
 
+
+    /**
+     * ترحيل v9: دورا مسؤول المعامل ومسؤول القاعات الجاهزان.
+     * يُنشأ الدور إن لم يوجد ويأخذ صلاحياته الافتراضية مرة واحدة بعلامة
+     * إنجاز؛ دور موجود مسبقاً بتخصيص يدوي (is_system=0) لا تُمس صلاحياته،
+     * ودور نظامي من محاولة سابقة ناقصة تُستكمل منحته بـ INSERT IGNORE
+     * دون حذف أي تخصيص. بعد العلامة لا تُعاد المنح أبداً.
+     */
+    private function ensureManagerRolesV9(): bool
+    {
+        try {
+            if ($this->migrationDone('manager_roles_v9') || $this->priorSchemaVersion >= 9) {
+                return $this->markMigrationDone('manager_roles_v9');
+            }
+            $presets = [
+                ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وتذاكرها وتقاريرها'],
+                ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتذاكرها وتقاريرها'],
+            ];
+            foreach ($presets as [$slug, $name, $desc]) {
+                $existing = $this->getRoleBySlug($slug);
+                if (!$existing) {
+                    $this->db->query("INSERT IGNORE INTO `roles` (slug, name_ar, description, scope_mode, is_system)
+                                      VALUES (:slug, :name, :desc, 'all', 1)");
+                    $this->db->bind(':slug', $slug);
+                    $this->db->bind(':name', $name);
+                    $this->db->bind(':desc', $desc);
+                    $this->db->execute();
+                    $existing = $this->getRoleBySlug($slug);
+                }
+                // دور مخصص سابق بنفس المعرّف: تخصيصه يبقى كما هو
+                if ($existing && (int)($existing->is_system ?? 0) !== 1) {
+                    continue;
+                }
+                foreach (self::defaultPermissionsFor($slug) ?? [] as $pk) {
+                    $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key) VALUES (:slug, :pk)");
+                    $this->db->bind(':slug', $slug);
+                    $this->db->bind(':pk', $pk);
+                    $this->db->execute();
+                }
+            }
+            self::$permCache = [];
+            return $this->markMigrationDone('manager_roles_v9');
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureManagerRolesV9] ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /**
      * صلاحيات كل دور جاهز الافتراضية (null = دور مخصص ما له افتراضي).
      * المدير شبه كامل: كل الصلاحيات إلا إدارة الأدوار نفسها.
@@ -676,6 +727,20 @@ class RolePermission
         $defaultsMap = [
             'superadmin' => $allKeys,
             'manager' => array_values(array_filter($allKeys, fn($k) => !in_array($k, ['settings.roles'], true))),
+            'labs_manager' => [
+                'labs.view', 'labs.create', 'labs.edit', 'labs.delete',
+                'device_types.view', 'device_types.create', 'device_types.edit',
+                'assets.view',
+                'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
+                'reports.view', 'reports.create', 'reports.export',
+                'locations.view',
+            ],
+            'classrooms_manager' => [
+                'classrooms.view', 'classrooms.create', 'classrooms.edit', 'classrooms.delete',
+                'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
+                'reports.view', 'reports.create', 'reports.export',
+                'locations.view',
+            ],
             'technician' => [
                 'assets.view', 'assets.create', 'assets.edit', 'assets.assign',
                 'device_types.view', 'device_types.create', 'device_types.edit',
@@ -718,7 +783,7 @@ class RolePermission
 
     public function seedDefaultRolePermissions(): void
     {
-        foreach (['superadmin', 'manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user'] as $slug) {
+        foreach (['superadmin', 'manager', 'labs_manager', 'classrooms_manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user'] as $slug) {
             $permList = self::defaultPermissionsFor($slug);
             if ($permList !== null) {
                 $this->replaceRolePermissions($slug, $permList);
@@ -909,6 +974,8 @@ class RolePermission
         $presets = [
             ['superadmin', 'مشرف عام', 'صلاحيات كاملة على كافة وحدات وإعدادات النظام', 'all', 1],
             ['manager', 'مدير تقنية', 'إدارة العمليات اليومية والأصول والتراخيص والتقارير', 'all', 1],
+            ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وتذاكرها وتقاريرها', 'all', 1],
+            ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتذاكرها وتقاريرها', 'all', 1],
             ['technician', 'فني دعم', 'معالجة التذاكر وصيانة الأصول المحددة له', 'own', 1],
             ['storekeeper', 'أمين مخزن', 'إدارة قطع الغيار وحركات الصرف والتوريد', 'all', 1],
             ['stock_auditor', 'مسؤول جرد', 'فتح جلسات الجرد بالمسح واعتمادها دون صلاحية الحذف', 'all', 1],

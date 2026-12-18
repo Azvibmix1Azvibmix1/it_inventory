@@ -39,7 +39,7 @@ $canReports    = $logged && (function_exists('can') ? can('reports.view') : fals
 $canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
-$canBeneficiaries = $logged && function_exists('can') && (can('users.view') || can('tickets.view'));
+$canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
 
 // ===== Sidebar Badges (Global) =====
 if (!isset($openTicketsCount)) {

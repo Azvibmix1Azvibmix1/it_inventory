@@ -26,6 +26,10 @@ class TicketsController extends Controller
 
     private function getAssetsForCurrentUser(): array
     {
+        // بدون صلاحية عرض الأصول لا تظهر أصول بمنتقي التذكرة
+        if (function_exists('can') && !can('assets.view')) {
+            return [];
+        }
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
 
         // إذا كان النطاق كل المواقع (null) أو مواقع محددة (مصفوفة غير فارغة)، getAllAssets يطبّق النطاق تلقائياً
@@ -136,10 +140,17 @@ class TicketsController extends Controller
     private function getPlacesForForm(): array
     {
         $labs = []; $rooms = [];
-        try {
-            if (!class_exists('Lab') && defined('APPROOT')) require_once APPROOT . '/models/Lab.php';
-            if (class_exists('Lab')) $labs = (new Lab())->getAll();
-        } catch (Throwable $e) { error_log('[Tickets labs] ' . $e->getMessage()); }
+        // كل قسم يظهر بمنتقي التذكرة بصلاحية عرضه بس:
+        // مسؤول القاعات ما يشوف المعامل، ومسؤول المعامل ما يشوف القاعات
+        if (!function_exists('can') || can('labs.view')) {
+            try {
+                if (!class_exists('Lab') && defined('APPROOT')) require_once APPROOT . '/models/Lab.php';
+                if (class_exists('Lab')) $labs = (new Lab())->getAll();
+            } catch (Throwable $e) { error_log('[Tickets labs] ' . $e->getMessage()); }
+        }
+        if (function_exists('can') && !can('classrooms.view')) {
+            return ['labs' => $labs ?: [], 'classrooms' => []];
+        }
         try {
             if (!class_exists('Classroom') && defined('APPROOT')) require_once APPROOT . '/models/Classroom.php';
             if (class_exists('Classroom')) {

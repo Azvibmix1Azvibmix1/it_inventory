@@ -15,7 +15,7 @@ class BeneficiariesController extends Controller
 
     private function requireView(): void
     {
-        $ok = function_exists('can') && (can('users.view') || can('tickets.view'));
+        $ok = function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
         if (!$ok) {
             if (function_exists('requireCan')) {
                 requireCan('users.view', 'dashboard/index');

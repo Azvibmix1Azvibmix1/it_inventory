@@ -54,6 +54,8 @@ $urlRoot      = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
 $rolePresetKeys = [
   'superadmin'    => 'users_role_super_general',
   'manager'       => 'users_role_manager_it',
+  'labs_manager'       => 'users_role_labs_manager',
+  'classrooms_manager' => 'users_role_classrooms_manager',
   'technician'    => 'users_role_technician',
   'storekeeper'   => 'users_role_storekeeper',
   'stock_auditor' => 'users_role_stock_auditor',
@@ -205,6 +207,8 @@ $actionLabels = [
           <select name="role" class="form-select select-soft" style="width:auto">
             <option value="user"><?= h(t('users_role_user_fallback')) ?></option>
             <option value="manager"><?= h(t('users_role_manager_it')) ?></option>
+            <option value="labs_manager"><?= h(t('users_role_labs_manager')) ?></option>
+            <option value="classrooms_manager"><?= h(t('users_role_classrooms_manager')) ?></option>
           </select>
           <button type="submit" class="btn btn-success btn-soft">
             <i class="bi bi-check-circle ms-1"></i> <?= h(t('users_card_approve')) ?>

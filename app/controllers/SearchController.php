@@ -466,6 +466,8 @@ class SearchController extends Controller
                 'super_admin'   => 'مشرف عام',
                 'superadmin'    => 'مشرف عام',
                 'manager'       => 'مدير تقنية',
+                'labs_manager'       => 'مسؤول معامل',
+                'classrooms_manager' => 'مسؤول قاعات',
                 'technician'    => 'فني دعم',
                 'storekeeper'   => 'أمين مخزن',
                 'stock_auditor' => 'مسؤول جرد',

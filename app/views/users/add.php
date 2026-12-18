@@ -187,6 +187,8 @@ if ($selectedRole === 'superadmin') {
     <?php endforeach; ?>
   <?php else: ?>
     <option value="user" <?= $currentRoleVal === 'user' ? 'selected' : '' ?>><?= t('users_role_user_fallback') ?></option>
+    <option value="labs_manager" <?= $currentRoleVal === 'labs_manager' ? 'selected' : '' ?>><?= t('users_role_labs_manager') ?></option>
+    <option value="classrooms_manager" <?= $currentRoleVal === 'classrooms_manager' ? 'selected' : '' ?>><?= t('users_role_classrooms_manager') ?></option>
     <option value="technician" <?= $currentRoleVal === 'technician' ? 'selected' : '' ?>><?= t('users_role_technician') ?></option>
     <option value="storekeeper" <?= $currentRoleVal === 'storekeeper' ? 'selected' : '' ?>><?= t('users_role_storekeeper') ?></option>
     <option value="stock_auditor" <?= $currentRoleVal === 'stock_auditor' ? 'selected' : '' ?>><?= t('users_role_stock_auditor') ?></option>
