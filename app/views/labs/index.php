@@ -293,4 +293,17 @@ window.addEventListener('load', function () {
 </script>
 <?php endif; ?>
 
+
+<?php if ($canCreate && !empty($_GET['add'])): ?>
+<script>
+// وصول من إجراء «إضافة» بلوحة التحكم: افتح مودال الإضافة مباشرة
+window.addEventListener('load', function () {
+  var el = document.getElementById('labFormModal');
+  if (el && window.bootstrap && bootstrap.Modal) {
+    bootstrap.Modal.getOrCreateInstance(el).show();
+  }
+});
+</script>
+<?php endif; ?>
+
 <?php require APPROOT . '/views/layouts/footer.php'; ?>

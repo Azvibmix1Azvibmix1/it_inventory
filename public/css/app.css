@@ -3118,3 +3118,26 @@ body.theme-dark .official-wizard-step.is-active { background: rgba(13, 110, 253,
 @media (max-width: 380px) {
   .vmap-grid, .vmap-grid-places { grid-template-columns: 1fr; }
 }
+
+/* لوحة التحكم حسب الدور: بطاقات مؤشرات قابلة للنقر وتنبيهات متابعة */
+.dash-kpi-link { display: block; text-decoration: none; color: inherit; }
+.dash-kpi-link:hover, .dash-kpi-link:focus-visible { color: inherit; }
+.dash-alert { display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+  border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--card); color: var(--text); font-weight: 700;
+  text-decoration: none; }
+a.dash-alert:hover, a.dash-alert:focus-visible { color: var(--text);
+  transform: translateY(-1px); box-shadow: var(--shadow2); }
+.dash-alert > .bi:first-child { font-size: 1.25rem; flex: none; }
+.dash-alert-danger { border-inline-start: 5px solid #DC3545; }
+.dash-alert-danger > .bi:first-child { color: #DC3545; }
+.dash-alert-warning { border-inline-start: 5px solid #F59E0B; }
+.dash-alert-warning > .bi:first-child { color: #D97706; }
+.dash-alert-info { border-inline-start: 5px solid #0D6EFD; }
+.dash-alert-info > .bi:first-child { color: #0D6EFD; }
+.dash-alert-ok { border-inline-start: 5px solid #10B981; }
+.dash-alert-ok > .bi:first-child { color: #059669; }
+[data-theme="dark"] .dash-alert-warning > .bi:first-child,
+body.theme-dark .dash-alert-warning > .bi:first-child { color: #FBBF24; }
+[data-theme="dark"] .dash-alert-ok > .bi:first-child,
+body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
