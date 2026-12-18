@@ -597,6 +597,24 @@ class DashboardController extends Controller
 
   public function index()
   {
+    // أي خطأ غير متوقع بجمع بيانات اللوحة (جدول/عمود ناقص بالاستضافة
+    // مثلاً) يعرض لوحة فارغة برسالة، بدل صفحة مقتطعة بعد الترويسة.
+    try {
+      $this->indexInner();
+    } catch (Throwable $e) {
+      error_log('[DashboardController::index] ' . get_class($e) . ': ' . $e->getMessage()
+        . ' in ' . $e->getFile() . ':' . $e->getLine());
+      $this->view('dashboard/index', [
+        'kpis' => [], 'actions' => [], 'alerts' => [],
+        'recent_tickets' => [], 'asset_chart_data' => [], 'side' => null,
+        'show_tickets_list' => false,
+        'subtitle_key' => 'dash_subtitle',
+      ]);
+    }
+  }
+
+  private function indexInner()
+  {
     $profile = $this->profile();
     $tickets = $this->ticketStats();
 

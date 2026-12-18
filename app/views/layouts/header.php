@@ -1264,3 +1264,5 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <?php } ?>
+<!-- header-complete -->
+<?php if (php_sapi_name() !== 'cli') { @flush(); } ?>
