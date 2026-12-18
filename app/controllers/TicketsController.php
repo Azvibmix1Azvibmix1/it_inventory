@@ -806,6 +806,55 @@ class TicketsController extends Controller
         ]);
     }
 
+    /** طباعة ورقية: ورقة A4 واحدة واضحة تنعطى للموظف باليد */
+    public function printTicket($id = null)
+    {
+        $ticketId = !empty($id) ? (int)$id : (isset($_GET['id']) ? (int)$_GET['id'] : 0);
+        if ($ticketId <= 0) {
+            redirect('index.php?page=tickets/index');
+            exit;
+        }
+
+        $ticket = $this->ticketModel->getTicketById($ticketId);
+        // نفس حماية صفحة التذكرة بالضبط، بما فيها عزل القسم
+        if (!$this->canAccessTicket($ticket)) {
+            flash('access_denied', t('msg_ticket_not_found_scope'), 'alert alert-danger');
+            redirect('index.php?page=tickets/index');
+            exit;
+        }
+
+        $updates = method_exists($this->ticketModel, 'getUpdatesByTicketId')
+            ? $this->ticketModel->getUpdatesByTicketId($ticketId)
+            : [];
+
+        $attachments = method_exists($this->ticketModel, 'getAttachmentsByTicketId')
+            ? $this->ticketModel->getAttachmentsByTicketId($ticketId)
+            : [];
+
+        if (method_exists($this->ticketModel, 'attachPlaces')) {
+            $this->ticketModel->attachPlaces([$ticket]);
+        }
+
+        // اسم المُبلّغ من الباركود محفوظ بالمستفيدين، مو على التذكرة نفسها
+        $reporterName = '';
+        if (!empty($ticket->beneficiary_id)) {
+            try {
+                $beneficiary = $this->model('Beneficiary')->getById((int)$ticket->beneficiary_id);
+                $reporterName = trim((string)($beneficiary->name ?? ''));
+            } catch (Throwable $e) {
+                $reporterName = '';
+            }
+        }
+
+        $this->view('tickets/print', [
+            'ticket'        => $ticket,
+            'places'        => $ticket->places ?? [],
+            'updates'       => $updates,
+            'attachments'   => $attachments,
+            'reporter_name' => $reporterName,
+        ]);
+    }
+
     public function update_status()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
