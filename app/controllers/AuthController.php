@@ -258,7 +258,6 @@ class AuthController extends Controller
   // ---------- Login ----------
   public function login()
   {
-    if (function_exists('trap')) trap('login-01', 'auth login start ' . strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')));
     // وقت الصيانة: جلسة موظف غير مشرف عام كانت ترجع للوحة التحكم
     // فتظهر صفحة الصيانة من جديد ويبدو زر «تسجيل دخول المشرف» معطّلاً.
     // نمسح جلسة الدخول الحالية (بدون إنهاء الجلسة كلها) ونعرض النموذج
@@ -360,9 +359,7 @@ class AuthController extends Controller
       'email_err'    => '',
       'password_err' => '',
     ];
-    if (function_exists('trap')) trap('login-02', 'auth login before view');
     $this->viewLogin($data);
-    if (function_exists('trap')) trap('login-03', 'auth login after view');
   }
 
   // ---------- Register (تقديم طلب تسجيل) ----------
