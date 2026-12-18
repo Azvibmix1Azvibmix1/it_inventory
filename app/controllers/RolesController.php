@@ -606,7 +606,7 @@ class RolesController extends Controller
             flash('roles_msg', t('msg_role_override_not_found'), 'alert alert-danger');
         }
 
-        redirect(url('roles/index', ['tab' => 'users', 'user_id' => ($deleted ? (int]))$deleted->user_id : $targetUserId));
+        redirect(url('roles/index', ['tab' => 'users', 'user_id' => ($deleted ? (int)$deleted->user_id : $targetUserId)]));
     }
 
     /**

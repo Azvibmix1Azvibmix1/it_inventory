@@ -12,7 +12,7 @@ if (!function_exists('h')) {
 $u = $data['card_user'] ?? null;
 if (!$u) {
   echo '<div class="page-wrap user-card-page"><div class="alert alert-danger">' . h(t('users_card_not_found')) . '</div>'
-     . '<a href="<?= url('users/index') ?>" class="btn btn-light border btn-soft">'
+     . '<a href="' . url('users/index') . '" class="btn btn-light border btn-soft">'
      . '<i class="bi bi-arrow-right ms-1"></i> ' . h(t('users_back_to_list')) . '</a></div>';
   require_once APPROOT . '/views/layouts/footer.php';
   return;
@@ -341,7 +341,7 @@ $actionLabels = [
           <div class="td-muted fw-bold"><?= h(t('users_card_manager')) ?></div>
           <div>
             <?php if ($manager): ?>
-              <a href="<?= h(url('users/show', ['id' => (int]))$manager->id) ?>">
+              <a href="<?= h(url('users/show', ['id' => (int)$manager->id])) ?>">
                 <?= h((string)($manager->name ?? $manager->username ?? '—')) ?>
               </a>
             <?php else: ?>
@@ -528,7 +528,7 @@ $actionLabels = [
                     ?>
                     <tr>
                       <td class="fw-bold">
-                        <a href="<?= h(url('assets/show', ['id' => (int]))$a->id) ?>">
+                        <a href="<?= h(url('assets/show', ['id' => (int)$a->id])) ?>">
                           <?= h($assetName) ?>
                         </a>
                       </td>
@@ -582,7 +582,7 @@ $actionLabels = [
                   if ((int)($tk->requested_for_user_id ?? 0) === $uid) $relations[] = t('users_card_ticket_relation_requested');
                 ?>
                 <a class="list-group-item list-group-item-action px-0"
-                   href="<?= h(url('tickets/show', ['id' => (int]))$tk->id) ?>">
+                   href="<?= h(url('tickets/show', ['id' => (int)$tk->id])) ?>">
                   <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="fw-bold small flex-grow-1">
                       <?= h((string)($tk->subject ?? '—')) ?>

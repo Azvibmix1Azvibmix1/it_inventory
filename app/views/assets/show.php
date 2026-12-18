@@ -56,7 +56,7 @@ if (!function_exists('assetShowWarrantyUi')) {
 $a = $data['asset'] ?? null;
 if (!$a) {
   echo '<div class="page-wrap"><div class="alert alert-danger">' . t('assets_show_not_found') . '</div>'
-     . '<a href="<?= url('assets/index') ?>" class="btn btn-light border btn-soft"><i class="bi bi-arrow-right ms-1"></i> ' . t('assets_back_to_list') . '</a></div>';
+     . '<a href="' . url('assets/index') . '" class="btn btn-light border btn-soft"><i class="bi bi-arrow-right ms-1"></i> ' . t('assets_back_to_list') . '</a></div>';
   require_once APPROOT . '/views/layouts/footer.php';
   return;
 }
