@@ -2,10 +2,7 @@
 // app/views/auth/login.php
 
 $authStandalone = true;
-if (function_exists('trap')) trap('login-10', 'login view before header');
 require_once APPROOT . '/views/layouts/header.php';
-if (function_exists('trap')) trap('login-11', 'login view after header');
-
 if (!function_exists('h')) {
   function h($v): string {
     return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
@@ -119,5 +116,4 @@ $passwordErr = (string)($data['password_err'] ?? '');
 })();
 </script>
 
-<?php if (function_exists('trap')) trap('login-12', 'login view before footer'); ?>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

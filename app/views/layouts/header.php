@@ -1,4 +1,3 @@
-<?php if (function_exists('trap')) trap('10', 'header start'); ?>
 <?php
 if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
   require_once APPROOT . '/helpers/rbac_helper.php';
@@ -30,7 +29,6 @@ try {
 } catch (Throwable $e) {
   error_log('[header identity] ' . $e->getMessage());
 }
-if (function_exists('trap')) trap('11', 'header identity done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged = false;
@@ -64,7 +62,6 @@ $canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (
 } catch (Throwable $e) {
   error_log('[header permissions] ' . $e->getMessage());
 }
-if (function_exists('trap')) trap('12', 'header permissions done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 
 // ===== Sidebar Badges (Global) =====
 if (!isset($openTicketsCount)) {
@@ -114,7 +111,6 @@ if (!isset($usersCount)) {
   }
 }
 
-if (function_exists('trap')) trap('13', 'header badges done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 if (!function_exists('pageKey')) {
   function pageKey(): string {
     $p = strtolower(trim((string)($_GET['page'] ?? 'dashboard/index')));
@@ -249,7 +245,6 @@ $adminMenuActive = $showAdminMenu && (
   || isActive('actions')
 );
 $adminMenuBadge = $canRequests ? (int)$navPending : 0;
-if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 ?>
 <!doctype html>
 <html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
@@ -398,7 +393,6 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
     }
   </style>
 </head>
-<?php if (function_exists('trap')) trap('15', 'head done'); ?>
 
 <body<?= $authStandalone ? ' class="auth-page"' : '' ?>>
 <?php if ($authStandalone) { ?>
@@ -520,7 +514,6 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
   </script>
 <?php } ?>
 
-<?php if (function_exists('trap')) trap('16', 'announcement/idle done'); ?>
   <div class="backdrop" id="sbBackdrop"></div>
 
   <div class="app-shell">
@@ -658,7 +651,6 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
     </aside>
 
     <!-- Panel (القائمة) -->
-<?php if (function_exists('trap')) trap('17', 'rail done'); ?>
     <aside class="app-panel" aria-label="Sidebar panel" id="sbPanel">
       <div class="panel-head">
         <div class="brand">
@@ -912,7 +904,6 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
     </aside>
 
     <!-- Content -->
-<?php if (function_exists('trap')) trap('18', 'panel done'); ?>
     <div class="app-content">
       <div class="app-topbar">
         <div class="topbar-inner">
@@ -961,7 +952,6 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
                 <kbd class="d-none d-lg-inline bg-secondary-subtle text-body border px-1 rounded" style="font-size: 0.7rem;">Ctrl+K</kbd>
               </button>
 
-<?php if (function_exists('trap')) trap('19', 'before bell'); ?>
               <!-- جرس مركز التنبيهات والإشعارات -->
               <?php
                 $navAlerts   = [];
@@ -1108,7 +1098,6 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
               <a class="btn btn-light border no-print topbar-home-btn" style="border-radius:14px;" href="<?= url('dashboard/index') ?>" title="<?= t('nav.back_dashboard') ?>">
                 <i class="bi bi-house"></i>
               </a>
-<!-- header-bell-done --><?php if (function_exists('trap')) trap('20', 'bell done'); ?>
 
 <?php if (php_sapi_name() !== 'cli') { @flush(); } ?>
             <?php endif; ?>
@@ -1117,7 +1106,7 @@ if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل �
       </div>
 
       <!-- المحتوى الرئيسي -->
-      <main class="site-content container-fluid py-3"><?php if (function_exists('trap')) trap('21', 'main open'); ?>
+      <main class="site-content container-fluid py-3">
 
 <script>
 // حارس فراغ المحتوى: لو وصلت الصفحة بدون محتوى (اقتطاع/خطأ بالاستضافة)
@@ -1138,7 +1127,6 @@ document.addEventListener('DOMContentLoaded', function () {
 <?php } ?>
 
       <?php if ($logged && !$authStandalone) { ?>
-<?php if (function_exists('trap')) trap('22', 'before search modal'); ?>
 <div class="modal fade" id="globalSearchModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content shadow-lg" style="border-radius: 18px; overflow: hidden;">
@@ -1319,6 +1307,5 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <?php } ?>
-<!-- header-complete --><?php if (function_exists('trap')) trap('23', 'header complete'); ?>
 
 <?php if (php_sapi_name() !== 'cli') { @flush(); } ?>

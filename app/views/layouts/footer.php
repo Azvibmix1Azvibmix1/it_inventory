@@ -1,6 +1,5 @@
 <?php
 // app/views/layouts/footer.php
-if (function_exists('trap')) trap('50', 'footer start');
 $authPageKey = strtolower(trim((string)($_GET['page'] ?? '')));
 $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   'login', 'auth/login', 'users/login',
@@ -249,4 +248,3 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 <?php } ?>
 </body>
 </html>
-<?php if (function_exists('trap')) trap('51', 'footer end'); ?>
