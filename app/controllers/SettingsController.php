@@ -97,12 +97,12 @@ class SettingsController extends Controller
                         'module'      => 'settings',
                         'action_type' => 'update',
                         'item_id'     => 1,
-                        'item_name'   => 'إعدادات الإشعارات والتنبيهات',
+                        'item_name'   => 'إعدادات التنبيهات',
                     ],
                     $oldSettings,
                     $payload,
                     [
-                        'notifications_enabled' => 'تفعيل مركز الإشعارات',
+                        'notifications_enabled' => 'تشغيل التنبيهات',
                         'notify_warranty'       => 'تنبيه ضمان الأجهزة',
                         'warranty_days'         => 'أيام تنبيه الضمان',
                         'notify_low_stock'      => 'تنبيه نقص قطع الغيار',
@@ -213,7 +213,7 @@ class SettingsController extends Controller
                     'action_type' => 'create',
                     'item_id'     => 0,
                     'item_name'   => 'نسخة احتياطية يدوية',
-                    'note'        => 'تم إنشاء نسخة احتياطية: ' . $info['name'],
+                    'note'        => 'سوّينا نسخة احتياطية: ' . $info['name'],
                 ]);
             }
             flash('settings_msg', t('msg_backup_created', ['name' => $info['name']]));
@@ -244,7 +244,7 @@ class SettingsController extends Controller
                 'action_type' => 'update',
                 'item_id'     => 0,
                 'item_name'   => 'تنزيل نسخة احتياطية',
-                'note'        => 'تم تنزيل النسخة الاحتياطية: ' . $name,
+                'note'        => 'نزّلنا النسخة الاحتياطية: ' . $name,
             ]);
         }
 
@@ -281,7 +281,7 @@ class SettingsController extends Controller
                     'action_type' => 'delete',
                     'item_id'     => 0,
                     'item_name'   => 'حذف نسخة احتياطية',
-                    'note'        => 'تم حذف النسخة الاحتياطية: ' . $name,
+                    'note'        => 'حذفنا النسخة الاحتياطية: ' . $name,
                 ]);
             }
             flash('settings_msg', t('msg_backup_deleted', ['name' => $name]));
@@ -482,7 +482,7 @@ class SettingsController extends Controller
                     'action_type' => 'delete',
                     'item_id'     => 1,
                     'item_name'   => 'هوية الموقع',
-                    'note'        => 'تم حذف شعار الموقع والرجوع للشعار النصي الافتراضي',
+                    'note'        => 'حذفنا شعار الموقع ورجعنا للشعار النصي الأساسي',
                 ]);
             }
             flash('settings_msg', t('msg_identity_logo_deleted'));
@@ -672,7 +672,7 @@ class SettingsController extends Controller
                     'action_type' => 'update',
                     'item_id'     => 1,
                     'item_name'   => 'أقسام التذاكر',
-                    'note'        => 'تم تحديث أقسام التذاكر: ' . implode('، ', array_map(
+                    'note'        => 'حدّثنا أقسام البلاغات: ' . implode('، ', array_map(
                         fn($d) => $d['ar'] . ' (' . $d['code'] . ')',
                         $departments
                     )),

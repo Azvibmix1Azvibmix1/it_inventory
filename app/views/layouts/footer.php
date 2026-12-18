@@ -18,7 +18,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 
       <footer class="app-footer no-print">
         <div>Version 1.0</div>
-        <div>© جامعة جدة — نظام إدارة العهد والأصول التقنية. جميع الحقوق محفوظة.</div>
+        <div>© جامعة جدة — نظام إدارة العهد والأصول التقنية. كل الحقوق محفوظة.</div>
       </footer>
 
     </div><!-- /.app-content -->

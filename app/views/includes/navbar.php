@@ -16,13 +16,13 @@
         
         <li class="nav-item">
           <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=dashboard">
-            <i class="fas fa-home"></i> الرئيسية
+            <i class="fas fa-home"></i> لوحة المتابعة
           </a>
         </li>
 
         <li class="nav-item">
           <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=assets/index">
-            <i class="fas fa-laptop"></i> الأجهزة والعهد
+            <i class="fas fa-laptop"></i> الأصول والعهد
           </a>
         </li>
 
@@ -40,14 +40,14 @@
 
         <li class="nav-item">
           <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=tickets/index">
-            <i class="fas fa-ticket-alt"></i> التذاكر
+            <i class="fas fa-ticket-alt"></i> البلاغات
           </a>
         </li>
 
         <?php if(isset($_SESSION['user_role']) && ($_SESSION['user_role'] == 'super_admin' || $_SESSION['user_role'] == 'manager')): ?>
         <li class="nav-item">
           <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=users/index">
-            <i class="fas fa-users-cog"></i> المستخدمين
+            <i class="fas fa-users-cog"></i> الموظفين
           </a>
         </li>
         <?php endif; ?>
@@ -58,23 +58,23 @@
         <?php if(isset($_SESSION['user_id'])): ?>
           <li class="nav-item dropdown">
             <a class="nav-link dropdown-toggle active" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-              <i class="fas fa-user-circle fa-lg"></i> <?php echo isset($_SESSION['user_name']) ? $_SESSION['user_name'] : 'المستخدم'; ?>
+              <i class="fas fa-user-circle fa-lg"></i> <?php echo isset($_SESSION['user_name']) ? $_SESSION['user_name'] : 'الموظف'; ?>
             </a>
             <ul class="dropdown-menu dropdown-menu-end text-end" aria-labelledby="userDropdown">
               <li>
                   <a class="dropdown-item" href="<?php echo URLROOT; ?>/index.php?page=users/profile">
-                      <i class="fas fa-id-card me-2 text-primary"></i> الملف الشخصي
+                      <i class="fas fa-id-card me-2 text-primary"></i> ملفي الشخصي
                   </a>
               </li>
               <li>
                   <a class="dropdown-item" href="<?php echo URLROOT; ?>/index.php?page=assets/my">
-                      <i class="fas fa-box-open me-2 text-success"></i> عهدي الشخصية
+                      <i class="fas fa-box-open me-2 text-success"></i> عهدتي
                   </a>
               </li>
               <li><hr class="dropdown-divider"></li>
               <li>
                   <a class="dropdown-item text-danger fw-bold" href="<?php echo URLROOT; ?>/index.php?page=logout">
-                      <i class="fas fa-sign-out-alt me-2"></i> تسجيل خروج
+                      <i class="fas fa-sign-out-alt me-2"></i> تسجيل الخروج
                   </a>
               </li>
             </ul>
@@ -82,7 +82,7 @@
         <?php else: ?>
           <li class="nav-item">
             <a class="nav-link btn btn-outline-light px-3 ms-2" href="<?php echo URLROOT; ?>/index.php?page=login">
-                <i class="fas fa-sign-in-alt"></i> دخول
+                <i class="fas fa-sign-in-alt"></i> تسجيل الدخول
             </a>
           </li>
         <?php endif; ?>

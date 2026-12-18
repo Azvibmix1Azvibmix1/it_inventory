@@ -119,7 +119,7 @@ class AuthController extends Controller
             'action_type' => 'update',
             'item_id'     => 0,
             'item_name'   => 'قفل محاولات الدخول',
-            'note'        => 'تم قفل محاولات الدخول مؤقتاً (' . $minutes . ' دقيقة) للبريد: ' . $emailKey . ' من العنوان: ' . $ip,
+            'note'        => 'وقفنا محاولات الدخول مؤقتاً (' . $minutes . ' دقيقة) للبريد: ' . $emailKey . ' من العنوان: ' . $ip,
           ]);
         }
       } else {
