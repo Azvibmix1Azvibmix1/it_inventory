@@ -41,7 +41,7 @@ $sp_zero  = (int)($spareSummary->zero_count ?? $spareSummary->out_count ?? 0);
 
 $canManage   = function_exists('canManageLocation') ? canManageLocation($locId, 'manage') : true;
 $currentType = (string)($data['type'] ?? 'Other');
-$returnTo    = 'index.php?page=locations/edit&id=' . $locId;
+$returnTo    = url('locations/edit', ['id' => $locId]);
 ?>
 
 <div class="page-wrap">
@@ -59,7 +59,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
     </div>
 
     <div class="page-actions no-print">
-      <a href="index.php?page=locations/index" class="btn btn-light border btn-soft">
+      <a href="<?= url('locations/index') ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('locations_back_to_tree') ?>
       </a>
     </div>
@@ -86,7 +86,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
         </div>
 
         <div class="cardx-body">
-          <form method="post" action="index.php?page=locations/edit&id=<?= $locId ?>" autocomplete="off">
+          <form method="post" action="<?= url('locations/edit', ['id' => $locId]) ?>" autocomplete="off">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <input type="hidden" name="save_location" value="1">
 
@@ -147,7 +147,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
           </div>
 
           <a class="btn btn-sm btn-primary btn-soft no-print"
-             href="index.php?page=spareparts/add&location_id=<?= $locId ?>">
+             href="<?= url('spareparts/add', ['location_id' => $locId]) ?>">
             <i class="bi bi-plus-lg ms-1"></i> <?= t('locations_add_spare') ?>
           </a>
         </div>
@@ -232,7 +232,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                       <td class="text-center text-nowrap no-print">
                         <div class="d-inline-flex gap-1 align-items-center">
                           <!-- توريد +1 -->
-                          <form method="post" action="index.php?page=spareparts/adjust" class="d-inline m-0">
+                          <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline m-0">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                             <input type="hidden" name="id" value="<?= $pid ?>">
                             <input type="hidden" name="delta" value="1">
@@ -244,7 +244,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                           </form>
 
                           <!-- صرف -1 -->
-                          <form method="post" action="index.php?page=spareparts/adjust" class="d-inline m-0">
+                          <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline m-0">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                             <input type="hidden" name="id" value="<?= $pid ?>">
                             <input type="hidden" name="delta" value="-1">
@@ -256,12 +256,12 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
                           </form>
 
                           <!-- تعديل -->
-                          <a class="icon-btn text-primary" href="index.php?page=spareparts/edit&id=<?= $pid ?>" title="<?= t('locations_edit_action') ?>">
+                          <a class="icon-btn text-primary" href="<?= url('spareparts/edit', ['id' => $pid]) ?>" title="<?= t('locations_edit_action') ?>">
                             <i class="bi bi-pencil"></i>
                           </a>
 
                           <!-- حذف -->
-                          <form method="post" action="index.php?page=spareparts/delete" class="d-inline m-0"
+                          <form method="post" action="<?= url('spareparts/delete') ?>" class="d-inline m-0"
                                 onsubmit="return confirm(<?= json_encode(t('locations_spare_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                             <input type="hidden" name="id" value="<?= $pid ?>">
@@ -360,7 +360,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
             <div class="d-flex flex-column gap-2">
               <?php foreach ($children as $c): ?>
                 <a class="stat-tile d-flex justify-content-between align-items-center text-decoration-none text-reset"
-                   href="index.php?page=locations/edit&id=<?= (int)$c->id ?>">
+                   href="<?= url('locations/edit', ['id' => (int)$c->id]) ?>">
                   <div>
                     <div class="fw-bold"><?= h($c->name_ar ?? '') ?></div>
                     <div class="td-muted small"><?= h($typeLabels[$c->type ?? ''] ?? ($c->type ?? '')) ?></div>
@@ -435,7 +435,7 @@ $returnTo    = 'index.php?page=locations/edit&id=' . $locId;
               <?= t('locations_perms_hint') ?>
             </div>
 
-            <form method="post" action="index.php?page=locations/edit&id=<?= $locId ?>">
+            <form method="post" action="<?= url('locations/edit', ['id' => $locId]) ?>">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="save_permissions" value="1">
 

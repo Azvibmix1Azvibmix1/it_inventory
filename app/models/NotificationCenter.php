@@ -117,7 +117,7 @@ class NotificationCenter
                     'message'  => $isOut
                         ? "الكمية الحالية 0 (والحد الأدنى {$min})"
                         : "المتوفر {$qty} بس (والحد الأدنى {$min})",
-                    'url'      => 'index.php?page=spareparts/index&status=' . ($isOut ? 'out' : 'low'),
+                    'url'      => url('spareparts/index', ['status' => '']) . ($isOut ? 'out' : 'low'),
                 ];
             }
         } catch (Throwable $e) {}
@@ -199,7 +199,7 @@ class NotificationCenter
                     'icon'     => 'bi-alarm-fill',
                     'title'    => ($exceeded ? 'بلاغ تأخر عن وقته: #' : 'قرب يخلص وقت SLA: بلاغ #') . $t->id,
                     'message'  => ($t->subj ?? '') . " — صار له {$elapsed} ساعة (والحد {$slaHours} ساعة)",
-                    'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
+                    'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
             $out = array_slice($out, 0, 25);
@@ -243,7 +243,7 @@ class NotificationCenter
                         . (function_exists('t')
                             ? t('tickets_followup_alert_message', ['days' => $stale])
                             : "ما تحدّث من {$stale} يوم"),
-                    'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
+                    'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
         } catch (Throwable $e) {}
@@ -284,7 +284,7 @@ class NotificationCenter
                     'message'  => $isExpired
                         ? "انتهى الضمان بتاريخ {$a->warranty_expiry}"
                         : "باقي {$left} يوم (وينتهي {$a->warranty_expiry})",
-                    'url'      => 'index.php?page=assets/show&id=' . (int)$a->id,
+                    'url'      => url('assets/show', ['id' => '']) . (int)$a->id,
                 ];
             }
         } catch (Throwable $e) {}

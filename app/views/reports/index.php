@@ -8,8 +8,8 @@ $locations       = $data['locations'] ?? [];
 $currentUserName = $_SESSION['user_name'] ?? t('reports_system_user');
 $reportRef       = 'UJ-TKT-' . date('Ymd');
 
-$exportQuery = http_build_query(array_merge(['page' => 'reports/export'], array_filter($filters)));
-$printQuery  = http_build_query(array_merge(['page' => 'reports/print'], array_filter($filters, fn($v) => is_scalar($v) && $v !== '')));
+$exportUrl = url('reports/export', array_filter($filters));
+$printUrl  = url('reports/print', array_filter($filters, fn($v) => is_scalar($v) && $v !== ''));
 
 $periodLabel = t('reports_period_all');
 if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
@@ -73,12 +73,12 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
 <!-- تبويبات: تقارير البلاغات | تقارير رسمية -->
 <ul class="nav nav-pills gap-2 mb-3 no-print">
   <li class="nav-item">
-    <a class="nav-link active" href="index.php?page=reports/index">
+    <a class="nav-link active" href="<?= url('reports/index') ?>">
       <i class="bi bi-ticket-detailed ms-1"></i> <?= t('official_tab_tickets') ?>
     </a>
   </li>
   <li class="nav-item">
-    <a class="nav-link" href="index.php?page=reports/official">
+    <a class="nav-link" href="<?= url('reports/official') ?>">
       <i class="bi bi-file-earmark-text ms-1"></i> <?= t('official_tab_official') ?>
     </a>
   </li>
@@ -87,25 +87,25 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
 <!-- شريط الأدوات والفلاتر (يختفي عند الطباعة) -->
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3 no-print">
   <div class="d-flex align-items-center gap-2">
-    <a href="index.php?page=tickets/index" class="btn btn-light border" style="border-radius: 12px;">
+    <a href="<?= url('tickets/index') ?>" class="btn btn-light border" style="border-radius: 12px;">
       <i class="bi bi-arrow-right me-1"></i> <?= t('reports_back_tickets') ?>
     </a>
     <h4 class="fw-bold mb-0"><?= t('reports_title') ?></h4>
   </div>
 
   <div class="d-flex flex-wrap gap-2">
-    <a href="index.php?<?= htmlspecialchars($exportQuery, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-success" style="border-radius: 12px;">
+    <a href="<?= htmlspecialchars($exportUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-success" style="border-radius: 12px;">
       <i class="bi bi-file-earmark-excel me-1"></i> <?= t('reports_export_excel') ?>
     </a>
-    <a href="index.php?<?= htmlspecialchars($printQuery, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-primary" style="border-radius: 12px;">
+    <a href="<?= htmlspecialchars($printUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-primary" style="border-radius: 12px;">
       <i class="bi bi-printer me-1"></i> <?= t('reports_print') ?>
     </a>
   </div>
 </div>
 
 <div class="cardx p-3 mb-4 no-print">
-  <form method="GET" action="index.php" class="row g-2 align-items-end">
-    <input type="hidden" name="page" value="reports/index">
+  <form method="GET" action="<?= url('reports/index') ?>" class="row g-2 align-items-end">
+
 
     <div class="col-md-3">
       <label class="form-label small fw-bold"><?= t('reports_location') ?></label>
@@ -143,7 +143,7 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
       <button type="submit" class="btn btn-sm btn-primary flex-grow-1" style="border-radius: 10px;">
         <i class="bi bi-funnel me-1"></i> <?= t('reports_filter') ?>
       </button>
-      <a href="index.php?page=reports/index" class="btn btn-sm btn-light border" style="border-radius: 10px;"><?= t('reports_reset') ?></a>
+      <a href="<?= url('reports/index') ?>" class="btn btn-sm btn-light border" style="border-radius: 10px;"><?= t('reports_reset') ?></a>
     </div>
   </form>
 </div>

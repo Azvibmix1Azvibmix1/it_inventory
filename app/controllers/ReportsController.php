@@ -16,7 +16,7 @@ class ReportsController extends Controller
         } elseif (function_exists('requirePermission')) {
             requirePermission('reports.view', 'dashboard/index');
         } elseif (function_exists('isLoggedIn') && !isLoggedIn()) {
-            redirect('index.php?page=login');
+            redirect(url('login'));
             exit;
         }
 
@@ -312,7 +312,7 @@ class ReportsController extends Controller
         if (function_exists('requireCan')) {
             requireCan('reports.create', 'reports/official');
         }
-        redirect('index.php?page=reports/official');
+        redirect(url('reports/official'));
     }
 
     private function officialTypes(): array
@@ -611,7 +611,7 @@ class ReportsController extends Controller
     {
         $this->officialRememberOldInput($id);
         flash('official_msg', $message, 'alert alert-danger');
-        redirect('index.php?page=reports/official_form' . ($id > 0 ? '&id=' . $id : ''));
+        redirect(url('reports/official_form') . ($id > 0 ? '&id=' . $id : ''));
     }
 
     /** مجلد الصور الجديد خارج public حتى لا تُفتح برابط مباشر */
@@ -847,7 +847,7 @@ class ReportsController extends Controller
             $report = $model->getById($id);
             if (!$report) {
                 flash('official_msg', t('official_not_found'), 'alert alert-danger');
-                redirect('index.php?page=reports/official');
+                redirect(url('reports/official'));
                 return;
             }
             $photos = $model->getPhotos($id);
@@ -950,7 +950,7 @@ class ReportsController extends Controller
     public function officialSave()
     {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
 
@@ -963,7 +963,7 @@ class ReportsController extends Controller
             && $contentLength > $limits['post_max_bytes']
             && empty($_POST) && empty($_FILES)) {
             flash('official_msg', t('official_post_too_large', ['limit' => $limits['post_max_label']]), 'alert alert-danger');
-            $backUrl = 'index.php?page=reports/official_form';
+            $backUrl = url('reports/official_form');
             $refererQuery = parse_url((string)($_SERVER['HTTP_REFERER'] ?? ''), PHP_URL_QUERY);
             if (is_string($refererQuery)) {
                 parse_str($refererQuery, $refererParams);
@@ -977,7 +977,7 @@ class ReportsController extends Controller
         }
 
         $id = (int)($_POST['id'] ?? 0);
-        $formUrl = 'index.php?page=reports/official_form' . ($id > 0 ? '&id=' . $id : '');
+        $formUrl = url('reports/official_form') . ($id > 0 ? '&id=' . $id : '');
         if (function_exists('verify_csrf')) {
             verify_csrf($formUrl);
         }
@@ -991,7 +991,7 @@ class ReportsController extends Controller
             $existing = $model->getById($id);
             if (!$existing) {
                 flash('official_msg', t('official_not_found'), 'alert alert-danger');
-                redirect('index.php?page=reports/official');
+                redirect(url('reports/official'));
                 return;
             }
         }
@@ -1475,17 +1475,17 @@ class ReportsController extends Controller
         } else {
             flash('official_msg', t('official_saved'), 'alert alert-success');
         }
-        redirect('index.php?page=reports/official_form&id=' . $reportId);
+        redirect(url('reports/official_form', ['id' => $reportId]));
     }
 
     public function officialDelete()
     {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=reports/official');
+            verify_csrf(url('reports/official'));
         }
         $this->requireOfficialCreate();
 
@@ -1495,7 +1495,7 @@ class ReportsController extends Controller
         $report = $id > 0 ? $model->getById($id) : null;
         if (!$report) {
             flash('official_msg', t('official_not_found'), 'alert alert-danger');
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
         $subject = (string)($this->extractField($report, 'subject') ?? '');
@@ -1512,17 +1512,17 @@ class ReportsController extends Controller
 
         $this->officialLog('delete', $id, $subject, 'انحذف تقرير رسمي');
         flash('official_msg', t('official_deleted'), 'alert alert-success');
-        redirect('index.php?page=reports/official');
+        redirect(url('reports/official'));
     }
 
     public function officialDuplicate()
     {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=reports/official');
+            verify_csrf(url('reports/official'));
         }
         $this->requireOfficialCreate();
 
@@ -1532,14 +1532,14 @@ class ReportsController extends Controller
         $report = $id > 0 ? $model->getById($id) : null;
         if (!$report) {
             flash('official_msg', t('official_not_found'), 'alert alert-danger');
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
 
         $newId = (int)$model->duplicate($id, (int)($_SESSION['user_id'] ?? 0));
         if ($newId <= 0) {
             flash('official_msg', t('official_save_error'), 'alert alert-danger');
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
 
@@ -1550,7 +1550,7 @@ class ReportsController extends Controller
             'اننسخ تقرير رسمي #' . $id
         );
         flash('official_msg', t('official_duplicated'), 'alert alert-success');
-        redirect('index.php?page=reports/official_form&id=' . $newId);
+        redirect(url('reports/official_form', ['id' => $newId]));
     }
 
     /**
@@ -1611,7 +1611,7 @@ class ReportsController extends Controller
         $report = $id > 0 ? $model->getById($id) : null;
         if (!$report) {
             flash('official_msg', t('official_not_found'), 'alert alert-danger');
-            redirect('index.php?page=reports/official');
+            redirect(url('reports/official'));
             return;
         }
 

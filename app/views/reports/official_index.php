@@ -31,7 +31,7 @@ $typeBadgeClass = [
     <i class="bi bi-file-earmark-text text-primary ms-1"></i> <?= t('official_title') ?>
   </h4>
   <?php if ($canCreate): ?>
-    <a href="index.php?page=reports/official_form" class="btn btn-primary" style="border-radius: 12px;">
+    <a href="<?= url('reports/official_form') ?>" class="btn btn-primary" style="border-radius: 12px;">
       <i class="bi bi-plus-lg me-1"></i> <?= t('official_create') ?>
     </a>
   <?php endif; ?>
@@ -40,12 +40,12 @@ $typeBadgeClass = [
 <!-- تبويبات: تقارير البلاغات | تقارير رسمية -->
 <ul class="nav nav-pills gap-2 mb-3">
   <li class="nav-item">
-    <a class="nav-link" href="index.php?page=reports/index">
+    <a class="nav-link" href="<?= url('reports/index') ?>">
       <i class="bi bi-ticket-detailed ms-1"></i> <?= t('official_tab_tickets') ?>
     </a>
   </li>
   <li class="nav-item">
-    <a class="nav-link active" href="index.php?page=reports/official">
+    <a class="nav-link active" href="<?= url('reports/official') ?>">
       <i class="bi bi-file-earmark-text ms-1"></i> <?= t('official_tab_official') ?>
     </a>
   </li>
@@ -54,8 +54,8 @@ $typeBadgeClass = [
 <?php if (function_exists('flash')) { flash('official_msg'); flash('access_denied'); } ?>
 
 <div class="cardx p-3 mb-4">
-  <form method="GET" action="index.php" class="row g-2 align-items-end">
-    <input type="hidden" name="page" value="reports/official">
+  <form method="GET" action="<?= url('reports/official') ?>" class="row g-2 align-items-end">
+
 
     <div class="col-md-3">
       <label class="form-label small fw-bold"><?= t('official_subject') ?></label>
@@ -90,7 +90,7 @@ $typeBadgeClass = [
       <button type="submit" class="btn btn-sm btn-primary flex-grow-1" style="border-radius: 10px;">
         <i class="bi bi-funnel me-1"></i> <?= t('reports_filter') ?>
       </button>
-      <a href="index.php?page=reports/official" class="btn btn-sm btn-light border" style="border-radius: 10px;"><?= t('reports_reset') ?></a>
+      <a href="<?= url('reports/official') ?>" class="btn btn-sm btn-light border" style="border-radius: 10px;"><?= t('reports_reset') ?></a>
     </div>
   </form>
 </div>
@@ -105,7 +105,6 @@ $typeBadgeClass = [
       <?php foreach ([30, 90, 180, 365] as $daysOption): ?>
         <?php
           $faultParams = array_filter([
-              'page' => 'reports/official',
               'q' => $filters['q'] ?? '',
               'type' => $filters['type'] ?? '',
               'date_from' => $filters['date_from'] ?? '',
@@ -113,7 +112,7 @@ $typeBadgeClass = [
               'fault_days' => $daysOption,
           ], fn($v) => $v !== '' && $v !== null);
         ?>
-        <a href="index.php?<?= h(http_build_query($faultParams)) ?>"
+        <a href="<?= h(url('reports/official', $faultParams)) ?>"
            class="btn btn-sm <?= $faultDays === $daysOption ? 'btn-primary' : 'btn-light border' ?>"
            style="border-radius: 10px;">
           <?= h(t('official_fault_map_days', ['days' => $daysOption])) ?>
@@ -212,7 +211,7 @@ $typeBadgeClass = [
             ?>
             <tr>
               <td>
-                <a href="index.php?page=reports/official_print&id=<?= $reportId ?>" target="_blank" rel="noopener" class="fw-bold text-decoration-none">
+                <a href="<?= url('reports/official_print', ['id' => $reportId]) ?>" target="_blank" rel="noopener" class="fw-bold text-decoration-none">
                   <?= h($r['subject'] ?? '') ?>
                 </a>
                 <?php if (!empty($r['created_at'])): ?>
@@ -228,23 +227,23 @@ $typeBadgeClass = [
               <td><?= h(($r['creator_name'] ?? '') !== '' ? $r['creator_name'] : '—') ?></td>
               <td>
                 <div class="d-flex flex-wrap gap-1">
-                  <a href="index.php?page=reports/official_print&id=<?= $reportId ?>" target="_blank" rel="noopener"
+                  <a href="<?= url('reports/official_print', ['id' => $reportId]) ?>" target="_blank" rel="noopener"
                      class="btn btn-sm btn-outline-primary" style="border-radius: 8px;">
                     <i class="bi bi-printer me-1"></i><?= t('official_print') ?>
                   </a>
                   <?php if ($canCreate): ?>
-                    <a href="index.php?page=reports/official_form&id=<?= $reportId ?>"
+                    <a href="<?= url('reports/official_form', ['id' => $reportId]) ?>"
                        class="btn btn-sm btn-light border" style="border-radius: 8px;">
                       <i class="bi bi-pencil me-1"></i><?= t('official_edit') ?>
                     </a>
-                    <form method="POST" action="index.php?page=reports/official_duplicate" class="d-inline">
+                    <form method="POST" action="<?= url('reports/official_duplicate') ?>" class="d-inline">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="id" value="<?= $reportId ?>">
                       <button type="submit" class="btn btn-sm btn-light border" style="border-radius: 8px;">
                         <i class="bi bi-files me-1"></i><?= t('official_duplicate') ?>
                       </button>
                     </form>
-                    <form method="POST" action="index.php?page=reports/official_delete" class="d-inline"
+                    <form method="POST" action="<?= url('reports/official_delete') ?>" class="d-inline"
                           onsubmit="return confirm(<?= h(json_encode(t('official_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="id" value="<?= $reportId ?>">

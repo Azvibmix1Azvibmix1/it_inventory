@@ -69,19 +69,19 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
       </div>
     </div>
     <div class="page-actions no-print">
-      <a href="index.php?page=assets/index&view=catalog" class="btn btn-light border btn-soft">
+      <a href="<?= url('assets/index', ['view' => 'catalog']) ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('dist_back_catalog') ?>
       </a>
-      <a href="index.php?page=assets/distribution_map&spec_id=<?= $specId ?>"
+      <a href="<?= url('assets/distribution_map', ['spec_id' => $specId]) ?>"
          class="btn btn-outline-primary btn-soft">
         <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
       </a>
-      <a href="index.php?page=assets/spec_distribution_print&id=<?= $specId ?>" target="_blank"
+      <a href="<?= url('assets/spec_distribution_print', ['id' => $specId]) ?>" target="_blank" rel="noopener"
          class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('dist_print') ?>
       </a>
       <?php if ($canExport): ?>
-      <a href="index.php?page=assets/spec_distribution_export&id=<?= $specId ?>"
+      <a href="<?= url('assets/spec_distribution_export', ['id' => $specId]) ?>"
          class="btn btn-success btn-soft">
         <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('dist_export') ?>
       </a>
@@ -175,7 +175,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               <td class="fw-bold">
                 <?php if (($c['name'] ?? '') !== ''): ?>
                   <a class="text-decoration-none"
-                     href="index.php?page=assets/index&view=catalog&ccampus=<?= h(urlencode((string)$c['name'])) ?>"><?= h($c['name']) ?></a>
+                     href="<?= url('assets/index', ['view' => 'catalog', 'ccampus' => (string)$c['name']]) ?>"><?= h($c['name']) ?></a>
                 <?php else: ?>
                   <?= t('dist_no_campus') ?>
                 <?php endif; ?>
@@ -237,7 +237,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               <div class="dist-place">
                 <span class="dist-place-main">
                   <?php if ($canLabs && (int)$lab['id'] > 0): ?>
-                    <a class="text-decoration-none fw-bold" href="index.php?page=labs/show&id=<?= (int)$lab['id'] ?>"><?= h($lab['name']) ?></a>
+                    <a class="text-decoration-none fw-bold" href="<?= url('labs/show', ['id' => (int)$lab['id']]) ?>"><?= h($lab['name']) ?></a>
                   <?php else: ?>
                     <strong><?= h($lab['name']) ?></strong>
                   <?php endif; ?>
@@ -254,7 +254,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               <div class="dist-place">
                 <span class="dist-place-main">
                   <?php if ($canClassrooms && (int)$room['id'] > 0): ?>
-                    <a class="text-decoration-none fw-bold" href="index.php?page=classrooms/show&id=<?= (int)$room['id'] ?>"><?= h($room['name']) ?></a>
+                    <a class="text-decoration-none fw-bold" href="<?= url('classrooms/show', ['id' => (int)$room['id']]) ?>"><?= h($room['name']) ?></a>
                   <?php else: ?>
                     <strong><?= h($room['name']) ?></strong>
                   <?php endif; ?>
@@ -282,7 +282,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               <div class="dist-place">
                 <span class="dist-place-main">
                   <?php if ($canAssets): ?>
-                    <a class="text-decoration-none fw-bold" href="index.php?page=assets/show&id=<?= (int)$asset['id'] ?>"><?= h($asset['tag'] !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></a>
+                    <a class="text-decoration-none fw-bold" href="<?= url('assets/show', ['id' => (int)$asset['id']]) ?>"><?= h($asset['tag'] !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></a>
                   <?php else: ?>
                     <strong><?= h($asset['tag'] !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></strong>
                   <?php endif; ?>
@@ -340,7 +340,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
       <div class="dist-place">
         <span class="dist-place-main">
           <?php if ($canAssets): ?>
-            <a class="text-decoration-none fw-bold" href="index.php?page=assets/show&id=<?= (int)$oa['id'] ?>"><?= h($oa['tag'] !== '' ? $oa['tag'] : ('#' . (int)$oa['id'])) ?></a>
+            <a class="text-decoration-none fw-bold" href="<?= url('assets/show', ['id' => (int)$oa['id']]) ?>"><?= h($oa['tag'] !== '' ? $oa['tag'] : ('#' . (int)$oa['id'])) ?></a>
           <?php else: ?>
             <strong><?= h($oa['tag'] !== '' ? $oa['tag'] : ('#' . (int)$oa['id'])) ?></strong>
           <?php endif; ?>

@@ -5,7 +5,7 @@
         <h1><i class="fa fa-tools"></i> <?= t('assets_parts_title') ?></h1>
     </div>
     <div class="col-md-6 text-end">
-        <a href="<?php echo URLROOT; ?>/index.php?page=assets/add" class="btn btn-primary">
+        <a href="<?= url('assets/add') ?>" class="btn btn-primary">
             <i class="fa fa-plus"></i> <?= t('assets_parts_add') ?>
         </a>
     </div>
@@ -43,8 +43,8 @@
                             </td>
                             <td><?php echo date('Y-m-d', strtotime($part['created_at'])); ?></td>
                             <td>
-                                <a href="<?php echo URLROOT; ?>/index.php?page=assets/edit&id=<?php echo htmlspecialchars((string)($part['id']), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-warning"><i class="fa fa-edit"></i></a>
-                                <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=assets/delete" class="d-inline" onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm_short')) ?>)"><?= function_exists('csrf_field') ? csrf_field() : '' ?><input type="hidden" name="id" value="<?php echo (int)$part['id']; ?>"><button type="submit" class="btn btn-sm btn-danger"><i class="fa fa-trash"></i></button></form>
+                                <a href="<?= url('assets/edit', ['id' => $part['id']]) ?>" class="btn btn-sm btn-warning"><i class="fa fa-edit"></i></a>
+                                <form method="POST" action="<?= url('assets/delete') ?>" class="d-inline" onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm_short')) ?>)"><?= function_exists('csrf_field') ? csrf_field() : '' ?><input type="hidden" name="id" value="<?php echo (int)$part['id']; ?>"><button type="submit" class="btn btn-sm btn-danger"><i class="fa fa-trash"></i></button></form>
                             </td>
                         </tr>
                     <?php endforeach; ?>

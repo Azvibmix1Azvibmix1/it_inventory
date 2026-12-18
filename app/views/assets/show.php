@@ -56,7 +56,7 @@ if (!function_exists('assetShowWarrantyUi')) {
 $a = $data['asset'] ?? null;
 if (!$a) {
   echo '<div class="page-wrap"><div class="alert alert-danger">' . t('assets_show_not_found') . '</div>'
-     . '<a href="index.php?page=assets/index" class="btn btn-light border btn-soft"><i class="bi bi-arrow-right ms-1"></i> ' . t('assets_back_to_list') . '</a></div>';
+     . '<a href="<?= url('assets/index') ?>" class="btn btn-light border btn-soft"><i class="bi bi-arrow-right ms-1"></i> ' . t('assets_back_to_list') . '</a></div>';
   require_once APPROOT . '/views/layouts/footer.php';
   return;
 }
@@ -85,7 +85,7 @@ if (!empty($data['qrUrl'])) {
 } else {
   $viewUrl = function_exists('absoluteUrl')
     ? absoluteUrl('assets/show', ['id' => $id])
-    : rtrim((string)(defined('URLROOT') ? URLROOT : ''), '/') . '/index.php?page=assets/show&id=' . $id;
+    : absoluteUrl('assets/show', ['id' => $id]);
 }
 
 $qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&data=' . rawurlencode(trim($viewUrl));
@@ -122,14 +122,14 @@ $bm = trim($brand . ' ' . $model);
 
     <div class="page-actions no-print">
       <?php if ($canEditThisAsset): ?>
-        <a href="index.php?page=assets/edit&id=<?= $id ?>" class="btn btn-primary btn-soft">
+        <a href="<?= url('assets/edit', ['id' => $id]) ?>" class="btn btn-primary btn-soft">
           <i class="bi bi-pencil-square ms-1"></i> <?= t('assets_edit') ?>
         </a>
       <?php endif; ?>
-      <a href="index.php?page=assets/print&id=<?= $id ?>" target="_blank" class="btn btn-light border btn-soft">
+      <a href="<?= url('assets/print', ['id' => $id]) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('assets_print') ?>
       </a>
-      <a href="index.php?page=assets/index" class="btn btn-light border btn-soft">
+      <a href="<?= url('assets/index') ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('assets_back_to_list') ?>
       </a>
     </div>

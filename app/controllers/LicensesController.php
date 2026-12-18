@@ -96,7 +96,7 @@ class LicensesController extends Controller
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
-                verify_csrf('index.php?page=licenses/index');
+                verify_csrf(url('licenses/index'));
             }
 
             $data = [
@@ -128,7 +128,7 @@ class LicensesController extends Controller
                     ]);
                 }
                 flash('license_msg', t('msg_license_added'));
-                redirect('index.php?page=licenses/show&id=' . $newId);
+                redirect(url('licenses/show', ['id' => $newId]));
                 return;
             }
 
@@ -151,13 +151,13 @@ class LicensesController extends Controller
         $license = $this->licenseModel->getById($id);
         if (!$license) {
             flash('license_msg', t('msg_license_not_found'), 'alert alert-danger');
-            redirect('index.php?page=licenses/index');
+            redirect(url('licenses/index'));
             return;
         }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
-                verify_csrf('index.php?page=licenses/index');
+                verify_csrf(url('licenses/index'));
             }
 
             $data = [
@@ -187,7 +187,7 @@ class LicensesController extends Controller
                     ]);
                 }
                 flash('license_msg', t('msg_license_updated'));
-                redirect('index.php?page=licenses/show&id=' . $id);
+                redirect(url('licenses/show', ['id' => $id]));
                 return;
             }
         }
@@ -204,7 +204,7 @@ class LicensesController extends Controller
         $license = $this->licenseModel->getById($id);
         if (!$license) {
             flash('license_msg', t('msg_license_not_found'), 'alert alert-danger');
-            redirect('index.php?page=licenses/index');
+            redirect(url('licenses/index'));
             return;
         }
 
@@ -231,12 +231,12 @@ class LicensesController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=licenses/index');
+            redirect(url('licenses/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=licenses/index');
+            verify_csrf(url('licenses/index'));
         }
 
         $licenseId = (int)($_POST['license_id'] ?? 0);
@@ -245,7 +245,7 @@ class LicensesController extends Controller
 
         if ($licenseId <= 0 || $assetId <= 0) {
             flash('license_msg', t('msg_license_choose_device'), 'alert alert-danger');
-            redirect('index.php?page=licenses/show&id=' . $licenseId);
+            redirect(url('licenses/show', ['id' => $licenseId]));
             return;
         }
 
@@ -255,7 +255,7 @@ class LicensesController extends Controller
 
         if (!$asset || !$this->isAssetInScope($asset)) {
             flash('license_msg', t('msg_license_device_scope'), 'alert alert-danger');
-            redirect('index.php?page=licenses/show&id=' . $licenseId);
+            redirect(url('licenses/show', ['id' => $licenseId]));
             return;
         }
 
@@ -274,7 +274,7 @@ class LicensesController extends Controller
         }
 
         flash('license_msg', $res['message'], $res['ok'] ? 'alert alert-success' : 'alert alert-danger');
-        redirect('index.php?page=licenses/show&id=' . $licenseId);
+        redirect(url('licenses/show', ['id' => $licenseId]));
     }
 
     public function unassign()
@@ -284,12 +284,12 @@ class LicensesController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=licenses/index');
+            redirect(url('licenses/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=licenses/index');
+            verify_csrf(url('licenses/index'));
         }
 
         $assignmentId = (int)($_POST['assignment_id'] ?? 0);
@@ -307,7 +307,7 @@ class LicensesController extends Controller
                         : null;
                     if ($asgAsset && !$this->isAssetInScope($asgAsset)) {
                         flash('license_msg', t('msg_license_no_perm_revoke_scope'), 'alert alert-danger');
-                        redirect('index.php?page=licenses/show&id=' . $licenseId);
+                        redirect(url('licenses/show', ['id' => $licenseId]));
                         return;
                     }
                     break;
@@ -338,7 +338,7 @@ class LicensesController extends Controller
             flash('license_msg', t('msg_license_unlink_failed'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=licenses/show&id=' . $licenseId);
+        redirect(url('licenses/show', ['id' => $licenseId]));
     }
 
     public function delete()
@@ -348,12 +348,12 @@ class LicensesController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=licenses/index');
+            redirect(url('licenses/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=licenses/index');
+            verify_csrf(url('licenses/index'));
         }
 
         $id  = (int)($_POST['id'] ?? 0);
@@ -372,6 +372,6 @@ class LicensesController extends Controller
             flash('license_msg', t('msg_license_deleted'));
         }
 
-        redirect('index.php?page=licenses/index');
+        redirect(url('licenses/index'));
     }
 }

@@ -17,7 +17,7 @@ $expiring   = (int)($data['expiring'] ?? 0);
     <p class="text-muted small mb-0"><?= t('licenses_index_subtitle') ?></p>
   </div>
 
-  <a href="index.php?page=licenses/add" class="btn btn-primary px-4" style="border-radius: 12px;">
+  <a href="<?= url('licenses/add') ?>" class="btn btn-primary px-4" style="border-radius: 12px;">
     <i class="bi bi-plus-lg ms-1"></i> <?= t('licenses_add_new') ?>
   </a>
 </div>
@@ -59,8 +59,8 @@ $expiring   = (int)($data['expiring'] ?? 0);
 
 <!-- الفلترة -->
 <div class="cardx p-3 mb-4">
-  <form method="GET" action="index.php" class="row g-2 align-items-center">
-    <input type="hidden" name="page" value="licenses/index">
+  <form method="GET" action="<?= url('licenses/index') ?>" class="row g-2 align-items-center">
+
 
     <div class="col-md-5">
       <input type="text" name="q" class="form-control"
@@ -80,7 +80,7 @@ $expiring   = (int)($data['expiring'] ?? 0);
 
     <div class="col-md-3 d-flex gap-2">
       <button type="submit" class="btn btn-primary flex-grow-1"><?= t('licenses_apply') ?></button>
-      <a href="index.php?page=licenses/index" class="btn btn-light border"><?= t('licenses_clear') ?></a>
+      <a href="<?= url('licenses/index') ?>" class="btn btn-light border"><?= t('licenses_clear') ?></a>
     </div>
   </form>
 </div>
@@ -118,7 +118,7 @@ $expiring   = (int)($data['expiring'] ?? 0);
             ?>
             <tr>
               <td>
-                <a href="index.php?page=licenses/show&id=<?= (int)$lic->id ?>" class="fw-bold text-decoration-none">
+                <a href="<?= url('licenses/show', ['id' => (int)$lic->id]) ?>" class="fw-bold text-decoration-none">
                   <?= htmlspecialchars((string)$lic->name, ENT_QUOTES, 'UTF-8') ?>
                 </a>
               </td>
@@ -144,10 +144,10 @@ $expiring   = (int)($data['expiring'] ?? 0);
                 <?php } ?>
               </td>
               <td class="text-center text-nowrap">
-                <a href="index.php?page=licenses/show&id=<?= (int)$lic->id ?>" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
+                <a href="<?= url('licenses/show', ['id' => (int)$lic->id]) ?>" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
                   <i class="bi bi-pc-display ms-1"></i> <?= t('licenses_manage_seats') ?>
                 </a>
-                <a href="index.php?page=licenses/edit&id=<?= (int)$lic->id ?>" class="btn btn-sm btn-light border" title="<?= t('licenses_edit') ?>">
+                <a href="<?= url('licenses/edit', ['id' => (int)$lic->id]) ?>" class="btn btn-sm btn-light border" title="<?= t('licenses_edit') ?>">
                   <i class="bi bi-pencil"></i>
                 </a>
               </td>

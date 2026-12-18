@@ -7,7 +7,7 @@
                 <i class="fa fa-user-plus"></i> <?= t('users_add_title') ?>
             </div>
             <div class="card-body">
-                <form action="<?php echo URLROOT; ?>/index.php?page=users/add" method="post">
+                <form action="<?= url('users/add') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
@@ -88,7 +88,7 @@
                                     </td>
                                     <td>
                                         <?php if($_SESSION['user_id'] != $user['id']): // لا يحذف نفسه ?>
-                                            <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=users/delete" class="d-inline"
+                                            <form method="POST" action="<?= url('users/delete') ?>" class="d-inline"
    onsubmit="return confirm(<?= json_encode(t('users_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="id" value="<?php echo (int)$user['id']; ?>">

@@ -105,7 +105,7 @@
             <i class="bi bi-clock-history text-primary"></i>
             <span><?= t($data['list_title_key'] ?? 'dash_recent_tickets') ?></span>
           </div>
-          <a href="index.php?page=tickets/index" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+          <a href="<?= url('tickets/index') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
             <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
           </a>
         </div>
@@ -143,7 +143,7 @@
                   <tr>
                     <td class="ps-3 td-muted small" dir="ltr">#<?= (int)($ticket->id ?? 0) ?></td>
                     <td class="fw-bold">
-                      <a href="index.php?page=tickets/show&id=<?= (int)($ticket->id ?? 0) ?>" class="text-decoration-none">
+                      <a href="<?= url('tickets/show', ['id' => (int)($ticket->id ?? 0)]) ?>" class="text-decoration-none">
                         <?= $h($ticket->subject ?? '') ?>
                       </a>
                       <?php if (!empty($ticket->dash_overdue)): ?>
@@ -200,7 +200,7 @@
             <i class="bi bi-clipboard2-check text-primary"></i>
             <span><?= t('inspections_title') ?></span>
           </div>
-          <a href="index.php?page=inspections/index" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+          <a href="<?= url('inspections/index') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
             <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
           </a>
         </div>
@@ -237,7 +237,7 @@
             <i class="bi bi-pc-display text-primary"></i>
             <span><?= t('dash_kpi_my_custody') ?></span>
           </div>
-          <a href="index.php?page=assets/my" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+          <a href="<?= url('assets/my') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
             <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
           </a>
         </div>
@@ -269,7 +269,7 @@
         <i class="bi bi-clock-history text-primary"></i>
         <span><?= t('activity_recent') ?></span>
       </div>
-      <a href="index.php?page=actions/index&view=timeline" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+      <a href="<?= url('actions/index', ['view' => 'timeline']) ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
         <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
       </a>
     </div>

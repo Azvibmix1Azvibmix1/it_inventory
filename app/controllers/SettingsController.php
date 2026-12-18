@@ -59,12 +59,12 @@ class SettingsController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         // 1) حفظ نسخة من الإعدادات القديمة قبل التحديث
@@ -132,7 +132,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
     public function testEmail()
@@ -144,23 +144,23 @@ class SettingsController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         if (!class_exists('NotificationCenter')) {
             flash('settings_msg', t('msg_settings_center_missing'), 'alert alert-danger');
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
 
         $res = (new NotificationCenter())->sendEmailDigest(true);
         flash('settings_msg', $res['message'], $res['ok'] ? 'alert alert-success' : 'alert alert-warning');
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
     public function test_email()
@@ -194,11 +194,11 @@ class SettingsController extends Controller
         $this->requireBackupEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         try {
@@ -222,7 +222,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_backup_create_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
     /** تنزيل نسخة احتياطية (GET + صلاحية، اسم ملف مُتحقق منه) */
@@ -234,7 +234,7 @@ class SettingsController extends Controller
         $path = class_exists('Backup') ? Backup::pathFor($name) : null;
         if ($path === null) {
             flash('settings_msg', t('msg_backup_not_found'), 'alert alert-danger');
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
 
@@ -266,11 +266,11 @@ class SettingsController extends Controller
         $this->requireBackupEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         $name = basename((string)($_POST['file'] ?? ''));
@@ -289,7 +289,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_backup_not_found'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
     /** حفظ إعدادات النسخ الاحتياطي: التلقائي وعدد النسخ المحفوظة (POST + CSRF) */
@@ -298,11 +298,11 @@ class SettingsController extends Controller
         $this->requireBackupEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         $payload = [
@@ -335,7 +335,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
     /** حفظ هوية الموقع: الاسم والجهة والشعار (POST + CSRF) */
     public function identitySave()
@@ -343,11 +343,11 @@ class SettingsController extends Controller
         $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         $oldSettings = $this->settingModel->all();
@@ -366,12 +366,12 @@ class SettingsController extends Controller
 
             if ($upErr === UPLOAD_ERR_INI_SIZE || $upErr === UPLOAD_ERR_FORM_SIZE || $size > 2 * 1024 * 1024) {
                 flash('settings_msg', t('msg_identity_logo_too_large'), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
             if ($upErr !== UPLOAD_ERR_OK || $tmpPath === '' || !is_uploaded_file($tmpPath)) {
                 flash('settings_msg', t('msg_identity_logo_upload_error'), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
 
@@ -384,7 +384,7 @@ class SettingsController extends Controller
             $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
             if (!isset($mimeMap[$mime])) {
                 flash('settings_msg', t('msg_identity_logo_invalid'), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
 
@@ -393,7 +393,7 @@ class SettingsController extends Controller
                 : dirname(APPROOT) . '/public/uploads/logo/';
             if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
                 flash('settings_msg', t('msg_identity_logo_upload_error'), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
             if (!is_file($dir . 'index.html')) {
@@ -406,7 +406,7 @@ class SettingsController extends Controller
             $newLogoFile = 'logo_' . bin2hex(random_bytes(8)) . '.' . $mimeMap[$mime];
             if (!move_uploaded_file($tmpPath, $dir . $newLogoFile)) {
                 flash('settings_msg', t('msg_identity_logo_upload_error'), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
             $payload['site_logo'] = $newLogoFile;
@@ -418,7 +418,7 @@ class SettingsController extends Controller
                 @unlink($dir . $newLogoFile);
             }
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
 
@@ -453,7 +453,7 @@ class SettingsController extends Controller
         }
 
         flash('settings_msg', t('msg_identity_saved'));
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
     /** حذف الشعار والرجوع للنص الافتراضي (POST + CSRF) */
@@ -462,11 +462,11 @@ class SettingsController extends Controller
         $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         $settings = $this->settingModel->all();
@@ -490,7 +490,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
 
@@ -520,11 +520,11 @@ class SettingsController extends Controller
         $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         $oldSettings = $this->settingModel->all();
@@ -588,7 +588,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
     /** حفظ أقسام التذاكر: تعديل/حذف الصفوف الحالية وإضافة قسم جديد (POST + CSRF) */
@@ -597,11 +597,11 @@ class SettingsController extends Controller
         $this->requireSettingsEdit();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=settings/index');
+            verify_csrf(url('settings/index'));
         }
 
         $codes   = is_array($_POST['dept_code'] ?? null) ? $_POST['dept_code'] : [];
@@ -624,7 +624,7 @@ class SettingsController extends Controller
             $seenKey = mb_strtolower($code);
             if (isset($seen[$seenKey])) {
                 flash('settings_msg', t('msg_departments_duplicate', ['code' => $code]), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
             $seen[$seenKey] = true;
@@ -647,7 +647,7 @@ class SettingsController extends Controller
             $newCode = mb_substr((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', $newCode), 0, 60);
             if (isset($seen[mb_strtolower($newCode)])) {
                 flash('settings_msg', t('msg_departments_duplicate', ['code' => $newCode]), 'alert alert-danger');
-                redirect('index.php?page=settings/index');
+                redirect(url('settings/index'));
                 return;
             }
             $departments[] = [
@@ -659,7 +659,7 @@ class SettingsController extends Controller
 
         if (empty($departments)) {
             flash('settings_msg', t('msg_departments_empty'), 'alert alert-danger');
-            redirect('index.php?page=settings/index');
+            redirect(url('settings/index'));
             return;
         }
 
@@ -685,7 +685,7 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=settings/index');
+        redirect(url('settings/index'));
     }
 
 }

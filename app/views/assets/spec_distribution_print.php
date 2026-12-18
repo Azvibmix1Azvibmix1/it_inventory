@@ -15,8 +15,8 @@ $dir  = function_exists('langDir') ? langDir() : 'rtl';
 $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $title = $singleId > 0 ? t('dist_print_title') : t('dist_print_all_title');
 $backHref = $singleId > 0
-    ? 'index.php?page=assets/spec_distribution&id=' . $singleId
-    : 'index.php?page=assets/index&view=catalog';
+    ? url('assets/spec_distribution', ['id' => '']) . $singleId
+    : url('assets/index', ['view' => 'catalog']);
 $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 ?>
 <!doctype html>

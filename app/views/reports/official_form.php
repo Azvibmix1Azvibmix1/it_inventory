@@ -305,7 +305,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     <i class="bi bi-file-earmark-text text-primary ms-1"></i>
     <?= $isEdit ? t('official_edit_title') : t('official_create') ?>
   </h4>
-  <a href="index.php?page=reports/official" class="btn btn-light border" style="border-radius: 12px;">
+  <a href="<?= url('reports/official') ?>" class="btn btn-light border" style="border-radius: 12px;">
     <i class="bi bi-arrow-right me-1"></i> <?= t('official_back') ?>
   </a>
 </div>
@@ -318,7 +318,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   <div class="alert alert-info" role="alert"><?= h(t('official_tickets_prefill_notice', ['count' => count($selectedTicketIds)])) ?></div>
 <?php endif; ?>
 
-<form method="POST" action="index.php?page=reports/official_save" enctype="multipart/form-data"
+<form method="POST" action="<?= url('reports/official_save') ?>" enctype="multipart/form-data"
       id="officialReportForm" class="official-wizard" novalidate
       data-is-edit="<?= $isEdit ? '1' : '0' ?>"
       data-has-old-input="<?= $hasOldInput ? '1' : '0' ?>"
@@ -752,7 +752,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
           <?php
             $p = (array)$photo;
             $photoId = (int)($p['id'] ?? 0);
-            $photoUrl = 'index.php?page=reports/official_photo&id=' . $photoId;
+            $photoUrl = url('reports/official_photo', ['id' => $photoId]);
             $photoCaption = array_key_exists($photoId, $oldExistingCaptions) ? (string)$oldExistingCaptions[$photoId] : (string)($p['caption'] ?? '');
             $photoOrder = array_key_exists($photoId, $oldExistingOrders) ? (int)$oldExistingOrders[$photoId] : (int)($p['sort_order'] ?? 0);
             $photoDeleted = in_array($photoId, $oldDeletePhotoIds, true);
@@ -892,7 +892,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   </div>
 
   <div class="official-wizard-actions mb-4">
-    <a href="index.php?page=reports/official" class="btn btn-light border official-wizard-cancel">
+    <a href="<?= url('reports/official') ?>" class="btn btn-light border official-wizard-cancel">
       <?= t('official_cancel') ?>
     </a>
     <div class="official-wizard-nav-buttons">

@@ -13,16 +13,16 @@ if (file_exists($sessionHelper)) {
 
 $urlHelper = dirname(__DIR__) . '/app/helpers/url_helper.php';
 if (file_exists($urlHelper)) require_once $urlHelper;
-$loginUrl = function_exists('url') ? url('login') : 'index.php?page=login';
+$loginUrl = function_exists('url') ? url('login') : url('login');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     header('Location: ' . (!empty($_SESSION['user_id'])
-        ? (function_exists('url') ? url('dashboard/index') : 'index.php?page=dashboard/index')
+        ? (function_exists('url') ? url('dashboard/index') : url('dashboard/index'))
         : $loginUrl));
     exit();
 }
 if (function_exists('verify_csrf')) {
-    verify_csrf('index.php?page=dashboard/index');
+    verify_csrf(url('dashboard/index'));
 }
 
 // إفراغ جميع متغيرات الجلسة ومسح كوكيها وتدميرها نهائياً

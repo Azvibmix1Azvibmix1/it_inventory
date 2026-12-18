@@ -13,7 +13,7 @@ class ActionsController extends Controller
         } elseif (function_exists('requireLogin')) {
             requireLogin();
         } elseif (function_exists('isLoggedIn') && !isLoggedIn()) {
-            redirect('index.php?page=login');
+            redirect(url('login'));
             exit;
         }
 

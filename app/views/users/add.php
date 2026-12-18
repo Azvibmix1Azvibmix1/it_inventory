@@ -9,9 +9,9 @@ if (!$canManageUsers) {
     flash('access_denied', t('users_add_no_permission'), 'alert alert-danger');
   }
   if (function_exists('redirect')) {
-    redirect('index.php?page=users/index');
+    redirect(url('users/index'));
   } else {
-    redirect('index.php?page=users/index');
+    redirect(url('users/index'));
   }
   exit;
 }
@@ -42,7 +42,7 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
     </div>
 
     <div class="page-actions no-print">
-      <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
+      <a href="<?= h(url('users/index')) ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('users_back_to_list') ?>
       </a>
     </div>
@@ -58,7 +58,7 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
     </div>
 
     <div class="cardx-body">
-      <form action="<?= h($urlRoot . '/index.php?page=users/add') ?>" method="POST" autocomplete="off" novalidate>
+      <form action="<?= h(url('users/add')) ?>" method="POST" autocomplete="off" novalidate>
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
         <div class="row g-3">
@@ -208,7 +208,7 @@ if ($selectedRole === 'superadmin') {
           <button type="submit" class="btn btn-primary btn-soft">
             <i class="bi bi-check2-circle ms-1"></i> <?= t('users_save_data') ?>
           </button>
-          <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
+          <a href="<?= h(url('users/index')) ?>" class="btn btn-light border btn-soft">
             <?= t('users_cancel') ?>
           </a>
         </div>

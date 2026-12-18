@@ -22,7 +22,7 @@ $assetStatusLabels = [
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <div class="d-flex align-items-center gap-2 mb-1">
-      <a href="index.php?page=stocktake/index" class="btn btn-sm btn-light border" style="border-radius: 10px;">
+      <a href="<?= url('stocktake/index') ?>" class="btn btn-sm btn-light border" style="border-radius: 10px;">
         <i class="bi bi-arrow-right"></i>
       </a>
       <h4 class="fw-bold mb-0"><?= htmlspecialchars((string)$session->title, ENT_QUOTES, 'UTF-8') ?></h4>
@@ -37,7 +37,7 @@ $assetStatusLabels = [
   </div>
 
   <?php if ($isActive) { ?>
-    <form method="POST" action="index.php?page=stocktake/complete"
+    <form method="POST" action="<?= url('stocktake/complete') ?>"
           onsubmit="return confirm(<?= json_encode(t('stocktake_complete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="session_id" value="<?= $sid ?>">
@@ -201,7 +201,7 @@ $assetStatusLabels = [
                   <td class="text-muted" dir="ltr"><?= htmlspecialchars((string)($m->serial_no ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
                   <td><span class="badge bg-secondary-subtle text-body border"><?= htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8') ?></span></td>
                   <td>
-                    <a href="index.php?page=assets/show&id=<?= (int)$m->id ?>" target="_blank" class="btn btn-sm btn-light border">
+                    <a href="<?= url('assets/show', ['id' => (int)$m->id]) ?>" target="_blank" rel="noopener" class="btn btn-sm btn-light border">
                       <?= t('stocktake_open') ?>
                     </a>
                   </td>
@@ -270,7 +270,7 @@ document.addEventListener('DOMContentLoaded', function () {
     fd.append('code', clean);
 
     try {
-      const res  = await fetch('index.php?page=stocktake/process_scan', {
+      const res  = await fetch(<?= json_encode(url('stocktake/process_scan')) ?>, {
         method: 'POST',
         body: fd,
         credentials: 'same-origin'

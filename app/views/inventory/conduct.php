@@ -3,7 +3,7 @@
 <h2><?= t('inventory_ongoing_title') ?></h2>
 <?php flash('inv_msg'); ?>
 
-<form action="?page=inventory/conduct&id=<?php echo htmlspecialchars((string)($data['session_id']), ENT_QUOTES, 'UTF-8'); ?>" method="post">
+<form action="<?= url('stocktake/scan', ['id' => $data['session_id']]) ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="table-responsive">
         <table class="table table-striped table-bordered">

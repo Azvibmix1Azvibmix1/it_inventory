@@ -83,7 +83,7 @@ if (isset($_POST['query'])) {
             $model = htmlspecialchars((string)($row->model ?? ''), ENT_QUOTES, 'UTF-8');
             $host  = htmlspecialchars((string)($row->host_name ?? ''), ENT_QUOTES, 'UTF-8');
 
-            $assetLink = function_exists('url') ? url('assets/show', ['id' => $id]) : "index.php?page=assets/show&id={$id}";
+            $assetLink = function_exists('url') ? url('assets/show', ['id' => $id]) : url('assets/show', ['id' => $id]);
             echo "<a href='" . htmlspecialchars($assetLink, ENT_QUOTES, 'UTF-8') . "' class='list-group-item list-group-item-action'>";
             echo "<i class='fa fa-laptop'></i> <strong>{$tag}</strong> - {$brand} {$model}";
             if ($host !== '') {

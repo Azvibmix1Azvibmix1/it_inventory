@@ -83,10 +83,10 @@ foreach ($attachments as $a) {
 
 $ticketUrl = function_exists('absoluteUrl')
     ? absoluteUrl('tickets/show', ['id' => $ticketId])
-    : ((defined('URLROOT') ? rtrim(URLROOT, '/') . '/' : '') . 'index.php?page=tickets/show&id=' . $ticketId);
+    : ((defined('URLROOT') ? rtrim(URLROOT, '/') . '/' : '') . url('tickets/show', ['id' => $ticketId]));
 $backUrl = function_exists('url')
     ? url('tickets/show', ['id' => $ticketId])
-    : 'index.php?page=tickets/show&id=' . $ticketId;
+    : url('tickets/show', ['id' => $ticketId]);
 
 $logoUrl  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
 $siteName = function_exists('siteName') ? trim((string)siteName()) : '';

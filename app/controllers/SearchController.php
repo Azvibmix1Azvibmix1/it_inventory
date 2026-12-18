@@ -171,7 +171,7 @@ class SearchController extends Controller
                     'title'    => $name . $tag,
                     'subtitle' => $sn,
                     'badge'    => (string)($a->status ?? ''),
-                    'url'      => 'index.php?page=assets/show&id=' . (int)$a->id,
+                    'url'      => url('assets/show', ['id' => '']) . (int)$a->id,
                 ];
             }
         } catch (Throwable $e) {}
@@ -291,7 +291,7 @@ class SearchController extends Controller
                     'title' => (string)($sp->name ?? ''),
                     'subtitle' => $subtitle,
                     'badge' => $total . ' ' . (function_exists('t') ? t('specs_usage_device_word') : 'جهاز'),
-                    'url' => 'index.php?page=assets/spec_distribution&id=' . (int)$sp->id,
+                    'url' => url('assets/spec_distribution', ['id' => '']) . (int)$sp->id,
                 ];
             }
         } catch (Throwable $e) {}
@@ -334,7 +334,7 @@ class SearchController extends Controller
                     'title'    => (string)($p->name ?? 'قطعة'),
                     'subtitle' => $pn . "المتوفر: {$qty}",
                     'badge'    => $qty <= 0 ? 'خلصت' : 'متوفر',
-                    'url'      => 'index.php?page=spareparts/index&q=' . urlencode((string)($p->name ?? '')),
+                    'url'      => url('spareparts/index', ['q' => '']) . urlencode((string)($p->name ?? '')),
                 ];
             }
         } catch (Throwable $e) {}
@@ -444,7 +444,7 @@ class SearchController extends Controller
                     'title'    => 'بلاغ #' . (int)$t->id . ': ' . ($t->subj ?? ''),
                     'subtitle' => 'الحالة: ' . ($t->status ?? '-'),
                     'badge'    => '#' . (int)$t->id,
-                    'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
+                    'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
         } catch (Throwable $e) {}
@@ -473,7 +473,7 @@ class SearchController extends Controller
                     'title'    => (string)($lic->name ?? 'ترخيص'),
                     'subtitle' => $vendor . "المقاعد: {$seats}",
                     'badge'    => !empty($lic->expiry_date) ? (string)$lic->expiry_date : 'ترخيص',
-                    'url'      => 'index.php?page=licenses/show&id=' . (int)$lic->id,
+                    'url'      => url('licenses/show', ['id' => '']) . (int)$lic->id,
                 ];
             }
         } catch (Throwable $e) {}
@@ -528,8 +528,8 @@ class SearchController extends Controller
                     'subtitle' => (string)($l->name_en ?? 'موقع / معمل'),
                     'badge'    => 'موقع',
                     'url'      => $canEditLoc
-                        ? 'index.php?page=locations/edit&id=' . (int)$l->id
-                        : 'index.php?page=locations/index',
+                        ? url('locations/edit', ['id' => '']) . (int)$l->id
+                        : url('locations/index'),
                 ];
             }
         } catch (Throwable $e) {}
@@ -586,8 +586,8 @@ class SearchController extends Controller
                     'subtitle' => (string)($u->email ?? ''),
                     'badge'    => $roleLabels[$rawRole] ?? $rawRole,
                     'url'      => $canEditUser
-                        ? 'index.php?page=users/edit&id=' . (int)$u->id
-                        : 'index.php?page=users/index',
+                        ? url('users/edit', ['id' => '']) . (int)$u->id
+                        : url('users/index'),
                 ];
             }
         } catch (Throwable $e) {}

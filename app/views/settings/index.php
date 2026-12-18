@@ -38,7 +38,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 
 <?php if (function_exists('flash')) { flash('settings_msg'); } ?>
 
-<form method="POST" action="index.php?page=settings/save">
+<form method="POST" action="<?= url('settings/save') ?>">
   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
   <!-- بطاقة التشغيل العام -->
@@ -184,7 +184,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_save') ?>
         </button>
 
-        <button type="submit" formaction="index.php?page=settings/test_email" class="btn btn-outline-secondary" style="border-radius: 12px;">
+        <button type="submit" formaction="<?= url('settings/test_email') ?>" class="btn btn-outline-secondary" style="border-radius: 12px;">
           <i class="bi bi-send ms-1"></i> <?= t('settings_send_now') ?>
         </button>
       </div>
@@ -201,7 +201,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   </div>
 
   <?php if ($canEditSettings) { ?>
-  <form method="POST" action="index.php?page=settings/suite_save">
+  <form method="POST" action="<?= url('settings/suite_save') ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
     <!-- وضع الصيانة -->
@@ -332,7 +332,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 
   <?php $ticketDepts = function_exists('ticketDepartments') ? ticketDepartments() : []; ?>
   <?php if ($canEditSettings) { ?>
-  <form method="POST" action="index.php?page=settings/departments_save">
+  <form method="POST" action="<?= url('settings/departments_save') ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="table-responsive mb-3">
       <table class="table align-middle mb-0 small">
@@ -420,7 +420,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       <div>
         <div class="small fw-bold"><?= t('settings_identity_logo_current') ?></div>
         <?php if ($canEditSettings) { ?>
-        <form method="POST" action="index.php?page=settings/identity_delete_logo" class="m-0 mt-1"
+        <form method="POST" action="<?= url('settings/identity_delete_logo') ?>" class="m-0 mt-1"
               onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('settings_identity_logo_delete_confirm')), ENT_QUOTES, 'UTF-8') ?>);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">
@@ -443,7 +443,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   </div>
 
   <?php if ($canEditSettings) { ?>
-  <form method="POST" action="index.php?page=settings/identity_save" enctype="multipart/form-data">
+  <form method="POST" action="<?= url('settings/identity_save') ?>" enctype="multipart/form-data">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="row g-3">
       <div class="col-md-6">
@@ -504,7 +504,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       <div class="text-muted small"><?= t('settings_backup_desc') ?></div>
     </div>
     <?php if ($canBackupSettings) { ?>
-      <form method="POST" action="index.php?page=settings/backup_create" class="m-0">
+      <form method="POST" action="<?= url('settings/backup_create') ?>" class="m-0">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
           <i class="bi bi-plus-circle ms-1"></i> <?= t('settings_backup_create_now') ?>
@@ -526,7 +526,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   </div>
 
   <?php if ($canBackupSettings) { ?>
-  <form method="POST" action="index.php?page=settings/backup_save" class="row g-3 align-items-end mb-3">
+  <form method="POST" action="<?= url('settings/backup_save') ?>" class="row g-3 align-items-end mb-3">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="col-md-5">
       <div class="form-check form-switch fs-6">
@@ -569,10 +569,10 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <?php if ($canBackupSettings) { ?>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-success" style="border-radius: 10px;"
-               href="index.php?page=settings/backup_download&file=<?= urlencode((string)$b['name']) ?>">
+               href="<?= url('settings/backup_download', ['file' => (string)$b['name']]) ?>">
               <i class="bi bi-download ms-1"></i> <?= t('settings_backup_download') ?>
             </a>
-            <form method="POST" action="index.php?page=settings/backup_delete" class="d-inline m-0"
+            <form method="POST" action="<?= url('settings/backup_delete') ?>" class="d-inline m-0"
                   onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('settings_backup_delete_confirm')), ENT_QUOTES, 'UTF-8') ?>);">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="file" value="<?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?>">

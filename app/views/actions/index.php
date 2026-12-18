@@ -32,7 +32,7 @@ if (!function_exists('buildActionsUrl')) {
     if (function_exists('url')) {
       return url('actions/index', $base);
     }
-    return 'index.php?' . http_build_query(['page' => 'actions/index'] + $base);
+    return url('actions/index', $base);
   }
 }
 

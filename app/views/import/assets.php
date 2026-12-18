@@ -17,10 +17,10 @@ $templates = $data['templates'] ?? [];
   </div>
 
   <div class="d-flex gap-2">
-    <a href="index.php?page=import/template" class="btn btn-outline-success" style="border-radius: 12px;">
+    <a href="<?= url('import/template') ?>" class="btn btn-outline-success" style="border-radius: 12px;">
       <i class="bi bi-download ms-1"></i> <?= t('import_download_template') ?>
     </a>
-    <a href="index.php?page=assets/index" class="btn btn-light border" style="border-radius: 12px;">
+    <a href="<?= url('assets/index') ?>" class="btn btn-light border" style="border-radius: 12px;">
       <i class="bi bi-arrow-right ms-1"></i> <?= t('import_back_to_assets') ?>
     </a>
   </div>
@@ -43,7 +43,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
       </div>
       <div class="small"><?= t('import_lab_detected_desc') ?></div>
     </div>
-    <a href="index.php?page=labs/index&open_import=1" class="btn btn-warning fw-bold" style="border-radius:12px;">
+    <a href="<?= url('labs/index', ['open_import' => '1']) ?>" class="btn btn-warning fw-bold" style="border-radius:12px;">
       <i class="bi bi-file-earmark-spreadsheet ms-1"></i><?= t('import_lab_go_import') ?>
     </a>
   </div>
@@ -51,7 +51,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
 
 <!-- نموذج رفع الملف -->
 <div class="cardx p-4 mb-4">
-  <form method="POST" action="index.php?page=import/preview" enctype="multipart/form-data" class="row g-3 align-items-end">
+  <form method="POST" action="<?= url('import/preview') ?>" enctype="multipart/form-data" class="row g-3 align-items-end">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
     <div class="col-md-5">
@@ -85,7 +85,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
   <div class="cardx p-4 mb-4">
     <h5 class="fw-bold mb-1"><i class="bi bi-layout-three-columns text-primary ms-2"></i><?= t('import_mapping_title') ?></h5>
     <p class="text-muted small mb-3"><?= t('import_mapping_subtitle') ?></p>
-    <form method="POST" action="index.php?page=import/mapping">
+    <form method="POST" action="<?= url('import/mapping') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="table-responsive">
         <table class="table align-middle small mb-3">
@@ -129,7 +129,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
           <div class="form-text"><?= t('import_mapping_template_hint') ?></div>
         </div>
         <div class="col-md-6 d-flex gap-2 justify-content-md-end">
-          <button type="submit" formaction="index.php?page=import/clear" formmethod="post" formnovalidate class="btn btn-light border" style="border-radius:12px;"><?= t('import_mapping_cancel') ?></button>
+          <button type="submit" formaction="<?= url('import/clear') ?>" formmethod="post" formnovalidate class="btn btn-light border" style="border-radius:12px;"><?= t('import_mapping_cancel') ?></button>
           <button type="submit" class="btn btn-primary fw-bold" style="border-radius:12px;">
             <i class="bi bi-check2-circle ms-1"></i><?= t('import_mapping_submit') ?>
           </button>
@@ -156,7 +156,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
     <h6 class="fw-bold mb-3"><i class="bi bi-bookmark-star text-warning ms-2"></i><?= t('import_templates_title') ?></h6>
     <div class="d-flex flex-wrap gap-2">
       <?php foreach ($templates as $sig => $tpl) { ?>
-        <form method="POST" action="index.php?page=import/mapping_delete" class="d-inline-flex align-items-center gap-2 border rounded-pill px-3 py-1"
+        <form method="POST" action="<?= url('import/mapping_delete') ?>" class="d-inline-flex align-items-center gap-2 border rounded-pill px-3 py-1"
               onsubmit="return confirm('<?= t('import_template_delete_confirm') ?>');">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="signature" value="<?= htmlspecialchars((string)$sig, ENT_QUOTES, 'UTF-8') ?>">
@@ -185,7 +185,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
       </div>
 
       <div class="d-flex gap-2">
-        <form method="POST" action="index.php?page=import/clear" class="d-inline">
+        <form method="POST" action="<?= url('import/clear') ?>" class="d-inline">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-sm btn-light border" style="border-radius: 10px;">
             <?= t('import_cancel_preview') ?>
@@ -193,7 +193,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
         </form>
 
         <?php if ($validCnt > 0) { ?>
-          <form method="POST" action="index.php?page=import/commit" class="d-inline-flex flex-wrap align-items-center gap-2">
+          <form method="POST" action="<?= url('import/commit') ?>" class="d-inline-flex flex-wrap align-items-center gap-2">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <?php if (!empty($preview['lab_detected'])) { ?>
               <label class="form-check small fw-bold mb-0">
@@ -219,7 +219,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
       }
     ?>
     <?php if ($noLocCnt > 0) { ?>
-      <form method="POST" action="index.php?page=import/default_location"
+      <form method="POST" action="<?= url('import/default_location') ?>"
             class="d-flex flex-wrap align-items-end gap-2 px-3 py-3 border-bottom bg-light">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <div class="flex-grow-1" style="min-width:240px;">

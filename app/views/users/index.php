@@ -209,7 +209,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
 
     <div class="page-actions no-print">
       <?php if ($canCreateUsers): ?>
-        <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/add') ?>">
+        <a class="btn btn-primary btn-soft" href="<?= h(url('users/add')) ?>">
           <i class="bi bi-person-plus ms-1"></i> <?= t('users_add_title') ?>
         </a>
       <?php elseif (!$canEditUsers && !$canDeleteUsers): ?>
@@ -218,7 +218,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
         </span>
       <?php endif; ?>
       <?php if ($canRequests): ?>
-        <a href="<?= h($urlRoot . '/index.php?page=users/requests') ?>"
+        <a href="<?= h(url('users/requests')) ?>"
            class="btn btn-light border btn-soft d-inline-flex align-items-center gap-2">
           <i class="bi bi-person-check text-warning"></i>
           <span><?= t('users_requests_btn') ?></span>
@@ -300,8 +300,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
   <!-- بحث وفلاتر: قليلة ظاهرة، والباقي متقدمة مطوية -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
-      <form class="filters users-filters" method="GET" action="<?= h($urlRoot . '/index.php') ?>">
-        <input type="hidden" name="page" value="users/index">
+      <form class="filters users-filters" method="GET" action="<?= h(url('users/index')) ?>">
 
         <input type="text" name="q" class="form-control input-soft users-filter-search"
                value="<?= h($q) ?>" placeholder="<?= t('users_search_placeholder') ?>">
@@ -341,7 +340,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
               <span class="badge rounded-pill bg-primary"><?= $advancedActive ?></span>
             <?php endif; ?>
           </button>
-          <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/index') ?>">
+          <a class="btn btn-light border btn-soft" href="<?= h(url('users/index')) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('users_filter_reset') ?>
           </a>
           <span class="td-muted small fw-bold users-filter-count">
@@ -444,7 +443,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                 <tr>
                   <td>
                     <a class="users-name-cell text-decoration-none"
-                       href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>"
+                       href="<?= h(url('users/show', ['id' => $uid])) ?>"
                        title="<?= t('users_card_view') ?>">
                       <?php if ($hasAvatar): ?>
                         <img src="<?= h($urlRoot . '/uploads/avatars/' . rawurlencode($avatarFile)) ?>"
@@ -513,13 +512,13 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                       </button>
                       <ul class="dropdown-menu dropdown-menu-end shadow users-actions-menu">
                         <li>
-                          <a class="dropdown-item" href="<?= h($urlRoot . '/index.php?page=users/show&id=' . $uid) ?>">
+                          <a class="dropdown-item" href="<?= h(url('users/show', ['id' => $uid])) ?>">
                             <i class="bi bi-eye ms-1"></i> <?= t('users_card_view') ?>
                           </a>
                         </li>
                         <?php if ($canRowEdit): ?>
                           <li>
-                            <a class="dropdown-item" href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>">
+                            <a class="dropdown-item" href="<?= h(url('users/edit', ['id' => $uid])) ?>">
                               <i class="bi bi-pencil ms-1"></i> <?= t('users_edit_user_title') ?>
                             </a>
                           </li>
@@ -549,7 +548,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                         <?php if ($canRowDelete): ?>
                           <li><hr class="dropdown-divider"></li>
                           <li>
-                            <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/delete') ?>">
+                            <form method="POST" action="<?= h(url('users/delete')) ?>">
                               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                               <input type="hidden" name="id" value="<?= $uid ?>">
                               <input type="hidden" name="return_to" value="index">

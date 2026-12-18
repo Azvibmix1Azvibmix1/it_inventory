@@ -31,7 +31,7 @@ $statusLabel = function (string $status): string {
       <div class="page-sub"><?= t('beneficiaries_show_subtitle') ?></div>
     </div>
     <div class="page-actions">
-      <a href="index.php?page=beneficiaries/index" class="btn btn-light border">
+      <a href="<?= url('beneficiaries/index') ?>" class="btn btn-light border">
         <i class="bi bi-arrow-right"></i> <?= t('beneficiaries_back') ?>
       </a>
     </div>
@@ -61,7 +61,7 @@ $statusLabel = function (string $status): string {
 
         <?php if ($canManage): ?>
           <hr>
-          <form method="POST" action="index.php?page=beneficiaries/update" class="mb-3">
+          <form method="POST" action="<?= url('beneficiaries/update') ?>" class="mb-3">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <input type="hidden" name="id" value="<?= (int)$b->id ?>">
             <label class="form-label" for="beneficiaryName"><?= t('beneficiaries_col_name') ?></label>
@@ -74,7 +74,7 @@ $statusLabel = function (string $status): string {
           </form>
 
           <div class="d-flex gap-2 flex-wrap">
-            <form method="POST" action="index.php?page=beneficiaries/toggle_block">
+            <form method="POST" action="<?= url('beneficiaries/toggle_block') ?>">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="id" value="<?= (int)$b->id ?>">
               <input type="hidden" name="back" value="show">
@@ -83,7 +83,7 @@ $statusLabel = function (string $status): string {
                 <?= t($blocked ? 'beneficiaries_unblock' : 'beneficiaries_block') ?>
               </button>
             </form>
-            <form method="POST" action="index.php?page=beneficiaries/delete"
+            <form method="POST" action="<?= url('beneficiaries/delete') ?>"
                   onsubmit="return confirm(<?= $esc(json_encode(t('beneficiaries_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>)">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="id" value="<?= (int)$b->id ?>">
@@ -124,7 +124,7 @@ $statusLabel = function (string $status): string {
               <tr>
                 <td dir="ltr"><?= $esc($ticket->ticket_no ?: ('TCK-' . str_pad((string)$ticket->id, 6, '0', STR_PAD_LEFT))) ?></td>
                 <td>
-                  <a href="index.php?page=tickets/show&id=<?= (int)$ticket->id ?>"><?= $esc($ticket->subject) ?></a>
+                  <a href="<?= url('tickets/show', ['id' => (int)$ticket->id]) ?>"><?= $esc($ticket->subject) ?></a>
                 </td>
                 <td><?= $esc($room !== '' ? $room : '—') ?></td>
                 <td><?= $esc($statusLabel((string)($ticket->status ?? ''))) ?></td>

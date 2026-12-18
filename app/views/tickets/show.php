@@ -70,7 +70,7 @@ $attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [
 $users       = is_array($data['users'] ?? null) ? $data['users'] : [];
 
 $prefix  = urlroot_prefix();
-$backUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/index' : 'index.php?page=tickets/index');
+$backUrl = url('tickets/index');
 
 if (!$ticket) {
   echo '<div class="page-wrap"><div class="alert alert-danger">' . t('tickets_not_found') . '</div>'
@@ -92,10 +92,10 @@ $priority = (string)($ticket->priority ?? '');
 [$stCls, $stLbl, $stIcon] = ticketStatusUi($status);
 [$prCls, $prLbl, $prIcon] = ticketPriorityUi($priority);
 
-$togglePlaceUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/toggle_place' : 'index.php?page=tickets/toggle_place');
-$updateUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/update_status' : 'index.php?page=tickets/update_status');
-$escUrl    = ($prefix !== '' ? $prefix . '/index.php?page=tickets/escalate' : 'index.php?page=tickets/escalate');
-$uploadUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/upload' : 'index.php?page=tickets/upload');
+$togglePlaceUrl = url('tickets/toggle_place');
+$updateUrl = url('tickets/update_status');
+$escUrl    = url('tickets/escalate');
+$uploadUrl = url('tickets/upload');
 
 $subject   = (string)($ticket->subject ?? '—');
 $desc      = (string)($ticket->description ?? '—');
@@ -148,7 +148,7 @@ $statusOptions = [
 
     <div class="page-actions no-print">
       <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"
-         href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=tickets/print&id=' . $ticketId) ?>">
+         href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('tickets/print', ['id' => $ticketId])) ?>">
         <i class="bi bi-printer ms-1"></i> <?= t('tickets_print_paper') ?>
       </a>
       <a class="btn btn-light border btn-soft" href="<?= h($backUrl) ?>">
@@ -218,7 +218,7 @@ $statusOptions = [
               <div class="k"><?= t('tickets_related_asset') ?></div>
               <div class="v" dir="ltr" style="text-align:right;">
                 <?php if (!empty($ticket->asset_id)): ?>
-                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=assets/show&id=' . (int)$ticket->asset_id) ?>" class="text-decoration-none">
+                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('assets/show', ['id' => '']) . (int)$ticket->asset_id) ?>" class="text-decoration-none">
                     <?= h($assetTag) ?> <i class="bi bi-box-arrow-up-left small"></i>
                   </a>
                 <?php else: ?>
@@ -267,7 +267,7 @@ $statusOptions = [
               <?php foreach ($groupPlaces as $place): ?>
                 <?php $isDone = ($place->status ?? '') === 'done'; ?>
                 <div class="ticket-place-row">
-                  <a class="text-decoration-none fw-bold" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=' . ($groupType === 'lab' ? 'labs/show' : 'classrooms/show') . '&id=' . (int)$place->place_id) ?>">
+                  <a class="text-decoration-none fw-bold" href="<?= h(url($groupType === 'lab' ? 'labs/show' : 'classrooms/show', ['id' => (int)$place->place_id])) ?>">
                     <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($place->label ?? ('#' . (int)$place->place_id)) ?>
                   </a>
                   <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -376,7 +376,7 @@ $statusOptions = [
                   $isImg = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
                   // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول
                   $url   = $attId > 0
-                    ? ($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=tickets/attachment&id=' . $attId
+                    ? ($prefix !== '' ? $prefix . '/' : '') . url('tickets/attachment', ['id' => '']) . $attId
                     : ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
                 ?>
                 <div class="attach-card">

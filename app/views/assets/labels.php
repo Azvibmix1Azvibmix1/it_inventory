@@ -42,7 +42,7 @@
 
 <div class="container py-3 no-print" dir="<?= langDir() ?>">
   <div class="d-flex justify-content-between align-items-center">
-    <a class="btn btn-outline-secondary" href="index.php?page=assets/index"><?= t('assets_back') ?></a>
+    <a class="btn btn-outline-secondary" href="<?= url('assets/index') ?>"><?= t('assets_back') ?></a>
     <button class="btn btn-primary" onclick="window.print()"><?= t('assets_print_labels') ?></button>
   </div>
 </div>
@@ -56,7 +56,7 @@
         $loc = (string)($a->location_name ?? (t('assets_location_fallback', ['id' => (int)($a->location_id ?? 0)])));
 
         // ✅ رابط صفحة التفاصيل (QR يفتحها)
-        $url = $baseUrl . '/index.php?page=assets/show&id=' . $id;
+        $url = absoluteUrl('assets/show', ['id' => $id]);
       ?>
       <div class="label">
         <div class="qr" data-text="<?= htmlspecialchars($url) ?>"></div>

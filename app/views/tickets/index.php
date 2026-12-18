@@ -40,9 +40,7 @@ if (!function_exists('buildTicketsUrl')) {
     if (function_exists('url')) {
       return url('tickets/index', $base);
     }
-    $prefix = urlroot_prefix();
-    return ($prefix !== '' ? $prefix . '/index.php?' : 'index.php?')
-      . http_build_query(['page' => 'tickets/index'] + $base);
+    return url('tickets/index', $base);
   }
 }
 
@@ -118,10 +116,10 @@ $priorityOptions = [
 
 // URLs
 $prefix = urlroot_prefix();
-$addUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/add' : 'index.php?page=tickets/add');
+$addUrl = url('tickets/add');
 // PART B: تحويل التذاكر المغلقة لتقرير رسمي (reports.create فقط)
 $canConvertToReport = function_exists('can') && can('reports.create');
-$convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/official_form&from_tickets=' : 'index.php?page=reports/official_form&from_tickets=');
+$convertReportUrl = url('reports/official_form') . '?from_tickets=';
 ?>
 
 <div class="page-wrap">
@@ -314,7 +312,7 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
                   [$stCls, $stLbl, $stIcon] = statusUi((string)($ticket->status ?? ''));
                   [$prCls, $prLbl, $prIcon] = priorityUi((string)($ticket->priority ?? ''));
 
-                  $showUrl = ($prefix !== '' ? $prefix . '/index.php?page=tickets/show&id=' : 'index.php?page=tickets/show&id=') . $id;
+                  $showUrl = url('tickets/show', ['id' => $id]);
 
                   $short = $desc;
                   if (function_exists('mb_substr')) {
@@ -343,16 +341,16 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
                     <?php if ($rowPlaces !== []): ?>
                       <?php $firstPlace = $rowPlaces[0]; ?>
                       <div class="small mt-1">
-                        <a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=' . (($firstPlace->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show') . '&id=' . (int)$firstPlace->place_id) ?>"><i class="bi <?= ($firstPlace->place_type ?? '') === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($firstPlace->label ?? '') ?></a>
+                        <a class="text-decoration-none" href="<?= h(url((($firstPlace->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show'), ['id' => (int)$firstPlace->place_id])) ?>"><i class="bi <?= ($firstPlace->place_type ?? '') === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($firstPlace->label ?? '') ?></a>
                         <?php if (count($rowPlaces) > 1): ?>
                           <span class="badge bg-secondary"><?= t('tickets_places_more', ['count' => count($rowPlaces) - 1]) ?></span>
                           <span class="td-muted fw-bold"><?= t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]) ?></span>
                         <?php endif; ?>
                       </div>
                     <?php elseif (!empty($ticket->lab_id) && !empty($ticket->lab_name)): ?>
-                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=labs/show&id=' . (int)$ticket->lab_id) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
+                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('labs/show', ['id' => '']) . (int)$ticket->lab_id) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
                     <?php elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)): ?>
-                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=classrooms/show&id=' . (int)$ticket->classroom_id) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
+                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('classrooms/show', ['id' => '']) . (int)$ticket->classroom_id) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
                     <?php endif; ?>
                     <?php if (trim($desc) !== ''): ?>
                       <div class="td-muted small mt-1"><?= h($short) ?></div>

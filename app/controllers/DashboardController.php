@@ -23,7 +23,7 @@ class DashboardController extends Controller
     if (function_exists('requireLogin')) {
       requireLogin();
     } elseif (!isLoggedIn()) {
-      redirect('index.php?page=login');
+      redirect(url('login'));
       return;
     }
     $this->uid = (int)($_SESSION['user_id'] ?? 0);
@@ -613,7 +613,7 @@ class DashboardController extends Controller
     $tours = $needTours ? $this->tourStats($profile === 'technician') : null;
     $users = $profile === 'overview' ? $this->usersCount() : 0;
 
-    $u = fn(string $page) => 'index.php?page=' . $page;
+    $u = fn(string $page) => url($page);
     $kpis = [];
     $alerts = [];
     $actions = [];
@@ -1037,12 +1037,12 @@ class DashboardController extends Controller
       requireCan('settings.edit', 'dashboard/index');
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=dashboard/index');
+      redirect(url('dashboard/index'));
       return;
     }
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=dashboard/index');
+      verify_csrf(url('dashboard/index'));
     }
-    redirect('index.php?page=dashboard/index');
+    redirect(url('dashboard/index'));
   }
 }

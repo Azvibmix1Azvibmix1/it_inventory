@@ -23,7 +23,7 @@ $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
            placeholder="<?= $esc(t('beneficiaries_search_placeholder')) ?>">
     <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> <?= t('beneficiaries_search') ?></button>
     <?php if ($q !== ''): ?>
-      <a href="index.php?page=beneficiaries/index" class="btn btn-light border"><?= t('beneficiaries_clear_search') ?></a>
+      <a href="<?= url('beneficiaries/index') ?>" class="btn btn-light border"><?= t('beneficiaries_clear_search') ?></a>
     <?php endif; ?>
   </form>
 
@@ -57,7 +57,7 @@ $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
           ?>
           <tr>
             <td class="fw-bold">
-              <a href="index.php?page=beneficiaries/show&id=<?= (int)$b->id ?>">
+              <a href="<?= url('beneficiaries/show', ['id' => (int)$b->id]) ?>">
                 <?= $esc(trim((string)($b->name ?? '')) !== '' ? $b->name : t('beneficiaries_no_name')) ?>
               </a>
             </td>
@@ -75,11 +75,11 @@ $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
             </td>
             <td>
               <div class="d-flex gap-1 flex-wrap">
-                <a class="btn btn-sm btn-light border" href="index.php?page=beneficiaries/show&id=<?= (int)$b->id ?>">
+                <a class="btn btn-sm btn-light border" href="<?= url('beneficiaries/show', ['id' => (int)$b->id]) ?>">
                   <i class="bi bi-eye"></i> <?= t('beneficiaries_view') ?>
                 </a>
                 <?php if ($canManage): ?>
-                  <form method="POST" action="index.php?page=beneficiaries/toggle_block" class="d-inline">
+                  <form method="POST" action="<?= url('beneficiaries/toggle_block') ?>" class="d-inline">
                     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     <input type="hidden" name="id" value="<?= (int)$b->id ?>">
                     <button type="submit" class="btn btn-sm <?= $blocked ? 'btn-outline-success' : 'btn-outline-danger' ?>">

@@ -49,9 +49,9 @@ class Controller {
                 flash('auth_error', 'سجّل دخولك أول');
             }
             if (function_exists('redirect')) {
-                redirect('index.php?page=login');
+                redirect(url('login'));
             } else {
-                header('Location: index.php?page=login');
+                header('Location: ' . url('login'));
             }
             exit;
         }
@@ -73,9 +73,9 @@ class Controller {
                 flash('auth_error', 'ما عندك صلاحية تدخل هالصفحة');
             }
             if (function_exists('redirect')) {
-                redirect('index.php?page=dashboard/index');
+                redirect(url('dashboard/index'));
             } else {
-                header('Location: index.php?page=dashboard/index');
+                header('Location: ' . url('dashboard/index'));
             }
             exit;
         }

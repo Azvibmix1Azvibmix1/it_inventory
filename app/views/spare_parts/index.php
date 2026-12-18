@@ -17,14 +17,13 @@ if (!function_exists('spareSortUrl')) {
     $nextDir = ($sort === $key && $dir === 'asc') ? 'desc' : 'asc';
 
     $params = [
-      'page'        => 'spareparts/index',
       'q'           => $f['q'] ?? '',
       'location_id' => (int)($f['location_id'] ?? 0),
       'status'      => $f['status'] ?? '',
       'sort'        => $key,
       'dir'         => $nextDir,
     ];
-    return 'index.php?' . http_build_query($params);
+    return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
   }
 }
 
@@ -50,7 +49,7 @@ if (!function_exists('sparePageUrl')) {
     if (function_exists('url')) {
       return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
     }
-    return 'index.php?' . http_build_query(['page' => 'spareparts/index'] + $params);
+    return url('spareparts/index', $params);
   }
 }
 
@@ -78,9 +77,9 @@ $paramsBase = [
   'dir'         => $currDir,
 ];
 
-$printUrl  = 'index.php?' . http_build_query(['page' => 'spareparts/print'] + $paramsBase);
-$exportUrl = 'index.php?' . http_build_query(['page' => 'spareparts/export'] + $paramsBase);
-$addUrl    = (defined('URLROOT') ? rtrim(URLROOT, '/') . '/' : '') . 'index.php?page=spareParts/add';
+$printUrl  = url('spareparts/print', $paramsBase);
+$exportUrl = url('spareparts/export', $paramsBase);
+$addUrl    = url('spareparts/add');
 
 // KPI Counts
 $parts      = $data['parts'] ?? [];
@@ -100,7 +99,7 @@ foreach ($parts as $p) {
 }
 
 $pg       = $data['pagination'] ?? null;
-$returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index');
+$returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
 ?>
 
 <div class="page-wrap">
@@ -121,7 +120,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
         </a>
       <?php endif; ?>
 
-      <a href="<?= h($printUrl) ?>" target="_blank" class="btn btn-light border btn-soft">
+      <a href="<?= h($printUrl) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('parts_print') ?>
       </a>
 
@@ -187,8 +186,8 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('parts_search_filter') ?>
       </div>
 
-      <form method="get" action="index.php" class="filters">
-        <input type="hidden" name="page" value="spareparts/index">
+      <form method="get" action="<?= url('spareparts/index') ?>" class="filters">
+
 
         <input type="text" name="q" class="form-control input-soft"
                value="<?= h($q) ?>" placeholder="<?= t('parts_search_placeholder') ?>">
@@ -214,7 +213,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
           <button type="submit" class="btn btn-primary btn-soft">
             <i class="bi bi-search ms-1"></i> <?= t('parts_apply') ?>
           </button>
-          <a class="btn btn-light border btn-soft" href="index.php?page=spareparts/index">
+          <a class="btn btn-light border btn-soft" href="<?= url('spareparts/index') ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('parts_clear_filters') ?>
           </a>
         </div>
@@ -313,7 +312,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
 
                       <?php if ($canAdjustParts): ?>
                         <!-- توريد +1 -->
-                        <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+                        <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
                           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                           <input type="hidden" name="id" value="<?= $pid ?>">
                           <input type="hidden" name="delta" value="1">
@@ -325,7 +324,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
                         </form>
 
                         <!-- صرف -1 -->
-                        <form method="post" action="index.php?page=spareparts/adjust" class="d-inline">
+                        <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
                           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                           <input type="hidden" name="id" value="<?= $pid ?>">
                           <input type="hidden" name="delta" value="-1">
@@ -352,7 +351,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
 
                       <?php if ($canEditParts): ?>
                         <!-- تعديل -->
-                        <a href="index.php?page=spareparts/edit&id=<?= $pid ?>"
+                        <a href="<?= url('spareparts/edit', ['id' => $pid]) ?>"
                            class="icon-btn text-primary" title="<?= t('parts_edit') ?>">
                           <i class="bi bi-pencil"></i>
                         </a>
@@ -360,7 +359,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
 
                       <?php if ($canDeleteParts): ?>
                         <!-- حذف -->
-                        <form method="post" action="index.php?page=spareparts/delete" class="d-inline"
+                        <form method="post" action="<?= url('spareparts/delete') ?>" class="d-inline"
                               onsubmit="return confirm(<?= json_encode(t('parts_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                           <input type="hidden" name="id" value="<?= $pid ?>">
@@ -570,7 +569,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
     setLoading();
 
     try {
-      const url  = `index.php?page=spareparts/movements&id=${encodeURIComponent(id)}`;
+      const url  = <?= json_encode(url('spareparts/movements')) ?> + '?id=' + encodeURIComponent(id);
       const res  = await fetch(url, { credentials: 'same-origin' });
       const data = await res.json();
 
@@ -593,7 +592,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? 'index.php?page=spareparts/index
   <!-- Custom Adjust Modal -->
   <div class="modal fade" id="customAdjustModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-      <form method="post" action="index.php?page=spareparts/adjust" class="modal-content" id="customAdjustForm">
+      <form method="post" action="<?= url('spareparts/adjust') ?>" class="modal-content" id="customAdjustForm">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="id" id="adjPartId" value="">
         <input type="hidden" name="delta" id="adjDeltaVal" value="">

@@ -17,11 +17,11 @@ class NotificationsController extends Controller
     public function markRead()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=dashboard/index');
+            verify_csrf(url('dashboard/index'));
         }
         $uid = (int)($_SESSION['user_id'] ?? 0);
         $key = trim((string)($_POST['alert_key'] ?? ''));
@@ -34,18 +34,18 @@ class NotificationsController extends Controller
             redirect($back);
             return;
         }
-        redirect('index.php?page=dashboard/index');
+        redirect(url('dashboard/index'));
     }
 
     /** تعليم الكل كمقروء */
     public function markAllRead()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=dashboard/index');
+            verify_csrf(url('dashboard/index'));
         }
         $uid = (int)($_SESSION['user_id'] ?? 0);
         if ($uid > 0 && class_exists('NotificationCenter')) {
@@ -56,6 +56,6 @@ class NotificationsController extends Controller
             redirect($back);
             return;
         }
-        redirect('index.php?page=dashboard/index');
+        redirect(url('dashboard/index'));
     }
 }

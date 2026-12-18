@@ -147,7 +147,7 @@ function endInactiveSession(bool $json = false): void
     session_start();
   }
   flash('auth_error', $message, 'alert alert-warning');
-  redirect('index.php?page=login');
+  redirect(url('login'));
   exit;
 }
 
@@ -195,7 +195,7 @@ function syncSessionRole(bool $json = false)
         exit;
       }
       flash('app_msg', function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقف الحين.', 'alert alert-warning');
-      redirect('index.php?page=dashboard/index');
+      redirect(url('dashboard/index'));
       exit;
     }
     if ($target !== null && normalizeRole($_SESSION['user_role'] ?? null) !== $target['role']) {
@@ -223,15 +223,15 @@ function syncSessionRole(bool $json = false)
  * ✅ صلاحيات عامة
  */
 
-function requireManageUsers($redirectTo = 'index.php?page=dashboard'): void {
+function requireManageUsers($redirectTo = url('dashboard')): void {
     requirePermission('users.manage', $redirectTo);
   }
 
-function requireUsersView($redirectTo = 'index.php?page=dashboard') {
+function requireUsersView($redirectTo = url('dashboard')) {
   requirePermission('users.view', $redirectTo);
 }
 
-function requireUsersManage($redirectTo = 'index.php?page=dashboard') {
+function requireUsersManage($redirectTo = url('dashboard')) {
   requirePermission('users.manage', $redirectTo);
 }
 
@@ -307,7 +307,7 @@ function canManageLocation($locationId, $action = 'manage')
   }
 }
 
-function requireLocationPermission($locationId, $action = 'manage', $redirectTo = 'index.php?page=locations/index')
+function requireLocationPermission($locationId, $action = 'manage', $redirectTo = url('locations/index'))
 {
   requireLogin();
   if (!canManageLocation($locationId, $action)) {
@@ -340,7 +340,7 @@ function canAccessLocationsModule()
   }
 }
 
-function requireLocationsAccess($redirectTo = 'index.php?page=dashboard/index') {
+function requireLocationsAccess($redirectTo = url('dashboard/index')) {
   requireLogin();
 
   if (!canAccessLocationsModule()) {
@@ -380,7 +380,7 @@ function requireRole(array $roles): void {
 
   if (!in_array($role, $allowed, true)) {
     flash('access_denied', 'مو مصرح لك تدخل هالصفحة', 'alert alert-danger');
-    redirect('index.php?page=dashboard/index');
+    redirect(url('dashboard/index'));
   }
 }
 
@@ -390,7 +390,7 @@ function requireRole(array $roles): void {
 
 function requireLogin() {
   if (!isLoggedIn()) {
-    redirect('index.php?page=users/login');
+    redirect(url('users/login'));
   }
   // كل صفحة محمية تمر من هنا: دور/حالة الحساب من قاعدة البيانات،
   // فالمعطّل أو المخفّض دوره ما يكمل بجلسته القديمة.
@@ -413,7 +413,7 @@ function normalizeRole(?string $role): string
   return 'user';
 }
 
-function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=dashboard/index')
+function requirePermission($permissionOrRoles, $redirectTo = url('dashboard/index'))
 {
   requireLogin();
   if (function_exists('syncSessionRole')) {
@@ -426,9 +426,9 @@ function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=das
 
   $targetUrl = trim((string)$redirectTo);
   if ($targetUrl === '') {
-    $targetUrl = 'index.php?page=dashboard/index';
+    $targetUrl = url('dashboard/index');
   } elseif (!str_starts_with($targetUrl, 'index.php') && !str_starts_with($targetUrl, 'http') && !str_starts_with($targetUrl, '/')) {
-    $targetUrl = 'index.php?page=' . ltrim($targetUrl, '/');
+    $targetUrl = url(ltrim($targetUrl, '/'));
   }
 
   $role = currentRole();
@@ -555,7 +555,7 @@ if (!function_exists('csrf_field')) {
 }
 
 if (!function_exists('verify_csrf')) {
-  function verify_csrf(string $redirectTo = 'index.php?page=dashboard/index'): void
+  function verify_csrf(string $redirectTo = url('dashboard/index')): void
   {
     if (session_status() === PHP_SESSION_NONE) {
       secureSessionStart();

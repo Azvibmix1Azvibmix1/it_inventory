@@ -1,8 +1,8 @@
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm" dir="rtl">
   <div class="container-fluid">
     
-    <a class="navbar-brand fw-bold d-flex align-items-center" href="<?php echo URLROOT; ?>/index.php?page=dashboard">
-      <img src="<?php echo URLROOT; ?>/img/logo.png" alt="شعار النظام" height="45" class="d-inline-block align-text-top me-2 bg-white rounded p-1">
+    <a class="navbar-brand fw-bold d-flex align-items-center" href="<?= url('dashboard') ?>">
+      <img src="<?= assetUrl('img/rafd-logo.png') ?>" alt="شعار النظام" height="45" class="d-inline-block align-text-top me-2 bg-white rounded p-1">
       <span class="ms-2">نظام إدارة العهد</span>
     </a>
 
@@ -15,38 +15,38 @@
       <ul class="navbar-nav me-auto mb-2 mb-lg-0 p-0">
         
         <li class="nav-item">
-          <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=dashboard">
+          <a class="nav-link" href="<?= url('dashboard') ?>">
             <i class="fas fa-home"></i> لوحة المتابعة
           </a>
         </li>
 
         <li class="nav-item">
-          <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=assets/index">
+          <a class="nav-link" href="<?= url('assets/index') ?>">
             <i class="fas fa-laptop"></i> الأصول والعهد
           </a>
         </li>
 
         <li class="nav-item">
-          <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=locations/index">
+          <a class="nav-link" href="<?= url('locations/index') ?>">
             <i class="fas fa-sitemap"></i> المواقع
           </a>
         </li>
 
         <li class="nav-item">
-          <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=spare_parts/index">
+          <a class="nav-link" href="<?= url('spare_parts/index') ?>">
             <i class="fas fa-microchip"></i> قطع الغيار
           </a>
         </li>
 
         <li class="nav-item">
-          <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=tickets/index">
+          <a class="nav-link" href="<?= url('tickets/index') ?>">
             <i class="fas fa-ticket-alt"></i> البلاغات
           </a>
         </li>
 
         <?php if(isset($_SESSION['user_role']) && ($_SESSION['user_role'] == 'super_admin' || $_SESSION['user_role'] == 'manager')): ?>
         <li class="nav-item">
-          <a class="nav-link" href="<?php echo URLROOT; ?>/index.php?page=users/index">
+          <a class="nav-link" href="<?= url('users/index') ?>">
             <i class="fas fa-users-cog"></i> الموظفين
           </a>
         </li>
@@ -62,18 +62,18 @@
             </a>
             <ul class="dropdown-menu dropdown-menu-end text-end" aria-labelledby="userDropdown">
               <li>
-                  <a class="dropdown-item" href="<?php echo URLROOT; ?>/index.php?page=users/profile">
+                  <a class="dropdown-item" href="<?= url('users/profile') ?>">
                       <i class="fas fa-id-card me-2 text-primary"></i> ملفي الشخصي
                   </a>
               </li>
               <li>
-                  <a class="dropdown-item" href="<?php echo URLROOT; ?>/index.php?page=assets/my">
+                  <a class="dropdown-item" href="<?= url('assets/my') ?>">
                       <i class="fas fa-box-open me-2 text-success"></i> عهدتي
                   </a>
               </li>
               <li><hr class="dropdown-divider"></li>
               <li>
-                  <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=logout" class="m-0">
+                  <form method="POST" action="<?= url('logout') ?>" class="m-0">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <button type="submit" class="dropdown-item text-danger fw-bold">
                           <i class="fas fa-sign-out-alt me-2"></i> تسجيل الخروج
@@ -84,7 +84,7 @@
           </li>
         <?php else: ?>
           <li class="nav-item">
-            <a class="nav-link btn btn-outline-light px-3 ms-2" href="<?php echo URLROOT; ?>/index.php?page=login">
+            <a class="nav-link btn btn-outline-light px-3 ms-2" href="<?= url('login') ?>">
                 <i class="fas fa-sign-in-alt"></i> تسجيل الدخول
             </a>
           </li>

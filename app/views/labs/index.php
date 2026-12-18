@@ -40,10 +40,10 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       <?= function_exists('guidedTourHtml') ? guidedTourHtml('labs') : '' ?>
       <?php $exportQs = http_build_query(array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== '')); ?>
       <?php if (!function_exists('can') || can('reports.export')): ?>
-      <a href="index.php?page=labs/export_excel<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-success">
+      <a href="<?= url('labs/export_excel') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '')) ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('labs_export_excel') ?>
       </a>
-      <a href="index.php?page=labs/export_csv<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-light border">
+      <a href="<?= url('labs/export_csv') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '')) ?>" class="btn btn-light border">
         <i class="bi bi-filetype-csv"></i> <?= t('labs_export_csv') ?>
       </a>
       <?php endif; ?>
@@ -93,11 +93,11 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
         </table>
       </div>
       <div class="d-flex flex-wrap gap-2">
-        <form method="POST" action="index.php?page=labs/import_commit">
+        <form method="POST" action="<?= url('labs/import_commit') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> <?= t('labs_import_commit') ?></button>
         </form>
-        <form method="POST" action="index.php?page=labs/import_clear">
+        <form method="POST" action="<?= url('labs/import_clear') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-light border"><?= t('labs_cancel') ?></button>
         </form>
@@ -125,8 +125,8 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
   </div>
 
   <div class="cardx p-3 mb-4">
-    <form method="GET" action="index.php" class="row g-2 align-items-center">
-      <input type="hidden" name="page" value="labs/index">
+    <form method="GET" action="<?= url('labs/index') ?>" class="row g-2 align-items-center">
+
       <div class="col-md-5">
         <input type="text" name="q" class="form-control" data-tour="labs-search" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
                placeholder="<?= t('labs_search_placeholder') ?>">
@@ -143,7 +143,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       </div>
       <div class="col-md-3 d-flex gap-2">
         <button type="submit" class="btn btn-primary flex-grow-1"><?= t('labs_apply') ?></button>
-        <a href="index.php?page=labs/index" class="btn btn-light border"><?= t('labs_clear') ?></a>
+        <a href="<?= url('labs/index') ?>" class="btn btn-light border"><?= t('labs_clear') ?></a>
       </div>
     </form>
   </div>
@@ -179,7 +179,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
               <?php foreach ($block['labs'] as $lab): ?>
                 <tr>
                   <td>
-                    <a class="fw-bold text-decoration-none" href="index.php?page=labs/show&id=<?= (int)$lab->id ?>">
+                    <a class="fw-bold text-decoration-none" href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>">
                       <?= htmlspecialchars((string)$lab->name, ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php if (!empty($lab->location_name)): ?>
@@ -191,7 +191,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                   <td><span class="badge bg-info-subtle text-info border"><?= (int)$lab->monitors_total ?></span></td>
                   <td class="text-center text-nowrap">
                     <?= $expandToggleHtml('lab-detail-' . (int)$lab->id) ?>
-                    <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary" data-tour="labs-open">
+                    <a href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>" class="btn btn-sm btn-outline-primary" data-tour="labs-open">
                       <i class="bi bi-eye"></i> <?= t('labs_view') ?>
                     </a>
                     <?php if ($canEdit): ?>
@@ -206,7 +206,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                       </button>
                     <?php endif; ?>
                     <?php if ($canDelete): ?>
-                      <form method="POST" action="index.php?page=labs/delete" class="d-inline"
+                      <form method="POST" action="<?= url('labs/delete') ?>" class="d-inline"
                             onsubmit="return confirm('<?= t('labs_delete_confirm') ?>')">
                         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                         <input type="hidden" name="id" value="<?= (int)$lab->id ?>">
@@ -284,11 +284,11 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                         </div>
                       <?php endif; ?>
                       <div class="expand-actions">
-                        <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary">
+                        <a href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>" class="btn btn-sm btn-outline-primary">
                           <i class="bi bi-eye"></i> <?= t('labs_open_full') ?>
                         </a>
                         <?php if ($canTicket): ?>
-                          <a href="index.php?page=tickets/add&lab_id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-warning">
+                          <a href="<?= url('tickets/add', ['lab_id' => (int)$lab->id]) ?>" class="btn btn-sm btn-outline-warning">
                             <i class="bi bi-ticket-perforated"></i> <?= t('tickets_lab_ticket') ?>
                           </a>
                         <?php endif; ?>
@@ -308,7 +308,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
 <?php if ($canCreate || $canEdit): ?>
 <div class="modal fade" id="labFormModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="index.php?page=labs/save" class="modal-content">
+    <form method="POST" action="<?= url('labs/save') ?>" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" id="labFormId" value="0">
       <div class="modal-header">
@@ -360,7 +360,7 @@ document.getElementById('labFormModal')?.addEventListener('show.bs.modal', funct
 <?php if ($canCreate): ?>
 <div class="modal fade" id="labsImportModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="index.php?page=labs/import_preview" enctype="multipart/form-data" class="modal-content">
+    <form method="POST" action="<?= url('labs/import_preview') ?>" enctype="multipart/form-data" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
         <h5 class="modal-title"><?= t('labs_import_title') ?></h5>

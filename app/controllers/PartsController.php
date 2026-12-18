@@ -8,7 +8,7 @@ class PartsController {
     private $locationModel;
 
     public function __construct(){
-        if (function_exists('requireCan')) { requireCan('spare_parts.view', 'dashboard/index'); } elseif(!isLoggedIn()){ redirect('index.php?page=login'); }
+        if (function_exists('requireCan')) { requireCan('spare_parts.view', 'dashboard/index'); } elseif(!isLoggedIn()){ redirect(url('login')); }
         $this->partModel = new Part();
         $this->locationModel = new Location();
     }
@@ -22,7 +22,7 @@ class PartsController {
     public function add(){
         if (function_exists('requireCan')) { requireCan('spare_parts.create', 'spareparts/index'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
-            if (function_exists('verify_csrf')) { verify_csrf('index.php?page=parts'); }
+            if (function_exists('verify_csrf')) { verify_csrf(url('spareparts/index')); }
             
             $data = [
                 'name' => trim($_POST['name']),
@@ -35,7 +35,7 @@ class PartsController {
 
             if($this->partModel->add($data)){
                 flash('part_msg', t('msg_part_added_simple'));
-                redirect('index.php?page=parts');
+                redirect(url('spareparts/index'));
             }
         } else {
             // نحتاج المواقع لتحديد مكان التخزين
@@ -49,11 +49,11 @@ class PartsController {
     public function update_stock(){
         if (function_exists('requireCan')) { requireCan('spare_parts.adjust', 'spareparts/index'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
-             if (function_exists('verify_csrf')) { verify_csrf('index.php?page=parts'); }
+             if (function_exists('verify_csrf')) { verify_csrf(url('spareparts/index')); }
              $id = (int)($_POST['id'] ?? 0);
              $qty = $_POST['quantity'];
              $this->partModel->updateQuantity($id, $qty);
-             redirect('index.php?page=parts');
+             redirect(url('spareparts/index'));
         }
     }
 }

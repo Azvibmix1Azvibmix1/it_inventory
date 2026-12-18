@@ -168,11 +168,11 @@ class UsersController extends Controller
     private function quickActionReturnUrl(int $targetId): string
     {
         if (trim((string)($_POST['return_to'] ?? '')) === 'show' && $targetId > 0) {
-            return 'index.php?page=users/show&id=' . $targetId;
+            return url('users/show', ['id' => $targetId]);
         }
 
         $allowed = ['q', 'role', 'status', 'manager', 'from', 'to', 'custody', 'tickets', 'sort'];
-        $params = ['page' => 'users/index'];
+        $params = [];
         $rawQuery = trim((string)($_POST['return_query'] ?? ''));
         if ($rawQuery !== '') {
             $parsed = [];
@@ -184,7 +184,7 @@ class UsersController extends Controller
             }
         }
 
-        return 'index.php?' . http_build_query($params);
+        return url('users/index', $params);
     }
 
     /**
@@ -197,7 +197,7 @@ class UsersController extends Controller
         if (function_exists('requireCan')) {
             requireCan('users.edit', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.manage', 'index.php?page=dashboard');
+            requirePermission('users.manage', url('dashboard'));
         }
 
         $id = (int)($_POST['id'] ?? 0);
@@ -259,14 +259,14 @@ class UsersController extends Controller
     // تسجيل الدخول
     public function login()
     {
-        redirect('index.php?page=login');
+        redirect(url('login'));
         exit;
     }
 
     // عرض المستخدمين
     public function index()
     {
-        requirePermission('users.view', 'index.php?page=dashboard');
+        requirePermission('users.view', url('dashboard'));
 
         $role = normalizeRole(currentRole());
         $users = [];
@@ -286,7 +286,7 @@ class UsersController extends Controller
             $users = $this->userModel->getUsersByManager((int)($_SESSION['user_id'] ?? 0)) ?: [];
         } else {
             flash('access_denied', t('msg_user_no_perm_view'), 'alert alert-danger');
-            redirect('index.php?page=dashboard');
+            redirect(url('dashboard'));
             exit;
         }
 
@@ -414,7 +414,7 @@ class UsersController extends Controller
         if (function_exists('requireCan')) {
             requireCan('users.create', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.manage', 'index.php?page=dashboard');
+            requirePermission('users.manage', url('dashboard'));
         }
 
         if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
@@ -430,7 +430,7 @@ class UsersController extends Controller
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
-                verify_csrf('index.php?page=users/index');
+                verify_csrf(url('users/index'));
             }
 
             $rawRole = trim((string)($_POST['role'] ?? 'user'));
@@ -443,7 +443,7 @@ class UsersController extends Controller
             }
             if (!$this->actorCanGrantRole($rawRole)) {
                 flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
-                redirect('index.php?page=users/add');
+                redirect(url('users/add'));
                 exit;
             }
 
@@ -496,7 +496,7 @@ class UsersController extends Controller
 
                 if ($this->userModel->register($data)) {
                     flash('register_success', t('msg_user_added'));
-                    redirect('index.php?page=users/index');
+                    redirect(url('users/index'));
                     exit;
                 }
 
@@ -539,7 +539,7 @@ class UsersController extends Controller
         if (function_exists('requireCan')) {
             requireCan('users.view', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.view', 'index.php?page=dashboard');
+            requirePermission('users.view', url('dashboard'));
         }
 
         if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
@@ -554,14 +554,14 @@ class UsersController extends Controller
         }
         $id = (int)$id;
         if ($id <= 0) {
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
 
         $user = $this->userModel->getUserById($id);
         if (!$user) {
             flash('user_message', t('users_card_not_found'), 'alert alert-warning');
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
 
@@ -582,7 +582,7 @@ class UsersController extends Controller
             || ($isPending && $canRequests);
         if (!$visible) {
             flash('access_denied', t('msg_user_no_perm_view'), 'alert alert-danger');
-            redirect('index.php?page=dashboard');
+            redirect(url('dashboard'));
             exit;
         }
 
@@ -775,7 +775,7 @@ class UsersController extends Controller
         if (function_exists('requireCan')) {
             requireCan('users.edit', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.manage', 'index.php?page=dashboard');
+            requirePermission('users.manage', url('dashboard'));
         }
 
         if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
@@ -788,13 +788,13 @@ class UsersController extends Controller
         $id = (int)$id;
 
         if (!$id) {
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
 
         $user = $this->userModel->getUserById($id);
         if (!$user) {
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
 
@@ -815,14 +815,14 @@ class UsersController extends Controller
         // فلا يصل لحساب خارج فريقه بتخمين الرقم (GET وPOST معاً).
         if (!$this->actorCanManageUser($user, true)) {
             flash('access_denied', t('msg_user_quick_not_allowed'), 'alert alert-danger');
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
 
         // حماية 1: منع غير المشرف العام من تعديل حساب مشرف عام
         if ($targetIsSuper && !$actorIsSuper) {
             flash('access_denied', t('msg_user_edit_superadmin'), 'alert alert-danger');
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
 
@@ -840,7 +840,7 @@ class UsersController extends Controller
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
-                verify_csrf('index.php?page=users/index');
+                verify_csrf(url('users/index'));
             }
 
             $rawRole = trim((string)($_POST['role'] ?? ($user->role ?? 'user')));
@@ -891,14 +891,14 @@ class UsersController extends Controller
             // حماية 3: منع غير المشرف العام من منح صلاحية مشرف عام
             if (!$actorIsSuper && in_array($newNorm, ['superadmin', 'super_admin'], true)) {
                 flash('access_denied', t('msg_user_grant_superadmin'), 'alert alert-danger');
-                redirect('index.php?page=users/edit&id=' . $id);
+                redirect(url('users/edit', ['id' => $id]));
                 exit;
             }
 
             // حماية 3ب: دور أوسع من صلاحيات المنفذ ما يُمنح لغيره
             if (!$isSelf && $newNorm !== $targetNorm && !$this->actorCanGrantRole($data['role'])) {
                 flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
-                redirect('index.php?page=users/edit&id=' . $id);
+                redirect(url('users/edit', ['id' => $id]));
                 exit;
             }
 
@@ -909,7 +909,7 @@ class UsersController extends Controller
                 $superCount = (int)($db->single()->cnt ?? 0);
                 if ($superCount <= 1) {
                     flash('user_message', t('msg_user_demote_last_superadmin'), 'alert alert-danger');
-                    redirect('index.php?page=users/edit&id=' . $id);
+                    redirect(url('users/edit', ['id' => $id]));
                     exit;
                 }
             }
@@ -964,7 +964,7 @@ class UsersController extends Controller
                     }
 
                     flash('user_message', t('msg_user_updated'));
-                    redirect('index.php?page=users/index');
+                    redirect(url('users/index'));
                     exit;
                 }
 
@@ -1134,15 +1134,15 @@ class UsersController extends Controller
         if (function_exists('requireCan')) {
             requireCan('users.delete', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.manage', 'index.php?page=dashboard');
+            requirePermission('users.manage', url('dashboard'));
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             flash('user_message', t('msg_user_invalid_request'), 'alert alert-danger');
-            redirect('index.php?page=users/index');
+            redirect(url('users/index'));
             exit;
         }
-        verify_csrf('index.php?page=users/index');
+        verify_csrf(url('users/index'));
 
         if (empty($id)) {
             $id = $_POST['id'] ?? null;
@@ -1253,7 +1253,7 @@ class UsersController extends Controller
         if (function_exists('requireCan')) {
             requireCan('users.requests', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
-            requirePermission('users.requests', 'index.php?page=dashboard');
+            requirePermission('users.requests', url('dashboard'));
         }
 
         $pending = $this->userModel->getPendingUsers();
@@ -1263,15 +1263,15 @@ class UsersController extends Controller
     // قبول طلب تسجيل + تحديد الصلاحية + إرسال إيميل
     public function approve()
     {
-        requirePermission('users.requests', 'index.php?page=dashboard');
+        requirePermission('users.requests', url('dashboard'));
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=users/requests');
+            redirect(url('users/requests'));
             exit;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=users/requests');
+            verify_csrf(url('users/requests'));
         }
 
         $id   = (int)($_POST['id'] ?? 0);
@@ -1282,14 +1282,14 @@ class UsersController extends Controller
 
         if (!$this->actorCanGrantRole($role)) {
             flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect('index.php?page=users/requests');
+            redirect(url('users/requests'));
             exit;
         }
 
         $user = $id > 0 ? $this->userModel->getUserById($id) : null;
         if (!$user || (int)($user->is_active ?? 0) !== 2) {
             flash('user_message', t('msg_user_request_gone'), 'alert alert-warning');
-            redirect('index.php?page=users/requests');
+            redirect(url('users/requests'));
             exit;
         }
 
@@ -1323,22 +1323,22 @@ class UsersController extends Controller
             flash('user_message', t('msg_user_approve_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=users/requests');
+        redirect(url('users/requests'));
         exit;
     }
 
     // رفض طلب تسجيل معلق
     public function reject()
     {
-        requirePermission('users.requests', 'index.php?page=dashboard');
+        requirePermission('users.requests', url('dashboard'));
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=users/requests');
+            redirect(url('users/requests'));
             exit;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=users/requests');
+            verify_csrf(url('users/requests'));
         }
 
         $id = (int)($_POST['id'] ?? 0);
@@ -1348,7 +1348,7 @@ class UsersController extends Controller
             flash('user_message', t('msg_user_request_not_found'), 'alert alert-warning');
         }
 
-        redirect('index.php?page=users/requests');
+        redirect(url('users/requests'));
         exit;
     }
 }

@@ -86,7 +86,7 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t('classrooms_prin
 <body>
 
 <div class="toolbar no-print">
-  <a href="index.php?page=classrooms/index">&#8592; <?= htmlspecialchars(t('classrooms_back'), ENT_QUOTES, 'UTF-8') ?></a>
+  <a href="<?= url('classrooms/index') ?>">&#8592; <?= htmlspecialchars(t('classrooms_back'), ENT_QUOTES, 'UTF-8') ?></a>
   <button type="button" onclick="window.print()"><?= htmlspecialchars(t('reports_print_now'), ENT_QUOTES, 'UTF-8') ?></button>
 </div>
 

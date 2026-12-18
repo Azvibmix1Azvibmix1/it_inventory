@@ -44,14 +44,14 @@
 
   <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
     <h4 class="m-0 fw-bold"><i class="bi bi-pencil"></i> <?= t('assets_edit_title') ?> (#<?= $assetId ?>)</h4>
-    <a class="btn btn-outline-secondary btn-round" href="index.php?page=assets/index">
+    <a class="btn btn-outline-secondary btn-round" href="<?= url('assets/index') ?>">
       <i class="bi bi-arrow-right"></i> <?= t('assets_back') ?>
     </a>
   </div>
 
   <div class="card shadow-sm mt-3">
     <div class="card-body">
-      <form id="assetEditForm" method="post" action="index.php?page=assets/edit&id=<?= $assetId ?>">
+      <form id="assetEditForm" method="post" action="<?= url('assets/edit', ['id' => $assetId]) ?>">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
         <div class="row g-3">
@@ -212,7 +212,7 @@
           <i class="bi bi-save"></i> <?= t('assets_save_changes') ?>
         </button>
 
-        <form method="post" action="index.php?page=assets/delete"
+        <form method="post" action="<?= url('assets/delete') ?>"
               onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm')) ?>);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="id" value="<?= $assetId ?>">

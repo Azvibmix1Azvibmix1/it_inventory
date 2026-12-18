@@ -80,7 +80,7 @@ class SparePartsController extends Controller
     return $part && $this->locationInScope((int)($part->location_id ?? 0) ?: null);
   }
 
-  private function denyOutOfScope(string $back = 'index.php?page=spareparts/index'): void
+  private function denyOutOfScope(string $back = url('spareparts/index')): void
   {
     flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
     redirect($back);
@@ -313,7 +313,7 @@ class SparePartsController extends Controller
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (function_exists('verify_csrf')) {
-        verify_csrf('index.php?page=spareparts/index');
+        verify_csrf(url('spareparts/index'));
       }
 
       $data = [
@@ -353,7 +353,7 @@ class SparePartsController extends Controller
           }
 
           flash('part_message', t('msg_part_added'));
-          redirect('index.php?page=SpareParts/index');
+          redirect(url('SpareParts/index'));
           return;
         }
         die('صار خطأ بقاعدة البيانات');
@@ -391,7 +391,7 @@ class SparePartsController extends Controller
 
     if ($id <= 0) {
       flash('part_message', t('msg_part_invalid_id'), 'alert alert-danger');
-      redirect('index.php?page=SpareParts/index');
+      redirect(url('SpareParts/index'));
       return;
     }
 
@@ -399,7 +399,7 @@ class SparePartsController extends Controller
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (function_exists('verify_csrf')) {
-        verify_csrf('index.php?page=spareparts/index');
+        verify_csrf(url('spareparts/index'));
       }
 
       // نجيب بيانات القطعة القديمة قبل التعديل عشان نحسب فرق الكمية بدقة
@@ -459,7 +459,7 @@ class SparePartsController extends Controller
         }
 
         flash('part_message', t('msg_part_updated'));
-        redirect('index.php?page=SpareParts/index');
+        redirect(url('SpareParts/index'));
         return;
       }
 
@@ -473,7 +473,7 @@ class SparePartsController extends Controller
 
     if (!$this->partInScope($part)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
-      redirect('index.php?page=SpareParts/index');
+      redirect(url('SpareParts/index'));
       return;
     }
 
@@ -499,12 +499,12 @@ class SparePartsController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=spareparts/index');
+      redirect(url('spareparts/index'));
       return;
     }
 
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=spareparts/index');
+      verify_csrf(url('spareparts/index'));
     }
 
     $returnTo = trim((string)($_POST['return_to'] ?? ''));
@@ -514,7 +514,7 @@ class SparePartsController extends Controller
 
     if ($id <= 0) {
       flash('part_message', t('msg_invalid_id'), 'alert alert-danger');
-      redirect($returnTo ?: 'index.php?page=spareparts/index');
+      redirect($returnTo ?: url('spareparts/index'));
       return;
     }
 
@@ -523,7 +523,7 @@ class SparePartsController extends Controller
       : null;
 
     if (!$this->partInScope($part)) {
-      $this->denyOutOfScope($returnTo ?: 'index.php?page=spareparts/index');
+      $this->denyOutOfScope($returnTo ?: url('spareparts/index'));
     }
     if ($this->spareModel->delete($id)) {
       if ($part && class_exists('ActionLog')) {
@@ -544,12 +544,12 @@ class SparePartsController extends Controller
       }
 
       flash('part_message', t('msg_part_deleted'));
-      redirect($returnTo ?: 'index.php?page=spareparts/index');
+      redirect($returnTo ?: url('spareparts/index'));
       return;
     }
 
     flash('part_message', t('msg_part_delete_failed'), 'alert alert-danger');
-    redirect($returnTo ?: 'index.php?page=spareparts/index');
+    redirect($returnTo ?: url('spareparts/index'));
   }
 
   /**
@@ -563,12 +563,12 @@ class SparePartsController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=spareparts/index');
+      redirect(url('spareparts/index'));
       return;
     }
 
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=spareparts/index');
+      verify_csrf(url('spareparts/index'));
     }
 
     $id = $id ?? ($_POST['id'] ?? 0);
@@ -581,7 +581,7 @@ class SparePartsController extends Controller
 
     if ($id <= 0 || $delta === 0) {
       flash('part_message', t('msg_invalid_data'), 'alert alert-danger');
-      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      redirect($returnTo ?: url('spareParts/index'));
       return;
     }
 
@@ -591,7 +591,7 @@ class SparePartsController extends Controller
 
     if (!$this->partInScope($part) || !$this->locationInScope($locationId ?: null)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
-      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      redirect($returnTo ?: url('spareParts/index'));
       return;
     }
 
@@ -601,7 +601,7 @@ class SparePartsController extends Controller
 
     // صلاحية تعديل الموقع
     if ($partLocId > 0 && function_exists('requireLocationPermission')) {
-      requireLocationPermission($partLocId, 'edit', $returnTo ?: 'index.php?page=spareParts/index');
+      requireLocationPermission($partLocId, 'edit', $returnTo ?: url('spareParts/index'));
     }
 
     // نفّذ تعديل الكمية
@@ -649,11 +649,11 @@ class SparePartsController extends Controller
     }
 
     if ($locationId > 0) {
-      redirect("index.php?page=locations/edit&id={$locationId}");
+      redirect(url('locations/edit', ['id' => $locationId]));
       return;
     }
 
-    redirect('index.php?page=spareParts/index');
+    redirect(url('spareParts/index'));
     return;
   }
 
@@ -668,12 +668,12 @@ class SparePartsController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=spareParts/index');
+      redirect(url('spareParts/index'));
       return;
     }
 
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=spareparts/index');
+      verify_csrf(url('spareparts/index'));
     }
 
     $id           = (int)($_POST['id'] ?? 0);
@@ -682,26 +682,26 @@ class SparePartsController extends Controller
 
     if ($id <= 0 || $toLocationId <= 0) {
       flash('part_message', t('msg_invalid_data'), 'alert alert-danger');
-      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      redirect($returnTo ?: url('spareParts/index'));
       return;
     }
 
     $part = method_exists($this->spareModel, 'getPartById') ? $this->spareModel->getPartById($id) : null;
     if (!$this->partInScope($part) || !$this->locationInScope($toLocationId)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
-      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      redirect($returnTo ?: url('spareParts/index'));
       return;
     }
 
     $fromLocId = (int)($part->location_id ?? 0);
     if ($fromLocId > 0 && $toLocationId === $fromLocId) {
       flash('part_message', t('msg_part_choose_other_location'), 'alert alert-warning');
-      redirect($returnTo ?: 'index.php?page=spareParts/index');
+      redirect($returnTo ?: url('spareParts/index'));
       return;
     }
 
     if ($fromLocId > 0 && function_exists('requireLocationPermission')) {
-      requireLocationPermission($fromLocId, 'edit', $returnTo ?: 'index.php?page=spareParts/index');
+      requireLocationPermission($fromLocId, 'edit', $returnTo ?: url('spareParts/index'));
     }
 
     $ok = method_exists($this->spareModel, 'transferLocation')
@@ -741,7 +741,7 @@ class SparePartsController extends Controller
       flash('part_message', t('msg_part_move_failed'), 'alert alert-danger');
     }
 
-    redirect($returnTo ?: 'index.php?page=spareParts/index');
+    redirect($returnTo ?: url('spareParts/index'));
   }
 
   /**

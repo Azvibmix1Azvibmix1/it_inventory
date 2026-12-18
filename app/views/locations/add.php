@@ -42,7 +42,7 @@
       <div class="hint mt-1"><?= t('locations_add_subtitle') ?></div>
     </div>
 
-    <a class="btn btn-outline-secondary" href="index.php?page=locations/index">
+    <a class="btn btn-outline-secondary" href="<?= url('locations/index') ?>">
       <i class="bi bi-arrow-right"></i> <?= t('locations_back') ?>
     </a>
   </div>
@@ -56,7 +56,7 @@
 
         <div class="card-body">
 
-          <form method="post" action="index.php?page=locations/add">
+          <form method="post" action="<?= url('locations/add') ?>">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
             <div class="row g-3">
@@ -124,7 +124,7 @@
             </div>
 
             <div class="d-flex gap-2 justify-content-end mt-4">
-              <a class="btn btn-outline-dark" href="index.php?page=locations/index"><?= t('locations_cancel') ?></a>
+              <a class="btn btn-outline-dark" href="<?= url('locations/index') ?>"><?= t('locations_cancel') ?></a>
               <button class="btn btn-success btn-save" type="submit">
                 <i class="bi bi-check2-circle"></i> <?= t('locations_save') ?>
               </button>

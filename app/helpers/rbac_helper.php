@@ -55,7 +55,7 @@ if (!function_exists('requireCan')) {
                 flash('access_denied', 'عذراً، لا تملك الصلاحية المطلوبة (' . $permKey . ')', 'alert alert-danger');
             }
             if (function_exists('redirect')) {
-                redirect('index.php?page=' . ltrim($fallbackPage, '/'));
+                redirect(url(ltrim($fallbackPage, '/')));
             }
             exit;
         }

@@ -141,11 +141,11 @@ class QrReportController extends Controller
     public function sendCode(): void
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=qr/classroom&id=' . (int)($_GET['id'] ?? 0));
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_GET['id'] ?? 0));
             return;
         }
         $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
-        verify_csrf('index.php?page=qr/classroom&id=' . (int)$room->id);
+        verify_csrf(url('qr/classroom', ['id' => '']) . (int)$room->id);
 
         $mode = QrReporter::verificationMode();
         if ($mode === 'whatsapp_official') {
@@ -208,7 +208,7 @@ class QrReportController extends Controller
                 'verified_at' => time(),
                 'expires_at' => time() + 8 * 3600,
             ];
-            redirect('index.php?page=qr/tickets');
+            redirect(url('qr/tickets'));
             return;
         } else {
             $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
@@ -292,11 +292,11 @@ class QrReportController extends Controller
     public function verify(): void
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=qr/classroom&id=' . (int)($_GET['id'] ?? 0));
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_GET['id'] ?? 0));
             return;
         }
         $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
-        verify_csrf('index.php?page=qr/classroom&id=' . (int)$room->id);
+        verify_csrf(url('qr/classroom', ['id' => '']) . (int)$room->id);
 
         $pending = $_SESSION['qr_pending'] ?? null;
         $channel = is_array($pending) ? (string)($pending['channel'] ?? 'email') : 'email';
@@ -376,7 +376,7 @@ class QrReportController extends Controller
             'verified_at' => time(),
             'expires_at' => time() + 8 * 3600,
         ];
-        redirect('index.php?page=qr/tickets');
+        redirect(url('qr/tickets'));
     }
 
     /** صفحة التذاكر الوحيدة للمبلّغ: بلاغ جديد + تذاكره */
@@ -384,7 +384,7 @@ class QrReportController extends Controller
     {
         $reporter = $this->reporterSession();
         if ($reporter === null) {
-            redirect('index.php?page=qr/classroom&id=' . (int)($_GET['id'] ?? 0));
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_GET['id'] ?? 0));
             return;
         }
         $roomId = (int)($_GET['id'] ?? $reporter['classroom_id'] ?? 0);
@@ -408,15 +408,15 @@ class QrReportController extends Controller
     {
         $reporter = $this->reporterSession();
         if ($reporter === null) {
-            redirect('index.php?page=qr/classroom&id=' . (int)($_POST['classroom_id'] ?? 0));
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_POST['classroom_id'] ?? 0));
             return;
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=qr/tickets');
+            redirect(url('qr/tickets'));
             return;
         }
         $room = $this->roomOr404((int)($_POST['classroom_id'] ?? $reporter['classroom_id'] ?? 0));
-        verify_csrf('index.php?page=qr/tickets');
+        verify_csrf(url('qr/tickets'));
         [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
         if ($this->beneficiaryModel->isBlocked($wa, $em)) {
             $this->renderBlocked($room);
@@ -519,7 +519,7 @@ class QrReportController extends Controller
         $this->reporterModel->savePhone((string)$reporter['email'], $phone);
         $photoSaved = $this->savePhoto($ticketId);
         $ticketNo = 'TCK-' . str_pad((string)$ticketId, 6, '0', STR_PAD_LEFT);
-        redirect('index.php?page=qr/tickets&done=' . urlencode($ticketNo) . ($photoSaved ? '' : '&photo_failed=1'));
+        redirect(url('qr/tickets', ['done' => '']) . urlencode($ticketNo) . ($photoSaved ? '' : '&photo_failed=1'));
     }
 
     private function validatePhoto(): string
@@ -588,12 +588,12 @@ class QrReportController extends Controller
     public function logout(): void
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=qr/tickets');
+            redirect(url('qr/tickets'));
             return;
         }
-        verify_csrf('index.php?page=qr/tickets');
+        verify_csrf(url('qr/tickets'));
         $roomId = (int)($_SESSION['qr_reporter']['classroom_id'] ?? $_GET['id'] ?? 0);
         unset($_SESSION['qr_reporter'], $_SESSION['qr_pending']);
-        redirect('index.php?page=qr/classroom&id=' . $roomId);
+        redirect(url('qr/classroom', ['id' => $roomId]));
     }
 }

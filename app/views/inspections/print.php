@@ -93,7 +93,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
 <body>
 
 <div class="toolbar no-print">
-  <a href="index.php?page=inspections/show&id=<?= (int)$tour->id ?>">&#8592; رجوع للجولة</a>
+  <a href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>">&#8592; رجوع للجولة</a>
   <button type="button" onclick="window.print()">طباعة</button>
 </div>
 

@@ -137,30 +137,30 @@ class RolesController extends Controller
     public function saveMatrix()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index');
+            verify_csrf(url('roles/index'));
         }
 
         $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
         $role = $this->rpModel->getRoleBySlug($slug);
         if (!$role) {
             flash('roles_msg', t('msg_role_not_found'), 'alert alert-danger');
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
 
         if ($slug === 'superadmin') {
             flash('roles_msg', t('msg_role_superadmin_protected'), 'alert alert-warning');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
 
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
 
@@ -213,45 +213,45 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_matrix_saved', ['role' => $role->name_ar]));
-        redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=matrix');
+        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=matrix');
     }
 
     /** استعادة صلاحيات الدور الجاهز لافتراضيها (يصلح دوراً ناقص الزرع) */
     public function restoreDefaults()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index');
+            verify_csrf(url('roles/index'));
         }
 
         $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
         $role = $this->rpModel->getRoleBySlug($slug);
         if (!$role) {
             flash('roles_msg', t('msg_role_not_found'), 'alert alert-danger');
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
         if ($slug === 'superadmin') {
             flash('roles_msg', t('msg_role_superadmin_protected'), 'alert alert-warning');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
         if (!$this->actorCanGrantPerms(RolePermission::defaultPermissionsFor($slug) ?? [])) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
         if (RolePermission::defaultPermissionsFor($slug) === null) {
             flash('roles_msg', t('msg_role_no_defaults'), 'alert alert-warning');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
 
@@ -279,29 +279,29 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_defaults_restored', ['role' => $role->name_ar, 'count' => count($newPerms)]));
-        redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=matrix');
+        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=matrix');
     }
 
     public function saveScope()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index');
+            verify_csrf(url('roles/index'));
         }
 
         $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
         $role = $this->rpModel->getRoleBySlug($slug);
         if (!$role || $slug === 'superadmin') {
-            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
             return;
         }
 
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', t('msg_role_edit_own_scope'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
             return;
         }
 
@@ -310,7 +310,7 @@ class RolesController extends Controller
         // من نطاقه مواقع محددة ما يوسّع دور ثاني لكل المواقع
         if ($newMode === 'all' && $this->actorScopeMode() === 'locations') {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
             return;
         }
         $newLocs  = array_values(array_unique(array_map('intval', $_POST['location_ids'] ?? [])));
@@ -339,17 +339,17 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_scope_updated'));
-        redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
+        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
     }
 
     public function createRole()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index');
+            verify_csrf(url('roles/index'));
         }
 
         $name  = trim((string)($_POST['name_ar'] ?? ''));
@@ -362,7 +362,7 @@ class RolesController extends Controller
             if ($cloneSlug === 'superadmin'
                 || !$this->actorCanGrantPerms($this->rpModel->getRolePermissionKeys($cloneSlug))) {
                 flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-                redirect('index.php?page=roles/index');
+                redirect(url('roles/index'));
                 return;
             }
         }
@@ -379,22 +379,22 @@ class RolesController extends Controller
                 ]);
             }
             flash('roles_msg', $res['message']);
-            redirect('index.php?page=roles/index&role=' . urlencode($res['slug']));
+            redirect(url('roles/index', ['role' => '']) . urlencode($res['slug']));
             return;
         }
 
         flash('roles_msg', $res['message'], 'alert alert-danger');
-        redirect('index.php?page=roles/index');
+        redirect(url('roles/index'));
     }
 
     public function deleteRole()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index');
+            redirect(url('roles/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index');
+            verify_csrf(url('roles/index'));
         }
 
         $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
@@ -411,17 +411,17 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', $res['message'], $res['ok'] ? 'alert alert-success' : 'alert alert-danger');
-        redirect('index.php?page=roles/index');
+        redirect(url('roles/index'));
     }
 
     public function rollback()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index&tab=audit');
+            redirect(url('roles/index', ['tab' => 'audit']));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index&tab=audit');
+            verify_csrf(url('roles/index', ['tab' => 'audit']));
         }
 
         $logId = (int)($_POST['log_id'] ?? 0);
@@ -431,7 +431,7 @@ class RolesController extends Controller
 
         if (!$log || empty($log->before_data)) {
             flash('roles_msg', t('msg_role_rollback_no_data'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&tab=audit');
+            redirect(url('roles/index', ['tab' => 'audit']));
             return;
         }
 
@@ -441,7 +441,7 @@ class RolesController extends Controller
 
         if ($slug === '' || $slug === 'superadmin') {
             flash('roles_msg', t('msg_role_rollback_not_possible'), 'alert alert-warning');
-            redirect('index.php?page=roles/index&tab=audit');
+            redirect(url('roles/index', ['tab' => 'audit']));
             return;
         }
 
@@ -449,19 +449,19 @@ class RolesController extends Controller
         // وصلاحيات/نطاق أوسع منك ما تمنحها بالتراجع.
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
             return;
         }
         if ($type === 'matrix' && isset($before['_perms']) && is_array($before['_perms'])
             && !$this->actorCanGrantPerms($before['_perms'])) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
             return;
         }
         if ($type === 'scope' && (string)($before['_mode'] ?? '') === 'all'
             && $this->actorScopeMode() === 'locations') {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
             return;
         }
 
@@ -482,7 +482,7 @@ class RolesController extends Controller
             flash('roles_msg', t('msg_role_rollback_scope_done'));
         }
 
-        redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
     }
 
     /**
@@ -491,11 +491,11 @@ class RolesController extends Controller
     public function saveOverride()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index&tab=users');
+            redirect(url('roles/index', ['tab' => 'users']));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index&tab=users');
+            verify_csrf(url('roles/index', ['tab' => 'users']));
         }
 
         $targetUserId = (int)($_POST['user_id'] ?? 0);
@@ -505,7 +505,7 @@ class RolesController extends Controller
         $reason       = trim((string)($_POST['reason'] ?? ''));
         $actorId      = (int)($_SESSION['user_id'] ?? 0);
 
-        $redirectUrl = 'index.php?page=roles/index&tab=users&user_id=' . $targetUserId;
+        $redirectUrl = url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]);
 
         if ($targetUserId <= 0) {
             flash('roles_msg', t('msg_role_choose_employee'), 'alert alert-danger');
@@ -526,7 +526,7 @@ class RolesController extends Controller
         $targetUser = $this->db->single();
         if (!$targetUser) {
             flash('roles_msg', t('msg_role_employee_not_found'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&tab=users');
+            redirect(url('roles/index', ['tab' => 'users']));
             return;
         }
 
@@ -564,11 +564,11 @@ class RolesController extends Controller
     public function revokeOverride()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index&tab=users');
+            redirect(url('roles/index', ['tab' => 'users']));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index&tab=users');
+            verify_csrf(url('roles/index', ['tab' => 'users']));
         }
 
         $overrideId   = (int)($_POST['override_id'] ?? 0);
@@ -586,7 +586,7 @@ class RolesController extends Controller
         if ($existingOverride
             && (int)$existingOverride->user_id === (int)($_SESSION['user_id'] ?? 0)) {
             flash('roles_msg', t('msg_role_own_override'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
+            redirect(url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]));
             return;
         }
 
@@ -606,7 +606,7 @@ class RolesController extends Controller
             flash('roles_msg', t('msg_role_override_not_found'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=roles/index&tab=users&user_id=' . ($deleted ? (int)$deleted->user_id : $targetUserId));
+        redirect(url('roles/index', ['tab' => 'users', 'user_id' => ($deleted ? (int]))$deleted->user_id : $targetUserId));
     }
 
     /**
@@ -615,16 +615,16 @@ class RolesController extends Controller
     public function startPreview()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=roles/index&tab=users');
+            redirect(url('roles/index', ['tab' => 'users']));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=roles/index&tab=users');
+            verify_csrf(url('roles/index', ['tab' => 'users']));
         }
 
         if (!empty($_SESSION['impersonator'])) {
             flash('roles_msg', t('msg_role_preview_already'), 'alert alert-warning');
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
             return;
         }
 
@@ -633,7 +633,7 @@ class RolesController extends Controller
 
         if ($targetUserId <= 0 || $targetUserId === $realUserId) {
             flash('roles_msg', t('msg_role_preview_self'), 'alert alert-warning');
-            redirect('index.php?page=roles/index&tab=users');
+            redirect(url('roles/index', ['tab' => 'users']));
             return;
         }
 
@@ -643,20 +643,20 @@ class RolesController extends Controller
 
         if (!$target) {
             flash('roles_msg', t('msg_role_preview_employee_not_found'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&tab=users');
+            redirect(url('roles/index', ['tab' => 'users']));
             return;
         }
 
         if ((int)($target->is_active ?? 1) !== 1) {
             flash('roles_msg', t('msg_role_preview_inactive'), 'alert alert-warning');
-            redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
+            redirect(url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]));
             return;
         }
 
         $targetNorm = RolePermission::normalizeRoleSlug((string)($target->role ?? 'user'));
         if ($targetNorm === 'superadmin' && !isSuperAdmin()) {
             flash('roles_msg', t('msg_role_preview_superadmin'), 'alert alert-danger');
-            redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
+            redirect(url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]));
             return;
         }
 
@@ -698,23 +698,23 @@ class RolesController extends Controller
         }
 
         flash('app_msg', t('msg_role_preview_started', ['name' => $target->name]), 'alert alert-info');
-        redirect('index.php?page=dashboard/index');
+        redirect(url('dashboard/index'));
     }
 
     public function stopPreview()
     {
         if (empty($_SESSION['impersonator']) || !is_array($_SESSION['impersonator'])) {
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
             return;
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=dashboard/index');
+            verify_csrf(url('dashboard/index'));
         }
 
         $orig        = $_SESSION['impersonator'];
@@ -745,6 +745,6 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_preview_ended'));
-        redirect('index.php?page=roles/index&tab=users&user_id=' . $previewedId);
+        redirect(url('roles/index', ['tab' => 'users', 'user_id' => $previewedId]));
     }
 }

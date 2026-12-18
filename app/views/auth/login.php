@@ -47,7 +47,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
       }
     ?>
 
-    <form action="index.php?page=login" method="post" autocomplete="on">
+    <form action="<?= url('login') ?>" method="post" autocomplete="on">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
       <!-- البريد الإلكتروني -->
@@ -96,7 +96,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
 
     <div class="login-divider"><?= t('login.portal') ?></div>
     <p class="login-help-note">
-      <?= t('login.no_account') ?> <a href="index.php?page=register" class="fw-bold text-decoration-none"><?= t('login.register') ?></a>
+      <?= t('login.no_account') ?> <a href="<?= url('register') ?>" class="fw-bold text-decoration-none"><?= t('login.register') ?></a>
     </p>
 
   </div>
