@@ -14,18 +14,36 @@ if (!function_exists('siteName') && defined('APPROOT') && is_file(APPROOT . '/he
 if (!function_exists('announcementData') && defined('APPROOT') && is_file(APPROOT . '/helpers/settings_suite_helper.php')) {
   require_once APPROOT . '/helpers/settings_suite_helper.php';
 }
-$siteNameText = function_exists('siteName') ? siteName() : 'رَفد';
-$siteLogoUrl  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
-$siteLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
+// الهوية والصلاحيات محسوبة داخل try: أي خطأ بيانات/استضافة هنا
+// ما يقتل الصفحة قبل ما يبدأ المحتوى (الفراغ الصامت بالاستضافة).
+$siteNameText = 'رَفد';
+$siteLogoUrl  = null;
+$siteLogoIsDefault = false;
+$orgNameText = null;
+try {
+  $siteNameText = function_exists('siteName') ? siteName() : 'رَفد';
+  $siteLogoUrl  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
+  $siteLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
+  $orgNameText = (function_exists('hasCustomOrgName') && hasCustomOrgName() && function_exists('orgName'))
+    ? orgName() : null;
+} catch (Throwable $e) {
+  error_log('[header identity] ' . $e->getMessage());
+}
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
-$logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
+$logged = false;
+try { $logged = function_exists('isLoggedIn') ? isLoggedIn() : false; }
+catch (Throwable $e) { error_log('[header logged] ' . $e->getMessage()); }
 // صفحات الدخول/التسجيل مستقلة: بدون شريط علوي أو قائمة جانبية أو بحث أو حساب
 $authPageKey   = strtolower(trim((string)($_GET['page'] ?? '')));
 $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   'login', 'auth/login', 'users/login',
   'register', 'auth/register', 'users/register',
 ], true);
+$canAssets = $canTickets = $canSpareParts = $canLicenses = $canLabs = false;
+$canClassrooms = $canInspections = $canStocktake = $canImport = $canLocations = $canReports = false;
+$canUsers = $canSettings = $canRoles = $canBeneficiaries = false;
+try {
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
 $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
@@ -41,6 +59,9 @@ $canUsers      = $logged && (function_exists('can') ? can('users.view') : (funct
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
 $canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
+} catch (Throwable $e) {
+  error_log('[header permissions] ' . $e->getMessage());
+}
 
 // ===== Sidebar Badges (Global) =====
 if (!isset($openTicketsCount)) {
@@ -197,7 +218,10 @@ $defaultAvatarSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
 
 $topAvatarSrc = $hasAvatar ? $topAvatarWeb : $defaultAvatarSvg;
 
-$canRequestsNav = $logged && (function_exists('can') ? can('users.requests') : (function_exists('isSuperAdmin') && isSuperAdmin()));
+$canRequestsNav = false;
+try {
+  $canRequestsNav = $logged && (function_exists('can') ? can('users.requests') : (function_exists('isSuperAdmin') && isSuperAdmin()));
+} catch (Throwable $e) { error_log('[header requests] ' . $e->getMessage()); }
 $navPending = 0;
 if ($canRequestsNav) {
   try {
@@ -209,7 +233,10 @@ if ($canRequestsNav) {
 
 // ===== مجموعة الإدارة القابلة للطي في القائمة الجانبية =====
 $canRequests   = $canRequestsNav;
-$canActions    = $logged && (function_exists('can') ? can('reports.actions') : $canReports);
+$canActions = false;
+try {
+  $canActions = $logged && (function_exists('can') ? can('reports.actions') : $canReports);
+} catch (Throwable $e) { error_log('[header actions] ' . $e->getMessage()); }
 $showAdminMenu = $canUsers || $canRequests || $canRoles || $canActions || $canBeneficiaries;
 $adminMenuActive = $showAdminMenu && (
   (isActive('users') && !isActive('users/profile'))
@@ -402,8 +429,16 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
 <?php
   // شريط الإعلان العام + تنبيه خمول الجلسة
-  $announcement = ($logged && function_exists('announcementData')) ? announcementData() : null;
-  $idleMinutes  = $logged && function_exists('suiteSetting') ? (int)suiteSetting('session_idle_minutes', '0') : 0;
+  $announcement = null;
+  $idleMinutes  = 0;
+  try {
+    $announcement = ($logged && function_exists('announcementData')) ? announcementData() : null;
+    $idleMinutes  = $logged && function_exists('suiteSetting') ? (int)suiteSetting('session_idle_minutes', '0') : 0;
+  } catch (Throwable $e) {
+    error_log('[header announcement] ' . $e->getMessage());
+    $announcement = null;
+    $idleMinutes  = 0;
+  }
 ?>
 <?php if ($announcement) { ?>
   <div id="announcementBar" class="bg-info text-white py-2 px-3 shadow-sm no-print" style="position: sticky; top: 0; z-index: 1079; display:none;">
@@ -622,7 +657,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           <?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--panel' : 'brand-logo--custom-panel' ?>"><?php } else { ?><div class="dot"><i class="bi bi-snow"></i></div><?php } ?>
           <div class="txt">
             <div class="t1"><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></div>
-            <div class="t2"><?= htmlspecialchars((function_exists('hasCustomOrgName') && hasCustomOrgName()) ? orgName() : t('nav.university'), ENT_QUOTES, 'UTF-8') ?></div>
+            <div class="t2"><?= htmlspecialchars($orgNameText ?? t('nav.university'), ENT_QUOTES, 'UTF-8') ?></div>
           </div>
         </div>
 
@@ -941,7 +976,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                     }
                   }
                 } catch (Throwable $e) {
+                  // الجرس ما يقتل الصفحة أبداً: أي خطأ = بدون تنبيهات
+                  error_log('[header bell] ' . $e->getMessage());
                   $notifActive = false;
+                  $navAlerts   = [];
+                  $navUnread   = 0;
+                  $hasDanger   = false;
                 }
               ?>
 
@@ -1058,6 +1098,8 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
               <a class="btn btn-light border no-print topbar-home-btn" style="border-radius:14px;" href="<?= url('dashboard/index') ?>" title="<?= t('nav.back_dashboard') ?>">
                 <i class="bi bi-house"></i>
               </a>
+<!-- header-bell-done -->
+<?php if (php_sapi_name() !== 'cli') { @flush(); } ?>
             <?php endif; ?>
           </div>
         </div>

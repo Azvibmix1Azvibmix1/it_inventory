@@ -21,6 +21,12 @@ class Setting
             return;
         }
         $done = true;
+        // CREATE TABLE + COUNT بكل طلب ثقيل على الاستضافة المشتركة:
+        // بعد نجاح الفحص مرة، تخطاه ساعة داخل الجلسة.
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_settings_table_checked'] ?? 0)) < 3600) {
+            return;
+        }
         try {
             $sql = "CREATE TABLE IF NOT EXISTS `system_settings` (
                 `setting_key` VARCHAR(100) PRIMARY KEY,
@@ -32,6 +38,9 @@ class Setting
 
             $this->db->query("SELECT COUNT(*) AS cnt FROM `system_settings` WHERE setting_key <> 'rbac_schema_version'");
             if ((int)($this->db->single()->cnt ?? 0) > 0) {
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    $_SESSION['_settings_table_checked'] = time();
+                }
                 return;
             }
             $defaults = self::defaults();

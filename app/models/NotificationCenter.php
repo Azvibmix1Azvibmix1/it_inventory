@@ -40,6 +40,20 @@ class NotificationCenter
             return [];
         }
 
+        // كاش جلسة قصير لتنبيهات الجرس: حسابها 4 فحوص + اكتشاف مخطط
+        // بكل تحميل صفحة ثقيل على الاستضافة المشتركة وقد يقتل الصفحة
+        // بعد الترويسة. حالة القراءة تُحسب طازجة تحت، فالكاش للخام بس.
+        $cacheUid = (int)($_SESSION['user_id'] ?? 0);
+        if (!$forDigest && $cacheUid > 0 && session_status() === PHP_SESSION_ACTIVE) {
+            $cached = $_SESSION['_alerts_cache'] ?? null;
+            if (is_array($cached)
+                && (int)($cached['uid'] ?? 0) === $cacheUid
+                && (time() - (int)($cached['ts'] ?? 0)) < 60
+                && isset($cached['alerts']) && is_array($cached['alerts'])) {
+                return $this->withReadState($cached['alerts']);
+            }
+        }
+
         $alerts = [];
 
         if (($this->settings['notify_low_stock'] ?? '1') === '1'
@@ -63,7 +77,16 @@ class NotificationCenter
             $alerts = array_merge($alerts, $this->checkAssetsWarranty($days));
         }
 
-        // تعليم حالة القراءة للمستخدم الحالي
+        if (!$forDigest && $cacheUid > 0 && session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['_alerts_cache'] = ['ts' => time(), 'uid' => $cacheUid, 'alerts' => $alerts];
+        }
+
+        return $this->withReadState($alerts);
+    }
+
+    /** تعليم حالة القراءة والترتيب على تنبيهات خام (طازجة أو من الكاش) */
+    private function withReadState(array $alerts): array
+    {
         $uid = (int)($_SESSION['user_id'] ?? 0);
         if ($uid > 0 && $alerts) {
             $readKeys = $this->getReadKeys($uid);
@@ -131,9 +154,24 @@ class NotificationCenter
     {
         $out = [];
         try {
-            // اكتشاف اسم عمود العنوان تلقائياً
-            $this->db->query("SHOW COLUMNS FROM `tickets`");
-            $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+            // اكتشاف اسم عمود العنوان تلقائياً (مخطط الجدول نادراً يتغير:
+            // كاش جلسة ساعة بدل SHOW COLUMNS بكل تحميل صفحة)
+            $cols = null;
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $schemaCache = $_SESSION['_tickets_schema_cache'] ?? null;
+                if (is_array($schemaCache)
+                    && (time() - (int)($schemaCache['ts'] ?? 0)) < 3600
+                    && isset($schemaCache['cols']) && is_array($schemaCache['cols'])) {
+                    $cols = $schemaCache['cols'];
+                }
+            }
+            if ($cols === null) {
+                $this->db->query("SHOW COLUMNS FROM `tickets`");
+                $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    $_SESSION['_tickets_schema_cache'] = ['ts' => time(), 'cols' => $cols];
+                }
+            }
             $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
             $hasPrio  = in_array('priority', $cols, true);
 
@@ -313,13 +351,21 @@ class NotificationCenter
     /** مفاتيح الإشعارات المقروءة لمستخدم */
     public function getReadKeys(int $userId): array
     {
-        $this->ensureReadsTable();
+        // بدون CREATE TABLE بكل طلب: جرّب القراءة أول، وأنشئ الجدول
+        // بس لو فشلت (أول مرة)، ثم أعد المحاولة مرة وحدة.
         try {
             $this->db->query("SELECT alert_key FROM notification_reads WHERE user_id = :uid");
             $this->db->bind(':uid', $userId);
             return array_map(fn($r) => (string)$r->alert_key, $this->db->resultSet() ?: []);
         } catch (Throwable $e) {
-            return [];
+            try {
+                $this->ensureReadsTable();
+                $this->db->query("SELECT alert_key FROM notification_reads WHERE user_id = :uid");
+                $this->db->bind(':uid', $userId);
+                return array_map(fn($r) => (string)$r->alert_key, $this->db->resultSet() ?: []);
+            } catch (Throwable $e2) {
+                return [];
+            }
         }
     }
 
