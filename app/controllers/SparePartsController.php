@@ -80,8 +80,11 @@ class SparePartsController extends Controller
     return $part && $this->locationInScope((int)($part->location_id ?? 0) ?: null);
   }
 
-  private function denyOutOfScope(string $back = url('spareparts/index')): void
+  private function denyOutOfScope(string $back = ''): void
   {
+    if ($back === '') {
+      $back = url('spareparts/index');
+    }
     flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
     redirect($back);
     exit;

@@ -223,16 +223,16 @@ function syncSessionRole(bool $json = false)
  * ✅ صلاحيات عامة
  */
 
-function requireManageUsers($redirectTo = url('dashboard')): void {
-    requirePermission('users.manage', $redirectTo);
+function requireManageUsers($redirectTo = null): void {
+    requirePermission('users.manage', $redirectTo ?? url('dashboard'));
   }
 
-function requireUsersView($redirectTo = url('dashboard')) {
-  requirePermission('users.view', $redirectTo);
+function requireUsersView($redirectTo = null) {
+  requirePermission('users.view', $redirectTo ?? url('dashboard'));
 }
 
-function requireUsersManage($redirectTo = url('dashboard')) {
-  requirePermission('users.manage', $redirectTo);
+function requireUsersManage($redirectTo = null) {
+  requirePermission('users.manage', $redirectTo ?? url('dashboard'));
 }
 
 
@@ -307,12 +307,12 @@ function canManageLocation($locationId, $action = 'manage')
   }
 }
 
-function requireLocationPermission($locationId, $action = 'manage', $redirectTo = url('locations/index'))
+function requireLocationPermission($locationId, $action = 'manage', $redirectTo = null)
 {
   requireLogin();
   if (!canManageLocation($locationId, $action)) {
     flash('access_denied', 'ما عندك صلاحية تدير هالموقع', 'alert alert-danger');
-    redirect($redirectTo);
+    redirect($redirectTo ?? url('locations/index'));
   }
 }
 
@@ -340,12 +340,12 @@ function canAccessLocationsModule()
   }
 }
 
-function requireLocationsAccess($redirectTo = url('dashboard/index')) {
+function requireLocationsAccess($redirectTo = null) {
   requireLogin();
 
   if (!canAccessLocationsModule()) {
     flash('access_denied', 'ما عندك صلاحية تشوف صفحة المواقع', 'alert alert-danger');
-    redirect($redirectTo);
+    redirect($redirectTo ?? url('dashboard/index'));
   }
 }
 
@@ -413,7 +413,7 @@ function normalizeRole(?string $role): string
   return 'user';
 }
 
-function requirePermission($permissionOrRoles, $redirectTo = url('dashboard/index'))
+function requirePermission($permissionOrRoles, $redirectTo = '')
 {
   requireLogin();
   if (function_exists('syncSessionRole')) {
@@ -555,8 +555,11 @@ if (!function_exists('csrf_field')) {
 }
 
 if (!function_exists('verify_csrf')) {
-  function verify_csrf(string $redirectTo = url('dashboard/index')): void
+  function verify_csrf(string $redirectTo = ''): void
   {
+    if ($redirectTo === '') {
+      $redirectTo = url('dashboard/index');
+    }
     if (session_status() === PHP_SESSION_NONE) {
       secureSessionStart();
     }
