@@ -1,4 +1,4 @@
-<?php require_once '../app/views/layouts/header.php'; ?>
+<?php require_once APPROOT . '/views/layouts/header.php'; ?>
 <div class="col-md-6 offset-md-3">
     <div class="card">
         <div class="card-header bg-dark text-white"><?= t('inventory_start_title') ?></div>
@@ -18,4 +18,4 @@
         </div>
     </div>
 </div>
-<?php require_once '../app/views/layouts/footer.php'; ?>
+<?php require_once APPROOT . '/views/layouts/footer.php'; ?>

@@ -1,4 +1,4 @@
-<?php require_once '../app/views/layouts/header.php'; ?>
+<?php require_once APPROOT . '/views/layouts/header.php'; ?>
 <div class="card card-body">
     <h3><?= t('tickets_create_title') ?></h3>
     <form action="<?= url('tickets/add') ?>" method="post">
@@ -43,4 +43,4 @@
         <button type="submit" class="btn btn-primary"><?= t('tickets_create_submit') ?></button>
     </form>
 </div>
-<?php require_once '../app/views/layouts/footer.php'; ?>
+<?php require_once APPROOT . '/views/layouts/footer.php'; ?>

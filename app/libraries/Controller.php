@@ -4,13 +4,13 @@
  * وظيفته: تحميل الموديلات والواجهات
  */
 
-require_once '../app/helpers/session_helper.php';
+require_once (defined('APPROOT') ? APPROOT : dirname(__DIR__)) . '/helpers/session_helper.php';
 
 class Controller {
 
     // دالة تحميل الموديل
     public function model($model){
-        $path = '../app/models/' . $model . '.php';
+        $path = (defined('APPROOT') ? APPROOT : dirname(__DIR__)) . '/models/' . $model . '.php';
 
         if (file_exists($path)) {
             require_once $path;
@@ -23,7 +23,7 @@ class Controller {
 
     // دالة تحميل الواجهة (View)
     public function view($view, $data = []){
-        $path = '../app/views/' . $view . '.php';
+        $path = (defined('APPROOT') ? APPROOT : dirname(__DIR__)) . '/views/' . $view . '.php';
 
         if (file_exists($path)) {
             // نخلي البيانات متاحة داخل الملف كـ $data

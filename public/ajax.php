@@ -1,13 +1,13 @@
 <?php
 // public/ajax.php
-require_once '../app/config/config.php';
-require_once '../app/helpers/session_helper.php';
-require_once '../app/helpers/url_helper.php';
-require_once '../app/libraries/Database.php';
+require_once dirname(__DIR__) . '/app/config/config.php';
+require_once dirname(__DIR__) . '/app/helpers/session_helper.php';
+require_once dirname(__DIR__) . '/app/helpers/url_helper.php';
+require_once dirname(__DIR__) . '/app/libraries/Database.php';
 if (!defined('APPROOT')) define('APPROOT', dirname(__DIR__) . '/app');
-require_once '../app/helpers/rate_limit_helper.php';
-require_once '../app/helpers/rbac_helper.php';
-require_once '../app/helpers/department_scope_helper.php';
+require_once dirname(__DIR__) . '/app/helpers/rate_limit_helper.php';
+require_once dirname(__DIR__) . '/app/helpers/rbac_helper.php';
+require_once dirname(__DIR__) . '/app/helpers/department_scope_helper.php';
 
 if (!isLoggedIn()) {
     http_response_code(401);

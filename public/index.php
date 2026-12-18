@@ -61,6 +61,10 @@ register_shutdown_function(static function (): void {
   if (!headers_sent()) {
     http_response_code(500);
   }
+  // فرّغ أي تخزين إخراج باقي عشان الترويسة/المحتوى المرسل ما يضيع
+  while (ob_get_level() > 0) {
+    if (!@ob_end_flush()) break;
+  }
   echo '<div style="margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif">'
     . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.'
     . '</div>';
@@ -145,14 +149,12 @@ if (isset($_GET['page']) && is_string($_GET['page'])) {
   }
 }
 
-// تحويل روابط index.php?page=... القديمة وقت الإخراج (HTML/JSON فقط،
-// وملفات التصدير والتنزيل مستثناة داخل الدالة وبفحص المسار هنا)
-if (function_exists('rewriteLegacyUrlsInOutput') && prettyUrlsEnabled() && php_sapi_name() !== 'cli') {
-  $outRoute = strtolower(trim((string)($_GET['page'] ?? ''), '/'));
-  if (!preg_match('#(export|download|attachment|official_photo|template)#', $outRoute)) {
-    ob_start('rewriteLegacyUrlsInOutput');
-  }
-}
+// ملاحظة: لا تخزين إخراج (output buffering) لتحويل الروابط القديمة.
+// الروابط داخل الموقع صارت نظيفة أصلاً (url()/absoluteUrl())، والرابط
+// القديم GET يتحوّل 301 فوق. تخزين الصفحة كاملة في الذاكرة كان يعرّض
+// الاستضافة المشتركة لفراغ/اقتطاع المحتوى بعد الترويسة عند أي خطأ أو
+// حد ذاكرة/وقت، ويمنع العرض التدريجي. rewriteLegacyUrlsInOutput باقية
+// في url_helper لأي استخدام صريح، لكن ما عادت تلف كل صفحة.
 
 // -------------------------
 // Read-Only Guard during Impersonation (حارس القراءة فقط أثناء المعاينة)

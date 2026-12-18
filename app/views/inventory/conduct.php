@@ -1,4 +1,4 @@
-<?php require_once '../app/views/layouts/header.php'; ?>
+<?php require_once APPROOT . '/views/layouts/header.php'; ?>
 
 <h2><?= t('inventory_ongoing_title') ?></h2>
 <?php flash('inv_msg'); ?>
@@ -38,4 +38,4 @@
     </div>
 </form>
 
-<?php require_once '../app/views/layouts/footer.php'; ?>
+<?php require_once APPROOT . '/views/layouts/footer.php'; ?>
