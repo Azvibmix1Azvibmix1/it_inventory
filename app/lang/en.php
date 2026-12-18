@@ -3028,4 +3028,237 @@ return [
     'tour_tickets_followup_body' => 'This button gathers open tickets that have not been updated for a while, so none get forgotten.',
     'tour_tickets_badge_title' => 'The Needs follow-up badge',
     'tour_tickets_badge_body' => 'A ticket with this badge has gone a while without an update and needs someone to check it.',
+
+    // صفحة المساعدة حسب الدور (help_helper)
+    'help_sub_admin' => 'Admin guide: users, permissions, settings and reports, plus every section you can reach.',
+    'help_sub_classrooms' => 'Your classrooms guide: readiness, QR stickers, tours and teacher reports.',
+    'help_sub_labs' => 'Your labs guide: census import, device types, tours and lab tickets.',
+    'help_sub_technician' => 'Your tickets guide: picking up work, follow-up, escalation and paper print.',
+    'help_sub_store' => 'Your assets and spare parts guide: adding, custody, issuing and receiving.',
+    'help_sub_general' => 'A quick guide to the main things you need in the system, step by step.',
+    'help_search_placeholder' => 'Search help… e.g. barcode, import, tour',
+    'help_sections_title' => 'Your sections',
+    'help_tasks_title' => 'Your top tasks, step by step',
+    'help_faq_title' => 'Common questions',
+    'help_tours_title' => 'Guided tour',
+    'help_tours_body' => 'Want the walkthrough on the page itself? Pick a page and its tour starts right away.',
+    'help_contact_title' => 'Still need help?',
+    'help_contact_body' => 'Contact the system admin, or open a ticket and it reaches them right away.',
+    'help_contact_email' => 'Email the system admin',
+    'help_contact_ticket' => 'Open a ticket',
+    'help_go' => 'Open page',
+    'help_no_results' => 'Nothing matches your search. Try another word, or clear the search to see everything.',
+    'help_tour_dashboard' => 'Dashboard tour',
+    'help_tour_catalog' => 'Device types tour',
+    'help_tour_labs' => 'Labs tour',
+    'help_tour_classrooms' => 'Classrooms tour',
+    'help_tour_tickets' => 'Tickets tour',
+    'help_sec_general_title' => 'Getting started & dashboard',
+    'help_sec_general_body' => 'Your dashboard is built around your job: your counts, alerts and quick actions. Global search at the top (Ctrl+K) finds any device, lab or ticket fast.',
+    'help_sec_classrooms_title' => 'Classrooms',
+    'help_sec_classrooms_body' => 'Each classroom lists its equipment — teacher computer, board, projector, chairs and more — with a clear readiness percentage. Print QR stickers here and open a ticket on any faulty item.',
+    'help_sec_beneficiaries_title' => 'Beneficiaries',
+    'help_sec_beneficiaries_body' => 'Teachers who reported by QR are saved here with name, number and report count — no account, no permissions. You can block any number sending fake reports.',
+    'help_sec_labs_title' => 'Labs',
+    'help_sec_labs_body' => 'Labs are grouped by campus, each with device groups, counts and specs. Import the full census file, adjust counts in one click, and export back in census format.',
+    'help_sec_device_types_title' => 'Device types & specs',
+    'help_sec_device_types_body' => 'Each device type is written once and linked to lab, classroom and custody devices. See where a type is used, its strength tier, and merge similar types.',
+    'help_sec_inspections_title' => 'Field tours',
+    'help_sec_inspections_body' => 'Periodic inspection of labs and classrooms under your name: pick campus and building, check each item, and results update the room status. Faulty items can raise tickets automatically.',
+    'help_sec_tickets_title' => 'Tickets',
+    'help_sec_tickets_body' => 'All your section tickets in one place: open, assign, track, and print on paper for the technician. Tickets left untouched get a "needs follow-up" badge.',
+    'help_sec_assets_title' => 'Devices & custody',
+    'help_sec_assets_body' => 'Every device with its serial, location, custodian and warranty status. Add devices, transfer custody, and print asset labels here.',
+    'help_sec_spare_parts_title' => 'Spare parts',
+    'help_sec_spare_parts_body' => 'Part stock, quantities, and issue/receive movements. Parts running low raise an alert before they run out.',
+    'help_sec_import_title' => 'Excel import',
+    'help_sec_import_body' => 'Upload an Excel file and the system matches columns itself, even in a different order, with a preview before saving so nothing wrong slips in.',
+    'help_sec_locations_title' => 'Locations & campuses',
+    'help_sec_locations_body' => 'The campus, building, lab and classroom hierarchy. Location says where a device is, and staff access can be limited to certain locations.',
+    'help_sec_reports_title' => 'Reports & official letters',
+    'help_sec_reports_body' => 'Ready reports for print and export, plus official letters built with a step wizard that pulls in labs, classrooms and completed tickets.',
+    'help_sec_actions_title' => 'Activity log',
+    'help_sec_actions_body' => 'Every action is recorded: who did it, when, before and after. Shown as a clear timeline, filterable by employee, section and period.',
+    'help_sec_users_title' => 'Users',
+    'help_sec_users_body' => 'Staff accounts, roles and status, plus new registration requests. Each user card gathers permissions, custody, tickets and recent activity.',
+    'help_sec_roles_title' => 'Roles & permissions',
+    'help_sec_roles_body' => 'A permission matrix per role, with per-user exceptions and location scope. Classrooms and labs managers are isolated from each other in tickets and reports.',
+    'help_sec_settings_title' => 'Settings',
+    'help_sec_settings_body' => 'Site name and logo, maintenance mode, announcement bar, follow-up and delay alerts, backups, and QR report entry method.',
+    'help_task_qr_sticker_title' => 'Print a classroom QR sticker',
+    'help_task_qr_sticker_steps' => 'Open Classrooms and choose "QR stickers"
+Pick one classroom or all filtered classrooms
+Print the sticker and place it by the classroom door
+Scan it with your phone to confirm it opens the report page',
+    'help_task_room_tour_title' => 'Run a classroom inspection tour',
+    'help_task_room_tour_steps' => 'From "Field tours" start a new tour and pick classrooms, campus and building
+Mark each item: working, needs maintenance, missing, or damaged
+Save progress anytime and continue the same tour later
+On finish, enable automatic tickets if you want them',
+    'help_task_qr_ticket_title' => 'Handle a teacher QR report',
+    'help_task_qr_ticket_steps' => 'QR reports land straight in the classrooms department, with the teacher name and number
+Open the ticket to see the classroom, problem and photo if any
+Assign it to a technician or handle it yourself and update its status
+Close it when done; the teacher sees the update in their reports',
+    'help_task_room_readiness_title' => 'Check classroom readiness and shortages',
+    'help_task_room_readiness_steps' => 'Open Classrooms and filter "needs follow-up" to see only incomplete rooms
+Press "Details" on any classroom to see its items and each item status
+Open a ticket on a faulty item from the same place
+After fixing, update the item status and readiness goes up',
+    'help_task_room_report_title' => 'Create an official classrooms report',
+    'help_task_room_report_steps' => 'From Reports open "Official reports" and start a new report
+Pick the letter type and select the included classrooms
+Pull in completed tickets so their work is written into the report
+Review the preview, save, then print A4 ready for signing',
+    'help_task_census_import_title' => 'Import the labs census file',
+    'help_task_census_import_steps' => 'Open Labs and choose Excel import
+Upload the census file; the system reads campus sheets itself
+Review the preview: how many labs, groups and devices
+Save the import; re-importing updates instead of duplicating',
+    'help_task_lab_group_title' => 'Edit lab devices',
+    'help_task_lab_group_steps' => 'Open the lab, or press "Details" on the same page
+Each device group has a count, type and specs
+Raise or lower the count with + and −, or add a new group
+Pick the device type from the catalog so specs fill in ready',
+    'help_task_type_merge_title' => 'Merge similar device types',
+    'help_task_type_merge_steps' => 'Open "Device types & specs" from the Assets page
+The system suggests similar types; read the warning before merging
+The surviving type is the one with most devices, keeping its specs
+Merging cannot be undone, so make sure the specs truly match',
+    'help_task_lab_tour_title' => 'Run a labs inspection tour',
+    'help_task_lab_tour_steps' => 'From "Field tours" start a tour and pick labs and campus
+Check devices, screens, network and the rest of the items
+Save progress and continue whenever you like
+On finish, faulty items can raise tickets automatically',
+    'help_task_old_devices_title' => 'Find where the old devices are',
+    'help_task_old_devices_steps' => 'Open the distribution map from "Device types & specs"
+Each campus is a square with its count and old-device share in color
+Click a campus to see its labs and device types
+Red means most devices are old and need upgrading first',
+    'help_task_ticket_handle_title' => 'Pick up a ticket and work on it',
+    'help_task_ticket_handle_steps' => 'Open Tickets and filter "unassigned" or your tickets
+Open the ticket to see place, problem and photos
+Set status to "in progress" so everyone knows you started
+After fixing, write what you did and close the ticket',
+    'help_task_ticket_followup_title' => 'Review tickets needing follow-up',
+    'help_task_ticket_followup_steps' => 'The "needs follow-up" button gathers tickets untouched for a while
+Open the oldest first and update its status or add a comment
+If it is stuck with someone, reassign or escalate it
+The red badge clears as soon as the ticket is updated',
+    'help_task_ticket_print_title' => 'Print a paper ticket for the technician',
+    'help_task_ticket_print_steps' => 'Open the ticket and press "Paper print"
+You get one A4 sheet: problem, place, reporter and number
+It has place checkboxes, note lines and signature fields
+Hand it to the technician; the QR at the bottom opens the ticket',
+    'help_task_ticket_escalate_title' => 'Assign or escalate a ticket',
+    'help_task_ticket_escalate_steps' => 'Open the ticket and pick the assignee from the list
+If it is not your section specialty, escalate to the right department
+A lab ticket cannot escalate to classrooms, and vice versa
+The new assignee gets a notification right away',
+    'help_task_ticket_photo_title' => 'Attach a photo and update the ticket',
+    'help_task_ticket_photo_steps' => 'Open the ticket and go to attachments and updates
+Upload a fault photo or an after-fix photo
+Write a short update explaining what happened
+Updating resets the "needs follow-up" counter',
+    'help_task_asset_add_title' => 'Add a new device',
+    'help_task_asset_add_steps' => 'From Assets choose "Add device"
+Pick its type from the catalog so specs fill in ready
+Enter serial, location and warranty status
+Save, and the device appears in search and reports',
+    'help_task_asset_custody_title' => 'Transfer device custody',
+    'help_task_asset_custody_steps' => 'Open the device from the assets list
+Choose "Assign custody" and pick the receiving employee
+The transfer is recorded in the activity log with who and when
+All of an employee custody shows on their card',
+    'help_task_part_adjust_title' => 'Issue or receive a spare part',
+    'help_task_part_adjust_steps' => 'Open Spare parts and pick the part
+"Issue" lowers quantity and "receive" raises it, with a reason
+Every movement is kept in the part history
+Dropping below the minimum raises an alert',
+    'help_task_part_low_title' => 'Review parts running low',
+    'help_task_part_low_steps' => 'Bell alerts show parts below their minimum
+Open Spare parts and sort by lowest quantity
+Order more before the part runs out
+Adjust each part minimum to match its usage',
+    'help_task_asset_labels_title' => 'Print asset labels',
+    'help_task_asset_labels_steps' => 'From Assets choose label printing
+Pick devices or print the whole filtered list
+The label carries asset number, serial and barcode
+Stick it on the device to speed up stocktake and search',
+    'help_task_user_add_title' => 'Add a user and set their role',
+    'help_task_user_add_steps' => 'From Users choose add, or approve a pending registration
+Pick the role: classrooms manager, labs manager, technician, and others
+The role decides what they see and can do right away
+For a one-person exception, set it from their card',
+    'help_task_role_perms_title' => 'Edit role permissions',
+    'help_task_role_perms_steps' => 'Open "Roles & permissions" and pick the role
+Tick the permissions you want; view enables itself with any action
+Save, and it applies to everyone with that role
+If something breaks, "restore defaults" brings the role back',
+    'help_task_settings_tune_title' => 'Tune system settings',
+    'help_task_settings_tune_steps' => 'In Settings you can change site name, logo and announcement bar
+Follow-up alert: after how many days a ticket needs follow-up
+Maintenance mode stops the site for everyone except super admin
+QR entry: WhatsApp for demo, or university email code for production',
+    'help_task_official_report_title' => 'Create a full official report',
+    'help_task_official_report_steps' => 'From Reports open "Official reports" and start the step wizard
+Pick the letter type and included labs or classrooms
+Pull in completed tickets, achievement photos and the team
+Review the preview, save, and print ready A4',
+    'help_task_backup_title' => 'Take a backup',
+    'help_task_backup_steps' => 'Daily automatic backup runs from Settings
+Create a manual backup before any big change
+Download it and keep it outside the hosting
+Restore through phpMyAdmin when needed',
+    'help_task_ticket_open_title' => 'Open a new ticket',
+    'help_task_ticket_open_steps' => 'From Tickets choose "New ticket"
+Pick the place — lab or classroom — and describe the problem
+Attach a photo if you can; it speeds things up a lot
+Submit, and you get the ticket number to track it',
+    'help_task_ticket_track_title' => 'Track your ticket',
+    'help_task_ticket_track_steps' => 'Open Tickets to see your tickets and each status
+"In progress" means the technician started
+Open the ticket for updates and comments
+If it is late, add a comment and the assignee gets it',
+    'help_task_global_search_title' => 'Search anything fast',
+    'help_task_global_search_steps' => 'Press Ctrl+K on any page, or the search icon at the top
+Type a device, lab, classroom name or ticket number
+Results show type and place right away
+Click a result to jump straight to its page',
+    'help_task_profile_prefs_title' => 'Change language or dark mode',
+    'help_task_profile_prefs_steps' => 'Open your profile from your name in the menu
+The "Preferences" card holds language and dark mode
+The change is saved to your account only
+The same page lets you change password and photo',
+    'help_task_tour_replay_title' => 'Replay the guided tour',
+    'help_task_tour_replay_steps' => 'The help page "Guided tour" section has page buttons
+Pick a page and its tour starts step by step
+Skip or exit anytime with Esc
+The tour also appears by itself on your first visit to each page',
+    'help_faq_qr_sticker_q' => 'How do I print a classroom QR sticker?',
+    'help_faq_qr_sticker_a' => 'From Classrooms choose "QR stickers", pick the classroom and print. The link does not need to be written under it — it is inside the QR itself. Place it by the door and test-scan it first.',
+    'help_faq_other_dept_q' => 'Why can I not see the other department tickets?',
+    'help_faq_other_dept_a' => 'Tickets are isolated by department: the classrooms manager sees classroom and QR tickets only, the labs manager sees lab tickets only. Manager and super admin see everything. Ask the system admin if you need wider access.',
+    'help_faq_census_import_q' => 'How do I import the census file?',
+    'help_faq_census_import_a' => 'From Labs choose Excel import and upload the census file. The system reads campus sheets and previews counts before saving. Re-importing the same file updates data instead of duplicating it.',
+    'help_faq_ticket_open_q' => 'How do I open a ticket?',
+    'help_faq_ticket_open_a' => 'From Tickets choose "New ticket", pick the lab or classroom, and describe the problem briefly. You can select several places in one ticket and attach a fault photo. You get the ticket number after submitting.',
+    'help_faq_tour_q' => 'How do I run an inspection tour?',
+    'help_faq_tour_a' => 'From "Field tours" start a tour under your name and pick type, campus and building. Check each item and save progress anytime. Finishing updates classroom status, and faulty items can raise tickets automatically.',
+    'help_faq_ticket_print_q' => 'How do I print a paper ticket?',
+    'help_faq_ticket_print_a' => 'Open the ticket and press "Paper print". You get one clear A4 sheet with problem, place, reporter and number, plus checkboxes, note lines and signatures. Do not print the ticket page itself from the browser; it comes out garbled.',
+    'help_faq_followup_badge_q' => 'What does the "needs follow-up" badge mean?',
+    'help_faq_followup_badge_a' => 'The ticket is open and has had no update for a while; the admin sets that period in Settings (3 days by default). Open the ticket and update it or comment, and the badge clears.',
+    'help_faq_readiness_q' => 'How is classroom readiness calculated?',
+    'help_faq_readiness_a' => 'By items, not quantities: every equipment item has equal weight, so student chairs cannot hide a missing projector. Tour-only items like cleanliness, AC and lighting are checked but excluded from the percentage.',
+    'help_faq_beneficiary_block_q' => 'How do I block a number sending fake reports?',
+    'help_faq_beneficiary_block_a' => 'From Beneficiaries open the person card and press block. They can no longer enter or submit, even with an already open page. Unblock works the same way.',
+    'help_faq_type_merge_q' => 'I merged two types by mistake. Can I undo?',
+    'help_faq_type_merge_a' => 'Merging cannot be undone: the surviving type keeps its specs, the other is deleted and its devices take the survivor specs. Read the warning before merging; if it already happened, edit the survivor specs manually or restore a backup.',
+    'help_faq_role_defaults_q' => 'How do I restore a role to its defaults?',
+    'help_faq_role_defaults_a' => 'From "Roles & permissions" pick the role and press "Restore default permissions". The role returns to how it started — classrooms manager 12 permissions, labs manager 16. Custom roles have no defaults.',
+    'help_faq_lang_dark_q' => 'How do I change language or dark mode?',
+    'help_faq_lang_dark_a' => 'From your profile, the "Preferences" card. Arabic keeps the menu on the right, English flips it left. The change affects your account only.',
+    'help_faq_no_access_q' => 'A page will not open or a button is missing. What now?',
+    'help_faq_no_access_a' => 'Your permissions probably do not cover that section, and the system hides what you cannot reach. Make sure you are signed in with the right account, and if your job needs it, ask the system admin naming the exact page.',
 ];

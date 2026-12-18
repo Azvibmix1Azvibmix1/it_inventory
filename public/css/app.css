@@ -3290,3 +3290,38 @@ body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
   .guided-tour-blocker, .guided-tour-spotlight,
   .guided-tour-tooltip, .guided-tour-replay { display: none !important; }
 }
+
+/* صفحة المساعدة حسب الدور */
+.help-group-title { font-size: 1.05rem; font-weight: 800; margin-bottom: 12px; }
+.help-icon {
+  width: 38px; height: 38px; flex: 0 0 38px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 12px; font-size: 1.05rem;
+  background: var(--surface-sub); color: var(--bs-primary, #0d6efd);
+  border: 1px solid var(--border);
+}
+.help-details { border-bottom: 1px solid var(--border); }
+.help-details:last-child { border-bottom: 0; }
+.help-details > summary {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 18px; cursor: pointer; list-style: none; min-height: 52px;
+}
+.help-details > summary::-webkit-details-marker { display: none; }
+.help-details > summary:focus-visible {
+  outline: 2px solid var(--bs-primary, #0d6efd); outline-offset: -2px;
+}
+.help-chevron { margin-inline-start: auto; color: var(--muted); transition: transform .2s; }
+.help-details[open] .help-chevron { transform: rotate(180deg); }
+.help-details-body { padding: 0 18px 16px; }
+.help-step-num {
+  width: 26px; height: 26px; flex: 0 0 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; font-size: .85rem; font-weight: 800;
+  background: var(--bs-primary, #0d6efd); color: #fff;
+}
+.help-steps { margin: 0 0 12px; padding-inline-start: 22px; line-height: 1.9; }
+.help-steps li { margin-bottom: 2px; }
+@media (max-width: 575.98px) {
+  .help-details > summary { padding: 12px 14px; }
+  .help-details-body { padding: 0 14px 14px; }
+}
