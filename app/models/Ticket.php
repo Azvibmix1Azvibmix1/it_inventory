@@ -609,6 +609,109 @@ class Ticket
             . " OR {$ownExpr}) " . $departmentScope;
     }
 
+    /** أيام تنبيه المتابعة من الإعدادات (افتراضي 3، 1..90) */
+    public function followupDays(): int
+    {
+        return function_exists('followupAlertDays') ? followupAlertDays() : 3;
+    }
+
+    /**
+     * تعبير آخر نشاط على البلاغ (alias t): الأحدث من updated_at وcreated_at.
+     * updated_at يرتفع مع التعليق/الحالة/الإسناد/المرفق/تعليم مكان كمنجز،
+     * فهو أفضل حقل موجود لمعنى «ما تحدث». يطابق ticketLastActivityAt.
+     */
+    private function followupLastActivitySql(): string
+    {
+        return "GREATEST(COALESCE(NULLIF(t.updated_at, '0000-00-00 00:00:00'), t.created_at, '1970-01-01 00:00:00'),"
+            . " COALESCE(t.created_at, '1970-01-01 00:00:00'))";
+    }
+
+    /**
+     * شرط «يحتاج متابعة»: مفتوح (مو مغلق/محلول) وآخر تحديث من N يوم
+     * أو أكثر (الحد شامل: قبل N يوم بالضبط يدخل). يطابق ticketNeedsFollowup.
+     */
+    private function followupStaleSql(array &$binds, string $prefix): string
+    {
+        $key = ':' . $prefix . '_followup_days';
+        $binds[$key] = $this->followupDays();
+        return " AND LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')"
+            . " AND {$this->followupLastActivitySql()} <= DATE_SUB(NOW(), INTERVAL {$key} DAY) ";
+    }
+
+    /**
+     * لمن يخص تنبيه المتابعة؟ مسؤول قسم: كل قسمه (العزل يقيّد أصلاً،
+     * بما فيه غير المسند وبلاغات الباركود)؛ مدير/مشرف: الكل؛
+     * غيرهم: المسند له فقط. يطابق ticketFollowupRelevantToMe.
+     */
+    private function followupRelevanceSql(array &$binds, string $prefix): string
+    {
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return ' AND 1=0 ';
+        }
+        if (function_exists('departmentScopeSection') && departmentScopeSection() !== null) {
+            return '';
+        }
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+        if (in_array($role, ['manager', 'super_admin', 'superadmin'], true)
+            || (function_exists('isManager') && isManager())) {
+            return '';
+        }
+        $key = ':' . $prefix . '_followup_uid';
+        $binds[$key] = $uid;
+        return " AND t.assigned_to = {$key} ";
+    }
+
+    /**
+     * بلاغات تحتاج متابعة وتخص المستخدم الحالي، الأقدم تحديثاً أولاً.
+     * تمر بنطاق المواقع + عزل القسم (buildRbacScopeSql) ثم قاعدة
+     * الصلة، فتطابق عدد اللوحة وفلتر القائمة. $forDigest لملخص البريد:
+     * كل البلاغات الراكدة بدون نطاق مستخدم (يروح لبريد الإدارة المهيأ).
+     */
+    public function getFollowupTickets(int $limit = 25, bool $forDigest = false): array
+    {
+        $binds = [];
+        $scope = $forDigest ? '' : $this->buildRbacScopeSql($binds, 'rb_fu');
+        $stale = $this->followupStaleSql($binds, 'fu');
+        $relevance = $forDigest ? '' : $this->followupRelevanceSql($binds, 'fu');
+        $last = $this->followupLastActivitySql();
+        $sql = "SELECT t.id, t.subject, t.status, t.assigned_to, t.created_at, t.updated_at,"
+            . " {$last} AS last_activity, DATEDIFF(NOW(), {$last}) AS days_stale"
+            . " FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id"
+            . " WHERE 1=1 {$scope} {$stale} {$relevance}"
+            . " ORDER BY last_activity ASC LIMIT " . max(1, min(100, $limit));
+        try {
+            $this->db->query($sql);
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Ticket::getFollowupTickets] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** عدد بلاغات المتابعة اللي تخص المستخدم الحالي (نفس شروط القائمة) */
+    public function countFollowupTickets(): int
+    {
+        $binds = [];
+        $scope = $this->buildRbacScopeSql($binds, 'rb_fuc');
+        $stale = $this->followupStaleSql($binds, 'fuc');
+        $relevance = $this->followupRelevanceSql($binds, 'fuc');
+        try {
+            $this->db->query("SELECT COUNT(DISTINCT t.id) AS cnt FROM tickets t"
+                . " LEFT JOIN assets a ON t.asset_id = a.id"
+                . " WHERE 1=1 {$scope} {$stale} {$relevance}");
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $row = $this->db->single();
+            return (int)($row->cnt ?? 0);
+        } catch (Throwable $e) {
+            error_log('[Ticket::countFollowupTickets] ' . $e->getMessage());
+            return 0;
+        }
+    }
+
     /**
      * هل أي مكان مرتبط بهذه التذكرة (ticket_places أو lab_id/classroom_id)
      * داخل نطاق مواقع المستخدم الحالي؟ للفحص الإضافي عند فتح تذكرة واحدة.
@@ -759,6 +862,15 @@ class Ticket
         if (!empty($filters['assigned_to']) && (int)$filters['assigned_to'] > 0) {
             $where[] = "t.assigned_to = :assigned_to";
             $binds[':assigned_to'] = (int)$filters['assigned_to'];
+        }
+
+        // فلتر «بلاغات تحتاج متابعة»: راكدة + تخص المستخدم الحالي،
+        // بنفس شروط الجرس واللوحة عشان العدد يطابق أينما شافه.
+        if (!empty($filters['followup'])) {
+            // الشروط ترجع مبدوءة بـ AND؛ نشيل أولها لتدخل ضمن قائمة الشروط
+            $cond = trim($this->followupStaleSql($binds, 'flt')
+                . $this->followupRelevanceSql($binds, 'flt'));
+            $where[] = '(' . preg_replace('/^AND\s+/i', '', $cond) . ')';
         }
 
         if (!empty($where)) {

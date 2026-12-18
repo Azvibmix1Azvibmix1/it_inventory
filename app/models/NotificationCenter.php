@@ -52,6 +52,11 @@ class NotificationCenter
             $alerts = array_merge($alerts, $this->checkTicketsSla());
         }
 
+        if (($this->settings['notify_followup'] ?? '1') === '1'
+            && $this->canSeeAlerts('tickets.view', $forDigest)) {
+            $alerts = array_merge($alerts, $this->checkTicketsFollowup($forDigest));
+        }
+
         if (($this->settings['notify_warranty'] ?? '1') === '1'
             && $this->canSeeAlerts('assets.view', $forDigest)) {
             $days = max(1, (int)($this->settings['warranty_days'] ?? 30));
@@ -203,7 +208,50 @@ class NotificationCenter
     }
 
     /**
-     * 3) فحص الأجهزة التي انتهى ضمانها أو سينتهي خلال X يوم
+     * 3) بلاغات مفتوحة ما تحدثت من أيام (تنبيه متابعة المسؤول).
+     * تنبيهات محسوبة من الحالة مثل SLA: ما تنشأ صفوف جديدة كل تحميل،
+     * والمفتاح ثابت لكل بلاغ فحالة القراءة ما تتكرر. النطاق والصلة
+     * (قسم/مواقع/مسند لي/مدير) داخل Ticket::getFollowupTickets.
+     * إذا مضى ضعف المدة يصير التنبيه danger ويظهر غير مقروء من جديد
+     * لأن مفتاح القراءة يشمل المستوى.
+     */
+    private function checkTicketsFollowup(bool $forDigest = false): array
+    {
+        $out = [];
+        try {
+            if (!class_exists('Ticket') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Ticket.php')) {
+                require_once APPROOT . '/models/Ticket.php';
+            }
+            if (!class_exists('Ticket')) {
+                return [];
+            }
+            $days = function_exists('followupAlertDays')
+                ? followupAlertDays($this->settings) : 3;
+            $rows = (new Ticket())->getFollowupTickets(25, $forDigest);
+            foreach ((array)$rows as $t) {
+                $stale = max($days, (int)($t->days_stale ?? $days));
+                $out[] = [
+                    'key'      => 'ticket_followup_' . $t->id,
+                    'category' => function_exists('t') ? t('tickets_followup_title') : 'بلاغات تحتاج متابعة',
+                    'level'    => $stale >= $days * 2 ? 'danger' : 'warning',
+                    'icon'     => 'bi-hourglass-split',
+                    'title'    => (function_exists('t')
+                        ? t('tickets_followup_alert_title', ['id' => (int)$t->id])
+                        : 'يحتاج متابعة: بلاغ #' . (int)$t->id),
+                    'message'  => trim((string)($t->subject ?? '')) . ' — '
+                        . (function_exists('t')
+                            ? t('tickets_followup_alert_message', ['days' => $stale])
+                            : "ما تحدث من {$stale} يوم"),
+                    'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /**
+     * 4) فحص الأجهزة التي انتهى ضمانها أو سينتهي خلال X يوم
      */
     private function checkAssetsWarranty(int $days): array
     {

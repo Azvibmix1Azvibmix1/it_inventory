@@ -456,6 +456,7 @@ class TicketsController extends Controller
             'lab_id'      => (int)($_GET['lab_id'] ?? 0),
             'classroom_id'=> (int)($_GET['classroom_id'] ?? 0),
             'place_type'  => in_array(($_GET['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_GET['place_type'] : '',
+            'followup'    => (($_GET['followup'] ?? '') === '1') ? 1 : 0,
         ];
 
         $teams = method_exists($this->ticketModel, 'getDistinctTeams')
@@ -529,6 +530,9 @@ class TicketsController extends Controller
             'clear_draft'=> $clearDraft,
             'tickets'    => $tickets,
             'filters'    => $filters,
+            'followup_days'  => function_exists('followupAlertDays') ? followupAlertDays() : 3,
+            'followup_count' => method_exists($this->ticketModel, 'countFollowupTickets')
+                ? $this->ticketModel->countFollowupTickets() : 0,
             'teams'      => $teams,
             'users'      => $usersForFilter,
             'pagination' => [

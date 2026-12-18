@@ -87,6 +87,9 @@ $assTo    = (string)($filters['assigned_to'] ?? ($_GET['assigned_to'] ?? ''));
 $placeTypeF = (string)($filters['place_type'] ?? '');
 $labIdF = (int)($filters['lab_id'] ?? 0);
 $roomIdF = (int)($filters['classroom_id'] ?? 0);
+$followupF = !empty($filters['followup']);
+$followupDays = (int)($data['followup_days'] ?? 3);
+$followupCount = (int)($data['followup_count'] ?? 0);
 $labsList = is_array($data['labs'] ?? null) ? $data['labs'] : [];
 $roomsList = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
 
@@ -150,6 +153,9 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
       <form method="get" class="filters">
         <input type="hidden" name="page" value="tickets/index">
         <input type="hidden" name="p" value="1">
+        <?php if ($followupF): ?>
+          <input type="hidden" name="followup" value="1">
+        <?php endif; ?>
 
         <input class="form-control input-soft" name="q" value="<?= h($q) ?>"
                placeholder="<?= t('tickets_search_placeholder') ?>">
@@ -218,13 +224,18 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
           <?php endforeach; ?>
         </select>
 
-        <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
+        <div class="d-flex flex-wrap gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('tickets_apply') ?>
           </button>
           <a class="btn btn-light border btn-soft"
-             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'p' => 1])) ?>">
+             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'followup' => '', 'p' => 1])) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
+          </a>
+          <a class="btn <?= $followupF ? 'btn-warning' : 'btn-outline-warning' ?> btn-soft"
+             href="<?= h(buildTicketsUrl(['followup' => $followupF ? '' : '1', 'p' => 1])) ?>"
+             aria-pressed="<?= $followupF ? 'true' : 'false' ?>">
+            <i class="bi bi-hourglass-split ms-1"></i> <?= t('tickets_followup_filter', ['count' => $followupCount]) ?>
           </a>
         </div>
       </form>
@@ -357,6 +368,14 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
                     <span class="badgex <?= h($stCls) ?>">
                       <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
                     </span>
+                    <?php if (function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays)): ?>
+                      <div class="mt-1">
+                        <span class="badgex followup"
+                              title="<?= h(t('tickets_followup_stale_days', ['days' => function_exists('ticketFollowupDaysStale') ? ticketFollowupDaysStale($ticket) : $followupDays])) ?>">
+                          <i class="bi bi-hourglass-split"></i> <?= t('tickets_followup_badge') ?>
+                        </span>
+                      </div>
+                    <?php endif; ?>
                   </td>
 
                   <td>

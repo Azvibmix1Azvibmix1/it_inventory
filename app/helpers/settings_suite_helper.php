@@ -224,3 +224,136 @@ if (!function_exists('slaHoursForPriority')) {
         return $val > 0 ? max(1, min(2160, $val)) : $defaults[$key];
     }
 }
+
+if (!function_exists('followupAlertDays')) {
+    /**
+     * بعد كم يوم بدون تحديث يصير البلاغ المفتوح «يحتاج متابعة»؟
+     * إعداد followup_days (افتراضي 3، والمسموح 1..90 يوماً).
+     */
+    function followupAlertDays(?array $settings = null): int
+    {
+        $s = $settings ?? suiteSettings();
+        $val = (int)($s['followup_days'] ?? 0);
+        return $val > 0 ? max(1, min(90, $val)) : 3;
+    }
+}
+
+if (!function_exists('ticketFollowupEnabled')) {
+    /** مفتاح تنبيه المتابعة (الجرس ولوحة التحكم)؛ الشارة والفلتر يبقيان دائماً */
+    function ticketFollowupEnabled(?array $settings = null): bool
+    {
+        $s = $settings ?? suiteSettings();
+        return ($s['notify_followup'] ?? '1') === '1';
+    }
+}
+
+if (!function_exists('ticketFollowupIsOpen')) {
+    /**
+     * البلاغ «مفتوح» لتنبيه المتابعة = مو مغلق ولا محلول.
+     * يشمل Open / In Progress / Escalated وغيرها، ويستبعد Closed / Resolved
+     * ومرادفاتها العربية. نفس تعريف SQL في Ticket::followupStaleSql.
+     */
+    function ticketFollowupIsOpen(?string $status): bool
+    {
+        $st = mb_strtolower(trim((string)$status));
+        return !in_array($st, ['closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول'], true);
+    }
+}
+
+if (!function_exists('ticketFollowupField')) {
+    function ticketFollowupField($ticket, string $key)
+    {
+        if (is_array($ticket)) {
+            return $ticket[$key] ?? null;
+        }
+        if (is_object($ticket)) {
+            return $ticket->$key ?? null;
+        }
+        return null;
+    }
+}
+
+if (!function_exists('ticketLastActivityAt')) {
+    /**
+     * آخر نشاط على البلاغ: الأحدث من updated_at وcreated_at.
+     * updated_at هو الحقل الموجود الأفضل: يرتفع مع التعليق/تغيير الحالة/
+     * الإسناد/تغيير القسم/المرفق/تعليم مكان كمنجز (Ticket model)،
+     * وcreated_at بديل للصفوف القديمة اللي ما عندها updated_at.
+     * يرجع timestamp أو null إن ما فيه تاريخ صالح.
+     */
+    function ticketLastActivityAt($ticket): ?int
+    {
+        $best = null;
+        foreach (['updated_at', 'created_at'] as $key) {
+            $raw = trim((string)(ticketFollowupField($ticket, $key) ?? ''));
+            if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+                continue;
+            }
+            $ts = strtotime($raw);
+            if ($ts !== false && ($best === null || $ts > $best)) {
+                $best = $ts;
+            }
+        }
+        return $best;
+    }
+}
+
+if (!function_exists('ticketFollowupDaysStale')) {
+    /** كم يوم كامل مضى من آخر تحديث (0 إن ما فيه تاريخ صالح) */
+    function ticketFollowupDaysStale($ticket, ?int $now = null): int
+    {
+        $last = ticketLastActivityAt($ticket);
+        if ($last === null) {
+            return 0;
+        }
+        return max(0, (int)floor((($now ?? time()) - $last) / 86400));
+    }
+}
+
+if (!function_exists('ticketNeedsFollowup')) {
+    /**
+     * هل البلاغ يحتاج متابعة؟ مفتوح + آخر تحديث من N يوم أو أكثر.
+     * الحد شامل: بلاغ تحدّث قبل N يوم بالضبط يحتاج متابعة.
+     */
+    function ticketNeedsFollowup($ticket, ?int $days = null, ?int $now = null): bool
+    {
+        if (!ticketFollowupIsOpen((string)(ticketFollowupField($ticket, 'status') ?? ''))) {
+            return false;
+        }
+        $last = ticketLastActivityAt($ticket);
+        if ($last === null) {
+            return false;
+        }
+        $threshold = max(1, min(90, $days ?? followupAlertDays()));
+        return (($now ?? time()) - $last) >= $threshold * 86400;
+    }
+}
+
+if (!function_exists('ticketFollowupRelevantToMe')) {
+    /**
+     * هل تنبيه متابعة هذا البلاغ يخص المستخدم الحالي؟
+     * - مسؤول القاعات/المعامل: كل بلاغات قسمه (العزل يقيّد القائمة أصلاً)،
+     *   بما فيها غير المسندة وبلاغات باركود القاعات لمسؤول القاعات.
+     * - المدير/المشرف العام: الكل (ضمن نطاق مواقعه).
+     * - غيرهم (فني/موظف): البلاغات المسندة له هو فقط.
+     * نفس قاعدة SQL في Ticket::followupRelevanceSql.
+     */
+    function ticketFollowupRelevantToMe($ticket): bool
+    {
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return false;
+        }
+        if (function_exists('departmentScopeSection') && departmentScopeSection() !== null) {
+            return true;
+        }
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+        if (in_array($role, ['manager', 'super_admin', 'superadmin'], true)
+            || (function_exists('isManager') && isManager())) {
+            return true;
+        }
+        return (int)(ticketFollowupField($ticket, 'assigned_to') ?? 0) === $uid;
+    }
+}

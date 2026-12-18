@@ -82,6 +82,8 @@ class SettingsController extends Controller
             'sla_hours_low'         => (string)max(1, min(2160, (int)($_POST['sla_hours_low'] ?? 168))),
             // توافق خلفي: الإعداد العام يتبع أولوية «عالية»
             'sla_hours'             => (string)max(1, min(2160, (int)($_POST['sla_hours_high'] ?? ($_POST['sla_hours'] ?? 24)))),
+            'notify_followup'       => isset($_POST['notify_followup']) ? '1' : '0',
+            'followup_days'         => (string)max(1, min(90, (int)($_POST['followup_days'] ?? 3))),
             'notify_email_enabled'  => isset($_POST['notify_email_enabled']) ? '1' : '0',
             'notify_email_to'       => trim((string)($_POST['notify_email_to'] ?? '')),
         ];
@@ -109,6 +111,8 @@ class SettingsController extends Controller
                         'sla_hours_high'        => 'SLA عالية (ساعات)',
                         'sla_hours_medium'      => 'SLA متوسطة (ساعات)',
                         'sla_hours_low'         => 'SLA منخفضة (ساعات)',
+                        'notify_followup'       => 'تنبيه متابعة البلاغات',
+                        'followup_days'         => 'أيام تنبيه المتابعة',
                         'notify_email_enabled'  => 'إرسال ملخص البريد',
                         'notify_email_to'       => 'البريد المستلم',
                     ],
@@ -117,6 +121,7 @@ class SettingsController extends Controller
                         'notify_warranty'       => $boolMap,
                         'notify_low_stock'      => $boolMap,
                         'notify_sla'            => $boolMap,
+                        'notify_followup'       => $boolMap,
                         'notify_email_enabled'  => $boolMap,
                     ]
                 );

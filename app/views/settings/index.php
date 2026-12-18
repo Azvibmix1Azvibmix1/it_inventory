@@ -55,11 +55,11 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     </div>
   </div>
 
-  <!-- بطاقات أنواع التنبيهات الثلاثة -->
+  <!-- بطاقات أنواع التنبيهات -->
   <div class="row g-3 mb-4" id="alertsSubSettings">
 
     <!-- 1. ضمان الأجهزة -->
-    <div class="col-md-4">
+    <div class="col-md-6 col-xl-3">
       <div class="cardx p-4 h-100">
         <div class="d-flex justify-content-between align-items-start mb-3">
           <div class="d-flex align-items-center gap-2">
@@ -79,7 +79,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     </div>
 
     <!-- 2. نقص قطع الغيار -->
-    <div class="col-md-4">
+    <div class="col-md-6 col-xl-3">
       <div class="cardx p-4 h-100">
         <div class="d-flex justify-content-between align-items-start mb-3">
           <div class="d-flex align-items-center gap-2">
@@ -99,7 +99,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     </div>
 
     <!-- 3. تجاوز وقت SLA للتذاكر -->
-    <div class="col-md-4">
+    <div class="col-md-6 col-xl-3">
       <div class="cardx p-4 h-100">
         <div class="d-flex justify-content-between align-items-start mb-3">
           <div class="d-flex align-items-center gap-2">
@@ -134,6 +134,26 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
                    value="<?= (int)($s['sla_hours_low'] ?? 168) ?>">
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 4. متابعة البلاغات الراكدة -->
+    <div class="col-md-6 col-xl-3">
+      <div class="cardx p-4 h-100">
+        <div class="d-flex justify-content-between align-items-start mb-3">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-hourglass-split fs-4 text-danger"></i>
+            <h6 class="fw-bold mb-0"><?= t('settings_followup_title') ?></h6>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" name="notify_followup" value="1"
+                   <?= (($s['notify_followup'] ?? '1') === '1') ? 'checked' : '' ?>>
+          </div>
+        </div>
+        <p class="small text-muted"><?= t('settings_followup_desc') ?></p>
+        <label class="form-label small fw-bold"><?= t('settings_followup_days') ?></label>
+        <input type="number" name="followup_days" class="form-control" min="1" max="90"
+               value="<?= function_exists('followupAlertDays') ? followupAlertDays($s) : max(1, min(90, (int)($s['followup_days'] ?? 3))) ?>">
       </div>
     </div>
 

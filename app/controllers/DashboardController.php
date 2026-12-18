@@ -177,6 +177,8 @@ class DashboardController extends Controller
       'my_open' => 0, 'my_overdue' => 0, 'my_closed' => 0,
       'qr_open' => 0, 'qr_unassigned' => 0,
       'classroom_open' => 0, 'lab_open' => 0, 'high_open' => 0,
+      'followup' => 0,
+      'followup_days' => function_exists('followupAlertDays') ? followupAlertDays() : 3,
     ];
     if (!$this->can('tickets.view')) {
       return $stats;
@@ -210,6 +212,14 @@ class DashboardController extends Controller
       $ticket->dash_open = $isOpen;
       $ticket->dash_mine = $mine;
       $ticket->dash_overdue = false;
+      // بلاغات تحتاج متابعة: مفتوحة ما تحدثت من N يوم وتخصني
+      // (نفس شروط الجرس وفلتر القائمة؛ getAll قيّد النطاق والعزل أصلاً)
+      if (function_exists('ticketNeedsFollowup')
+          && function_exists('ticketFollowupRelevantToMe')
+          && ticketNeedsFollowup($ticket, $stats['followup_days'], $now)
+          && ticketFollowupRelevantToMe($ticket)) {
+        $stats['followup']++;
+      }
       if (!$isOpen) {
         if ($createdByMe || $mine) {
           $stats['my_closed']++;
@@ -589,6 +599,14 @@ class DashboardController extends Controller
           'dash_alert_tour_due', [], $u('inspections/index'));
       }
     };
+
+    // تنبيه المتابعة لكل ملف عنده بلاغات تخصه (مو تأخر SLA: هذا ركود بلا تحديث)
+    if ($this->can('tickets.view') && $tickets['followup'] > 0
+        && (!function_exists('ticketFollowupEnabled') || ticketFollowupEnabled())) {
+      $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_followup',
+        ['count' => $tickets['followup'], 'days' => $tickets['followup_days']],
+        $u('tickets/index&followup=1'));
+    }
 
     if ($profile === 'overview') {
       if ($labs !== null) {

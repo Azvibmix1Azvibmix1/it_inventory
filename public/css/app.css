@@ -851,12 +851,15 @@ body.theme-dark .form-select:focus {
 
 .badgex.open    { background: rgba(14, 165, 233, 0.14); color: #0284C7; }
 .badgex.pending { background: rgba(245, 158, 11, 0.16); color: #D97706; }
+.badgex.followup { background: rgba(220, 38, 38, 0.13); color: #B91C1C; }
 .badgex.closed  { background: rgba(100, 116, 139, 0.18); color: var(--muted); }
 
 [data-theme="dark"] .badgex.open,
 body.theme-dark .badgex.open    { color: #38BDF8; }
 [data-theme="dark"] .badgex.pending,
 body.theme-dark .badgex.pending { color: #FBBF24; }
+[data-theme="dark"] .badgex.followup,
+body.theme-dark .badgex.followup { color: #FCA5A5; }
 
 /* Dark Mode Overrides for Bootstrap utilities */
 [data-theme="dark"] .bg-white,
