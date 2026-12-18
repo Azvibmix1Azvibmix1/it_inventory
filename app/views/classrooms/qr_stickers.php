@@ -21,7 +21,6 @@ $lang = function_exists('currentLang') ? currentLang() : 'ar';
   .sticker .qr{display:flex;justify-content:center}
   .sticker .call{font-size:19px;font-weight:bold;margin-top:10px}
   .sticker .sub{color:#66708c;font-size:13px;margin-top:3px}
-  .sticker .url{direction:ltr;font-size:10px;color:#98a2bd;margin-top:8px;word-break:break-all}
   @media print{ .toolbar{display:none} body{margin:8px} }
 </style>
 </head>
@@ -43,7 +42,6 @@ $lang = function_exists('currentLang') ? currentLang() : 'ar';
       <div class="qr" data-qr-url="<?= htmlspecialchars((string)$room->qr_url, ENT_QUOTES, 'UTF-8') ?>"></div>
       <div class="call"><?= htmlspecialchars(t('classrooms_qr_call'), ENT_QUOTES, 'UTF-8') ?></div>
       <div class="sub"><?= htmlspecialchars(t('classrooms_qr_sub'), ENT_QUOTES, 'UTF-8') ?></div>
-      <div class="url"><?= htmlspecialchars((string)$room->qr_url, ENT_QUOTES, 'UTF-8') ?></div>
     </div>
   <?php endforeach; ?>
 </div>
