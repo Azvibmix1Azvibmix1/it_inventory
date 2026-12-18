@@ -147,9 +147,10 @@ $statusOptions = [
     </div>
 
     <div class="page-actions no-print">
-      <button type="button" class="btn btn-light border btn-soft" onclick="window.print()">
-        <i class="bi bi-printer ms-1"></i> <?= t('tickets_print') ?>
-      </button>
+      <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"
+         href="<?= h(($prefix !== '' ? $prefix . '/' : '') . 'index.php?page=tickets/print&id=' . $ticketId) ?>">
+        <i class="bi bi-printer ms-1"></i> <?= t('tickets_print_paper') ?>
+      </a>
       <a class="btn btn-light border btn-soft" href="<?= h($backUrl) ?>">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('tickets_back_to_list_short') ?>
       </a>
