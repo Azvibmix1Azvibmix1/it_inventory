@@ -114,6 +114,7 @@ set_exception_handler(static function (Throwable $e): void {
 $helpers = [
   APPROOT . '/helpers/security_helper.php',
   APPROOT . '/helpers/session_helper.php',
+  APPROOT . '/helpers/diagnostic_trap_helper.php',
   APPROOT . '/helpers/lang_helper.php',
   APPROOT . '/helpers/rate_limit_helper.php',
   APPROOT . '/helpers/site_helper.php',
@@ -130,7 +131,10 @@ $helpers = [
 
 foreach ($helpers as $h) {
   if (file_exists($h)) require_once $h;
+  // فخ تشخيصي (للمشرف العام مع ?debug=1 بس): آخر helper انشحن
+  if (function_exists('trap')) trap('helper-' . basename($h, '.php'), 'helper loaded');
 }
+if (function_exists('trap')) trap('01', 'helpers done');
 
 // If redirect() not defined, define a minimal one
 if (!function_exists('redirect')) {
@@ -256,6 +260,7 @@ spl_autoload_register(function (string $class): void {
     }
   }
 });
+if (function_exists('trap')) trap('02', 'autoloader registered');
 
 
 
@@ -348,6 +353,7 @@ try {
 } catch (Throwable $e) {
   error_log('[settings suite guard] ' . $e->getMessage());
 }
+if (function_exists('trap')) trap('03', 'guards done');
 
 // -------------------------
 // Automatic daily DB backup (نسخة احتياطية يومية تلقائية)
@@ -372,6 +378,7 @@ if (
     }
   }
 }
+if (function_exists('trap')) trap('04', 'backup hook done');
 
 // -------------------------
 // Routing utilities
@@ -661,6 +668,14 @@ $routes = [
 // -------------------------
 $route = normalize_route((string)($_GET['page'] ?? 'dashboard/index'));
 $routeKey = strtolower($route);
+if (function_exists('trap')) trap('05', 'route resolved ' . $routeKey);
+
+// فخوخ التشخيص: صفحة خطوات للمشرف العام فقط (debug/traps)
+if (in_array($routeKey, ['debug', 'debug/traps'], true)
+    && function_exists('runDiagnosticTraps')) {
+  runDiagnosticTraps();
+  exit;
+}
 
 // وحدات معطّلة مؤقتاً (التراخيص والجرد بالـ QR): الكود والبيانات باقية،
 // لكن المسارات لا تُفتح حتى يُعاد تفعيل العلم في feature_flags_helper.
@@ -736,6 +751,7 @@ if (function_exists('rateLimitHit')) {
   }
 }
 
+if (function_exists('trap')) trap('06', 'dispatch start ' . $routeKey);
 try {
   // Special routes that need method_exists protection (print/labels)
   if ($routeKey === 'assets/print') {
@@ -854,7 +870,9 @@ try {
       throw new RuntimeException("Controller not found: {$class}");
     }
 
+    if (function_exists('trap')) trap('07', 'before controller construct ' . $class);
     $controller = new $class();
+    if (function_exists('trap')) trap('08', 'controller constructed ' . $class);
 
     if (!method_exists($controller, $method)) {
       throw new RuntimeException("Method not found: {$class}::{$method}()");
@@ -881,10 +899,14 @@ try {
       exit;
     }
 
+    if (function_exists('trap')) trap('09', 'before method ' . $class . '::' . $method);
     $controller->$method();
+    if (function_exists('trap')) trap('09b', 'method done ' . $class . '::' . $method);
   } else {
     // Default fallback
+    if (function_exists('trap')) trap('09', 'before fallback dashboard');
     (new DashboardController())->index();
+    if (function_exists('trap')) trap('09b', 'fallback dashboard done');
   }
 } catch (Throwable $e) {
   error_log('[dispatch] ' . get_class($e) . ': ' . $e->getMessage()

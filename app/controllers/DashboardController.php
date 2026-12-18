@@ -597,6 +597,7 @@ class DashboardController extends Controller
 
   public function index()
   {
+    if (function_exists('trap')) trap('30', 'dashboard index start');
     // أي خطأ غير متوقع بجمع بيانات اللوحة (جدول/عمود ناقص بالاستضافة
     // مثلاً) يعرض لوحة فارغة برسالة، بدل صفحة مقتطعة بعد الترويسة.
     try {
@@ -616,7 +617,9 @@ class DashboardController extends Controller
   private function indexInner()
   {
     $profile = $this->profile();
+    if (function_exists('trap')) trap('31', 'dashboard profile ' . $profile);
     $tickets = $this->ticketStats();
+    if (function_exists('trap')) trap('32', 'dashboard tickets done');
 
     $needRooms = in_array($profile, ['overview', 'classrooms', 'generic'], true);
     $needLabs = in_array($profile, ['overview', 'labs', 'generic'], true);
@@ -630,6 +633,7 @@ class DashboardController extends Controller
     $parts = $needParts ? $this->partStats() : null;
     $tours = $needTours ? $this->tourStats($profile === 'technician') : null;
     $users = $profile === 'overview' ? $this->usersCount() : 0;
+    if (function_exists('trap')) trap('33', 'dashboard stats done');
 
     $u = fn(string $page) => url($page);
     $kpis = [];
@@ -1030,7 +1034,10 @@ class DashboardController extends Controller
       'recent_activity' => $this->recentActivity(),
     ];
 
+    if (function_exists('trap')) trap('34', 'dashboard data built');
+    if (function_exists('trap')) trap('35', 'dashboard before view');
     $this->view('dashboard/index', $data);
+    if (function_exists('trap')) trap('36', 'dashboard after view');
   }
 
   /** بلاغاتي المفتوحة اللي أنشأتها أو طُلبت لي (للموظف المستفيد) */
