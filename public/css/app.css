@@ -457,6 +457,12 @@ body.theme-dark .menu a.active {
   margin-top: auto;
   border-top: 1px solid var(--border);
   padding-top: 12px;
+  flex: 0 0 auto;
+}
+
+/* أزرار الحساب الصريحة للجوال بس؛ بالديسكتوب الخروج موجود بالقائمة المنسدلة وشريط الأيقونات */
+.panel-mobile-account {
+  display: none;
 }
 
 .user-card {
@@ -2265,6 +2271,67 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
   .panel-close { width: 42px; height: 42px; flex: 0 0 auto; }
   .panel-search { min-height: 44px; }
   .panel-search input { font-size: 16px; }
+
+  /* أسفل الدرج ثابت وظاهر: الارتفاع على الشاشة المرئية فعليًا (dvh) مو 100vh
+     اللي يمتد ورا شريط متصفح الجوال، والقائمة نفسها هي اللي تتمرر */
+  aside.app-rail,
+  aside.app-panel {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+  }
+  aside.app-panel {
+    overflow: hidden !important;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  #menuList {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+  .panel-footer { flex: 0 0 auto; }
+  .panel-footer .user-card .dropdown { display: none; }
+  .panel-mobile-account {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .panel-mobile-profile,
+  .panel-mobile-logout {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-weight: 800;
+    font-size: 13.5px;
+    text-decoration: none;
+    box-shadow: var(--shadow2);
+  }
+  .panel-mobile-profile span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .panel-mobile-logout {
+    color: #dc2626;
+    border-color: rgba(220, 38, 38, 0.35);
+    background: rgba(220, 38, 38, 0.07);
+  }
+  [data-theme="dark"] .panel-mobile-logout,
+  body.theme-dark .panel-mobile-logout {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.40);
+    background: rgba(248, 113, 113, 0.10);
+  }
 
   /* --- Content: full width, no rail margin --- */
   .app-content,

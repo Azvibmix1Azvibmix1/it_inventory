@@ -29,7 +29,6 @@ $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true)
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
 $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : true);
 $canLicenses   = $logged && function_exists('featureLicensesEnabled') && featureLicensesEnabled() && (function_exists('can') ? can('licenses.view') : false);
-$canDistMap    = $logged && (function_exists('can') ? can('device_types.view') : false);
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
 $canInspections = $canLabs || $canClassrooms;
@@ -247,7 +246,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=24') : 'css/app.css?V=24', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=25') : 'css/app.css?V=25', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -640,19 +639,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </a>
 
         <?php if ($canAssets): ?>
-          <a class="<?= (strpos(pageKey(), 'assets') === 0 && strpos(pageKey(), 'assets/distribution_map') !== 0) ? ' active' : '' ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
+          <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
             <div class="l">
               <i class="bi bi-pc-display"></i><span><?= t('nav.assets') ?></span>
               <?php if (!empty($assetsCount)): ?>
                 <span class="badge bg-primary ms-auto"><?= htmlspecialchars((string)$assetsCount) ?></span>
               <?php endif; ?>
             </div>
-          </a>
-        <?php endif; ?>
-
-        <?php if ($canDistMap): ?>
-          <a class="<?= activeClass('assets/distribution_map') ?>" href="index.php?page=assets/distribution_map" data-label="خريطة التوزيع المقرات المعامل القاعات أنواع الأجهزة">
-            <div class="l"><i class="bi bi-grid-3x3-gap"></i><span><?= t('nav.distribution_map') ?></span></div>
           </a>
         <?php endif; ?>
 
@@ -849,6 +842,19 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
             </ul>
           </div>
         </div>
+        <?php if ($logged): ?>
+          <!-- بالجوال: الملف الشخصي وتسجيل الخروج واضحين بأسفل القائمة بدون قائمة منسدلة -->
+          <div class="panel-mobile-account">
+            <a class="panel-mobile-profile" href="index.php?page=users/profile" title="<?= t('nav.profile_title') ?>">
+              <i class="bi bi-person"></i>
+              <span><?php echo htmlspecialchars((string)$userName, ENT_QUOTES, 'UTF-8'); ?></span>
+            </a>
+            <a class="panel-mobile-logout" href="index.php?page=users/logout">
+              <i class="bi bi-box-arrow-right"></i>
+              <span><?= t('nav.logout') ?></span>
+            </a>
+          </div>
+        <?php endif; ?>
       </div>
     </aside>
 
