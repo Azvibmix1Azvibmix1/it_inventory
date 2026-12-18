@@ -81,7 +81,7 @@ class SurveysController extends Controller
             $this->view('surveys/rate', [
                 'invalid' => !$survey,
                 'survey'  => $survey,
-                'error'   => 'الرجاء اختيار تقييم من 1 إلى 5 نجوم.',
+                'error'   => 'اختر تقييم من 1 إلى 5 نجوم.',
             ]);
             return;
         }
@@ -101,7 +101,7 @@ class SurveysController extends Controller
         $this->view('surveys/rate', [
             'invalid' => false,
             'survey'  => $survey,
-            'error'   => 'تعذر حفظ التقييم، حاول مرة أخرى.',
+            'error'   => 'ما قدرنا نحفظ التقييم، حاول مرة ثانية.',
         ]);
     }
 
@@ -116,7 +116,7 @@ class SurveysController extends Controller
             'module'      => 'tickets',
             'action_type' => 'update',
             'item_id'     => $tid,
-            'item_name'   => 'تقييم تذكرة #' . $tid,
+            'item_name'   => 'تقييم بلاغ #' . $tid,
             'user_name'   => (string)($survey->user_name ?: 'مستفيد'),
             'note'        => "تقييم الرضا: ({$rating}/5 نجوم)" . ($comment !== '' ? " — ملاحظة: {$comment}" : ''),
         ]);

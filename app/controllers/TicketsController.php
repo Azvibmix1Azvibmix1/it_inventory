@@ -706,8 +706,8 @@ class TicketsController extends Controller
                             'module'      => 'tickets',
                             'action_type' => 'create',
                             'item_id'     => 0,
-                            'item_name'   => 'تذكرة جديدة: ' . $data['subject'],
-                            'note'        => 'الأولوية: ' . $data['priority'] . ' | الفريق: ' . $data['team']
+                            'item_name'   => 'بلاغ جديد: ' . $data['subject'],
+                            'note'        => 'الأولوية: ' . $data['priority'] . ' | القسم: ' . $data['team']
                                 . (!empty($data['places']) ? ' | الأماكن: ' . count($data['places']) : ''),
                         ]);
                     }
@@ -723,7 +723,7 @@ class TicketsController extends Controller
                     }
                     exit;
                 }
-                die('حدث خطأ في قاعدة البيانات أثناء إضافة التذكرة');
+                die('صار خطأ بقاعدة البيانات وحنا نضيف البلاغ، حاول مرة ثانية');
             }
 
             $data['assets'] = $this->getAssetsForCurrentUser();
@@ -956,15 +956,15 @@ class TicketsController extends Controller
                 require_once APPROOT . '/models/ActionLog.php';
             }
             if (class_exists('ActionLog')) {
-                $subj = $ticket->subject ?? ($ticket->title ?? "تذكرة #{$ticketId}");
+                $subj = $ticket->subject ?? ($ticket->title ?? "بلاغ #{$ticketId}");
                 ActionLog::recordDiff(
                     [
                         'module'      => 'tickets',
                         'action_type' => 'update',
                         'item_id'     => $ticketId,
-                        'item_name'   => "تذكرة #{$ticketId}: {$subj}",
+                        'item_name'   => "بلاغ #{$ticketId}: {$subj}",
                         'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                        'note'        => $comment !== '' ? "تحديث التذكرة — ملاحظة: {$comment}" : null,
+                        'note'        => $comment !== '' ? "تحديث البلاغ — ملاحظة: {$comment}" : null,
                     ],
                     [
                         'status'      => $oldStatus,
@@ -975,7 +975,7 @@ class TicketsController extends Controller
                         'assigned_to' => (string)($newAssignee ?? ''),
                     ],
                     [
-                        'status'      => 'حالة التذكرة',
+                        'status'      => 'حالة البلاغ',
                         'assigned_to' => 'رقم المسؤول',
                     ]
                 );
@@ -1060,7 +1060,7 @@ class TicketsController extends Controller
                 'ticket_id' => $ticketId,
                 'user_id'   => (int)($_SESSION['user_id'] ?? 0),
                 'status'    => 'Escalated',
-                'comment'   => ($comment !== '') ? $comment : ('تم تصعيد التذكرة إلى: ' . $team),
+                'comment'   => ($comment !== '') ? $comment : ('تصعّد البلاغ إلى: ' . $team),
             ]);
         }
 
@@ -1068,14 +1068,14 @@ class TicketsController extends Controller
             require_once APPROOT . '/models/ActionLog.php';
         }
         if (class_exists('ActionLog')) {
-            $subj = $ticket->subject ?? "تذكرة #{$ticketId}";
+            $subj = $ticket->subject ?? "بلاغ #{$ticketId}";
             ActionLog::record([
                 'module'      => 'tickets',
                 'action_type' => 'update',
                 'item_id'     => $ticketId,
-                'item_name'   => "تصعيد تذكرة #{$ticketId}: {$subj}",
+                'item_name'   => "تصعيد بلاغ #{$ticketId}: {$subj}",
                 'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                'note'        => "تصعيد التذكرة إلى فريق ({$team})" . ($comment !== '' ? " — {$comment}" : ''),
+                'note'        => "تصعيد البلاغ لقسم ({$team})" . ($comment !== '' ? " — {$comment}" : ''),
             ]);
         }
 
@@ -1237,7 +1237,7 @@ class TicketsController extends Controller
         }
 
         $placeLabel = (string)($place->label ?? ('#' . $placeId));
-        $note = ($status === 'done' ? 'تم إنجاز المكان: ' : 'أُعيد المكان لقيد الانتظار: ') . $placeLabel;
+        $note = ($status === 'done' ? 'خلص المكان: ' : 'رجع المكان للي لسا ما خلص: ') . $placeLabel;
         if (method_exists($this->ticketModel, 'addUpdate')) {
             $this->ticketModel->addUpdate([
                 'ticket_id'  => $ticketId,
@@ -1255,7 +1255,7 @@ class TicketsController extends Controller
                 'module'      => 'tickets',
                 'action_type' => 'update',
                 'item_id'     => $ticketId,
-                'item_name'   => 'تذكرة #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
+                'item_name'   => 'بلاغ #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
                 'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
                 'note'        => $note,
             ]);

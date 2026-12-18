@@ -661,7 +661,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
 
         <?php if ($canTickets): ?>
-          <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="التذاكر الدعم الفني">
+          <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="البلاغات التذاكر الدعم الفني">
             <div class="l">
               <i class="bi bi-ticket-perforated"></i><span><?= t('nav.tickets') ?></span>
               <?php if (!empty($openTicketsCount)): ?>
@@ -1106,7 +1106,7 @@ document.addEventListener('DOMContentLoaded', function () {
       'الأصول والأجهزة': <?= json_encode(t('search_group_assets'), JSON_UNESCAPED_UNICODE) ?>,
       'أنواع الأجهزة ومواصفاتها': <?= json_encode(t('search_group_device_types'), JSON_UNESCAPED_UNICODE) ?>,
       'قطع الغيار': <?= json_encode(t('search_group_parts'), JSON_UNESCAPED_UNICODE) ?>,
-      'تذاكر الدعم الفني': <?= json_encode(t('search_group_tickets'), JSON_UNESCAPED_UNICODE) ?>,
+      'البلاغات': <?= json_encode(t('search_group_tickets'), JSON_UNESCAPED_UNICODE) ?>,
       'التراخيص والبرمجيات': <?= json_encode(t('search_group_licenses'), JSON_UNESCAPED_UNICODE) ?>,
       'المواقع والمعامل': <?= json_encode(t('search_group_locations'), JSON_UNESCAPED_UNICODE) ?>,
       'الموظفين': <?= json_encode(t('search_group_users'), JSON_UNESCAPED_UNICODE) ?>
@@ -1126,7 +1126,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const trGroup = t => L.groups[t] || t;
   const trBadge = b => L.badges[b] || b;
   const trSub = s => { let r = String(s ?? ''); L.subs.forEach(([a, b]) => { r = r.replace(a, b); }); return r; };
-  const trTitle = t => String(t ?? '').replace(/^تذكرة #/, L.ticketPrefix);
+  const trTitle = t => String(t ?? '').replace(/^(?:تذكرة|بلاغ) #/, L.ticketPrefix);
 
   let timer = null;
   let controller = null;
