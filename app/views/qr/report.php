@@ -98,7 +98,7 @@ $statusLabel = static function (string $status): string {
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_email_title'), ENT_QUOTES, 'UTF-8') ?></h2>
         <p class="muted"><?= htmlspecialchars(t('qr_whatsapp_hint'), ENT_QUOTES, 'UTF-8') ?></p>
-        <form method="POST" action="index.php?page=qr/send_code">
+        <form method="POST" action="<?= url('qr/send_code') ?>">
           <?= csrf_field() ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <label for="whatsapp"><?= htmlspecialchars(t('qr_whatsapp_label'), ENT_QUOTES, 'UTF-8') ?></label>
@@ -114,7 +114,7 @@ $statusLabel = static function (string $status): string {
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_email_title'), ENT_QUOTES, 'UTF-8') ?></h2>
         <p class="muted"><?= htmlspecialchars(t('qr_email_hint'), ENT_QUOTES, 'UTF-8') ?></p>
-        <form method="POST" action="index.php?page=qr/send_code">
+        <form method="POST" action="<?= url('qr/send_code') ?>">
           <?= csrf_field() ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <label for="email"><?= htmlspecialchars(t('qr_email_label'), ENT_QUOTES, 'UTF-8') ?></label>
@@ -127,7 +127,7 @@ $statusLabel = static function (string $status): string {
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_code_title'), ENT_QUOTES, 'UTF-8') ?></h2>
         <p class="muted"><?= htmlspecialchars(t('qr_code_hint', ['email' => $email]), ENT_QUOTES, 'UTF-8') ?></p>
-        <form method="POST" action="index.php?page=qr/verify">
+        <form method="POST" action="<?= url('qr/verify') ?>">
           <?= csrf_field() ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <label for="code"><?= htmlspecialchars(t('qr_code_label'), ENT_QUOTES, 'UTF-8') ?></label>
@@ -135,7 +135,7 @@ $statusLabel = static function (string $status): string {
                  autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="------">
           <button class="btn" type="submit"><?= htmlspecialchars(t('qr_verify'), ENT_QUOTES, 'UTF-8') ?></button>
         </form>
-        <form method="POST" action="index.php?page=qr/send_code" style="margin-top:14px">
+        <form method="POST" action="<?= url('qr/send_code') ?>" style="margin-top:14px">
           <?= csrf_field() ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <input type="hidden" name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
@@ -146,7 +146,7 @@ $statusLabel = static function (string $status): string {
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_report_title'), ENT_QUOTES, 'UTF-8') ?></h2>
         <p class="muted"><?= htmlspecialchars(t('qr_report_hint'), ENT_QUOTES, 'UTF-8') ?></p>
-        <form method="POST" action="index.php?page=qr/create" enctype="multipart/form-data">
+        <form method="POST" action="<?= url('qr/create') ?>" enctype="multipart/form-data">
           <?= csrf_field() ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <label><?= htmlspecialchars(t('qr_problem_label'), ENT_QUOTES, 'UTF-8') ?></label>
@@ -187,7 +187,7 @@ $statusLabel = static function (string $status): string {
             </div>
           <?php endforeach; ?>
         <?php endif; ?>
-        <form method="POST" action="index.php?page=qr/logout" style="margin-top:16px">
+        <form method="POST" action="<?= url('qr/logout') ?>" style="margin-top:16px">
           <?= csrf_field() ?>
           <button class="logout" type="submit"><?= htmlspecialchars(t('qr_logout'), ENT_QUOTES, 'UTF-8') ?></button>
         </form>

@@ -233,24 +233,24 @@ class ImportController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=import/assets');
+            verify_csrf(url('import/assets'));
         }
 
         if (empty($_FILES['import_file']['tmp_name']) || !is_uploaded_file($_FILES['import_file']['tmp_name'])) {
             flash('import_msg', t('msg_import_choose_file'), 'alert alert-danger');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
         if ((int)($_FILES['import_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
             || (int)($_FILES['import_file']['size'] ?? 0) > 10 * 1024 * 1024) {
             flash('import_msg', t('msg_import_too_large'), 'alert alert-danger');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         $fileName   = (string)($_FILES['import_file']['name'] ?? '');
@@ -260,7 +260,7 @@ class ImportController extends Controller
 
         if (!in_array($ext, ['csv', 'xlsx', 'xls'], true)) {
             flash('import_msg', t('msg_import_unsupported_format'), 'alert alert-danger');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
@@ -273,21 +273,21 @@ class ImportController extends Controller
                 $msgKey = 'msg_import_unreadable_file';
             }
             flash('import_msg', t($msgKey), 'alert alert-warning');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
         // حماية من المحتوى الثنائي (ملف تالف أو صيغة مقنّعة) قبل خطوة المطابقة
         if ($this->looksBinary((array)$rawRows[0])) {
             flash('import_msg', t('msg_import_unreadable_file'), 'alert alert-danger');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
         // حدود أمان لحفظ الصفوف الخام في الجلسة أثناء خطوة المطابقة
         if (count($rawRows) > 2001 || count((array)$rawRows[0]) > 30) {
             flash('import_msg', t('msg_import_too_large'), 'alert alert-danger');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         $rawRows = array_map(fn($r) => array_map(
@@ -309,7 +309,7 @@ class ImportController extends Controller
             }
             if ($this->mappingIsValid($saved, false)) {
                 $this->buildPreview($rawRows, $saved, $fileName, $defaultLoc, $labDetect);
-                redirect('index.php?page=import/assets');
+                redirect(url('import/assets'));
                 return;
             }
         }
@@ -331,7 +331,7 @@ class ImportController extends Controller
         // ملف مطابق للقالب/واضح الأعمدة: نفس السلوك القديم مباشرة للمعاينة
         if ($confident) {
             $this->buildPreview($rawRows, $mapping, $fileName, $defaultLoc, $labDetect);
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
@@ -346,7 +346,7 @@ class ImportController extends Controller
             'lab_sheets'         => (int)($labDetect['sheets'] ?? 1),
             'rows'               => $rawRows,
         ];
-        redirect('index.php?page=import/assets');
+        redirect(url('import/assets'));
     }
 
     private function buildPreview(array $rawRows, array $mapping, string $fileName, int $defaultLoc, array $labDetect = []): void
@@ -530,25 +530,25 @@ class ImportController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=import/assets');
+            verify_csrf(url('import/assets'));
         }
 
         $preview = $_SESSION['import_assets_preview'] ?? null;
         if (!$preview || empty($preview['rows'])) {
             flash('import_msg', t('msg_import_no_preview'), 'alert alert-warning');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
         // ملف معامل رُفع هنا بالغلط: لا اعتماد إلا بتأكيد صريح أنه أصول فردية
         if (!empty($preview['lab_detected']) && empty($_POST['lab_override'])) {
             flash('import_msg', t('msg_import_lab_blocked'), 'alert alert-warning');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
@@ -650,7 +650,7 @@ class ImportController extends Controller
         }
 
         flash('import_msg', t('msg_import_done', ['count' => $inserted]), 'alert alert-success');
-        redirect('index.php?page=assets/index');
+        redirect(url('assets/index'));
     }
 
     /**
@@ -663,17 +663,17 @@ class ImportController extends Controller
             requireCan('import.create', 'import/assets');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=import/assets');
+            verify_csrf(url('import/assets'));
         }
 
         $preview = $_SESSION['import_assets_preview'] ?? null;
         if (!$preview || empty($preview['rows'])) {
             flash('import_msg', t('msg_import_no_preview'), 'alert alert-warning');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
@@ -688,7 +688,7 @@ class ImportController extends Controller
             }
             if ($locName === '') {
                 flash('import_msg', t('msg_import_default_location_invalid'), 'alert alert-danger');
-                redirect('index.php?page=import/assets');
+                redirect(url('import/assets'));
                 return;
             }
         }
@@ -727,7 +727,7 @@ class ImportController extends Controller
         $_SESSION['import_assets_preview'] = $preview;
 
         flash('import_msg', t('msg_import_default_location_applied', ['count' => $applied]), 'alert alert-success');
-        redirect('index.php?page=import/assets');
+        redirect(url('import/assets'));
     }
 
     /** تطبيع نص عربي/إنجليزي للمطابقة: همزات وتاء مربوطة وتشكيل وفواصل */
@@ -784,14 +784,14 @@ class ImportController extends Controller
     public function clear()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=import/assets');
+            verify_csrf(url('import/assets'));
         }
         unset($_SESSION['import_assets_preview'], $_SESSION['import_assets_mapping']);
-        redirect('index.php?page=import/assets');
+        redirect(url('import/assets'));
     }
 
     public static function importFields(): array
@@ -806,16 +806,16 @@ class ImportController extends Controller
             requireCan('import.create', 'import/assets');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=import/assets');
+            verify_csrf(url('import/assets'));
         }
         $state = $_SESSION['import_assets_mapping'] ?? null;
         if (!$state || empty($state['rows']) || empty($state['headers'])) {
             flash('import_msg', t('msg_import_no_mapping'), 'alert alert-warning');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         $posted  = is_array($_POST['mapping'] ?? null) ? $_POST['mapping'] : [];
@@ -826,7 +826,7 @@ class ImportController extends Controller
         }
         if (!$this->mappingIsValid($mapping, true)) {
             flash('import_msg', t('msg_import_mapping_invalid'), 'alert alert-danger');
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
 
@@ -853,7 +853,7 @@ class ImportController extends Controller
             (int)($state['default_location_id'] ?? 0),
             ['detected' => !empty($state['lab_detected']), 'sheets' => (int)($state['lab_sheets'] ?? 1)]
         );
-        redirect('index.php?page=import/assets');
+        redirect(url('import/assets'));
     }
 
     public function deleteMappingTemplate()
@@ -862,11 +862,11 @@ class ImportController extends Controller
             requireCan('import.create', 'import/assets');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=import/assets');
+            redirect(url('import/assets'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=import/assets');
+            verify_csrf(url('import/assets'));
         }
         $sig = (string)($_POST['signature'] ?? '');
         $templates = $this->mappingTemplates();
@@ -875,7 +875,7 @@ class ImportController extends Controller
             $this->saveMappingTemplates($templates);
             flash('import_msg', t('msg_import_template_deleted'), 'alert alert-success');
         }
-        redirect('index.php?page=import/assets');
+        redirect(url('import/assets'));
     }
 
     private function mappingIsValid(array $mapping, bool $requireType): bool

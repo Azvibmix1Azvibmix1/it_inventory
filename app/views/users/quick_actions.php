@@ -19,7 +19,7 @@ $qaUrlRoot     = isset($qaUrlRoot) ? rtrim((string)$qaUrlRoot, '/') : (defined('
      aria-labelledby="quickResetPasswordTitle">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
-      <form method="POST" action="<?= h($qaUrlRoot . '/index.php?page=users/reset_password') ?>"
+      <form method="POST" action="<?= h(url('users/reset_password')) ?>"
             id="quickResetPasswordForm" autocomplete="off">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="id" id="quickResetPasswordUserId" value="">
@@ -87,7 +87,7 @@ $qaUrlRoot     = isset($qaUrlRoot) ? rtrim((string)$qaUrlRoot, '/') : (defined('
      aria-labelledby="quickChangeRoleTitle">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
-      <form method="POST" action="<?= h($qaUrlRoot . '/index.php?page=users/change_role') ?>"
+      <form method="POST" action="<?= h(url('users/change_role')) ?>"
             id="quickChangeRoleForm">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="id" id="quickChangeRoleUserId" value="">

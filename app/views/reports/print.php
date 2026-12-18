@@ -84,7 +84,7 @@ $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_st
 <body>
 
 <div class="toolbar no-print">
-  <a href="index.php?page=reports/index">&#8592; <?= htmlspecialchars(t('reports_back_reports'), ENT_QUOTES, 'UTF-8') ?></a>
+  <a href="<?= url('reports/index') ?>">&#8592; <?= htmlspecialchars(t('reports_back_reports'), ENT_QUOTES, 'UTF-8') ?></a>
   <button type="button" onclick="window.print()"><?= htmlspecialchars(t('reports_print_now'), ENT_QUOTES, 'UTF-8') ?></button>
 </div>
 

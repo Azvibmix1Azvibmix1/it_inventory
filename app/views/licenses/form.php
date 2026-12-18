@@ -5,15 +5,15 @@ $mode   = $data['mode'] ?? 'add';
 $lic    = $data['license'] ?? null;
 $isEdit = ($mode === 'edit' && $lic);
 $action = $isEdit
-    ? 'index.php?page=licenses/edit&id=' . (int)$lic->id
-    : 'index.php?page=licenses/add';
+    ? url('licenses/edit', ['id' => '']) . (int)$lic->id
+    : url('licenses/add');
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
   <h3 class="fw-bold mb-0">
     <i class="bi bi-key text-primary ms-2"></i><?= $isEdit ? t('licenses_edit_title') : t('licenses_add_title') ?>
   </h3>
-  <a href="index.php?page=licenses/index" class="btn btn-light border" style="border-radius: 12px;">
+  <a href="<?= url('licenses/index') ?>" class="btn btn-light border" style="border-radius: 12px;">
     <i class="bi bi-arrow-right ms-1"></i> <?= t('licenses_back_to_list') ?>
   </a>
 </div>
@@ -73,7 +73,7 @@ $action = $isEdit
       <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
         <i class="bi bi-check2-circle ms-1"></i> <?= $isEdit ? t('licenses_save_changes') : t('licenses_save') ?>
       </button>
-      <a href="index.php?page=licenses/index" class="btn btn-light border" style="border-radius: 12px;"><?= t('licenses_cancel') ?></a>
+      <a href="<?= url('licenses/index') ?>" class="btn btn-light border" style="border-radius: 12px;"><?= t('licenses_cancel') ?></a>
     </div>
   </form>
 </div>

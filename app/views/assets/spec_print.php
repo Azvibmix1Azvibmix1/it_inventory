@@ -48,7 +48,7 @@ foreach (['cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
     $v = (string)($filters[$key] ?? '');
     if ($v !== '' && !($key === 'sort' && $v === 'name')) $backParams[$param] = $v;
 }
-$backHref = 'index.php?page=assets/index&view=catalog'
+$backHref = url('assets/index', ['view' => 'catalog'])
     . (!empty($backParams) ? '&' . http_build_query($backParams) : '');
 $filterSummary = $summaryParts ? implode(' • ', $summaryParts) : t('specs_filter_none');
 

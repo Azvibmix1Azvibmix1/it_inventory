@@ -55,19 +55,19 @@ $steps = [
       <div class="page-sub"><?= t('tickets_add_subtitle') ?></div>
     </div>
     <div class="page-actions no-print">
-      <a href="<?= h($urlRoot . '/index.php?page=tickets/index') ?>" class="btn btn-light border btn-soft">
+      <a href="<?= h(url('tickets/index')) ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('tickets_back_to_list') ?>
       </a>
     </div>
   </div>
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
-  <form id="ticketWizardForm" action="<?= h($urlRoot . '/index.php?page=tickets/add') ?>" method="post" enctype="multipart/form-data" autocomplete="off"
+  <form id="ticketWizardForm" action="<?= h(url('tickets/add')) ?>" method="post" enctype="multipart/form-data" autocomplete="off"
         data-start-step="<?= $startStep ?>" data-prefilled="<?= $prefilled ? '1' : '0' ?>"
         data-max-file-bytes="<?= $maxFileBytes ?>" data-max-file-label="<?= h($maxFileLabel) ?>"
         data-max-photos="<?= $maxPhotos ?>" data-max-total-bytes="<?= $maxTotalBytes ?>"
         data-max-total-label="<?= h($maxTotalLabel) ?>"
-        data-duplicates-url="<?= h($urlRoot . '/index.php?page=tickets/duplicates') ?>">
+        data-duplicates-url="<?= h(url('tickets/duplicates')) ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="place_type" id="placeType" value="<?= h($placeType) ?>">
 
@@ -283,7 +283,7 @@ $steps = [
     </section>
 
     <div class="official-wizard-actions mt-3 no-print">
-      <a href="<?= h($urlRoot . '/index.php?page=tickets/index') ?>" class="btn btn-light border btn-soft official-wizard-cancel"><?= t('tickets_cancel') ?></a>
+      <a href="<?= h(url('tickets/index')) ?>" class="btn btn-light border btn-soft official-wizard-cancel"><?= t('tickets_cancel') ?></a>
       <div class="official-wizard-nav-buttons">
         <button type="button" class="btn btn-outline-secondary" id="ticketWizardPrev" hidden>
           <i class="bi bi-chevron-right official-wizard-prev-icon"></i> <?= t('tickets_wizard_prev') ?>

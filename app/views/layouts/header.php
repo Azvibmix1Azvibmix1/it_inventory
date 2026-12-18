@@ -388,7 +388,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           'role' => htmlspecialchars((string)($_SESSION['user_role'] ?? ''), ENT_QUOTES, 'UTF-8'),
         ]) ?>
       </div>
-      <form method="POST" action="index.php?page=roles/stop_preview" class="m-0">
+      <form method="POST" action="<?= url('roles/stop_preview') ?>" class="m-0">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <button type="submit" class="btn btn-sm btn-dark fw-bold px-3" style="border-radius: 10px;">
           <i class="bi bi-box-arrow-right ms-1"></i> <?= t('header_end_preview', ['name' => htmlspecialchars((string)($_SESSION['impersonator']['user_name'] ?? t('header_admin')), ENT_QUOTES, 'UTF-8')]) ?>
@@ -451,8 +451,8 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       lastPing = Date.now();
       var body = new FormData();
       body.append('csrf_token', <?= json_encode(function_exists('csrf_token') ? csrf_token() : '') ?>);
-      fetch('index.php?page=session/ping', { method: 'POST', body: body, credentials: 'same-origin' })
-        .then(function (r) { if (r.status === 401) window.location.href = 'index.php?page=login'; })
+      fetch(<?= json_encode(url('session/ping')) ?>, { method: 'POST', body: body, credentials: 'same-origin' })
+        .then(function (r) { if (r.status === 401) window.location.href = <?= json_encode(url('login')) ?>; })
         .catch(function () {});
     }
     function onActivity() {
@@ -468,7 +468,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     setInterval(function () {
       var elapsed = Date.now() - lastActivity;
       if (elapsed >= idleMs) {
-        window.location.href = 'index.php?page=dashboard/index';
+        window.location.href = <?= json_encode(url('dashboard/index')) ?>;
       } else if (elapsed >= warnAtMs && !warned) {
         warned = true;
         box.style.display = '';
@@ -486,77 +486,77 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     <aside class="app-rail" aria-label="Sidebar rail">
       <div class="rail-logo" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="max-width:36px;max-height:36px;object-fit:contain;"><?php } else { ?>ر<?php } ?></div>
 
-      <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='index.php?page=dashboard/index'">
+      <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick=\"location.href='<?= url('dashboard/index') ?>'\">
         <i class="bi bi-grid"></i>
       </button>
 
       <?php if ($canAssets): ?>
-        <button class="rail-btn<?= activeClass('assets') ?>" title="<?= t('nav.assets_rail') ?>" onclick="location.href='index.php?page=assets/index'">
+        <button class="rail-btn<?= activeClass('assets') ?>" title="<?= t('nav.assets_rail') ?>" onclick=\"location.href='<?= url('assets/index') ?>'\">
           <i class="bi bi-pc-display"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canSpareParts): ?>
-        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="<?= t('nav.spare_parts') ?>" onclick="location.href='index.php?page=spareParts/index'">
+        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="<?= t('nav.spare_parts') ?>" onclick=\"location.href='<?= url('spareParts/index') ?>'\">
           <i class="bi bi-tools"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canTickets): ?>
-        <button class="rail-btn<?= activeClass('tickets') ?>" title="<?= t('nav.tickets') ?>" onclick="location.href='index.php?page=tickets/index'">
+        <button class="rail-btn<?= activeClass('tickets') ?>" title="<?= t('nav.tickets') ?>" onclick=\"location.href='<?= url('tickets/index') ?>'\">
           <i class="bi bi-ticket-perforated"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLicenses): ?>
-        <button class="rail-btn<?= activeClass('licenses') ?>" title="<?= t('nav.licenses') ?>" onclick="location.href='index.php?page=licenses/index'">
+        <button class="rail-btn<?= activeClass('licenses') ?>" title="<?= t('nav.licenses') ?>" onclick=\"location.href='<?= url('licenses/index') ?>'\">
           <i class="bi bi-patch-check"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLabs): ?>
-        <button class="rail-btn<?= activeClass('labs') ?>" title="<?= t('nav.labs') ?>" onclick="location.href='index.php?page=labs/index'">
+        <button class="rail-btn<?= activeClass('labs') ?>" title="<?= t('nav.labs') ?>" onclick=\"location.href='<?= url('labs/index') ?>'\">
           <i class="bi bi-easel2"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canClassrooms): ?>
-        <button class="rail-btn<?= activeClass('classrooms') ?>" title="<?= t('nav.classrooms') ?>" onclick="location.href='index.php?page=classrooms/index'">
+        <button class="rail-btn<?= activeClass('classrooms') ?>" title="<?= t('nav.classrooms') ?>" onclick=\"location.href='<?= url('classrooms/index') ?>'\">
           <i class="bi bi-door-open"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canInspections): ?>
-        <button class="rail-btn<?= activeClass('inspections') ?>" title="<?= t('nav.inspections') ?>" onclick="location.href='index.php?page=inspections/index'">
+        <button class="rail-btn<?= activeClass('inspections') ?>" title="<?= t('nav.inspections') ?>" onclick=\"location.href='<?= url('inspections/index') ?>'\">
           <i class="bi bi-clipboard2-check"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canStocktake): ?>
-        <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick="location.href='index.php?page=stocktake/index'">
+        <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick=\"location.href='<?= url('stocktake/index') ?>'\">
           <i class="bi bi-qr-code-scan"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canImport): ?>
-        <button class="rail-btn<?= activeClass('import') ?>" title="<?= t('nav.import') ?>" onclick="location.href='index.php?page=import/assets'">
+        <button class="rail-btn<?= activeClass('import') ?>" title="<?= t('nav.import') ?>" onclick=\"location.href='<?= url('import/assets') ?>'\">
           <i class="bi bi-file-earmark-spreadsheet"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLocations): ?>
-        <button class="rail-btn<?= activeClass('locations') ?>" title="<?= t('nav.locations_rail') ?>" onclick="location.href='index.php?page=locations/index'">
+        <button class="rail-btn<?= activeClass('locations') ?>" title="<?= t('nav.locations_rail') ?>" onclick=\"location.href='<?= url('locations/index') ?>'\">
           <i class="bi bi-geo-alt"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canActions): ?>
-        <button class="rail-btn<?= activeClass('actions') ?>" title="<?= t('nav.actions_rail') ?>" onclick="location.href='index.php?page=actions/index'">
+        <button class="rail-btn<?= activeClass('actions') ?>" title="<?= t('nav.actions_rail') ?>" onclick=\"location.href='<?= url('actions/index') ?>'\">
           <i class="bi bi-clock-history"></i>
         </button>
       <?php endif; ?>
       <?php if ($canReports): ?>
-        <button class="rail-btn<?= activeClass('reports') ?>" title="<?= t('nav.reports') ?>" onclick="location.href='index.php?page=reports/index'">
+        <button class="rail-btn<?= activeClass('reports') ?>" title="<?= t('nav.reports') ?>" onclick=\"location.href='<?= url('reports/index') ?>'\">
           <i class="bi bi-bar-chart-line"></i>
         </button>
       <?php endif; ?>
@@ -566,7 +566,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           $curPage = (string)($_GET['page'] ?? '');
           $isUsersActive = in_array($curPage, ['users', 'users/index', 'users/add', 'users/edit'], true) ? ' active' : '';
         ?>
-        <button class="rail-btn<?= $isUsersActive ?>" title="<?= t('nav.users_rail') ?>" onclick="location.href='index.php?page=users/index'">
+        <button class="rail-btn<?= $isUsersActive ?>" title="<?= t('nav.users_rail') ?>" onclick=\"location.href='<?= url('users/index') ?>'\">
           <i class="bi bi-people"></i>
         </button>
       <?php endif; ?>
@@ -575,7 +575,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : ''; ?>
         <button class="rail-btn<?= $isReqActive ?> position-relative"
                 title="<?= t('nav.requests') ?><?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"
-                onclick="location.href='index.php?page=users/requests'">
+                onclick=\"location.href='<?= url('users/requests') ?>'\">
           <i class="bi bi-person-check"></i>
           <?php if ($navPending > 0): ?>
             <span class="position-absolute top-0 start-0 translate-middle badge rounded-pill bg-warning text-dark"
@@ -587,13 +587,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       <?php endif; ?>
 
       <?php if ($canRoles): ?>
-        <button class="rail-btn<?= activeClass('roles') ?>" title="<?= t('nav.roles') ?>" onclick="location.href='index.php?page=roles/index'">
+        <button class="rail-btn<?= activeClass('roles') ?>" title="<?= t('nav.roles') ?>" onclick=\"location.href='<?= url('roles/index') ?>'\">
           <i class="bi bi-shield-lock"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canSettings): ?>
-        <button class="rail-btn<?= activeClass('settings') ?>" title="<?= t('nav.settings') ?>" onclick="location.href='index.php?page=settings/index'">
+        <button class="rail-btn<?= activeClass('settings') ?>" title="<?= t('nav.settings') ?>" onclick=\"location.href='<?= url('settings/index') ?>'\">
           <i class="bi bi-gear"></i>
         </button>
       <?php endif; ?>
@@ -601,14 +601,14 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       <div class="rail-spacer"></div>
 
       <?php if ($logged): ?>
-        <form method="POST" action="index.php?page=users/logout" style="display:contents">
+        <form method="POST" action="<?= url('users/logout') ?>" style="display:contents">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="rail-btn" title="<?= t('nav.logout') ?>">
             <i class="bi bi-box-arrow-right"></i>
           </button>
         </form>
       <?php else: ?>
-        <button class="rail-btn" title="<?= t('nav.login') ?>" onclick="location.href='index.php?page=login'">
+        <button class="rail-btn" title="<?= t('nav.login') ?>" onclick=\"location.href='<?= url('login') ?>'\">
           <i class="bi bi-box-arrow-in-left"></i>
         </button>
       <?php endif; ?>
@@ -637,12 +637,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
       <div class="panel-sec-title"><?= t('nav.menu') ?></div>
       <div class="menu" id="menuList">
-        <a class="<?= activeClass('dashboard') ?>" href="index.php?page=dashboard/index" data-label="لوحة التحكم داشبورد">
+        <a class="<?= activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
           <div class="l"><i class="bi bi-grid"></i><span><?= t('nav.dashboard') ?></span></div>
         </a>
 
         <?php if ($canAssets): ?>
-          <a class="<?= activeClass('assets') ?>" href="index.php?page=assets/index" data-label="الأصول الأجهزة العهد">
+          <a class="<?= activeClass('assets') ?>" href="<?= url('assets/index') ?>" data-label="الأصول الأجهزة العهد">
             <div class="l">
               <i class="bi bi-pc-display"></i><span><?= t('nav.assets') ?></span>
               <?php if (!empty($assetsCount)): ?>
@@ -653,7 +653,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
 
         <?php if ($canSpareParts): ?>
-          <a class="<?= activeClass('spareparts') . activeClass('spare_parts') ?>" href="index.php?page=spareParts/index" data-label="قطع الغيار">
+          <a class="<?= activeClass('spareparts') . activeClass('spare_parts') ?>" href="<?= url('spareParts/index') ?>" data-label="قطع الغيار">
             <div class="l">
               <i class="bi bi-tools"></i><span><?= t('nav.spare_parts') ?></span>
               <?php if (!empty($lowStockSpareCount)): ?>
@@ -664,7 +664,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
 
         <?php if ($canTickets): ?>
-          <a class="<?= activeClass('tickets') ?>" href="index.php?page=tickets/index" data-label="البلاغات التذاكر الدعم الفني">
+          <a class="<?= activeClass('tickets') ?>" href="<?= url('tickets/index') ?>" data-label="البلاغات التذاكر الدعم الفني">
             <div class="l">
               <i class="bi bi-ticket-perforated"></i><span><?= t('nav.tickets') ?></span>
               <?php if (!empty($openTicketsCount)): ?>
@@ -675,43 +675,43 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
 
         <?php if ($canLicenses): ?>
-          <a class="<?= activeClass('licenses') ?>" href="index.php?page=licenses/index" data-label="تراخيص البرامج">
+          <a class="<?= activeClass('licenses') ?>" href="<?= url('licenses/index') ?>" data-label="تراخيص البرامج">
             <div class="l"><i class="bi bi-patch-check"></i><span><?= t('nav.licenses') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canLabs): ?>
-          <a class="<?= activeClass('labs') ?>" href="index.php?page=labs/index" data-label="المعامل مجموعات الأجهزة">
+          <a class="<?= activeClass('labs') ?>" href="<?= url('labs/index') ?>" data-label="المعامل مجموعات الأجهزة">
             <div class="l"><i class="bi bi-easel2"></i><span><?= t('nav.labs') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canClassrooms): ?>
-          <a class="<?= activeClass('classrooms') ?>" href="index.php?page=classrooms/index" data-label="القاعات الدراسية تجهيزات بروجكتر سبورة كراسي classrooms">
+          <a class="<?= activeClass('classrooms') ?>" href="<?= url('classrooms/index') ?>" data-label="القاعات الدراسية تجهيزات بروجكتر سبورة كراسي classrooms">
             <div class="l"><i class="bi bi-door-open"></i><span><?= t('nav.classrooms') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canInspections): ?>
-          <a class="<?= activeClass('inspections') ?>" href="index.php?page=inspections/index" data-tour="nav-inspections" data-label="الجولات الميدانية فحص دوري معامل قاعات مشرف inspections tours">
+          <a class="<?= activeClass('inspections') ?>" href="<?= url('inspections/index') ?>" data-tour="nav-inspections" data-label="الجولات الميدانية فحص دوري معامل قاعات مشرف inspections tours">
             <div class="l"><i class="bi bi-clipboard2-check"></i><span><?= t('nav.inspections') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canStocktake): ?>
-          <a class="<?= activeClass('stocktake') ?>" href="index.php?page=stocktake/index" data-label="الجرد الميداني QR">
+          <a class="<?= activeClass('stocktake') ?>" href="<?= url('stocktake/index') ?>" data-label="الجرد الميداني QR">
             <div class="l"><i class="bi bi-qr-code-scan"></i><span><?= t('nav.stocktake') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canImport): ?>
-          <a class="<?= activeClass('import') ?>" href="index.php?page=import/assets" data-label="الاستيراد الجماعي">
+          <a class="<?= activeClass('import') ?>" href="<?= url('import/assets') ?>" data-label="الاستيراد الجماعي">
             <div class="l"><i class="bi bi-file-earmark-spreadsheet"></i><span><?= t('nav.import') ?></span></div>
           </a>
         <?php endif; ?>
 
         <?php if ($canLocations): ?>
-          <a class="<?= activeClass('locations') ?>" href="index.php?page=locations/index" data-label="المواقع المعامل">
+          <a class="<?= activeClass('locations') ?>" href="<?= url('locations/index') ?>" data-label="المواقع المعامل">
             <div class="l"><i class="bi bi-geo-alt"></i><span><?= t('nav.locations') ?></span></div>
           </a>
         <?php endif; ?>
@@ -732,7 +732,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
             <div class="menu-group-items" id="adminMenuItems">
               <div class="menu-group-inner">
                 <?php if ($canUsers): ?>
-                  <a class="<?= (isActive('users') && !isActive('users/requests') && !isActive('users/profile')) ? 'active' : '' ?>" href="index.php?page=users/index" data-label="المستخدمون الموظفين">
+                  <a class="<?= (isActive('users') && !isActive('users/requests') && !isActive('users/profile')) ? 'active' : '' ?>" href="<?= url('users/index') ?>" data-label="المستخدمون الموظفين">
                     <div class="l">
                       <i class="bi bi-people"></i><span><?= t('nav.users') ?></span>
                       <?php if (!empty($usersCount)): ?>
@@ -743,13 +743,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                 <?php endif; ?>
 
                 <?php if ($canBeneficiaries): ?>
-                  <a class="<?= activeClass('beneficiaries') ?>" href="index.php?page=beneficiaries/index" data-label="المستفيدون بلاغات الباركود beneficiaries">
+                  <a class="<?= activeClass('beneficiaries') ?>" href="<?= url('beneficiaries/index') ?>" data-label="المستفيدون بلاغات الباركود beneficiaries">
                     <div class="l"><i class="bi bi-person-heart"></i><span><?= t('nav.beneficiaries') ?></span></div>
                   </a>
                 <?php endif; ?>
 
                 <?php if ($canRequests): ?>
-                  <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="index.php?page=users/requests" data-label="طلبات التسجيل">
+                  <a class="<?= (($_GET['page'] ?? '') === 'users/requests') ? 'active' : '' ?>" href="<?= url('users/requests') ?>" data-label="طلبات التسجيل">
                     <div class="l">
                       <i class="bi bi-person-check"></i><span><?= t('nav.requests') ?></span>
                       <?php if (!empty($navPending)): ?>
@@ -760,13 +760,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                 <?php endif; ?>
 
                 <?php if ($canRoles): ?>
-                  <a class="<?= activeClass('roles') ?>" href="index.php?page=roles/index" data-label="الصلاحيات والأدوار">
+                  <a class="<?= activeClass('roles') ?>" href="<?= url('roles/index') ?>" data-label="الصلاحيات والأدوار">
                     <div class="l"><i class="bi bi-shield-check"></i><span><?= t('nav.roles') ?></span></div>
                   </a>
                 <?php endif; ?>
 
                 <?php if ($canActions): ?>
-                  <a class="<?= activeClass('actions') ?>" href="index.php?page=actions/index" data-label="سجل الإجراءات الحركة">
+                  <a class="<?= activeClass('actions') ?>" href="<?= url('actions/index') ?>" data-label="سجل الإجراءات الحركة">
                     <div class="l"><i class="bi bi-clock-history"></i><span><?= t('nav.actions') ?></span></div>
                   </a>
                 <?php endif; ?>
@@ -790,7 +790,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
 
         <?php if ($canReports): ?>
-          <a class="<?= activeClass('reports') ?>" href="index.php?page=reports/index" data-label="التقارير">
+          <a class="<?= activeClass('reports') ?>" href="<?= url('reports/index') ?>" data-label="التقارير">
             <div class="l"><i class="bi bi-bar-chart-line"></i><span><?= t('nav.reports') ?></span></div>
           </a>
         <?php endif; ?>
@@ -799,11 +799,11 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       <div class="panel-sec-title"><?= t('nav.system') ?></div>
       <div class="menu" id="systemMenuList">
         <?php if ($canSettings): ?>
-          <a class="<?= activeClass('settings') ?>" href="index.php?page=settings/index" data-label="الإعدادات settings">
+          <a class="<?= activeClass('settings') ?>" href="<?= url('settings/index') ?>" data-label="الإعدادات settings">
             <div class="l"><i class="bi bi-gear"></i><span><?= t('nav.settings') ?></span></div>
           </a>
         <?php endif; ?>
-        <a class="<?= activeClass('help') ?>" href="index.php?page=help/index" data-label="المساعدة help">
+        <a class="<?= activeClass('help') ?>" href="<?= url('help/index') ?>" data-label="المساعدة help">
           <div class="l"><i class="bi bi-question-circle"></i><span><?= t('nav.help') ?></span></div>
         </a>
       </div>
@@ -832,13 +832,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
             </button>
             <ul class="dropdown-menu dropdown-menu-start">
               <li>
-                <a class="dropdown-item" href="index.php?page=users/profile">
+                <a class="dropdown-item" href="<?= url('users/profile') ?>">
                   <i class="bi bi-person me-2"></i> <?= t('nav.profile') ?>
                 </a>
               </li>
               <li><hr class="dropdown-divider"></li>
               <li>
-                <form method="POST" action="index.php?page=users/logout" class="m-0">
+                <form method="POST" action="<?= url('users/logout') ?>" class="m-0">
                   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                   <button type="submit" class="dropdown-item text-danger">
                     <i class="bi bi-box-arrow-right me-2"></i> <?= t('nav.logout') ?>
@@ -851,11 +851,11 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php if ($logged): ?>
           <!-- بالجوال: الملف الشخصي وتسجيل الخروج واضحين بأسفل القائمة بدون قائمة منسدلة -->
           <div class="panel-mobile-account">
-            <a class="panel-mobile-profile" href="index.php?page=users/profile" title="<?= t('nav.profile_title') ?>">
+            <a class="panel-mobile-profile" href="<?= url('users/profile') ?>" title="<?= t('nav.profile_title') ?>">
               <i class="bi bi-person"></i>
               <span><?php echo htmlspecialchars((string)$userName, ENT_QUOTES, 'UTF-8'); ?></span>
             </a>
-            <form method="POST" action="index.php?page=users/logout" style="display:contents">
+            <form method="POST" action="<?= url('users/logout') ?>" style="display:contents">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <button type="submit" class="panel-mobile-logout">
                 <i class="bi bi-box-arrow-right"></i>
@@ -886,7 +886,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
             <?php if ($logged): ?>
               <!-- كبسولة اسم وصورة المستخدم -->
               <a class="topbar-user-chip<?= isActive('users/profile') ? ' active' : '' ?> no-print"
-                 href="index.php?page=users/profile"
+                 href="<?= url('users/profile') ?>"
                  title="<?= t('nav.profile_title') ?>">
                 <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
                      alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
@@ -1005,9 +1005,9 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                       <span class="d-flex align-items-center gap-2">
                         <span class="badge bg-primary rounded-pill"><?= $navUnread ?></span>
                         <?php if ($navUnread > 0): ?>
-                          <form method="POST" action="index.php?page=notifications/mark_all_read" class="m-0">
+                          <form method="POST" action="<?= url('notifications/mark_all_read') ?>" class="m-0">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                            <input type="hidden" name="back" value="index.php?page=<?= htmlspecialchars((string)($_GET['page'] ?? 'dashboard/index'), ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="back" value="<?= h(url((string)($_GET['page'] ?? 'dashboard/index'))) ?>">
                             <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 0.72rem; border-radius: 8px;"><?= t('notif_mark_all') ?></button>
                           </form>
                         <?php endif; ?>
@@ -1022,7 +1022,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                     <?php else: ?>
                       <div class="list-group list-group-flush">
                         <?php foreach ($navAlerts as $al): ?>
-                          <form method="POST" action="index.php?page=notifications/mark_read" class="m-0">
+                          <form method="POST" action="<?= url('notifications/mark_read') ?>" class="m-0">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                             <input type="hidden" name="alert_key" value="<?= htmlspecialchars((string)($al['read_key'] ?? $al['key']), ENT_QUOTES, 'UTF-8') ?>">
                             <input type="hidden" name="back" value="<?= htmlspecialchars($al['url'], ENT_QUOTES, 'UTF-8') ?>">
@@ -1044,7 +1044,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
                     <?php if ($canSettings): ?>
                       <div class="p-2 border-top text-center">
-                        <a href="index.php?page=settings/index" class="small text-decoration-none fw-bold">
+                        <a href="<?= url('settings/index') ?>" class="small text-decoration-none fw-bold">
                           <i class="bi bi-gear ms-1"></i> <?= t('notif_settings') ?>
                         </a>
                       </div>
@@ -1054,7 +1054,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
               <?php endif; ?>
 
               <!-- زر الرجوع للوحة التحكم -->
-              <a class="btn btn-light border no-print topbar-home-btn" style="border-radius:14px;" href="index.php?page=dashboard/index" title="<?= t('nav.back_dashboard') ?>">
+              <a class="btn btn-light border no-print topbar-home-btn" style="border-radius:14px;" href="<?= url('dashboard/index') ?>" title="<?= t('nav.back_dashboard') ?>">
                 <i class="bi bi-house"></i>
               </a>
             <?php endif; ?>
@@ -1207,7 +1207,7 @@ document.addEventListener('DOMContentLoaded', function () {
       resEl.innerHTML = '<div class="p-4 text-center text-muted small">' + esc(L.searching) + '</div>';
 
       try {
-        const res  = await fetch('index.php?page=search/global&q=' + encodeURIComponent(q), {
+        const res  = await fetch(<?= json_encode(url('search/global')) ?> + '?q=' + encodeURIComponent(q), {
           signal: controller.signal,
           credentials: 'same-origin'
         });

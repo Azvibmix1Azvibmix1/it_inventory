@@ -65,13 +65,13 @@ class SurveysController extends Controller
     public function submit()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php');
+            redirect(url('dashboard/index'));
             return;
         }
 
         $token   = trim((string)($_POST['token'] ?? ''));
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=surveys/rate&token=' . urlencode($token));
+            verify_csrf(url('surveys/rate', ['token' => '']) . urlencode($token));
         }
         $rating  = (int)($_POST['rating'] ?? 0);
         $comment = trim((string)($_POST['comment'] ?? ''));

@@ -78,7 +78,7 @@ class LabsController extends Controller
         $lab = $id > 0 ? $this->labModel->getById($id) : null;
         if (!$lab || !$this->labModel->labInCurrentScope($lab)) {
             flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return null;
         }
         return $lab;
@@ -214,11 +214,11 @@ class LabsController extends Controller
             requireCan($id > 0 ? 'labs.edit' : 'labs.create', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         $data = [
             'name'        => trim((string)($_POST['name'] ?? '')),
@@ -228,12 +228,12 @@ class LabsController extends Controller
         ];
         if ($data['name'] === '') {
             flash('labs_msg', t('msg_labs_name_required'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (!$this->labModel->campusInCurrentScope($data['campus'])) {
             flash('labs_msg', t('msg_labs_out_of_scope'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         try {
@@ -249,7 +249,7 @@ class LabsController extends Controller
                     'زامن موقع المعمل بصفحة المواقع' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('update', $id, $data['name'], 'عدّل بيانات المعمل (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_updated'));
-                redirect('index.php?page=labs/show&id=' . $id);
+                redirect(url('labs/show', ['id' => $id]));
             } else {
                 $newId = $this->labModel->create($data);
                 $locId = $this->labModel->syncLocation($newId);
@@ -257,11 +257,11 @@ class LabsController extends Controller
                     'أضاف موقع المعمل بصفحة المواقع تحت مقره' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('create', $newId, $data['name'], 'أضاف معمل جديد (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_created'));
-                redirect('index.php?page=labs/show&id=' . $newId);
+                redirect(url('labs/show', ['id' => $newId]));
             }
         } catch (Throwable $e) {
             flash('labs_msg', t('msg_labs_duplicate'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
         }
     }
 
@@ -271,11 +271,11 @@ class LabsController extends Controller
             requireCan('labs.delete', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         $id  = (int)($_POST['id'] ?? 0);
         $lab = $this->guardLab($id);
@@ -291,7 +291,7 @@ class LabsController extends Controller
             $this->log('delete', $id, (string)$lab->name, 'حذف معمل ومجموعات أجهزته (' . (string)$lab->campus . ')');
             flash('labs_msg', t('msg_labs_deleted'));
         }
-        redirect('index.php?page=labs/index');
+        redirect(url('labs/index'));
     }
 
     // ---------- مجموعات الأجهزة ----------
@@ -315,11 +315,11 @@ class LabsController extends Controller
             requireCan($groupId > 0 ? 'labs.edit' : 'labs.create', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         $lab = $this->guardLab($labId);
         if (!$lab) {
@@ -329,14 +329,14 @@ class LabsController extends Controller
             $existingGroup = $this->labModel->getGroupById($groupId);
             if (!$existingGroup || (int)$existingGroup->lab_id !== $labId) {
                 flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
-                redirect('index.php?page=labs/show&id=' . $labId);
+                redirect(url('labs/show', ['id' => $labId]));
                 return;
             }
         }
         $g = $this->resolveGroupSpec($this->groupDataFromPost(), (int)($_POST['spec_id'] ?? 0));
         if ($g['device_type'] === '') {
             flash('labs_msg', t('msg_labs_group_type_required'), 'alert alert-danger');
-            redirect('index.php?page=labs/show&id=' . $labId);
+            redirect(url('labs/show', ['id' => $labId]));
             return;
         }
         try {
@@ -356,7 +356,7 @@ class LabsController extends Controller
         } catch (Throwable $e) {
             flash('labs_msg', t('msg_labs_group_duplicate'), 'alert alert-danger');
         }
-        redirect('index.php?page=labs/show&id=' . $labId);
+        redirect(url('labs/show', ['id' => $labId]));
     }
 
     public function groupDelete()
@@ -365,11 +365,11 @@ class LabsController extends Controller
             requireCan('labs.delete', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         $groupId = (int)($_POST['group_id'] ?? 0);
         $labId   = (int)($_POST['lab_id'] ?? 0);
@@ -381,7 +381,7 @@ class LabsController extends Controller
                 "حذف مجموعة أجهزة {$group->device_type} (العدد: {$group->device_count})");
             flash('labs_msg', t('msg_labs_group_deleted'));
         }
-        redirect('index.php?page=labs/show&id=' . $labId);
+        redirect(url('labs/show', ['id' => $labId]));
     }
 
     /** تعديل سريع للعدد من أزرار + / − */
@@ -391,18 +391,18 @@ class LabsController extends Controller
             requireCan('labs.edit', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         $groupId = (int)($_POST['group_id'] ?? 0);
         $labId   = (int)($_POST['lab_id'] ?? 0);
         $delta   = ((int)($_POST['delta'] ?? 0)) >= 0 ? 1 : -1;
         $before  = $this->labModel->getGroupById($groupId);
         if (!$before || (int)$before->lab_id !== $labId || !$this->guardLab($labId)) {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         $after   = $this->labModel->adjustGroupCount($groupId, $delta);
@@ -411,7 +411,7 @@ class LabsController extends Controller
             $this->log('update', $labId, (string)($lab->name ?? ''),
                 "عدّل عدد أجهزة {$before->device_type}: {$before->device_count} ← {$after}");
         }
-        redirect('index.php?page=labs/show&id=' . $labId);
+        redirect(url('labs/show', ['id' => $labId]));
     }
 
     // ---------- التصدير ----------
@@ -621,28 +621,28 @@ class LabsController extends Controller
             requireCan('labs.create', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         if (empty($_FILES['labs_file']['tmp_name']) || !is_uploaded_file($_FILES['labs_file']['tmp_name'])) {
             flash('labs_msg', t('msg_labs_import_choose'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if ((int)($_FILES['labs_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
             || (int)($_FILES['labs_file']['size'] ?? 0) > 10 * 1024 * 1024) {
             flash('labs_msg', t('msg_labs_import_unreadable'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         $fileName = (string)($_FILES['labs_file']['name'] ?? '');
         $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if ($ext !== 'xlsx') {
             flash('labs_msg', t('msg_labs_import_xlsx_only'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (!class_exists('XlsxReader') && defined('APPROOT') && is_file(APPROOT . '/libraries/XlsxReader.php')) {
@@ -653,7 +653,7 @@ class LabsController extends Controller
             : [];
         if ($sheets === []) {
             flash('labs_msg', t('msg_labs_import_unreadable'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
 
@@ -784,7 +784,7 @@ class LabsController extends Controller
 
         if ($parsed === []) {
             flash('labs_msg', t('msg_labs_import_empty'), 'alert alert-warning');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
 
@@ -822,7 +822,7 @@ class LabsController extends Controller
                 'devices' => $devices, 'monitors' => $monitors, 'skipped' => $skipped,
             ],
         ];
-        redirect('index.php?page=labs/index#labs-import-preview');
+        redirect(url('labs/index') . '#labs-import-preview');
     }
 
     public function importCommit()
@@ -831,16 +831,16 @@ class LabsController extends Controller
             requireCan('labs.create', 'labs/index');
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         $preview = $_SESSION['labs_import_preview'] ?? null;
         if (!$preview || empty($preview['parsed'])) {
             flash('labs_msg', t('msg_labs_import_no_preview'), 'alert alert-warning');
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         $labsDone = $groupsDone = 0;
@@ -885,19 +885,19 @@ class LabsController extends Controller
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
             "استورد معامل من ملف Excel وزامنها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
         flash('labs_msg', t('msg_labs_import_done', ['labs' => $labsDone, 'groups' => $groupsDone]));
-        redirect('index.php?page=labs/index');
+        redirect(url('labs/index'));
     }
 
     public function importClear()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=labs/index');
+            redirect(url('labs/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=labs/index');
+            verify_csrf(url('labs/index'));
         }
         unset($_SESSION['labs_import_preview']);
-        redirect('index.php?page=labs/index');
+        redirect(url('labs/index'));
     }
 }

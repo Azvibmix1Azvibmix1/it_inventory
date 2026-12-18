@@ -7,7 +7,7 @@
                 <i class="fa fa-boxes"></i> <?= t('parts_add_title') ?>
             </div>
             <div class="card-body">
-                <form action="<?php echo URLROOT; ?>/index.php?page=parts/add" method="post">
+                <form action="<?= url('spareparts/add') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">

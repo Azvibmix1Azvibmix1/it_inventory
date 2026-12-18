@@ -29,7 +29,7 @@ $selectedLoc = (int)($data['location_id'] ?? 0);
     </div>
 
     <div class="page-actions no-print">
-      <a class="btn btn-light border btn-soft" href="index.php?page=spareparts/index">
+      <a class="btn btn-light border btn-soft" href="<?= url('spareparts/index') ?>">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('parts_back_to_list') ?>
       </a>
     </div>
@@ -40,7 +40,7 @@ $selectedLoc = (int)($data['location_id'] ?? 0);
   <!-- بطاقة النموذج -->
   <div class="cardx">
     <div class="cardx-body">
-      <form method="post" action="index.php?page=spare_parts/edit&id=<?= $partId ?>" autocomplete="off">
+      <form method="post" action="<?= url('spare_parts/edit', ['id' => $partId]) ?>" autocomplete="off">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
         <div class="row g-3">
@@ -108,7 +108,7 @@ $selectedLoc = (int)($data['location_id'] ?? 0);
           <button type="submit" class="btn btn-primary btn-soft">
             <i class="bi bi-check2-circle ms-1"></i> <?= t('parts_save_edit') ?>
           </button>
-          <a class="btn btn-light border btn-soft" href="index.php?page=spareparts/index">
+          <a class="btn btn-light border btn-soft" href="<?= url('spareparts/index') ?>">
             <?= t('parts_cancel') ?>
           </a>
         </div>

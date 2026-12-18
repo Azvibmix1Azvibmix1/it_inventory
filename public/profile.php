@@ -5,5 +5,5 @@ $cfg = dirname(__DIR__) . '/app/config/config.php';
 if (file_exists($cfg)) require_once $cfg;
 $urlHelper = dirname(__DIR__) . '/app/helpers/url_helper.php';
 if (file_exists($urlHelper)) require_once $urlHelper;
-header('Location: ' . (function_exists('url') ? url('users/profile') : 'index.php?page=users/profile'));
+header('Location: ' . (function_exists('url') ? url('users/profile') : url('users/profile')));
 exit();

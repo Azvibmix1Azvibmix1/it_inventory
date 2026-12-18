@@ -150,7 +150,7 @@ function send_approval_email(string $toEmail, string $userName, string $role): a
 
   $loginUrl = function_exists('absoluteUrl')
     ? absoluteUrl('login')
-    : rtrim((string)(defined('URLROOT') ? URLROOT : ''), '/') . '/index.php?page=login';
+    : absoluteUrl('login');
 
   $safeName = htmlspecialchars($userName, ENT_QUOTES, 'UTF-8');
   $safeRole = htmlspecialchars($roleAr, ENT_QUOTES, 'UTF-8');

@@ -40,11 +40,11 @@ $fields = [
       <?php endif; ?>
     </div>
     <div class="page-actions">
-      <a href="index.php?page=labs/index" class="btn btn-light border">
+      <a href="<?= url('labs/index') ?>" class="btn btn-light border">
         <i class="bi bi-arrow-right"></i> <?= t('labs_back') ?>
       </a>
       <?php if (function_exists('can') && can('tickets.create')): ?>
-        <a href="index.php?page=tickets/add&lab_id=<?= (int)$lab->id ?>" class="btn btn-outline-warning">
+        <a href="<?= url('tickets/add', ['lab_id' => (int)$lab->id]) ?>" class="btn btn-outline-warning">
           <i class="bi bi-ticket-perforated"></i> <?= t('tickets_lab_ticket') ?>
         </a>
       <?php endif; ?>
@@ -97,7 +97,7 @@ $fields = [
                 <td class="small text-muted"><?= htmlspecialchars(implode(' · ', $groupSpecParts), ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="text-center text-nowrap">
                   <?php if ($canEdit): ?>
-                    <form method="POST" action="index.php?page=labs/group_adjust" class="d-inline">
+                    <form method="POST" action="<?= url('labs/group_adjust') ?>" class="d-inline">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="group_id" value="<?= (int)$g->id ?>">
                       <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">
@@ -107,7 +107,7 @@ $fields = [
                   <?php endif; ?>
                   <span class="badge bg-success-subtle text-success border fs-6"><?= (int)$g->device_count ?></span>
                   <?php if ($canEdit): ?>
-                    <form method="POST" action="index.php?page=labs/group_adjust" class="d-inline">
+                    <form method="POST" action="<?= url('labs/group_adjust') ?>" class="d-inline">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="group_id" value="<?= (int)$g->id ?>">
                       <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">
@@ -132,7 +132,7 @@ $fields = [
                     </button>
                   <?php endif; ?>
                   <?php if ($canDelete): ?>
-                    <form method="POST" action="index.php?page=labs/group_delete" class="d-inline"
+                    <form method="POST" action="<?= url('labs/group_delete') ?>" class="d-inline"
                           onsubmit="return confirm('<?= t('labs_group_delete_confirm') ?>')">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="group_id" value="<?= (int)$g->id ?>">
@@ -155,7 +155,7 @@ $fields = [
 <?php if ($canCreate || $canEdit): ?>
 <div class="modal fade" id="groupFormModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg">
-    <form method="POST" action="index.php?page=labs/group_save" class="modal-content">
+    <form method="POST" action="<?= url('labs/group_save') ?>" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="group_id" id="groupFormId" value="0">
       <input type="hidden" name="lab_id" value="<?= (int)$lab->id ?>">

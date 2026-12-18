@@ -13,7 +13,7 @@ class TicketsController extends Controller
         } elseif (function_exists('requirePermission')) {
             requirePermission('tickets.view', 'dashboard/index');
         } elseif (!function_exists('isLoggedIn') || !isLoggedIn()) {
-            redirect('index.php?page=login');
+            redirect(url('login'));
             exit;
         }
 
@@ -628,7 +628,7 @@ class TicketsController extends Controller
             }
 
             if (function_exists('verify_csrf')) {
-                verify_csrf('index.php?page=tickets/index');
+                verify_csrf(url('tickets/index'));
             }
 
             $createdBy    = (int)($_SESSION['user_id'] ?? 0);
@@ -748,10 +748,10 @@ class TicketsController extends Controller
                         flash('ticket_msg', t('msg_ticket_created_photos_failed', [
                             'files' => implode('، ', $photoResult['failed']),
                         ]), 'alert alert-warning');
-                        redirect('index.php?page=tickets/show&id=' . (int)$newTicketId);
+                        redirect(url('tickets/show', ['id' => '']) . (int)$newTicketId);
                     } else {
                         flash('ticket_msg', t('msg_ticket_created'));
-                        redirect('index.php?page=tickets/index');
+                        redirect(url('tickets/index'));
                     }
                     exit;
                 }
@@ -815,14 +815,14 @@ class TicketsController extends Controller
     {
         $ticketId = !empty($id) ? (int)$id : (isset($_GET['id']) ? (int)$_GET['id'] : 0);
         if ($ticketId <= 0) {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_not_found_scope'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
@@ -855,7 +855,7 @@ class TicketsController extends Controller
     {
         $ticketId = !empty($id) ? (int)$id : (isset($_GET['id']) ? (int)$_GET['id'] : 0);
         if ($ticketId <= 0) {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
@@ -863,7 +863,7 @@ class TicketsController extends Controller
         // نفس حماية صفحة التذكرة بالضبط، بما فيها عزل القسم
         if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_not_found_scope'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
@@ -902,12 +902,12 @@ class TicketsController extends Controller
     public function update_status()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=tickets/index');
+            verify_csrf(url('tickets/index'));
         }
 
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
@@ -916,14 +916,14 @@ class TicketsController extends Controller
 
         if ($ticketId <= 0 || $status === '') {
             flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
@@ -933,7 +933,7 @@ class TicketsController extends Controller
         // إذا لم يملك المستخدم صلاحية تعديل التذاكر، نسمح له بإضافة تعليق فقط إذا كان طرفاً في التذكرة دون تغيير الحالة
         if (!$canEditOrAssign && $status !== (string)($ticket->status ?? '')) {
             flash('access_denied', t('msg_ticket_no_perm_status_assign'), 'alert alert-danger');
-            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
@@ -950,7 +950,7 @@ class TicketsController extends Controller
                 ? departmentTicketSections($ticket) : [];
             if ($postedAssignee > 0 && !$this->assigneeCanAccessSections($postedAssignee, $ticketSections)) {
                 flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
-                redirect('index.php?page=tickets/show&id=' . $ticketId);
+                redirect(url('tickets/show', ['id' => $ticketId]));
                 exit;
             }
             if ($postedAssignee > 0) {
@@ -1018,7 +1018,7 @@ class TicketsController extends Controller
             flash('ticket_msg', t('msg_ticket_update_error'), 'alert alert-danger');
         }
 
-        redirect('index.php?page=tickets/show&id=' . $ticketId);
+        redirect(url('tickets/show', ['id' => $ticketId]));
         exit;
     }
 
@@ -1031,12 +1031,12 @@ class TicketsController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=tickets/index');
+            verify_csrf(url('tickets/index'));
         }
 
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
@@ -1047,14 +1047,14 @@ class TicketsController extends Controller
 
         if ($ticketId <= 0 || $team === '') {
             flash('ticket_msg', t('msg_ticket_escalation_incomplete'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_no_perm_escalate'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
@@ -1074,7 +1074,7 @@ class TicketsController extends Controller
             if (count($placeSections) === 1 && $teamSection !== null
                 && $teamSection !== $placeSections[0]) {
                 flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
-                redirect('index.php?page=tickets/show&id=' . $ticketId);
+                redirect(url('tickets/show', ['id' => $ticketId]));
                 exit;
             }
         }
@@ -1083,7 +1083,7 @@ class TicketsController extends Controller
             $this->ticketModel->updateTeam($ticketId, $team);
         } else {
             flash('ticket_msg', t('msg_ticket_escalation_disabled'), 'alert alert-warning');
-            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
@@ -1112,37 +1112,37 @@ class TicketsController extends Controller
         }
 
         flash('ticket_msg', t('msg_ticket_escalated'));
-        redirect('index.php?page=tickets/show&id=' . $ticketId);
+        redirect(url('tickets/show', ['id' => $ticketId]));
         exit;
     }
 
     public function upload()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=tickets/index');
+            verify_csrf(url('tickets/index'));
         }
 
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
         if ($ticketId <= 0) {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         $ticket = $this->ticketModel->getTicketById($ticketId);
         if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_no_perm_upload'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
 
         if (!isset($_FILES['files'])) {
             flash('ticket_msg', t('msg_ticket_no_files'), 'alert alert-warning');
-            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
@@ -1162,7 +1162,7 @@ class TicketsController extends Controller
             flash('ticket_msg', t('msg_ticket_no_file_uploaded'), 'alert alert-warning');
         }
 
-        redirect('index.php?page=tickets/show&id=' . $ticketId);
+        redirect(url('tickets/show', ['id' => $ticketId]));
         exit;
     }
 
@@ -1237,11 +1237,11 @@ class TicketsController extends Controller
     public function toggle_place()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=tickets/index');
+            verify_csrf(url('tickets/index'));
         }
 
         $ticketId = (int)($_POST['ticket_id'] ?? 0);
@@ -1252,19 +1252,19 @@ class TicketsController extends Controller
         $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
         if (!$this->canAccessTicket($ticket) || !$this->canToggleTicketPlace($ticket)) {
             flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
-            redirect('index.php?page=tickets/index');
+            redirect(url('tickets/index'));
             exit;
         }
         if ($placeType === '' || $placeId <= 0 || !method_exists($this->ticketModel, 'setPlaceStatus')) {
             flash('ticket_msg', t('msg_ticket_place_not_found'), 'alert alert-danger');
-            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
         $place = $this->ticketModel->setPlaceStatus($ticketId, $placeType, $placeId, $status);
         if (!$place) {
             flash('ticket_msg', t('msg_ticket_place_not_found'), 'alert alert-danger');
-            redirect('index.php?page=tickets/show&id=' . $ticketId);
+            redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
@@ -1294,7 +1294,7 @@ class TicketsController extends Controller
         }
 
         flash('ticket_msg', t('msg_ticket_place_updated'));
-        redirect('index.php?page=tickets/show&id=' . $ticketId);
+        redirect(url('tickets/show', ['id' => $ticketId]));
         exit;
     }
 
@@ -1352,7 +1352,7 @@ class TicketsController extends Controller
                 'team' => function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)($r->team ?? '')) : (string)($r->team ?? ''),
                 'created_at' => (string)($r->created_at ?? ''),
                 'places' => array_values(array_unique($matched)),
-                'url' => ($urlRoot !== '' ? $urlRoot . '/' : '') . 'index.php?page=tickets/show&id=' . (int)$r->id,
+                'url' => ($urlRoot !== '' ? $urlRoot . '/' : '') . url('tickets/show', ['id' => '']) . (int)$r->id,
             ];
         }
         echo json_encode(['ok' => true, 'duplicates' => $out], JSON_UNESCAPED_UNICODE);

@@ -22,8 +22,7 @@ if (!function_exists('intv')) {
 
 if (!function_exists('buildUrl')) {
   function buildUrl(string $page, array $params = []): string {
-    $q = array_merge(['page' => $page], $params);
-    return 'index.php?' . http_build_query($q);
+    return url($page, $params);
   }
 }
 

@@ -18,7 +18,7 @@
                 
                 <p class="text-center text-muted mb-4"><?= t('users_register_fill_required') ?></p>
 
-                <form action="<?php echo URLROOT; ?>/index.php?page=users/register" method="post">
+                <form action="<?= url('users/register') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
@@ -62,11 +62,11 @@
                         </button>
                         
                         <?php if(!isset($_SESSION['user_id'])): ?>
-                            <a href="<?php echo URLROOT; ?>/index.php?page=users/login" class="btn btn-outline-secondary">
+                            <a href="<?= url('users/login') ?>" class="btn btn-outline-secondary">
                                 <?= t('users_register_have_account') ?>
                             </a>
                         <?php else: ?>
-                            <a href="<?php echo URLROOT; ?>/index.php?page=users/index" class="btn btn-outline-secondary">
+                            <a href="<?= url('users/index') ?>" class="btn btn-outline-secondary">
                                 <i class="fa fa-times"></i> <?= t('users_register_cancel_back') ?>
                             </a>
                         <?php endif; ?>

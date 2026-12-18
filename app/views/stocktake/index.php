@@ -21,7 +21,7 @@ $locations = $data['locations'] ?? [];
  <?php } ?>
 <div class="cardx p-4 mb-4">
   <h6 class="fw-bold mb-3"><i class="bi bi-plus-circle text-primary ms-1"></i> <?= t('stocktake_new_session') ?></h6>
-  <form method="POST" action="index.php?page=stocktake/create" class="row g-3 align-items-end">
+  <form method="POST" action="<?= url('stocktake/create') ?>" class="row g-3 align-items-end">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
     <div class="col-md-5">
@@ -98,7 +98,7 @@ $locations = $data['locations'] ?? [];
               <td class="text-muted small"><?= htmlspecialchars((string)($s->creator_name ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-muted small" dir="ltr"><?= htmlspecialchars((string)($s->created_at ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-center">
-                <a href="index.php?page=stocktake/scan&id=<?= (int)$s->id ?>" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
+                <a href="<?= url('stocktake/scan', ['id' => (int)$s->id]) ?>" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
                   <i class="bi <?= $isActive ? 'bi-qr-code-scan' : 'bi-eye' ?> ms-1"></i>
                   <?= $isActive ? t('stocktake_continue_scan') : t('stocktake_view_report') ?>
                 </a>

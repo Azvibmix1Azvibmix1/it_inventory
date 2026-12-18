@@ -18,7 +18,7 @@ class AssetsController extends Controller
     if (function_exists('requireLogin')) {
       requireLogin();
     } elseif (function_exists('isLoggedIn') && !isLoggedIn()) {
-      redirect('index.php?page=login');
+      redirect(url('login'));
       return;
     }
 
@@ -233,7 +233,7 @@ class AssetsController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-      verify_csrf('index.php?page=assets/index');
+      verify_csrf(url('assets/index'));
 
       $rawPost = $_POST;
       $_POST = filter_input_array(INPUT_POST, [
@@ -255,7 +255,7 @@ class AssetsController extends Controller
 
       if (!$this->canAddAssetToLocation($locationId, $childrenMap, $parentMap)) {
         flash('asset_msg', t('msg_asset_no_perm_add_location'), 'alert alert-danger');
-        redirect('index.php?page=assets/index');
+        redirect(url('assets/index'));
         return;
       }
 
@@ -334,7 +334,7 @@ class AssetsController extends Controller
             $details = "انضاف جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
             $this->logAssetAction((int)$newId, 'create', $details);
 
-            redirect('index.php?page=assets/show&id=' . (int)$newId);
+            redirect(url('assets/show', ['id' => '']) . (int)$newId);
             return;
           }
 
@@ -402,14 +402,14 @@ class AssetsController extends Controller
 
     if ($assetId <= 0) {
       flash('asset_msg', t('msg_asset_invalid_id'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$asset) {
       flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -419,7 +419,7 @@ class AssetsController extends Controller
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_view'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -444,7 +444,7 @@ class AssetsController extends Controller
     $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
     $basePath = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
     $baseUrl  = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $basePath;
-    $qrUrl    = $baseUrl . '/index.php?page=assets/show&id=' . (int)$assetId;
+    $qrUrl    = absoluteUrl('assets/show', ['id' => (int)$assetId]);
 
     $logs = [];
     if ($this->assetLogModel && method_exists($this->assetLogModel, 'getByAsset')) {
@@ -478,14 +478,14 @@ class AssetsController extends Controller
     $assetId = (int)$id;
 
     if ($assetId <= 0) {
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$asset) {
       flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -495,7 +495,7 @@ class AssetsController extends Controller
     // التحقق من أحقية الوصول لهذا الجهاز ضمن النطاق
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_edit'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -519,7 +519,7 @@ class AssetsController extends Controller
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-      verify_csrf('index.php?page=assets/index');
+      verify_csrf(url('assets/index'));
 
       $rawPost = $_POST;
       $_POST = filter_input_array(INPUT_POST, [
@@ -542,7 +542,7 @@ class AssetsController extends Controller
 
       if (!$this->canAddAssetToLocation($newLocationId, $childrenMap, $parentMap)) {
         flash('asset_msg', t('msg_asset_no_perm_move_location'), 'alert alert-danger');
-        redirect('index.php?page=assets/edit&id=' . $assetId);
+        redirect(url('assets/edit', ['id' => $assetId]));
         return;
       }
 
@@ -637,7 +637,7 @@ class AssetsController extends Controller
         }
 
         flash('asset_msg', t('msg_asset_updated'));
-        redirect('index.php?page=assets/index');
+        redirect(url('assets/index'));
         return;
       } else {
         die('صار خطأ وحنا نعدّل الجهاز');
@@ -682,22 +682,22 @@ class AssetsController extends Controller
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       flash('asset_msg', t('msg_asset_invalid_delete_request'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
-    verify_csrf('index.php?page=assets/index');
+    verify_csrf(url('assets/index'));
 
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
     if ($id <= 0) {
       flash('asset_msg', t('msg_asset_invalid_id2'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($id) : null;
     if (!$asset) {
       flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -706,7 +706,7 @@ class AssetsController extends Controller
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_delete'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -721,7 +721,7 @@ class AssetsController extends Controller
       flash('asset_msg', t('msg_asset_delete_failed'), 'alert alert-danger');
     }
 
-    redirect('index.php?page=assets/index');
+    redirect(url('assets/index'));
   }
 
   public function my_assets()
@@ -830,12 +830,12 @@ class AssetsController extends Controller
     requireCan('assets.assign', 'assets/index');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=assets/index');
+      verify_csrf(url('assets/index'));
     }
 
     $assetId = (int)($_POST['asset_id'] ?? 0);
@@ -843,14 +843,14 @@ class AssetsController extends Controller
 
     if ($assetId <= 0 || $userId <= 0) {
       flash('asset_msg', t('msg_invalid_data'), 'alert alert-danger');
-      redirect('index.php?page=assets/show&id=' . $assetId);
+      redirect(url('assets/show', ['id' => $assetId]));
       return;
     }
 
     $asset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$asset) {
       flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -859,7 +859,7 @@ class AssetsController extends Controller
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_assign'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -898,7 +898,7 @@ class AssetsController extends Controller
       flash('asset_msg', t('msg_asset_assign_failed'), 'alert alert-danger');
     }
 
-    redirect('index.php?page=assets/show&id=' . $assetId);
+    redirect(url('assets/show', ['id' => $assetId]));
   }
 
   public function unassign()
@@ -906,24 +906,24 @@ class AssetsController extends Controller
     requireCan('assets.assign', 'assets/index');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=assets/index');
+      verify_csrf(url('assets/index'));
     }
 
     $assetId = (int)($_POST['asset_id'] ?? 0);
     if ($assetId <= 0) {
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
     $oldAsset = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($assetId) : null;
     if (!$oldAsset) {
       flash('asset_msg', t('msg_asset_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -932,7 +932,7 @@ class AssetsController extends Controller
 
     if (!$this->canAccessAsset($oldAsset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_unassign'), 'alert alert-danger');
-      redirect('index.php?page=assets/index');
+      redirect(url('assets/index'));
       return;
     }
 
@@ -975,7 +975,7 @@ class AssetsController extends Controller
       flash('asset_msg', t('msg_asset_unassign_failed'), 'alert alert-danger');
     }
 
-    redirect('index.php?page=assets/show&id=' . $assetId);
+    redirect(url('assets/show', ['id' => $assetId]));
   }
 
   public function exportXlsx()
@@ -1119,13 +1119,13 @@ class AssetsController extends Controller
   {
     requireCan('device_types.view', 'dashboard/index');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
-    verify_csrf('index.php?page=assets/index&view=catalog');
+    verify_csrf(url('assets/index', ['view' => 'catalog']));
 
     $params = $this->sanitizeCatalogParams($_POST);
-    $back = 'index.php?page=assets/index&view=catalog'
+    $back = url('assets/index', ['view' => 'catalog'])
       . (!empty($params) ? '&' . http_build_query($params) : '');
     $action = trim((string)($_POST['preset_action'] ?? ''));
     $name = mb_substr(trim((string)($_POST['preset_name'] ?? '')), 0, 60);
@@ -1889,7 +1889,7 @@ class AssetsController extends Controller
     }
     if ($spec === null) {
       flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
     $dist = $this->buildDistribution([$spec], $id)['by_spec'][$id] ?? null;
@@ -1925,13 +1925,13 @@ class AssetsController extends Controller
     if ($rawSpecId !== null
         && (!is_scalar($rawSpecId) || !preg_match('/^\d+$/', trim((string)$rawSpecId)))) {
       flash('asset_msg', t('vmap_invalid_type'), 'alert alert-danger');
-      redirect('index.php?page=assets/distribution_map');
+      redirect(url('assets/distribution_map'));
       return;
     }
     $rawCampus = $_GET['campus'] ?? null;
     if ($rawCampus !== null && !is_scalar($rawCampus)) {
       flash('asset_msg', t('vmap_invalid_campus'), 'alert alert-danger');
-      redirect('index.php?page=assets/distribution_map');
+      redirect(url('assets/distribution_map'));
       return;
     }
     $specId = isset($_GET['spec_id']) ? (int)$_GET['spec_id'] : 0;
@@ -1941,7 +1941,7 @@ class AssetsController extends Controller
     }
     if ($specId > 0 && $selected === null) {
       flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/distribution_map');
+      redirect(url('assets/distribution_map'));
       return;
     }
     $specs = $selected !== null ? [$selected] : $allSpecs;
@@ -1958,7 +1958,7 @@ class AssetsController extends Controller
       }
       if (!$campusKnown) {
         flash('asset_msg', t('vmap_invalid_campus'), 'alert alert-danger');
-        redirect('index.php?page=assets/distribution_map'
+        redirect(url('assets/distribution_map')
           . ($specId > 0 ? '&spec_id=' . $specId : ''));
         return;
       }
@@ -2193,7 +2193,7 @@ class AssetsController extends Controller
       $all = array_values(array_filter($all, fn($sp) => (int)($sp->id ?? 0) === $id));
       if ($all === []) {
         flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
-        redirect('index.php?page=assets/index&view=catalog');
+        redirect(url('assets/index', ['view' => 'catalog']));
         return;
       }
     }
@@ -2320,7 +2320,7 @@ class AssetsController extends Controller
       $specs = array_values(array_filter($specs, fn($sp) => (int)($sp->id ?? 0) === $id));
       if ($specs === []) {
         flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
-        redirect('index.php?page=assets/index&view=catalog');
+        redirect(url('assets/index', ['view' => 'catalog']));
         return;
       }
     }
@@ -2692,10 +2692,10 @@ class AssetsController extends Controller
     requireCan($id > 0 ? 'device_types.edit' : 'device_types.create', 'assets/index&view=catalog');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
-    verify_csrf('index.php?page=assets/index&view=catalog');
+    verify_csrf(url('assets/index', ['view' => 'catalog']));
 
     $fields = ['name', 'brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network', 'notes'];
     $specData = [];
@@ -2705,14 +2705,14 @@ class AssetsController extends Controller
 
     if ($specData['name'] === '') {
       flash('asset_msg', t('specs_name_required'), 'alert alert-danger');
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
 
     $specModel = $this->deviceSpecModel();
     if (!$specModel) {
       flash('asset_msg', t('specs_unavailable'), 'alert alert-danger');
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
 
@@ -2738,7 +2738,7 @@ class AssetsController extends Controller
       flash('asset_msg', t('specs_save_failed'), 'alert alert-danger');
     }
 
-    redirect('index.php?page=assets/index&view=catalog');
+    redirect(url('assets/index', ['view' => 'catalog']));
   }
 
   public function specDelete()
@@ -2746,16 +2746,16 @@ class AssetsController extends Controller
     requireCan('device_types.delete', 'assets/index&view=catalog');
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
-    verify_csrf('index.php?page=assets/index&view=catalog');
+    verify_csrf(url('assets/index', ['view' => 'catalog']));
 
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
     $specModel = $this->deviceSpecModel();
     if ($id <= 0 || !$specModel) {
       flash('asset_msg', t('specs_not_found'), 'alert alert-danger');
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
 
@@ -2779,7 +2779,7 @@ class AssetsController extends Controller
       flash('asset_msg', t('specs_delete_failed'), 'alert alert-danger');
     }
 
-    redirect('index.php?page=assets/index&view=catalog');
+    redirect(url('assets/index', ['view' => 'catalog']));
   }
 
   /** دمج بطاقات كتالوج متشابهة (أو مختارة يدوياً) في بطاقة باقية */
@@ -2787,10 +2787,10 @@ class AssetsController extends Controller
   {
     requireCan('device_types.edit', 'assets/index&view=catalog');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
-    verify_csrf('index.php?page=assets/index&view=catalog');
+    verify_csrf(url('assets/index', ['view' => 'catalog']));
 
     $keeperId = isset($_POST['keeper_id']) ? (int)$_POST['keeper_id'] : 0;
     $ids = [];
@@ -2806,7 +2806,7 @@ class AssetsController extends Controller
     $specModel = $this->deviceSpecModel();
     if (!$specModel || !method_exists($specModel, 'mergeCards') || $keeperId <= 0 || $mergeIds === []) {
       flash('asset_msg', t('specs_merge_invalid'), 'alert alert-danger');
-      redirect('index.php?page=assets/index&view=catalog');
+      redirect(url('assets/index', ['view' => 'catalog']));
       return;
     }
 
@@ -2849,7 +2849,7 @@ class AssetsController extends Controller
     } else {
       flash('asset_msg', t('specs_merge_failed'), 'alert alert-danger');
     }
-    redirect('index.php?page=assets/index&view=catalog');
+    redirect(url('assets/index', ['view' => 'catalog']));
   }
 
   /**

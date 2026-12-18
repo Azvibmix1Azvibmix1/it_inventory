@@ -289,7 +289,7 @@ class TicketSurvey
         $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $basePath = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
         $baseUrl  = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $basePath;
-        $surveyUrl = $baseUrl . '/index.php?page=surveys/rate&token=' . urlencode($token);
+        $surveyUrl = absoluteUrl('surveys/rate', ['token' => $token]);
 
         $starsHtml = '';
         $labels = [1 => 'مو راضي أبداً', 2 => 'مو راضي', 3 => 'مقبول', 4 => 'جيد جداً', 5 => 'ممتاز'];

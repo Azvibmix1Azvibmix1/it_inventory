@@ -54,8 +54,10 @@ if (!function_exists('langSwitchUrl')) {
     function langSwitchUrl(): string
     {
         $params = $_GET;
+        $route = (string)($params['page'] ?? 'dashboard/index');
+        unset($params['page']);
         $params['lang'] = otherLang();
-        return 'index.php?' . http_build_query($params);
+        return function_exists('url') ? url($route, $params) : 'index.php?' . http_build_query(['page' => $route] + $params);
     }
 }
 

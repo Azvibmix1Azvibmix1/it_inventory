@@ -26,7 +26,7 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
     </div>
 
     <div class="page-actions no-print">
-      <a href="<?= h($urlRoot . '/index.php?page=spareParts/index') ?>" class="btn btn-light border btn-soft">
+      <a href="<?= h(url('spareParts/index')) ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('parts_back_to_list') ?>
       </a>
     </div>
@@ -37,7 +37,7 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
   <!-- بطاقة النموذج -->
   <div class="cardx">
     <div class="cardx-body">
-      <form action="<?= h($urlRoot . '/index.php?page=spareParts/add') ?>" method="post" autocomplete="off">
+      <form action="<?= h(url('spareParts/add')) ?>" method="post" autocomplete="off">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
         <div class="row g-3">
@@ -108,7 +108,7 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
           <button type="submit" class="btn btn-primary btn-soft">
             <i class="bi bi-check2-circle ms-1"></i> <?= t('parts_save') ?>
           </button>
-          <a href="<?= h($urlRoot . '/index.php?page=spareParts/index') ?>" class="btn btn-light border btn-soft">
+          <a href="<?= h(url('spareParts/index')) ?>" class="btn btn-light border btn-soft">
             <?= t('parts_cancel') ?>
           </a>
         </div>

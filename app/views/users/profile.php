@@ -64,7 +64,7 @@ if ($pdo) {
 // تحقق CSRF قبل أي حفظ/رفع: النموذج يطبع التوكن، وهنا يُتحقق منه فعلياً
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
   if (function_exists('verify_csrf')) {
-    verify_csrf('index.php?page=users/profile');
+    verify_csrf(url('users/profile'));
   } else {
     $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
     $postToken    = (string)($_POST['csrf_token'] ?? '');
@@ -244,15 +244,15 @@ $avatarSrc = $hasAvatar
   ? ($avatarUrlBase . rawurlencode($avatarFile) . '?t=' . filemtime($uploadDir . $avatarFile))
   : $defaultSvg;
 
-$backUrl = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'index.php?page=dashboard/index';
+$backUrl = url('dashboard/index');
 
 // اللغة الحالية وروابط تبديلها من بطاقة التفضيلات (نفس آلية ?lang= بالهيدر)
 $profileLang = function_exists('currentLang') ? currentLang() : 'ar';
 $langUrlFor = function (string $lang): string {
   $params = $_GET;
-  $params['page'] = 'users/profile';
+  unset($params['page']);
   $params['lang'] = $lang;
-  return 'index.php?' . http_build_query($params);
+  return url('users/profile', $params);
 };
 
 // ===== 5) تضمين الهيدر الموحّد =====

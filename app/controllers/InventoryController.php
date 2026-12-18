@@ -5,7 +5,7 @@ class LocationsController {
     private $locationModel;
 
     public function __construct(){
-        if (function_exists('requireCan')) { requireCan('locations.view', 'dashboard/index'); } elseif(!isLoggedIn()){ redirect('index.php?page=login'); }
+        if (function_exists('requireCan')) { requireCan('locations.view', 'dashboard/index'); } elseif(!isLoggedIn()){ redirect(url('login')); }
         $this->locationModel = new Location();
     }
 
@@ -27,7 +27,7 @@ class LocationsController {
     public function add(){
         if (function_exists('requireCan')) { requireCan('locations.create', 'locations/index'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
-            if (function_exists('verify_csrf')) { verify_csrf('index.php?page=locations'); }
+            if (function_exists('verify_csrf')) { verify_csrf(url('locations')); }
             
             $data = [
                 'name_ar' => trim($_POST['name_ar']),
@@ -39,20 +39,20 @@ class LocationsController {
 
             if($this->locationModel->add($data)){
                 flash('location_msg', t('msg_location_added_tree'));
-                redirect('index.php?page=locations');
+                redirect(url('locations'));
             }
         } else {
-            redirect('index.php?page=locations');
+            redirect(url('locations'));
         }
     }
 
     public function delete(){
-        if (function_exists('requireCan')) { requireCan('locations.delete', 'locations/index'); } elseif(($_SESSION['user_role'] ?? '') != 'admin'){ redirect('index.php?page=locations'); }
+        if (function_exists('requireCan')) { requireCan('locations.delete', 'locations/index'); } elseif(($_SESSION['user_role'] ?? '') != 'admin'){ redirect(url('locations')); }
         if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['id'])){
-            if (function_exists('verify_csrf')) { verify_csrf('index.php?page=locations'); }
+            if (function_exists('verify_csrf')) { verify_csrf(url('locations')); }
             if($this->locationModel->delete((int)$_POST['id'])){
                 flash('location_msg', t('msg_deleted'));
-                redirect('index.php?page=locations');
+                redirect(url('locations'));
             }
         }
     }

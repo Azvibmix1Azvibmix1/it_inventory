@@ -6,7 +6,7 @@
   $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
   $link = function (array $item, array $extra = []) use ($h): string {
       $params = array_merge($item['params'] ?? [], $extra);
-      $url = 'index.php?page=' . ($item['route'] ?? 'dashboard/index');
+      $url = url($item['route'] ?? 'dashboard/index');
       if ($params !== []) {
           $url .= '&' . http_build_query($params);
       }
@@ -156,7 +156,7 @@
             </a>
             <?php endif; ?>
             <?php if (!empty($help['can_open_ticket'])): ?>
-            <a class="btn btn-primary btn-soft btn-sm" href="index.php?page=tickets/add">
+            <a class="btn btn-primary btn-soft btn-sm" href="<?= url('tickets/add') ?>">
               <i class="bi bi-ticket-perforated ms-1"></i> <?= t('help_contact_ticket') ?>
             </a>
             <?php endif; ?>

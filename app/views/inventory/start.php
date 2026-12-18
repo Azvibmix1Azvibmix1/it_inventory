@@ -4,7 +4,7 @@
         <div class="card-header bg-dark text-white"><?= t('inventory_start_title') ?></div>
         <div class="card-body">
             <p><?= t('inventory_select_lab') ?></p>
-            <form action="?page=inventory" method="post">
+            <form action="<?= url('stocktake/index') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                 <select name="lab_id" class="form-select mb-3" required>
                     <?php foreach($data['labs'] as $lab): ?>

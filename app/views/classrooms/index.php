@@ -58,7 +58,7 @@ $roomIssuesHtml = function ($room): string {
 $roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $canDelete, $expandToggleHtml): string {
     ob_start(); ?>
     <?php if ($detailTarget !== ''): ?><?= $expandToggleHtml($detailTarget) ?><?php endif; ?>
-    <a href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-primary classroom-card-view">
+    <a href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-primary classroom-card-view">
       <i class="bi bi-eye"></i> <?= t('classrooms_view') ?>
     </a>
     <?php if ($canEdit): ?>
@@ -75,7 +75,7 @@ $roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $c
       </button>
     <?php endif; ?>
     <?php if ($canDelete): ?>
-      <form method="POST" action="index.php?page=classrooms/delete" class="d-inline"
+      <form method="POST" action="<?= url('classrooms/delete') ?>" class="d-inline"
             onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('classrooms_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="id" value="<?= (int)$room->id ?>">
@@ -149,11 +149,11 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         </div>
       <?php endif; ?>
       <div class="expand-actions">
-        <a href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-primary">
+        <a href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-primary">
           <i class="bi bi-eye"></i> <?= t('classrooms_open_full') ?>
         </a>
         <?php if ($canTicket): ?>
-          <a href="index.php?page=classrooms/ticket&classroom_id=<?= (int)$room->id ?>" class="btn btn-sm btn-outline-warning">
+          <a href="<?= url('classrooms/ticket', ['classroom_id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-warning">
             <i class="bi bi-ticket-perforated"></i> <?= t('classrooms_ticket_room') ?>
           </a>
         <?php endif; ?>
@@ -172,17 +172,17 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
     </div>
     <div class="page-actions">
       <?= function_exists('guidedTourHtml') ? guidedTourHtml('classrooms') : '' ?>
-      <a href="index.php?page=classrooms/print<?= $exportSuffix ?>" target="_blank" class="btn btn-light border">
+      <a href="<?= url('classrooms/print') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" target="_blank" rel="noopener" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= t('classrooms_print') ?>
       </a>
-      <a href="index.php?page=classrooms/qr_stickers<?= $exportSuffix ?>" target="_blank" class="btn btn-light border" data-tour="rooms-qr">
+      <a href="<?= url('classrooms/qr_stickers') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" target="_blank" rel="noopener" class="btn btn-light border" data-tour="rooms-qr">
         <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
       </a>
       <?php if ($canExport): ?>
-      <a href="index.php?page=classrooms/export_excel<?= $exportSuffix ?>" class="btn btn-success">
+      <a href="<?= url('classrooms/export_excel') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('classrooms_export_excel') ?>
       </a>
-      <a href="index.php?page=classrooms/export_csv<?= $exportSuffix ?>" class="btn btn-light border">
+      <a href="<?= url('classrooms/export_csv') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" class="btn btn-light border">
         <i class="bi bi-filetype-csv"></i> <?= t('classrooms_export_csv') ?>
       </a>
       <?php endif; ?>
@@ -243,11 +243,11 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         </table>
       </div>
       <div class="d-flex flex-wrap gap-2">
-        <form method="POST" action="index.php?page=classrooms/import_commit">
+        <form method="POST" action="<?= url('classrooms/import_commit') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> <?= t('classrooms_import_commit') ?></button>
         </form>
-        <form method="POST" action="index.php?page=classrooms/import_clear">
+        <form method="POST" action="<?= url('classrooms/import_clear') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-light border"><?= t('classrooms_cancel') ?></button>
         </form>
@@ -280,8 +280,8 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
   </div>
 
   <div class="cardx p-3 mb-4">
-    <form method="GET" action="index.php" class="row g-2 align-items-center">
-      <input type="hidden" name="page" value="classrooms/index">
+    <form method="GET" action="<?= url('classrooms/index') ?>" class="row g-2 align-items-center">
+
       <div class="col-md-4">
         <input type="text" name="q" class="form-control" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
                placeholder="<?= t('classrooms_search_placeholder') ?>">
@@ -306,7 +306,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       </div>
       <div class="col-md-2 d-flex gap-2">
         <button type="submit" class="btn btn-primary flex-grow-1"><?= t('classrooms_apply') ?></button>
-        <a href="index.php?page=classrooms/index" class="btn btn-light border"><?= t('classrooms_clear') ?></a>
+        <a href="<?= url('classrooms/index') ?>" class="btn btn-light border"><?= t('classrooms_clear') ?></a>
       </div>
     </form>
   </div>
@@ -344,7 +344,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <?php foreach ($block['rooms'] as $room): ?>
                 <tr>
                   <td>
-                    <a class="fw-bold text-decoration-none" href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>">
+                    <a class="fw-bold text-decoration-none" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
                       <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php if (!empty($room->notes)): ?>
@@ -378,7 +378,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           <?php foreach ($block['rooms'] as $room): $readyTotal = Classroom::roomReadinessTotal($room); ?>
             <article class="classroom-card">
               <div class="d-flex justify-content-between align-items-start gap-2">
-                <a class="fw-bold text-decoration-none classroom-card-name" href="index.php?page=classrooms/show&id=<?= (int)$room->id ?>">
+                <a class="fw-bold text-decoration-none classroom-card-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
                   <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
                 </a>
                 <?= $readinessBadge((int)$room->readiness, $readyTotal) ?>
@@ -417,7 +417,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
 <?php if ($canCreate || $canEdit): ?>
 <div class="modal fade" id="classroomFormModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="index.php?page=classrooms/save" class="modal-content">
+    <form method="POST" action="<?= url('classrooms/save') ?>" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" id="classroomFormId" value="0">
       <div class="modal-header">
@@ -491,7 +491,7 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
 <?php if ($canCreate): ?>
 <div class="modal fade" id="classroomsImportModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="index.php?page=classrooms/import_preview" enctype="multipart/form-data" class="modal-content">
+    <form method="POST" action="<?= url('classrooms/import_preview') ?>" enctype="multipart/form-data" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
         <h5 class="modal-title"><?= t('classrooms_import_title') ?></h5>

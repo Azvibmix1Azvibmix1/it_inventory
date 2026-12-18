@@ -12,7 +12,7 @@ if (!function_exists('h')) {
 $u = $data['card_user'] ?? null;
 if (!$u) {
   echo '<div class="page-wrap user-card-page"><div class="alert alert-danger">' . h(t('users_card_not_found')) . '</div>'
-     . '<a href="index.php?page=users/index" class="btn btn-light border btn-soft">'
+     . '<a href="<?= url('users/index') ?>" class="btn btn-light border btn-soft">'
      . '<i class="bi bi-arrow-right ms-1"></i> ' . h(t('users_back_to_list')) . '</a></div>';
   require_once APPROOT . '/views/layouts/footer.php';
   return;
@@ -177,7 +177,7 @@ $actionLabels = [
       </h1>
     </div>
     <div class="page-actions">
-      <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/index') ?>">
+      <a class="btn btn-light border btn-soft" href="<?= h(url('users/index')) ?>">
         <i class="bi bi-arrow-right ms-1"></i> <?= h(t('users_back_to_list')) ?>
       </a>
       <button type="button" class="btn btn-light border btn-soft" onclick="window.print()">
@@ -200,7 +200,7 @@ $actionLabels = [
         <i class="bi bi-hourglass-split ms-1"></i> <?= h(t('users_card_pending_note')) ?>
       </div>
       <?php if ($canRequests): ?>
-        <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/approve') ?>" class="d-flex flex-wrap align-items-center gap-2 no-print">
+        <form method="POST" action="<?= h(url('users/approve')) ?>" class="d-flex flex-wrap align-items-center gap-2 no-print">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="id" value="<?= $uid ?>">
           <label class="small fw-bold mb-0"><?= h(t('users_card_approve_role')) ?></label>
@@ -214,7 +214,7 @@ $actionLabels = [
             <i class="bi bi-check-circle ms-1"></i> <?= h(t('users_card_approve')) ?>
           </button>
         </form>
-        <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/reject') ?>" class="no-print"
+        <form method="POST" action="<?= h(url('users/reject')) ?>" class="no-print"
               onsubmit="return confirm(<?= h(json_encode(t('users_card_reject') . '؟', JSON_UNESCAPED_UNICODE)) ?>);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="id" value="<?= $uid ?>">
@@ -267,7 +267,7 @@ $actionLabels = [
           <div class="small fw-bold td-muted mb-2"><?= h(t('users_card_quick_actions')) ?></div>
           <div class="user-quick-actions">
             <?php if ($canEdit && !$isPending): ?>
-              <a class="btn btn-primary btn-soft" href="<?= h($urlRoot . '/index.php?page=users/edit&id=' . $uid) ?>">
+              <a class="btn btn-primary btn-soft" href="<?= h(url('users/edit', ['id' => $uid])) ?>">
                 <i class="bi bi-pencil ms-1"></i> <?= h(t('users_card_edit')) ?>
               </a>
             <?php endif; ?>
@@ -289,12 +289,12 @@ $actionLabels = [
                 <i class="bi bi-person-badge ms-1"></i> <?= h(t('users_quick_change_role')) ?>
               </button>
             <?php elseif ($isSelf && !$isPending): ?>
-              <a class="btn btn-light border btn-soft" href="<?= h($urlRoot . '/index.php?page=users/profile') ?>">
+              <a class="btn btn-light border btn-soft" href="<?= h(url('users/profile')) ?>">
                 <i class="bi bi-key ms-1"></i> <?= h(t('users_quick_self_password')) ?>
               </a>
             <?php endif; ?>
             <?php if ($canDelete && !$isSelf && !$isPending): ?>
-              <form method="POST" action="<?= h($urlRoot . '/index.php?page=users/delete') ?>" class="d-inline">
+              <form method="POST" action="<?= h(url('users/delete')) ?>" class="d-inline">
                 <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                 <input type="hidden" name="id" value="<?= $uid ?>">
                 <input type="hidden" name="return_to" value="show">
@@ -307,7 +307,7 @@ $actionLabels = [
               </form>
             <?php endif; ?>
             <?php if ($canPreview): ?>
-              <form method="POST" action="<?= h($urlRoot . '/index.php?page=roles/start_preview') ?>" class="d-inline"
+              <form method="POST" action="<?= h(url('roles/start_preview')) ?>" class="d-inline"
                     onsubmit="return confirm(<?= h(json_encode(t('roles_preview_confirm', ['name' => $name]), JSON_UNESCAPED_UNICODE)) ?>);">
                 <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                 <input type="hidden" name="user_id" value="<?= $uid ?>">
@@ -318,7 +318,7 @@ $actionLabels = [
             <?php endif; ?>
             <?php if ($canRoles): ?>
               <a class="btn btn-light border btn-soft"
-                 href="<?= h($urlRoot . '/index.php?page=roles/index&tab=users&user_id=' . $uid) ?>">
+                 href="<?= h(url('roles/index', ['tab' => 'users', 'user_id' => $uid])) ?>">
                 <i class="bi bi-shield-lock ms-1"></i> <?= h(t('users_card_roles_link')) ?>
               </a>
             <?php endif; ?>
@@ -341,7 +341,7 @@ $actionLabels = [
           <div class="td-muted fw-bold"><?= h(t('users_card_manager')) ?></div>
           <div>
             <?php if ($manager): ?>
-              <a href="<?= h($urlRoot . '/index.php?page=users/show&id=' . (int)$manager->id) ?>">
+              <a href="<?= h(url('users/show', ['id' => (int]))$manager->id) ?>">
                 <?= h((string)($manager->name ?? $manager->username ?? '—')) ?>
               </a>
             <?php else: ?>
@@ -528,7 +528,7 @@ $actionLabels = [
                     ?>
                     <tr>
                       <td class="fw-bold">
-                        <a href="<?= h($urlRoot . '/index.php?page=assets/show&id=' . (int)$a->id) ?>">
+                        <a href="<?= h(url('assets/show', ['id' => (int]))$a->id) ?>">
                           <?= h($assetName) ?>
                         </a>
                       </td>
@@ -582,7 +582,7 @@ $actionLabels = [
                   if ((int)($tk->requested_for_user_id ?? 0) === $uid) $relations[] = t('users_card_ticket_relation_requested');
                 ?>
                 <a class="list-group-item list-group-item-action px-0"
-                   href="<?= h($urlRoot . '/index.php?page=tickets/show&id=' . (int)$tk->id) ?>">
+                   href="<?= h(url('tickets/show', ['id' => (int]))$tk->id) ?>">
                   <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="fw-bold small flex-grow-1">
                       <?= h((string)($tk->subject ?? '—')) ?>

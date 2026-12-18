@@ -44,7 +44,7 @@
         <div class="card mb-3">
             <div class="card-header bg-dark text-white">Post Announcement</div>
             <div class="card-body">
-                <form action="?page=dashboard/announce" method="post">
+                <form action="<?= url('dashboard/announce') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     <input type="text" name="title" class="form-control mb-2" placeholder="Title" required>
                     <textarea name="body" class="form-control mb-2" placeholder="Message" required></textarea>

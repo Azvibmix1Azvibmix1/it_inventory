@@ -13,7 +13,7 @@ $rawKey    = (string)($lic->license_key ?? '');
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div class="d-flex align-items-center gap-2">
-    <a href="index.php?page=licenses/index" class="btn btn-light border" style="border-radius: 12px;">
+    <a href="<?= url('licenses/index') ?>" class="btn btn-light border" style="border-radius: 12px;">
       <i class="bi bi-arrow-right"></i>
     </a>
     <div>
@@ -23,10 +23,10 @@ $rawKey    = (string)($lic->license_key ?? '');
   </div>
 
   <div class="d-flex gap-2">
-    <a href="index.php?page=licenses/edit&id=<?= (int)$lic->id ?>" class="btn btn-outline-primary" style="border-radius: 12px;">
+    <a href="<?= url('licenses/edit', ['id' => (int)$lic->id]) ?>" class="btn btn-outline-primary" style="border-radius: 12px;">
       <i class="bi bi-pencil ms-1"></i> <?= t('licenses_edit') ?>
     </a>
-    <form method="POST" action="index.php?page=licenses/delete" onsubmit="return confirm(<?= json_encode(t('licenses_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+    <form method="POST" action="<?= url('licenses/delete') ?>" onsubmit="return confirm(<?= json_encode(t('licenses_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" value="<?= (int)$lic->id ?>">
       <button type="submit" class="btn btn-outline-danger" style="border-radius: 12px;">
@@ -92,7 +92,7 @@ $rawKey    = (string)($lic->license_key ?? '');
           <i class="bi bi-exclamation-triangle ms-1"></i> <?= t('licenses_seats_full') ?>
         </div>
       <?php } else { ?>
-        <form method="POST" action="index.php?page=licenses/assign">
+        <form method="POST" action="<?= url('licenses/assign') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="license_id" value="<?= (int)$lic->id ?>">
 
@@ -149,7 +149,7 @@ $rawKey    = (string)($lic->license_key ?? '');
             <?php $gName = trim(($as->brand ?? '') . ' ' . ($as->model ?? '')) ?: ($as->type ?? t('licenses_device_fallback')); ?>
             <tr>
               <td class="fw-bold" dir="ltr">
-                <a href="index.php?page=assets/show&id=<?= (int)$as->asset_id ?>" class="text-decoration-none">
+                <a href="<?= url('assets/show', ['id' => (int)$as->asset_id]) ?>" class="text-decoration-none">
                   <?= htmlspecialchars((string)($as->asset_tag ?: ('#' . $as->asset_id)), ENT_QUOTES, 'UTF-8') ?>
                 </a>
               </td>
@@ -158,7 +158,7 @@ $rawKey    = (string)($lic->license_key ?? '');
               <td><?= htmlspecialchars((string)($as->location_name ?: t('licenses_unspecified')), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-muted small" dir="ltr"><?= htmlspecialchars((string)($as->assigned_at ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-center">
-                <form method="POST" action="index.php?page=licenses/unassign" class="d-inline"
+                <form method="POST" action="<?= url('licenses/unassign') ?>" class="d-inline"
                       onsubmit="return confirm(<?= json_encode(t('licenses_unassign_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                   <input type="hidden" name="assignment_id" value="<?= (int)$as->assignment_id ?>">

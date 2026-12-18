@@ -17,8 +17,9 @@ if (!function_exists('buildAssetsUrl')) {
       if ($v === null || $v === '') unset($q[$k]);
       else $q[$k] = $v;
     }
-    if (empty($q['page'])) $q['page'] = 'assets/index';
-    return 'index.php?' . http_build_query($q);
+    $route = (string)($q['page'] ?? 'assets/index');
+    unset($q['page']);
+    return url($route, $q);
   }
 }
 
@@ -140,8 +141,8 @@ foreach ($catalogParamMap as $param => $key) {
   $v = (string)($catalogFilters[$key] ?? '');
   if ($v !== '' && !($key === 'sort' && $v === 'name')) $specPrintParams[$param] = $v;
 }
-$specPrintHref = 'index.php?page=assets/spec_print' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
-$specExportHref = 'index.php?page=assets/spec_export' . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
+$specPrintHref = url('assets/spec_print') . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
+$specExportHref = url('assets/spec_export') . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 // زر «التفاصيل» اللي يفتح تفاصيل الصف/البطاقة بنفس الصفحة
 $expandToggleHtml = function (string $targetId) {
@@ -254,7 +255,7 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
       $label = ($row['campus'] !== '' ? $row['campus'] . ' — ' : '') . $row['name'];
       $html .= '<div class="expand-line">'
         . ($row['id'] > 0
-            ? '<a class="expand-line-main text-decoration-none" href="index.php?page=' . $page . '&id=' . (int)$row['id'] . '">' . h($label) . '</a>'
+            ? '<a class="expand-line-main text-decoration-none" href="' . h(url($page, ['id' => (int)$row['id']])) . '">' . h($label) . '</a>'
             : '<span class="expand-line-main">' . h($label) . '</span>')
         . '<span class="badge bg-success-subtle text-success border">' . (int)$row['count'] . ' ' . h(t('specs_usage_device_word')) . '</span>'
         . '</div>';
@@ -303,7 +304,7 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
       <?php foreach (array_slice($indiv, 0, 6) as $a): ?>
         <div class="expand-line">
           <a class="expand-line-main text-decoration-none" dir="ltr"
-             href="index.php?page=assets/show&id=<?= (int)($a['id'] ?? 0) ?>"><?= h(($a['tag'] ?? '') !== '' ? $a['tag'] : ('#' . (int)($a['id'] ?? 0))) ?></a>
+             href="<?= url('assets/show', ['id' => (int)($a['id'] ?? 0)]) ?>"><?= h(($a['tag'] ?? '') !== '' ? $a['tag'] : ('#' . (int)($a['id'] ?? 0))) ?></a>
           <span class="expand-line-sub"><?= h(implode(' · ', array_filter([
               (string)($a['serial'] ?? ''), (string)($a['location'] ?? ''), (string)($a['assigned'] ?? ''),
           ], fn($v) => trim($v) !== ''))) ?></span>
@@ -324,7 +325,7 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
       </div>
     <?php endif; ?>
     <div class="expand-actions">
-      <a class="btn btn-sm btn-outline-primary" href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+      <a class="btn btn-sm btn-outline-primary" href="<?= url('assets/spec_distribution', ['id' => $spId]) ?>">
         <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
       </a>
     </div>
@@ -335,7 +336,7 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
 // رابط تصدير CSV (يحافظ على الفلاتر)
 $q2 = $_GET ?? [];
 unset($q2['page']);
-$exportHref = 'index.php?page=assets/exportcsv' . (!empty($q2) ? '&' . http_build_query($q2) : '');
+$exportHref = url('assets/exportcsv') . (!empty($q2) ? '&' . http_build_query($q2) : '');
 
 $statusOptions = [
   'Active'   => t('assets_status_active'),
@@ -365,12 +366,12 @@ $statusOptions = [
         <?= function_exists('guidedTourHtml') ? guidedTourHtml('catalog') : '' ?>
       <?php endif; ?>
       <?php if ($viewMode === 'catalog' && $canViewSpec): ?>
-        <a href="index.php?page=assets/distribution_map" class="btn btn-outline-primary btn-soft" data-tour="catalog-map">
+        <a href="<?= url('assets/distribution_map') ?>" class="btn btn-outline-primary btn-soft" data-tour="catalog-map">
           <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
         </a>
       <?php endif; ?>
       <?php if ($viewMode === 'catalog'): ?>
-        <a href="<?= h($specPrintHref) ?>" target="_blank" class="btn btn-light border btn-soft">
+        <a href="<?= h($specPrintHref) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
         </a>
         <?php if (!function_exists('can') || can('reports.export')): ?>
@@ -385,19 +386,19 @@ $statusOptions = [
         </button>
       <?php endif; ?>
       <?php if ($viewMode !== 'catalog' && $canCreateAssets): ?>
-        <a href="index.php?page=assets/add" class="btn btn-primary btn-soft">
+        <a href="<?= url('assets/add') ?>" class="btn btn-primary btn-soft">
           <i class="bi bi-plus-lg ms-1"></i> <?= t('assets_add_asset') ?>
         </a>
       <?php endif; ?>
 
       <?php if ($viewMode !== 'catalog' && $canImportAssets): ?>
-        <a href="index.php?page=import/assets" class="btn btn-outline-success btn-soft">
+        <a href="<?= url('import/assets') ?>" class="btn btn-outline-success btn-soft">
           <i class="bi bi-file-earmark-arrow-up ms-1"></i> <?= t('assets_import_excel') ?>
         </a>
       <?php endif; ?>
 
       <?php if ($viewMode !== 'catalog'): ?>
-      <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" class="btn btn-light border btn-soft">
+      <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('assets_print') ?>
       </a>
 
@@ -503,7 +504,7 @@ $statusOptions = [
     var data = {};
     try { data = JSON.parse((btn && btn.getAttribute('data-usage')) || '{}'); } catch (e) { data = {}; }
     var whereLink = document.getElementById('specUsageWhereLink');
-    if (whereLink) whereLink.href = 'index.php?page=assets/spec_distribution&id=' + (data.id || 0);
+    if (whereLink) whereLink.href = url('assets/spec_distribution', ['id' => '']) + (data.id || 0);
     document.getElementById('specUsageTitle').textContent =
       <?= json_encode(t('specs_usage_details'), JSON_UNESCAPED_UNICODE) ?> + (data.name ? ' — ' + data.name : '');
     var deviceWord = <?= json_encode(t('specs_usage_device_word'), JSON_UNESCAPED_UNICODE) ?>;
@@ -539,19 +540,19 @@ $statusOptions = [
       data.assets || [], function (a) {
         var main = (a.tag || ('#' + a.id)) + (a.serial ? ' · ' + a.serial : '');
         var side = [a.location, a.assigned, a.duplicate ? <?= json_encode(t('vmap_asset_duplicate_badge'), JSON_UNESCAPED_UNICODE) ?> : ''].filter(Boolean).join(' · ');
-        return line(main, side, 'index.php?page=assets/show&id=' + a.id);
+        return line(main, side, url('assets/show', ['id' => '']) + a.id);
       });
     section('specUsageLabs', <?= json_encode(t('specs_usage_labs_title'), JSON_UNESCAPED_UNICODE) ?>,
       data.labs || [], function (row) {
         return line((row.campus ? row.campus + ' — ' : '') + row.name,
           row.count + ' ' + deviceWord,
-          row.id ? 'index.php?page=labs/show&id=' + row.id : null);
+          row.id ? url('labs/show', ['id' => '']) + row.id : null);
       });
     section('specUsageRooms', <?= json_encode(t('specs_usage_classrooms_title'), JSON_UNESCAPED_UNICODE) ?>,
       data.rooms || [], function (row) {
         return line((row.campus ? row.campus + ' — ' : '') + row.name,
           row.count + ' ' + deviceWord,
-          row.id ? 'index.php?page=classrooms/show&id=' + row.id : null);
+          row.id ? url('classrooms/show', ['id' => '']) + row.id : null);
       });
     if ((data.hidden || 0) > 0) {
       var hiddenBox = document.getElementById('specUsageRooms');
@@ -578,8 +579,8 @@ $statusOptions = [
         }
         if ((($catalogFilters['sort'] ?? 'name') !== 'name')) $advancedActive++;
       ?>
-      <form method="get" action="index.php" class="d-flex flex-wrap gap-2">
-        <input type="hidden" name="page" value="assets/index">
+      <form method="get" action="<?= url('assets/index') ?>" class="d-flex flex-wrap gap-2">
+
         <input type="hidden" name="view" value="catalog">
         <input type="text" class="form-control input-soft" style="flex:1;min-width:200px" name="cq" data-tour="catalog-search"
                value="<?= h($catalogQ) ?>" placeholder="<?= t('assets_unified_search_placeholder') ?>">
@@ -614,7 +615,7 @@ $statusOptions = [
         <button class="btn btn-primary btn-soft" type="submit">
           <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
         </button>
-        <a class="btn btn-light border btn-soft" href="index.php?page=assets/index&view=catalog">
+        <a class="btn btn-light border btn-soft" href="<?= url('assets/index', ['view' => 'catalog']) ?>">
           <i class="bi bi-x-circle ms-1"></i> <?= t('assets_clear') ?>
         </a>
         <div class="collapse w-100 <?= $advancedActive > 0 ? 'show' : '' ?>" id="catalogAdvancedFilters">
@@ -652,12 +653,12 @@ $statusOptions = [
       <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
         <span class="td-muted small fw-bold"><i class="bi bi-bookmark ms-1"></i><?= t('specs_preset_title') ?>:</span>
         <?php foreach ($catalogPresets as $preset): ?>
-          <?php $presetHref = 'index.php?page=assets/index&view=catalog'
+          <?php $presetHref = url('assets/index', ['view' => 'catalog'])
             . (!empty($preset['params']) ? '&' . http_build_query($preset['params']) : ''); ?>
           <span class="d-inline-flex align-items-center gap-1">
             <a href="<?= h($presetHref) ?>" class="badgex muted text-decoration-none"
                title="<?= t('specs_preset_apply_hint') ?>"><?= h($preset['name']) ?></a>
-            <form method="post" action="index.php?page=assets/spec_preset" class="d-inline"
+            <form method="post" action="<?= url('assets/spec_preset') ?>" class="d-inline"
                   onsubmit="return confirm(<?= h(json_encode(t('specs_preset_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="preset_action" value="delete">
@@ -671,7 +672,7 @@ $statusOptions = [
             </form>
           </span>
         <?php endforeach; ?>
-        <form method="post" action="index.php?page=assets/spec_preset" class="d-inline-flex gap-1">
+        <form method="post" action="<?= url('assets/spec_preset') ?>" class="d-inline-flex gap-1">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="preset_action" value="save">
           <?php foreach ($specPrintParams as $pk => $pv): ?>
@@ -701,7 +702,7 @@ $statusOptions = [
         $isActiveTier = (($catalogFilters['tier'] ?? '') === $tierKey);
         $chipParams = $tierBaseParams;
         if (!$isActiveTier) $chipParams['ctier'] = $tierKey;
-        $chipHref = 'index.php?page=assets/index&view=catalog'
+        $chipHref = url('assets/index', ['view' => 'catalog'])
           . (!empty($chipParams) ? '&' . http_build_query($chipParams) : '');
       ?>
       <a href="<?= h($chipHref) ?>" class="badgex <?= $tierCls ?> text-decoration-none"
@@ -736,7 +737,7 @@ $statusOptions = [
     <div class="collapse mt-3" id="similarSpecsBox">
       <?php foreach ($similarGroups as $gi => $group): ?>
         <?php $gCards = $group['cards'] ?? []; if (count($gCards) < 2) continue; ?>
-        <form method="post" action="index.php?page=assets/spec_merge" class="cardx mb-3"
+        <form method="post" action="<?= url('assets/spec_merge') ?>" class="cardx mb-3"
               onsubmit="return confirmSpecMerge(this);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <?php foreach ($gCards as $gc): ?>
@@ -809,7 +810,7 @@ $statusOptions = [
 
   <?php if ($canEditSpec): ?>
   <!-- شريط الدمج اليدوي: يظهر عند تحديد بطاقتين أو أكثر -->
-  <form method="post" action="index.php?page=assets/spec_merge" id="manualMergeForm" class="cardx mb-3 no-print d-none"
+  <form method="post" action="<?= url('assets/spec_merge') ?>" id="manualMergeForm" class="cardx mb-3 no-print d-none"
         onsubmit="return confirmSpecMerge(this);">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="cardx-body d-flex flex-wrap align-items-center gap-2">
@@ -902,12 +903,12 @@ $statusOptions = [
                   <div class="d-inline-flex gap-1 align-items-center">
                     <?= $expandToggleHtml('spec-detail-t-' . $spId) ?>
                     <a class="btn btn-outline-primary btn-sm btn-soft text-nowrap" title="<?= t('dist_where_title') ?>"
-                         href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+                         href="<?= url('assets/spec_distribution', ['id' => $spId]) ?>">
                         <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
                       </a>
                     <?php if ($canCreateAssets): ?>
                       <a class="icon-btn text-success" title="<?= t('specs_add_asset_from_type') ?>"
-                         href="index.php?page=assets/add&spec_id=<?= $spId ?>">
+                         href="<?= url('assets/add', ['spec_id' => $spId]) ?>">
                         <i class="bi bi-plus-circle"></i>
                       </a>
                     <?php endif; ?>
@@ -918,7 +919,7 @@ $statusOptions = [
                       </button>
                     <?php endif; ?>
                     <?php if ($canDeleteSpec): ?>
-                      <form method="post" action="index.php?page=assets/spec_delete" class="d-inline"
+                      <form method="post" action="<?= url('assets/spec_delete') ?>" class="d-inline"
                             onsubmit="return confirm(<?= h(json_encode(t('specs_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                         <input type="hidden" name="id" value="<?= $spId ?>">
@@ -974,7 +975,7 @@ $statusOptions = [
             <div class="d-inline-flex gap-1 no-print">
               <?php if ($canCreateAssets): ?>
                 <a class="icon-btn text-success" title="<?= t('specs_add_asset_from_type') ?>"
-                   href="index.php?page=assets/add&spec_id=<?= $spId ?>">
+                   href="<?= url('assets/add', ['spec_id' => $spId]) ?>">
                   <i class="bi bi-plus-circle"></i>
                 </a>
               <?php endif; ?>
@@ -985,7 +986,7 @@ $statusOptions = [
                 </button>
               <?php endif; ?>
               <?php if ($canDeleteSpec): ?>
-                <form method="post" action="index.php?page=assets/spec_delete" class="d-inline"
+                <form method="post" action="<?= url('assets/spec_delete') ?>" class="d-inline"
                       onsubmit="return confirm(<?= h(json_encode(t('specs_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                   <input type="hidden" name="id" value="<?= $spId ?>">
@@ -1008,7 +1009,7 @@ $statusOptions = [
           <div class="d-flex gap-2 mt-2">
             <?= $expandToggleHtml('spec-detail-c-' . $spId) ?>
             <a class="btn btn-outline-primary btn-soft flex-grow-1" title="<?= t('dist_where_title') ?>"
-               href="index.php?page=assets/spec_distribution&id=<?= $spId ?>">
+               href="<?= url('assets/spec_distribution', ['id' => $spId]) ?>">
               <i class="bi bi-geo-alt ms-1"></i><?= t('dist_where') ?>
             </a>
           </div>
@@ -1048,7 +1049,7 @@ $statusOptions = [
   <div class="modal fade" id="specFormModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
       <div class="modal-content">
-        <form method="post" action="index.php?page=assets/spec_save">
+        <form method="post" action="<?= url('assets/spec_save') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="id" id="specFormId" value="">
           <div class="modal-header">
@@ -1206,8 +1207,8 @@ $statusOptions = [
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('assets_search_filter') ?>
       </div>
 
-      <form method="get" action="index.php" class="filters">
-        <input type="hidden" name="page" value="assets/index">
+      <form method="get" action="<?= url('assets/index') ?>" class="filters">
+
         <?php if ($warranty !== ''): ?>
           <input type="hidden" name="warranty" value="<?= h($warranty) ?>">
         <?php endif; ?>
@@ -1245,7 +1246,7 @@ $statusOptions = [
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('assets_apply') ?>
           </button>
-          <a class="btn btn-light border btn-soft" href="index.php?page=assets/index">
+          <a class="btn btn-light border btn-soft" href="<?= url('assets/index') ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('assets_clear') ?>
           </a>
         </div>
@@ -1296,7 +1297,7 @@ $statusOptions = [
                   [$stCls, $stLbl, $stIcon] = assetStatusUi($statusV);
                   $wb = warrantyBadgeUi(getWarrantyDate($a));
 
-                  $qrUrl = $baseUrl . '/index.php?page=assets/show&id=' . $id;
+                  $qrUrl = absoluteUrl('assets/show', ['id' => $id]);
                   $qrImg = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=0&data=' . urlencode($qrUrl);
                   $bm    = trim($brand . ' ' . $model);
 
@@ -1314,7 +1315,7 @@ $statusOptions = [
                       <div class="small">
                         <span class="td-muted"><?= t('assets_type_link_label') ?>:</span>
                         <a class="text-decoration-none fw-bold"
-                           href="index.php?page=assets/index&view=catalog&cq=<?= h(urlencode((string)$a->spec_name)) ?>"><?= h($a->spec_name) ?></a>
+                           href="<?= url('assets/index', ['view' => 'catalog', 'cq' => (string)$a->spec_name]) ?>"><?= h($a->spec_name) ?></a>
                       </div>
                     <?php endif; ?>
                   </td>
@@ -1335,21 +1336,21 @@ $statusOptions = [
                   <td class="text-center text-nowrap no-print">
                     <div class="d-inline-flex gap-1 align-items-center">
                       <?= $expandToggleHtml('asset-detail-' . $id) ?>
-                      <a class="icon-btn" href="index.php?page=assets/show&id=<?= $id ?>" title="<?= t('assets_view_details') ?>">
+                      <a class="icon-btn" href="<?= url('assets/show', ['id' => $id]) ?>" title="<?= t('assets_view_details') ?>">
                         <i class="bi bi-eye"></i>
                       </a>
 
                       <?php if ($canEditThisRow): ?>
-                        <a class="icon-btn text-primary" href="index.php?page=assets/edit&id=<?= $id ?>" title="<?= t('assets_edit') ?>">
+                        <a class="icon-btn text-primary" href="<?= url('assets/edit', ['id' => $id]) ?>" title="<?= t('assets_edit') ?>">
                           <i class="bi bi-pencil"></i>
                         </a>
                       <?php endif; ?>
 
-                      <a class="icon-btn" target="_blank" href="index.php?page=assets/print&id=<?= $id ?>" title="<?= t('assets_print_card') ?>">
+                      <a class="icon-btn" target="_blank" rel="noopener" href="<?= url('assets/print', ['id' => $id]) ?>" title="<?= t('assets_print_card') ?>">
                         <i class="bi bi-printer"></i>
                       </a>
 
-                      <a class="icon-btn text-success" target="_blank" href="<?= h($qrImg) ?>" title="<?= t('assets_qr_code') ?>">
+                      <a class="icon-btn text-success" target="_blank" rel="noopener" href="<?= h($qrImg) ?>" title="<?= t('assets_qr_code') ?>">
                         <i class="bi bi-qr-code"></i>
                       </a>
                     </div>
@@ -1407,12 +1408,12 @@ $statusOptions = [
                         </div>
                       <?php endif; ?>
                       <div class="expand-actions">
-                        <a href="index.php?page=assets/show&id=<?= $id ?>" class="btn btn-sm btn-outline-primary">
+                        <a href="<?= url('assets/show', ['id' => $id]) ?>" class="btn btn-sm btn-outline-primary">
                           <i class="bi bi-eye"></i> <?= t('assets_view_details') ?>
                         </a>
                         <?php if ($canViewSpec && !empty($a->spec_name)): ?>
                           <a class="btn btn-sm btn-light border"
-                             href="index.php?page=assets/index&view=catalog&cq=<?= h(urlencode((string)$a->spec_name)) ?>">
+                             href="<?= url('assets/index', ['view' => 'catalog', 'cq' => (string)$a->spec_name]) ?>">
                             <i class="bi bi-collection"></i> <?= t('specs_tab_catalog') ?>
                           </a>
                         <?php endif; ?>

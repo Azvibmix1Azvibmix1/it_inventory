@@ -8,7 +8,7 @@
                 <i class="fa fa-map-marker-alt"></i> <?= t('locations_add_title') ?>
             </div>
             <div class="card-body">
-                <form action="<?php echo URLROOT; ?>/index.php?page=locations/add" method="post">
+                <form action="<?= url('locations/add') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
@@ -99,11 +99,11 @@
                                     
                                     <td class="text-center">
                                         <div class="btn-group" role="group">
-                                            <a href="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo htmlspecialchars((string)($loc['id']), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_edit_action') ?>">
+                                            <a href="<?= url('locations/edit', ['id' => $loc['id']]) ?>" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_edit_action') ?>">
                                                 <i class="fa fa-edit"></i>
                                             </a>
                                             
-                                            <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=locations/delete" class="d-inline"
+                                            <form method="POST" action="<?= url('locations/delete') ?>" class="d-inline"
                                                   onsubmit="return confirm(<?= json_encode(t('locations_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
                                                 <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                                                 <input type="hidden" name="id" value="<?php echo (int)$loc['id']; ?>">

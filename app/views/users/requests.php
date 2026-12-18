@@ -27,7 +27,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
     </div>
 
     <div class="page-actions no-print">
-      <a href="<?= h($urlRoot . '/index.php?page=users/index') ?>" class="btn btn-light border btn-soft">
+      <a href="<?= h(url('users/index')) ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-people ms-1"></i> <?= t('users_list_title') ?>
       </a>
     </div>
@@ -77,7 +77,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                 <td>
                   <div class="d-flex align-items-center gap-2 flex-wrap">
                     <!-- نموذج القبول وتحديد الصلاحية -->
-                    <form method="post" action="<?= h($urlRoot . '/index.php?page=users/approve') ?>" class="d-flex align-items-center gap-2 flex-wrap m-0">
+                    <form method="post" action="<?= h(url('users/approve')) ?>" class="d-flex align-items-center gap-2 flex-wrap m-0">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="id" value="<?= $rid ?>">
 
@@ -95,7 +95,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
 
                     <!-- نموذج الرفض -->
                     <form method="post"
-                          action="<?= h($urlRoot . '/index.php?page=users/reject') ?>"
+                          action="<?= h(url('users/reject')) ?>"
                           class="m-0"
                           onsubmit="return confirm(<?= h(json_encode(t('users_requests_reject_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>

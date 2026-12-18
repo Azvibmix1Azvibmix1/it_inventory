@@ -153,7 +153,7 @@ if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
     }
 
     flash('app_msg', 'وضع المعاينة للقراءة بس: ما تقدر تضيف أو تعدّل أو تحذف بيانات وأنت تعاين حساب موظف. خلّص المعاينة أول.', 'alert alert-warning');
-    $back = !empty($_SERVER['HTTP_REFERER']) ? (string)$_SERVER['HTTP_REFERER'] : 'index.php?page=dashboard/index';
+    $back = !empty($_SERVER['HTTP_REFERER']) ? (string)$_SERVER['HTTP_REFERER'] : url('dashboard/index');
     redirect($back);
     exit;
   }
@@ -168,7 +168,7 @@ if (!empty($_SESSION['qr_reporter']) && is_array($_SESSION['qr_reporter']) && em
   if ((int)($_SESSION['qr_reporter']['expires_at'] ?? 0) < time()) {
     unset($_SESSION['qr_reporter']);
   } elseif (!str_starts_with($qrRoute, 'qr/') && $qrRoute !== 'qr') {
-    redirect('index.php?page=qr/tickets');
+    redirect(url('qr/tickets'));
     exit;
   }
 }
@@ -238,7 +238,7 @@ try {
           session_start();
         }
         flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تسجّل خروجك من نفسه بسبب الخمول.', 'alert alert-warning');
-        redirect('index.php?page=login');
+        redirect(url('login'));
         exit;
       }
       $_SESSION['last_activity'] = $now;
@@ -334,7 +334,7 @@ function safe_call(object $controller, string $method, string $fallbackRoute, st
   }
 
   flash('app_msg', $missingMessage, 'alert alert-warning');
-  redirect('index.php?page=' . $fallbackRoute);
+  redirect(url($fallbackRoute));
 }
 
 // -------------------------
@@ -608,7 +608,7 @@ if (($routeKey === 'licenses' || str_starts_with($routeKey, 'licenses/'))
 }
 if ($disabledFeatureModule !== null) {
   flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذي الميزة موقفة الحين.', 'alert alert-warning');
-  redirect('index.php?page=dashboard/index');
+  redirect(url('dashboard/index'));
   exit;
 }
 
@@ -654,7 +654,7 @@ if (function_exists('rateLimitHit')) {
       }
       http_response_code(429);
       flash('app_msg', $rateMessage, 'alert alert-warning');
-      $back = 'index.php?page=dashboard/index';
+      $back = url('dashboard/index');
       $referer = (string)($_SERVER['HTTP_REFERER'] ?? '');
       $refererHost = $referer !== '' ? (string)parse_url($referer, PHP_URL_HOST) : '';
       $requestHost = function_exists('securityRequestHost') ? securityRequestHost() : '';
@@ -662,7 +662,7 @@ if (function_exists('rateLimitHit')) {
           && strtolower($refererHost) === strtolower(trim($requestHost, '[]'))) {
         $back = $referer;
       } elseif (str_starts_with($routeKey, 'settings/')) {
-        $back = 'index.php?page=settings/index';
+        $back = url('settings/index');
       }
       redirect($back);
       exit;

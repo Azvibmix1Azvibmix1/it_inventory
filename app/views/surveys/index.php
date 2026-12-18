@@ -101,7 +101,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
           <?php foreach ($surveys as $sv) { ?>
             <tr>
               <td>
-                <a href="index.php?page=tickets/show&id=<?= (int)$sv->ticket_id ?>" class="fw-bold text-decoration-none">
+                <a href="<?= url('tickets/show', ['id' => (int)$sv->ticket_id]) ?>" class="fw-bold text-decoration-none">
                   #<?= (int)$sv->ticket_id ?> — <?= htmlspecialchars((string)($sv->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?>
                 </a>
               </td>

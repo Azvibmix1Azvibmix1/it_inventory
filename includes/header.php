@@ -108,7 +108,7 @@ if (isset($_SESSION['user_id'])) {
                     <strong><?= htmlspecialchars((string)($_SESSION['user_name'] ?? 'الموظف'), ENT_QUOTES, 'UTF-8') ?></strong>
                 </a>
                 <ul class="dropdown-menu dropdown-menu-end shadow">
-                    <li><a class="dropdown-item" href="index.php?page=users/profile"><i class="fas fa-user-circle me-2"></i>الملف الشخصي</a></li>
+                    <li><a class="dropdown-item" href="<?= url('users/profile') ?>"><i class="fas fa-user-circle me-2"></i>الملف الشخصي</a></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><form method="POST" action="logout.php" class="m-0"><?= function_exists('csrf_field') ? csrf_field() : '' ?><button type="submit" class="dropdown-item text-danger"><i class="fas fa-sign-out-alt me-2"></i>تسجيل الخروج</button></form></li>
                 </ul>

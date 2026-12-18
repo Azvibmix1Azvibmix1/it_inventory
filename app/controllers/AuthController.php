@@ -267,18 +267,18 @@ class AuthController extends Controller
     if ($maintenanceOn && !$isSuper && function_exists('isLoggedIn') && isLoggedIn()) {
       unset($_SESSION['user_id'], $_SESSION['user_email'], $_SESSION['user_name'], $_SESSION['user_role'], $_SESSION['last_activity']);
     } elseif (function_exists('isLoggedIn') && isLoggedIn()) {
-      redirect('index.php?page=dashboard/index');
+      redirect(url('dashboard/index'));
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       // النموذج يطبع توكن CSRF، وهنا يُتحقق منه فعلياً قبل أي معالجة
       if (function_exists('verify_csrf')) {
-        verify_csrf('index.php?page=login');
+        verify_csrf(url('login'));
       } else {
         $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
         $postToken    = (string)($_POST['csrf_token'] ?? '');
         if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
-          redirect('index.php?page=login');
+          redirect(url('login'));
           return;
         }
       }
@@ -366,7 +366,7 @@ class AuthController extends Controller
   public function register()
   {
     if (function_exists('isLoggedIn') && isLoggedIn()) {
-      redirect('index.php?page=dashboard/index');
+      redirect(url('dashboard/index'));
     }
 
     $data = [
@@ -384,7 +384,7 @@ class AuthController extends Controller
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (function_exists('verify_csrf')) {
-        verify_csrf('index.php?page=register');
+        verify_csrf(url('register'));
       }
 
       $data['name']             = trim((string)($_POST['name'] ?? ''));
@@ -459,7 +459,7 @@ class AuthController extends Controller
             t('msg_auth_register_sent'),
             'alert alert-success'
           );
-          redirect('index.php?page=login');
+          redirect(url('login'));
           return;
         }
 
@@ -502,7 +502,7 @@ class AuthController extends Controller
 
     session_write_close();
 
-    redirect('index.php?page=dashboard/index');
+    redirect(url('dashboard/index'));
     exit;
   }
 
@@ -511,11 +511,11 @@ class AuthController extends Controller
   {
     // الخروج يغيّر الجلسة: POST + CSRF بس، ورابط GET ما يطلّع المستخدم
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-      redirect(!empty($_SESSION['user_id']) ? 'index.php?page=dashboard/index' : 'index.php?page=login');
+      redirect(!empty($_SESSION['user_id']) ? url('dashboard/index') : url('login'));
       return;
     }
     if (function_exists('verify_csrf')) {
-      verify_csrf('index.php?page=dashboard/index');
+      verify_csrf(url('dashboard/index'));
     }
     if (session_status() === PHP_SESSION_NONE) {
       if (function_exists('secureSessionStart')) {
@@ -535,6 +535,6 @@ class AuthController extends Controller
     }
 
     session_destroy();
-    redirect('index.php?page=login');
+    redirect(url('login'));
   }
 }

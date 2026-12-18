@@ -59,7 +59,7 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
     <div class="text-danger fs-1 mb-2"><i class="bi bi-exclamation-octagon"></i></div>
     <h4 class="fw-bold mb-2"><?= t('surveys_rate_invalid_title') ?></h4>
     <p class="text-muted small mb-4"><?= t('surveys_rate_invalid_text') ?></p>
-    <a href="index.php" class="btn btn-primary px-4" style="border-radius: 12px;"><?= t('surveys_rate_back') ?></a>
+    <a href="<?= url('dashboard/index') ?>" class="btn btn-primary px-4" style="border-radius: 12px;"><?= t('surveys_rate_back') ?></a>
   <?php } else { ?>
     <div class="mb-3">
       <span class="badge bg-primary-subtle text-primary border px-3 py-2 rounded-pill">
@@ -88,7 +88,7 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
       <div class="alert alert-danger small"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
     <?php } ?>
 
-    <form method="POST" action="index.php?page=surveys/submit">
+    <form method="POST" action="<?= url('surveys/submit') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="token" value="<?= htmlspecialchars((string)($data['token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       <input type="hidden" name="rating" id="ratingInput" value="<?= $currentRating ?>">

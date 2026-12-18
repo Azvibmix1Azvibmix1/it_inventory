@@ -127,7 +127,7 @@ $moduleHint = function (string $modKey, array $def): string {
     <div class="d-flex flex-wrap gap-2">
       <?php foreach ($roles as $r) { ?>
         <?php $active = ($r->slug === $selectedSlug); ?>
-        <a href="index.php?page=roles/index&role=<?= urlencode((string)$r->slug) ?>&tab=<?= urlencode($activeTab) ?>"
+        <a href="<?= url('roles/index', ['role' => (string)$r->slug, 'tab' => $activeTab]) ?>"
            class="btn btn-sm <?= $active ? 'btn-primary fw-bold' : 'btn-light border' ?>"
            style="border-radius: 12px; padding: 8px 14px;">
           <?= htmlspecialchars($roleDisplayName($r), ENT_QUOTES, 'UTF-8') ?>
@@ -140,7 +140,7 @@ $moduleHint = function (string $modKey, array $def): string {
     </div>
 
     <?php if ($selectedRole && !$isLocked && RolePermission::defaultPermissionsFor($selectedSlug) !== null) { ?>
-      <form method="POST" action="index.php?page=roles/restore_defaults" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_restore_defaults_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
+      <form method="POST" action="<?= url('roles/restore_defaults') ?>" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_restore_defaults_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
         <button type="submit" class="btn btn-sm btn-outline-warning" style="border-radius: 10px;">
@@ -150,7 +150,7 @@ $moduleHint = function (string $modKey, array $def): string {
     <?php } ?>
 
     <?php if ($selectedRole && (int)($selectedRole->is_system ?? 0) === 0) { ?>
-      <form method="POST" action="index.php?page=roles/delete_role" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
+      <form method="POST" action="<?= url('roles/delete_role') ?>" onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
         <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">
@@ -178,28 +178,28 @@ $moduleHint = function (string $modKey, array $def): string {
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'matrix' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
-       href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=matrix">
+       href="<?= url('roles/index', ['role' => $selectedSlug, 'tab' => 'matrix']) ?>">
       <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('roles_tab_matrix') ?>
     </a>
   </li>
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'scope' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
-       href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=scope">
+       href="<?= url('roles/index', ['role' => $selectedSlug, 'tab' => 'scope']) ?>">
       <i class="bi bi-diagram-3 ms-1"></i> <?= t('roles_tab_scope') ?>
     </a>
   </li>
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'audit' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
-       href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=audit">
+       href="<?= url('roles/index', ['role' => $selectedSlug, 'tab' => 'audit']) ?>">
       <i class="bi bi-clock-history ms-1"></i> <?= t('roles_tab_audit') ?>
     </a>
   </li>
   <li class="nav-item">
     <a class="nav-link <?= $activeTab === 'users' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
        style="border-radius: 12px;"
-       href="index.php?page=roles/index&role=<?= urlencode($selectedSlug) ?>&tab=users">
+       href="<?= url('roles/index', ['role' => $selectedSlug, 'tab' => 'users']) ?>">
       <i class="bi bi-person-badge ms-1"></i> <?= t('roles_tab_users') ?>
       <?php if (!empty($allOverrides)) { ?>
         <span class="badge bg-warning text-dark ms-1"><?= count($allOverrides) ?></span>
@@ -210,7 +210,7 @@ $moduleHint = function (string $modKey, array $def): string {
 
 <?php if ($activeTab === 'matrix') { ?>
   <!-- ==================== التبويب 1: مصفوفة الصلاحيات ==================== -->
-  <form method="POST" action="index.php?page=roles/save_matrix" id="matrixForm">
+  <form method="POST" action="<?= url('roles/save_matrix') ?>" id="matrixForm">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
 
@@ -386,7 +386,7 @@ $moduleHint = function (string $modKey, array $def): string {
 
 <?php } elseif ($activeTab === 'scope') { ?>
   <!-- ==================== التبويب 2: نطاق المواقع ==================== -->
-  <form method="POST" action="index.php?page=roles/save_scope">
+  <form method="POST" action="<?= url('roles/save_scope') ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
 
@@ -497,7 +497,7 @@ $moduleHint = function (string $modKey, array $def): string {
                 <td><?= htmlspecialchars((string)$log->user_name, ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="text-center">
                   <?php if ($canRollback) { ?>
-                    <form method="POST" action="index.php?page=roles/rollback" class="d-inline"
+                    <form method="POST" action="<?= url('roles/rollback') ?>" class="d-inline"
                           onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_rollback_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="log_id" value="<?= (int)$log->id ?>">
@@ -526,8 +526,8 @@ $moduleHint = function (string $modKey, array $def): string {
         <label class="form-label small fw-bold mb-2">
           <i class="bi bi-person-search text-primary ms-1"></i> <?= t('roles_pick_user') ?>
         </label>
-        <form method="GET" action="index.php">
-          <input type="hidden" name="page" value="roles/index">
+        <form method="GET" action="<?= url('roles/index') ?>">
+
           <input type="hidden" name="tab" value="users">
           <select name="user_id" class="form-select" onchange="this.form.submit()" style="border-radius: 12px;">
             <?php foreach ($users as $u) { ?>
@@ -569,14 +569,14 @@ $moduleHint = function (string $modKey, array $def): string {
             <span class="badge bg-primary-subtle text-primary border px-3 py-2">
               <?= t('roles_base_role') ?> <?= htmlspecialchars((string)$selRoleName, ENT_QUOTES, 'UTF-8') ?>
             </span>
-            <a href="index.php?page=roles/index&role=<?= urlencode($selRoleSlug) ?>&tab=matrix"
+            <a href="<?= url('roles/index', ['role' => $selRoleSlug, 'tab' => 'matrix']) ?>"
                class="badge bg-light text-body border text-decoration-none px-3 py-2">
               <?= t('roles_edit_base_role') ?> <i class="bi bi-arrow-up-left"></i>
             </a>
           </div>
 
           <?php if ($canPreview) { ?>
-            <form method="POST" action="index.php?page=roles/start_preview"
+            <form method="POST" action="<?= url('roles/start_preview') ?>"
                   onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_preview_confirm', ['name' => (string)$selectedUser->name]), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="user_id" value="<?= $selUid ?>">
@@ -602,7 +602,7 @@ $moduleHint = function (string $modKey, array $def): string {
           <?php } else { ?>
             <div class="list-group list-group-flush small">
               <?php foreach ($allOverrides as $ao) { ?>
-                <a href="index.php?page=roles/index&tab=users&user_id=<?= (int)$ao->user_id ?>"
+                <a href="<?= url('roles/index', ['tab' => 'users', 'user_id' => (int)$ao->user_id]) ?>"
                    class="list-group-item list-group-item-action px-0 py-2">
                   <div class="d-flex justify-content-between align-items-center">
                     <span class="fw-bold"><?= htmlspecialchars((string)$ao->user_name, ENT_QUOTES, 'UTF-8') ?></span>
@@ -648,7 +648,7 @@ $moduleHint = function (string $modKey, array $def): string {
           <?php } elseif ($isSelSelf) { ?>
             <div class="alert alert-warning small mb-0"><?= t('roles_self_no_override') ?></div>
           <?php } else { ?>
-            <form method="POST" action="index.php?page=roles/save_override">
+            <form method="POST" action="<?= url('roles/save_override') ?>">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="user_id" value="<?= $selUid ?>">
 
@@ -749,7 +749,7 @@ $moduleHint = function (string $modKey, array $def): string {
                       </td>
                       <td><?= htmlspecialchars((string)($ov->reason ?: '—'), ENT_QUOTES, 'UTF-8') ?></td>
                       <td class="text-center">
-                        <form method="POST" action="index.php?page=roles/revoke_override" class="d-inline"
+                        <form method="POST" action="<?= url('roles/revoke_override') ?>" class="d-inline"
                               onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('roles_revoke_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>);">
                           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                           <input type="hidden" name="override_id" value="<?= (int)$ov->id ?>">
@@ -821,7 +821,7 @@ $moduleHint = function (string $modKey, array $def): string {
 <!-- نافذة إنشاء / نسخ دور جديد -->
 <div class="modal fade" id="newRoleModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
-    <form method="POST" action="index.php?page=roles/create_role" class="modal-content" style="border-radius: 18px;">
+    <form method="POST" action="<?= url('roles/create_role') ?>" class="modal-content" style="border-radius: 18px;">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
         <h5 class="modal-title fw-bold"><?= t('roles_new_title') ?></h5>

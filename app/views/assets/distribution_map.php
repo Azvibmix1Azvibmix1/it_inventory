@@ -28,8 +28,8 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
   $panelId = 'vmap-place-' . $kind . '-' . $idx;
   $icon = $kind === 'lab' ? 'bi-pc-display' : 'bi-door-open';
   $href = $kind === 'lab'
-    ? 'index.php?page=labs/show&id=' . (int)$place['id']
-    : 'index.php?page=classrooms/show&id=' . (int)$place['id'];
+    ? url('labs/show', ['id' => '']) . (int)$place['id']
+    : url('classrooms/show', ['id' => '']) . (int)$place['id'];
   $canOpen = $kind === 'lab' ? $canLabs : $canClassrooms;
   ?>
   <div class="vmap-place-wrap">
@@ -50,7 +50,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <?php endif; ?>
       <?php foreach (($place['types'] ?? []) as $tp): ?>
       <div class="vmap-type-row">
-        <a class="text-decoration-none fw-bold" href="index.php?page=assets/distribution_map&spec_id=<?= (int)$tp['id'] ?>"><?= h($tp['name'] !== '' ? $tp['name'] : '—') ?></a>
+        <a class="text-decoration-none fw-bold" href="<?= url('assets/distribution_map', ['spec_id' => (int)$tp['id']]) ?>"><?= h($tp['name'] !== '' ? $tp['name'] : '—') ?></a>
         <span class="td-muted small"><?= t('specs_tier_' . $tp['tier']) ?></span>
         <strong><?= (int)$tp['devices'] ?></strong>
       </div>
@@ -69,12 +69,12 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
 <div class="page-wrap">
   <nav aria-label="breadcrumb" class="no-print">
     <ol class="breadcrumb vmap-breadcrumb">
-      <li class="breadcrumb-item"><a href="index.php?page=assets/distribution_map"><?= t('vmap_crumb_overview') ?></a></li>
-      <li class="breadcrumb-item"><a href="index.php?page=assets/index&view=catalog"><?= t('vmap_crumb_types') ?></a></li>
+      <li class="breadcrumb-item"><a href="<?= url('assets/distribution_map') ?>"><?= t('vmap_crumb_overview') ?></a></li>
+      <li class="breadcrumb-item"><a href="<?= url('assets/index', ['view' => 'catalog']) ?>"><?= t('vmap_crumb_types') ?></a></li>
       <?php if ($selected !== null): ?>
-      <li class="breadcrumb-item"><a href="index.php?page=assets/spec_distribution&id=<?= $selectedId ?>"><?= h($selected->name ?? '') ?></a></li>
+      <li class="breadcrumb-item"><a href="<?= url('assets/spec_distribution', ['id' => $selectedId]) ?>"><?= h($selected->name ?? '') ?></a></li>
       <?php endif; ?>
-      <li class="breadcrumb-item"><a href="index.php?page=assets/distribution_map<?= $selectedId > 0 ? '&spec_id=' . $selectedId : '' ?>"><?= t('vmap_crumb_campuses') ?></a></li>
+      <li class="breadcrumb-item"><a href="<?= url('assets/distribution_map') . preg_replace('/^&(?:amp;)?/', '?', (string)($selectedId > 0 ? '&spec_id=' . $selectedId : '')) ?>"><?= t('vmap_crumb_campuses') ?></a></li>
       <li class="breadcrumb-item active" aria-current="page" id="vmapCrumbDetail"><?= t('vmap_crumb_detail') ?></li>
     </ol>
   </nav>
@@ -91,11 +91,11 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       </div>
     </div>
     <div class="page-actions no-print">
-      <a href="index.php?page=assets/index&view=catalog" class="btn btn-light border btn-soft">
+      <a href="<?= url('assets/index', ['view' => 'catalog']) ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-collection ms-1"></i> <?= t('dist_back_catalog') ?>
       </a>
       <?php if ($selected !== null): ?>
-      <a href="index.php?page=assets/distribution_map" class="btn btn-light border btn-soft">
+      <a href="<?= url('assets/distribution_map') ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-x-circle ms-1"></i> <?= t('vmap_clear_filter') ?>
       </a>
       <?php endif; ?>
@@ -105,8 +105,8 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
   <?php if (function_exists('flash')) { flash('asset_msg'); flash('access_denied'); } ?>
 
   <!-- اختيار نوع لتظليل أماكنه -->
-  <form method="get" action="index.php" class="cardx mb-3 no-print">
-    <input type="hidden" name="page" value="assets/distribution_map">
+  <form method="get" action="<?= url('assets/distribution_map') ?>" class="cardx mb-3 no-print">
+
     <div class="cardx-body d-flex flex-wrap gap-2 align-items-center">
       <label class="fw-bold" for="vmapSpecSelect"><i class="bi bi-funnel ms-1 text-primary"></i><?= t('vmap_pick_type') ?></label>
       <select id="vmapSpecSelect" name="spec_id" class="form-select select-soft" style="flex:1;min-width:220px"
@@ -288,7 +288,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
             <?php foreach (array_slice($campus['asset_rows'], 0, 50) as $asset): ?>
             <div class="vmap-type-row">
               <?php if ($canAssets): ?>
-                <a class="text-decoration-none fw-bold" href="index.php?page=assets/show&id=<?= (int)$asset['id'] ?>"><?= h(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></a>
+                <a class="text-decoration-none fw-bold" href="<?= url('assets/show', ['id' => (int)$asset['id']]) ?>"><?= h(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></a>
               <?php else: ?>
                 <strong><?= h(($asset['tag'] ?? '') !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></strong>
               <?php endif; ?>

@@ -140,7 +140,7 @@ class ClassroomsController extends Controller
         $room = $this->roomModel->getById($id);
         if (!$room || !$this->roomInScope($room)) {
             flash('classrooms_msg', t('msg_classrooms_not_found'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return null;
         }
         return $room;
@@ -149,11 +149,11 @@ class ClassroomsController extends Controller
     private function requirePostCsrf(string $back = 'classrooms/index'): bool
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=' . $back);
+            redirect(url($back));
             return false;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=' . $back);
+            verify_csrf(url($back));
         }
         return true;
     }
@@ -269,12 +269,12 @@ class ClassroomsController extends Controller
         ];
         if ($data['name'] === '') {
             flash('classrooms_msg', t('msg_classrooms_name_required'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         if (!$this->campusInScope($data['campus'])) {
             flash('classrooms_msg', t('msg_classrooms_out_of_scope'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         try {
@@ -290,7 +290,7 @@ class ClassroomsController extends Controller
                     'عدّل بيانات قاعة دراسية (' . $data['campus'] . ')'
                     . ($locId ? " — موقع #{$locId}" : ''));
                 flash('classrooms_msg', t('msg_classrooms_updated'));
-                redirect('index.php?page=classrooms/show&id=' . $id);
+                redirect(url('classrooms/show', ['id' => $id]));
             } else {
                 $newId = $this->roomModel->create($data);
                 $locId = $this->roomModel->syncLocation($newId);
@@ -306,11 +306,11 @@ class ClassroomsController extends Controller
                     . ($locId ? " — موقع #{$locId}" : '')
                     . ($templateAdded > 0 ? " — قالب التجهيز القياسي: {$templateAdded} عنصر" : ''));
                 flash('classrooms_msg', t('msg_classrooms_created'));
-                redirect('index.php?page=classrooms/show&id=' . $newId);
+                redirect(url('classrooms/show', ['id' => $newId]));
             }
         } catch (Throwable $e) {
             flash('classrooms_msg', t('msg_classrooms_duplicate'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
         }
     }
 
@@ -335,7 +335,7 @@ class ClassroomsController extends Controller
                 . ($locDeleted ? ' — وانحذف موقعها معها' : ' — وبقّينا موقعها لأنه مربوط بأشياء ثانية'));
             flash('classrooms_msg', t('msg_classrooms_deleted'));
         }
-        redirect('index.php?page=classrooms/index');
+        redirect(url('classrooms/index'));
     }
 
     // ---------- عناصر القاعة ----------
@@ -378,7 +378,7 @@ class ClassroomsController extends Controller
         $d = $this->itemDataFromPost();
         if ($d['item_type'] === '') {
             flash('classrooms_msg', t('msg_classrooms_item_type_required'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/show&id=' . $roomId);
+            redirect(url('classrooms/show', ['id' => $roomId]));
             return;
         }
         // منع الدهس الصامت: عنصر بنفس النوع والرقم التسلسلي موجود أصلاً
@@ -387,7 +387,7 @@ class ClassroomsController extends Controller
             flash('classrooms_msg', t('msg_classrooms_item_exists', [
                 'item' => Classroom::itemTypeLabel($d['item_type']),
             ]), 'alert alert-warning');
-            redirect('index.php?page=classrooms/show&id=' . $roomId);
+            redirect(url('classrooms/show', ['id' => $roomId]));
             return;
         }
         try {
@@ -395,7 +395,7 @@ class ClassroomsController extends Controller
                 $existing = $this->roomModel->getItemById($itemId);
                 if (!$existing || (int)$existing->classroom_id !== $roomId) {
                     flash('classrooms_msg', t('msg_classrooms_not_found'), 'alert alert-danger');
-                    redirect('index.php?page=classrooms/show&id=' . $roomId);
+                    redirect(url('classrooms/show', ['id' => $roomId]));
                     return;
                 }
                 $this->roomModel->updateItem($itemId, $d);
@@ -413,7 +413,7 @@ class ClassroomsController extends Controller
         } catch (Throwable $e) {
             flash('classrooms_msg', t('msg_classrooms_item_duplicate'), 'alert alert-danger');
         }
-        redirect('index.php?page=classrooms/show&id=' . $roomId);
+        redirect(url('classrooms/show', ['id' => $roomId]));
     }
 
     public function itemDelete()
@@ -437,7 +437,7 @@ class ClassroomsController extends Controller
                 . " (العدد: {$item->quantity})");
             flash('classrooms_msg', t('msg_classrooms_item_deleted'));
         }
-        redirect('index.php?page=classrooms/show&id=' . $roomId);
+        redirect(url('classrooms/show', ['id' => $roomId]));
     }
 
     /** تعديل سريع للعدد من أزرار + / − */
@@ -465,7 +465,7 @@ class ClassroomsController extends Controller
                     . ": {$before->quantity} ← {$after}");
             }
         }
-        redirect('index.php?page=classrooms/show&id=' . $roomId);
+        redirect(url('classrooms/show', ['id' => $roomId]));
     }
 
     /** تغيير حالة العنصر بسرعة من قائمة الحالة بصف العنصر */
@@ -493,7 +493,7 @@ class ClassroomsController extends Controller
                 . ' ← ' . Classroom::statusLabel($status));
             flash('classrooms_msg', t('msg_classrooms_item_updated'));
         }
-        redirect('index.php?page=classrooms/show&id=' . $roomId);
+        redirect(url('classrooms/show', ['id' => $roomId]));
     }
 
     /** إضافة قالب التجهيز القياسي لقاعة قائمة (الموجود لا يُمس) */
@@ -515,7 +515,7 @@ class ClassroomsController extends Controller
         $this->log('create', $roomId, (string)$room->name,
             "أضاف قالب التجهيز القياسي: {$added} عنصر");
         flash('classrooms_msg', t('msg_classrooms_template_added', ['count' => $added]));
-        redirect('index.php?page=classrooms/show&id=' . $roomId);
+        redirect(url('classrooms/show', ['id' => $roomId]));
     }
 
     /** فتح بلاغ صيانة معبّأ مسبقاً من عنصر قاعة */
@@ -523,7 +523,7 @@ class ClassroomsController extends Controller
     {
         if (function_exists('can') && !can('tickets.create')) {
             flash('classrooms_msg', t('msg_classrooms_ticket_no_perm'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         $itemId = (int)($_GET['item_id'] ?? 0);
@@ -560,7 +560,7 @@ class ClassroomsController extends Controller
             $subject = t('classrooms_ticket_subject_room', ['room' => $place]);
             $description = t('classrooms_ticket_desc_room', ['room' => $place]);
         }
-        redirect('index.php?page=tickets/add&classroom_id=' . $roomId
+        redirect(url('tickets/add', ['classroom_id' => '']) . $roomId
             . '&subject=' . urlencode($subject)
             . '&description=' . urlencode($description));
     }
@@ -733,7 +733,7 @@ class ClassroomsController extends Controller
         foreach ($rooms as $room) {
             $room->qr_url = function_exists('absoluteUrl')
                 ? absoluteUrl('qr/classroom', ['id' => (int)$room->id])
-                : rtrim((string)(defined('URLROOT') ? URLROOT : ''), '/') . '/index.php?page=qr/classroom&id=' . (int)$room->id;
+                : absoluteUrl('qr/classroom', ['id' => (int)$room->id]);
         }
         $this->view('classrooms/qr_stickers', ['rooms' => $rooms]);
     }
@@ -1186,20 +1186,20 @@ class ClassroomsController extends Controller
         if (empty($_FILES['classrooms_file']['tmp_name'])
             || !is_uploaded_file($_FILES['classrooms_file']['tmp_name'])) {
             flash('classrooms_msg', t('msg_classrooms_import_choose'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         if ((int)($_FILES['classrooms_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
             || (int)($_FILES['classrooms_file']['size'] ?? 0) > 10 * 1024 * 1024) {
             flash('classrooms_msg', t('msg_classrooms_import_unreadable'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         $fileName = (string)($_FILES['classrooms_file']['name'] ?? '');
         $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if ($ext !== 'xlsx') {
             flash('classrooms_msg', t('msg_classrooms_import_xlsx_only'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         if (!class_exists('XlsxReader') && defined('APPROOT')
@@ -1211,7 +1211,7 @@ class ClassroomsController extends Controller
             : [];
         if ($sheets === []) {
             flash('classrooms_msg', t('msg_classrooms_import_unreadable'), 'alert alert-danger');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
 
@@ -1394,7 +1394,7 @@ class ClassroomsController extends Controller
 
         if ($parsed === []) {
             flash('classrooms_msg', t('msg_classrooms_import_empty'), 'alert alert-warning');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
 
@@ -1430,7 +1430,7 @@ class ClassroomsController extends Controller
                 'skipped' => $skipped, 'scope_skipped' => $scopeSkipped,
             ],
         ];
-        redirect('index.php?page=classrooms/index#classrooms-import-preview');
+        redirect(url('classrooms/index') . '#classrooms-import-preview');
     }
 
     public function importCommit()
@@ -1444,7 +1444,7 @@ class ClassroomsController extends Controller
         $preview = $_SESSION['classrooms_import_preview'] ?? null;
         if (!$preview || empty($preview['parsed'])) {
             flash('classrooms_msg', t('msg_classrooms_import_no_preview'), 'alert alert-warning');
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         $roomsDone = $itemsDone = $scopeSkipped = 0;
@@ -1509,19 +1509,19 @@ class ClassroomsController extends Controller
         flash('classrooms_msg', t('msg_classrooms_import_done', [
             'rooms' => $roomsDone, 'items' => $itemsDone,
         ]));
-        redirect('index.php?page=classrooms/index');
+        redirect(url('classrooms/index'));
     }
 
     public function importClear()
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=classrooms/index');
+            redirect(url('classrooms/index'));
             return;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=classrooms/index');
+            verify_csrf(url('classrooms/index'));
         }
         unset($_SESSION['classrooms_import_preview']);
-        redirect('index.php?page=classrooms/index');
+        redirect(url('classrooms/index'));
     }
 }

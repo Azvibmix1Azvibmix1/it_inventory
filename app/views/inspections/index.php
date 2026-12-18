@@ -58,7 +58,7 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
     <?php if (empty($startCampuses)): ?>
       <div class="alert alert-warning mb-3"><?= t('inspections_no_campuses') ?></div>
     <?php endif; ?>
-    <form method="POST" action="index.php?page=inspections/create">
+    <form method="POST" action="<?= url('inspections/create') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="row g-3">
         <div class="col-12 col-md-3">
@@ -116,8 +116,8 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
   <?php endif; ?>
 
   <div class="cardx p-3 mb-4">
-    <form method="GET" action="index.php">
-      <input type="hidden" name="page" value="inspections/index">
+    <form method="GET" action="<?= url('inspections/index') ?>">
+
       <div class="row g-3 align-items-end">
         <div class="col-12 col-md-2">
           <label class="form-label fw-bold" for="f-supervisor"><?= t('inspections_employee') ?></label>
@@ -175,7 +175,7 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
         </div>
         <div class="col-12 d-flex gap-2">
           <button type="submit" class="btn btn-primary"><i class="bi bi-funnel"></i> <?= t('inspections_apply') ?></button>
-          <a href="index.php?page=inspections/index" class="btn btn-light border"><?= t('inspections_clear') ?></a>
+          <a href="<?= url('inspections/index') ?>" class="btn btn-light border"><?= t('inspections_clear') ?></a>
         </div>
       </div>
     </form>
@@ -234,7 +234,7 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
             <div class="progress-bar <?= $pct >= 100 ? 'bg-success' : 'bg-primary' ?>" role="progressbar"
                  style="width:<?= $pct ?>%" aria-valuenow="<?= $pct ?>" aria-valuemin="0" aria-valuemax="100"></div>
           </div>
-          <a href="index.php?page=inspections/show&id=<?= (int)$tour->id ?>" class="btn btn-outline-primary mt-auto">
+          <a href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>" class="btn btn-outline-primary mt-auto">
             <i class="bi bi-eye"></i> <?= t('inspections_open') ?>
           </a>
         </div>

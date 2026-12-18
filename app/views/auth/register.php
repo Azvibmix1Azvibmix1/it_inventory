@@ -42,7 +42,7 @@ if (!is_array($data)) $data = [];
       }
     ?>
 
-    <form action="index.php?page=register" method="post" autocomplete="off">
+    <form action="<?= url('register') ?>" method="post" autocomplete="off">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
       <!-- الاسم الكامل -->
@@ -135,7 +135,7 @@ if (!is_array($data)) $data = [];
 
     <div class="login-divider"><?= t('auth_have_account') ?></div>
     <p class="login-help-note">
-      <a href="index.php?page=login" class="fw-bold text-decoration-none"><?= t('auth_back_to_login') ?></a>
+      <a href="<?= url('login') ?>" class="fw-bold text-decoration-none"><?= t('auth_back_to_login') ?></a>
     </p>
 
   </div>

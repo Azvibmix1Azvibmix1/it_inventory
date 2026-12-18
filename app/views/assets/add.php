@@ -232,7 +232,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
     </div>
 
     <div class="page-actions">
-      <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn btn-light border btn-soft">
+      <a href="<?= url('assets/index') ?>" class="btn btn-light border btn-soft">
         <i class="bi bi-arrow-right ms-1"></i> <?= t('assets_back_to_list') ?>
       </a>
     </div>
@@ -248,7 +248,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
   <div class="cardish">
     <div class="card-pad">
 
-      <form id="assetAddForm" action="<?= URLROOT; ?>/index.php?page=assets/add" method="post" autocomplete="off">
+      <form id="assetAddForm" action="<?= url('assets/add') ?>" method="post" autocomplete="off">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
         <div class="grid-2">
@@ -466,7 +466,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
         </div>
 
         <div class="actions-row">
-          <a href="<?= URLROOT; ?>/index.php?page=assets/index" class="btn-soft"><?= t('assets_cancel') ?></a>
+          <a href="<?= url('assets/index') ?>" class="btn-soft"><?= t('assets_cancel') ?></a>
           <button type="submit" class="btn-primary-soft"><?= t('assets_save_device') ?></button>
         </div>
       </form>
@@ -524,7 +524,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
 <script>
 (function(){
-  const API_LOC_SEARCH = 'index.php?page=api/locations';
+  const API_LOC_SEARCH = url('api/locations');
   const API_LIMIT = 50;
 
   // ===== Flatpickr =====
@@ -750,7 +750,7 @@ async function doSearch(q){
     </div>
   `;
 
-  const url = `index.php?page=api/locations&q=${encodeURIComponent(q)}&limit=30`;
+  const url = <?= json_encode(url('api/locations')) ?> + '?q=' + encodeURIComponent(q) + '&limit=30';
 
   try{
     const res = await fetch(url, { signal: abortCtrl.signal, headers:{'Accept':'application/json'} });
@@ -1018,7 +1018,7 @@ function normalizeMacSafe(raw) {
 
   async function fetchTag(){
     try{
-      const res = await fetch('index.php?page=assets/generate_tag', {headers:{'Accept':'application/json'}});
+      const res = await fetch(<?= json_encode(url('assets/generate_tag')) ?>, {headers:{'Accept':'application/json'}});
       const j = await res.json();
       if (j && j.tag && tagInput) tagInput.value = j.tag;
     }catch(e){}

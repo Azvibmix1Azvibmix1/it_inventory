@@ -71,14 +71,14 @@ $statusBtn = [
       </div>
     </div>
     <div class="page-actions">
-      <a href="index.php?page=inspections/index" class="btn btn-light border">
+      <a href="<?= url('inspections/index') ?>" class="btn btn-light border">
         <i class="bi bi-arrow-right"></i> <?= t('inspections_back') ?>
       </a>
-      <a href="index.php?page=inspections/print&id=<?= (int)$tour->id ?>" target="_blank" class="btn btn-light border">
+      <a href="<?= url('inspections/print', ['id' => (int)$tour->id]) ?>" target="_blank" rel="noopener" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= t('inspections_print') ?>
       </a>
       <?php if ($canExport): ?>
-        <a href="index.php?page=inspections/export_excel&id=<?= (int)$tour->id ?>" class="btn btn-success">
+        <a href="<?= url('inspections/export_excel', ['id' => (int)$tour->id]) ?>" class="btn btn-success">
           <i class="bi bi-file-earmark-excel"></i> <?= t('inspections_export_excel') ?>
         </a>
       <?php endif; ?>
@@ -99,7 +99,7 @@ $statusBtn = [
     <div class="alert alert-success"><i class="bi bi-check2-circle"></i> <?= t('inspections_completed_hint') ?></div>
   <?php endif; ?>
 
-  <form method="POST" action="index.php?page=inspections/save" id="insp-form"
+  <form method="POST" action="<?= url('inspections/save') ?>" id="insp-form"
         data-saving-batch="<?= $h(t('inspections_saving_batch')) ?>"
         data-save-batch-failed="<?= $h(t('inspections_save_batch_failed')) ?>">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
@@ -141,7 +141,7 @@ $statusBtn = [
           <div class="fw-bold"><?= $h(InspectionTour::itemLabel((string)$item->item_key)) ?></div>
           <div class="small text-muted">
             <?php if (!empty($item->ticket_id)): ?>
-              <a href="index.php?page=tickets/show&id=<?= (int)$item->ticket_id ?>" class="badge bg-primary-subtle text-primary border text-decoration-none">
+              <a href="<?= url('tickets/show', ['id' => (int)$item->ticket_id]) ?>" class="badge bg-primary-subtle text-primary border text-decoration-none">
                 <i class="bi bi-ticket-perforated"></i>
                 <?= $h($item->ticket_no ?: ('#' . (int)$item->ticket_id)) ?>
               </a>
@@ -235,7 +235,7 @@ $statusBtn = [
         </button>
         <?php if (!$completed && $canFinish): ?>
           <button type="submit" class="btn btn-success btn-lg flex-fill" id="insp-finish"
-                  formaction="index.php?page=inspections/finish"
+                  formaction="<?= url('inspections/finish') ?>"
                   data-confirm="<?= $h(t('inspections_finish_confirm')) ?>"
                   data-confirm-pending="<?= $h(t('inspections_finish_confirm_pending')) ?>">
             <i class="bi bi-check2-circle"></i> <?= t('inspections_finish') ?>
@@ -249,7 +249,7 @@ $statusBtn = [
   </form>
 
   <?php if ($canEdit && $completed): ?>
-    <form method="POST" action="index.php?page=inspections/reopen" class="mb-3">
+    <form method="POST" action="<?= url('inspections/reopen') ?>" class="mb-3">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" value="<?= (int)$tour->id ?>">
       <button type="submit" class="btn btn-outline-warning">
@@ -259,7 +259,7 @@ $statusBtn = [
   <?php endif; ?>
 
   <?php if ($canDelete): ?>
-    <form method="POST" action="index.php?page=inspections/delete" class="mb-4"
+    <form method="POST" action="<?= url('inspections/delete') ?>" class="mb-4"
           onsubmit="return confirm(<?= $h(json_encode(t('inspections_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" value="<?= (int)$tour->id ?>">
@@ -408,7 +408,7 @@ $statusBtn = [
           data.append('items[' + item.id + '][status]', item.status);
           data.append('items[' + item.id + '][notes]', item.notes);
         });
-        return post('index.php?page=inspections/save', data).catch(function (err) {
+        return post(url('inspections/save'), data).catch(function (err) {
           err.batch = index + 1;
           throw err;
         });
@@ -417,7 +417,7 @@ $statusBtn = [
 
     chain.then(function () {
       if (!finishing && !wantTickets) {
-        window.location.href = 'index.php?page=inspections/show&id=' +
+        window.location.href = <?= json_encode(url('inspections/show')) ?> + '?id=' +
           encodeURIComponent(form.querySelector('input[name="id"]').value);
         return null;
       }
@@ -429,10 +429,10 @@ $statusBtn = [
         data.append('create_tickets', '1');
         if (department) data.append('ticket_department', department.value);
       }
-      return post(finishing ? 'index.php?page=inspections/finish' : 'index.php?page=inspections/save', data)
+      return post(finishing ? url('inspections/finish') : url('inspections/save'), data)
         .then(function (json) {
           window.location.href = json.redirect ||
-            ('index.php?page=inspections/show&id=' +
+            (url('inspections/show', ['id' => '']) +
              encodeURIComponent(form.querySelector('input[name="id"]').value));
         });
     }).catch(function (err) {

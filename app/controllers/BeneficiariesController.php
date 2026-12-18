@@ -23,7 +23,7 @@ class BeneficiariesController extends Controller
             if (function_exists('requireCan')) {
                 requireCan('users.view', 'dashboard/index');
             }
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
             exit;
         }
     }
@@ -37,7 +37,7 @@ class BeneficiariesController extends Controller
     {
         if (!$this->canManage()) {
             flash('beneficiaries_msg', t('beneficiaries_no_manage'), 'alert alert-danger');
-            redirect('index.php?page=' . $back);
+            redirect(url($back));
             exit;
         }
     }
@@ -60,7 +60,7 @@ class BeneficiariesController extends Controller
         $beneficiary = $id > 0 ? $this->beneficiaryModel->getWithStats($id) : null;
         if (!$beneficiary) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
         $this->view('beneficiaries/show', [
@@ -77,19 +77,19 @@ class BeneficiariesController extends Controller
         $this->requireView();
         $this->requireManage($back);
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
-        verify_csrf('index.php?page=' . $back);
+        verify_csrf(url($back));
         $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
         if ($id <= 0 || !$this->beneficiaryModel->getById($id)) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
         $this->beneficiaryModel->updateName($id, $name);
         flash('beneficiaries_msg', t('beneficiaries_saved'));
-        redirect('index.php?page=' . $back);
+        redirect(url($back));
     }
 
     public function toggleBlock(): void
@@ -101,20 +101,20 @@ class BeneficiariesController extends Controller
         $this->requireView();
         $this->requireManage($back);
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
-        verify_csrf('index.php?page=' . $back);
+        verify_csrf(url($back));
         $beneficiary = $id > 0 ? $this->beneficiaryModel->getById($id) : null;
         if (!$beneficiary) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
         $block = (int)($beneficiary->is_blocked ?? 0) !== 1;
         $this->beneficiaryModel->setBlocked($id, $block);
         flash('beneficiaries_msg', t($block ? 'beneficiaries_blocked_done' : 'beneficiaries_unblocked_done'));
-        redirect('index.php?page=' . $back);
+        redirect(url($back));
     }
 
     public function delete(): void
@@ -122,18 +122,18 @@ class BeneficiariesController extends Controller
         $this->requireView();
         $this->requireManage('beneficiaries/index');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
-        verify_csrf('index.php?page=beneficiaries/index');
+        verify_csrf(url('beneficiaries/index'));
         $id = (int)($_POST['id'] ?? 0);
         if ($id <= 0 || !$this->beneficiaryModel->getById($id)) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
-            redirect('index.php?page=beneficiaries/index');
+            redirect(url('beneficiaries/index'));
             return;
         }
         $this->beneficiaryModel->delete($id);
         flash('beneficiaries_msg', t('beneficiaries_deleted'));
-        redirect('index.php?page=beneficiaries/index');
+        redirect(url('beneficiaries/index'));
     }
 }

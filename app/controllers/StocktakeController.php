@@ -103,12 +103,12 @@ class StocktakeController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=stocktake/index');
+            verify_csrf(url('stocktake/index'));
         }
 
         $title = trim((string)($_POST['title'] ?? ''));
@@ -121,12 +121,12 @@ class StocktakeController extends Controller
             $cleanAllowed = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
             if (empty($cleanAllowed)) {
                 flash('stocktake_msg', t('msg_stocktake_own_scope'), 'alert alert-danger');
-                redirect('index.php?page=stocktake/index');
+                redirect(url('stocktake/index'));
                 return;
             }
             if ($locId <= 0 || !in_array($locId, $cleanAllowed, true)) {
                 flash('stocktake_msg', t('msg_stocktake_choose_location'), 'alert alert-danger');
-                redirect('index.php?page=stocktake/index');
+                redirect(url('stocktake/index'));
                 return;
             }
         }
@@ -148,12 +148,12 @@ class StocktakeController extends Controller
                 ]);
             }
 
-            redirect('index.php?page=stocktake/scan&id=' . (int)$newId);
+            redirect(url('stocktake/scan', ['id' => '']) . (int)$newId);
             return;
         }
 
         flash('stocktake_msg', t('msg_stocktake_create_failed'), 'alert alert-danger');
-        redirect('index.php?page=stocktake/index');
+        redirect(url('stocktake/index'));
     }
 
     public function scan($id = null)
@@ -164,20 +164,20 @@ class StocktakeController extends Controller
 
         $id = (int)($id ?? $_GET['id'] ?? 0);
         if ($id <= 0) {
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
         $session = $this->stocktakeModel->getSessionById($id);
         if (!$session) {
             flash('stocktake_msg', t('msg_stocktake_not_found'), 'alert alert-danger');
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
         if (!$this->canAccessSession($session)) {
             flash('stocktake_msg', t('msg_stocktake_out_of_scope'), 'alert alert-danger');
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
@@ -264,24 +264,24 @@ class StocktakeController extends Controller
         }
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=stocktake/index');
+            verify_csrf(url('stocktake/index'));
         }
 
         $sessionId = (int)($_POST['session_id'] ?? 0);
         $session   = $this->stocktakeModel->getSessionById($sessionId);
         if (!$session) {
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
         if (!$this->canAccessSession($session)) {
             flash('stocktake_msg', t('msg_stocktake_no_perm_complete_scope'), 'alert alert-danger');
-            redirect('index.php?page=stocktake/index');
+            redirect(url('stocktake/index'));
             return;
         }
 
@@ -304,6 +304,6 @@ class StocktakeController extends Controller
             flash('stocktake_msg', t('msg_stocktake_completed'));
         }
 
-        redirect('index.php?page=stocktake/scan&id=' . $sessionId);
+        redirect(url('stocktake/scan', ['id' => $sessionId]));
     }
 }

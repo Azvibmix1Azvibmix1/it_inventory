@@ -36,7 +36,7 @@ class InspectionsController extends Controller
         }
         if (!$this->canViewType('lab') && !$this->canViewType('classroom')) {
             flash('access_denied', t('inspections_no_permission'), 'alert alert-danger');
-            redirect('index.php?page=dashboard/index');
+            redirect(url('dashboard/index'));
         }
         $this->tourModel = new InspectionTour();
         $this->roomModel = new Classroom();
@@ -337,7 +337,7 @@ class InspectionsController extends Controller
         $tour = $id > 0 ? $this->tourModel->getTour($id) : null;
         if (!$tour || !$this->tourVisible($tour)) {
             flash('inspections_msg', t('inspections_not_found'), 'alert alert-danger');
-            redirect('index.php?page=inspections/index');
+            redirect(url('inspections/index'));
             return null;
         }
         return $tour;
@@ -346,11 +346,11 @@ class InspectionsController extends Controller
     private function requirePostCsrf(string $back = 'inspections/index'): bool
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect('index.php?page=' . $back);
+            redirect(url($back));
             return false;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf('index.php?page=' . $back);
+            verify_csrf(url($back));
         }
         return true;
     }
@@ -534,12 +534,12 @@ class InspectionsController extends Controller
         if (($needsLab && !$this->canEditType('lab'))
             || ($needsClassroom && !$this->canEditType('classroom'))) {
             flash('inspections_msg', t('inspections_no_permission'), 'alert alert-danger');
-            redirect('index.php?page=inspections/index');
+            redirect(url('inspections/index'));
             return;
         }
         if ($campus === '') {
             flash('inspections_msg', t('inspections_campus_required'), 'alert alert-danger');
-            redirect('index.php?page=inspections/index');
+            redirect(url('inspections/index'));
             return;
         }
 
@@ -592,7 +592,7 @@ class InspectionsController extends Controller
                 'campus' => $campus,
                 'building' => $building !== '' ? $building : t('inspections_all_buildings'),
             ]), 'alert alert-danger');
-            redirect('index.php?page=inspections/index');
+            redirect(url('inspections/index'));
             return;
         }
 
@@ -608,7 +608,7 @@ class InspectionsController extends Controller
         ], $places);
         if ($tourId <= 0) {
             flash('inspections_msg', t('inspections_create_failed'), 'alert alert-danger');
-            redirect('index.php?page=inspections/index');
+            redirect(url('inspections/index'));
             return;
         }
 
@@ -622,7 +622,7 @@ class InspectionsController extends Controller
                 'labs' => $foundLabs,
             ]), 'alert alert-warning');
         }
-        redirect('index.php?page=inspections/show&id=' . $tourId);
+        redirect(url('inspections/show', ['id' => $tourId]));
     }
 
     public function show()
@@ -705,7 +705,7 @@ class InspectionsController extends Controller
                 $this->saveJson(false, ['message' => t('inspections_no_permission')], 403);
             }
             flash('inspections_msg', t('inspections_no_permission'), 'alert alert-danger');
-            redirect('index.php?page=inspections/show&id=' . $tourId);
+            redirect(url('inspections/show', ['id' => $tourId]));
             return;
         }
         $alreadyCompleted = (string)$tour->status === 'completed';
@@ -792,7 +792,7 @@ class InspectionsController extends Controller
                 'received' => count($postedItems),
                 'expected' => (int)$expectedItems,
             ]), 'alert alert-warning');
-            redirect('index.php?page=inspections/show&id=' . $tourId);
+            redirect(url('inspections/show', ['id' => $tourId]));
             return;
         }
 
@@ -804,7 +804,7 @@ class InspectionsController extends Controller
             if ($isAjax) {
                 $this->saveJson(true, ['saved' => count($postedItems)]);
             }
-            redirect('index.php?page=inspections/show&id=' . $tourId);
+            redirect(url('inspections/show', ['id' => $tourId]));
             return;
         }
 
@@ -857,10 +857,10 @@ class InspectionsController extends Controller
         if ($isAjax) {
             $this->saveJson(true, [
                 'saved' => count($postedItems),
-                'redirect' => 'index.php?page=inspections/show&id=' . $tourId,
+                'redirect' => url('inspections/show', ['id' => $tourId]),
             ]);
         }
-        redirect('index.php?page=inspections/show&id=' . $tourId);
+        redirect(url('inspections/show', ['id' => $tourId]));
     }
 
     /** ملخص الجولة بملاحظات كل معمل (مرة واحدة بعلامة رقم الجولة) */
@@ -1012,13 +1012,13 @@ class InspectionsController extends Controller
         $items = $this->tourModel->getItems($tourId);
         if (!$this->canEditTour($tour, $items)) {
             flash('inspections_msg', t('inspections_no_permission'), 'alert alert-danger');
-            redirect('index.php?page=inspections/show&id=' . $tourId);
+            redirect(url('inspections/show', ['id' => $tourId]));
             return;
         }
         $this->tourModel->reopen($tourId);
         $this->log('update', $tourId, $this->tourTitle($tour), 'أعاد فتح جولة ميدانية خلصت قبل');
         flash('inspections_msg', t('inspections_reopened'));
-        redirect('index.php?page=inspections/show&id=' . $tourId);
+        redirect(url('inspections/show', ['id' => $tourId]));
     }
 
     public function delete()
@@ -1033,7 +1033,7 @@ class InspectionsController extends Controller
         }
         if (!$this->isOwner($tour) && !$this->isManagerOrSuper()) {
             flash('inspections_msg', t('inspections_no_permission'), 'alert alert-danger');
-            redirect('index.php?page=inspections/show&id=' . $tourId);
+            redirect(url('inspections/show', ['id' => $tourId]));
             return;
         }
         $title = $this->tourTitle($tour);
@@ -1042,7 +1042,7 @@ class InspectionsController extends Controller
                 'حذف جولة ميدانية — المشرف: ' . (string)$tour->supervisor_name);
             flash('inspections_msg', t('inspections_deleted'));
         }
-        redirect('index.php?page=inspections/index');
+        redirect(url('inspections/index'));
     }
 
     // ---------- الطباعة والتصدير ----------

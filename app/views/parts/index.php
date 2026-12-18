@@ -2,7 +2,7 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1><?= t('parts_legacy_title') ?></h1>
-    <a href="?page=parts/add" class="btn btn-primary"><i class="fa fa-plus"></i> <?= t('parts_add_new') ?></a>
+    <a href="<?= url('spareparts/add') ?>" class="btn btn-primary"><i class="fa fa-plus"></i> <?= t('parts_add_new') ?></a>
 </div>
 
 <?php flash('part_msg'); ?>
@@ -37,7 +37,7 @@
                             <?php endif; ?>
                         </td>
                         <td>
-                            <form action="?page=parts/update_stock" method="post" class="d-flex gap-1 justify-content-center">
+                            <form action="<?= url('spareparts/index') ?>" method="post" class="d-flex gap-1 justify-content-center">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                                 <input type="hidden" name="id" value="<?php echo htmlspecialchars((string)($part['id']), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="number" name="quantity" value="<?php echo htmlspecialchars((string)($part['quantity']), ENT_QUOTES, 'UTF-8'); ?>" class="form-control form-control-sm" style="width: 70px;">

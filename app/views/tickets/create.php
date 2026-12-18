@@ -1,7 +1,7 @@
 <?php require_once '../app/views/layouts/header.php'; ?>
 <div class="card card-body">
     <h3><?= t('tickets_create_title') ?></h3>
-    <form action="?page=tickets/create" method="post">
+    <form action="<?= url('tickets/add') ?>" method="post">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <div class="mb-3">
             <label><?= t('tickets_create_field_title') ?></label>
