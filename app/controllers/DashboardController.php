@@ -1,10 +1,22 @@
 <?php
+
+/**
+ * لوحة تحكم حسب الدور والصلاحيات.
+ *
+ * الملف (profile) يُشتق من الصلاحيات أولاً عشان الأدوار المخصصة تشتغل،
+ * واسم الدور يرجّح بس عند الحاجة (عزل مسؤولي القاعات/المعامل).
+ * كل عدد هنا يمر بنفس قيود صفحته: صلاحية العرض + نطاق المواقع +
+ * عزل القسم (department_scope_helper) داخل نموذج التذاكر.
+ */
 class DashboardController extends Controller
 {
-  private $assetModel;
-  private $ticketModel;
-  private $userModel;
-  private $sparePartModel;
+  private $uid = 0;
+  private $role = 'user';
+  private $section = null; // classrooms | labs | null (عزل القسم)
+  private $perms = [];
+  private $roomModel = null;
+  private $allowedLocsCache;
+  private $allowedLocsLoaded = false;
 
   public function __construct()
   {
@@ -14,95 +26,950 @@ class DashboardController extends Controller
       redirect('index.php?page=login');
       return;
     }
+    $this->uid = (int)($_SESSION['user_id'] ?? 0);
+    $this->role = function_exists('normalizedUserRole')
+      ? normalizedUserRole()
+      : mb_strtolower(trim((string)($_SESSION['user_role'] ?? 'user')));
+    $this->section = function_exists('departmentScopeSection')
+      ? departmentScopeSection() : null;
+  }
 
-    $this->assetModel     = $this->model('Asset');
-    $this->ticketModel    = $this->model('Ticket');
-    $this->userModel      = $this->model('User');
-    $this->sparePartModel = $this->model('SparePart');
+  private function can(string $key): bool
+  {
+    if (!array_key_exists($key, $this->perms)) {
+      $this->perms[$key] = function_exists('can') ? (bool)can($key) : false;
+    }
+    return $this->perms[$key];
+  }
+
+  /** تحميل نموذج بأمان: أي خطأ يرجع null ولا يكسر اللوحة */
+  private function loadModel(string $name)
+  {
+    try {
+      if (!class_exists($name) && defined('APPROOT')
+          && is_file(APPROOT . '/models/' . $name . '.php')) {
+        require_once APPROOT . '/models/' . $name . '.php';
+      }
+      return class_exists($name) ? new $name() : null;
+    } catch (Throwable $e) {
+      error_log("[DashboardController::loadModel {$name}] " . $e->getMessage());
+      return null;
+    }
+  }
+
+  /** نطاق الدور الخام: mode (all|locations|own) + جذور المواقع */
+  private function roleScope(): array
+  {
+    if ((function_exists('isSuperAdmin') && isSuperAdmin())
+        || !class_exists('RolePermission')) {
+      return ['mode' => 'all', 'location_ids' => []];
+    }
+    try {
+      return (new RolePermission())->getRoleScope($this->role);
+    } catch (Throwable $e) {
+      // فشل قراءة النطاق: إغلاق لا فتح
+      return ['mode' => 'locations', 'location_ids' => []];
+    }
+  }
+
+  /**
+   * نطاق مواقع القاعات والجولات (نفس منطق صفحتي القاعات والجولات):
+   * null = الكل (يشمل «عهدتي فقط») | [] = لا شيء | [ids] مواقع محددة ومبانيها.
+   */
+  private function classroomAllowedLocs(): ?array
+  {
+    if ($this->allowedLocsLoaded) {
+      return $this->allowedLocsCache;
+    }
+    $this->allowedLocsLoaded = true;
+    $scope = $this->roleScope();
+    if (($scope['mode'] ?? 'all') !== 'locations') {
+      return $this->allowedLocsCache = null;
+    }
+    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if ($allowed === null) {
+      return $this->allowedLocsCache = null;
+    }
+    if ($allowed === []) {
+      return $this->allowedLocsCache = [];
+    }
+    $extra = [];
+    if ($this->roomModel && method_exists($this->roomModel, 'classroomLocationIdsForBuildingScope')) {
+      try {
+        $extra = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+      } catch (Throwable $e) {
+        $extra = [];
+      }
+    }
+    return $this->allowedLocsCache = array_values(array_unique(
+      array_merge(array_map('intval', $allowed), array_map('intval', (array)$extra))
+    ));
+  }
+
+  private function campusInScope(string $campus): bool
+  {
+    $allowed = $this->classroomAllowedLocs();
+    if ($allowed === null) {
+      return true;
+    }
+    if ($allowed === [] || !$this->roomModel) {
+      return false;
+    }
+    try {
+      return $this->roomModel->campusHasAllowedLocation($campus, $allowed);
+    } catch (Throwable $e) {
+      return false;
+    }
+  }
+
+  /**
+   * اشتقاق ملف اللوحة من الصلاحيات (واسم الدور يرجّح فقط):
+   * overview | classrooms | labs | technician | store | my | generic
+   */
+  private function profile(): string
+  {
+    if ($this->section === 'classrooms') {
+      return 'classrooms';
+    }
+    if ($this->section === 'labs') {
+      return 'labs';
+    }
+    // إدارة عامة: عنده مستخدمون أو إعدادات (مشرف/مدير/مدقق)
+    if ($this->can('users.view') || $this->can('settings.view')) {
+      return 'overview';
+    }
+    // فني: يعالج التذاكر ويسندها — قبل فحص «يشوف كل الأقسام»
+    // لأن الفني الجاهز عنده عرض معامل وقاعات وأصول وتقارير
+    if ($this->can('tickets.view') && $this->can('tickets.edit') && $this->can('tickets.assign')) {
+      return 'technician';
+    }
+    // دور مخصص واسع يشوف كل الأقسام بدون معالجة تذاكر
+    if ($this->can('labs.view') && $this->can('classrooms.view')
+        && $this->can('assets.view') && $this->can('tickets.view')
+        && $this->can('reports.view')) {
+      return 'overview';
+    }
+    // أمين مخزن: يدير قطع الغيار ولا يعالج تذاكر
+    if ($this->can('spare_parts.view') && !$this->can('tickets.edit')
+        && ($this->can('spare_parts.create') || $this->can('spare_parts.edit')
+            || $this->can('spare_parts.adjust'))) {
+      return 'store';
+    }
+    // دور مخصص لقسم واحد
+    if ($this->can('classrooms.view') && !$this->can('labs.view')) {
+      return 'classrooms';
+    }
+    if ($this->can('labs.view') && !$this->can('classrooms.view')) {
+      return 'labs';
+    }
+    if ($this->can('tickets.view')) {
+      return 'my';
+    }
+    return 'generic';
+  }
+
+  // ---------- جلب البيانات (كلها مقيدة بصلاحيتها ونطاقها) ----------
+
+  private function ticketStats(): array
+  {
+    $stats = [
+      'all' => [], 'open' => 0, 'overdue' => 0, 'unassigned' => 0,
+      'my_open' => 0, 'my_overdue' => 0, 'my_closed' => 0,
+      'qr_open' => 0, 'qr_unassigned' => 0,
+      'classroom_open' => 0, 'lab_open' => 0, 'high_open' => 0,
+    ];
+    if (!$this->can('tickets.view')) {
+      return $stats;
+    }
+    $model = $this->loadModel('Ticket');
+    if (!$model || !method_exists($model, 'getAll')) {
+      return $stats;
+    }
+    try {
+      // getAll يطبق نطاق المواقع + عزل القسم داخل النموذج
+      $tickets = $model->getAll();
+      $tickets = is_array($tickets) ? $tickets : [];
+      if ($tickets !== [] && method_exists($model, 'attachPlaces')) {
+        $tickets = $model->attachPlaces($tickets);
+      }
+    } catch (Throwable $e) {
+      error_log('[DashboardController::ticketStats] ' . $e->getMessage());
+      return $stats;
+    }
+
+    $openStatuses = ['open', 'new', 'pending', 'in_progress', 'in progress',
+      'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل'];
+    $now = time();
+    foreach ($tickets as $ticket) {
+      $status = mb_strtolower(trim((string)($ticket->status ?? '')));
+      $isOpen = in_array($status, $openStatuses, true);
+      $assignedTo = (int)($ticket->assigned_to ?? 0);
+      $mine = $assignedTo > 0 && $assignedTo === $this->uid;
+      $createdByMe = (int)($ticket->created_by ?? 0) === $this->uid
+        || (int)($ticket->requested_for_user_id ?? 0) === $this->uid;
+      $ticket->dash_open = $isOpen;
+      $ticket->dash_mine = $mine;
+      $ticket->dash_overdue = false;
+      if (!$isOpen) {
+        if ($createdByMe || $mine) {
+          $stats['my_closed']++;
+        }
+        continue;
+      }
+      $created = strtotime((string)($ticket->created_at ?? ''));
+      if ($created !== false) {
+        $sla = function_exists('slaHoursForPriority')
+          ? slaHoursForPriority((string)($ticket->priority ?? '')) : 72;
+        $ticket->dash_overdue = ($now - $created) >= $sla * 3600;
+      }
+      $stats['open']++;
+      if ($ticket->dash_overdue) {
+        $stats['overdue']++;
+      }
+      if ($assignedTo <= 0) {
+        $stats['unassigned']++;
+      }
+      if ($mine) {
+        $stats['my_open']++;
+        if ($ticket->dash_overdue) {
+          $stats['my_overdue']++;
+        }
+      }
+      $priority = mb_strtolower(trim((string)($ticket->priority ?? '')));
+      if (in_array($priority, ['critical', 'high', 'حرجة', 'عاجلة', 'عالية'], true)) {
+        $stats['high_open']++;
+      }
+      $source = mb_strtolower(trim((string)($ticket->source ?? '')));
+      $isQr = str_starts_with($source, 'qr_') || str_contains($source, 'classroom')
+        || trim((string)($ticket->reporter_email ?? '')) !== ''
+        || trim((string)($ticket->reporter_phone ?? '')) !== ''
+        || (int)($ticket->beneficiary_id ?? 0) > 0;
+      if ($isQr) {
+        $stats['qr_open']++;
+        if ($assignedTo <= 0) {
+          $stats['qr_unassigned']++;
+        }
+      }
+      $sections = function_exists('departmentTicketSections')
+        ? departmentTicketSections($ticket) : [];
+      if (in_array('classrooms', $sections, true) || $isQr) {
+        $stats['classroom_open']++;
+      }
+      if (in_array('labs', $sections, true)) {
+        $stats['lab_open']++;
+      }
+    }
+    $stats['all'] = $tickets;
+    return $stats;
+  }
+
+  private function classroomStats(): ?array
+  {
+    if (!$this->can('classrooms.view')) {
+      return null;
+    }
+    $this->roomModel = $this->roomModel ?: $this->loadModel('Classroom');
+    if (!$this->roomModel || !method_exists($this->roomModel, 'getAll')) {
+      return null;
+    }
+    try {
+      // نفس استدعاء صفحة القاعات: الأعداد تطابق ما يشوفه بعد النقر
+      $rooms = $this->roomModel->getAll('', '', $this->classroomAllowedLocs());
+    } catch (Throwable $e) {
+      error_log('[DashboardController::classroomStats] ' . $e->getMessage());
+      return null;
+    }
+    $stats = ['rooms' => 0, 'ready_rooms' => 0, 'attention' => 0,
+      'readiness' => 0, 'maintenance' => 0, 'missing' => 0, 'damaged' => 0];
+    $working = 0;
+    $items = 0;
+    foreach ((array)$rooms as $room) {
+      $stats['rooms']++;
+      $total = class_exists('Classroom')
+        ? Classroom::roomReadinessTotal($room) : (int)($room->items_total ?? 0);
+      $ready = class_exists('Classroom')
+        ? Classroom::roomReadiness($room) : 0;
+      if ($total > 0 && $ready >= 90) {
+        $stats['ready_rooms']++;
+      } elseif ($total > 0) {
+        // نفس تعريف فلتر «تحتاج متابعة» في صفحة القاعات
+        $stats['attention']++;
+      }
+      $items += $total;
+      $working += (int)($room->readiness_working ?? $room->working_items ?? 0);
+      $stats['maintenance'] += (int)($room->maintenance_items ?? 0);
+      $stats['missing'] += (int)($room->missing_items ?? 0);
+      $stats['damaged'] += (int)($room->damaged_items ?? 0);
+    }
+    $stats['readiness'] = class_exists('Classroom')
+      ? Classroom::readiness($working, $items)
+      : ($items > 0 ? (int)round($working * 100 / $items) : 0);
+    return $stats;
+  }
+
+  private function labStats(): ?array
+  {
+    if (!$this->can('labs.view')) {
+      return null;
+    }
+    $model = $this->loadModel('Lab');
+    if (!$model || !method_exists($model, 'getAll')) {
+      return null;
+    }
+    try {
+      $labs = $model->getAll();
+    } catch (Throwable $e) {
+      error_log('[DashboardController::labStats] ' . $e->getMessage());
+      return null;
+    }
+    $labs = is_array($labs) ? $labs : [];
+
+    // صفحة المعامل بلا نطاق مواقع، لكن اللوحة تلتزم بالنطاق المحدد صراحة
+    $scope = $this->roleScope();
+    if (($scope['mode'] ?? 'all') === 'locations') {
+      $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+      if ($allowed !== null) {
+        $allowed = array_map('intval', $allowed);
+        $labs = array_values(array_filter($labs, function ($lab) use ($allowed) {
+          $locId = (int)($lab->location_id ?? 0);
+          return $locId > 0 && in_array($locId, $allowed, true);
+        }));
+      }
+    }
+
+    $stats = ['labs' => count($labs), 'devices' => 0, 'monitors' => 0,
+      'old_devices' => 0, 'old_share' => 0];
+    $labIds = [];
+    foreach ($labs as $lab) {
+      $labIds[(int)$lab->id] = true;
+      $stats['devices'] += (int)($lab->devices_total ?? 0);
+      $stats['monitors'] += (int)($lab->monitors_total ?? 0);
+    }
+
+    // الأجهزة القديمة بنفس تصنيف «أنواع الأجهزة ومواصفاتها»
+    if ($labIds !== [] && method_exists($model, 'getAllGroupsWithLab')) {
+      $this->loadModel('DeviceSpec');
+      if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierFor')) {
+        try {
+          foreach ((array)$model->getAllGroupsWithLab() as $group) {
+            if (!isset($labIds[(int)($group->lab_id ?? 0)])) {
+              continue;
+            }
+            if ((DeviceSpec::tierFor($group)['tier'] ?? '') === 'old') {
+              $stats['old_devices'] += (int)($group->device_count ?? 0);
+            }
+          }
+        } catch (Throwable $e) {
+          error_log('[DashboardController::labStats old] ' . $e->getMessage());
+        }
+      }
+    }
+    $stats['old_share'] = $stats['devices'] > 0
+      ? (int)round($stats['old_devices'] * 100 / $stats['devices']) : 0;
+    return $stats;
+  }
+
+  /**
+   * ملخص الجولات المرئية لهذا المستخدم (نفس رؤية صفحة الجولات + عزل القسم).
+   * $onlyMine للفني: جولاته هو بس.
+   */
+  private function tourStats(bool $onlyMine = false): ?array
+  {
+    if (!$this->can('labs.view') && !$this->can('classrooms.view')) {
+      return null;
+    }
+    if ($this->can('classrooms.view') && !$this->roomModel) {
+      $this->roomModel = $this->loadModel('Classroom');
+    }
+    $model = $this->loadModel('InspectionTour');
+    if (!$model || !method_exists($model, 'listTours')) {
+      return null;
+    }
+    try {
+      $tours = $model->listTours([], 200);
+    } catch (Throwable $e) {
+      error_log('[DashboardController::tourStats] ' . $e->getMessage());
+      return null;
+    }
+
+    $stats = ['in_progress' => 0, 'my_in_progress' => 0, 'total' => 0,
+      'last_date' => '', 'last_status' => '', 'last_completed' => ''];
+    foreach ((array)$tours as $tour) {
+      $type = (string)($tour->place_type ?? 'classroom');
+      // عزل القسم: مسؤول القاعات ما يشوف جولات المعامل والعكس
+      if ($this->section === 'classrooms' && $type === 'lab') {
+        continue;
+      }
+      if ($this->section === 'labs' && $type === 'classroom') {
+        continue;
+      }
+      $labVisible = $this->can('labs.view') && $type !== 'classroom';
+      $roomVisible = $this->can('classrooms.view') && $type !== 'lab'
+        && ($this->campusInScope((string)($tour->campus ?? ''))
+            || (int)($tour->supervisor_id ?? 0) === $this->uid);
+      if (!$labVisible && !$roomVisible) {
+        continue;
+      }
+      $mine = (int)($tour->supervisor_id ?? 0) === $this->uid;
+      if ($onlyMine && !$mine) {
+        continue;
+      }
+      $stats['total']++;
+      $date = (string)($tour->tour_date ?? '');
+      if ($stats['last_date'] === '') {
+        // listTours مرتبة بالأحدث أولاً
+        $stats['last_date'] = $date;
+        $stats['last_status'] = (string)($tour->status ?? '');
+      }
+      if ((string)($tour->status ?? '') === 'completed') {
+        if ($stats['last_completed'] === '') {
+          $stats['last_completed'] = $date;
+        }
+      } else {
+        $stats['in_progress']++;
+        if ($mine) {
+          $stats['my_in_progress']++;
+        }
+      }
+    }
+    return $stats;
+  }
+
+  private function assetStats(): ?array
+  {
+    if (!$this->can('assets.view')) {
+      return null;
+    }
+    $model = $this->loadModel('Asset');
+    if (!$model || !method_exists($model, 'getAllAssets')) {
+      return null;
+    }
+    try {
+      // مقيدة بنطاق المواقع/العهدة داخل النموذج
+      $assets = $model->getAllAssets(true);
+    } catch (Throwable $e) {
+      error_log('[DashboardController::assetStats] ' . $e->getMessage());
+      return null;
+    }
+    $stats = ['total' => 0, 'assigned' => 0, 'mine' => 0, 'my_assets' => [],
+      'types' => ['Laptop' => 0, 'Desktop' => 0, 'Monitor' => 0, 'Printer' => 0, 'Other' => 0]];
+    foreach ((array)$assets as $asset) {
+      $stats['total']++;
+      $assignedTo = (int)($asset->assigned_to ?? 0);
+      if ($assignedTo > 0) {
+        $stats['assigned']++;
+      }
+      if ($assignedTo === $this->uid && $this->uid > 0) {
+        $stats['mine']++;
+        if (count($stats['my_assets']) < 5) {
+          $stats['my_assets'][] = $asset;
+        }
+      }
+      $type = (string)($asset->type ?? '');
+      $stats['types'][isset($stats['types'][$type]) ? $type : 'Other']++;
+    }
+    return $stats;
+  }
+
+  private function partStats(): ?array
+  {
+    if (!$this->can('spare_parts.view')) {
+      return null;
+    }
+    $model = $this->loadModel('SparePart');
+    if (!$model || !method_exists($model, 'getAll')) {
+      return null;
+    }
+    try {
+      $parts = $model->getAll();
+    } catch (Throwable $e) {
+      error_log('[DashboardController::partStats] ' . $e->getMessage());
+      return null;
+    }
+    $parts = is_array($parts) ? $parts : [];
+    // نفس تقييد صفحة قطع الغيار بنطاق المواقع المحدد
+    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if (is_array($allowed) && $allowed !== []) {
+      $allowed = array_map('intval', $allowed);
+      $parts = array_values(array_filter($parts, function ($part) use ($allowed) {
+        $locId = (int)($part->location_id ?? 0);
+        return $locId === 0 || in_array($locId, $allowed, true);
+      }));
+    }
+    $stats = ['total' => count($parts), 'low' => 0, 'out' => 0];
+    foreach ($parts as $part) {
+      $qty = (int)($part->quantity ?? 0);
+      // نفس تعريف النموذج: الكمية وصلت حد التنبيه أو أقل
+      if ($qty <= (int)($part->min_quantity ?? 0)) {
+        $stats['low']++;
+      }
+      if ($qty <= 0) {
+        $stats['out']++;
+      }
+    }
+    return $stats;
+  }
+
+  private function usersCount(): int
+  {
+    if (!$this->can('users.view')) {
+      return 0;
+    }
+    $model = $this->loadModel('User');
+    try {
+      return ($model && method_exists($model, 'getUserCount'))
+        ? (int)$model->getUserCount() : 0;
+    } catch (Throwable $e) {
+      return 0;
+    }
+  }
+
+  // ---------- بناء البطاقات والتنبيهات والإجراءات ----------
+
+  private function kpi(string $label, $value, string $icon, string $color,
+                       string $url, string $subKey = '', array $subParams = []): array
+  {
+    return ['label' => $label, 'value' => (string)$value, 'icon' => $icon,
+      'color' => $color, 'url' => $url, 'sub' => $subKey, 'sub_params' => $subParams];
+  }
+
+  private function alert(string $level, string $icon, string $textKey,
+                         array $params, string $url): array
+  {
+    return ['level' => $level, 'icon' => $icon, 'text' => $textKey,
+      'params' => $params, 'url' => $url];
+  }
+
+  private function action(string $label, string $icon, string $url, bool $primary = false): array
+  {
+    return ['label' => $label, 'icon' => $icon, 'url' => $url, 'primary' => $primary];
   }
 
   public function index()
   {
-    $canViewAssets  = !function_exists('can') || can('assets.view');
-    $canViewTickets = !function_exists('can') || can('tickets.view');
-    $canViewParts   = !function_exists('can') || can('spare_parts.view');
-    $canViewUsers   = !function_exists('can') || can('users.view');
+    $profile = $this->profile();
+    $tickets = $this->ticketStats();
 
-    // 1. الأصول (مقيّدة بصلاحية assets.view + نطاق المواقع/العهدة)
-    $all_assets   = [];
-    $assets_count = 0;
-    $asset_types  = [
-      'Laptop'  => 0,
-      'Desktop' => 0,
-      'Monitor' => 0,
-      'Printer' => 0,
-      'Other'   => 0,
-    ];
+    $needRooms = in_array($profile, ['overview', 'classrooms', 'generic'], true);
+    $needLabs = in_array($profile, ['overview', 'labs', 'generic'], true);
+    $needAssets = in_array($profile, ['overview', 'store', 'my', 'generic', 'technician'], true);
+    $needParts = in_array($profile, ['overview', 'store', 'generic'], true);
+    $needTours = in_array($profile, ['overview', 'classrooms', 'labs', 'technician'], true);
 
-    if ($canViewAssets && $this->assetModel && method_exists($this->assetModel, 'getAllAssets')) {
-      $all_assets   = $this->assetModel->getAllAssets(true);
-      $all_assets   = is_array($all_assets) ? $all_assets : [];
-      $assets_count = count($all_assets);
+    $rooms = $needRooms ? $this->classroomStats() : null;
+    $labs = $needLabs ? $this->labStats() : null;
+    $assets = $needAssets ? $this->assetStats() : null;
+    $parts = $needParts ? $this->partStats() : null;
+    $tours = $needTours ? $this->tourStats($profile === 'technician') : null;
+    $users = $profile === 'overview' ? $this->usersCount() : 0;
 
-      foreach ($all_assets as $asset) {
-        $t = (string)($asset->type ?? '');
-        if (isset($asset_types[$t])) {
-          $asset_types[$t]++;
-        } else {
-          $asset_types['Other']++;
-        }
+    $u = fn(string $page) => 'index.php?page=' . $page;
+    $kpis = [];
+    $alerts = [];
+    $actions = [];
+
+    // تنبيهات مشتركة (كلها بعدّادات مقيدة أصلاً، وتظهر بس إذا فيه شي)
+    $overdueAlert = function (int $count, string $url) use (&$alerts) {
+      if ($count > 0) {
+        $alerts[] = $this->alert('danger', 'bi-alarm', 'dash_alert_overdue',
+          ['count' => $count], $url);
+      }
+    };
+    $tourAlerts = function (bool $due = true) use (&$alerts, $tours, $u) {
+      if ($tours === null) {
+        return;
+      }
+      if ($tours['in_progress'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-clipboard2-check',
+          'dash_alert_tours_in_progress', ['count' => $tours['in_progress']],
+          $u('inspections/index&status=in_progress'));
+      } elseif ($due && ($tours['last_completed'] === ''
+          || strtotime($tours['last_completed']) < strtotime('-30 days'))) {
+        $alerts[] = $this->alert('warning', 'bi-clipboard2-check',
+          'dash_alert_tour_due', [], $u('inspections/index'));
+      }
+    };
+
+    if ($profile === 'overview') {
+      if ($labs !== null) {
+        $kpis[] = $this->kpi('dash_kpi_labs', $labs['labs'], 'bi-easel2', 'primary',
+          $u('labs/index'), 'dash_sub_lab_devices', ['count' => $labs['devices']]);
+      }
+      if ($rooms !== null) {
+        $kpis[] = $this->kpi('dash_kpi_classrooms', $rooms['rooms'], 'bi-door-open', 'success',
+          $u('classrooms/index'), 'dash_sub_readiness', ['percent' => $rooms['readiness']]);
+      }
+      if ($assets !== null) {
+        $kpis[] = $this->kpi('dash_total_assets', $assets['total'], 'bi-pc-display', 'primary',
+          $u('assets/index'), 'dash_sub_in_custody', ['count' => $assets['assigned']]);
+      }
+      if ($this->can('tickets.view')) {
+        $kpis[] = $this->kpi('dash_open_tickets', $tickets['open'], 'bi-ticket-perforated', 'danger',
+          $u('tickets/index'), 'dash_sub_overdue', ['count' => $tickets['overdue']]);
+      }
+      if ($this->can('users.view')) {
+        $kpis[] = $this->kpi('dash_registered_employees', $users, 'bi-people', 'success',
+          $u('users/index'));
+      }
+      $overdueAlert($tickets['overdue'], $u('tickets/index'));
+      if ($tickets['unassigned'] > 0 && $this->can('tickets.assign')) {
+        $alerts[] = $this->alert('warning', 'bi-person-exclamation', 'dash_alert_unassigned',
+          ['count' => $tickets['unassigned']], $u('tickets/index'));
+      }
+      if ($rooms !== null && $rooms['attention'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
+          ['count' => $rooms['attention']], $u('classrooms/index&readiness=attention'));
+      }
+      if ($labs !== null && $labs['old_devices'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_old_devices',
+          ['count' => $labs['old_devices'], 'percent' => $labs['old_share']],
+          $u('labs/index'));
+      }
+      if ($parts !== null && $parts['low'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-tools', 'dash_alert_low_stock',
+          ['count' => $parts['low']], $u('spareParts/index'));
+      }
+      $tourAlerts();
+      if ($this->can('tickets.create')) {
+        $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'), true);
+      }
+      if ($this->can('classrooms.create')) {
+        $actions[] = $this->action('classrooms_add', 'bi-door-open', $u('classrooms/index&add=1'));
+      }
+      if ($this->can('labs.create')) {
+        $actions[] = $this->action('labs_add', 'bi-easel2', $u('labs/index&add=1'));
+      }
+      if ($this->can('labs.edit') || $this->can('classrooms.edit')) {
+        $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
+      }
+      if ($this->can('reports.create')) {
+        $actions[] = $this->action('dash_action_official_report', 'bi-file-earmark-text', $u('reports/official_form'));
+      }
+      // بدائل عرض للأدوار اللي ما عندها إنشاء (مثل المدقق)
+      if ($this->can('reports.view')) {
+        $actions[] = $this->action('nav.reports', 'bi-bar-chart-line', $u('reports/index'));
+      }
+      if ($this->can('tickets.view')) {
+        $actions[] = $this->action('nav.tickets', 'bi-ticket-perforated', $u('tickets/index'));
+      }
+      if ($this->can('labs.view')) {
+        $actions[] = $this->action('dash_kpi_labs', 'bi-easel2', $u('labs/index'));
+      }
+      if ($this->can('classrooms.view')) {
+        $actions[] = $this->action('dash_kpi_classrooms', 'bi-door-open', $u('classrooms/index'));
+      }
+    } elseif ($profile === 'classrooms') {
+      if ($rooms !== null) {
+        $kpis[] = $this->kpi('dash_kpi_classrooms', $rooms['rooms'], 'bi-door-open', 'primary',
+          $u('classrooms/index'), 'dash_sub_ready_rooms',
+          ['ready' => $rooms['ready_rooms'], 'rooms' => $rooms['rooms']]);
+        $kpis[] = $this->kpi('dash_kpi_readiness', $rooms['readiness'] . '%', 'bi-clipboard2-check',
+          $rooms['readiness'] >= 90 ? 'success' : 'warning', $u('classrooms/index'));
+        $kpis[] = $this->kpi('dash_kpi_rooms_attention', $rooms['attention'], 'bi-tools',
+          $rooms['attention'] > 0 ? 'danger' : 'success',
+          $u('classrooms/index&readiness=attention'),
+          'dash_sub_room_items', ['maintenance' => $rooms['maintenance'] + $rooms['damaged'],
+            'missing' => $rooms['missing']]);
+      }
+      if ($this->can('tickets.view')) {
+        $kpis[] = $this->kpi('dash_kpi_classroom_tickets', $tickets['classroom_open'],
+          'bi-ticket-perforated', 'danger', $u('tickets/index&place_type=classroom'),
+          'dash_sub_qr_tickets', ['count' => $tickets['qr_open']]);
+      }
+      if ($tickets['qr_unassigned'] > 0) {
+        $alerts[] = $this->alert('danger', 'bi-qr-code-scan', 'dash_alert_qr_unassigned',
+          ['count' => $tickets['qr_unassigned']], $u('tickets/index&place_type=classroom'));
+      }
+      $overdueAlert($tickets['overdue'], $u('tickets/index&place_type=classroom'));
+      if ($rooms !== null && $rooms['attention'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
+          ['count' => $rooms['attention']], $u('classrooms/index&readiness=attention'));
+      }
+      $tourAlerts();
+      if ($this->can('classrooms.create')) {
+        $actions[] = $this->action('classrooms_add', 'bi-plus-lg', $u('classrooms/index&add=1'), true);
+      }
+      if ($this->can('classrooms.edit')) {
+        $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
+      }
+      if ($this->can('tickets.view')) {
+        $actions[] = $this->action('dash_action_classroom_tickets', 'bi-ticket-perforated',
+          $u('tickets/index&place_type=classroom'));
+      }
+      if ($this->can('classrooms.view')) {
+        $actions[] = $this->action('classrooms_qr_stickers', 'bi-qr-code', $u('classrooms/qr_stickers'));
+      }
+      if ($this->can('reports.create')) {
+        $actions[] = $this->action('dash_action_official_report', 'bi-file-earmark-text', $u('reports/official_form'));
+      }
+    } elseif ($profile === 'labs') {
+      if ($labs !== null) {
+        $kpis[] = $this->kpi('dash_kpi_labs', $labs['labs'], 'bi-easel2', 'primary',
+          $u('labs/index'));
+        $kpis[] = $this->kpi('dash_kpi_lab_devices', $labs['devices'], 'bi-pc-display', 'success',
+          $u('labs/index'), 'dash_sub_monitors', ['count' => $labs['monitors']]);
+        $kpis[] = $this->kpi('dash_kpi_old_devices', $labs['old_devices'], 'bi-hourglass-split',
+          $labs['old_devices'] > 0 ? 'warning' : 'success', $u('labs/index'),
+          'dash_sub_old_share', ['percent' => $labs['old_share']]);
+      }
+      if ($this->can('tickets.view')) {
+        $kpis[] = $this->kpi('dash_kpi_lab_tickets', $tickets['lab_open'],
+          'bi-ticket-perforated', 'danger', $u('tickets/index&place_type=lab'),
+          'dash_sub_overdue', ['count' => $tickets['overdue']]);
+      }
+      $overdueAlert($tickets['overdue'], $u('tickets/index&place_type=lab'));
+      if ($labs !== null && $labs['old_devices'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_old_devices',
+          ['count' => $labs['old_devices'], 'percent' => $labs['old_share']],
+          $u('labs/index'));
+      }
+      $tourAlerts();
+      if ($this->can('labs.create')) {
+        $actions[] = $this->action('labs_add', 'bi-plus-lg', $u('labs/index&add=1'), true);
+      }
+      if ($this->can('labs.edit')) {
+        $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
+      }
+      if ($this->can('tickets.view')) {
+        $actions[] = $this->action('dash_action_lab_tickets', 'bi-ticket-perforated',
+          $u('tickets/index&place_type=lab'));
+      }
+      if ($this->can('device_types.view') && $this->can('assets.view')) {
+        $actions[] = $this->action('roles_mod_device_types', 'bi-pc-display',
+          $u('assets/index&view=catalog'));
+      }
+      if ($this->can('reports.create')) {
+        $actions[] = $this->action('dash_action_official_report', 'bi-file-earmark-text', $u('reports/official_form'));
+      }
+    } elseif ($profile === 'technician') {
+      $kpis[] = $this->kpi('dash_kpi_my_tickets', $tickets['my_open'], 'bi-ticket-perforated',
+        'primary', $u('tickets/index&assigned_to=' . $this->uid),
+        'dash_sub_high_priority', ['count' => $tickets['high_open']]);
+      $kpis[] = $this->kpi('dash_kpi_my_overdue', $tickets['my_overdue'], 'bi-alarm',
+        $tickets['my_overdue'] > 0 ? 'danger' : 'success',
+        $u('tickets/index&assigned_to=' . $this->uid));
+      $kpis[] = $this->kpi('dash_kpi_unassigned', $tickets['unassigned'], 'bi-person-exclamation',
+        $tickets['unassigned'] > 0 ? 'warning' : 'success', $u('tickets/index'));
+      if ($tours !== null) {
+        $kpis[] = $this->kpi('dash_kpi_my_tours', $tours['my_in_progress'],
+          'bi-clipboard2-check', 'primary', $u('inspections/index&status=in_progress'));
+      } elseif ($assets !== null) {
+        $kpis[] = $this->kpi('dash_kpi_my_custody', $assets['mine'], 'bi-pc-display',
+          'success', $u('assets/my'));
+      }
+      if ($tickets['my_overdue'] > 0) {
+        $alerts[] = $this->alert('danger', 'bi-alarm', 'dash_alert_my_overdue',
+          ['count' => $tickets['my_overdue']],
+          $u('tickets/index&assigned_to=' . $this->uid));
+      }
+      if ($tickets['qr_unassigned'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-qr-code-scan', 'dash_alert_qr_unassigned',
+          ['count' => $tickets['qr_unassigned']], $u('tickets/index&place_type=classroom'));
+      }
+      $tourAlerts(false);
+      if ($this->can('tickets.create')) {
+        $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'), true);
+      }
+      $actions[] = $this->action('dash_action_my_tickets', 'bi-ticket-perforated',
+        $u('tickets/index&assigned_to=' . $this->uid));
+      if ($this->can('labs.edit') || $this->can('classrooms.edit')) {
+        $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
+      }
+      if ($this->can('labs.view')) {
+        $actions[] = $this->action('dash_kpi_labs', 'bi-easel2', $u('labs/index'));
+      }
+      if ($this->can('classrooms.view')) {
+        $actions[] = $this->action('dash_kpi_classrooms', 'bi-door-open', $u('classrooms/index'));
+      }
+    } elseif ($profile === 'store') {
+      if ($assets !== null) {
+        $kpis[] = $this->kpi('dash_total_assets', $assets['total'], 'bi-pc-display', 'primary',
+          $u('assets/index'));
+        $kpis[] = $this->kpi('dash_kpi_in_custody', $assets['assigned'], 'bi-person-check',
+          'success', $u('assets/index'),
+          'dash_sub_not_in_custody', ['count' => max(0, $assets['total'] - $assets['assigned'])]);
+      }
+      if ($parts !== null) {
+        $kpis[] = $this->kpi('dash_kpi_parts', $parts['total'], 'bi-tools', 'primary',
+          $u('spareParts/index'));
+        $kpis[] = $this->kpi('dash_kpi_low_stock', $parts['low'], 'bi-exclamation-triangle',
+          $parts['low'] > 0 ? 'warning' : 'success', $u('spareParts/index'),
+          'dash_sub_out_of_stock', ['count' => $parts['out']]);
+      }
+      if ($parts !== null && $parts['out'] > 0) {
+        $alerts[] = $this->alert('danger', 'bi-tools', 'dash_alert_out_of_stock',
+          ['count' => $parts['out']], $u('spareParts/index'));
+      } elseif ($parts !== null && $parts['low'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-tools', 'dash_alert_low_stock',
+          ['count' => $parts['low']], $u('spareParts/index'));
+      }
+      if ($this->can('assets.create')) {
+        $actions[] = $this->action('dash_action_add_asset', 'bi-plus-lg', $u('assets/add'), true);
+      }
+      if ($this->can('spare_parts.create')) {
+        $actions[] = $this->action('dash_action_add_part', 'bi-tools', $u('spare_parts/add'));
+      }
+      if ($this->can('assets.view')) {
+        $actions[] = $this->action('nav.assets', 'bi-pc-display', $u('assets/index'));
+        $actions[] = $this->action('dash_action_my_custody', 'bi-person-check', $u('assets/my'));
+      }
+      if ($this->can('spare_parts.view')) {
+        $actions[] = $this->action('nav.spare_parts', 'bi-tools', $u('spareParts/index'));
+      }
+    } elseif ($profile === 'my') {
+      $kpis[] = $this->kpi('dash_kpi_my_open_tickets', $tickets['my_open'] + $this->myCreatedOpen($tickets),
+        'bi-ticket-perforated', 'primary', $u('tickets/index'));
+      if ($assets !== null) {
+        $kpis[] = $this->kpi('dash_kpi_my_custody', $assets['mine'], 'bi-pc-display',
+          'success', $u('assets/my'));
+      }
+      $kpis[] = $this->kpi('dash_kpi_my_closed_tickets', $tickets['my_closed'],
+        'bi-check2-circle', 'success', $u('tickets/index'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index'));
+      if ($this->can('tickets.create')) {
+        $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'), true);
+      }
+      $actions[] = $this->action('dash_action_my_tickets', 'bi-ticket-perforated', $u('tickets/index'));
+      if ($this->can('assets.view')) {
+        $actions[] = $this->action('dash_action_my_custody', 'bi-pc-display', $u('assets/my'));
+      }
+    } else { // generic: بطاقات على قد الصلاحيات الموجودة
+      if ($assets !== null) {
+        $kpis[] = $this->kpi('dash_total_assets', $assets['total'], 'bi-pc-display', 'primary',
+          $u('assets/index'), 'dash_sub_in_custody', ['count' => $assets['assigned']]);
+      }
+      if ($labs !== null) {
+        $kpis[] = $this->kpi('dash_kpi_labs', $labs['labs'], 'bi-easel2', 'primary',
+          $u('labs/index'), 'dash_sub_lab_devices', ['count' => $labs['devices']]);
+      }
+      if ($rooms !== null) {
+        $kpis[] = $this->kpi('dash_kpi_classrooms', $rooms['rooms'], 'bi-door-open', 'success',
+          $u('classrooms/index'), 'dash_sub_readiness', ['percent' => $rooms['readiness']]);
+      }
+      if ($parts !== null) {
+        $kpis[] = $this->kpi('dash_kpi_low_stock', $parts['low'], 'bi-exclamation-triangle',
+          $parts['low'] > 0 ? 'warning' : 'success', $u('spareParts/index'));
+      }
+      if ($parts !== null && $parts['low'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-tools', 'dash_alert_low_stock',
+          ['count' => $parts['low']], $u('spareParts/index'));
+      }
+      if ($this->can('assets.view')) {
+        $actions[] = $this->action('nav.assets', 'bi-pc-display', $u('assets/index'));
+        $actions[] = $this->action('dash_action_my_custody', 'bi-person-check', $u('assets/my'));
+      }
+      if ($this->can('labs.view')) {
+        $actions[] = $this->action('dash_kpi_labs', 'bi-easel2', $u('labs/index'));
+      }
+      if ($this->can('classrooms.view')) {
+        $actions[] = $this->action('dash_kpi_classrooms', 'bi-door-open', $u('classrooms/index'));
+      }
+      if ($this->can('spare_parts.view')) {
+        $actions[] = $this->action('nav.spare_parts', 'bi-tools', $u('spareParts/index'));
+      }
+      if ($this->can('reports.view')) {
+        $actions[] = $this->action('nav.reports', 'bi-bar-chart-line', $u('reports/index'));
       }
     }
 
-    // 2. التذاكر (مقيّدة بصلاحية tickets.view)
-    $all_tickets  = [];
-    $open_tickets = 0;
+    // تنبيهات: الأخطر أولاً، وحد أقصى 4 عشان ما تزحم الصفحة
+    $levelRank = ['danger' => 0, 'warning' => 1, 'info' => 2];
+    usort($alerts, fn($a, $b) => ($levelRank[$a['level']] ?? 9) <=> ($levelRank[$b['level']] ?? 9));
+    $alerts = array_slice($alerts, 0, 4);
 
-    if ($canViewTickets && $this->ticketModel && method_exists($this->ticketModel, 'getAll')) {
-      $all_tickets = $this->ticketModel->getAll();
-      $all_tickets = is_array($all_tickets) ? $all_tickets : [];
-
-      foreach ($all_tickets as $ticket) {
-        if (strcasecmp((string)($ticket->status ?? ''), 'Open') === 0) {
-          $open_tickets++;
-        }
+    // إجراءات: بدون تكرار رابط، وحد أقصى 5
+    $seenUrls = [];
+    $actions = array_values(array_filter($actions, function ($action) use (&$seenUrls) {
+      if (isset($seenUrls[$action['url']])) {
+        return false;
       }
+      $seenUrls[$action['url']] = true;
+      return true;
+    }));
+    $actions = array_slice($actions, 0, 5);
+    $kpis = array_slice($kpis, 0, 5);
+
+    // قائمة التذاكر أسفل الصفحة حسب الملف
+    $listTitle = 'dash_recent_tickets';
+    $listTickets = [];
+    if ($this->can('tickets.view')) {
+      $open = array_values(array_filter($tickets['all'], fn($t) => !empty($t->dash_open)));
+      if ($profile === 'technician') {
+        $listTitle = 'dash_list_my_tasks';
+        $listTickets = array_values(array_filter($open, fn($t) => !empty($t->dash_mine)));
+        // المتأخرة أولاً ثم الأحدث
+        usort($listTickets, function ($a, $b) {
+          $byOverdue = (!empty($b->dash_overdue) ? 1 : 0) <=> (!empty($a->dash_overdue) ? 1 : 0);
+          return $byOverdue !== 0 ? $byOverdue
+            : strcmp((string)($b->created_at ?? ''), (string)($a->created_at ?? ''));
+        });
+      } elseif ($profile === 'classrooms') {
+        $listTitle = 'dash_list_classroom_tickets';
+        $listTickets = $open;
+      } elseif ($profile === 'labs') {
+        $listTitle = 'dash_list_lab_tickets';
+        $listTickets = $open;
+      } elseif ($profile === 'my') {
+        $listTitle = 'dash_list_my_tickets';
+        $listTickets = $tickets['all'];
+      } else {
+        $listTickets = $tickets['all'];
+      }
+      $listTickets = array_slice($listTickets, 0, 5);
     }
 
-    // 3. قطع الغيار (مقيّدة بصلاحية spare_parts.view)
-    $low_stock = 0;
-    if ($canViewParts && $this->sparePartModel && method_exists($this->sparePartModel, 'getAll')) {
-      $all_parts = $this->sparePartModel->getAll();
-      if (is_array($all_parts)) {
-        foreach ($all_parts as $part) {
-          if ((int)($part->quantity ?? 0) <= 5) {
-            $low_stock++;
-          }
-        }
-      }
-    }
-
-    // 4. المستخدمون (مقيّدة بصلاحية users.view)
-    $users_count = 0;
-    if ($canViewUsers && $this->userModel && method_exists($this->userModel, 'getUserCount')) {
-      $users_count = (int)$this->userModel->getUserCount();
+    // البطاقة الجانبية: رسم الأصول أو ملخص الجولات أو عهدتي
+    $side = null;
+    if (in_array($profile, ['overview', 'store', 'generic'], true)
+        && $assets !== null && $assets['total'] > 0) {
+      $side = ['type' => 'chart'];
+    } elseif (in_array($profile, ['classrooms', 'labs', 'technician'], true)
+        && $tours !== null) {
+      $side = ['type' => 'tours', 'tours' => $tours];
+    } elseif ($profile === 'my' && $assets !== null) {
+      $side = ['type' => 'custody', 'assets' => $assets['my_assets']];
     }
 
     $data = [
-      'title'            => function_exists('t') ? t('nav.dashboard') : 'لوحة التحكم',
-      'assets_count'     => $assets_count,
-      'tickets_count'    => $open_tickets,
-      'users_count'      => $users_count,
-      'low_stock'        => $low_stock,
-      'asset_chart_data' => $asset_types,
-      'recent_tickets'   => array_slice($all_tickets, 0, 5),
-      'can_view_assets'  => $canViewAssets,
-      'can_view_tickets' => $canViewTickets,
-      'can_view_parts'   => $canViewParts,
-      'can_view_users'   => $canViewUsers,
+      'title' => function_exists('t') ? t('nav.dashboard') : 'لوحة التحكم',
+      'profile' => $profile,
+      'subtitle_key' => 'dash_subtitle_' . $profile,
+      'kpis' => $kpis,
+      'actions' => $actions,
+      'alerts' => $alerts,
+      'list_title_key' => $listTitle,
+      'recent_tickets' => $listTickets,
+      'show_tickets_list' => $this->can('tickets.view'),
+      'side' => $side,
+      'asset_chart_data' => $assets['types'] ?? [],
+      // مفاتيح قديمة للتوافق مع أي عرض آخر
+      'assets_count' => $assets['total'] ?? 0,
+      'tickets_count' => $tickets['open'],
+      'users_count' => $users,
+      'low_stock' => $parts['low'] ?? 0,
+      'can_view_assets' => $this->can('assets.view'),
+      'can_view_tickets' => $this->can('tickets.view'),
+      'can_view_parts' => $this->can('spare_parts.view'),
+      'can_view_users' => $this->can('users.view'),
     ];
 
     $this->view('dashboard/index', $data);
+  }
+
+  /** بلاغاتي المفتوحة اللي أنشأتها أو طُلبت لي (للموظف المستفيد) */
+  private function myCreatedOpen(array $tickets): int
+  {
+    $count = 0;
+    foreach ($tickets['all'] as $ticket) {
+      if (empty($ticket->dash_open) || !empty($ticket->dash_mine)) {
+        continue;
+      }
+      if ((int)($ticket->created_by ?? 0) === $this->uid
+          || (int)($ticket->requested_for_user_id ?? 0) === $this->uid) {
+        $count++;
+      }
+    }
+    return $count;
   }
 
   public function add_announcement()

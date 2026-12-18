@@ -1,12 +1,23 @@
 <?php require_once APPROOT . '/views/layouts/header.php'; ?>
 
 <?php
-  $assetsCount   = (int)($data['assets_count'] ?? 0);
-  $ticketsCount  = (int)($data['tickets_count'] ?? 0);
-  $lowStock      = (int)($data['low_stock'] ?? 0);
-  $usersCount    = (int)($data['users_count'] ?? 0);
+  $kpis          = $data['kpis'] ?? [];
+  $actions       = $data['actions'] ?? [];
+  $alerts        = $data['alerts'] ?? [];
   $recentTickets = $data['recent_tickets'] ?? [];
   $chartData     = $data['asset_chart_data'] ?? [];
+  $side          = $data['side'] ?? null;
+  $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+  // أعمدة متساوية حسب عدد البطاقات: 2 بالصف على الجوال دائماً
+  $kpiCol = [
+    1 => 'col-12',
+    2 => 'col-6',
+    3 => 'col-6 col-md-4',
+    4 => 'col-6 col-lg-3',
+    5 => 'col-6 col-md-4 col-xl',
+    6 => 'col-6 col-md-4 col-xl-2',
+  ][count($kpis)] ?? 'col-6 col-lg-3';
 ?>
 
 <div class="page-wrap">
@@ -17,7 +28,7 @@
       <h1 class="page-title">
         <i class="bi bi-graph-up-arrow text-primary ms-2"></i> <?= t('dash_title') ?>
       </h1>
-      <div class="page-sub"><?= t('dash_subtitle') ?></div>
+      <div class="page-sub"><?= t($data['subtitle_key'] ?? 'dash_subtitle') ?></div>
     </div>
 
     <div class="page-actions no-print">
@@ -27,92 +38,73 @@
     </div>
   </div>
 
-  <!-- بطاقات المؤشرات (KPI) -->
-  <div class="row g-3 mb-4">
-
-    <div class="col-xl-3 col-md-6">
-      <div class="card kpi-stat kpi-accent-primary h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
-          <div>
-            <div class="small fw-bold text-primary mb-1"><?= t('dash_total_assets') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $assetsCount ?></div>
+  <!-- بطاقات المؤشرات حسب الدور -->
+  <?php if ($kpis !== []): ?>
+  <div class="row g-3 mb-3">
+    <?php foreach ($kpis as $kpi): ?>
+      <div class="<?= $kpiCol ?>">
+        <a href="<?= $h($kpi['url']) ?>" class="card kpi-stat kpi-accent-<?= $h($kpi['color']) ?> h-100 dash-kpi-link">
+          <div class="card-body d-flex align-items-center justify-content-between gap-3">
+            <div>
+              <div class="small fw-bold text-<?= $h($kpi['color']) ?> mb-1"><?= t($kpi['label']) ?></div>
+              <div class="h2 mb-0 fw-bold" dir="ltr"><?= $h($kpi['value']) ?></div>
+              <?php if (!empty($kpi['sub'])): ?>
+                <div class="small td-muted mt-1"><?= t($kpi['sub'], $kpi['sub_params'] ?? []) ?></div>
+              <?php endif; ?>
+            </div>
+            <div class="icon-circle bg-<?= $h($kpi['color']) ?>-soft">
+              <i class="bi <?= $h($kpi['icon']) ?>"></i>
+            </div>
           </div>
-          <div class="icon-circle bg-primary-soft">
-            <i class="bi bi-pc-display"></i>
-          </div>
-        </div>
+        </a>
       </div>
-    </div>
-
-    <div class="col-xl-3 col-md-6">
-      <div class="card kpi-stat kpi-accent-danger h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
-          <div>
-            <div class="small fw-bold text-danger mb-1"><?= t('dash_open_tickets') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $ticketsCount ?></div>
-          </div>
-          <div class="icon-circle bg-danger-soft">
-            <i class="bi bi-ticket-perforated"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-xl-3 col-md-6">
-      <div class="card kpi-stat kpi-accent-warning h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
-          <div>
-            <div class="small fw-bold text-warning mb-1"><?= t('dash_stock_alerts') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $lowStock ?></div>
-          </div>
-          <div class="icon-circle bg-warning-soft">
-            <i class="bi bi-exclamation-triangle"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-xl-3 col-md-6">
-      <div class="card kpi-stat kpi-accent-success h-100">
-        <div class="card-body d-flex align-items-center justify-content-between gap-3">
-          <div>
-            <div class="small fw-bold text-success mb-1"><?= t('dash_registered_employees') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $usersCount ?></div>
-          </div>
-          <div class="icon-circle bg-success-soft">
-            <i class="bi bi-people"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-
+    <?php endforeach; ?>
   </div>
+  <?php endif; ?>
 
-  <!-- الرسم البياني + آخر التذاكر -->
-  <div class="row g-3">
+  <!-- إجراءات سريعة -->
+  <?php if ($actions !== []): ?>
+  <div class="d-flex flex-wrap gap-2 mb-4 no-print">
+    <?php foreach ($actions as $action): ?>
+      <a href="<?= $h($action['url']) ?>"
+         class="btn <?= !empty($action['primary']) ? 'btn-primary' : 'btn-outline-primary btn-soft' ?>">
+        <i class="bi <?= $h($action['icon']) ?> ms-1"></i> <?= t($action['label']) ?>
+      </a>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
 
-    <div class="col-lg-5">
-      <div class="card h-100">
-        <div class="card-header d-flex align-items-center gap-2">
-          <i class="bi bi-pie-chart text-primary"></i>
-          <span><?= t('dash_assets_by_type') ?></span>
-        </div>
-        <div class="card-body d-flex align-items-center justify-content-center">
-          <div class="chart-container" style="position: relative; height: 260px; width: 100%;">
-            <canvas id="myPieChart"></canvas>
-          </div>
-        </div>
+  <!-- تنبيهات تحتاج متابعة -->
+  <?php if ($alerts !== []): ?>
+  <div class="row g-3 mb-4">
+    <?php foreach ($alerts as $alert): ?>
+      <div class="col-12 col-md-6">
+        <a href="<?= $h($alert['url']) ?>" class="dash-alert dash-alert-<?= $h($alert['level']) ?> h-100">
+          <i class="bi <?= $h($alert['icon']) ?>"></i>
+          <span><?= t($alert['text'], $alert['params'] ?? []) ?></span>
+          <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> ms-auto"></i>
+        </a>
       </div>
-    </div>
+    <?php endforeach; ?>
+  </div>
+  <?php elseif ($kpis !== []): ?>
+  <div class="dash-alert dash-alert-ok mb-4">
+    <i class="bi bi-check2-circle"></i>
+    <span><?= t('dash_alert_all_clear') ?></span>
+  </div>
+  <?php endif; ?>
 
-    <div class="col-lg-7">
+  <!-- القائمة + البطاقة الجانبية -->
+  <div class="row g-3">
+    <?php if (!empty($data['show_tickets_list'])): ?>
+    <div class="<?= $side ? 'col-lg-7' : 'col-12' ?>">
       <div class="card h-100">
         <div class="card-header d-flex justify-content-between align-items-center gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-clock-history text-primary"></i>
-            <span><?= t('dash_recent_tickets') ?></span>
+            <span><?= t($data['list_title_key'] ?? 'dash_recent_tickets') ?></span>
           </div>
-          <a href="<?= URLROOT ?>/index.php?page=tickets/index" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+          <a href="index.php?page=tickets/index" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
             <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
           </a>
         </div>
@@ -123,20 +115,20 @@
               <tr>
                 <th class="ps-3">#</th>
                 <th><?= t('dash_col_subject') ?></th>
-                <th><?= t('dash_col_by') ?></th>
+                <th class="d-none d-md-table-cell"><?= t('dash_col_by') ?></th>
                 <th><?= t('dash_col_status') ?></th>
-                <th><?= t('dash_col_date') ?></th>
+                <th class="d-none d-md-table-cell"><?= t('dash_col_date') ?></th>
               </tr>
             </thead>
             <tbody>
               <?php if (!empty($recentTickets)): ?>
                 <?php foreach ($recentTickets as $ticket): ?>
                   <?php
-                    $stRaw = strtolower(trim((string)($ticket->status ?? '')));
-                    if ($stRaw === 'open' || $stRaw === 'new') {
+                    $stRaw = mb_strtolower(trim((string)($ticket->status ?? '')));
+                    if (in_array($stRaw, ['open', 'new', 'مفتوحة', 'جديدة'], true)) {
                       $stClass = 'danger';
                       $stLabel = t('dash_status_open');
-                    } elseif ($stRaw === 'in progress' || $stRaw === 'in_progress' || $stRaw === 'pending') {
+                    } elseif (in_array($stRaw, ['in progress', 'in_progress', 'pending', 'processing', 'قيد المعالجة', 'جاري العمل'], true)) {
                       $stClass = 'warn';
                       $stLabel = t('dash_status_in_progress');
                     } elseif ($stRaw === 'resolved') {
@@ -149,15 +141,22 @@
                   ?>
                   <tr>
                     <td class="ps-3 td-muted small" dir="ltr">#<?= (int)($ticket->id ?? 0) ?></td>
-                    <td class="fw-bold"><?= htmlspecialchars((string)($ticket->subject ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
-                    <td class="small td-muted">
+                    <td class="fw-bold">
+                      <a href="index.php?page=tickets/show&id=<?= (int)($ticket->id ?? 0) ?>" class="text-decoration-none">
+                        <?= $h($ticket->subject ?? '') ?>
+                      </a>
+                      <?php if (!empty($ticket->dash_overdue)): ?>
+                        <span class="badgex danger ms-1"><?= t('dash_badge_overdue') ?></span>
+                      <?php endif; ?>
+                    </td>
+                    <td class="small td-muted d-none d-md-table-cell">
                       <i class="bi bi-person-circle ms-1"></i>
-                      <?= htmlspecialchars((string)($ticket->user_name ?? t('dash_unknown_user')), ENT_QUOTES, 'UTF-8') ?>
+                      <?= $h($ticket->user_name ?? t('dash_unknown_user')) ?>
                     </td>
                     <td>
                       <span class="badgex <?= $stClass ?>"><?= $stLabel ?></span>
                     </td>
-                    <td class="small td-muted" dir="ltr">
+                    <td class="small td-muted d-none d-md-table-cell" dir="ltr">
                       <?= !empty($ticket->created_at) ? date('Y/m/d', strtotime((string)$ticket->created_at)) : '-' ?>
                     </td>
                   </tr>
@@ -175,11 +174,95 @@
         </div>
       </div>
     </div>
+    <?php endif; ?>
 
+    <?php if ($side && ($side['type'] ?? '') === 'chart'): ?>
+    <div class="<?= !empty($data['show_tickets_list']) ? 'col-lg-5' : 'col-12' ?>">
+      <div class="card h-100">
+        <div class="card-header d-flex align-items-center gap-2">
+          <i class="bi bi-pie-chart text-primary"></i>
+          <span><?= t('dash_assets_by_type') ?></span>
+        </div>
+        <div class="card-body d-flex align-items-center justify-content-center">
+          <div class="chart-container" style="position: relative; height: 260px; width: 100%;">
+            <canvas id="myPieChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+    <?php elseif ($side && ($side['type'] ?? '') === 'tours'): ?>
+    <?php $tours = $side['tours']; ?>
+    <div class="<?= !empty($data['show_tickets_list']) ? 'col-lg-5' : 'col-12' ?>">
+      <div class="card h-100">
+        <div class="card-header d-flex justify-content-between align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-clipboard2-check text-primary"></i>
+            <span><?= t('inspections_title') ?></span>
+          </div>
+          <a href="index.php?page=inspections/index" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+            <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
+          </a>
+        </div>
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+            <span class="td-muted"><?= t('dash_tours_in_progress') ?></span>
+            <span class="fw-bold h5 mb-0" dir="ltr"><?= (int)$tours['in_progress'] ?></span>
+          </div>
+          <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+            <span class="td-muted"><?= t('dash_tours_last') ?></span>
+            <span class="fw-bold">
+              <?php if (!empty($tours['last_date'])): ?>
+                <span dir="ltr"><?= $h($tours['last_date']) ?></span>
+                <span class="badgex <?= ($tours['last_status'] ?? '') === 'completed' ? 'ok' : 'warn' ?> ms-1">
+                  <?= t(($tours['last_status'] ?? '') === 'completed' ? 'dash_tour_completed' : 'dash_tour_in_progress') ?>
+                </span>
+              <?php else: ?>
+                <?= t('dash_tours_none') ?>
+              <?php endif; ?>
+            </span>
+          </div>
+          <div class="d-flex justify-content-between align-items-center py-2">
+            <span class="td-muted"><?= t('dash_tours_last_completed') ?></span>
+            <span class="fw-bold" dir="ltr"><?= $h($tours['last_completed'] ?: '-') ?></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <?php elseif ($side && ($side['type'] ?? '') === 'custody'): ?>
+    <div class="<?= !empty($data['show_tickets_list']) ? 'col-lg-5' : 'col-12' ?>">
+      <div class="card h-100">
+        <div class="card-header d-flex justify-content-between align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-pc-display text-primary"></i>
+            <span><?= t('dash_kpi_my_custody') ?></span>
+          </div>
+          <a href="index.php?page=assets/my" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+            <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
+          </a>
+        </div>
+        <div class="card-body">
+          <?php if (!empty($side['assets'])): ?>
+            <?php foreach ($side['assets'] as $asset): ?>
+              <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                <span class="fw-bold"><?= $h(trim(($asset->brand ?? '') . ' ' . ($asset->model ?? '')) ?: ($asset->type ?? '')) ?></span>
+                <span class="small td-muted" dir="ltr"><?= $h($asset->asset_tag ?? '') ?></span>
+              </div>
+            <?php endforeach; ?>
+          <?php else: ?>
+            <div class="text-center py-4 td-muted">
+              <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
+              <?= t('dash_custody_empty') ?>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+    <?php endif; ?>
   </div>
 
 </div>
 
+<?php if ($side && ($side['type'] ?? '') === 'chart'): ?>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 (function () {
@@ -248,5 +331,6 @@
   observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 })();
 </script>
+<?php endif; ?>
 
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>
