@@ -154,11 +154,11 @@ class ActionLog
             }
 
             if (isset($valueMaps[$key])) {
-                $dispOld = $valueMaps[$key][$strOld] ?? ($valueMaps[$key][(int)$strOld] ?? ($strOld !== '' ? $strOld : 'فارغ'));
-                $dispNew = $valueMaps[$key][$strNew] ?? ($valueMaps[$key][(int)$strNew] ?? ($strNew !== '' ? $strNew : 'فارغ'));
+                $dispOld = $valueMaps[$key][$strOld] ?? ($valueMaps[$key][(int)$strOld] ?? ($strOld !== '' ? $strOld : 'فاضي'));
+                $dispNew = $valueMaps[$key][$strNew] ?? ($valueMaps[$key][(int)$strNew] ?? ($strNew !== '' ? $strNew : 'فاضي'));
             } else {
-                $dispOld = $strOld !== '' ? $strOld : 'فارغ';
-                $dispNew = $strNew !== '' ? $strNew : 'فارغ';
+                $dispOld = $strOld !== '' ? $strOld : 'فاضي';
+                $dispNew = $strNew !== '' ? $strNew : 'فاضي';
             }
 
             $beforeDiff[$label] = $dispOld;
@@ -306,9 +306,9 @@ class ActionLog
         try {
             $this->db->query("SELECT DISTINCT
                                 user_id AS id,
-                                COALESCE(NULLIF(TRIM(user_name), ''), CONCAT('مستخدم #', user_id)) AS name,
+                                COALESCE(NULLIF(TRIM(user_name), ''), CONCAT('موظف #', user_id)) AS name,
                                 user_id,
-                                COALESCE(NULLIF(TRIM(user_name), ''), CONCAT('مستخدم #', user_id)) AS user_name
+                                COALESCE(NULLIF(TRIM(user_name), ''), CONCAT('موظف #', user_id)) AS user_name
                               FROM system_actions
                               WHERE user_id IS NOT NULL AND user_id > 0
                               ORDER BY name ASC");

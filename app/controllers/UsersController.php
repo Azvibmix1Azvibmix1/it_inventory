@@ -451,7 +451,7 @@ class UsersController extends Controller
                     exit;
                 }
 
-                die('حدث خطأ أثناء الاتصال بقاعدة البيانات');
+                die('صار خطأ وحنا نتصل بقاعدة البيانات');
             }
 
             $this->view('users/add', $data);
@@ -898,7 +898,7 @@ class UsersController extends Controller
                     exit;
                 }
 
-                die('حدث خطأ ما');
+                die('صار خطأ ما');
             }
 
             $data['roles_list'] = $rolesList;
@@ -1135,7 +1135,7 @@ class UsersController extends Controller
                 require_once APPROOT . '/models/ActionLog.php';
             }
             if (class_exists('ActionLog')) {
-                $statusLabels = ['1' => 'نشط (مفعّل)', '0' => 'معطّل'];
+                $statusLabels = ['1' => 'نشط (مفعّل)', '0' => 'موقّف'];
                 ActionLog::recordDiff(
                     [
                         'module'      => 'users',
@@ -1155,7 +1155,7 @@ class UsersController extends Controller
             exit;
         }
 
-        die('حدث خطأ أثناء تحديث الحالة');
+        die('صار خطأ وحنا نحدّث الحالة');
     }
 
     // عرض طلبات التسجيل المعلقة

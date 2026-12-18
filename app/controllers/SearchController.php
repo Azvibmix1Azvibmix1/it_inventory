@@ -77,7 +77,7 @@ class SearchController extends Controller
         if (function_exists('featureLicensesEnabled') && featureLicensesEnabled() && $canCheck('licenses.view')) {
             $licenses = $this->searchLicenses($q);
             if (!empty($licenses)) {
-                $groups[] = ['title' => 'التراخيص والبرمجيات', 'icon' => 'bi-patch-check', 'items' => $licenses];
+                $groups[] = ['title' => 'التراخيص والبرامج', 'icon' => 'bi-patch-check', 'items' => $licenses];
             }
         }
 
@@ -295,7 +295,7 @@ class SearchController extends Controller
                 $items[] = [
                     'title'    => (string)($p->name ?? 'قطعة'),
                     'subtitle' => $pn . "المتوفر: {$qty}",
-                    'badge'    => $qty <= 0 ? 'نافذ' : 'متوفر',
+                    'badge'    => $qty <= 0 ? 'خلصت' : 'متوفر',
                     'url'      => 'index.php?page=spareparts/index&q=' . urlencode((string)($p->name ?? '')),
                 ];
             }
@@ -513,7 +513,7 @@ class SearchController extends Controller
             foreach ($this->db->resultSet() ?: [] as $u) {
                 $rawRole = (string)($u->role ?? 'user');
                 $items[] = [
-                    'title'    => (string)($u->name ?? 'مستخدم'),
+                    'title'    => (string)($u->name ?? 'موظف'),
                     'subtitle' => (string)($u->email ?? ''),
                     'badge'    => $roleLabels[$rawRole] ?? $rawRole,
                     'url'      => $canEditUser

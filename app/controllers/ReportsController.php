@@ -240,7 +240,7 @@ class ReportsController extends Controller
                 'item_id'     => 0,
                 'item_name'   => 'تصدير تقرير البلاغات الرسمي (CSV)',
                 'location_id' => $filters['location_id'] !== '' ? (int)$filters['location_id'] : null,
-                'note'        => "تصدير ملف CSV يحتوي على ({$rowsCount}) سجل",
+                'note'        => "صدّرنا ملف CSV فيه ({$rowsCount}) سجل",
             ]);
         }
 
@@ -1463,8 +1463,8 @@ class ReportsController extends Controller
             $isUpdate ? 'update' : 'create',
             $reportId,
             $subject,
-            ($isUpdate ? 'تعديل تقرير رسمي' : 'إنشاء تقرير رسمي')
-                . (!empty($selectedTickets) ? ' — تذاكر منجزة: ' . count($selectedTickets) : '')
+            ($isUpdate ? 'تعدّل تقرير رسمي' : 'اننشئ تقرير رسمي')
+                . (!empty($selectedTickets) ? ' — بلاغات منجزة: ' . count($selectedTickets) : '')
         );
 
         $_SESSION['official_report_clear_draft'] = 1;
@@ -1510,7 +1510,7 @@ class ReportsController extends Controller
             }
         }
 
-        $this->officialLog('delete', $id, $subject, 'حذف تقرير رسمي');
+        $this->officialLog('delete', $id, $subject, 'انحذف تقرير رسمي');
         flash('official_msg', t('official_deleted'), 'alert alert-success');
         redirect('index.php?page=reports/official');
     }
@@ -1547,7 +1547,7 @@ class ReportsController extends Controller
             'create',
             $newId,
             (string)($this->extractField($report, 'subject') ?? ''),
-            'نسخ تقرير رسمي #' . $id
+            'اننسخ تقرير رسمي #' . $id
         );
         flash('official_msg', t('official_duplicated'), 'alert alert-success');
         redirect('index.php?page=reports/official_form&id=' . $newId);

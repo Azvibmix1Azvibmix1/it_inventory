@@ -144,12 +144,12 @@ if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
       header('Content-Type: application/json; charset=utf-8', true, 403);
       echo json_encode([
         'ok'      => false,
-        'message' => 'وضع المعاينة للقراءة فقط: لا يمكن تنفيذ تعديلات أثناء معاينة حساب موظف.',
+        'message' => 'وضع المعاينة للقراءة بس: ما تقدر تنفّذ تعديلات وأنت تعاين حساب موظف.',
       ], JSON_UNESCAPED_UNICODE);
       exit;
     }
 
-    flash('app_msg', 'وضع المعاينة للقراءة فقط: لا يمكن إضافة أو تعديل أو حذف البيانات أثناء معاينة حساب موظف. أنهِ المعاينة أولاً.', 'alert alert-warning');
+    flash('app_msg', 'وضع المعاينة للقراءة بس: ما تقدر تضيف أو تعدّل أو تحذف بيانات وأنت تعاين حساب موظف. خلّص المعاينة أول.', 'alert alert-warning');
     $back = !empty($_SERVER['HTTP_REFERER']) ? (string)$_SERVER['HTTP_REFERER'] : 'index.php?page=dashboard/index';
     redirect($back);
     exit;
@@ -227,7 +227,7 @@ try {
         }
         session_destroy();
         session_start();
-        flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تم تسجيل خروجك تلقائياً بسبب الخمول.', 'alert alert-warning');
+        flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تسجّل خروجك من نفسه بسبب الخمول.', 'alert alert-warning');
         redirect('index.php?page=login');
         exit;
       }
@@ -597,7 +597,7 @@ if (($routeKey === 'licenses' || str_starts_with($routeKey, 'licenses/'))
   $disabledFeatureModule = 'stocktake';
 }
 if ($disabledFeatureModule !== null) {
-  flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذه الميزة معطّلة حالياً.', 'alert alert-warning');
+  flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذي الميزة موقفة الحين.', 'alert alert-warning');
   redirect('index.php?page=dashboard/index');
   exit;
 }
@@ -610,7 +610,7 @@ try {
       $c,
       'print_list',
       'assets/index',
-      'ميزة الطباعة غير موجودة داخل AssetsController (print_list).'
+      'ميزة الطباعة مو موجودة داخل AssetsController (print_list).'
     );
     exit;
   }
@@ -621,7 +621,7 @@ try {
       $c,
       'print_labels',
       'assets/index',
-      'ميزة الملصقات غير موجودة داخل AssetsController (print_labels).'
+      'ميزة الملصقات مو موجودة داخل AssetsController (print_labels).'
     );
     exit;
   }
@@ -698,7 +698,7 @@ try {
       (new SparePartsController())->movements();
     } else {
       header('Content-Type: application/json; charset=utf-8');
-      echo json_encode(['ok' => false, 'message' => 'SparePartsController غير موجود'], JSON_UNESCAPED_UNICODE);
+      echo json_encode(['ok' => false, 'message' => 'SparePartsController مو موجود'], JSON_UNESCAPED_UNICODE);
     }
     exit;
   }
@@ -742,7 +742,7 @@ try {
         $c,
         'exportCsv',
         'assets/index',
-        'ميزة التصدير غير موجودة داخل AssetsController (exportCsv).'
+        'ميزة التصدير مو موجودة داخل AssetsController (exportCsv).'
       );
       exit;
     }
@@ -755,8 +755,8 @@ try {
 } catch (Throwable $e) {
   // Friendly error message (and keep debug info if in dev)
   if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
-    echo "<h3>حدث خطأ غير متوقع</h3>";
-    echo "<p>حاول مرة ثانية أو راجع مدير النظام.</p>";
+    echo "<h3>صار خطأ مو متوقع</h3>";
+    echo "<p>حاول مرة ثانية أو كلّم مسؤول النظام.</p>";
   } else {
     echo "<h3>Router Error</h3>";
     echo "<pre>" . htmlspecialchars($e->getMessage()) . "</pre>";

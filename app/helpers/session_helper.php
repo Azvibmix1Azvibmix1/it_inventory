@@ -44,7 +44,7 @@ function flash($name = '', $message = '', $class = 'alert alert-success')
     echo '<div class="' . htmlspecialchars($cls, ENT_QUOTES, 'UTF-8') . '" role="alert">'
       . '<i class="bi ' . $icon . ' flash-ico" aria-hidden="true"></i>'
       . '<div class="flex-grow-1">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</div>'
-      . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>'
+      . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="سكّر"></button>'
       . '</div>';
 
     unset($_SESSION[$name], $_SESSION[$name . '_class']);
@@ -204,7 +204,7 @@ function requireLocationPermission($locationId, $action = 'manage', $redirectTo 
 {
   requireLogin();
   if (!canManageLocation($locationId, $action)) {
-    flash('access_denied', 'ليس لديك صلاحية لإدارة هذا الموقع', 'alert alert-danger');
+    flash('access_denied', 'ما عندك صلاحية تدير هالموقع', 'alert alert-danger');
     redirect($redirectTo);
   }
 }
@@ -237,7 +237,7 @@ function requireLocationsAccess($redirectTo = 'index.php?page=dashboard/index') 
   requireLogin();
 
   if (!canAccessLocationsModule()) {
-    flash('access_denied', 'ليس لديك صلاحية لعرض صفحة المواقع', 'alert alert-danger');
+    flash('access_denied', 'ما عندك صلاحية تشوف صفحة المواقع', 'alert alert-danger');
     redirect($redirectTo);
   }
 }
@@ -272,7 +272,7 @@ function requireRole(array $roles): void {
   $allowed = array_map('normalizeRole', $roles);
 
   if (!in_array($role, $allowed, true)) {
-    flash('access_denied', 'غير مصرح لك بالوصول لهذه الصفحة', 'alert alert-danger');
+    flash('access_denied', 'مو مصرح لك تدخل هالصفحة', 'alert alert-danger');
     redirect('index.php?page=dashboard/index');
   }
 }
@@ -337,7 +337,7 @@ function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=das
 
     $cur = ($role === 'superadmin') ? 'super_admin' : $role;
     if (!in_array($cur, $allowed, true)) {
-      flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة', 'alert alert-danger');
+      flash('access_denied', 'ما عندك صلاحية تدخل هالصفحة', 'alert alert-danger');
       redirect($targetUrl);
       exit;
     }
@@ -393,7 +393,7 @@ function requirePermission($permissionOrRoles, $redirectTo = 'index.php?page=das
   $allowed = function_exists('can') ? can($permKey) : isSuperAdmin();
 
   if (!$allowed) {
-    flash('access_denied', 'ليس لديك صلاحية للوصول لهذه الصفحة (' . $permKey . ')', 'alert alert-danger');
+    flash('access_denied', 'ما عندك صلاحية تدخل هالصفحة (' . $permKey . ')', 'alert alert-danger');
     redirect($targetUrl);
     exit;
   }
@@ -455,7 +455,7 @@ if (!function_exists('verify_csrf')) {
     $postToken    = (string)($_POST['csrf_token'] ?? '');
 
     if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
-      flash('access_denied', 'انتهت صلاحية الجلسة أو الطلب غير صالح (CSRF). أعد المحاولة.', 'alert alert-danger');
+      flash('access_denied', 'انتهت صلاحية الجلسة أو الطلب مو صالح (CSRF). حاول مرة ثانية.', 'alert alert-danger');
       redirect($redirectTo);
       exit;
     }

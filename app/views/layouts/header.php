@@ -1107,12 +1107,12 @@ document.addEventListener('DOMContentLoaded', function () {
       'أنواع الأجهزة ومواصفاتها': <?= json_encode(t('search_group_device_types'), JSON_UNESCAPED_UNICODE) ?>,
       'قطع الغيار': <?= json_encode(t('search_group_parts'), JSON_UNESCAPED_UNICODE) ?>,
       'البلاغات': <?= json_encode(t('search_group_tickets'), JSON_UNESCAPED_UNICODE) ?>,
-      'التراخيص والبرمجيات': <?= json_encode(t('search_group_licenses'), JSON_UNESCAPED_UNICODE) ?>,
+      'التراخيص والبرامج': <?= json_encode(t('search_group_licenses'), JSON_UNESCAPED_UNICODE) ?>,
       'المواقع والمعامل': <?= json_encode(t('search_group_locations'), JSON_UNESCAPED_UNICODE) ?>,
       'الموظفين': <?= json_encode(t('search_group_users'), JSON_UNESCAPED_UNICODE) ?>
     },
     badges: {
-      'نافذ': <?= json_encode(t('search_badge_out'), JSON_UNESCAPED_UNICODE) ?>,
+      'خلصت': <?= json_encode(t('search_badge_out'), JSON_UNESCAPED_UNICODE) ?>,
       'متوفر': <?= json_encode(t('search_badge_available'), JSON_UNESCAPED_UNICODE) ?>,
       'ترخيص': <?= json_encode(t('search_badge_license'), JSON_UNESCAPED_UNICODE) ?>,
       'موقع': <?= json_encode(t('search_badge_location'), JSON_UNESCAPED_UNICODE) ?>
