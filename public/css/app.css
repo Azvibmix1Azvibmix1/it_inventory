@@ -3380,3 +3380,16 @@ main.site-content, .page-wrap {
     pointer-events: none !important;
   }
 }
+
+/* حماية محتوى الاستضافة: المحتوى الرئيسي فوق طبقة الخلفية دائماً
+   وظاهر بدون تحويل/شفافية، مهما كانت حالة القائمة أو الجولة. */
+.app-content { position: relative; z-index: 1; }
+main.site-content, .page-wrap {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+@media (min-width: 992px) {
+  .backdrop { display: none !important; pointer-events: none !important; }
+}

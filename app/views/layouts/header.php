@@ -247,7 +247,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=33') : 'css/app.css?V=33', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=34') : 'css/app.css?V=34', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -1065,6 +1065,22 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
       <!-- المحتوى الرئيسي -->
       <main class="site-content container-fluid py-3">
+<script>
+// حارس فراغ المحتوى: لو وصلت الصفحة بدون محتوى (اقتطاع/خطأ بالاستضافة)
+// يظهر تنبيه واضح وزر تحديث بدل صفحة فاضية صامتة.
+document.addEventListener('DOMContentLoaded', function () {
+  var main = document.querySelector('main.site-content');
+  if (!main) return;
+  var text = (main.textContent || '').replace(/\s+/g, ' ').trim();
+  if (main.querySelector('.page-wrap') || text.length > 40) return;
+  var box = document.createElement('div');
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif';
+  box.innerHTML = '<strong>المحتوى ما وصل كامل</strong><br>حدّث الصفحة، وإذا استمرت المشكلة كلّم مسؤول النظام.'
+    + '<br><button type="button" style="margin-top:10px;padding:6px 14px;border-radius:8px;border:1px solid #842029;background:#fff;color:#842029;cursor:pointer" onclick="location.reload()">تحديث الصفحة</button>';
+  main.appendChild(box);
+});
+</script>
 <?php } ?>
 
       <?php if ($logged && !$authStandalone) { ?>

@@ -1,5 +1,5 @@
 <?php
-require_once '../app/models/Location.php';
+require_once APPROOT . '/models/Location.php';
 
 class LocationsController {
     private $locationModel;

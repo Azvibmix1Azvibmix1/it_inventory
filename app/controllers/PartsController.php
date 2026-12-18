@@ -1,7 +1,7 @@
 <?php
 // app/controllers/PartsController.php
-require_once '../app/models/Part.php';
-require_once '../app/models/Location.php';
+require_once APPROOT . '/models/Part.php';
+require_once APPROOT . '/models/Location.php';
 
 class PartsController {
     private $partModel;
@@ -16,7 +16,7 @@ class PartsController {
     public function index(){
         $parts = $this->partModel->getAll();
         $data = ['parts' => $parts];
-        require_once '../app/views/parts/index.php';
+        require_once APPROOT . '/views/parts/index.php';
     }
 
     public function add(){
@@ -41,7 +41,7 @@ class PartsController {
             // نحتاج المواقع لتحديد مكان التخزين
             $locations = $this->locationModel->getAll(); 
             $data = ['locations' => $locations];
-            require_once '../app/views/parts/add.php';
+            require_once APPROOT . '/views/parts/add.php';
         }
     }
     
