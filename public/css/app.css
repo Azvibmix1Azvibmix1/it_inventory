@@ -3366,3 +3366,17 @@ body.theme-dark .login-logo-box.login-logo-box--default {
   display: block;
 }
 .login-logo-img--custom { max-width: 44px; max-height: 44px; object-fit: contain; }
+
+/* حماية ضد فراغ المحتوى: المحتوى الرئيسي ظاهر دائماً، وطبقة الخلفية
+   للقائمة المنزلقة بالجوال بس — على الشاشات الكبيرة ما تغطي المحتوى
+   حتى لو بقيت حالة sb-open من مقاس أصغر. */
+main.site-content, .page-wrap {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+@media (min-width: 992px) {
+  body.sb-open .backdrop {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}

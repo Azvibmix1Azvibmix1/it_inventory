@@ -40,6 +40,32 @@ if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
 }
 
 
+// خطأ قاتل بعد إخراج الترويسة كان يترك الصفحة فارغة بصمت بالإنتاج:
+// نسجّله ونعرض رسالة واضحة داخل الصفحة بدل الفراغ (HTML بس،
+// مو JSON ولا تنزيلات).
+register_shutdown_function(static function (): void {
+  $err = error_get_last();
+  if (!$err || !in_array((int)$err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+    return;
+  }
+  error_log('[fatal] ' . (string)$err['message'] . ' in ' . (string)$err['file'] . ':' . (int)$err['line']);
+  foreach (headers_list() as $header) {
+    if (stripos($header, 'Content-Type:') === 0
+        && stripos($header, 'text/html') === false) {
+      return;
+    }
+    if (stripos($header, 'Content-Disposition:') === 0) {
+      return;
+    }
+  }
+  if (!headers_sent()) {
+    http_response_code(500);
+  }
+  echo '<div style="margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif">'
+    . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.'
+    . '</div>';
+});
+
 // -------------------------
 // Helpers (load only if exist)
 // -------------------------

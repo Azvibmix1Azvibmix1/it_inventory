@@ -247,7 +247,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=32') : 'css/app.css?V=32', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=33') : 'css/app.css?V=33', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -487,77 +487,77 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     <aside class="app-rail" aria-label="Sidebar rail">
       <div class="rail-logo<?= $siteLogoIsDefault ? ' rail-logo--default' : '' ?>" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--rail' : 'brand-logo--custom-rail' ?>"><?php } else { ?>ر<?php } ?></div>
 
-      <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick=\"location.href='<?= url('dashboard/index') ?>'\">
+      <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
         <i class="bi bi-grid"></i>
       </button>
 
       <?php if ($canAssets): ?>
-        <button class="rail-btn<?= activeClass('assets') ?>" title="<?= t('nav.assets_rail') ?>" onclick=\"location.href='<?= url('assets/index') ?>'\">
+        <button class="rail-btn<?= activeClass('assets') ?>" title="<?= t('nav.assets_rail') ?>" onclick="location.href='<?= url('assets/index') ?>'">
           <i class="bi bi-pc-display"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canSpareParts): ?>
-        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="<?= t('nav.spare_parts') ?>" onclick=\"location.href='<?= url('spareParts/index') ?>'\">
+        <button class="rail-btn<?= activeClass('spareparts') . activeClass('spare_parts') ?>" title="<?= t('nav.spare_parts') ?>" onclick="location.href='<?= url('spareParts/index') ?>'">
           <i class="bi bi-tools"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canTickets): ?>
-        <button class="rail-btn<?= activeClass('tickets') ?>" title="<?= t('nav.tickets') ?>" onclick=\"location.href='<?= url('tickets/index') ?>'\">
+        <button class="rail-btn<?= activeClass('tickets') ?>" title="<?= t('nav.tickets') ?>" onclick="location.href='<?= url('tickets/index') ?>'">
           <i class="bi bi-ticket-perforated"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLicenses): ?>
-        <button class="rail-btn<?= activeClass('licenses') ?>" title="<?= t('nav.licenses') ?>" onclick=\"location.href='<?= url('licenses/index') ?>'\">
+        <button class="rail-btn<?= activeClass('licenses') ?>" title="<?= t('nav.licenses') ?>" onclick="location.href='<?= url('licenses/index') ?>'">
           <i class="bi bi-patch-check"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLabs): ?>
-        <button class="rail-btn<?= activeClass('labs') ?>" title="<?= t('nav.labs') ?>" onclick=\"location.href='<?= url('labs/index') ?>'\">
+        <button class="rail-btn<?= activeClass('labs') ?>" title="<?= t('nav.labs') ?>" onclick="location.href='<?= url('labs/index') ?>'">
           <i class="bi bi-easel2"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canClassrooms): ?>
-        <button class="rail-btn<?= activeClass('classrooms') ?>" title="<?= t('nav.classrooms') ?>" onclick=\"location.href='<?= url('classrooms/index') ?>'\">
+        <button class="rail-btn<?= activeClass('classrooms') ?>" title="<?= t('nav.classrooms') ?>" onclick="location.href='<?= url('classrooms/index') ?>'">
           <i class="bi bi-door-open"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canInspections): ?>
-        <button class="rail-btn<?= activeClass('inspections') ?>" title="<?= t('nav.inspections') ?>" onclick=\"location.href='<?= url('inspections/index') ?>'\">
+        <button class="rail-btn<?= activeClass('inspections') ?>" title="<?= t('nav.inspections') ?>" onclick="location.href='<?= url('inspections/index') ?>'">
           <i class="bi bi-clipboard2-check"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canStocktake): ?>
-        <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick=\"location.href='<?= url('stocktake/index') ?>'\">
+        <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick="location.href='<?= url('stocktake/index') ?>'">
           <i class="bi bi-qr-code-scan"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canImport): ?>
-        <button class="rail-btn<?= activeClass('import') ?>" title="<?= t('nav.import') ?>" onclick=\"location.href='<?= url('import/assets') ?>'\">
+        <button class="rail-btn<?= activeClass('import') ?>" title="<?= t('nav.import') ?>" onclick="location.href='<?= url('import/assets') ?>'">
           <i class="bi bi-file-earmark-spreadsheet"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canLocations): ?>
-        <button class="rail-btn<?= activeClass('locations') ?>" title="<?= t('nav.locations_rail') ?>" onclick=\"location.href='<?= url('locations/index') ?>'\">
+        <button class="rail-btn<?= activeClass('locations') ?>" title="<?= t('nav.locations_rail') ?>" onclick="location.href='<?= url('locations/index') ?>'">
           <i class="bi bi-geo-alt"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canActions): ?>
-        <button class="rail-btn<?= activeClass('actions') ?>" title="<?= t('nav.actions_rail') ?>" onclick=\"location.href='<?= url('actions/index') ?>'\">
+        <button class="rail-btn<?= activeClass('actions') ?>" title="<?= t('nav.actions_rail') ?>" onclick="location.href='<?= url('actions/index') ?>'">
           <i class="bi bi-clock-history"></i>
         </button>
       <?php endif; ?>
       <?php if ($canReports): ?>
-        <button class="rail-btn<?= activeClass('reports') ?>" title="<?= t('nav.reports') ?>" onclick=\"location.href='<?= url('reports/index') ?>'\">
+        <button class="rail-btn<?= activeClass('reports') ?>" title="<?= t('nav.reports') ?>" onclick="location.href='<?= url('reports/index') ?>'">
           <i class="bi bi-bar-chart-line"></i>
         </button>
       <?php endif; ?>
@@ -567,7 +567,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           $curPage = (string)($_GET['page'] ?? '');
           $isUsersActive = in_array($curPage, ['users', 'users/index', 'users/add', 'users/edit'], true) ? ' active' : '';
         ?>
-        <button class="rail-btn<?= $isUsersActive ?>" title="<?= t('nav.users_rail') ?>" onclick=\"location.href='<?= url('users/index') ?>'\">
+        <button class="rail-btn<?= $isUsersActive ?>" title="<?= t('nav.users_rail') ?>" onclick="location.href='<?= url('users/index') ?>'">
           <i class="bi bi-people"></i>
         </button>
       <?php endif; ?>
@@ -576,7 +576,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php $isReqActive = (($_GET['page'] ?? '') === 'users/requests') ? ' active' : ''; ?>
         <button class="rail-btn<?= $isReqActive ?> position-relative"
                 title="<?= t('nav.requests') ?><?= $navPending > 0 ? ' (' . (int)$navPending . ')' : '' ?>"
-                onclick=\"location.href='<?= url('users/requests') ?>'\">
+                onclick="location.href='<?= url('users/requests') ?>'">
           <i class="bi bi-person-check"></i>
           <?php if ($navPending > 0): ?>
             <span class="position-absolute top-0 start-0 translate-middle badge rounded-pill bg-warning text-dark"
@@ -588,13 +588,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       <?php endif; ?>
 
       <?php if ($canRoles): ?>
-        <button class="rail-btn<?= activeClass('roles') ?>" title="<?= t('nav.roles') ?>" onclick=\"location.href='<?= url('roles/index') ?>'\">
+        <button class="rail-btn<?= activeClass('roles') ?>" title="<?= t('nav.roles') ?>" onclick="location.href='<?= url('roles/index') ?>'">
           <i class="bi bi-shield-lock"></i>
         </button>
       <?php endif; ?>
 
       <?php if ($canSettings): ?>
-        <button class="rail-btn<?= activeClass('settings') ?>" title="<?= t('nav.settings') ?>" onclick=\"location.href='<?= url('settings/index') ?>'\">
+        <button class="rail-btn<?= activeClass('settings') ?>" title="<?= t('nav.settings') ?>" onclick="location.href='<?= url('settings/index') ?>'">
           <i class="bi bi-gear"></i>
         </button>
       <?php endif; ?>
@@ -609,7 +609,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
           </button>
         </form>
       <?php else: ?>
-        <button class="rail-btn" title="<?= t('nav.login') ?>" onclick=\"location.href='<?= url('login') ?>'\">
+        <button class="rail-btn" title="<?= t('nav.login') ?>" onclick="location.href='<?= url('login') ?>'">
           <i class="bi bi-box-arrow-in-left"></i>
         </button>
       <?php endif; ?>
