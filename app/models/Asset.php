@@ -272,7 +272,7 @@ class Asset
 
     // bind البحث النصي
     if ($q !== '') {
-      $like = '%' . $q . '%';
+      $like = Database::likeContains($q);
       for ($qi = 1; $qi <= $searchBindCount; $qi++) {
         $this->db->bind(':q' . $qi, $like);
       }

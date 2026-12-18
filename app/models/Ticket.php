@@ -345,7 +345,7 @@ class Ticket
             $likes = [];
             foreach ($keywords as $i => $kw) {
                 $likes[] = "(t.subject LIKE :dup_kw{$i})";
-                $binds[':dup_kw' . $i] = '%' . $kw . '%';
+                $binds[':dup_kw' . $i] = Database::likeContains($kw);
             }
             $matchConds[] = '(' . implode(' + ', $likes) . ') >= ' . (count($keywords) >= 2 ? 2 : 1);
         }
@@ -362,7 +362,8 @@ class Ticket
                   AND (" . implode(' OR ', $matchConds) . ")
                   {$scope}
                 ORDER BY t.created_at DESC
-                LIMIT " . max(1, min(50, $limit));
+                LIMIT :dup_limit";
+        $binds[':dup_limit'] = max(1, min(50, $limit));
         try {
             $this->db->query($sql);
             foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -435,6 +436,8 @@ class Ticket
     /** قائمة placeholders مربوطة للمواقع المسموحة (مفاتيح فريدة لكل ظهور) */
     private function allowedInList(array &$binds, string $prefix, string $tag, array $cleanLocs): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb';
+        $tag = preg_replace('/[^A-Za-z0-9_]/', '_', $tag) ?: 'loc';
         $placeholders = [];
         foreach ($cleanLocs as $idx => $lid) {
             $key = ':' . $prefix . '_' . $tag . $idx;
@@ -454,6 +457,9 @@ class Ticket
      */
     private function placeMatchSql(string $alias, bool $isClassroom, array &$binds, string $prefix, string $tag, array $cleanLocs): ?string
     {
+        $alias = preg_replace('/[^A-Za-z0-9_]/', '_', $alias) ?: 'pl';
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb';
+        $tag = preg_replace('/[^A-Za-z0-9_]/', '_', $tag) ?: 'pl';
         $table = $isClassroom ? 'classrooms' : 'labs';
         $conds = [];
         if ($this->columnExists($table, 'location_id')) {
@@ -498,6 +504,7 @@ class Ticket
      */
     private function placeScopeSql(array &$binds, string $prefix, array $cleanLocs): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb';
         $exists = [];
         if (self::$hasTicketPlacesTable && self::$hasLabsTable) {
             $tp = $prefix . '_tpl_tp';
@@ -559,6 +566,7 @@ class Ticket
 
     private function buildRbacScopeSql(array &$binds, string $prefix = 'rb_t'): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb_t';
         // عزل مسؤول القاعات/المعامل يطبق دائماً، حتى لو نطاق مواقعه «الكل».
         $departmentScope = $this->departmentScopeSql($binds, $prefix . '_dept');
 
@@ -632,6 +640,7 @@ class Ticket
      */
     private function followupStaleSql(array &$binds, string $prefix): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'fu';
         $key = ':' . $prefix . '_followup_days';
         $binds[$key] = $this->followupDays();
         return " AND LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')"
@@ -645,6 +654,7 @@ class Ticket
      */
     private function followupRelevanceSql(array &$binds, string $prefix): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'fu';
         $uid = (int)($_SESSION['user_id'] ?? 0);
         if ($uid <= 0) {
             return ' AND 1=0 ';
@@ -681,7 +691,8 @@ class Ticket
             . " {$last} AS last_activity, DATEDIFF(NOW(), {$last}) AS days_stale"
             . " FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id"
             . " WHERE 1=1 {$scope} {$stale} {$relevance}"
-            . " ORDER BY last_activity ASC LIMIT " . max(1, min(100, $limit));
+            . " ORDER BY last_activity ASC LIMIT :fu_limit";
+        $binds[':fu_limit'] = max(1, min(100, $limit));
         try {
             $this->db->query($sql);
             foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -809,7 +820,7 @@ class Ticket
                       OR t.reporter_email LIKE :q
                       OR rf.name LIKE :q
                       OR au.name LIKE :q" . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . $this->placesSearchSql() . ")";
-            $binds[':q'] = '%' . $filters['q'] . '%';
+            $binds[':q'] = Database::likeContains((string)$filters['q']);
         }
 
         if (!empty($filters['status'])) {
@@ -846,7 +857,10 @@ class Ticket
             if ($filters['place_type'] === 'lab' || $filters['place_type'] === 'classroom') {
                 $type = $filters['place_type'];
                 $conds = [];
-                if (self::$hasTicketPlacesTable) $conds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.place_type = '{$type}')";
+                if (self::$hasTicketPlacesTable) {
+                    $conds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.place_type = :place_type_filter)";
+                    $binds[':place_type_filter'] = $type;
+                }
                 if ($type === 'lab' && self::$hasLabColumn) $conds[] = "t.lab_id IS NOT NULL";
                 if ($type === 'classroom' && self::$hasClassroomColumn) $conds[] = "t.classroom_id IS NOT NULL";
                 $where[] = $conds !== [] ? '(' . implode(' OR ', $conds) . ')' : '1=0';

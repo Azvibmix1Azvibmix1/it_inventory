@@ -18,7 +18,9 @@ class Database {
         $this->user    = defined('DB_USER') ? DB_USER : 'root';
         $this->pass    = defined('DB_PASS') ? DB_PASS : '';
         $this->dbname  = defined('DB_NAME') ? DB_NAME : 'it_inventory';
-        $this->charset = defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4';
+        // charset يدخل DSN: قائمة بيضاء حتى لا يتحول لقيمة DSN إضافية
+        $charset = defined('DB_CHARSET') ? strtolower((string)DB_CHARSET) : 'utf8mb4';
+        $this->charset = in_array($charset, ['utf8mb4', 'utf8'], true) ? $charset : 'utf8mb4';
 
         $dsn = "mysql:host={$this->host};dbname={$this->dbname};charset={$this->charset}";
         $options = [
@@ -36,6 +38,11 @@ class Database {
             }
             die('Database Connection Error: ' . htmlspecialchars($this->error));
         }
+    }
+
+    /** نمط LIKE «يحتوي» مع تهريب % و _ و \ حتى لا تعمل كـ wildcards من بحث المستخدم */
+    public static function likeContains(string $value): string {
+        return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value) . '%';
     }
 
     public function getConnection() {

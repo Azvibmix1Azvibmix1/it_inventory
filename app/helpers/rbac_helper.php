@@ -123,6 +123,10 @@ if (!function_exists('rbacAssetScopeSql')) {
      */
     function rbacAssetScopeSql(string $alias = 'a', array &$params = [], string $prefix = 'rb_a'): string
     {
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias)) {
+            $alias = 'a';
+        }
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb_a';
         $allowedLocs = getAllowedLocationIds();
         if ($allowedLocs === null) {
             return '';
@@ -136,8 +140,13 @@ if (!function_exists('rbacAssetScopeSql')) {
             return " AND {$alias}.assigned_to = {$pUser} ";
         }
 
-        $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
-        return " AND ({$alias}.location_id IN ({$idsCsv}) OR {$alias}.assigned_to = {$pUser}) ";
+        $placeholders = [];
+        foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+            $key = ':' . $prefix . '_loc' . $i;
+            $placeholders[] = $key;
+            $params[$key] = $lid;
+        }
+        return " AND ({$alias}.location_id IN (" . implode(',', $placeholders) . ") OR {$alias}.assigned_to = {$pUser}) ";
     }
 }
 
@@ -153,6 +162,13 @@ if (!function_exists('rbacTicketScopeSql')) {
         string $assetAlias = 'a',
         bool $ticketHasLocationCol = false
     ): string {
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $ticketAlias)) {
+            $ticketAlias = 't';
+        }
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $assetAlias)) {
+            $assetAlias = 'a';
+        }
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb_t';
         $allowedLocs = getAllowedLocationIds();
         if ($allowedLocs === null) {
             return '';
@@ -171,16 +187,25 @@ if (!function_exists('rbacTicketScopeSql')) {
             return " AND {$ownerExpr} ";
         }
 
-        $idsCsv   = implode(',', array_unique(array_map('intval', $allowedLocs)));
+        $cleanLocs = array_values(array_unique(array_map('intval', $allowedLocs)));
+        $inList = function (string $tag) use (&$params, $prefix, $cleanLocs): string {
+            $placeholders = [];
+            foreach ($cleanLocs as $i => $lid) {
+                $key = ':' . $prefix . '_' . $tag . $i;
+                $placeholders[] = $key;
+                $params[$key] = $lid;
+            }
+            return implode(',', $placeholders);
+        };
         $locConds = [];
 
         if ($ticketHasLocationCol) {
-            $locConds[] = "{$ticketAlias}.location_id IN ({$idsCsv})";
+            $locConds[] = "{$ticketAlias}.location_id IN (" . $inList('tloc') . ")";
         }
         if ($assetJoined) {
-            $locConds[] = "{$assetAlias}.location_id IN ({$idsCsv})";
+            $locConds[] = "{$assetAlias}.location_id IN (" . $inList('aloc') . ")";
         } else {
-            $locConds[] = "EXISTS (SELECT 1 FROM assets _rba WHERE _rba.id = {$ticketAlias}.asset_id AND _rba.location_id IN ({$idsCsv}))";
+            $locConds[] = "EXISTS (SELECT 1 FROM assets _rba WHERE _rba.id = {$ticketAlias}.asset_id AND _rba.location_id IN (" . $inList('aloc') . "))";
         }
 
         $locSql = implode(' OR ', $locConds);

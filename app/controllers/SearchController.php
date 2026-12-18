@@ -109,6 +109,7 @@ class SearchController extends Controller
             $uid         = (int)($_SESSION['user_id'] ?? 0);
             $scopeSql    = '';
             $bindUid     = false;
+            $scopeBinds  = [];
 
             if (is_array($allowedLocs)) {
                 $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
@@ -121,17 +122,22 @@ class SearchController extends Controller
                     $bindUid  = true;
                 } else {
                     // نطاق locations: المواقع المحددة وفروعها + عهدة الموظف الشخصية
-                    $idsCsv = implode(',', $cleanLocs);
+                    $placeholders = [];
+                    foreach ($cleanLocs as $i => $lid) {
+                        $placeholders[] = ':rb_loc' . $i;
+                        $scopeBinds[':rb_loc' . $i] = $lid;
+                    }
+                    $inList = implode(',', $placeholders);
                     if ($uid > 0) {
-                        $scopeSql = " AND (location_id IN ({$idsCsv}) OR assigned_to = :rb_uid) ";
+                        $scopeSql = " AND (location_id IN ({$inList}) OR assigned_to = :rb_uid) ";
                         $bindUid  = true;
                     } else {
-                        $scopeSql = " AND location_id IN ({$idsCsv}) ";
+                        $scopeSql = " AND location_id IN ({$inList}) ";
                     }
                 }
             }
 
-            $kw = '%' . $q . '%';
+            $kw = Database::likeContains($q);
             $this->db->query("SELECT id, asset_tag, brand, model, type, serial_no, status
                               FROM assets
                               WHERE (asset_tag LIKE :q1
@@ -151,6 +157,9 @@ class SearchController extends Controller
             $this->db->bind(':q6', $kw);
             if ($bindUid) {
                 $this->db->bind(':rb_uid', $uid);
+            }
+            foreach ($scopeBinds as $k => $v) {
+                $this->db->bind($k, $v);
             }
 
             foreach ($this->db->resultSet() ?: [] as $a) {
@@ -198,7 +207,7 @@ class SearchController extends Controller
                       FROM classroom_items ci
                       WHERE ci.spec_id = ds.id{$unlinkedCond})"
                 : "0";
-            $kw = '%' . $q . '%';
+            $kw = Database::likeContains($q);
             $this->db->query("SELECT ds.id, ds.name, ds.brand,
                     (SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g
                       WHERE g.spec_id = ds.id) AS labs_devices,
@@ -221,10 +230,21 @@ class SearchController extends Controller
             $deductBySpec = [];
             if ($foundSpecs && class_exists('DeviceSpec')) {
                 try {
-                    $specIds = array_map(fn($sp) => (int)$sp->id, $foundSpecs);
-                    $in = implode(',', array_map('intval', $specIds));
+                    $specIds = array_values(array_unique(array_filter(
+                        array_map(fn($sp) => (int)$sp->id, $foundSpecs), fn($v) => $v > 0)));
                     $occurrences = [];
-                    $this->db->query("SELECT id, spec_id, serial_no FROM assets WHERE spec_id IN ({$in})");
+                    $specPlaceholders = function (string $tag) use ($specIds): array {
+                        $ph = [];
+                        foreach ($specIds as $i => $sid) {
+                            $ph[] = ':' . $tag . $i;
+                        }
+                        return $ph !== [] ? $ph : ['0'];
+                    };
+                    $this->db->query("SELECT id, spec_id, serial_no FROM assets WHERE spec_id IN ("
+                        . implode(',', $specPlaceholders('spec_a')) . ")");
+                    foreach ($specIds as $i => $sid) {
+                        $this->db->bind(':spec_a' . $i, $sid);
+                    }
                     foreach ($this->db->resultSet() ?: [] as $a) {
                         $occurrences[] = ['kind' => 'asset', 'spec_id' => (int)$a->spec_id,
                             'serial' => trim((string)($a->serial_no ?? '')),
@@ -232,7 +252,10 @@ class SearchController extends Controller
                     }
                     if ($hasClassroomSpec) {
                         $this->db->query("SELECT id, spec_id, serial, quantity FROM classroom_items
-                                          WHERE spec_id IN ({$in}){$unlinkedCond}");
+                                          WHERE spec_id IN (" . implode(',', $specPlaceholders('spec_c')) . "){$unlinkedCond}");
+                        foreach ($specIds as $i => $sid) {
+                            $this->db->bind(':spec_c' . $i, $sid);
+                        }
                         foreach ($this->db->resultSet() ?: [] as $ci) {
                             $occurrences[] = ['kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
                                 'serial' => trim((string)($ci->serial ?? '')),
@@ -279,7 +302,7 @@ class SearchController extends Controller
     {
         $items = [];
         try {
-            $kw = '%' . $q . '%';
+            $kw = Database::likeContains($q);
             $this->db->query("SELECT id, name, part_number, quantity, min_quantity
                               FROM spare_parts
                               WHERE name LIKE :q1 OR part_number LIKE :q2
@@ -339,13 +362,21 @@ class SearchController extends Controller
                     $scopeSql = " AND {$ownerExpr} ";
                 } else {
                     // نطاق locations: تذاكر المواقع المحددة وفروعها أو التذاكر الخاصة به
-                    $idsCsv   = implode(',', $cleanLocs);
                     $locParts = [];
+                    $inList = function (string $tag) use (&$scopeBinds, $cleanLocs): string {
+                        $placeholders = [];
+                        foreach ($cleanLocs as $i => $lid) {
+                            $key = ':' . $tag . $i;
+                            $placeholders[] = $key;
+                            $scopeBinds[$key] = $lid;
+                        }
+                        return implode(',', $placeholders);
+                    };
                     if ($hasLocCol) {
-                        $locParts[] = "t.location_id IN ({$idsCsv})";
+                        $locParts[] = "t.location_id IN (" . $inList('rb_tloc') . ")";
                     }
                     if ($hasAssetId) {
-                        $locParts[] = "a.location_id IN ({$idsCsv})";
+                        $locParts[] = "a.location_id IN (" . $inList('rb_aloc') . ")";
                     }
                     $locExpr  = !empty($locParts) ? '(' . implode(' OR ', $locParts) . ')' : '1=0';
                     $scopeSql = " AND ({$locExpr} OR {$ownerExpr}) ";
@@ -377,7 +408,7 @@ class SearchController extends Controller
             }
 
             $cleanId = (int)ltrim($q, '#');
-            $kw      = '%' . $q . '%';
+            $kw      = Database::likeContains($q);
             $joinSql = $hasAssetId ? "LEFT JOIN assets a ON a.id = t.asset_id" : "";
 
             $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status
@@ -409,7 +440,7 @@ class SearchController extends Controller
     {
         $items = [];
         try {
-            $kw = '%' . $q . '%';
+            $kw = Database::likeContains($q);
             $this->db->query("SELECT id, name, vendor, total_seats, expiry_date
                               FROM licenses
                               WHERE name LIKE :q1 OR vendor LIKE :q2 OR license_key LIKE :q3
@@ -440,14 +471,19 @@ class SearchController extends Controller
         try {
             $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
             $scopeSql    = '';
+            $scopeBinds  = [];
 
             if (is_array($allowedLocs)) {
                 $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
                 if (empty($cleanLocs)) {
                     return [];
                 }
-                $idsCsv   = implode(',', $cleanLocs);
-                $scopeSql = " AND id IN ({$idsCsv}) ";
+                $placeholders = [];
+                foreach ($cleanLocs as $i => $lid) {
+                    $placeholders[] = ':rb_loc' . $i;
+                    $scopeBinds[':rb_loc' . $i] = $lid;
+                }
+                $scopeSql = " AND id IN (" . implode(',', $placeholders) . ") ";
             }
 
             $this->db->query("SHOW COLUMNS FROM `locations`");
@@ -455,7 +491,7 @@ class SearchController extends Controller
             $nameCol = in_array('name_ar', $cols, true) ? 'name_ar' : 'name';
             $hasEn   = in_array('name_en', $cols, true);
 
-            $kw  = '%' . $q . '%';
+            $kw  = Database::likeContains($q);
             $sql = $hasEn
                 ? "SELECT id, `{$nameCol}` AS loc_name, name_en FROM locations WHERE (`{$nameCol}` LIKE :q1 OR name_en LIKE :q2) {$scopeSql} LIMIT 5"
                 : "SELECT id, `{$nameCol}` AS loc_name FROM locations WHERE `{$nameCol}` LIKE :q1 {$scopeSql} LIMIT 5";
@@ -464,6 +500,9 @@ class SearchController extends Controller
             $this->db->bind(':q1', $kw);
             if ($hasEn) {
                 $this->db->bind(':q2', $kw);
+            }
+            foreach ($scopeBinds as $k => $v) {
+                $this->db->bind($k, $v);
             }
 
             $canEditLoc = function_exists('can') ? can('locations.edit') : (function_exists('isSuperAdmin') && isSuperAdmin());
@@ -499,7 +538,7 @@ class SearchController extends Controller
                 'user'          => 'موظف مستفيد',
             ];
 
-            $kw = '%' . $q . '%';
+            $kw = Database::likeContains($q);
             $this->db->query("SELECT id, name, email, role
                               FROM users
                               WHERE name LIKE :q1 OR email LIKE :q2

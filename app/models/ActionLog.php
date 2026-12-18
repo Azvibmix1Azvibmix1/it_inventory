@@ -196,17 +196,33 @@ class ActionLog
                 $params[':uid'] = (int)$filters['user_id'];
             }
             if (!empty($filters['location_ids']) && is_array($filters['location_ids'])) {
-                $idsCsv = implode(',', array_map('intval', $filters['location_ids']));
+                $cleanLocs = array_values(array_unique(array_filter(
+                    array_map('intval', $filters['location_ids']), fn($v) => $v > 0)));
                 $ownUid = (int)($filters['own_user_id'] ?? 0);
-                if ($idsCsv !== '') {
-                    $sql .= $ownUid > 0
-                        ? " AND (location_id IN ({$idsCsv}) OR user_id = {$ownUid})"
-                        : " AND location_id IN ({$idsCsv})";
+                if ($cleanLocs !== []) {
+                    $placeholders = [];
+                    foreach ($cleanLocs as $i => $lid) {
+                        $placeholders[] = ':loc_' . $i;
+                        $params[':loc_' . $i] = $lid;
+                    }
+                    $inList = implode(',', $placeholders);
+                    if ($ownUid > 0) {
+                        $sql .= " AND (location_id IN ({$inList}) OR user_id = :own_uid)";
+                        $params[':own_uid'] = $ownUid;
+                    } else {
+                        $sql .= " AND location_id IN ({$inList})";
+                    }
+                } elseif ($ownUid > 0) {
+                    // مواقع غير صالحة كلها: يبقى نطاقه الشخصي فقط مثل قبل
+                    $sql .= " AND user_id = :own_uid";
+                    $params[':own_uid'] = $ownUid;
+                } else {
+                    $sql .= " AND 1=0";
                 }
             }
             if (!empty($filters['q'])) {
                 $sql .= " AND (item_name LIKE :q1 OR note LIKE :q2 OR user_name LIKE :q3 OR location_name LIKE :q4)";
-                $kw = '%' . $filters['q'] . '%';
+                $kw = Database::likeContains((string)$filters['q']);
                 $params[':q1'] = $kw;
                 $params[':q2'] = $kw;
                 $params[':q3'] = $kw;
@@ -221,7 +237,8 @@ class ActionLog
                 $params[':dt'] = $filters['date_to'];
             }
 
-            $sql .= " ORDER BY id DESC LIMIT " . max(1, min(500, $limit));
+            $sql .= " ORDER BY id DESC LIMIT :limit";
+            $params[':limit'] = max(1, min(500, $limit));
 
             $this->db->query($sql);
             foreach ($params as $k => $v) {

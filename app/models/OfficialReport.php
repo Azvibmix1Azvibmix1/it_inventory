@@ -178,7 +178,7 @@ class OfficialReport
         }
         $q = trim((string)($filters['q'] ?? ''));
         if ($q !== '') {
-            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+            $like = Database::likeContains($q);
             $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3 OR r.labs LIKE :q4 OR r.selected_labs LIKE :q5 OR r.selected_classrooms LIKE :q6)';
             $params[':q1'] = $like;
             $params[':q2'] = $like;
@@ -818,6 +818,8 @@ class OfficialReport
     /** قائمة placeholders مربوطة للمواقع المسموحة (مفاتيح فريدة لكل ظهور) */
     private function allowedInList(array &$binds, string $prefix, string $tag, array $cleanLocs): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb';
+        $tag = preg_replace('/[^A-Za-z0-9_]/', '_', $tag) ?: 'loc';
         $placeholders = [];
         foreach ($cleanLocs as $idx => $lid) {
             $key = ':' . $prefix . '_' . $tag . $idx;
@@ -836,6 +838,9 @@ class OfficialReport
      */
     private function placeMatchSql(string $alias, bool $isClassroom, array &$binds, string $prefix, string $tag, array $cleanLocs): ?string
     {
+        $alias = preg_replace('/[^A-Za-z0-9_]/', '_', $alias) ?: 'pl';
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb';
+        $tag = preg_replace('/[^A-Za-z0-9_]/', '_', $tag) ?: 'pl';
         $table = $isClassroom ? 'classrooms' : 'labs';
         $conds = [];
         if ($this->columnExists($table, 'location_id')) {
@@ -879,6 +884,7 @@ class OfficialReport
      */
     private function placeScopeSql(array &$binds, string $prefix, array $cleanLocs): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb';
         $exists = [];
         if ($this->tableExists('ticket_places') && $this->tableExists('labs')) {
             $tp = $prefix . '_tpl_tp';
@@ -927,6 +933,7 @@ class OfficialReport
      */
     private function ticketScopeSql(array &$binds, string $prefix, bool $hasAssetJoin): string
     {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'rb_or';
         $departmentScope = function_exists('departmentTicketScopeSql')
             ? departmentTicketScopeSql('t', $binds, $prefix . '_dept', [
                 'ticket_places' => $this->tableExists('ticket_places'),

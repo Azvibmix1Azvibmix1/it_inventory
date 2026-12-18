@@ -263,7 +263,8 @@ class InspectionTour
         }
         $sql = $this->tourSelectSql()
             . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
-            . ' GROUP BY t.id ORDER BY t.tour_date DESC, t.id DESC LIMIT ' . max(1, min(1000, $limit));
+            . ' GROUP BY t.id ORDER BY t.tour_date DESC, t.id DESC LIMIT :limit';
+        $params[':limit'] = max(1, min(1000, $limit));
         try {
             $this->db->query($sql);
             foreach ($params as $k => $v) {
@@ -458,9 +459,15 @@ class InspectionTour
             return;
         }
         try {
-            $idsCsv = implode(',', $itemIds);
-            $this->db->query("UPDATE inspection_items SET ticket_id = :ticket_id WHERE id IN ({$idsCsv})");
+            $placeholders = [];
+            foreach ($itemIds as $i => $itemId) {
+                $placeholders[] = ':item_' . $i;
+            }
+            $this->db->query("UPDATE inspection_items SET ticket_id = :ticket_id WHERE id IN (" . implode(',', $placeholders) . ")");
             $this->db->bind(':ticket_id', $ticketId);
+            foreach ($itemIds as $i => $itemId) {
+                $this->db->bind(':item_' . $i, $itemId);
+            }
             $this->db->execute();
         } catch (Throwable $e) {
             error_log('[InspectionTour::setItemsTicket] ' . $e->getMessage());

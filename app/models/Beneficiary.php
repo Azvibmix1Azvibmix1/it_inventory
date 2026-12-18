@@ -285,7 +285,7 @@ class Beneficiary
             if ($onlyId > 0) {
                 $this->db->bind(':only_id', $onlyId);
             } elseif ($search !== '') {
-                $like = '%' . $search . '%';
+                $like = Database::likeContains($search);
                 $this->db->bind(':q', $like);
                 $this->db->bind(':q2', $like);
                 $this->db->bind(':q3', $like);
@@ -312,8 +312,9 @@ class Beneficiary
                               FROM tickets t
                               LEFT JOIN classrooms cr ON cr.id = t.classroom_id
                               WHERE t.beneficiary_id = :id
-                              ORDER BY t.created_at DESC LIMIT " . max(1, min(200, $limit)));
+                              ORDER BY t.created_at DESC LIMIT :limit");
             $this->db->bind(':id', $id);
+            $this->db->bind(':limit', max(1, min(200, $limit)));
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[Beneficiary::ticketsFor] ' . $e->getMessage());

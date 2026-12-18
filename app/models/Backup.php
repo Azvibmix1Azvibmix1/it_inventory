@@ -196,7 +196,8 @@ class Backup
         };
 
         $write("-- IT Inventory database backup\n");
-        $write('-- Database: ' . $dbName . "\n");
+        // أسماء داخل تعليقات التفريغ: شيل الأسطر الجديدة حتى ما تنكسر حدود التعليق
+        $write('-- Database: ' . str_replace(["\r", "\n"], ' ', $dbName) . "\n");
         $write('-- Created: ' . date('Y-m-d H:i:s') . "\n\n");
         $write("SET NAMES utf8mb4;\n");
         $write("SET FOREIGN_KEY_CHECKS=0;\n");
@@ -224,7 +225,7 @@ class Backup
             // إزالة DEFINER حتى تنجح الاستعادة على خادم آخر
             $createSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`\s*/i', '', $createSql) ?? $createSql;
             if ($createSql !== '') {
-                $write('-- View: ' . $view . "\n");
+                $write('-- View: ' . str_replace(["\r", "\n"], ' ', $view) . "\n");
                 $write('DROP VIEW IF EXISTS ' . self::quoteIdent($view) . ";\n");
                 $write($createSql . ";\n\n");
             }
@@ -258,7 +259,7 @@ class Backup
             return;
         }
 
-        $write('-- Table: ' . $table . "\n");
+        $write('-- Table: ' . str_replace(["\r", "\n"], ' ', $table) . "\n");
         $write('DROP TABLE IF EXISTS ' . $quoted . ";\n");
         $write($createSql . ";\n\n");
 

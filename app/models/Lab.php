@@ -106,7 +106,7 @@ class Lab
             $where[] = "(l.name LIKE :q OR l.campus LIKE :q OR EXISTS (
                 SELECT 1 FROM lab_device_groups g2 WHERE g2.lab_id = l.id
                 AND (g2.device_type LIKE :q OR g2.cpu LIKE :q)))";
-            $params[':q'] = '%' . $q . '%';
+            $params[':q'] = Database::likeContains($q);
         }
         if ($campus !== '') {
             $where[] = "l.campus = :campus";
