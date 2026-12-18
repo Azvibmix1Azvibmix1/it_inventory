@@ -32,6 +32,7 @@
     </div>
 
     <div class="page-actions no-print">
+      <?= function_exists('guidedTourHtml') ? guidedTourHtml('dashboard') : '' ?>
       <button type="button" class="btn btn-outline-secondary btn-soft btn-sm" onclick="window.print()">
         <i class="bi bi-printer ms-1"></i> <?= t('dash_print_report') ?>
       </button>
@@ -40,7 +41,7 @@
 
   <!-- بطاقات المؤشرات حسب الدور -->
   <?php if ($kpis !== []): ?>
-  <div class="row g-3 mb-3">
+  <div class="row g-3 mb-3" data-tour="dash-kpis">
     <?php foreach ($kpis as $kpi): ?>
       <div class="<?= $kpiCol ?>">
         <a href="<?= $h($kpi['url']) ?>" class="card kpi-stat kpi-accent-<?= $h($kpi['color']) ?> h-100 dash-kpi-link">
@@ -64,7 +65,7 @@
 
   <!-- إجراءات سريعة -->
   <?php if ($actions !== []): ?>
-  <div class="d-flex flex-wrap gap-2 mb-4 no-print">
+  <div class="d-flex flex-wrap gap-2 mb-4 no-print" data-tour="dash-actions">
     <?php foreach ($actions as $action): ?>
       <a href="<?= $h($action['url']) ?>"
          class="btn <?= !empty($action['primary']) ? 'btn-primary' : 'btn-outline-primary btn-soft' ?>">
@@ -76,7 +77,7 @@
 
   <!-- تنبيهات تحتاج متابعة -->
   <?php if ($alerts !== []): ?>
-  <div class="row g-3 mb-4">
+  <div class="row g-3 mb-4" data-tour="dash-alerts">
     <?php foreach ($alerts as $alert): ?>
       <div class="col-12 col-md-6">
         <a href="<?= $h($alert['url']) ?>" class="dash-alert dash-alert-<?= $h($alert['level']) ?> h-100">
@@ -88,7 +89,7 @@
     <?php endforeach; ?>
   </div>
   <?php elseif ($kpis !== []): ?>
-  <div class="dash-alert dash-alert-ok mb-4">
+  <div class="dash-alert dash-alert-ok mb-4" data-tour="dash-alerts">
     <i class="bi bi-check2-circle"></i>
     <span><?= t('dash_alert_all_clear') ?></span>
   </div>
@@ -98,7 +99,7 @@
   <div class="row g-3">
     <?php if (!empty($data['show_tickets_list'])): ?>
     <div class="<?= $side ? 'col-lg-7' : 'col-12' ?>">
-      <div class="card h-100">
+      <div class="card h-100" data-tour="dash-tickets">
         <div class="card-header d-flex justify-content-between align-items-center gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-clock-history text-primary"></i>
@@ -262,7 +263,7 @@
 
   <!-- سجل حركة النظام المصغر (لمن له صلاحية سجل الإجراءات فقط) -->
   <?php if (isset($data['recent_activity']) && is_array($data['recent_activity'])): ?>
-  <div class="card mt-3">
+  <div class="card mt-3" data-tour="dash-activity">
     <div class="card-header d-flex justify-content-between align-items-center gap-2">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-clock-history text-primary"></i>

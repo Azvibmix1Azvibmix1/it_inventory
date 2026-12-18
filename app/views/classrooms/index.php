@@ -18,7 +18,7 @@ $canTicket = function_exists('can') ? can('tickets.create') : false;
 $itemsByRoom = $data['items_by_room'] ?? [];
 // زر «التفاصيل» اللي يفتح تفاصيل القاعة بنفس الصفحة
 $expandToggleHtml = function (string $targetId): string {
-    return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print"'
+    return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print" data-tour="rooms-expand"'
         . ' aria-expanded="false" aria-controls="' . $targetId . '"'
         . ' data-label-show="' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '"'
         . ' data-label-hide="' . htmlspecialchars(t('expand_hide_details'), ENT_QUOTES, 'UTF-8') . '">'
@@ -171,10 +171,11 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       <div class="page-sub small text-muted"><?= t('classrooms_readiness_hint') ?></div>
     </div>
     <div class="page-actions">
+      <?= function_exists('guidedTourHtml') ? guidedTourHtml('classrooms') : '' ?>
       <a href="index.php?page=classrooms/print<?= $exportSuffix ?>" target="_blank" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= t('classrooms_print') ?>
       </a>
-      <a href="index.php?page=classrooms/qr_stickers<?= $exportSuffix ?>" target="_blank" class="btn btn-light border">
+      <a href="index.php?page=classrooms/qr_stickers<?= $exportSuffix ?>" target="_blank" class="btn btn-light border" data-tour="rooms-qr">
         <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
       </a>
       <?php if ($canExport): ?>
@@ -262,7 +263,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         ['classrooms_kpi_missing', $totals['missing'], 'bi-exclamation-triangle', 'text-danger'],
     ] as [$key, $val, $icon, $cls]): ?>
       <div class="col-6 col-lg-3">
-        <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between h-100">
+        <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between h-100"<?= $key === 'classrooms_kpi_ready' ? ' data-tour="rooms-readiness"' : '' ?>>
           <div>
             <div class="small fw-bold <?= $cls ?> mb-1"><?= t($key) ?></div>
             <div class="h2 fw-bold mb-0" dir="ltr"><?= htmlspecialchars((string)$val, ENT_QUOTES, 'UTF-8') ?></div>
@@ -296,7 +297,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         </select>
       </div>
       <div class="col-md-3">
-        <select name="readiness" class="form-select">
+        <select name="readiness" class="form-select" data-tour="rooms-filter">
           <option value=""><?= t('classrooms_readiness_all') ?></option>
           <option value="ready" <?= $readiness === 'ready' ? 'selected' : '' ?>><?= t('classrooms_readiness_ready') ?></option>
           <option value="attention" <?= $readiness === 'attention' ? 'selected' : '' ?>><?= t('classrooms_readiness_attention') ?></option>
