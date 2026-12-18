@@ -10,6 +10,9 @@
  *   أو طُلبت له أو أُسندت إليه. التقرير العام بلا أماكن لا يراه إلا منشئه.
  * - السجل المختلط (معامل + قاعات) لا يفتحه أي مسؤول قسم؛ يبقى للمشرف
  *   العام والمدير حتى لا تتسرب تفاصيل القسم الآخر.
+ * - مكان التذكرة هو المرجع: تذكرة مكانها معمل وقسمها قاعات (أو العكس)
+ *   تخص مسؤول المعامل وحده، ولا يغيّر قسمها/مصدرها هذا الحكم. القسم
+ *   والمصدر والمبلّغ لا يُستخدمون إلا لتذكرة بلا مكان.
  * - بقية الأدوار لا تتغير بهذا الملف، وتبقى محكومة بصلاحياتها ونطاق مواقعها.
  */
 
@@ -93,9 +96,9 @@ if (!function_exists('departmentScopeDepartmentSection')) {
     }
 }
 
-if (!function_exists('departmentTicketSections')) {
-    /** الأقسام التي تنتمي لها التذكرة من أماكنها وقسمها ومصدرها. */
-    function departmentTicketSections($ticket): array
+if (!function_exists('departmentTicketPlaceSections')) {
+    /** أقسام أماكن التذكرة فقط (بدون قسمها/مصدرها) — المكان هو المرجع. */
+    function departmentTicketPlaceSections($ticket): array
     {
         if (!$ticket) {
             return [];
@@ -119,6 +122,24 @@ if (!function_exists('departmentTicketSections')) {
         if ((int)(departmentScopeField($ticket, 'classroom_id') ?? 0) > 0) {
             $sections['classrooms'] = true;
         }
+        return array_keys($sections);
+    }
+}
+
+if (!function_exists('departmentTicketSections')) {
+    /** الأقسام التي تنتمي لها التذكرة: مكانها أولاً، وإلا قسمها ومصدرها. */
+    function departmentTicketSections($ticket): array
+    {
+        if (!$ticket) {
+            return [];
+        }
+        // المكان هو المرجع: قسم مخالف للمكان لا يجعل التذكرة مختلطة
+        // ولا يخفيها عن مسؤول قسم مكانها.
+        $placeSections = departmentTicketPlaceSections($ticket);
+        if ($placeSections !== []) {
+            return $placeSections;
+        }
+        $sections = [];
 
         $team = (string)(departmentScopeField($ticket, 'team')
             ?? departmentScopeField($ticket, 'department') ?? '');
@@ -190,6 +211,45 @@ if (!function_exists('departmentScopeDepartmentCodes')) {
     }
 }
 
+if (!function_exists('departmentScopeDepartmentCodeForSection')) {
+    /** كود قسم مهيأ تابع لقسم معين، أو كود القسم نفسه إن لم يُهيأ. */
+    function departmentScopeDepartmentCodeForSection(string $section): string
+    {
+        if (function_exists('ticketDepartments')) {
+            foreach (ticketDepartments() as $dept) {
+                $code = trim((string)($dept['code'] ?? ''));
+                if ($code !== '' && departmentScopeDepartmentSection($code) === $section) {
+                    return $code;
+                }
+            }
+        }
+        return $section;
+    }
+}
+
+if (!function_exists('departmentConsistentTicketTeam')) {
+    /**
+     * منع إنشاء/تصعيد تذكرة بقسم يخالف مكانها: إذا كانت أماكنها لقسم
+     * واحد وقسمها المختار للقسم الآخر، يُستبدل بقسم مكانها. القسم العام
+     * (IT/شبكات...) يبقى كما هو، والأماكن المختلطة لا يصلحها قسم واحد.
+     */
+    function departmentConsistentTicketTeam(string $team, array $placeSections): string
+    {
+        $placeSections = array_values(array_unique(array_filter(
+            $placeSections,
+            fn($v) => in_array($v, ['labs', 'classrooms'], true)
+        )));
+        if (count($placeSections) !== 1) {
+            return $team;
+        }
+        $teamSection = departmentScopeDepartmentSection($team);
+        if ($teamSection === null || $teamSection === $placeSections[0]) {
+            return $team;
+        }
+        return departmentScopeDepartmentCodeForSection($placeSections[0]);
+    }
+}
+
 if (!function_exists('departmentTicketScopeSql')) {
     /**
      * شرط SQL لعزل التذاكر. يفترض alias صالحاً لجدول tickets.
@@ -218,9 +278,10 @@ if (!function_exists('departmentTicketScopeSql')) {
         $hasBeneficiary = $schema['beneficiary_id'] ?? true;
         $ownerColumns = $schema['owner_columns'] ?? ['created_by', 'requested_for_user_id', 'assigned_to'];
 
-        $sectionExpr = function (string $name) use (
-            $alias, &$binds, $prefix, $hasPlaces, $hasLab, $hasClassroom,
-            $hasTeam, $hasSource, $hasReporter, $hasBeneficiary
+        // المكان هو المرجع: تعبيرا المكان منفصلان عن تعبيري القسم/المصدر،
+        // فتذكرة مكانها معمل وقسمها قاعات تخص مسؤول المعامل وحده.
+        $placeExpr = function (string $name) use (
+            $alias, &$binds, $prefix, $hasPlaces, $hasLab, $hasClassroom
         ): string {
             $conds = [];
             if ($hasPlaces) {
@@ -236,6 +297,14 @@ if (!function_exists('departmentTicketScopeSql')) {
             if ($name === 'classrooms' && $hasClassroom) {
                 $conds[] = "{$alias}.classroom_id IS NOT NULL";
             }
+            return $conds === [] ? '1=0' : '(' . implode(' OR ', $conds) . ')';
+        };
+
+        // إشارات بلا مكان: القسم المختار، ومصدر/مبلّغ باركود القاعات.
+        $signalExpr = function (string $name) use (
+            $alias, &$binds, $prefix, $hasTeam, $hasSource, $hasReporter, $hasBeneficiary
+        ): string {
+            $conds = [];
             if ($hasTeam) {
                 $placeholders = [];
                 foreach (departmentScopeDepartmentCodes($name) as $i => $code) {
@@ -283,11 +352,16 @@ if (!function_exists('departmentTicketScopeSql')) {
             $ownParts[] = "{$alias}.{$column} = {$key}";
         }
         $ownExpr = ($uid > 0 && $ownParts !== []) ? '(' . implode(' OR ', $ownParts) . ')' : '1=0';
-        $mine = $sectionExpr($section);
-        $other = $sectionExpr(departmentScopeOtherSection($section));
+        $otherSection = departmentScopeOtherSection($section);
+        $myPlace = $placeExpr($section);
+        $otherPlace = $placeExpr($otherSection);
+        $mySignal = $signalExpr($section);
+        $otherSignal = $signalExpr($otherSection);
+        $noPlace = "(NOT {$myPlace} AND NOT {$otherPlace})";
 
-        return " AND (({$mine} AND NOT {$other})"
-            . " OR (NOT {$mine} AND NOT {$other} AND {$ownExpr})) ";
+        return " AND (({$myPlace} AND NOT {$otherPlace})"
+            . " OR ({$noPlace} AND {$mySignal} AND NOT {$otherSignal})"
+            . " OR ({$noPlace} AND NOT {$mySignal} AND NOT {$otherSignal} AND {$ownExpr})) ";
     }
 }
 

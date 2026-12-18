@@ -651,6 +651,14 @@ class TicketsController extends Controller
             } elseif ($data['selected_classroom_ids'] !== []) {
                 $data['place_type'] = 'classroom';
             }
+            // قسم مخالف للمكان لا يُحفظ: مكانها معمل وقسمها قاعات (أو العكس)
+            // يُصحَّح لقسم مكانها حتى تصل لمسؤول قسمها.
+            if (function_exists('departmentConsistentTicketTeam')) {
+                $placeSections = [];
+                if ($data['selected_lab_ids'] !== []) $placeSections[] = 'labs';
+                if ($data['selected_classroom_ids'] !== []) $placeSections[] = 'classrooms';
+                $data['team'] = departmentConsistentTicketTeam((string)$data['team'], $placeSections);
+            }
             // أماكن مختارة = لا ربط أصل صامت باقٍ من تبويب «عام»
             if ($data['places'] !== []) $data['asset_id'] = null;
             // مسؤول القاعات لا يربط أصلاً من طلب معدل يدوياً.
@@ -1012,6 +1020,27 @@ class TicketsController extends Controller
             flash('access_denied', t('msg_ticket_no_perm_escalate'), 'alert alert-danger');
             redirect('index.php?page=tickets/index');
             exit;
+        }
+
+        // التصعيد لقسم يخالف مكان التذكرة ممنوع: المكان هو المرجع،
+        // وإلا اختفت التذكرة عن مسؤول قسم مكانها.
+        if (function_exists('departmentTicketPlaceSections')
+            && function_exists('departmentScopeDepartmentSection')) {
+            if (empty($ticket->places) && method_exists($this->ticketModel, 'getPlacesForTicket')) {
+                try {
+                    $ticket->places = $this->ticketModel->getPlacesForTicket($ticketId);
+                } catch (Throwable $e) {
+                    $ticket->places = [];
+                }
+            }
+            $placeSections = departmentTicketPlaceSections($ticket);
+            $teamSection = departmentScopeDepartmentSection($team);
+            if (count($placeSections) === 1 && $teamSection !== null
+                && $teamSection !== $placeSections[0]) {
+                flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
+                redirect('index.php?page=tickets/show&id=' . $ticketId);
+                exit;
+            }
         }
 
         if (method_exists($this->ticketModel, 'updateTeam')) {
