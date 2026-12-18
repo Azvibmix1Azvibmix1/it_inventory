@@ -12,7 +12,7 @@ class Report
 
     private function getColumns(string $table): array
     {
-        $allowed = ['tickets', 'locations', 'users'];
+        $allowed = ['tickets', 'locations', 'users', 'ticket_places'];
         if (!in_array($table, $allowed, true)) {
             return [];
         }
@@ -124,9 +124,27 @@ class Report
             $params[':qid'] = (int)preg_replace('/\D+/', '', $f['q']);
         }
 
+        $ticketCols = $this->getColumns('tickets');
+        $departmentScope = function_exists('departmentTicketScopeSql')
+            ? departmentTicketScopeSql('t', $params, 'dept_report', [
+                'ticket_places' => $this->getColumns('ticket_places') !== [],
+                'lab_id' => in_array('lab_id', $ticketCols, true),
+                'classroom_id' => in_array('classroom_id', $ticketCols, true),
+                'team' => in_array('team', $ticketCols, true),
+                'source' => in_array('source', $ticketCols, true),
+                'reporter' => in_array('reporter_email', $ticketCols, true)
+                    && in_array('reporter_phone', $ticketCols, true),
+                'beneficiary_id' => in_array('beneficiary_id', $ticketCols, true),
+                'owner_columns' => array_values(array_filter(
+                    ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'],
+                    fn($col) => in_array($col, $ticketCols, true)
+                )),
+            ]) : '';
+
         $sql = "SELECT " . implode(', ', $select)
              . " FROM tickets t " . implode(' ', $joins)
              . " WHERE " . implode(' AND ', $where)
+             . $departmentScope
              . " ORDER BY t.id DESC";
 
         $rows = [];

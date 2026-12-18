@@ -58,7 +58,14 @@ class TicketsController extends Controller
         }
 
         if (method_exists($this->userModel, 'getUsers')) {
-            return $this->userModel->getUsers();
+            $users = $this->userModel->getUsers() ?: [];
+            $section = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
+            if ($section !== null) {
+                $otherRole = $section === 'classrooms' ? 'labs_manager' : 'classrooms_manager';
+                $users = array_values(array_filter($users, fn($u) =>
+                    mb_strtolower(trim((string)($u->role ?? ''))) !== $otherRole));
+            }
+            return $users;
         }
 
         return [];
@@ -72,6 +79,21 @@ class TicketsController extends Controller
 
         if (function_exists('isSuperAdmin') && isSuperAdmin()) {
             return true;
+        }
+
+        // عزل القسم قبل أي سماح آخر: مسؤول القاعات لا يفتح تذكرة معامل
+        // والعكس، حتى لو أُسندت إليه أو كانت ضمن نطاق مواقعه.
+        if (function_exists('departmentScopeSection') && departmentScopeSection() !== null) {
+            if (empty($ticket->places) && method_exists($this->ticketModel, 'getPlacesForTicket')) {
+                try {
+                    $ticket->places = $this->ticketModel->getPlacesForTicket((int)($ticket->id ?? 0));
+                } catch (Throwable $e) {
+                    $ticket->places = [];
+                }
+            }
+            if (!canAccessDepartmentTicket($ticket)) {
+                return false;
+            }
         }
 
         // 1) التحقق عبر نطاق المواقع والصلاحيات الجديد (RBAC: all / locations / own)
@@ -133,6 +155,60 @@ class TicketsController extends Controller
     {
         $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
         return (string)($departments[0]['code'] ?? 'IT');
+    }
+
+    /** قسم مسؤول قسم لا يتحول لقسم آخر عند الإنشاء أو التصعيد. */
+    private function sanitizeDepartmentForSection(?string $code): string
+    {
+        $section = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
+        $code = $code !== null && trim($code) !== '' ? trim($code) : $this->firstDepartmentCode();
+        if ($section === null) {
+            return $code;
+        }
+        $codeSection = function_exists('departmentScopeDepartmentSection')
+            ? departmentScopeDepartmentSection($code) : null;
+        if ($codeSection === null || $codeSection === $section) {
+            return $code;
+        }
+        foreach ((function_exists('ticketDepartments') ? ticketDepartments() : []) as $dept) {
+            $candidate = (string)($dept['code'] ?? '');
+            if ($candidate !== ''
+                && departmentScopeDepartmentSection($candidate) === $section) {
+                return $candidate;
+            }
+        }
+        foreach ((function_exists('ticketDepartments') ? ticketDepartments() : []) as $dept) {
+            $candidate = (string)($dept['code'] ?? '');
+            if ($candidate !== ''
+                && departmentScopeDepartmentSection($candidate) === null) {
+                return $candidate;
+            }
+        }
+        return $section;
+    }
+
+    private function userDepartmentSection(int $userId): ?string
+    {
+        if ($userId <= 0 || !method_exists($this->userModel, 'getUserById')) {
+            return null;
+        }
+        try {
+            $user = $this->userModel->getUserById($userId);
+        } catch (Throwable $e) {
+            return null;
+        }
+        $role = mb_strtolower(trim((string)($user->role ?? '')));
+        return $role === 'classrooms_manager' ? 'classrooms'
+            : ($role === 'labs_manager' ? 'labs' : null);
+    }
+
+    /** لا تُسند تذكرة قسم لمسؤول القسم الآخر؛ العامة يجوز إسنادها له. */
+    private function assigneeCanAccessSections(int $userId, array $sections): bool
+    {
+        $assigneeSection = $this->userDepartmentSection($userId);
+        return $assigneeSection === null
+            || $sections === []
+            || $sections === [$assigneeSection];
     }
 
 
@@ -542,7 +618,9 @@ class TicketsController extends Controller
                 'places'                => [],
                 'selected_lab_ids'      => [],
                 'selected_classroom_ids'=> [],
-                'team'                  => $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode(),
+                'team'                  => $this->sanitizeDepartmentForSection(
+                    $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode()
+                ),
                 'priority'              => trim((string)($_POST['priority'] ?? 'Medium')),
                 'subject'               => trim((string)($_POST['subject'] ?? '')),
                 'description'           => trim((string)($_POST['description'] ?? '')),
@@ -575,6 +653,20 @@ class TicketsController extends Controller
             }
             // أماكن مختارة = لا ربط أصل صامت باقٍ من تبويب «عام»
             if ($data['places'] !== []) $data['asset_id'] = null;
+            // مسؤول القاعات لا يربط أصلاً من طلب معدل يدوياً.
+            if (!function_exists('can') || !can('assets.view')) $data['asset_id'] = null;
+            $ticketSections = function_exists('departmentTicketSections')
+                ? departmentTicketSections((object)[
+                    'places' => $data['places'],
+                    'lab_id' => $data['lab_id'],
+                    'classroom_id' => $data['classroom_id'],
+                    'team' => $data['team'],
+                ]) : [];
+            if (($data['assigned_to'] && !$this->assigneeCanAccessSections((int)$data['assigned_to'], $ticketSections))
+                || ($data['requested_for_user_id']
+                    && !$this->assigneeCanAccessSections((int)$data['requested_for_user_id'], $ticketSections))) {
+                $data['place_err'] = t('msg_ticket_department_isolation');
+            }
             $data['photo_err'] = $this->validateTicketPhotos();
 
             if ($data['subject'] === '') {
@@ -761,6 +853,13 @@ class TicketsController extends Controller
 
         if ($canAssign && !empty($_POST['assigned_to']) && method_exists($this->ticketModel, 'updateAssignedTo')) {
             $postedAssignee = (int)$_POST['assigned_to'];
+            $ticketSections = function_exists('departmentTicketSections')
+                ? departmentTicketSections($ticket) : [];
+            if ($postedAssignee > 0 && !$this->assigneeCanAccessSections($postedAssignee, $ticketSections)) {
+                flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
+                redirect('index.php?page=tickets/show&id=' . $ticketId);
+                exit;
+            }
             if ($postedAssignee > 0) {
                 $this->ticketModel->updateAssignedTo($ticketId, $postedAssignee);
                 $newAssignee = $postedAssignee;
@@ -848,7 +947,9 @@ class TicketsController extends Controller
         }
 
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
-        $team     = $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? '';
+        $team     = $this->sanitizeDepartmentForSection(
+            $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? ''
+        );
         $comment  = trim((string)($_POST['comment'] ?? ''));
 
         if ($ticketId <= 0 || $team === '') {

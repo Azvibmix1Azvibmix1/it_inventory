@@ -6,6 +6,7 @@ require_once '../app/helpers/url_helper.php';
 require_once '../app/libraries/Database.php';
 if (!defined('APPROOT')) define('APPROOT', dirname(__DIR__) . '/app');
 require_once '../app/helpers/rbac_helper.php';
+require_once '../app/helpers/department_scope_helper.php';
 
 if (!isLoggedIn()) {
     http_response_code(401);

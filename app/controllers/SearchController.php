@@ -352,6 +352,30 @@ class SearchController extends Controller
                 }
             }
 
+            // عزل مسؤول القاعات/المعامل في البحث أيضاً
+            $hasTicketPlaces = false;
+            try {
+                $this->db->query("SHOW TABLES LIKE 'ticket_places'");
+                $hasTicketPlaces = (bool)$this->db->single();
+            } catch (Throwable $e) {
+                $hasTicketPlaces = false;
+            }
+            if (function_exists('departmentTicketScopeSql')) {
+                $scopeSql .= departmentTicketScopeSql('t', $scopeBinds, 'dept_search', [
+                    'ticket_places' => $hasTicketPlaces,
+                    'lab_id' => in_array('lab_id', $cols, true),
+                    'classroom_id' => in_array('classroom_id', $cols, true),
+                    'team' => in_array('team', $cols, true),
+                    'source' => in_array('source', $cols, true),
+                    'reporter' => in_array('reporter_email', $cols, true)
+                        && in_array('reporter_phone', $cols, true),
+                    'beneficiary_id' => in_array('beneficiary_id', $cols, true),
+                    'owner_columns' => array_values(array_intersect(
+                        ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
+                    )),
+                ]);
+            }
+
             $cleanId = (int)ltrim($q, '#');
             $kw      = '%' . $q . '%';
             $joinSql = $hasAssetId ? "LEFT JOIN assets a ON a.id = t.asset_id" : "";

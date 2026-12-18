@@ -136,12 +136,38 @@ class TicketSurvey
             $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
             $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
 
+            $binds = [];
+            $hasTicketPlaces = false;
+            try {
+                $this->db->query("SHOW TABLES LIKE 'ticket_places'");
+                $hasTicketPlaces = (bool)$this->db->single();
+            } catch (Throwable $e) {
+                $hasTicketPlaces = false;
+            }
+            $departmentScope = function_exists('departmentTicketScopeSql')
+                ? departmentTicketScopeSql('t', $binds, 'dept_survey', [
+                    'ticket_places' => $hasTicketPlaces,
+                    'lab_id' => in_array('lab_id', $cols, true),
+                    'classroom_id' => in_array('classroom_id', $cols, true),
+                    'team' => in_array('team', $cols, true),
+                    'source' => in_array('source', $cols, true),
+                    'reporter' => in_array('reporter_email', $cols, true)
+                        && in_array('reporter_phone', $cols, true),
+                    'beneficiary_id' => in_array('beneficiary_id', $cols, true),
+                    'owner_columns' => array_values(array_intersect(
+                        ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
+                    )),
+                ]) : '';
             $this->db->query("SELECT s.*, t.`{$titleCol}` AS ticket_subject, u.name AS user_name
                               FROM ticket_surveys s
                               LEFT JOIN tickets t ON s.ticket_id = t.id
                               LEFT JOIN users u ON s.user_id = u.id
+                              WHERE 1=1 {$departmentScope}
                               ORDER BY COALESCE(s.submitted_at, s.sent_at) DESC
                               LIMIT 100");
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             $rows = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {}
 

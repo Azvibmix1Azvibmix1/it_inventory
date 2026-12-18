@@ -198,12 +198,15 @@ class OfficialReport
             $params[':date_to'] = $dateTo;
         }
 
+        $departmentScope = function_exists('departmentOfficialReportScopeSql')
+            ? departmentOfficialReportScopeSql('r', $params, 'dept_or') : '';
         $sql = "SELECT r.*,
                        u.name AS creator_name,
                        (SELECT COUNT(*) FROM official_report_photos p WHERE p.report_id = r.id) AS photo_count
                 FROM official_reports r
                 LEFT JOIN users u ON u.id = r.created_by"
-            . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+            . ($where ? ' WHERE ' . implode(' AND ', $where) : ' WHERE 1=1')
+            . $departmentScope
             . ' ORDER BY r.date_from DESC, r.id DESC';
         try {
             $this->db->query($sql);
@@ -239,6 +242,10 @@ class OfficialReport
                 return null;
             }
             self::decodeRow($row);
+            if (function_exists('canAccessDepartmentOfficialReport')
+                && !canAccessDepartmentOfficialReport($row)) {
+                return null;
+            }
             return $row;
         } catch (Throwable $e) {
             error_log('[OfficialReport::getById] ' . $e->getMessage());
@@ -920,12 +927,27 @@ class OfficialReport
      */
     private function ticketScopeSql(array &$binds, string $prefix, bool $hasAssetJoin): string
     {
+        $departmentScope = function_exists('departmentTicketScopeSql')
+            ? departmentTicketScopeSql('t', $binds, $prefix . '_dept', [
+                'ticket_places' => $this->tableExists('ticket_places'),
+                'lab_id' => $this->columnExists('tickets', 'lab_id'),
+                'classroom_id' => $this->columnExists('tickets', 'classroom_id'),
+                'team' => $this->columnExists('tickets', 'team'),
+                'source' => $this->columnExists('tickets', 'source'),
+                'reporter' => $this->columnExists('tickets', 'reporter_email')
+                    && $this->columnExists('tickets', 'reporter_phone'),
+                'beneficiary_id' => $this->columnExists('tickets', 'beneficiary_id'),
+                'owner_columns' => array_values(array_filter(
+                    ['created_by', 'requested_for_user_id', 'assigned_to'],
+                    fn($col) => $this->columnExists('tickets', $col)
+                )),
+            ]) : '';
         if (!function_exists('getAllowedLocationIds')) {
-            return '';
+            return $departmentScope;
         }
         $allowedLocs = getAllowedLocationIds();
         if ($allowedLocs === null) {
-            return '';
+            return $departmentScope;
         }
         $uid = (int)($_SESSION['user_id'] ?? 0);
         if ($uid <= 0) {
@@ -942,7 +964,7 @@ class OfficialReport
         $ownExpr = $ownParts ? '(' . implode(' OR ', $ownParts) . ')' : '1=0';
         $cleanLocs = array_values(array_unique(array_filter(array_map('intval', (array)$allowedLocs), fn($v) => $v > 0)));
         if (empty($cleanLocs)) {
-            return " AND {$ownExpr} ";
+            return " AND {$ownExpr} " . $departmentScope;
         }
         $conds = [];
         if ($hasAssetJoin) {
@@ -953,7 +975,7 @@ class OfficialReport
             $conds[] = $placeScope;
         }
         $conds[] = $ownExpr;
-        return ' AND (' . implode(' OR ', $conds) . ') ';
+        return ' AND (' . implode(' OR ', $conds) . ') ' . $departmentScope;
     }
 
     /**
@@ -1244,6 +1266,12 @@ class OfficialReport
 
             $binds = [':from_date' => date('Y-m-d', strtotime('-' . ($days - 1) . ' days'))];
             $scope = $this->ticketScopeSql($binds, 'rb_fm', $hasAssets);
+            $departmentSection = function_exists('departmentScopeSection')
+                ? departmentScopeSection() : null;
+            if ($departmentSection !== null) {
+                $scope .= ' AND p.place_type = :dept_place_type ';
+                $binds[':dept_place_type'] = $departmentSection === 'labs' ? 'lab' : 'classroom';
+            }
             $binds[':lim'] = max(1, min(50, $limit));
 
             $sql = 'SELECT p.place_type, p.place_id, COUNT(DISTINCT p.ticket_id) AS ticket_count,'
