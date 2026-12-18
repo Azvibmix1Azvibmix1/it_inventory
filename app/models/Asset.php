@@ -24,6 +24,12 @@ class Asset
   private function specAvailable(): bool
   {
     if ($this->specAvailable !== null) return $this->specAvailable;
+    // نجاح مؤكد سابقاً بنفس الجلسة (ساعة): تخطَّ فحصي INFORMATION_SCHEMA.
+    // الفشل/النقص ما ينحفظ، فيُعاد الفحص بالطلب التالي.
+    if (session_status() === PHP_SESSION_ACTIVE
+        && (time() - (int)($_SESSION['_asset_spec_available'] ?? 0)) < 3600) {
+      return $this->specAvailable = true;
+    }
     try {
       $this->db->query("SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.TABLES
                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'device_specs'");
@@ -33,7 +39,11 @@ class Asset
                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets'
                           AND COLUMN_NAME = 'spec_id'");
       $c = $this->db->single();
-      return $this->specAvailable = ($c && (int)$c->c > 0);
+      $this->specAvailable = ($c && (int)$c->c > 0);
+      if ($this->specAvailable && session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['_asset_spec_available'] = time();
+      }
+      return $this->specAvailable;
     } catch (Throwable $e) {
       return $this->specAvailable = false;
     }

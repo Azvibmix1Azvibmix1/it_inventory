@@ -17,6 +17,13 @@ class ActionLog
             return;
         }
         self::$schemaChecked = true;
+        // فحص المخطط (CREATE/SHOW/INFORMATION_SCHEMA) بكل طلب ثقيل على
+        // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
+        // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_actionlog_schema_checked'] ?? 0)) < 3600) {
+            return;
+        }
 
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `system_actions` (
@@ -68,6 +75,9 @@ class ActionLog
                     $this->db->query("ALTER TABLE `system_actions` ADD COLUMN `{$col}` {$def}");
                     $this->db->execute();
                 }
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_actionlog_schema_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[ActionLog::ensureTable] ' . $e->getMessage());

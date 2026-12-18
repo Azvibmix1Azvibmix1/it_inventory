@@ -28,6 +28,14 @@ class DeviceSpec
         if (self::$schemaChecked) {
             return;
         }
+        // فحص المخطط (CREATE/INFORMATION_SCHEMA ×24) بكل طلب ثقيل على
+        // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
+        // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_devicespec_schema_checked'] ?? 0)) < 3600) {
+            self::$schemaChecked = true;
+            return;
+        }
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `device_specs` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -50,14 +58,16 @@ class DeviceSpec
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            $this->addColumnIfMissing('assets', 'spec_id', 'INT UNSIGNED NULL');
+            // الكاش بس لو كل الأعمدة مؤكدة: جدول هدف ناقص أو فشل
+            // فحص ما ينحفظ نجاحاً، فيُعاد الفحص بالطلب التالي.
+            $columnsOk = $this->addColumnIfMissing('assets', 'spec_id', 'INT UNSIGNED NULL');
             foreach (self::SPEC_FIELDS as $f) {
                 $len = in_array($f, ['ram', 'storage', 'psu', 'network'], true) ? 100 : 190;
-                $this->addColumnIfMissing('assets', $f, "VARCHAR({$len}) NOT NULL DEFAULT ''");
+                $columnsOk = $this->addColumnIfMissing('assets', $f, "VARCHAR({$len}) NOT NULL DEFAULT ''") && $columnsOk;
             }
-            $this->addColumnIfMissing('lab_device_groups', 'spec_id', 'INT UNSIGNED NULL');
-            $this->addColumnIfMissing('classroom_items', 'spec_id', 'INT UNSIGNED NULL');
-            $this->addColumnIfMissing('classroom_items', 'spec_unlinked', 'TINYINT(1) NOT NULL DEFAULT 0');
+            $columnsOk = $this->addColumnIfMissing('lab_device_groups', 'spec_id', 'INT UNSIGNED NULL') && $columnsOk;
+            $columnsOk = $this->addColumnIfMissing('classroom_items', 'spec_id', 'INT UNSIGNED NULL') && $columnsOk;
+            $columnsOk = $this->addColumnIfMissing('classroom_items', 'spec_unlinked', 'TINYINT(1) NOT NULL DEFAULT 0') && $columnsOk;
             // لا نعلّم الفحص منجزاً إلا بعد نجاحه فعلاً: لو فشل إنشاء
             // الجدول (مثلاً بعد حذف يدوي) تُعاد المحاولة بالطلب التالي
             // بدل أن تفشل كل عمليات الكتالوج بصمت طوال الطلب.
@@ -65,6 +75,9 @@ class DeviceSpec
                 throw new RuntimeException('device_specs table missing after ensureSchema');
             }
             self::$schemaChecked = true;
+            if ($columnsOk && session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_devicespec_schema_checked'] = time();
+            }
         } catch (Throwable $e) {
             error_log('[DeviceSpec::ensureSchema] ' . $e->getMessage());
         }
@@ -95,19 +108,24 @@ class DeviceSpec
         }
     }
 
-    private function addColumnIfMissing(string $table, string $column, string $definition): void
+    /** true بس لو العمود مؤكد موجود (كان موجوداً أو أُضيف تواً) */
+    private function addColumnIfMissing(string $table, string $column, string $definition): bool
     {
         // معرفات DDL ما تنربط ب placeholders: قائمة بيضاء للجداول ونمط صارم للعمود والتعريف
         if (!in_array($table, ['assets', 'lab_device_groups', 'classroom_items'], true)
             || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column)
             || !preg_match("/^(INT UNSIGNED NULL|TINYINT\\(1\\) NOT NULL DEFAULT 0|VARCHAR\\(\\d+\\) NOT NULL DEFAULT '')$/", $definition)) {
-            return;
+            return false;
         }
-        if (!$this->tableExists($table) || $this->columnExists($table, $column)) {
-            return;
+        if (!$this->tableExists($table)) {
+            return false;
+        }
+        if ($this->columnExists($table, $column)) {
+            return true;
         }
         $this->db->query("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
         $this->db->execute();
+        return true;
     }
 
     /** تنظيف عام: مسافات موحدة وقيم placeholder فارغة */

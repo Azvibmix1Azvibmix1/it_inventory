@@ -25,6 +25,13 @@ class Lab
             return;
         }
         self::$schemaChecked = true;
+        // فحص المخطط (CREATE/SHOW/INFORMATION_SCHEMA) بكل طلب ثقيل على
+        // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
+        // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_lab_schema_checked'] ?? 0)) < 3600) {
+            return;
+        }
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `labs` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -69,6 +76,9 @@ class Lab
             if (!$this->db->single()) {
                 $this->db->query("ALTER TABLE `lab_device_groups` ADD COLUMN `spec_id` INT UNSIGNED NULL");
                 $this->db->execute();
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_lab_schema_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[Lab::ensureTables] ' . $e->getMessage());
