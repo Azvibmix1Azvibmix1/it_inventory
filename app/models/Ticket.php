@@ -542,16 +542,34 @@ class Ticket
      * بناء شرط نطاق المواقع والصلاحيات (RBAC) للتذاكر
      * يفترض وجود الجدول tickets بالاسم المستعار t والجدول assets بالاسم المستعار a
      */
+    private function departmentScopeSql(array &$binds, string $prefix): string
+    {
+        return function_exists('departmentTicketScopeSql')
+            ? departmentTicketScopeSql('t', $binds, $prefix, [
+                'ticket_places' => self::$hasTicketPlacesTable,
+                'lab_id' => self::$hasLabColumn,
+                'classroom_id' => self::$hasClassroomColumn,
+                'team' => true,
+                'source' => self::$hasReporterColumns,
+                'reporter' => self::$hasReporterColumns,
+                'beneficiary_id' => self::$hasBeneficiaryColumn,
+            ])
+            : '';
+    }
+
     private function buildRbacScopeSql(array &$binds, string $prefix = 'rb_t'): string
     {
+        // عزل مسؤول القاعات/المعامل يطبق دائماً، حتى لو نطاق مواقعه «الكل».
+        $departmentScope = $this->departmentScopeSql($binds, $prefix . '_dept');
+
         if (!function_exists('getAllowedLocationIds')) {
-            return '';
+            return $departmentScope;
         }
 
         $allowedLocs = getAllowedLocationIds();
-        // null => كل المواقع (all أو superadmin)
+        // null => كل المواقع (all أو superadmin)، مع بقاء عزل القسم
         if ($allowedLocs === null) {
-            return '';
+            return $departmentScope;
         }
 
         $uid = (int)($_SESSION['user_id'] ?? 0);
@@ -577,7 +595,7 @@ class Ticket
             $qrPool = (self::$hasReporterColumns && function_exists('can') && can('tickets.edit'))
                 ? " OR (t.assigned_to IS NULL AND t.reporter_email IS NOT NULL AND t.reporter_email <> '')"
                 : '';
-            return " AND ({$ownExpr}{$qrPool}) ";
+            return " AND ({$ownExpr}{$qrPool}) " . $departmentScope;
         }
 
         // [1,2,...] => نطاق مواقع محددة وفروعها: تذاكر أجهزة تلك المواقع
@@ -588,7 +606,7 @@ class Ticket
 
         return " AND (a.location_id IN ({$inList})"
             . ($placeScope !== '' ? " OR {$placeScope}" : '')
-            . " OR {$ownExpr}) ";
+            . " OR {$ownExpr}) " . $departmentScope;
     }
 
     /**
@@ -860,16 +878,19 @@ class Ticket
 
     public function getTicketsByUserId($user_id)
     {
+        $binds = [':uid' => (int)$user_id];
+        $departmentScope = $this->departmentScopeSql($binds, 'dept_by_user');
         $sql = $this->baseSelectSql() . "
             AND (
                 t.created_by = :uid
                 OR t.requested_for_user_id = :uid
                 OR t.assigned_to = :uid
             )
+            {$departmentScope}
             ORDER BY t.created_at DESC
         ";
         $this->db->query($sql);
-        $this->db->bind(':uid', (int)$user_id);
+        foreach ($binds as $k => $v) $this->db->bind($k, $v);
         return $this->db->resultSet();
     }
 
@@ -987,12 +1008,14 @@ class Ticket
     public function countSearchByUserId(int $userId, array $filters = []): int
     {
         $binds = [':uid' => $userId];
+        $departmentScope = $this->departmentScopeSql($binds, 'dept_count_user');
         $sql = "SELECT COUNT(DISTINCT t.id) AS cnt " . $this->baseFromSql() . "
             AND (
                 t.created_by = :uid
                 OR t.requested_for_user_id = :uid
                 OR t.assigned_to = :uid
             )
+            {$departmentScope}
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
 
@@ -1043,12 +1066,14 @@ class Ticket
     public function searchByUserIdPaged(int $userId, array $filters = [], int $limit = 15, int $offset = 0)
     {
         $binds = [':uid' => $userId];
+        $departmentScope = $this->departmentScopeSql($binds, 'dept_search_user');
         $sql = $this->baseSelectSql() . "
             AND (
                 t.created_by = :uid
                 OR t.requested_for_user_id = :uid
                 OR t.assigned_to = :uid
             )
+            {$departmentScope}
         ";
         $sql = $this->applyFiltersToSql($sql, $filters, $binds);
         $sql .= " ORDER BY t.created_at DESC";

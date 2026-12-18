@@ -1712,6 +1712,7 @@ return [
     'msg_ticket_incomplete' => 'بيانات غير مكتملة',
     'msg_ticket_no_perm_edit' => 'لا تملك صلاحية تعديل هذه التذكرة',
     'msg_ticket_no_perm_status_assign' => 'ليس لديك صلاحية تغيير حالة التذكرة أو إسنادها',
+    'msg_ticket_department_isolation' => 'هذه التذكرة تخص قسماً آخر، فلا يمكن إسنادها لمسؤول ذلك القسم',
     'msg_ticket_updated' => 'تم تحديث التذكرة بنجاح',
     'msg_ticket_update_error' => 'حدث خطأ أثناء التحديث',
     'msg_ticket_escalation_incomplete' => 'بيانات التصعيد غير مكتملة',

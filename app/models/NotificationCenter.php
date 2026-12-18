@@ -122,15 +122,40 @@ class NotificationCenter
             ];
             $warnThreshold = max(1, (int)floor(min($allSla) * 0.75)); // تنبيه عند 75% من وقت SLA
 
-            $selectPrio = $hasPrio ? "priority" : "'normal' AS priority";
-            $this->db->query("SELECT id, `{$titleCol}` AS subj, status, {$selectPrio}, created_at,
-                                     TIMESTAMPDIFF(HOUR, created_at, NOW()) AS elapsed_hours
-                              FROM tickets
-                              WHERE LOWER(COALESCE(status, '')) IN ('open', 'new', 'pending', 'in_progress', 'in progress', 'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل')
-                                AND TIMESTAMPDIFF(HOUR, created_at, NOW()) >= :warn_h
+            $selectPrio = $hasPrio ? "t.priority" : "'normal' AS priority";
+            $binds = [':warn_h' => $warnThreshold];
+            $hasTicketPlaces = false;
+            try {
+                $this->db->query("SHOW TABLES LIKE 'ticket_places'");
+                $hasTicketPlaces = (bool)$this->db->single();
+            } catch (Throwable $e) {
+                $hasTicketPlaces = false;
+            }
+            $departmentScope = function_exists('departmentTicketScopeSql')
+                ? departmentTicketScopeSql('t', $binds, 'dept_notify', [
+                    'ticket_places' => $hasTicketPlaces,
+                    'lab_id' => in_array('lab_id', $cols, true),
+                    'classroom_id' => in_array('classroom_id', $cols, true),
+                    'team' => in_array('team', $cols, true),
+                    'source' => in_array('source', $cols, true),
+                    'reporter' => in_array('reporter_email', $cols, true)
+                        && in_array('reporter_phone', $cols, true),
+                    'beneficiary_id' => in_array('beneficiary_id', $cols, true),
+                    'owner_columns' => array_values(array_intersect(
+                        ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
+                    )),
+                ]) : '';
+            $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status, {$selectPrio}, t.created_at,
+                                     TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours
+                              FROM tickets t
+                              WHERE LOWER(COALESCE(t.status, '')) IN ('open', 'new', 'pending', 'in_progress', 'in progress', 'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل')
+                                AND TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :warn_h
+                                {$departmentScope}
                               ORDER BY elapsed_hours DESC
                               LIMIT 100");
-            $this->db->bind(':warn_h', $warnThreshold);
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             $rows = $this->db->resultSet() ?: [];
 
             foreach ($rows as $t) {

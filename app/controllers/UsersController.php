@@ -23,6 +23,37 @@ class UsersController extends Controller
         }
     }
 
+    /** عزل تذاكر مسؤول القسم في عدّادات المستخدمين وبطاقتهم. */
+    private function departmentTicketScope($db, array &$binds, string $prefix): string
+    {
+        if (!function_exists('departmentScopeSection') || departmentScopeSection() === null
+            || !function_exists('departmentTicketScopeSql')) {
+            return '';
+        }
+        try {
+            $db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''),
+                $db->resultSet() ?: []);
+            $db->query("SHOW TABLES LIKE 'ticket_places'");
+            $hasPlaces = (bool)$db->single();
+        } catch (Throwable $e) {
+            return ' AND 1=0 ';
+        }
+        return departmentTicketScopeSql('t', $binds, $prefix, [
+            'ticket_places' => $hasPlaces,
+            'lab_id' => in_array('lab_id', $cols, true),
+            'classroom_id' => in_array('classroom_id', $cols, true),
+            'team' => in_array('team', $cols, true),
+            'source' => in_array('source', $cols, true),
+            'reporter' => in_array('reporter_email', $cols, true)
+                && in_array('reporter_phone', $cols, true),
+            'beneficiary_id' => in_array('beneficiary_id', $cols, true),
+            'owner_columns' => array_values(array_intersect(
+                ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
+            )),
+        ]);
+    }
+
     private function normalizedRole($role): string
     {
         $this->loadRolePermission();
@@ -273,10 +304,14 @@ class UsersController extends Controller
 
             $openTicketCounts = [];
             try {
-                $db->query("SELECT assigned_to AS uid, COUNT(*) AS cnt FROM tickets
-                            WHERE assigned_to IN ({$idsCsv})
-                              AND LOWER(COALESCE(status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
-                            GROUP BY assigned_to");
+                $binds = [];
+                $departmentScope = $this->departmentTicketScope($db, $binds, 'dept_users_list');
+                $db->query("SELECT t.assigned_to AS uid, COUNT(*) AS cnt FROM tickets t
+                            WHERE t.assigned_to IN ({$idsCsv})
+                              AND LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
+                              {$departmentScope}
+                            GROUP BY t.assigned_to");
+                foreach ($binds as $k => $v) $db->bind($k, $v);
                 foreach (($db->resultSet() ?: []) as $row) {
                     $openTicketCounts[(int)$row->uid] = (int)$row->cnt;
                 }
@@ -570,17 +605,21 @@ class UsersController extends Controller
         $ticketCounts = ['created' => 0, 'assigned' => 0, 'assigned_open' => 0];
         $tickets = [];
         try {
+            $binds = [];
+            $departmentScope = $this->departmentTicketScope($db, $binds, 'dept_user_counts');
             $db->query("SELECT
-                            SUM(CASE WHEN created_by = :uid1 THEN 1 ELSE 0 END) AS created_cnt,
-                            SUM(CASE WHEN assigned_to = :uid2 THEN 1 ELSE 0 END) AS assigned_cnt,
-                            SUM(CASE WHEN assigned_to = :uid3
-                                      AND LOWER(COALESCE(status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
+                            SUM(CASE WHEN t.created_by = :uid1 THEN 1 ELSE 0 END) AS created_cnt,
+                            SUM(CASE WHEN t.assigned_to = :uid2 THEN 1 ELSE 0 END) AS assigned_cnt,
+                            SUM(CASE WHEN t.assigned_to = :uid3
+                                      AND LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
                                      THEN 1 ELSE 0 END) AS assigned_open_cnt
-                        FROM tickets
-                        WHERE created_by = :uid4 OR assigned_to = :uid5 OR requested_for_user_id = :uid6");
+                        FROM tickets t
+                        WHERE (t.created_by = :uid4 OR t.assigned_to = :uid5 OR t.requested_for_user_id = :uid6)
+                        {$departmentScope}");
             foreach ([':uid1', ':uid2', ':uid3', ':uid4', ':uid5', ':uid6'] as $ph) {
                 $db->bind($ph, $id);
             }
+            foreach ($binds as $k => $v) $db->bind($k, $v);
             $tc = $db->single();
             $ticketCounts = [
                 'created'       => (int)($tc->created_cnt ?? 0),
@@ -589,15 +628,19 @@ class UsersController extends Controller
             ];
         } catch (Throwable $e) {}
         try {
-            $db->query("SELECT id, ticket_no, subject, status, priority, created_by, assigned_to,
-                               requested_for_user_id, created_at
-                        FROM tickets
-                        WHERE created_by = :uid1 OR assigned_to = :uid2 OR requested_for_user_id = :uid3
-                        ORDER BY created_at DESC, id DESC
+            $binds = [];
+            $departmentScope = $this->departmentTicketScope($db, $binds, 'dept_user_tickets');
+            $db->query("SELECT t.id, t.ticket_no, t.subject, t.status, t.priority, t.created_by, t.assigned_to,
+                               t.requested_for_user_id, t.created_at
+                        FROM tickets t
+                        WHERE (t.created_by = :uid1 OR t.assigned_to = :uid2 OR t.requested_for_user_id = :uid3)
+                        {$departmentScope}
+                        ORDER BY t.created_at DESC, t.id DESC
                         LIMIT 8");
             $db->bind(':uid1', $id);
             $db->bind(':uid2', $id);
             $db->bind(':uid3', $id);
+            foreach ($binds as $k => $v) $db->bind($k, $v);
             $tickets = $db->resultSet() ?: [];
         } catch (Throwable $e) {
             $tickets = [];

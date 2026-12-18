@@ -364,6 +364,12 @@ class ReportsController extends Controller
     /** المعامل المسجلة لمنتقي التقرير: id/الاسم/المقر/عدد الأجهزة */
     private function officialLabsPickerData(): array
     {
+        // منتقي المعامل لا يظهر إلا لمن يرى المعامل، ولا لمسؤول القاعات.
+        if ((function_exists('can') && !can('labs.view'))
+            || (function_exists('departmentScopeSection')
+                && departmentScopeSection() === 'classrooms')) {
+            return [];
+        }
         $labs = [];
         try {
             $labModel = $this->model('Lab');
@@ -436,7 +442,9 @@ class ReportsController extends Controller
      */
     private function officialClassroomsPickerData(): array
     {
-        if (function_exists('can') && !can('classrooms.view')) {
+        if ((function_exists('can') && !can('classrooms.view'))
+            || (function_exists('departmentScopeSection')
+                && departmentScopeSection() === 'labs')) {
             return [];
         }
         $rooms = [];
@@ -849,13 +857,17 @@ class ReportsController extends Controller
         $labs = $this->officialLabsPickerData();
         $classrooms = $this->officialClassroomsPickerData();
         $campuses = [];
-        try {
-            $labModel = $this->model('Lab');
-            if (method_exists($labModel, 'getCampuses')) {
-                $campuses = $labModel->getCampuses() ?: [];
+        if ((!function_exists('can') || can('labs.view'))
+            && !(function_exists('departmentScopeSection')
+                && departmentScopeSection() === 'classrooms')) {
+            try {
+                $labModel = $this->model('Lab');
+                if (method_exists($labModel, 'getCampuses')) {
+                    $campuses = $labModel->getCampuses() ?: [];
+                }
+            } catch (Throwable $e) {
+                $campuses = [];
             }
-        } catch (Throwable $e) {
-            $campuses = [];
         }
         // مقرات المعامل والقاعات معاً حتى يظهر مقر قاعة بلا معامل
         $campuses = $this->officialDedupeList(array_merge(

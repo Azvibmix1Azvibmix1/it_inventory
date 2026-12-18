@@ -1712,6 +1712,7 @@ return [
     'msg_ticket_incomplete' => 'Incomplete data',
     'msg_ticket_no_perm_edit' => 'You do not have permission to edit this ticket',
     'msg_ticket_no_perm_status_assign' => 'You do not have permission to change the ticket status or assign it',
+    'msg_ticket_department_isolation' => 'This ticket belongs to another department and cannot be assigned to that department manager',
     'msg_ticket_updated' => 'Ticket updated successfully',
     'msg_ticket_update_error' => 'An error occurred during the update',
     'msg_ticket_escalation_incomplete' => 'Escalation data is incomplete',
