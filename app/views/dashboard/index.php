@@ -1,4 +1,6 @@
+<?php if (function_exists('trap')) trap('40', 'dashboard view start'); ?>
 <?php require_once APPROOT . '/views/layouts/header.php'; ?>
+<?php if (function_exists('trap')) trap('41', 'dashboard after header'); ?>
 
 <?php
   $kpis          = $data['kpis'] ?? [];
@@ -20,7 +22,8 @@
   ][count($kpis)] ?? 'col-6 col-lg-3';
 ?>
 
-<div class="page-wrap">
+<div class="page-wrap"><?php if (function_exists('trap')) trap('42', 'dashboard page-wrap'); ?>
+
   <?php if (function_exists('flash')) { flash('access_denied'); } ?>
 
   <div class="page-head">
@@ -352,4 +355,5 @@
 </script>
 <?php endif; ?>
 
+<?php if (function_exists('trap')) trap('43', 'dashboard view end'); ?>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>
