@@ -260,6 +260,24 @@
     <?php endif; ?>
   </div>
 
+  <!-- سجل حركة النظام المصغر (لمن له صلاحية سجل الإجراءات فقط) -->
+  <?php if (isset($data['recent_activity']) && is_array($data['recent_activity'])): ?>
+  <div class="card mt-3">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-clock-history text-primary"></i>
+        <span><?= t('activity_recent') ?></span>
+      </div>
+      <a href="index.php?page=actions/index&view=timeline" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+        <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
+      </a>
+    </div>
+    <div class="card-body">
+      <?php $timelineRows = $data['recent_activity']; $timelineCompact = true; require APPROOT . '/views/actions/_timeline_items.php'; ?>
+    </div>
+  </div>
+  <?php endif; ?>
+
 </div>
 
 <?php if ($side && ($side['type'] ?? '') === 'chart'): ?>

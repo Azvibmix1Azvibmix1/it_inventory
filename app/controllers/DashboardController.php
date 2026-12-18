@@ -555,6 +555,46 @@ class DashboardController extends Controller
     return ['label' => $label, 'icon' => $icon, 'url' => $url, 'primary' => $primary];
   }
 
+  /**
+   * آخر الحركات لبطاقة «سجل حركة النظام» المصغرة.
+   * نفس صلاحية صفحة الإجراءات (reports.actions) ونفس نطاقها حرفياً
+   * (مواقع + عزل قسم عبر activityScopeRows)؛ بلا الصلاحية لا بطاقة.
+   */
+  private function recentActivity(): ?array
+  {
+    if (!$this->can('reports.actions')
+        || !function_exists('activityScopeRows')) {
+      return null;
+    }
+    $model = $this->loadModel('ActionLog');
+    if (!$model || !method_exists($model, 'getFilteredActions')) {
+      return null;
+    }
+    $allowed = function_exists('getAllowedLocationIds')
+      ? getAllowedLocationIds() : null;
+    $cleanLocIds = is_array($allowed)
+      ? array_values(array_unique(array_filter(
+          array_map('intval', $allowed), fn($v) => $v > 0)))
+      : null;
+    // نفس اشتقاق دور النموذج بصفحة الإجراءات
+    if (function_exists('isSuperAdmin') && isSuperAdmin()) {
+      $modelRole = 'super_admin';
+    } elseif ($cleanLocIds === null || !empty($cleanLocIds)) {
+      $modelRole = 'manager';
+    } else {
+      $modelRole = 'employee';
+    }
+    try {
+      $rows = $model->getFilteredActions(
+        ['limit' => 500], $modelRole, $this->uid) ?: [];
+    } catch (Throwable $e) {
+      error_log('[DashboardController::recentActivity] ' . $e->getMessage());
+      return null;
+    }
+    $rows = activityScopeRows($rows, $this->uid, $cleanLocIds);
+    return array_slice($rows, 0, 6);
+  }
+
   public function index()
   {
     $profile = $this->profile();
@@ -969,6 +1009,7 @@ class DashboardController extends Controller
       'can_view_tickets' => $this->can('tickets.view'),
       'can_view_parts' => $this->can('spare_parts.view'),
       'can_view_users' => $this->can('users.view'),
+      'recent_activity' => $this->recentActivity(),
     ];
 
     $this->view('dashboard/index', $data);
