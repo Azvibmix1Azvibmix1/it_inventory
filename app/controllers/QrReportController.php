@@ -162,6 +162,25 @@ class QrReportController extends Controller
                 ]));
                 return;
             }
+            // وضع التجربة دخول مباشر بدون رمز، فهو أكثر نقطة مكشوفة:
+            // حدّ دخول قبل إنشاء أي سجل مستفيد/مبلّغ. سخي لشبكة قاعة
+            // مشتركة (30 دخولاً بالساعة من العنوان) و10 لنفس الرقم،
+            // والجلسة نفسها تعيش 8 ساعات فالدخول المتكرر مو طبيعي.
+            if (function_exists('rateLimitHit')) {
+                $byIp = rateLimitHit('qr_demo_ip', QrReporter::clientIp(), 30, 3600);
+                $byNumber = $byIp['allowed']
+                    ? rateLimitHit('qr_demo_number', $email, 10, 3600)
+                    : $byIp;
+                if (!$byNumber['allowed']) {
+                    $this->render($this->pageData($room, 'email', [
+                        'email' => $email,
+                        'error' => t('qr_msg_rate_limited', [
+                            'minutes' => rateLimitRetryMinutes((int)$byNumber['retry_after']),
+                        ]),
+                    ]));
+                    return;
+                }
+            }
             // وضع تجربة للعرض: بدون رسالة وبدون رمز، دخول مباشر لصفحة التذاكر
             $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
             $beneficiary = $this->beneficiaryModel->enterFromQr($email, '', $name, (int)$room->id);
@@ -295,8 +314,33 @@ class QrReportController extends Controller
             return;
         }
 
+        // حدّ فشل التحقق عبر الرموز المتعاقبة: كل رمز جديد كان
+        // يصفّر عدّاد محاولاته الخمس، فنجمع الفشل على البريد
+        // والعنوان بنافذة 15 دقيقة فوق حدّ الرمز الواحد الموجود.
+        if (function_exists('rateLimitStatus')) {
+            $failStatus = rateLimitStatus('qr_verify_fail_email', $email, 15, 900);
+            if ($failStatus['allowed']) {
+                $failStatus = rateLimitStatus('qr_verify_fail_ip', QrReporter::clientIp(), 30, 900);
+            }
+            if (!$failStatus['allowed']) {
+                unset($_SESSION['qr_pending']);
+                $this->render($this->pageData($room, 'email', [
+                    'email' => $email,
+                    'error' => t('qr_msg_rate_limited', [
+                        'minutes' => rateLimitRetryMinutes((int)$failStatus['retry_after']),
+                    ]),
+                ]));
+                return;
+            }
+        }
+
         $error = $this->reporterModel->verifyCode($email, $code);
         if ($error !== '') {
+            if (function_exists('rateLimitHit')
+                && in_array($error, ['qr_msg_code_wrong', 'qr_msg_code_locked'], true)) {
+                rateLimitHit('qr_verify_fail_email', $email, 15, 900);
+                rateLimitHit('qr_verify_fail_ip', QrReporter::clientIp(), 30, 900);
+            }
             $step = $error === 'qr_msg_code_wrong' ? 'code' : 'email';
             if ($step === 'email') {
                 unset($_SESSION['qr_pending']);
@@ -377,6 +421,24 @@ class QrReportController extends Controller
         if ($this->beneficiaryModel->isBlocked($wa, $em)) {
             $this->renderBlocked($room);
             return;
+        }
+
+        // إغراق البلاغات والصور: 10 بلاغات بالساعة للمبلّغ الواحد
+        // و30 من العنوان (قاعة كاملة على شبكة واحدة ما تنحجب)
+        if (function_exists('rateLimitHit')) {
+            $byReporter = rateLimitHit('qr_ticket_reporter', (string)$reporter['email'], 10, 3600);
+            $byIp = $byReporter['allowed']
+                ? rateLimitHit('qr_ticket_ip', QrReporter::clientIp(), 30, 3600)
+                : $byReporter;
+            if (!$byIp['allowed']) {
+                $this->render($this->pageData($room, 'tickets', [
+                    'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                    'error' => t('qr_msg_rate_limited', [
+                        'minutes' => rateLimitRetryMinutes((int)$byIp['retry_after']),
+                    ]),
+                ]));
+                return;
+            }
         }
 
         $problem = (string)($_POST['problem'] ?? '');

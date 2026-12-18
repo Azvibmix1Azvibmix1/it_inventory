@@ -54,9 +54,51 @@ class AuthController extends Controller
         `attempts` INT NOT NULL DEFAULT 0,
         `locked_until` DATETIME NULL,
         `last_attempt_at` DATETIME NULL,
+        `lock_count` INT NOT NULL DEFAULT 0,
+        `last_locked_at` DATETIME NULL,
         UNIQUE KEY `uq_email_ip` (`email`, `ip_address`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $db->execute();
+    // أعمدة التدرّج للجداول الموجودة من قبل، بدون كسرها
+    foreach (['lock_count' => 'INT NOT NULL DEFAULT 0', 'last_locked_at' => 'DATETIME NULL'] as $col => $def) {
+      $db->query("SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'login_attempts' AND COLUMN_NAME = :c");
+      $db->bind(':c', $col);
+      if ((int)($db->single()->cnt ?? 0) === 0) {
+        $db->query("ALTER TABLE `login_attempts` ADD COLUMN `{$col}` {$def}");
+        $db->execute();
+      }
+    }
+  }
+
+  /**
+   * مدة القفل المتدرجة: كل قفل متكرر خلال 24 ساعة يضاعف المدة
+   * (حتى 8 أضعاف وبحد أقصى 4 ساعات). المشرف العام ما يتدرج عليه
+   * القفل أبداً: يبقى على مدة الإعدادات الأساسية ومن نفس العنوان
+   * بس، فما ينقفل برا حسابه نهائياً ولا من عنوان ثاني.
+   */
+  private function progressiveLockMinutes(int $baseMinutes, int $previousLocks, bool $isSuperAdmin): int
+  {
+    if ($isSuperAdmin || $previousLocks <= 0) {
+      return $baseMinutes;
+    }
+    $multiplier = min(8, 2 ** min(3, $previousLocks));
+    return min(240, $baseMinutes * $multiplier);
+  }
+
+  private function emailIsSuperAdmin($db, string $emailKey): bool
+  {
+    try {
+      $db->query("SELECT role FROM users WHERE email = :email LIMIT 1");
+      $db->bind(':email', $emailKey);
+      $row = $db->single();
+      $role = function_exists('normalizeRole')
+        ? normalizeRole($row->role ?? '')
+        : mb_strtolower(trim((string)($row->role ?? '')));
+      return in_array($role, ['super_admin', 'superadmin'], true);
+    } catch (Throwable $e) {
+      return false;
+    }
   }
 
   /** الدقائق المتبقية للقفل، أو 0 إن لم يكن مقفلاً */
@@ -64,6 +106,16 @@ class AuthController extends Controller
   {
     [$max] = $this->lockoutSettings();
     if ($max <= 0 || $email === '') return 0;
+    // رشّ كلمات مرور على حسابات كثيرة من عنوان واحد: 100 فشل
+    // بـ15 دقيقة من نفس العنوان يوقف محاولاته لباقي النافذة.
+    // الحد عالي عمداً عشان شبكة الجامعة المشتركة (NAT) ما تنقفل
+    // من أخطاء موظفين عاديين بنفس الصباح.
+    if (function_exists('rateLimitStatus')) {
+      $ipStatus = rateLimitStatus('login_ip_fail', $this->clientIp(), 100, 900);
+      if (!$ipStatus['allowed']) {
+        return rateLimitRetryMinutes((int)$ipStatus['retry_after']);
+      }
+    }
     try {
       $db = new Database();
       $this->ensureLoginAttemptsTable($db);
@@ -87,50 +139,73 @@ class AuthController extends Controller
   {
     [$max, $minutes] = $this->lockoutSettings();
     if ($max <= 0 || $email === '') return;
+    // عدّاد الرشّ من العنوان (يشمل الحسابات غير الموجودة)
+    if (function_exists('rateLimitHit')) {
+      rateLimitHit('login_ip_fail', $this->clientIp(), 100, 900);
+    }
     try {
       $db = new Database();
       $this->ensureLoginAttemptsTable($db);
       $emailKey = mb_strtolower($email);
       $ip = $this->clientIp();
 
-      $db->query("SELECT attempts FROM login_attempts WHERE email = :email AND ip_address = :ip LIMIT 1");
+      // زيادة ذرّية واحدة بدل قراءة-ثم-كتابة تتسابق مع طلبات متوازية.
+      // محاولات أقدم من ساعة بدون قفل تُنسى، فالخطأ المتقطع عبر أيام
+      // ما يجمع لقفل، والقفل المنتهي ينمسح مع أول محاولة بعده.
+      $db->query("INSERT INTO login_attempts (email, ip_address, attempts, locked_until, last_attempt_at)
+                  VALUES (:email, :ip, 1, NULL, NOW())
+                  ON DUPLICATE KEY UPDATE
+                    attempts = IF(last_attempt_at IS NOT NULL
+                                  AND last_attempt_at < DATE_SUB(NOW(), INTERVAL 60 MINUTE)
+                                  AND (locked_until IS NULL OR locked_until < NOW()),
+                                  1, attempts + 1),
+                    locked_until = IF(locked_until IS NOT NULL AND locked_until < NOW(), NULL, locked_until),
+                    last_attempt_at = NOW()");
+      $db->bind(':email', $emailKey);
+      $db->bind(':ip', $ip);
+      $db->execute();
+
+      $db->query("SELECT attempts, lock_count, last_locked_at FROM login_attempts
+                  WHERE email = :email AND ip_address = :ip LIMIT 1");
       $db->bind(':email', $emailKey);
       $db->bind(':ip', $ip);
       $row = $db->single();
-      $attempts = ($row ? (int)$row->attempts : 0) + 1;
+      $attempts = $row ? (int)$row->attempts : 1;
+      if ($attempts < $max) return;
 
-      if ($attempts >= $max) {
-        $lockedUntil = date('Y-m-d H:i:s', time() + $minutes * 60);
-        $db->query("INSERT INTO login_attempts (email, ip_address, attempts, locked_until, last_attempt_at)
-                    VALUES (:email, :ip, 0, :locked, NOW())
-                    ON DUPLICATE KEY UPDATE attempts = 0, locked_until = :locked2, last_attempt_at = NOW()");
-        $db->bind(':email', $emailKey);
-        $db->bind(':ip', $ip);
-        $db->bind(':locked', $lockedUntil);
-        $db->bind(':locked2', $lockedUntil);
-        $db->execute();
+      // التدرّج ينسى بعد 24 ساعة بدون قفل جديد
+      $previousLocks = 0;
+      if ($row && !empty($row->last_locked_at)
+          && strtotime((string)$row->last_locked_at) > time() - 86400) {
+        $previousLocks = (int)$row->lock_count;
+      }
+      $lockMinutes = $this->progressiveLockMinutes(
+        $minutes,
+        $previousLocks,
+        $this->emailIsSuperAdmin($db, $emailKey)
+      );
+      $lockedUntil = date('Y-m-d H:i:s', time() + $lockMinutes * 60);
+      $db->query("UPDATE login_attempts
+                  SET attempts = 0, locked_until = :locked,
+                      lock_count = :locks, last_locked_at = NOW(), last_attempt_at = NOW()
+                  WHERE email = :email AND ip_address = :ip");
+      $db->bind(':locked', $lockedUntil);
+      $db->bind(':locks', $previousLocks + 1);
+      $db->bind(':email', $emailKey);
+      $db->bind(':ip', $ip);
+      $db->execute();
 
-        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
-          require_once APPROOT . '/models/ActionLog.php';
-        }
-        if (class_exists('ActionLog')) {
-          ActionLog::record([
-            'module'      => 'users',
-            'action_type' => 'update',
-            'item_id'     => 0,
-            'item_name'   => 'قفل محاولات الدخول',
-            'note'        => 'وقفنا محاولات الدخول مؤقتاً (' . $minutes . ' دقيقة) للبريد: ' . $emailKey . ' من العنوان: ' . $ip,
-          ]);
-        }
-      } else {
-        $db->query("INSERT INTO login_attempts (email, ip_address, attempts, locked_until, last_attempt_at)
-                    VALUES (:email, :ip, :attempts, NULL, NOW())
-                    ON DUPLICATE KEY UPDATE attempts = :attempts2, last_attempt_at = NOW()");
-        $db->bind(':email', $emailKey);
-        $db->bind(':ip', $ip);
-        $db->bind(':attempts', $attempts);
-        $db->bind(':attempts2', $attempts);
-        $db->execute();
+      if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+        require_once APPROOT . '/models/ActionLog.php';
+      }
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module'      => 'users',
+          'action_type' => 'update',
+          'item_id'     => 0,
+          'item_name'   => 'قفل محاولات الدخول',
+          'note'        => 'وقفنا محاولات الدخول مؤقتاً (' . $lockMinutes . ' دقيقة) للبريد: ' . $emailKey . ' من العنوان: ' . $ip,
+        ]);
       }
     } catch (Throwable $e) {
       error_log('[AuthController::recordFailedLogin] ' . $e->getMessage());
@@ -232,14 +307,9 @@ class AuthController extends Controller
         return;
       }
 
-      if ($data['email_err'] === '' && method_exists($this->userModel, 'findUserByEmail')) {
-        if (!$this->userModel->findUserByEmail($data['email'])) {
-          $data['email_err'] = t('msg_auth_email_not_registered');
-          if ($data['password'] !== '') {
-            $this->recordFailedLogin($data['email']);
-          }
-        }
-      }
+      // ما نميّز «البريد مو مسجل» عن «كلمة المرور غلط»: التمييز
+      // يخلّي أي أحد يجمع قائمة بريد الموظفين من صفحة الدخول.
+      // الفشل ينحسب بنفس الطريقة للحساب الموجود وغير الموجود.
 
       if ($data['email_err'] === '' && $data['password_err'] === '') {
         $loggedInUser = $this->userModel->login($data['email'], $data['password']);
@@ -275,7 +345,7 @@ class AuthController extends Controller
         $lockedNow = $this->lockoutRemainingMinutes($data['email']);
         $data['password_err'] = $lockedNow > 0
           ? t('msg_auth_locked', ['minutes' => $lockedNow])
-          : t('msg_auth_password_wrong');
+          : t('msg_auth_credentials_wrong');
       }
 
       $this->viewLogin($data);
@@ -358,6 +428,22 @@ class AuthController extends Controller
         $data['password_err'] !== '' ||
         $data['confirm_password_err'] !== ''
       );
+
+      if (!$hasErr && function_exists('rateLimitHit')) {
+        // طلبات تسجيل معلقة بلا حد = إغراق قائمة الموافقة + كلفة
+        // تجزئة لكل طلب. الحد قبل التجزئة، وسخي لشبكة مشتركة:
+        // 20 طلباً بالساعة من العنوان، و3 لنفس البريد.
+        $byIp = rateLimitHit('register_ip', $this->clientIp(), 20, 3600);
+        $byEmail = $byIp['allowed']
+          ? rateLimitHit('register_email', mb_strtolower($data['email']), 3, 3600)
+          : $byIp;
+        if (!$byEmail['allowed']) {
+          $data['email_err'] = t('msg_rate_limited', [
+            'minutes' => rateLimitRetryMinutes((int)$byEmail['retry_after']),
+          ]);
+          $hasErr = true;
+        }
+      }
 
       if (!$hasErr) {
         $saveData = [

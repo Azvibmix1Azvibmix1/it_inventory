@@ -978,6 +978,19 @@ class UsersController extends Controller
             exit;
         }
 
+        // جلسة مسؤول مخترقة ما تعيد تعيين كلمات مرور الكل بحلقة:
+        // 20 إعادة تعيين بالساعة للمسؤول الواحد تكفي الشغل الطبيعي
+        if (function_exists('rateLimitHit')) {
+            $rateResult = rateLimitHit('admin_password_reset', rateLimitActorKey(), 20, 3600);
+            if (!$rateResult['allowed']) {
+                flash('user_message', t('msg_rate_limited', [
+                    'minutes' => rateLimitRetryMinutes((int)$rateResult['retry_after']),
+                ]), 'alert alert-danger');
+                redirect($returnUrl);
+                exit;
+            }
+        }
+
         $hash = password_hash($password, PASSWORD_DEFAULT);
         if ($hash === false || !$this->userModel->resetPassword($id, $hash)) {
             flash('user_message', t('msg_user_password_reset_failed'), 'alert alert-danger');

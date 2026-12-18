@@ -67,13 +67,41 @@ class User
         $this->db->bind(':email', $email);
         $row = $this->db->single();
 
-        if (!$row) return false;
+        if (!$row) {
+            // تحقق وهمي بنفس كلفة bcrypt عشان زمن الرد ما يفضح
+            // هل البريد مسجل أو لا (النتيجة تُهمل دائماً)
+            password_verify((string)$password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30qvAtA.ztMG');
+            return false;
+        }
+
+        // كلمة المرور أولاً، وبعدها حالة الحساب: قبل كذا كان الحساب
+        // المعلق/الموقف ينكشف لأي أحد يعرف البريد بدون كلمة مرور
+        $stored = (string)($row->password ?? '');
+        $isHash = $stored !== '' && password_get_info($stored)['algo'] !== null;
+        $passwordOk = $isHash
+            ? password_verify((string)$password, $stored)
+            : ($stored !== '' && hash_equals($stored, (string)$password));
+        if (!$passwordOk) return false;
+
+        // ترقية التجزئة عند الحاجة: قيمة قديمة نصية أو خوارزمية/كلفة
+        // أقدم من PASSWORD_DEFAULT الحالي تنعاد تجزئتها بصمت بعد نجاح
+        // التحقق، فما يبقى نص صريح ولا تجزئة ضعيفة بالجدول
+        if (!$isHash || password_needs_rehash($stored, PASSWORD_DEFAULT)) {
+            try {
+                $this->db->query('UPDATE users SET password = :password WHERE id = :id');
+                $this->db->bind(':password', password_hash((string)$password, PASSWORD_DEFAULT));
+                $this->db->bind(':id', (int)$row->id);
+                $this->db->execute();
+            } catch (Throwable $e) {
+                error_log('[User::login rehash] ' . $e->getMessage());
+            }
+        }
 
         $active = isset($row->is_active) ? (int)$row->is_active : 1;
         if ($active === 2) return 'pending';
         if ($active !== 1) return 'inactive';
 
-        return password_verify($password, $row->password) ? $row : false;
+        return $row;
     }
 
     // جلب طلبات التسجيل المعلقة

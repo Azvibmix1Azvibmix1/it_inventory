@@ -122,10 +122,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
               <td><?= htmlspecialchars((string)($sv->comment ?: '—'), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-muted" dir="ltr"><?= htmlspecialchars((string)($sv->submitted_at ?: $sv->sent_at), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-center">
-                <a href="index.php?page=surveys/rate&token=<?= urlencode((string)$sv->token) ?>"
-                   target="_blank" class="btn btn-sm btn-light border" title="<?= t('surveys_open_rate_page') ?>">
-                  <i class="bi bi-box-arrow-up-right"></i>
-                </a>
+                <span class="text-muted">—</span>
               </td>
             </tr>
           <?php } ?>

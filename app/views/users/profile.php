@@ -82,12 +82,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
   $lang      = in_array($_POST['lang'] ?? 'ar', ['ar', 'en'], true) ? $_POST['lang'] : 'ar';
   $dark_mode = isset($_POST['dark_mode']) ? 1 : 0;
   $newPass   = (string)($_POST['new_password'] ?? '');
+  $currentPass = (string)($_POST['current_password'] ?? '');
+
+  // تغيير كلمة المرور يحتاج الحالية: جلسة مسروقة ما تكفي وحدها
+  // لقلب الحساب. والحدّ يوقف تخمين الحالية من نفس الجلسة.
+  if ($newPass !== '') {
+    if (function_exists('rateLimitHit')) {
+      $rateResult = rateLimitHit('profile_password_change', 'user:' . $user_id, 10, 3600);
+      if (!$rateResult['allowed']) {
+        $errors[] = t('msg_rate_limited', [
+          'minutes' => rateLimitRetryMinutes((int)$rateResult['retry_after']),
+        ]);
+      }
+    }
+    if (empty($errors)) {
+      $storedPass = (string)($user['password'] ?? '');
+      $isHash = $storedPass !== '' && password_get_info($storedPass)['algo'] !== null;
+      $currentOk = $isHash
+        ? password_verify($currentPass, $storedPass)
+        : ($storedPass !== '' && hash_equals($storedPass, $currentPass));
+      if (!$currentOk) {
+        $errors[] = t('users_profile_current_password_wrong');
+      }
+    }
+  }
 
   $oldAvatar   = (string)($user['avatar'] ?? 'default.png');
   $avatar_path = $oldAvatar !== '' ? $oldAvatar : 'default.png';
 
-  // التحقق من رفع صورة جديدة
-  if (isset($_FILES['avatar']) && $_FILES['avatar']['error'] !== UPLOAD_ERR_NO_FILE) {
+  // التحقق من رفع صورة جديدة (ما نلمس الملفات لو فيه خطأ سابق،
+  // عشان ما تنحذف الصورة القديمة ويفشل الحفظ بعدها)
+  if (empty($errors) && isset($_FILES['avatar']) && $_FILES['avatar']['error'] !== UPLOAD_ERR_NO_FILE) {
     $upErr = (int)$_FILES['avatar']['error'];
 
     if ($upErr !== UPLOAD_ERR_OK) {
@@ -396,6 +421,12 @@ if (defined('APPROOT')) {
             </div>
 
             <div class="row g-3 align-items-center">
+              <div class="col-12 col-md-6">
+                <label class="form-label fw-bold"><?= t('users_current_password') ?></label>
+                <input type="password" name="current_password" class="form-control input-soft ltr-input"
+                       autocomplete="current-password">
+                <div class="help"><?= t('users_profile_current_password_help') ?></div>
+              </div>
               <div class="col-12 col-md-6">
                 <label class="form-label fw-bold"><?= t('users_new_password') ?></label>
                 <input type="password" name="new_password" class="form-control input-soft ltr-input"
