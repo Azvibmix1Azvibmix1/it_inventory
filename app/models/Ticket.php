@@ -24,6 +24,23 @@ class Ticket
     {
         if (self::$placeSchemaChecked) return;
         self::$placeSchemaChecked = true;
+        // فحص المخطط (SHOW/ALTER/CREATE) بكل طلب ثقيل على الاستضافة
+        // المشتركة: بعد نجاحه مرة، استعد أعلامه من الجلسة ساعة كاملة.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $schemaCache = $_SESSION['_ticket_place_schema'] ?? null;
+            if (is_array($schemaCache)
+                && (time() - (int)($schemaCache['ts'] ?? 0)) < 3600
+                && isset($schemaCache['flags']) && is_array($schemaCache['flags'])) {
+                self::$hasLabColumn = !empty($schemaCache['flags']['lab']);
+                self::$hasClassroomColumn = !empty($schemaCache['flags']['classroom']);
+                self::$hasLabsTable = !empty($schemaCache['flags']['labs']);
+                self::$hasClassroomsTable = !empty($schemaCache['flags']['classrooms']);
+                self::$hasTicketPlacesTable = !empty($schemaCache['flags']['places']);
+                self::$hasReporterColumns = !empty($schemaCache['flags']['reporter']);
+                self::$hasBeneficiaryColumn = !empty($schemaCache['flags']['beneficiary']);
+                return;
+            }
+        }
         try {
             $this->db->query("SHOW COLUMNS FROM `tickets`");
             $cols = array_map(fn($r) => (string)($r->Field ?? ''), $this->db->resultSet() ?: []);
@@ -69,6 +86,20 @@ class Ticket
                 if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_reporter_email` (`reporter_email`)"); $this->db->execute(); }
             }
             $this->ensureTicketPlacesTable();
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_ticket_place_schema'] = [
+                    'ts' => time(),
+                    'flags' => [
+                        'lab' => self::$hasLabColumn,
+                        'classroom' => self::$hasClassroomColumn,
+                        'labs' => self::$hasLabsTable,
+                        'classrooms' => self::$hasClassroomsTable,
+                        'places' => self::$hasTicketPlacesTable,
+                        'reporter' => self::$hasReporterColumns,
+                        'beneficiary' => self::$hasBeneficiaryColumn,
+                    ],
+                ];
+            }
         } catch (Throwable $e) {
             error_log('[Ticket::ensurePlaceColumns] ' . $e->getMessage());
         }
