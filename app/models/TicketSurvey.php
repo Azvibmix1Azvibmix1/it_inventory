@@ -44,9 +44,10 @@ class TicketSurvey
         }
 
         // التأكد من عدم إرسال استبيان مكرر لنفس التذكرة
+        // (التوكن محفوظ مهشّماً، فما نقدر نرجّع نصه الأصلي)
         $existing = $this->getByTicketId($ticketId);
         if ($existing) {
-            return ['ok' => true, 'token' => $existing->token, 'message' => 'الاستبيان اننشئ من قبل'];
+            return ['ok' => true, 'token' => '', 'message' => 'الاستبيان اننشئ من قبل'];
         }
 
         // جلب بيانات التذكرة وصاحبها بمرونة حسب أعمدة جدول tickets
@@ -57,10 +58,12 @@ class TicketSurvey
 
         $token = bin2hex(random_bytes(24));
 
+        // ينحفظ SHA-256 للتوكن بس (64 حرفاً، نفس عمود الجدول):
+        // تسريب الجدول ما يعطي روابط تقييم جاهزة للاستخدام
         $this->db->query("INSERT INTO ticket_surveys (ticket_id, token, user_id, recipient_email)
                           VALUES (:tid, :tok, :uid, :email)");
         $this->db->bind(':tid', $ticketId);
-        $this->db->bind(':tok', $token);
+        $this->db->bind(':tok', hash('sha256', $token));
         $this->db->bind(':uid', $ticketInfo['user_id'] ?: null);
         $this->db->bind(':email', $ticketInfo['email'] ?: null);
         $this->db->execute();
@@ -97,13 +100,41 @@ class TicketSurvey
             $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
             $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
 
-            $this->db->query("SELECT s.*, t.`{$titleCol}` AS ticket_subject, u.name AS user_name
-                              FROM ticket_surveys s
-                              LEFT JOIN tickets t ON s.ticket_id = t.id
-                              LEFT JOIN users u ON s.user_id = u.id
-                              WHERE s.token = :tok LIMIT 1");
+            $select = "SELECT s.*, t.`{$titleCol}` AS ticket_subject, u.name AS user_name
+                       FROM ticket_surveys s
+                       LEFT JOIN tickets t ON s.ticket_id = t.id
+                       LEFT JOIN users u ON s.user_id = u.id
+                       WHERE s.token = :tok LIMIT 1";
+
+            // الصيغة الحالية: التوكن مهشّم SHA-256 بالجدول
+            $this->db->query($select);
+            $this->db->bind(':tok', hash('sha256', $token));
+            $row = $this->db->single();
+            if ($row) {
+                return $row;
+            }
+
+            // روابط قديمة قبل التجزئة: التوكن كان نصياً. نقارن
+            // بزمن ثابت ونرقّي الصف للصيغة المهشّمة فوراً، فالرابط
+            // القديم يبقى شغال ولا يبقى نص صريح بالجدول.
+            if (!preg_match('/^[a-f0-9]{48}$/', $token)) {
+                return null; // تقديم الهاش نفسه كتوكن ما يمشي
+            }
+            $this->db->query($select);
             $this->db->bind(':tok', $token);
-            return $this->db->single();
+            $legacy = $this->db->single();
+            if ($legacy && hash_equals((string)$legacy->token, $token)) {
+                try {
+                    $this->db->query("UPDATE ticket_surveys SET token = :tok WHERE id = :id");
+                    $this->db->bind(':tok', hash('sha256', $token));
+                    $this->db->bind(':id', (int)$legacy->id);
+                    $this->db->execute();
+                } catch (Throwable $e) {
+                    error_log('[TicketSurvey::getByToken upgrade] ' . $e->getMessage());
+                }
+                return $legacy;
+            }
+            return null;
         } catch (Throwable $e) {
             return null;
         }
@@ -169,6 +200,9 @@ class TicketSurvey
                 $this->db->bind($k, $v);
             }
             $rows = $this->db->resultSet() ?: [];
+            foreach ($rows as $r) {
+                $r->token = ''; // الهاش ما يطلع للواجهة أبداً
+            }
         } catch (Throwable $e) {}
 
         $totalSent      = count($rows);

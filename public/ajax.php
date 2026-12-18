@@ -5,6 +5,7 @@ require_once '../app/helpers/session_helper.php';
 require_once '../app/helpers/url_helper.php';
 require_once '../app/libraries/Database.php';
 if (!defined('APPROOT')) define('APPROOT', dirname(__DIR__) . '/app');
+require_once '../app/helpers/rate_limit_helper.php';
 require_once '../app/helpers/rbac_helper.php';
 require_once '../app/helpers/department_scope_helper.php';
 
@@ -27,6 +28,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST'
     http_response_code(403);
     echo "<div class='list-group-item text-danger'>الطلب مو صالح، حدّث الصفحة وحاول مرة ثانية</div>";
     exit;
+}
+
+// بحث سريع بلا حد يتحول لحلقة استعلامات: 240 طلباً بالدقيقة للمستخدم
+if (function_exists('rateLimitHit')) {
+    $rateResult = rateLimitHit('search_ajax', rateLimitActorKey(), 240, 60);
+    if (!$rateResult['allowed']) {
+        http_response_code(429);
+        header('Retry-After: ' . max(1, (int)$rateResult['retry_after']));
+        echo "<div class='list-group-item text-muted'>طلبات بحث كثيرة، انتظر شوي وحاول مرة ثانية</div>";
+        exit;
+    }
 }
 
 if (isset($_POST['query'])) {

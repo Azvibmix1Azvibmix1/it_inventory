@@ -53,6 +53,7 @@ class SurveysController extends Controller
         $this->view('surveys/rate', [
             'invalid'     => false,
             'survey'      => $survey,
+            'token'       => $token,
             'preselected' => $preselected,
             'saved'       => false,
         ]);
@@ -75,11 +76,33 @@ class SurveysController extends Controller
         $rating  = (int)($_POST['rating'] ?? 0);
         $comment = trim((string)($_POST['comment'] ?? ''));
 
+        // رابط عام بدون حساب: حدّ إرسال لكل رابط وعنوان عشان
+        // ما يتحول التقييم لحلقة كتابة (10 بالساعة للرابط الواحد)
+        if (function_exists('rateLimitHit')) {
+            $byToken = rateLimitHit('survey_submit_token', hash('sha256', $token), 10, 3600);
+            $byIp = $byToken['allowed']
+                ? rateLimitHit('survey_submit_ip', rateLimitClientIp(), 60, 3600)
+                : $byToken;
+            if (!$byIp['allowed']) {
+                $survey = $this->surveyModel->getByToken($token);
+                $this->view('surveys/rate', [
+                    'invalid' => !$survey,
+                    'survey'  => $survey,
+                    'token'   => $token,
+                    'error'   => t('msg_rate_limited', [
+                        'minutes' => rateLimitRetryMinutes((int)$byIp['retry_after']),
+                    ]),
+                ]);
+                return;
+            }
+        }
+
         $survey = $this->surveyModel->getByToken($token);
         if (!$survey || $rating < 1 || $rating > 5) {
             $this->view('surveys/rate', [
                 'invalid' => !$survey,
                 'survey'  => $survey,
+                'token'   => $token,
                 'error'   => 'اختر تقييم من 1 إلى 5 نجوم.',
             ]);
             return;
@@ -92,6 +115,7 @@ class SurveysController extends Controller
             $this->view('surveys/rate', [
                 'invalid' => false,
                 'survey'  => $updated,
+                'token'   => $token,
                 'saved'   => true,
             ]);
             return;
@@ -100,6 +124,7 @@ class SurveysController extends Controller
         $this->view('surveys/rate', [
             'invalid' => false,
             'survey'  => $survey,
+            'token'   => $token,
             'error'   => 'ما قدرنا نحفظ التقييم، حاول مرة ثانية.',
         ]);
     }

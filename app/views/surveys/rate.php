@@ -90,7 +90,7 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
 
     <form method="POST" action="index.php?page=surveys/submit">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-      <input type="hidden" name="token" value="<?= htmlspecialchars((string)$survey->token, ENT_QUOTES, 'UTF-8') ?>">
+      <input type="hidden" name="token" value="<?= htmlspecialchars((string)($data['token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       <input type="hidden" name="rating" id="ratingInput" value="<?= $currentRating ?>">
 
       <div class="d-flex justify-content-center gap-2 mb-2" dir="ltr" id="starsGroup">

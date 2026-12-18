@@ -47,6 +47,7 @@ $helpers = [
   APPROOT . '/helpers/security_helper.php',
   APPROOT . '/helpers/session_helper.php',
   APPROOT . '/helpers/lang_helper.php',
+  APPROOT . '/helpers/rate_limit_helper.php',
   APPROOT . '/helpers/site_helper.php',
   APPROOT . '/helpers/settings_suite_helper.php',
   APPROOT . '/helpers/url_helper.php',
@@ -605,6 +606,64 @@ if ($disabledFeatureModule !== null) {
   flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذي الميزة موقفة الحين.', 'alert alert-warning');
   redirect('index.php?page=dashboard/index');
   exit;
+}
+
+// -------------------------
+// حدّ معدّل للنهايات الثقيلة/الحساسة (بحث، تصدير، طباعة، نسخ احتياطي)
+// الحدود سخية للاستخدام الطبيعي وتوقف الحلقات الآلية بس، والعدّ على
+// المستخدم المسجل (أو العنوان بدون جلسة). صور التقارير والمرفقات
+// مستثناة: صفحة طباعة واحدة تطلب صوراً كثيرة بشكل طبيعي.
+// -------------------------
+if (function_exists('rateLimitHit')) {
+  $rateRule = null; // [bucket, limit, windowSeconds]
+  if ($routeKey === 'search/global') {
+    $rateRule = ['search_global', 240, 60];
+  } elseif (in_array($routeKey, ['settings/backup_download', 'settings/backup_create'], true)) {
+    $rateRule = ['backup', 10, 3600];
+  } elseif ($routeKey === 'settings/test_email') {
+    $rateRule = ['test_email', 10, 3600];
+  } elseif (str_contains($routeKey, 'export') || str_ends_with($routeKey, '/template')
+      || str_ends_with($routeKey, 'item_template')) {
+    $rateRule = ['export', 30, 3600];
+  } elseif (str_contains($routeKey, 'print') || $routeKey === 'assets/labels'
+      || str_ends_with($routeKey, 'qr_stickers')) {
+    $rateRule = ['print', 60, 3600];
+  }
+
+  if ($rateRule !== null) {
+    $rateResult = rateLimitHit($rateRule[0], rateLimitActorKey(), $rateRule[1], $rateRule[2]);
+    if (!$rateResult['allowed']) {
+      $retryAfter = max(1, (int)$rateResult['retry_after']);
+      $rateMessage = function_exists('t')
+        ? t('msg_rate_limited', ['minutes' => rateLimitRetryMinutes($retryAfter)])
+        : 'طلبات كثيرة بوقت قصير، حاول بعد شوي.';
+      header('Retry-After: ' . $retryAfter);
+      if ($routeKey === 'search/global') {
+        header('Content-Type: application/json; charset=utf-8', true, 429);
+        echo json_encode([
+          'ok' => false,
+          'groups' => [],
+          'message' => $rateMessage,
+          'retry_after' => $retryAfter,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+      }
+      http_response_code(429);
+      flash('app_msg', $rateMessage, 'alert alert-warning');
+      $back = 'index.php?page=dashboard/index';
+      $referer = (string)($_SERVER['HTTP_REFERER'] ?? '');
+      $refererHost = $referer !== '' ? (string)parse_url($referer, PHP_URL_HOST) : '';
+      $requestHost = function_exists('securityRequestHost') ? securityRequestHost() : '';
+      if ($referer !== '' && $refererHost !== '' && $requestHost !== ''
+          && strtolower($refererHost) === strtolower(trim($requestHost, '[]'))) {
+        $back = $referer;
+      } elseif (str_starts_with($routeKey, 'settings/')) {
+        $back = 'index.php?page=settings/index';
+      }
+      redirect($back);
+      exit;
+    }
+  }
 }
 
 try {
