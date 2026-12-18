@@ -30,7 +30,7 @@ try {
 } catch (Throwable $e) {
   error_log('[header identity] ' . $e->getMessage());
 }
-<?php if (function_exists('trap')) trap('11', 'header identity done'); ?>
+if (function_exists('trap')) trap('11', 'header identity done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged = false;
@@ -64,7 +64,7 @@ $canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (
 } catch (Throwable $e) {
   error_log('[header permissions] ' . $e->getMessage());
 }
-<?php if (function_exists('trap')) trap('12', 'header permissions done'); ?>
+if (function_exists('trap')) trap('12', 'header permissions done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 
 // ===== Sidebar Badges (Global) =====
 if (!isset($openTicketsCount)) {
@@ -114,7 +114,7 @@ if (!isset($usersCount)) {
   }
 }
 
-<?php if (function_exists('trap')) trap('13', 'header badges done'); ?>
+if (function_exists('trap')) trap('13', 'header badges done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 if (!function_exists('pageKey')) {
   function pageKey(): string {
     $p = strtolower(trim((string)($_GET['page'] ?? 'dashboard/index')));
@@ -249,7 +249,7 @@ $adminMenuActive = $showAdminMenu && (
   || isActive('actions')
 );
 $adminMenuBadge = $canRequests ? (int)$navPending : 0;
-<?php if (function_exists('trap')) trap('14', 'header user/admin done'); ?>
+if (function_exists('trap')) trap('14', 'header user/admin done'); // داخل كتلة PHP: بدون وسوم فتح/إغلاق
 ?>
 <!doctype html>
 <html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
