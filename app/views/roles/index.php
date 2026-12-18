@@ -557,7 +557,7 @@ $moduleHint = function (string $modKey, array $def): string {
           <div class="d-flex align-items-center gap-3 mb-3">
             <div class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center fw-bold fs-4"
                  style="width: 54px; height: 54px;">
-              <?= mb_substr((string)$selectedUser->name, 0, 1) ?>
+              <?= htmlspecialchars(mb_substr((string)$selectedUser->name, 0, 1), ENT_QUOTES, 'UTF-8') ?>
             </div>
             <div>
               <h6 class="fw-bold mb-1"><?= htmlspecialchars((string)$selectedUser->name, ENT_QUOTES, 'UTF-8') ?></h6>

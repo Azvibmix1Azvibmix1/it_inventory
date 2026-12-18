@@ -28,23 +28,23 @@
                 <?php if(!empty($data['parts'])): ?>
                     <?php foreach($data['parts'] as $part): ?>
                         <tr>
-                            <td><?php echo $part['serial_no']; ?></td>
+                            <td><?php echo htmlspecialchars((string)($part['serial_no']), ENT_QUOTES, 'UTF-8'); ?></td>
                             <td>
-                                <strong><?php echo $part['brand']; ?></strong><br>
-                                <small class="text-muted"><?php echo $part['model']; ?></small>
+                                <strong><?php echo htmlspecialchars((string)($part['brand']), ENT_QUOTES, 'UTF-8'); ?></strong><br>
+                                <small class="text-muted"><?php echo htmlspecialchars((string)($part['model']), ENT_QUOTES, 'UTF-8'); ?></small>
                             </td>
-                            <td><span class="badge bg-info text-dark"><?php echo $part['type']; ?></span></td>
+                            <td><span class="badge bg-info text-dark"><?php echo htmlspecialchars((string)($part['type']), ENT_QUOTES, 'UTF-8'); ?></span></td>
                             <td>
                                 <?php if($part['status'] == 'Available'): ?>
                                     <span class="badge bg-success"><?= t('assets_available') ?></span>
                                 <?php else: ?>
-                                    <span class="badge bg-secondary"><?php echo $part['status']; ?></span>
+                                    <span class="badge bg-secondary"><?php echo htmlspecialchars((string)($part['status']), ENT_QUOTES, 'UTF-8'); ?></span>
                                 <?php endif; ?>
                             </td>
                             <td><?php echo date('Y-m-d', strtotime($part['created_at'])); ?></td>
                             <td>
-                                <a href="<?php echo URLROOT; ?>/index.php?page=assets/edit&id=<?php echo $part['id']; ?>" class="btn btn-sm btn-warning"><i class="fa fa-edit"></i></a>
-                                <a href="<?php echo URLROOT; ?>/index.php?page=assets/delete&id=<?php echo $part['id']; ?>" class="btn btn-sm btn-danger" onclick="return confirm(<?= json_encode(t('assets_delete_confirm_short')) ?>)"><i class="fa fa-trash"></i></a>
+                                <a href="<?php echo URLROOT; ?>/index.php?page=assets/edit&id=<?php echo htmlspecialchars((string)($part['id']), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-warning"><i class="fa fa-edit"></i></a>
+                                <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=assets/delete" class="d-inline" onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm_short')) ?>)"><?= function_exists('csrf_field') ? csrf_field() : '' ?><input type="hidden" name="id" value="<?php echo (int)$part['id']; ?>"><button type="submit" class="btn btn-sm btn-danger"><i class="fa fa-trash"></i></button></form>
                             </td>
                         </tr>
                     <?php endforeach; ?>

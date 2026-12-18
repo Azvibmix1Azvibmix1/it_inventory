@@ -264,7 +264,7 @@ class ReportsController extends Controller
         fputcsv($out, ['رقم التذكرة', 'موضوع البلاغ', 'الموقع / المعمل', 'مقدم البلاغ', 'الأولوية', 'الحالة', 'تاريخ البلاغ'], ',', '"', '');
 
         foreach (($reportData['rows'] ?? []) as $row) {
-            fputcsv($out, [
+            fputcsv($out, csv_safe_row([
                 $row['id'],
                 $row['subject'],
                 $row['location'],
@@ -272,7 +272,7 @@ class ReportsController extends Controller
                 $row['priority'],
                 $row['status'],
                 $row['date'],
-            ], ',', '"', '');
+            ]), ',', '"', '');
         }
 
         fclose($out);

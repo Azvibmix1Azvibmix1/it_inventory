@@ -601,9 +601,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       <div class="rail-spacer"></div>
 
       <?php if ($logged): ?>
-        <button class="rail-btn" title="<?= t('nav.logout') ?>" onclick="location.href='index.php?page=users/logout'">
-          <i class="bi bi-box-arrow-right"></i>
-        </button>
+        <form method="POST" action="index.php?page=users/logout" style="display:contents">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <button type="submit" class="rail-btn" title="<?= t('nav.logout') ?>">
+            <i class="bi bi-box-arrow-right"></i>
+          </button>
+        </form>
       <?php else: ?>
         <button class="rail-btn" title="<?= t('nav.login') ?>" onclick="location.href='index.php?page=login'">
           <i class="bi bi-box-arrow-in-left"></i>
@@ -835,9 +838,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
               </li>
               <li><hr class="dropdown-divider"></li>
               <li>
-                <a class="dropdown-item text-danger" href="index.php?page=users/logout">
-                  <i class="bi bi-box-arrow-right me-2"></i> <?= t('nav.logout') ?>
-                </a>
+                <form method="POST" action="index.php?page=users/logout" class="m-0">
+                  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                  <button type="submit" class="dropdown-item text-danger">
+                    <i class="bi bi-box-arrow-right me-2"></i> <?= t('nav.logout') ?>
+                  </button>
+                </form>
               </li>
             </ul>
           </div>
@@ -849,10 +855,13 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
               <i class="bi bi-person"></i>
               <span><?php echo htmlspecialchars((string)$userName, ENT_QUOTES, 'UTF-8'); ?></span>
             </a>
-            <a class="panel-mobile-logout" href="index.php?page=users/logout">
-              <i class="bi bi-box-arrow-right"></i>
-              <span><?= t('nav.logout') ?></span>
-            </a>
+            <form method="POST" action="index.php?page=users/logout" style="display:contents">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <button type="submit" class="panel-mobile-logout">
+                <i class="bi bi-box-arrow-right"></i>
+                <span><?= t('nav.logout') ?></span>
+              </button>
+            </form>
           </div>
         <?php endif; ?>
       </div>
@@ -1019,7 +1028,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                             <input type="hidden" name="back" value="<?= htmlspecialchars($al['url'], ENT_QUOTES, 'UTF-8') ?>">
                             <button type="submit" class="list-group-item list-group-item-action py-2 px-3 w-100 text-start border-0 <?= !empty($al['is_read']) ? 'opacity-50' : '' ?>">
                               <span class="d-flex align-items-start gap-2">
-                                <i class="bi <?= htmlspecialchars($al['icon'], ENT_QUOTES, 'UTF-8') ?> text-<?= $al['level'] ?> mt-1"></i>
+                                <i class="bi <?= htmlspecialchars($al['icon'], ENT_QUOTES, 'UTF-8') ?> text-<?= htmlspecialchars((string)$al['level'], ENT_QUOTES, 'UTF-8') ?> mt-1"></i>
                                 <span class="small">
                                   <span class="fw-bold d-block"><?php [$alTitle, $alMsg] = $alertText($al); ?><?= htmlspecialchars($alTitle, ENT_QUOTES, 'UTF-8') ?><?= empty($al['is_read']) ? ' <span class="badge bg-primary" style="font-size:0.6rem;">' . t('notif_new') . '</span>' : '' ?></span>
                                   <span class="text-muted d-block" style="font-size: 0.78rem;">

@@ -8,6 +8,7 @@
             </div>
             <div class="card-body">
                 <form action="<?php echo URLROOT; ?>/index.php?page=parts/add" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
                         <label><?= t('parts_name_bilingual') ?></label>
@@ -31,7 +32,7 @@
                                 <option value=""><?= t('parts_general_store') ?></option>
                                 <?php if(isset($data['locations'])): ?>
                                     <?php foreach($data['locations'] as $loc): ?>
-                                        <option value="<?php echo $loc['id']; ?>"><?php echo $loc['name_en']; ?></option>
+                                        <option value="<?php echo htmlspecialchars((string)($loc['id']), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string)($loc['name_en']), ENT_QUOTES, 'UTF-8'); ?></option>
                                     <?php endforeach; ?>
                                 <?php endif; ?>
                             </select>

@@ -423,6 +423,14 @@ class AuthController extends Controller
   // ---------- Logout ----------
   public function logout()
   {
+    // الخروج يغيّر الجلسة: POST + CSRF بس، ورابط GET ما يطلّع المستخدم
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(!empty($_SESSION['user_id']) ? 'index.php?page=dashboard/index' : 'index.php?page=login');
+      return;
+    }
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=dashboard/index');
+    }
     if (session_status() === PHP_SESSION_NONE) {
       if (function_exists('secureSessionStart')) {
         secureSessionStart();

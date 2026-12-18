@@ -19,6 +19,16 @@ if (!function_exists('can') || !can('assets.view')) {
     exit;
 }
 
+// بحث POST: نتحقق من التوكن (حقل أو هيدر) قبل أي معالجة
+$sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+$postToken    = (string)($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST'
+    || $sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
+    http_response_code(403);
+    echo "<div class='list-group-item text-danger'>الطلب مو صالح، حدّث الصفحة وحاول مرة ثانية</div>";
+    exit;
+}
+
 if (isset($_POST['query'])) {
     $search = trim((string)$_POST['query']);
     if ($search === '') {

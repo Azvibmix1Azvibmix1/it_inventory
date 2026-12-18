@@ -25,10 +25,10 @@
                     <?php $isLow = $part['quantity'] <= $part['min_stock']; ?>
                     
                     <tr class="<?php echo $isLow ? 'table-danger' : ''; ?>">
-                        <td class="text-start"><?php echo $part['name']; ?></td>
-                        <td><?php echo $part['category']; ?></td>
-                        <td class="fw-bold fs-5"><?php echo $part['quantity']; ?></td>
-                        <td><?php echo $part['min_stock']; ?></td>
+                        <td class="text-start"><?php echo htmlspecialchars((string)($part['name']), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td><?php echo htmlspecialchars((string)($part['category']), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td class="fw-bold fs-5"><?php echo htmlspecialchars((string)($part['quantity']), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td><?php echo htmlspecialchars((string)($part['min_stock']), ENT_QUOTES, 'UTF-8'); ?></td>
                         <td>
                             <?php if($isLow): ?>
                                 <span class="badge bg-danger"><?= t('parts_low_stock_alert') ?></span>
@@ -38,8 +38,9 @@
                         </td>
                         <td>
                             <form action="?page=parts/update_stock" method="post" class="d-flex gap-1 justify-content-center">
-                                <input type="hidden" name="id" value="<?php echo $part['id']; ?>">
-                                <input type="number" name="quantity" value="<?php echo $part['quantity']; ?>" class="form-control form-control-sm" style="width: 70px;">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                                <input type="hidden" name="id" value="<?php echo htmlspecialchars((string)($part['id']), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="number" name="quantity" value="<?php echo htmlspecialchars((string)($part['quantity']), ENT_QUOTES, 'UTF-8'); ?>" class="form-control form-control-sm" style="width: 70px;">
                                 <button type="submit" class="btn btn-sm btn-secondary"><?= t('parts_update') ?></button>
                             </form>
                         </td>

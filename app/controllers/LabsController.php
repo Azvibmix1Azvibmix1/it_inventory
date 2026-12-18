@@ -588,6 +588,12 @@ class LabsController extends Controller
             redirect('index.php?page=labs/index');
             return;
         }
+        if ((int)($_FILES['labs_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || (int)($_FILES['labs_file']['size'] ?? 0) > 10 * 1024 * 1024) {
+            flash('labs_msg', t('msg_labs_import_unreadable'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
         $fileName = (string)($_FILES['labs_file']['name'] ?? '');
         $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if ($ext !== 'xlsx') {
@@ -820,7 +826,11 @@ class LabsController extends Controller
 
     public function importClear()
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && function_exists('verify_csrf')) {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=labs/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
             verify_csrf('index.php?page=labs/index');
         }
         unset($_SESSION['labs_import_preview']);

@@ -247,6 +247,12 @@ class ImportController extends Controller
             return;
         }
 
+        if ((int)($_FILES['import_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || (int)($_FILES['import_file']['size'] ?? 0) > 10 * 1024 * 1024) {
+            flash('import_msg', t('msg_import_too_large'), 'alert alert-danger');
+            redirect('index.php?page=import/assets');
+            return;
+        }
         $fileName   = (string)($_FILES['import_file']['name'] ?? '');
         $tmpPath    = (string)$_FILES['import_file']['tmp_name'];
         $ext        = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
@@ -777,6 +783,13 @@ class ImportController extends Controller
 
     public function clear()
     {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=import/assets');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=import/assets');
+        }
         unset($_SESSION['import_assets_preview'], $_SESSION['import_assets_mapping']);
         redirect('index.php?page=import/assets');
     }

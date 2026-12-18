@@ -456,7 +456,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
             </div>
 
             <div class="help"><?= t('assets_location_help') ?></div>
-            <span class="invalid-feedback d-block"><?= $data['location_err'] ?? ''; ?></span>
+            <span class="invalid-feedback d-block"><?= htmlspecialchars((string)($data['location_err'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
           </div>
         </div>
 

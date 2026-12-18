@@ -471,7 +471,7 @@ $steps = [
     }
     return true;
   }
-  function esc(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
+  function esc(s){return String(s||'').replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m];});}
   function renderReview(){
     var team=checked('team'), pri=checked('priority');
     var places=selectedPlaces();

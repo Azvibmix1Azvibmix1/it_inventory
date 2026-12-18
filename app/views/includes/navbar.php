@@ -58,7 +58,7 @@
         <?php if(isset($_SESSION['user_id'])): ?>
           <li class="nav-item dropdown">
             <a class="nav-link dropdown-toggle active" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-              <i class="fas fa-user-circle fa-lg"></i> <?php echo isset($_SESSION['user_name']) ? $_SESSION['user_name'] : 'الموظف'; ?>
+              <i class="fas fa-user-circle fa-lg"></i> <?php echo htmlspecialchars((string)(isset($_SESSION['user_name']) ? $_SESSION['user_name'] : 'الموظف'), ENT_QUOTES, 'UTF-8'); ?>
             </a>
             <ul class="dropdown-menu dropdown-menu-end text-end" aria-labelledby="userDropdown">
               <li>
@@ -73,9 +73,12 @@
               </li>
               <li><hr class="dropdown-divider"></li>
               <li>
-                  <a class="dropdown-item text-danger fw-bold" href="<?php echo URLROOT; ?>/index.php?page=logout">
-                      <i class="fas fa-sign-out-alt me-2"></i> تسجيل الخروج
-                  </a>
+                  <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=logout" class="m-0">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <button type="submit" class="dropdown-item text-danger fw-bold">
+                          <i class="fas fa-sign-out-alt me-2"></i> تسجيل الخروج
+                      </button>
+                  </form>
               </li>
             </ul>
           </li>

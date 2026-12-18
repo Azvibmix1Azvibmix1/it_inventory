@@ -5,10 +5,11 @@
         <div class="card-body">
             <p><?= t('inventory_select_lab') ?></p>
             <form action="?page=inventory" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                 <select name="lab_id" class="form-select mb-3" required>
                     <?php foreach($data['labs'] as $lab): ?>
-                        <option value="<?php echo $lab['id']; ?>">
-                             <?php echo $lab['parent_name'] . ' - ' . $lab['name_en']; ?>
+                        <option value="<?php echo htmlspecialchars((string)($lab['id']), ENT_QUOTES, 'UTF-8'); ?>">
+                             <?php echo htmlspecialchars((string)($lab['parent_name'] . ' - ' . $lab['name_en']), ENT_QUOTES, 'UTF-8'); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>

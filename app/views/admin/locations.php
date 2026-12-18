@@ -9,6 +9,7 @@
             </div>
             <div class="card-body">
                 <form action="<?php echo URLROOT; ?>/index.php?page=locations/add" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
                         <label><?= t('locations_admin_name_en') ?></label>
@@ -38,8 +39,8 @@
                             <?php if(!empty($data['locations'])): ?>
                                 <?php foreach($data['locations'] as $loc): ?>
                                     <?php if($loc['type'] == 'college' || $loc['type'] == 'branch' || $loc['type'] == 'building'): ?>
-                                        <option value="<?php echo $loc['id']; ?>">
-                                            <?php echo $loc['name_en']; ?>
+                                        <option value="<?php echo htmlspecialchars((string)($loc['id']), ENT_QUOTES, 'UTF-8'); ?>">
+                                            <?php echo htmlspecialchars((string)($loc['name_en']), ENT_QUOTES, 'UTF-8'); ?>
                                         </option>
                                     <?php endif; ?>
                                 <?php endforeach; ?>
@@ -80,8 +81,8 @@
                                 <?php foreach($data['locations'] as $loc): ?>
                                 <tr>
                                     <td>
-                                        <strong><?php echo $loc['name_en']; ?></strong><br>
-                                        <small class="text-muted"><?php echo $loc['name_ar']; ?></small>
+                                        <strong><?php echo htmlspecialchars((string)($loc['name_en']), ENT_QUOTES, 'UTF-8'); ?></strong><br>
+                                        <small class="text-muted"><?php echo htmlspecialchars((string)($loc['name_ar']), ENT_QUOTES, 'UTF-8'); ?></small>
                                     </td>
                                     <td>
                                         <?php 
@@ -90,24 +91,26 @@
                                             if($loc['type'] == 'college') $badgeClass = 'bg-primary';
                                             if($loc['type'] == 'lab') $badgeClass = 'bg-info text-dark';
                                         ?>
-                                        <span class="badge <?php echo $badgeClass; ?>"><?php echo ucfirst($loc['type']); ?></span>
+                                        <span class="badge <?php echo $badgeClass; ?>"><?php echo htmlspecialchars((string)(ucfirst($loc['type'])), ENT_QUOTES, 'UTF-8'); ?></span>
                                     </td>
                                     <td>
-                                        <?php echo !empty($loc['parent_name']) ? $loc['parent_name'] : '<span class="text-muted">-</span>'; ?>
+                                        <?php echo !empty($loc['parent_name']) ? htmlspecialchars((string)$loc['parent_name'], ENT_QUOTES, 'UTF-8') : '<span class="text-muted">-</span>'; ?>
                                     </td>
                                     
                                     <td class="text-center">
                                         <div class="btn-group" role="group">
-                                            <a href="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo $loc['id']; ?>" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_edit_action') ?>">
+                                            <a href="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo htmlspecialchars((string)($loc['id']), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_edit_action') ?>">
                                                 <i class="fa fa-edit"></i>
                                             </a>
                                             
-                                            <a href="<?php echo URLROOT; ?>/index.php?page=locations/delete&id=<?php echo $loc['id']; ?>" 
-                                               class="btn btn-sm btn-danger" 
-                                               onclick="return confirm(<?= json_encode(t('locations_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);"
-                                               title="<?= t('locations_delete_action') ?>">
-                                                <i class="fa fa-trash"></i>
-                                            </a>
+                                            <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=locations/delete" class="d-inline"
+                                                  onsubmit="return confirm(<?= json_encode(t('locations_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+                                                <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                                                <input type="hidden" name="id" value="<?php echo (int)$loc['id']; ?>">
+                                                <button type="submit" class="btn btn-sm btn-danger" title="<?= t('locations_delete_action') ?>">
+                                                    <i class="fa fa-trash"></i>
+                                                </button>
+                                            </form>
                                         </div>
                                     </td>
 

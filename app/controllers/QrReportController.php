@@ -525,9 +525,11 @@ class QrReportController extends Controller
 
     public function logout(): void
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            verify_csrf('index.php?page=qr/tickets');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=qr/tickets');
+            return;
         }
+        verify_csrf('index.php?page=qr/tickets');
         $roomId = (int)($_SESSION['qr_reporter']['classroom_id'] ?? $_GET['id'] ?? 0);
         unset($_SESSION['qr_reporter'], $_SESSION['qr_pending']);
         redirect('index.php?page=qr/classroom&id=' . $roomId);

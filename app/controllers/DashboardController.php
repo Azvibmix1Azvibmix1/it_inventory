@@ -1036,5 +1036,13 @@ class DashboardController extends Controller
     if (function_exists('requireCan')) {
       requireCan('settings.edit', 'dashboard/index');
     }
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect('index.php?page=dashboard/index');
+      return;
+    }
+    if (function_exists('verify_csrf')) {
+      verify_csrf('index.php?page=dashboard/index');
+    }
+    redirect('index.php?page=dashboard/index');
   }
 }

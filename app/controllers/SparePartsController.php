@@ -261,14 +261,14 @@ class SparePartsController extends Controller
       if ($locName === '' && !empty($part->location_id)) {
         $locName = (string)($this->resolveLocationName((int)$part->location_id) ?? '');
       }
-      fputcsv($out, [
+      fputcsv($out, csv_safe_row([
         $part->name ?? '',
         $part->part_number ?? '',
         $qty,
         $min,
         $locName,
         $status,
-      ], ';', '"', '');
+      ]), ';', '"', '');
     }
 
     fclose($out);

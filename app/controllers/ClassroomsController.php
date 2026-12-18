@@ -1188,6 +1188,12 @@ class ClassroomsController extends Controller
             redirect('index.php?page=classrooms/index');
             return;
         }
+        if ((int)($_FILES['classrooms_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || (int)($_FILES['classrooms_file']['size'] ?? 0) > 10 * 1024 * 1024) {
+            flash('classrooms_msg', t('msg_classrooms_import_unreadable'), 'alert alert-danger');
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
         $fileName = (string)($_FILES['classrooms_file']['name'] ?? '');
         $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if ($ext !== 'xlsx') {
@@ -1507,7 +1513,11 @@ class ClassroomsController extends Controller
 
     public function importClear()
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && function_exists('verify_csrf')) {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect('index.php?page=classrooms/index');
+            return;
+        }
+        if (function_exists('verify_csrf')) {
             verify_csrf('index.php?page=classrooms/index');
         }
         unset($_SESSION['classrooms_import_preview']);
