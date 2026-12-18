@@ -834,6 +834,18 @@ class Ticket
         }
         // عمودا التوافق = أول معمل وأول قاعة من القائمة
         [$data['lab_id'], $data['classroom_id']] = self::firstPlaceIds($places);
+        // منع تذكرة بقسم يخالف مكانها (مكانها معمل وقسمها قاعات أو العكس):
+        // المكان هو المرجع، فيُصحَّح القسم لقسم المكان قبل الحفظ.
+        if (function_exists('departmentConsistentTicketTeam')) {
+            $placeSections = [];
+            foreach ($places as $place) {
+                $placeSections[] = $place['type'] === 'lab' ? 'labs' : 'classrooms';
+            }
+            $data['team'] = departmentConsistentTicketTeam(
+                trim((string)($data['team'] ?? '')) !== '' ? (string)$data['team'] : 'IT',
+                $placeSections
+            );
+        }
 
         $cols = ['created_by','requested_for_user_id','assigned_to','asset_id'];
         if (self::$hasLabColumn) $cols[] = 'lab_id';
@@ -944,6 +956,25 @@ class Ticket
 
     public function updateTeam($id, $team)
     {
+        // التصعيد لا يخلق تعارض مكان/قسم: قسم مخالف لمكان التذكرة يُصحَّح
+        // لقسم مكانها حتى لا تختفي عن مسؤول قسمها.
+        if (function_exists('departmentConsistentTicketTeam')
+            && function_exists('departmentTicketPlaceSections')) {
+            $ticket = $this->getTicketById($id);
+            if ($ticket) {
+                if (empty($ticket->places) && method_exists($this, 'getPlacesForTicket')) {
+                    try {
+                        $ticket->places = $this->getPlacesForTicket((int)$id);
+                    } catch (Throwable $e) {
+                        $ticket->places = [];
+                    }
+                }
+                $team = departmentConsistentTicketTeam(
+                    (string)$team,
+                    departmentTicketPlaceSections($ticket)
+                );
+            }
+        }
         $this->db->query("UPDATE tickets SET team = :team, updated_at = NOW() WHERE id = :id");
         $this->db->bind(':team', $team);
         $this->db->bind(':id', (int)$id);

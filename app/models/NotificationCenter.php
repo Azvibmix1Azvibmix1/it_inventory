@@ -16,9 +16,25 @@ class NotificationCenter
     }
 
     /**
-     * جلب جميع التنبيهات النشطة داخل النظام حسب الإعدادات
+     * هل يقدر المستخدم الحالي يشوف تنبيهات قسم معين؟
+     * الجرس يتبع الصلاحيات: قطع الغيار بـspare_parts.view، وضمان الأجهزة
+     * بـassets.view، وتذاكر SLA بـtickets.view — فمسؤول القاعات مثلاً ما
+     * توصله تنبيهات قطع غيار أو ضمان. ملخص البريد ($forDigest) يبقى كاملاً
+     * لأنه يروح لبريد مهيأ بالإعدادات، لا لجرس مستخدم.
      */
-    public function getActiveAlerts(): array
+    private function canSeeAlerts(string $permKey, bool $forDigest): bool
+    {
+        if ($forDigest) {
+            return true;
+        }
+        if (empty($_SESSION['user_id'])) {
+            return true;
+        }
+        return !function_exists('can') || can($permKey);
+    }
+
+    /** جلب جميع التنبيهات النشطة داخل النظام حسب الإعدادات وصلاحيات المستخدم */
+    public function getActiveAlerts(bool $forDigest = false): array
     {
         if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
             return [];
@@ -26,15 +42,18 @@ class NotificationCenter
 
         $alerts = [];
 
-        if (($this->settings['notify_low_stock'] ?? '1') === '1') {
+        if (($this->settings['notify_low_stock'] ?? '1') === '1'
+            && $this->canSeeAlerts('spare_parts.view', $forDigest)) {
             $alerts = array_merge($alerts, $this->checkSpareParts());
         }
 
-        if (($this->settings['notify_sla'] ?? '1') === '1') {
+        if (($this->settings['notify_sla'] ?? '1') === '1'
+            && $this->canSeeAlerts('tickets.view', $forDigest)) {
             $alerts = array_merge($alerts, $this->checkTicketsSla());
         }
 
-        if (($this->settings['notify_warranty'] ?? '1') === '1') {
+        if (($this->settings['notify_warranty'] ?? '1') === '1'
+            && $this->canSeeAlerts('assets.view', $forDigest)) {
             $days = max(1, (int)($this->settings['warranty_days'] ?? 30));
             $alerts = array_merge($alerts, $this->checkAssetsWarranty($days));
         }
@@ -308,7 +327,7 @@ class NotificationCenter
             return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_digest_already_sent') : 'تم إرسال ملخص اليوم مسبقاً.')];
         }
 
-        $alerts = $this->getActiveAlerts();
+        $alerts = $this->getActiveAlerts(true);
         if (empty($alerts)) {
             return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_no_alerts_to_send') : 'لا توجد تنبيهات نشطة حالياً لإرسالها.')];
         }

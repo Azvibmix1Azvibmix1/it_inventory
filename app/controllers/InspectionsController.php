@@ -922,6 +922,12 @@ class InspectionsController extends Controller
                 : ($place['place_type'] === 'classroom'
                     ? (class_exists('QrReporter') ? QrReporter::classroomsDepartmentCode() : 'classrooms')
                     : 'IT');
+            // قسم مختار يخالف مكان الجولة يُصحَّح لقسم المكان
+            if (function_exists('departmentConsistentTicketTeam')) {
+                $team = departmentConsistentTicketTeam($team, [
+                    $place['place_type'] === 'classroom' ? 'classrooms' : 'labs',
+                ]);
+            }
             $itemIds = array_map(fn($item) => (int)$item->id, $badItems);
 
             $existingId = $this->tourModel->findOpenTicket(

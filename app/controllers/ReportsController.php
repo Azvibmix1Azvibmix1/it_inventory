@@ -1555,7 +1555,7 @@ class ReportsController extends Controller
 
     /**
      * تقديم صورة تقرير رسمي عبر المتحكم فقط:
-     * تسجيل دخول + reports.view (يفرضها المنشئ أيضاً)، والملفات الجديدة
+     * تسجيل دخول + reports.view + عزل قسم التقرير، والملفات الجديدة
      * خارج public والقديمة تُقرأ من موقعها عبر نفس المسار المحمي.
      */
     public function officialPhoto()
@@ -1567,7 +1567,15 @@ class ReportsController extends Controller
             return;
         }
         $photoId = (int)($_GET['id'] ?? 0);
-        $photo = $photoId > 0 ? $this->officialModel()->getPhoto($photoId) : null;
+        $model = $this->officialModel();
+        $photo = $photoId > 0 ? $model->getPhoto($photoId) : null;
+        // عزل القسم على الصورة نفسها: لا تُقدَّم صورة تقرير لا يقدر
+        // المستخدم يفتحه (مسؤول القاعات لا يشوف صور تقارير المعامل والعكس).
+        // getById يطبق عزل القسم ويرجع null لغير المسموح، فنرد 404 بلا تسريب.
+        $reportId = $photo ? (int)$this->officialPhotoField($photo, ['report_id'], 0) : 0;
+        if ($photo && ($reportId <= 0 || !$model->getById($reportId))) {
+            $photo = null;
+        }
         $full = $photo ? $this->officialResolvePhotoPath($this->officialPhotoPath($photo)) : null;
         if ($full === null || !is_file($full)) {
             http_response_code(404);
