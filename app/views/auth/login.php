@@ -22,7 +22,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
   <div class="login-card">
 
     <!-- الشعار العلوي -->
-    <?php $loginLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+    <?php $loginLogoUrl = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null); ?>
     <div class="login-logo-box"<?= $loginLogoUrl ? ' style="background:#fff;"' : '' ?>>
       <?php if ($loginLogoUrl) { ?>
         <img src="<?= h($loginLogoUrl) ?>" alt="<?= h(function_exists('siteName') ? siteName() : '') ?>"
@@ -31,7 +31,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
         <i class="bi bi-pc-display-horizontal"></i>
       <?php } ?>
     </div>
-    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : '')) ?></div>
+    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : 'رَفد') ?></div>
     <?php if (function_exists('hasCustomOrgName') && hasCustomOrgName()) { ?>
       <div class="text-muted small text-center mb-2"><?= h(orgName()) ?></div>
     <?php } ?>

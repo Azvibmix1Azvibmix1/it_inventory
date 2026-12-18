@@ -13,7 +13,7 @@ define('URLROOT', 'http://localhost/it_inventory');
 // وارجع بـ URLROOT للصيغة القديمة آخرها /public.
 define('PRETTY_URLS', true);
 
-define('SITENAME', 'IT Inventory');
+define('SITENAME', 'Rafd'); // الاسم الأساسي: رَفد / Rafd (المحفوظ بإعدادات الموقع يسبقه)
 define('DB_HOST', 'localhost');
 define('DB_USER', 'root');
 define('DB_PASS', '');

@@ -1,7 +1,8 @@
 <?php
 // app/helpers/site_helper.php
 // هوية الموقع: الاسم واسم الجهة والشعار من جدول الإعدادات،
-// مع رجوع آمن للسلوك الحالي (SITENAME / النصوص الافتراضية) عند الفراغ أو أي خطأ.
+// والافتراضي هو «رَفد» (Rafd) وشعاره عند الفراغ أو أي خطأ.
+// أي اسم/شعار مخصّص محفوظ بالإعدادات يسبق الافتراضي دائماً.
 
 if (!function_exists('siteIdentitySettings')) {
     /** كل إعدادات الهوية دفعة واحدة مع كاش ثابت لكل طلب */
@@ -50,16 +51,21 @@ if (!function_exists('siteIdentityValue')) {
     }
 }
 
+if (!function_exists('defaultSiteName')) {
+    /** الاسم الأساسي للنظام بلغة الواجهة الحالية */
+    function defaultSiteName(): string
+    {
+        $lang = function_exists('currentLang') ? currentLang() : 'ar';
+        return $lang === 'en' ? 'Rafd' : 'رَفد';
+    }
+}
+
 if (!function_exists('siteName')) {
     function siteName(): string
     {
+        // الاسم المخصّص المحفوظ بالإعدادات يسبق الافتراضي، ولا يُستبدل أبداً
         $name = siteIdentityValue('site_name_ar', 'site_name_en');
-        if ($name !== '') {
-            return $name;
-        }
-        return defined('SITENAME') && trim((string)SITENAME) !== ''
-            ? (string)SITENAME
-            : 'نظام إدارة العهد';
+        return $name !== '' ? $name : defaultSiteName();
     }
 }
 
@@ -117,5 +123,33 @@ if (!function_exists('siteLogoUrl')) {
         $urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
         return ($urlRoot !== '' ? $urlRoot . '/' : '') . 'uploads/logo/' . rawurlencode($file)
             . '?t=' . filemtime($path);
+    }
+}
+
+if (!function_exists('defaultSiteLogoUrl')) {
+    /** رابط شعار «رَفد» الأساسي (public/img/rafd-logo.png)، أو null لو الملف مفقود */
+    function defaultSiteLogoUrl(): ?string
+    {
+        $publicDir = defined('PUBLICROOT')
+            ? rtrim(PUBLICROOT, '/\\')
+            : (defined('APPROOT') ? dirname(APPROOT) . '/public' : dirname(__DIR__, 2) . '/public');
+        $path = $publicDir . DIRECTORY_SEPARATOR . 'img' . DIRECTORY_SEPARATOR . 'rafd-logo.png';
+        if (!is_file($path)) {
+            return null;
+        }
+        $asset = 'img/rafd-logo.png?t=' . filemtime($path);
+        if (function_exists('assetUrl')) {
+            return assetUrl($asset);
+        }
+        $urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
+        return ($urlRoot !== '' ? $urlRoot . '/' : '') . $asset;
+    }
+}
+
+if (!function_exists('brandLogoUrl')) {
+    /** الشعار المعروض: المرفوع بالإعدادات أولاً، وإلا شعار «رَفد» الأساسي */
+    function brandLogoUrl(): ?string
+    {
+        return siteLogoUrl() ?: defaultSiteLogoUrl();
     }
 }

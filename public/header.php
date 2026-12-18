@@ -25,7 +25,7 @@ if (isset($_SESSION['user_id'])) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IT Inventory System</title>
+    <title>رَفد</title>
     
     <link rel="stylesheet" href="<?= $bootstrap_css ?>">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -71,7 +71,7 @@ if (isset($_SESSION['user_id'])) {
 
 <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4 shadow-sm">
   <div class="container-fluid">
-    <a class="navbar-brand fw-bold" href="index.php"><i class="fas fa-boxes me-2"></i>نظام إدارة العهد</a>
+    <a class="navbar-brand fw-bold" href="index.php"><img src="img/rafd-logo.png" alt="رَفد" height="32" class="me-2 bg-white rounded p-1">رَفد</a>
     
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
       <span class="navbar-toggler-icon"></span>

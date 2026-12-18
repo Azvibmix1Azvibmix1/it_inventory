@@ -2,9 +2,9 @@
 // صفحة صيانة مستقلة (503) — بدون هيكل الموقع
 $mntLang  = function_exists('currentLang') ? currentLang() : 'ar';
 $mntDir   = function_exists('langDir') ? langDir() : 'rtl';
-$mntSite  = function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : 'نظام إدارة العهد');
+$mntSite  = function_exists('siteName') ? siteName() : 'رَفد';
 $mntOrg   = function_exists('orgName') ? orgName() : '';
-$mntLogo  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
+$mntLogo  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
 $mntTitle = function_exists('t') ? t('maintenance_title') : 'الموقع تحت الصيانة';
 $mntMsg   = function_exists('maintenanceMessage') ? maintenanceMessage() : '';
 $mntLogin = function_exists('t') ? t('maintenance_login_link') : 'تسجيل دخول المشرف';
