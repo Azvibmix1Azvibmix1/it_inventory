@@ -127,7 +127,7 @@ class User
     // قبول طلب التسجيل وتحديد الصلاحية
     public function approveUser(int $id, string $role): bool
     {
-        $allowed = ['user', 'manager'];
+        $allowed = ['user', 'manager', 'labs_manager', 'classrooms_manager'];
         if (!in_array($role, $allowed, true)) {
             $role = 'user';
         }

@@ -96,32 +96,126 @@ if (!function_exists('currentRole')) {
 
 
 /**
- * ✅ تحديث role من DB إذا تغير
+ * جلب حساب من قاعدة البيانات لفحص الجلسة: null = تعذّر الفحص
+ * (خطأ/جدول قديم) فلا نكسر الموقع، و['found'=>false] = انحذف.
  */
-function syncSessionRole()
+function sessionAccountRow(int $userId): ?array
 {
-  if (!isLoggedIn()) return;
-  if (!class_exists('Database')) return;
-
+  if ($userId <= 0 || !class_exists('Database')) return null;
   try {
     $db = new Database();
-    $db->query("SELECT role FROM users WHERE id = :id LIMIT 1");
-    $db->bind(':id', (int)$_SESSION['user_id']);
-    $row = $db->single();
-
-    if ($row && isset($row->role)) {
-      $newRole = normalizeRole($row->role);
-      if (normalizeRole($_SESSION['user_role'] ?? null) !== $newRole) {
-        $_SESSION['user_role'] = $newRole;
-        // الدور تغيّر من الإدارة أثناء الجلسة: معرّف جديد لمستوى
-        // الصلاحية الجديد (بدون تدوير CSRF عشان طلب POST الحالي ما ينكسر)
-        if (function_exists('regenerateSessionId')) {
-          regenerateSessionId();
-        }
-      }
+    try {
+      $db->query("SELECT role, COALESCE(is_active, 1) AS is_active FROM users WHERE id = :id LIMIT 1");
+      $db->bind(':id', $userId);
+      $row = $db->single();
+    } catch (Throwable $e) {
+      // نسخة قديمة بدون عمود is_active: الدور بس، والحالة مفعّلة
+      $db->query("SELECT role, 1 AS is_active FROM users WHERE id = :id LIMIT 1");
+      $db->bind(':id', $userId);
+      $row = $db->single();
     }
-  } catch (Exception $e) {
-    // لا نكسر الموقع
+    if (!$row) return ['found' => false, 'role' => 'user', 'is_active' => 0];
+    return [
+      'found' => true,
+      'role' => normalizeRole($row->role ?? 'user'),
+      'is_active' => (int)($row->is_active ?? 1),
+    ];
+  } catch (Throwable $e) {
+    return null;
+  }
+}
+
+/** إنهاء جلسة حساب انحذف/توقّف/لسا بانتظار الموافقة والرجوع للدخول */
+function endInactiveSession(bool $json = false): void
+{
+  $message = function_exists('t') ? t('msg_auth_inactive') : 'حسابك موقف الحين. كلّم مسؤول النظام.';
+  $_SESSION = [];
+  if (function_exists('expireSessionCookie')) {
+    expireSessionCookie();
+  }
+  if (session_status() === PHP_SESSION_ACTIVE) {
+    session_destroy();
+  }
+  if ($json) {
+    header('Content-Type: application/json; charset=utf-8', true, 401);
+    echo json_encode(['ok' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
+    exit;
+  }
+  if (function_exists('secureSessionStart')) {
+    secureSessionStart();
+  } elseif (session_status() === PHP_SESSION_NONE) {
+    session_start();
+  }
+  flash('auth_error', $message, 'alert alert-warning');
+  redirect('index.php?page=login');
+  exit;
+}
+
+/**
+ * ✅ مزامنة الجلسة مع قاعدة البيانات بكل طلب محمي:
+ * - الدور تغيّر من الإدارة: ينعكس فوراً (ما يبقى الدور القديم بالجلسة).
+ * - الحساب توقّف (0) أو لسا بانتظار الموافقة (2) أو انحذف: تنتهي جلسته.
+ * - وقت المعاينة: يُفحص حساب المشرف الأصلي وحساب المعاينة معاً؛
+ *   توقّف المعايَن يرجّع المشرف لحسابه، وتوقّف المشرف ينهي الجلسة.
+ * تعذّر الفحص (خطأ قاعدة) لا يكسر الموقع ولا يطرد أحداً.
+ */
+function syncSessionRole(bool $json = false)
+{
+  if (!isLoggedIn()) return;
+  static $checkedKey = '';
+  $impersonator = (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator']))
+    ? $_SESSION['impersonator'] : null;
+  $key = (int)$_SESSION['user_id'] . ':' . (int)($impersonator['user_id'] ?? 0);
+  if ($checkedKey === $key) return;
+  $checkedKey = $key;
+
+  if ($impersonator !== null) {
+    $orig = sessionAccountRow((int)($impersonator['user_id'] ?? 0));
+    if ($orig !== null && (!$orig['found'] || $orig['is_active'] !== 1)) {
+      endInactiveSession($json);
+    }
+    if ($orig !== null && normalizeRole($impersonator['user_role'] ?? null) !== $orig['role']) {
+      $_SESSION['impersonator']['user_role'] = $orig['role'];
+    }
+    $target = sessionAccountRow((int)$_SESSION['user_id']);
+    if ($target !== null && (!$target['found'] || $target['is_active'] !== 1)) {
+      // المعايَن توقّف/انحذف أثناء المعاينة: ارجع لحساب المشرف الأصلي
+      $_SESSION['user_id'] = (int)$impersonator['user_id'];
+      $_SESSION['user_name'] = (string)($impersonator['user_name'] ?? '');
+      $_SESSION['name'] = (string)($impersonator['user_name'] ?? '');
+      $_SESSION['user_email'] = (string)($impersonator['user_email'] ?? '');
+      $_SESSION['user_role'] = $orig !== null ? $orig['role'] : (string)($impersonator['user_role'] ?? 'user');
+      unset($_SESSION['impersonator']);
+      if (function_exists('regenerateSessionId')) {
+        regenerateSessionId(true);
+      }
+      if ($json) {
+        header('Content-Type: application/json; charset=utf-8', true, 403);
+        echo json_encode(['ok' => false, 'message' => function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقف.'], JSON_UNESCAPED_UNICODE);
+        exit;
+      }
+      flash('app_msg', function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقف الحين.', 'alert alert-warning');
+      redirect('index.php?page=dashboard/index');
+      exit;
+    }
+    if ($target !== null && normalizeRole($_SESSION['user_role'] ?? null) !== $target['role']) {
+      $_SESSION['user_role'] = $target['role'];
+    }
+    return;
+  }
+
+  $account = sessionAccountRow((int)$_SESSION['user_id']);
+  if ($account === null) return;
+  if (!$account['found'] || $account['is_active'] !== 1) {
+    endInactiveSession($json);
+  }
+  if (normalizeRole($_SESSION['user_role'] ?? null) !== $account['role']) {
+    $_SESSION['user_role'] = $account['role'];
+    // الدور تغيّر من الإدارة أثناء الجلسة: معرّف جديد لمستوى
+    // الصلاحية الجديد (بدون تدوير CSRF عشان طلب POST الحالي ما ينكسر)
+    if (function_exists('regenerateSessionId')) {
+      regenerateSessionId();
+    }
   }
 }
 
@@ -297,8 +391,10 @@ function requireRole(array $roles): void {
 function requireLogin() {
   if (!isLoggedIn()) {
     redirect('index.php?page=users/login');
-
   }
+  // كل صفحة محمية تمر من هنا: دور/حالة الحساب من قاعدة البيانات،
+  // فالمعطّل أو المخفّض دوره ما يكمل بجلسته القديمة.
+  syncSessionRole();
 }
 
 function normalizeRole(?string $role): string

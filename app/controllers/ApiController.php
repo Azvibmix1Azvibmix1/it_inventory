@@ -11,7 +11,17 @@ public function __construct()
     }
 
     if (function_exists('syncSessionRole')) {
-      syncSessionRole();
+      syncSessionRole(true);
+    }
+
+    // منتقي مواقع لإضافة/تعديل الأجهزة والمواقع والاستيراد بس
+    $canUse = function_exists('isSuperAdmin') && isSuperAdmin();
+    if (!$canUse && function_exists('can')) {
+      $canUse = can('assets.create') || can('assets.edit')
+        || can('locations.view') || can('import.create');
+    }
+    if (!$canUse) {
+      $this->json(['ok' => false, 'message' => 'مو مصرح'], 403);
     }
 
     $this->locationModel = $this->model('Location');
@@ -160,6 +170,33 @@ public function __construct()
     }
   }
 
+  /**
+   * تقاطع مواقع الإضافة المسموحة مع نطاق مواقع الدور (RBAC):
+   * نطاق «مواقع محددة» يقصر النتائج على مواقعه وفروعها حتى لو
+   * فيه منح locations_permissions أوسع. null = بدون قصر إضافي.
+   */
+  private function rbacScopeIds(array $children): ?array
+  {
+    if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
+      return null;
+    }
+    try {
+      $role = function_exists('normalizedUserRole')
+        ? normalizedUserRole() : $this->currentRole();
+      $scope = (new RolePermission())->getRoleScope((string)$role);
+    } catch (Throwable $e) {
+      return [];
+    }
+    if (($scope['mode'] ?? 'all') !== 'locations') {
+      return null;
+    }
+    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if ($allowed === null) {
+      return null;
+    }
+    return array_map('intval', $allowed);
+  }
+
   private function allowedExpandedIds(array $roots, array $children): array
   {
     $set = [];
@@ -193,6 +230,12 @@ public function __construct()
     $allowedIds = null;
     if (is_array($roots)) {
       $allowedIds = $this->allowedExpandedIds($roots, $children);
+    }
+    $rbacIds = $this->rbacScopeIds($children);
+    if (is_array($rbacIds)) {
+      $allowedIds = is_array($allowedIds)
+        ? array_values(array_intersect($allowedIds, $rbacIds))
+        : $rbacIds;
     }
 
     $qLower = mb_strtolower($q, 'UTF-8');
@@ -237,13 +280,17 @@ public function __construct()
 
     [$byId, $children] = $this->buildMaps($all);
 
-    // احترام صلاحيات الإضافة
+    // احترام صلاحيات الإضافة ونطاق مواقع الدور
     $roots = $this->allowedAddRoots();
-    if (is_array($roots)) {
-      $allowedIds = $this->allowedExpandedIds($roots, $children);
-      if (!in_array($id, $allowedIds, true)) {
-        $this->json(['ok' => false, 'message' => 'مو مصرح'], 403);
-      }
+    $allowedIds = is_array($roots) ? $this->allowedExpandedIds($roots, $children) : null;
+    $rbacIds = $this->rbacScopeIds($children);
+    if (is_array($rbacIds)) {
+      $allowedIds = is_array($allowedIds)
+        ? array_values(array_intersect($allowedIds, $rbacIds))
+        : $rbacIds;
+    }
+    if (is_array($allowedIds) && !in_array($id, $allowedIds, true)) {
+      $this->json(['ok' => false, 'message' => 'مو مصرح'], 403);
     }
 
     $path = $this->buildPath($id, $byId);

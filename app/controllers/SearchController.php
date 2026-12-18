@@ -303,13 +303,28 @@ class SearchController extends Controller
         $items = [];
         try {
             $kw = Database::likeContains($q);
+            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+            $scopeSql = '';
+            $scopeBinds = [];
+            if (is_array($allowedLocs) && $allowedLocs !== []) {
+                $placeholders = [];
+                foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                    $placeholders[] = ':rb_loc' . $i;
+                    $scopeBinds[':rb_loc' . $i] = $lid;
+                }
+                $scopeSql = " AND (location_id IS NULL OR location_id = 0 OR location_id IN ("
+                    . implode(',', $placeholders) . "))";
+            }
             $this->db->query("SELECT id, name, part_number, quantity, min_quantity
                               FROM spare_parts
-                              WHERE name LIKE :q1 OR part_number LIKE :q2
+                              WHERE (name LIKE :q1 OR part_number LIKE :q2){$scopeSql}
                               ORDER BY name ASC
                               LIMIT 6");
             $this->db->bind(':q1', $kw);
             $this->db->bind(':q2', $kw);
+            foreach ($scopeBinds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
 
             foreach ($this->db->resultSet() ?: [] as $p) {
                 $qty = (int)($p->quantity ?? 0);
@@ -538,14 +553,29 @@ class SearchController extends Controller
                 'user'          => 'موظف مستفيد',
             ];
 
+            // نفس رؤية قائمة المستخدمين: المشرف العام الكل، والمدير فريقه
+            // المباشر بس، وغيرهم (حتى لو عنده users.view) ما تظهر له حسابات.
+            // طلبات التسجيل المعلقة ما تظهر بالبحث.
+            $isSuper = function_exists('isSuperAdmin') && isSuperAdmin();
+            $role = function_exists('normalizedUserRole')
+                ? normalizedUserRole()
+                : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+            if (!$isSuper && $role !== 'manager') {
+                return [];
+            }
             $kw = Database::likeContains($q);
+            $scopeSql = $isSuper ? '' : ' AND manager_id = :rb_manager';
             $this->db->query("SELECT id, name, email, role
                               FROM users
-                              WHERE name LIKE :q1 OR email LIKE :q2
+                              WHERE (name LIKE :q1 OR email LIKE :q2)
+                                AND COALESCE(is_active, 1) <> 2{$scopeSql}
                               ORDER BY name ASC
                               LIMIT 5");
             $this->db->bind(':q1', $kw);
             $this->db->bind(':q2', $kw);
+            if (!$isSuper) {
+                $this->db->bind(':rb_manager', (int)($_SESSION['user_id'] ?? 0));
+            }
 
             $canEditUser = function_exists('can') ? can('users.edit') : (function_exists('isSuperAdmin') && isSuperAdmin());
 

@@ -5,7 +5,7 @@ class LocationsController {
     private $locationModel;
 
     public function __construct(){
-        if(!isLoggedIn()){ redirect('index.php?page=login'); }
+        if (function_exists('requireCan')) { requireCan('locations.view', 'dashboard/index'); } elseif(!isLoggedIn()){ redirect('index.php?page=login'); }
         $this->locationModel = new Location();
     }
 
@@ -25,6 +25,7 @@ class LocationsController {
     }
 
     public function add(){
+        if (function_exists('requireCan')) { requireCan('locations.create', 'locations/index'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
             if (function_exists('verify_csrf')) { verify_csrf('index.php?page=locations'); }
             
@@ -46,7 +47,7 @@ class LocationsController {
     }
 
     public function delete(){
-        if($_SESSION['user_role'] != 'admin'){ redirect('index.php?page=locations'); }
+        if (function_exists('requireCan')) { requireCan('locations.delete', 'locations/index'); } elseif(($_SESSION['user_role'] ?? '') != 'admin'){ redirect('index.php?page=locations'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['id'])){
             if (function_exists('verify_csrf')) { verify_csrf('index.php?page=locations'); }
             if($this->locationModel->delete((int)$_POST['id'])){

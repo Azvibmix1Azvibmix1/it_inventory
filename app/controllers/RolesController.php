@@ -31,6 +31,36 @@ class RolesController extends Controller
         $this->db            = new Database();
     }
 
+    /**
+     * هل يقدر المنفذ يمنح هذي الصلاحيات؟ المشرف العام دائماً،
+     * وغيره بس صلاحيات عنده إياها فعلاً (نفس قاعدة مصفوفة الأدوار).
+     */
+    private function actorCanGrantPerms(array $permKeys): bool
+    {
+        if (isSuperAdmin()) {
+            return true;
+        }
+        foreach ($permKeys as $pk) {
+            if (!can((string)$pk)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** نطاق مواقع المنفذ نفسه: all|locations|own */
+    private function actorScopeMode(): string
+    {
+        if (isSuperAdmin()) {
+            return 'all';
+        }
+        try {
+            return (string)($this->rpModel->getRoleScope(normalizedUserRole())['mode'] ?? 'all');
+        } catch (Throwable $e) {
+            return 'locations';
+        }
+    }
+
     public function index()
     {
         $roles        = $this->rpModel->getRoles();
@@ -214,6 +244,11 @@ class RolesController extends Controller
             redirect('index.php?page=roles/index&role=' . urlencode($slug));
             return;
         }
+        if (!$this->actorCanGrantPerms(RolePermission::defaultPermissionsFor($slug) ?? [])) {
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug));
+            return;
+        }
         if (RolePermission::defaultPermissionsFor($slug) === null) {
             flash('roles_msg', t('msg_role_no_defaults'), 'alert alert-warning');
             redirect('index.php?page=roles/index&role=' . urlencode($slug));
@@ -272,6 +307,12 @@ class RolesController extends Controller
 
         $oldScope = $this->rpModel->getRoleScope($slug);
         $newMode  = (string)($_POST['scope_mode'] ?? 'all');
+        // من نطاقه مواقع محددة ما يوسّع دور ثاني لكل المواقع
+        if ($newMode === 'all' && $this->actorScopeMode() === 'locations') {
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=scope');
+            return;
+        }
         $newLocs  = array_values(array_unique(array_map('intval', $_POST['location_ids'] ?? [])));
 
         $this->rpModel->saveRoleScope($slug, $newMode, $newLocs);
@@ -314,6 +355,17 @@ class RolesController extends Controller
         $name  = trim((string)($_POST['name_ar'] ?? ''));
         $desc  = trim((string)($_POST['description'] ?? ''));
         $clone = trim((string)($_POST['clone_from'] ?? ''));
+
+        // نسخ دور أوسع من صلاحيات المنفذ (مثل المشرف العام) تصعيد مقنّع
+        if ($clone !== '' && !isSuperAdmin()) {
+            $cloneSlug = RolePermission::normalizeRoleSlug($clone);
+            if ($cloneSlug === 'superadmin'
+                || !$this->actorCanGrantPerms($this->rpModel->getRolePermissionKeys($cloneSlug))) {
+                flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+                redirect('index.php?page=roles/index');
+                return;
+            }
+        }
 
         $res = $this->rpModel->createRole($name, $desc, $clone);
         if ($res['ok']) {
@@ -390,6 +442,26 @@ class RolesController extends Controller
         if ($slug === '' || $slug === 'superadmin') {
             flash('roles_msg', t('msg_role_rollback_not_possible'), 'alert alert-warning');
             redirect('index.php?page=roles/index&tab=audit');
+            return;
+        }
+
+        // التراجع ما يتجاوز حمايات الحفظ: دورك نفسه ما ترجّعه،
+        // وصلاحيات/نطاق أوسع منك ما تمنحها بالتراجع.
+        if (!isSuperAdmin() && $slug === normalizedUserRole()) {
+            flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+            return;
+        }
+        if ($type === 'matrix' && isset($before['_perms']) && is_array($before['_perms'])
+            && !$this->actorCanGrantPerms($before['_perms'])) {
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
+            return;
+        }
+        if ($type === 'scope' && (string)($before['_mode'] ?? '') === 'all'
+            && $this->actorScopeMode() === 'locations') {
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&role=' . urlencode($slug) . '&tab=audit');
             return;
         }
 
@@ -502,6 +574,22 @@ class RolesController extends Controller
         $overrideId   = (int)($_POST['override_id'] ?? 0);
         $targetUserId = (int)($_POST['user_id'] ?? 0);
 
+        // إلغاء استثناء سحب عن نفسك يرجّع لك صلاحية مسحوبة: ممنوع
+        // مثل منع منح نفسك استثناء (saveOverride).
+        try {
+            $this->db->query("SELECT user_id FROM user_permissions WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', $overrideId);
+            $existingOverride = $this->db->single();
+        } catch (Throwable $e) {
+            $existingOverride = null;
+        }
+        if ($existingOverride
+            && (int)$existingOverride->user_id === (int)($_SESSION['user_id'] ?? 0)) {
+            flash('roles_msg', t('msg_role_own_override'), 'alert alert-danger');
+            redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
+            return;
+        }
+
         $deleted = $this->rpModel->revokeUserOverride($overrideId);
         if ($deleted) {
             if (class_exists('ActionLog')) {
@@ -556,6 +644,12 @@ class RolesController extends Controller
         if (!$target) {
             flash('roles_msg', t('msg_role_preview_employee_not_found'), 'alert alert-danger');
             redirect('index.php?page=roles/index&tab=users');
+            return;
+        }
+
+        if ((int)($target->is_active ?? 1) !== 1) {
+            flash('roles_msg', t('msg_role_preview_inactive'), 'alert alert-warning');
+            redirect('index.php?page=roles/index&tab=users&user_id=' . $targetUserId);
             return;
         }
 

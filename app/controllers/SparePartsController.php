@@ -59,6 +59,34 @@ class SparePartsController extends Controller
     return $all;
   }
 
+  /**
+   * نطاق مواقع القطع مثل القائمة: كل المواقع/«عهدتي فقط» بلا تقييد،
+   * ومواقع محددة تقصر على مواقعها + القطع بلا موقع (تظهر بالقائمة).
+   */
+  private function locationInScope(?int $locId): bool
+  {
+    if (!$locId || $locId <= 0) {
+      return true;
+    }
+    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if (!is_array($allowedLocs) || $allowedLocs === []) {
+      return true;
+    }
+    return in_array($locId, array_map('intval', $allowedLocs), true);
+  }
+
+  private function partInScope($part): bool
+  {
+    return $part && $this->locationInScope((int)($part->location_id ?? 0) ?: null);
+  }
+
+  private function denyOutOfScope(string $back = 'index.php?page=spareparts/index'): void
+  {
+    flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
+    redirect($back);
+    exit;
+  }
+
   private function buildPartsData(bool $allRows = false): array
   {
     // اجلب كل القطع
@@ -302,6 +330,9 @@ class SparePartsController extends Controller
       if (empty($data['name'])) {
         $data['name_err'] = t('msg_part_name_required');
       }
+      if (!$this->locationInScope($data['location_id'])) {
+        $this->denyOutOfScope();
+      }
 
       if (empty($data['name_err'])) {
         if ($this->spareModel->add($data)) {
@@ -375,7 +406,10 @@ class SparePartsController extends Controller
       $oldPart = method_exists($this->spareModel, 'getPartById')
         ? $this->spareModel->getPartById($id)
         : null;
-      $oldQty = $oldPart ? (int)($oldPart->quantity ?? 0) : 0;
+      if (!$this->partInScope($oldPart)) {
+        $this->denyOutOfScope();
+      }
+      $oldQty = (int)($oldPart->quantity ?? 0);
 
       $data = [
         'id'           => $id,
@@ -389,6 +423,9 @@ class SparePartsController extends Controller
         'name_err'     => ''
       ];
 
+      if (!$this->locationInScope($data['location_id'])) {
+        $this->denyOutOfScope();
+      }
       if (empty($data['name'])) {
         $data['name_err'] = t('msg_part_name_required');
         $this->view('spare_parts/edit', $data);
@@ -434,7 +471,7 @@ class SparePartsController extends Controller
       ? $this->spareModel->getPartById($id)
       : null;
 
-    if (!$part) {
+    if (!$this->partInScope($part)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
       redirect('index.php?page=SpareParts/index');
       return;
@@ -485,6 +522,9 @@ class SparePartsController extends Controller
       ? $this->spareModel->getPartById($id)
       : null;
 
+    if (!$this->partInScope($part)) {
+      $this->denyOutOfScope($returnTo ?: 'index.php?page=spareparts/index');
+    }
     if ($this->spareModel->delete($id)) {
       if ($part && class_exists('ActionLog')) {
         $pLocId = !empty($part->location_id) ? (int)$part->location_id : null;
@@ -549,7 +589,7 @@ class SparePartsController extends Controller
       ? $this->spareModel->getPartById($id)
       : null;
 
-    if (!$part) {
+    if (!$this->partInScope($part) || !$this->locationInScope($locationId ?: null)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
@@ -647,7 +687,7 @@ class SparePartsController extends Controller
     }
 
     $part = method_exists($this->spareModel, 'getPartById') ? $this->spareModel->getPartById($id) : null;
-    if (!$part) {
+    if (!$this->partInScope($part) || !$this->locationInScope($toLocationId)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
       redirect($returnTo ?: 'index.php?page=spareParts/index');
       return;
@@ -717,6 +757,14 @@ class SparePartsController extends Controller
     $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
     if ($id <= 0) {
       echo json_encode(['ok' => false, 'message' => t('msg_part_invalid_id')], JSON_UNESCAPED_UNICODE);
+      exit;
+    }
+
+    $part = method_exists($this->spareModel, 'getPartById')
+      ? $this->spareModel->getPartById($id) : null;
+    if (!$this->partInScope($part)) {
+      http_response_code(404);
+      echo json_encode(['ok' => false, 'message' => t('msg_part_not_found')], JSON_UNESCAPED_UNICODE);
       exit;
     }
 

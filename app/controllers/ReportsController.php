@@ -374,7 +374,7 @@ class ReportsController extends Controller
         try {
             $labModel = $this->model('Lab');
             if (method_exists($labModel, 'getAll')) {
-                foreach (($labModel->getAll() ?: []) as $lab) {
+                foreach (($labModel->getAll('', '', method_exists($labModel, 'allowedLocationIdsForCurrentUser') ? $labModel->allowedLocationIdsForCurrentUser() : null) ?: []) as $lab) {
                     $id = (int)$this->extractField($lab, 'id');
                     $name = trim((string)($this->extractField($lab, 'name') ?? ''));
                     if ($id <= 0 || $name === '') {
@@ -863,7 +863,7 @@ class ReportsController extends Controller
             try {
                 $labModel = $this->model('Lab');
                 if (method_exists($labModel, 'getCampuses')) {
-                    $campuses = $labModel->getCampuses() ?: [];
+                    $campuses = $labModel->getCampuses(method_exists($labModel, 'allowedLocationIdsForCurrentUser') ? $labModel->allowedLocationIdsForCurrentUser() : null) ?: [];
                 }
             } catch (Throwable $e) {
                 $campuses = [];
