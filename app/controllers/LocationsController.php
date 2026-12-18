@@ -175,7 +175,7 @@ class LocationsController extends Controller
           'item_id'     => 0,
           'item_name'   => 'موقع: ' . $data['name_ar'],
           'location_id' => $parentId,
-          'note'        => 'إضافة موقع / معمل جديد (' . $data['type'] . ')',
+          'note'        => 'أضاف موقع / معمل جديد (' . $data['type'] . ')',
         ]);
       }
 
@@ -184,7 +184,7 @@ class LocationsController extends Controller
       return;
     }
 
-    die('خطأ في قاعدة البيانات أثناء إضافة الموقع');
+    die('صار خطأ بقاعدة البيانات وحنا نضيف الموقع، حاول مرة ثانية');
   }
 
   public function edit($id = null)
@@ -283,8 +283,8 @@ class LocationsController extends Controller
               $location,
               $payload,
               [
-                'name_ar' => 'الاسم العربي',
-                'name_en' => 'الاسم الإنجليزي',
+                'name_ar' => 'الاسم بالعربي',
+                'name_en' => 'الاسم بالإنجليزي',
                 'type'    => 'النوع',
               ]
             );
@@ -440,7 +440,7 @@ class LocationsController extends Controller
           'action_type' => 'delete',
           'item_id'     => $id,
           'item_name'   => 'موقع: ' . ($loc->name_ar ?? "#{$id}"),
-          'note'        => 'حذف الموقع من النظام',
+          'note'        => 'انحذف الموقع من النظام',
         ]);
       }
       flash('location_msg', t('msg_location_deleted'));

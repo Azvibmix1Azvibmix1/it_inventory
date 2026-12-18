@@ -286,7 +286,7 @@ class ClassroomsController extends Controller
                 $this->roomModel->update($id, $data);
                 $locId = $this->roomModel->syncLocation($id);
                 $this->log('update', $id, $data['name'],
-                    'تحديث بيانات قاعة دراسية (' . $data['campus'] . ')'
+                    'عدّل بيانات قاعة دراسية (' . $data['campus'] . ')'
                     . ($locId ? " — موقع #{$locId}" : ''));
                 flash('classrooms_msg', t('msg_classrooms_updated'));
                 redirect('index.php?page=classrooms/show&id=' . $id);
@@ -301,9 +301,9 @@ class ClassroomsController extends Controller
                     );
                 }
                 $this->log('create', $newId, $data['name'],
-                    'إضافة قاعة دراسية (' . $data['campus'] . ')'
+                    'أضاف قاعة دراسية (' . $data['campus'] . ')'
                     . ($locId ? " — موقع #{$locId}" : '')
-                    . ($templateAdded > 0 ? " — قالب تجهيز: {$templateAdded} عنصر" : ''));
+                    . ($templateAdded > 0 ? " — قالب التجهيز القياسي: {$templateAdded} عنصر" : ''));
                 flash('classrooms_msg', t('msg_classrooms_created'));
                 redirect('index.php?page=classrooms/show&id=' . $newId);
             }
@@ -331,7 +331,7 @@ class ClassroomsController extends Controller
             $locDeleted = $this->roomModel->deleteSyncedLocation($locId ?: null);
             $this->log('delete', $id, (string)$room->name,
                 'حذف قاعة دراسية وعناصرها (' . (string)$room->campus . ')'
-                . ($locDeleted ? ' — وحذف موقعها' : ' — وإبقاء موقعها لارتباطه بعناصر أخرى'));
+                . ($locDeleted ? ' — وانحذف موقعها معها' : ' — وبقّينا موقعها لأنه مربوط بأشياء ثانية'));
             flash('classrooms_msg', t('msg_classrooms_deleted'));
         }
         redirect('index.php?page=classrooms/index');
@@ -399,13 +399,13 @@ class ClassroomsController extends Controller
                 }
                 $this->roomModel->updateItem($itemId, $d);
                 $this->log('update', $roomId, (string)$room->name,
-                    'تحديث عنصر ' . Classroom::itemTypeLabel($d['item_type'])
+                    'عدّل عنصر ' . Classroom::itemTypeLabel($d['item_type'])
                     . " (العدد: {$d['quantity']}، الحالة: " . Classroom::statusLabel($d['status']) . ')');
                 flash('classrooms_msg', t('msg_classrooms_item_updated'));
             } else {
                 $this->roomModel->addItem($roomId, $d);
                 $this->log('create', $roomId, (string)$room->name,
-                    'إضافة عنصر ' . Classroom::itemTypeLabel($d['item_type'])
+                    'أضاف عنصر ' . Classroom::itemTypeLabel($d['item_type'])
                     . " (العدد: {$d['quantity']}، الحالة: " . Classroom::statusLabel($d['status']) . ')');
                 flash('classrooms_msg', t('msg_classrooms_item_added'));
             }
@@ -460,7 +460,7 @@ class ClassroomsController extends Controller
             $after = $this->roomModel->adjustItemQuantity($itemId, $delta);
             if ($after !== null) {
                 $this->log('update', $roomId, (string)$room->name,
-                    'تعديل عدد ' . Classroom::itemTypeLabel((string)$before->item_type)
+                    'عدّل عدد ' . Classroom::itemTypeLabel((string)$before->item_type)
                     . ": {$before->quantity} ← {$after}");
             }
         }
@@ -487,7 +487,7 @@ class ClassroomsController extends Controller
         if ($before && (int)$before->classroom_id === $roomId
             && $this->roomModel->setItemStatus($itemId, $status)) {
             $this->log('update', $roomId, (string)$room->name,
-                'تغيير حالة ' . Classroom::itemTypeLabel((string)$before->item_type)
+                'غيّر حالة ' . Classroom::itemTypeLabel((string)$before->item_type)
                 . ': ' . Classroom::statusLabel((string)$before->status)
                 . ' ← ' . Classroom::statusLabel($status));
             flash('classrooms_msg', t('msg_classrooms_item_updated'));
@@ -512,7 +512,7 @@ class ClassroomsController extends Controller
         $capacity = (int)($room->capacity ?? 0);
         $added = $this->roomModel->addTemplateItems($roomId, $capacity > 0 ? $capacity : null);
         $this->log('create', $roomId, (string)$room->name,
-            "إضافة قالب تجهيز قياسي: {$added} عنصر");
+            "أضاف قالب التجهيز القياسي: {$added} عنصر");
         flash('classrooms_msg', t('msg_classrooms_template_added', ['count' => $added]));
         redirect('index.php?page=classrooms/show&id=' . $roomId);
     }
@@ -660,7 +660,7 @@ class ClassroomsController extends Controller
             if (!empty($r->id)) $itemsCount++;
         }
         $this->log('export', null, t('classrooms_title'),
-            'تصدير القاعات الدراسية ' . ($xlsx !== null ? 'Excel' : 'CSV') . " — {$itemsCount} عنصر");
+            'صدّر القاعات الدراسية ' . ($xlsx !== null ? 'Excel' : 'CSV') . " — {$itemsCount} عنصر");
 
         if ($xlsx !== null) {
             while (ob_get_level() > 0) {
@@ -683,7 +683,7 @@ class ClassroomsController extends Controller
             requireCan('reports.export', 'classrooms/index');
         }
         $rows = $this->exportRows();
-        $this->log('export', null, t('classrooms_title'), 'تصدير القاعات الدراسية CSV');
+        $this->log('export', null, t('classrooms_title'), 'صدّر القاعات الدراسية CSV');
         $this->sendCsv($rows);
     }
 
@@ -1497,8 +1497,8 @@ class ClassroomsController extends Controller
         }
         unset($_SESSION['classrooms_import_preview']);
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
-            "استيراد قاعات دراسية من ملف Excel ومزامنتها مع المواقع: {$roomsDone} قاعة، {$itemsDone} عنصر"
-            . ($scopeSkipped > 0 ? " — تُخطيت {$scopeSkipped} قاعة خارج النطاق" : ''));
+            "استورد قاعات دراسية من ملف Excel وزامنها مع المواقع: {$roomsDone} قاعة، {$itemsDone} عنصر"
+            . ($scopeSkipped > 0 ? " — تخطينا {$scopeSkipped} قاعة برا نطاق صلاحياته" : ''));
         flash('classrooms_msg', t('msg_classrooms_import_done', [
             'rooms' => $roomsDone, 'items' => $itemsDone,
         ]));
