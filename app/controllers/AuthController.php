@@ -391,10 +391,19 @@ class AuthController extends Controller
   private function createUserSession($user)
   {
     if (session_status() === PHP_SESSION_NONE) {
-      session_start();
+      if (function_exists('secureSessionStart')) {
+        secureSessionStart();
+      } else {
+        session_start();
+      }
     }
 
-    session_regenerate_id(true);
+    // معرّف جلسة جديد + توكن CSRF جديد بعد الدخول (ضد تثبيت الجلسة)
+    if (function_exists('regenerateSessionId')) {
+      regenerateSessionId(true);
+    } else {
+      session_regenerate_id(true);
+    }
 
     $rawRole = $user->role ?? 'user';
     $normalizedRole = function_exists('normalizeRole') ? normalizeRole($rawRole) : $rawRole;
@@ -415,12 +424,18 @@ class AuthController extends Controller
   public function logout()
   {
     if (session_status() === PHP_SESSION_NONE) {
-      session_start();
+      if (function_exists('secureSessionStart')) {
+        secureSessionStart();
+      } else {
+        session_start();
+      }
     }
 
     $_SESSION = [];
 
-    if (ini_get('session.use_cookies')) {
+    if (function_exists('expireSessionCookie')) {
+      expireSessionCookie();
+    } elseif (ini_get('session.use_cookies')) {
       $params = session_get_cookie_params();
       setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
     }

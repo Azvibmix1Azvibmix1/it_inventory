@@ -598,6 +598,11 @@ class RolesController extends Controller
         $_SESSION['user_email'] = (string)$target->email;
         $_SESSION['user_role']  = (string)$target->role;
 
+        // تغيّرت هوية الجلسة وصلاحياتها: معرّف جديد + CSRF جديد
+        if (function_exists('regenerateSessionId')) {
+            regenerateSessionId(true);
+        }
+
         flash('app_msg', t('msg_role_preview_started', ['name' => $target->name]), 'alert alert-info');
         redirect('index.php?page=dashboard/index');
     }
@@ -629,6 +634,11 @@ class RolesController extends Controller
         $_SESSION['user_email'] = (string)($orig['user_email'] ?? '');
         $_SESSION['user_role']  = (string)$orig['user_role'];
         unset($_SESSION['impersonator']);
+
+        // رجعت هوية المشرف وصلاحياته: معرّف جديد + CSRF جديد
+        if (function_exists('regenerateSessionId')) {
+            regenerateSessionId(true);
+        }
 
         if (class_exists('ActionLog')) {
             ActionLog::record([

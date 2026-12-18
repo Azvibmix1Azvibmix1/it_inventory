@@ -174,7 +174,9 @@ class QrReportController extends Controller
             }
             $reporter = $this->reporterModel->upsertReporter($email, $email, 'whatsapp_demo', $name);
             unset($_SESSION['qr_pending']);
-            if (session_status() === PHP_SESSION_ACTIVE) {
+            if (function_exists('regenerateSessionId')) {
+                regenerateSessionId(true);
+            } elseif (session_status() === PHP_SESSION_ACTIVE) {
                 session_regenerate_id(true);
             }
             $_SESSION['qr_reporter'] = [
@@ -315,7 +317,9 @@ class QrReportController extends Controller
         $reporter = $this->reporterModel->upsertReporter($email, $channel === 'whatsapp_demo' ? $email : '', $channel);
         unset($_SESSION['qr_pending']);
         // جلسة جديدة بعد التحقق، وبدون أي صلاحية بالموقع غير التذاكر
-        if (session_status() === PHP_SESSION_ACTIVE) {
+        if (function_exists('regenerateSessionId')) {
+            regenerateSessionId(true);
+        } elseif (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
         }
         $_SESSION['qr_reporter'] = [

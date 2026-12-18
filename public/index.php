@@ -44,6 +44,7 @@ if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
 // Helpers (load only if exist)
 // -------------------------
 $helpers = [
+  APPROOT . '/helpers/security_helper.php',
   APPROOT . '/helpers/session_helper.php',
   APPROOT . '/helpers/lang_helper.php',
   APPROOT . '/helpers/site_helper.php',
@@ -222,12 +223,15 @@ try {
       $lastActivity = (int)($_SESSION['last_activity'] ?? 0);
       if ($lastActivity > 0 && ($now - $lastActivity) > $idleMinutes * 60) {
         $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
-          $params = session_get_cookie_params();
-          setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+        if (function_exists('expireSessionCookie')) {
+          expireSessionCookie();
         }
         session_destroy();
-        session_start();
+        if (function_exists('secureSessionStart')) {
+          secureSessionStart();
+        } else {
+          session_start();
+        }
         flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تسجّل خروجك من نفسه بسبب الخمول.', 'alert alert-warning');
         redirect('index.php?page=login');
         exit;

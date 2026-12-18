@@ -66,6 +66,10 @@ if (isset($_GET['lang']) && in_array($_GET['lang'], ['ar', 'en'], true)) {
         setcookie('lang', $_GET['lang'], [
             'expires'  => time() + 30 * 24 * 60 * 60,
             'path'     => '/',
+            // Secure على https بس عشان ما تنكسر على XAMPP المحلي،
+            // وHttpOnly لأن ما فيه سكربت يقرأ هذي الكوكي
+            'secure'   => function_exists('isHttpsRequest') && isHttpsRequest(),
+            'httponly' => true,
             'samesite' => 'Lax',
         ]);
     }
