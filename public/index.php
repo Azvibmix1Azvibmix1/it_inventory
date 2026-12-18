@@ -65,9 +65,47 @@ register_shutdown_function(static function (): void {
   while (ob_get_level() > 0) {
     if (!@ob_end_flush()) break;
   }
+  $detail = '';
+  if (!defined('APP_ENV') || constant('APP_ENV') !== 'production') {
+    $detail = '<br><small dir="ltr">' . htmlspecialchars((string)$err['message']
+      . ' in ' . (string)$err['file'] . ':' . (int)$err['line'], ENT_QUOTES, 'UTF-8') . '</small>';
+  }
   echo '<div style="margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif">'
-    . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.'
+    . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.' . $detail
     . '</div>';
+  @flush();
+});
+
+// أي استثناء غير ممسوك (TypeError/PDOException من بيانات حقيقية أو جدول
+// ناقص) يظهر كرسالة واضحة وينسجّل، بدل اقتطاع الصفحة بعد الترويسة.
+set_exception_handler(static function (Throwable $e): void {
+  error_log('[uncaught] ' . get_class($e) . ': ' . $e->getMessage()
+    . ' in ' . $e->getFile() . ':' . $e->getLine());
+  foreach (headers_list() as $header) {
+    if (stripos($header, 'Content-Type:') === 0
+        && stripos($header, 'text/html') === false) {
+      echo json_encode(['ok' => false, 'message' => 'صار خطأ مو متوقع'], JSON_UNESCAPED_UNICODE);
+      return;
+    }
+    if (stripos($header, 'Content-Disposition:') === 0) {
+      return;
+    }
+  }
+  if (!headers_sent()) {
+    http_response_code(500);
+  }
+  while (ob_get_level() > 0) {
+    if (!@ob_end_flush()) break;
+  }
+  $detail = '';
+  if (!defined('APP_ENV') || constant('APP_ENV') !== 'production') {
+    $detail = '<br><small dir="ltr">' . htmlspecialchars(get_class($e) . ': ' . $e->getMessage()
+      . ' in ' . $e->getFile() . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8') . '</small>';
+  }
+  echo '<div style="margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif">'
+    . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.' . $detail
+    . '</div>';
+  @flush();
 });
 
 // -------------------------
@@ -849,6 +887,8 @@ try {
     (new DashboardController())->index();
   }
 } catch (Throwable $e) {
+  error_log('[dispatch] ' . get_class($e) . ': ' . $e->getMessage()
+    . ' in ' . $e->getFile() . ':' . $e->getLine());
   // Friendly error message (and keep debug info if in dev)
   if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
     echo "<h3>صار خطأ مو متوقع</h3>";

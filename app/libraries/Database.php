@@ -12,6 +12,10 @@ class Database {
     private $dbh;
     private $stmt;
     private $error;
+    /** اتصال واحد مشترك لكل الطلب: بناء كل موديل كان يفتح اتصال PDO
+     *  مستمراً جديداً، وعلى الاستضافة المشتركة (حد اتصالات MySQL منخفض)
+     *  هذا يعرّض الصفحة للقتل/التعليق منتصف العرض بعد الترويسة. */
+    private static $sharedDbh = null;
 
     public function __construct() {
         $this->host    = defined('DB_HOST') ? DB_HOST : 'localhost';
@@ -23,20 +27,29 @@ class Database {
         $this->charset = in_array($charset, ['utf8mb4', 'utf8'], true) ? $charset : 'utf8mb4';
 
         $dsn = "mysql:host={$this->host};dbname={$this->dbname};charset={$this->charset}";
+        if (self::$sharedDbh instanceof PDO) {
+            $this->dbh = self::$sharedDbh;
+            return;
+        }
         $options = [
-            PDO::ATTR_PERSISTENT         => true,
+            // بدون اتصال مستمر: الاتصال المشترك الثابت يكفي للطلب الواحد،
+            // والمستمر يستنزف حد اتصالات MySQL على الاستضافة المشتركة.
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_OBJ,
+            PDO::ATTR_TIMEOUT            => 5,
         ];
 
         try {
             $this->dbh = new PDO($dsn, $this->user, $this->pass, $options);
+            self::$sharedDbh = $this->dbh;
         } catch (PDOException $e) {
             $this->error = $e->getMessage();
+            // استثناء قابل للمسك بدل die(): die داخل بناء موديل بعد طباعة
+            // الترويسة كان يترك المحتوى فارغاً بصمت ويتجاوز كل try/catch.
             if (defined('APP_ENV') && APP_ENV === 'production') {
-                die('ما قدرنا نتصل بقاعدة البيانات.');
+                throw new RuntimeException('ما قدرنا نتصل بقاعدة البيانات.', 0, $e);
             }
-            die('Database Connection Error: ' . htmlspecialchars($this->error));
+            throw new RuntimeException('Database Connection Error: ' . $this->error, 0, $e);
         }
     }
 

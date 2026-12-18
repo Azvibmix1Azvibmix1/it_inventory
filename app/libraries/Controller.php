@@ -16,8 +16,7 @@ class Controller {
             require_once $path;
             return new $model();
         } else {
-            // رسالة أوضح بدل die بسيطة
-            die("Model file not found: {$path}");
+            throw new RuntimeException("Model file not found: {$path}");
         }
     }
 
@@ -29,7 +28,7 @@ class Controller {
             // نخلي البيانات متاحة داخل الملف كـ $data
             require $path;
         } else {
-            die("View file not found: {$path}");
+            throw new RuntimeException("View file not found: {$path}");
         }
     }
 
@@ -41,7 +40,7 @@ class Controller {
     {
         if (!function_exists('isLoggedIn')) {
             // احتياط لو helper ما انشحن لأي سبب
-            die('Session helper is not loaded properly.');
+            throw new RuntimeException('Session helper is not loaded properly.');
         }
 
         if (!isLoggedIn()) {
