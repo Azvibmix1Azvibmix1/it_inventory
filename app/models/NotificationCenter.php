@@ -113,10 +113,10 @@ class NotificationCenter
                     'category' => 'قطع الغيار',
                     'level'    => $isOut ? 'danger' : 'warning',
                     'icon'     => $isOut ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill',
-                    'title'    => $isOut ? 'نفاد قطعة غيار: ' . $p->name : 'مخزون منخفض: ' . $p->name,
+                    'title'    => $isOut ? 'خلصت قطعة غيار: ' . $p->name : 'قطعة قرب تخلص: ' . $p->name,
                     'message'  => $isOut
-                        ? "الكمية الحالية 0 (الحد الأدنى {$min})"
-                        : "المتوفر {$qty} فقط (الحد الأدنى {$min})",
+                        ? "الكمية الحالية 0 (والحد الأدنى {$min})"
+                        : "المتوفر {$qty} بس (والحد الأدنى {$min})",
                     'url'      => 'index.php?page=spareparts/index&status=' . ($isOut ? 'out' : 'low'),
                 ];
             }
@@ -194,11 +194,11 @@ class NotificationCenter
 
                 $out[] = [
                     'key'      => 'ticket_' . $t->id,
-                    'category' => 'تذاكر SLA',
+                    'category' => 'بلاغات SLA',
                     'level'    => $exceeded ? 'danger' : 'warning',
                     'icon'     => 'bi-alarm-fill',
-                    'title'    => ($exceeded ? 'تجاوزت SLA: تذكرة #' : 'قرب انتهاء SLA: تذكرة #') . $t->id,
-                    'message'  => ($t->subj ?? '') . " — مضى عليها {$elapsed} ساعة (الحد {$slaHours} ساعة)",
+                    'title'    => ($exceeded ? 'بلاغ تأخر عن وقته: #' : 'قرب يخلص وقت SLA: بلاغ #') . $t->id,
+                    'message'  => ($t->subj ?? '') . " — صار له {$elapsed} ساعة (والحد {$slaHours} ساعة)",
                     'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
                 ];
             }
@@ -242,7 +242,7 @@ class NotificationCenter
                     'message'  => trim((string)($t->subject ?? '')) . ' — '
                         . (function_exists('t')
                             ? t('tickets_followup_alert_message', ['days' => $stale])
-                            : "ما تحدث من {$stale} يوم"),
+                            : "ما تحدّث من {$stale} يوم"),
                     'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
                 ];
             }
@@ -280,10 +280,10 @@ class NotificationCenter
                     'category' => 'ضمان الأجهزة',
                     'level'    => $isExpired ? 'danger' : 'warning',
                     'icon'     => 'bi-shield-exclamation',
-                    'title'    => ($isExpired ? 'ضمان منتهي: ' : 'ضمان ينتهي قريباً: ') . $name . $tag,
+                    'title'    => ($isExpired ? 'ضمان منتهي: ' : 'ضمان قرب ينتهي: ') . $name . $tag,
                     'message'  => $isExpired
                         ? "انتهى الضمان بتاريخ {$a->warranty_expiry}"
-                        : "متبقي {$left} يوم (ينتهي {$a->warranty_expiry})",
+                        : "باقي {$left} يوم (وينتهي {$a->warranty_expiry})",
                     'url'      => 'index.php?page=assets/show&id=' . (int)$a->id,
                 ];
             }
@@ -358,26 +358,26 @@ class NotificationCenter
     public function sendEmailDigest(bool $forceManual = false): array
     {
         if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_center_off') : 'مركز الإشعارات مطفأ حالياً من الإعدادات.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_center_off') : 'التنبيهات موقفة الحين من الإعدادات.')];
         }
         if (!$forceManual && ($this->settings['notify_email_enabled'] ?? '0') !== '1') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_off') : 'إرسال التنبيهات بالبريد مطفأ.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_off') : 'إرسال التنبيهات بالإيميل موقف الحين.')];
         }
 
         $to = trim((string)($this->settings['notify_email_to'] ?? ''));
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_invalid_setting') : 'الرجاء إدخال بريد إلكتروني صحيح في الإعدادات أولاً.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_invalid_setting') : 'دخّل إيميل صحيح بالإعدادات أول.')];
         }
 
         // منع التكرار في نفس اليوم للإرسال التلقائي
         $today = date('Y-m-d');
         if (!$forceManual && ($this->settings['notify_email_last_sent'] ?? '') === $today) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_digest_already_sent') : 'تم إرسال ملخص اليوم مسبقاً.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_digest_already_sent') : 'ملخص اليوم انرسل من قبل.')];
         }
 
         $alerts = $this->getActiveAlerts(true);
         if (empty($alerts)) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_no_alerts_to_send') : 'لا توجد تنبيهات نشطة حالياً لإرسالها.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_no_alerts_to_send') : 'ما فيه تنبيهات شغالة الحين عشان نرسلها.')];
         }
 
         $mailFile = defined('APPROOT') ? APPROOT . '/helpers/mail_helper.php' : '';
@@ -395,10 +395,10 @@ class NotificationCenter
             </tr>";
         }
 
-        $subject = 'تنبيهات نظام العهد والأصول — جامعة جدة (' . count($alerts) . ' تنبيه)';
+        $subject = 'تنبيهات نظام الأصول والعهد — جامعة جدة (' . count($alerts) . ' تنبيه)';
         $body = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.7;'>
-            <h3>ملخص التنبيهات والإشعارات النشطة</h3>
-            <p>يوجد حالياً <strong>" . count($alerts) . "</strong> تنبيه يتطلب المتابعة في النظام:</p>
+            <h3>ملخص التنبيهات الشغالة الحين</h3>
+            <p>فيه الحين <strong>" . count($alerts) . "</strong> تنبيه يحتاج متابعة بالنظام:</p>
             <table style='border-collapse:collapse;width:100%;text-align:right;'>
               <thead>
                 <tr style='background:#f1f5f9;'>
@@ -422,9 +422,9 @@ class NotificationCenter
 
         if ($sent) {
             (new Setting())->setMany(['notify_email_last_sent' => $today]);
-            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_notif_digest_sent', ['count' => count($alerts), 'to' => $to]) : "تم إرسال ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to} بنجاح.")];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_notif_digest_sent', ['count' => count($alerts), 'to' => $to]) : "انرسل ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to}، تمام.")];
         }
 
-        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_send_failed') : 'تعذر إرسال البريد، تأكد من إعدادات SMTP في mail_helper.php.')];
+        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_send_failed') : 'ما قدرنا نرسل الإيميل، تأكد من إعدادات SMTP في mail_helper.php.')];
     }
 }

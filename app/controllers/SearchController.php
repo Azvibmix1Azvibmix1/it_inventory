@@ -69,7 +69,7 @@ class SearchController extends Controller
         if ($canCheck('tickets.view')) {
             $tickets = $this->searchTickets($q);
             if (!empty($tickets)) {
-                $groups[] = ['title' => 'تذاكر الدعم الفني', 'icon' => 'bi-ticket-perforated', 'items' => $tickets];
+                $groups[] = ['title' => 'البلاغات', 'icon' => 'bi-ticket-perforated', 'items' => $tickets];
             }
         }
 
@@ -395,7 +395,7 @@ class SearchController extends Controller
 
             foreach ($this->db->resultSet() ?: [] as $t) {
                 $items[] = [
-                    'title'    => 'تذكرة #' . (int)$t->id . ': ' . ($t->subj ?? ''),
+                    'title'    => 'بلاغ #' . (int)$t->id . ': ' . ($t->subj ?? ''),
                     'subtitle' => 'الحالة: ' . ($t->status ?? '-'),
                     'badge'    => '#' . (int)$t->id,
                     'url'      => 'index.php?page=tickets/show&id=' . (int)$t->id,
