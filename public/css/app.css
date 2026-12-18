@@ -3241,3 +3241,52 @@ body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
 @media print {
   .expand-toggle, .expand-detail { display: none !important; }
 }
+
+/* =========================================================
+   Guided tour (جولة تعريفية): spotlight + tooltip on real
+   page elements. Uses theme tokens, so dark mode follows.
+   ========================================================= */
+.guided-tour-blocker {
+  position: fixed; inset: 0; z-index: 1060;
+  background: transparent;
+}
+.guided-tour-spotlight {
+  position: fixed; z-index: 1061; pointer-events: none;
+  border-radius: 12px;
+  border: 2px solid var(--bs-primary, #0d6efd);
+  box-shadow: 0 0 0 9999px rgba(10, 14, 21, 0.55);
+  transition: top .25s ease, left .25s ease, width .25s ease, height .25s ease;
+}
+.guided-tour-target { position: relative; }
+.guided-tour-tooltip {
+  position: fixed; z-index: 1062;
+  width: min(340px, calc(100vw - 24px));
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+.guided-tour-progress {
+  font-size: .78rem; font-weight: 700; color: var(--muted);
+  margin-bottom: 4px;
+}
+.guided-tour-title { font-weight: 800; font-size: 1rem; margin-bottom: 4px; }
+.guided-tour-body { margin: 0 0 12px; line-height: 1.7; }
+.guided-tour-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap;
+}
+.guided-tour-nav { display: inline-flex; gap: 8px; }
+.guided-tour-skip { color: var(--muted); text-decoration: none; padding-inline: 4px; }
+.guided-tour-skip:hover, .guided-tour-skip:focus-visible { color: var(--text); }
+.guided-tour-tooltip .btn:focus-visible {
+  outline: 2px solid var(--bs-primary, #0d6efd); outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .guided-tour-spotlight { transition: none; }
+}
+@media print {
+  .guided-tour-blocker, .guided-tour-spotlight,
+  .guided-tour-tooltip, .guided-tour-replay { display: none !important; }
+}

@@ -135,7 +135,8 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
     </div>
 
     <div class="page-actions no-print">
-      <a class="btn btn-primary btn-soft" href="<?= h($addUrl) ?>">
+      <?= function_exists('guidedTourHtml') ? guidedTourHtml('tickets') : '' ?>
+      <a class="btn btn-primary btn-soft" data-tour="tickets-new" href="<?= h($addUrl) ?>">
         <i class="bi bi-plus-lg ms-1"></i> <?= t('tickets_new') ?>
       </a>
     </div>
@@ -144,7 +145,7 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
   <!-- بحث وفلترة -->
-  <div class="cardx mb-3 no-print">
+  <div class="cardx mb-3 no-print" data-tour="tickets-filters">
     <div class="cardx-body">
       <div class="cardx-title">
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('tickets_search_filter') ?>
@@ -232,7 +233,7 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
              href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'followup' => '', 'p' => 1])) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
           </a>
-          <a class="btn <?= $followupF ? 'btn-warning' : 'btn-outline-warning' ?> btn-soft"
+          <a class="btn <?= $followupF ? 'btn-warning' : 'btn-outline-warning' ?> btn-soft" data-tour="tickets-followup"
              href="<?= h(buildTicketsUrl(['followup' => $followupF ? '' : '1', 'p' => 1])) ?>"
              aria-pressed="<?= $followupF ? 'true' : 'false' ?>">
             <i class="bi bi-hourglass-split ms-1"></i> <?= t('tickets_followup_filter', ['count' => $followupCount]) ?>
@@ -370,7 +371,7 @@ $convertReportUrl = ($prefix !== '' ? $prefix . '/index.php?page=reports/officia
                     </span>
                     <?php if (function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays)): ?>
                       <div class="mt-1">
-                        <span class="badgex followup"
+                        <span class="badgex followup" data-tour="tickets-badge"
                               title="<?= h(t('tickets_followup_stale_days', ['days' => function_exists('ticketFollowupDaysStale') ? ticketFollowupDaysStale($ticket) : $followupDays])) ?>">
                           <i class="bi bi-hourglass-split"></i> <?= t('tickets_followup_badge') ?>
                         </span>

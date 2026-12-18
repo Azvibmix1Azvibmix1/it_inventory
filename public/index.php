@@ -54,6 +54,7 @@ $helpers = [
   APPROOT . '/helpers/department_scope_helper.php',
   APPROOT . '/helpers/activity_timeline_helper.php',
   APPROOT . '/helpers/feature_flags_helper.php',
+  APPROOT . '/helpers/guided_tour_helper.php',
 ];
 
 foreach ($helpers as $h) {

@@ -11,7 +11,7 @@ $groupsByLab = $data['groups_by_lab'] ?? [];
 $canTicket = function_exists('can') ? can('tickets.create') : false;
 // زر «التفاصيل» اللي يفتح صف التفاصيل بنفس الصفحة
 $expandToggleHtml = function (string $targetId): string {
-    return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print"'
+    return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print" data-tour="labs-expand"'
         . ' aria-expanded="false" aria-controls="' . $targetId . '"'
         . ' data-label-show="' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '"'
         . ' data-label-hide="' . htmlspecialchars(t('expand_hide_details'), ENT_QUOTES, 'UTF-8') . '">'
@@ -37,6 +37,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       <div class="page-sub"><?= t('labs_subtitle') ?></div>
     </div>
     <div class="page-actions">
+      <?= function_exists('guidedTourHtml') ? guidedTourHtml('labs') : '' ?>
       <?php $exportQs = http_build_query(array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== '')); ?>
       <?php if (!function_exists('can') || can('reports.export')): ?>
       <a href="index.php?page=labs/export_excel<?= $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn btn-success">
@@ -50,7 +51,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
         <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#labsImportModal">
           <i class="bi bi-file-earmark-spreadsheet"></i> <?= t('labs_import') ?>
         </button>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#labFormModal">
+        <button type="button" class="btn btn-primary" data-tour="labs-add" data-bs-toggle="modal" data-bs-target="#labFormModal">
           <i class="bi bi-plus-lg"></i> <?= t('labs_add') ?>
         </button>
       <?php endif; ?>
@@ -127,7 +128,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
     <form method="GET" action="index.php" class="row g-2 align-items-center">
       <input type="hidden" name="page" value="labs/index">
       <div class="col-md-5">
-        <input type="text" name="q" class="form-control" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
+        <input type="text" name="q" class="form-control" data-tour="labs-search" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
                placeholder="<?= t('labs_search_placeholder') ?>">
       </div>
       <div class="col-md-4">
@@ -190,7 +191,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                   <td><span class="badge bg-info-subtle text-info border"><?= (int)$lab->monitors_total ?></span></td>
                   <td class="text-center text-nowrap">
                     <?= $expandToggleHtml('lab-detail-' . (int)$lab->id) ?>
-                    <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary">
+                    <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary" data-tour="labs-open">
                       <i class="bi bi-eye"></i> <?= t('labs_view') ?>
                     </a>
                     <?php if ($canEdit): ?>

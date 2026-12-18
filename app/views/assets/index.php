@@ -146,6 +146,7 @@ $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 // زر «التفاصيل» اللي يفتح تفاصيل الصف/البطاقة بنفس الصفحة
 $expandToggleHtml = function (string $targetId) {
   return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print"'
+    . (strpos($targetId, 'spec-detail-') === 0 ? ' data-tour="catalog-expand"' : '')
     . ' aria-expanded="false" aria-controls="' . $targetId . '"'
     . ' data-label-show="' . h(t('expand_details')) . '"'
     . ' data-label-hide="' . h(t('expand_hide_details')) . '">'
@@ -191,7 +192,7 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
   $payload = $specPayloadAttr($sp);
 
   if ($total === 0) {
-    return '<button type="button" class="spec-usage-btn is-unused"'
+    return '<button type="button" class="spec-usage-btn is-unused" data-tour="catalog-usage"'
       . ' data-bs-toggle="modal" data-bs-target="#specUsageModal" data-usage="' . $payload . '"'
       . ' title="' . h(t('specs_open_type_details')) . '"'
       . ' aria-label="' . h(t('specs_usage_unused') . ' — ' . t('specs_open_type_details')) . '">'
@@ -216,7 +217,7 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
       . '<strong class="spec-usage-number">' . $count . '</strong></span>';
   }
 
-  return '<button type="button" class="spec-usage-btn"'
+  return '<button type="button" class="spec-usage-btn" data-tour="catalog-usage"'
     . ' data-bs-toggle="modal" data-bs-target="#specUsageModal" data-usage="' . $payload . '"'
     . ' title="' . h(t('specs_open_type_details')) . '"'
     . ' aria-label="' . h(implode('، ', $ariaParts) . ' — ' . t('specs_open_type_details')) . '">'
@@ -360,8 +361,11 @@ $statusOptions = [
     </div>
 
     <div class="page-actions no-print">
+      <?php if ($viewMode === 'catalog'): ?>
+        <?= function_exists('guidedTourHtml') ? guidedTourHtml('catalog') : '' ?>
+      <?php endif; ?>
       <?php if ($viewMode === 'catalog' && $canViewSpec): ?>
-        <a href="index.php?page=assets/distribution_map" class="btn btn-outline-primary btn-soft">
+        <a href="index.php?page=assets/distribution_map" class="btn btn-outline-primary btn-soft" data-tour="catalog-map">
           <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
         </a>
       <?php endif; ?>
@@ -564,7 +568,7 @@ $statusOptions = [
   });
 </script>
   <!-- ===== أنواع الأجهزة ومواصفاتها ===== -->
-  <div class="cardx mb-3 no-print">
+  <div class="cardx mb-3 no-print" data-tour="catalog-filters">
     <div class="cardx-body">
       <?php
         // الفلاتر المتقدمة مطوية افتراضياً وتُفتح تلقائياً إن كان أيٌّ منها نشطاً
@@ -577,7 +581,7 @@ $statusOptions = [
       <form method="get" action="index.php" class="d-flex flex-wrap gap-2">
         <input type="hidden" name="page" value="assets/index">
         <input type="hidden" name="view" value="catalog">
-        <input type="text" class="form-control input-soft" style="flex:1;min-width:200px" name="cq"
+        <input type="text" class="form-control input-soft" style="flex:1;min-width:200px" name="cq" data-tour="catalog-search"
                value="<?= h($catalogQ) ?>" placeholder="<?= t('assets_unified_search_placeholder') ?>">
         <select class="form-select select-soft" style="width:auto;min-width:160px" name="ccampus">
           <option value=""><?= t('specs_filter_campus') ?></option>

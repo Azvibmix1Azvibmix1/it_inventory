@@ -246,7 +246,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=29') : 'css/app.css?V=29', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=30') : 'css/app.css?V=30', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -690,7 +690,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php endif; ?>
 
         <?php if ($canInspections): ?>
-          <a class="<?= activeClass('inspections') ?>" href="index.php?page=inspections/index" data-label="الجولات الميدانية فحص دوري معامل قاعات مشرف inspections tours">
+          <a class="<?= activeClass('inspections') ?>" href="index.php?page=inspections/index" data-tour="nav-inspections" data-label="الجولات الميدانية فحص دوري معامل قاعات مشرف inspections tours">
             <div class="l"><i class="bi bi-clipboard2-check"></i><span><?= t('nav.inspections') ?></span></div>
           </a>
         <?php endif; ?>
