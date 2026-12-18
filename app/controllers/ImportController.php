@@ -439,7 +439,7 @@ class ImportController extends Controller
             if ($resolvedLocId <= 0 && $defaultLoc > 0) {
                 $resolvedLocId = $defaultLoc;
             }
-            $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'غير محدد';
+            $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'مو محدد';
 
             // فحص صحة الصف والتكرار ونطاق المواقع
             $issues = [];
@@ -638,8 +638,8 @@ class ImportController extends Controller
                 'module'      => 'assets',
                 'action_type' => 'create',
                 'item_id'     => 0,
-                'item_name'   => 'استيراد جماعي من Excel',
-                'note'        => "تم استيراد ({$inserted}) جهاز دفعة واحدة من الملف: " . ($preview['file_name'] ?? ''),
+                'item_name'   => 'استيراد أجهزة من Excel',
+                'note'        => "استوردنا ({$inserted}) جهاز دفعة وحدة من الملف: " . ($preview['file_name'] ?? ''),
             ]);
         }
 
@@ -703,7 +703,7 @@ class ImportController extends Controller
                     $row['location_from_default'] = true;
                 } else {
                     $row['location_id'] = 0;
-                    $row['location_name'] = 'غير محدد';
+                    $row['location_name'] = 'مو محدد';
                     $row['location_from_default'] = false;
                     $issues[] = t('msg_import_issue_location_missing');
                 }

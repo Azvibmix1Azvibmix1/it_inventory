@@ -326,8 +326,8 @@ public function getMovementsDetailed(int $sparePartId): array
         m.delta,
         m.note,
         m.created_at,
-        COALESCE(NULLIF(u.name, ''), NULLIF(u.username, ''), 'غير معروف') AS user_name,
-        COALESCE(NULLIF(l.name_ar, ''), NULLIF(l.name_en, ''), 'غير محدد') AS location_name
+        COALESCE(NULLIF(u.name, ''), NULLIF(u.username, ''), 'مو معروف') AS user_name,
+        COALESCE(NULLIF(l.name_ar, ''), NULLIF(l.name_en, ''), 'مو محدد') AS location_name
       FROM spare_movements m
       LEFT JOIN users u     ON u.id = m.created_by
       LEFT JOIN locations l ON l.id = m.location_id
@@ -345,8 +345,8 @@ public function getMovementsDetailed(int $sparePartId): array
       $out[] = [
         'time'     => (string)($r->created_at ?? ''),
         'delta'    => (int)($r->delta ?? 0),
-        'location' => (string)($r->location_name ?? 'غير محدد'),
-        'user'     => (string)($r->user_name ?? 'غير معروف'),
+        'location' => (string)($r->location_name ?? 'مو محدد'),
+        'user'     => (string)($r->user_name ?? 'مو معروف'),
         'note'     => (string)($r->note ?? ''),
       ];
     }

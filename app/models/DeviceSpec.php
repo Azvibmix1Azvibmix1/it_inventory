@@ -1423,11 +1423,11 @@ class DeviceSpec
                     'module'      => 'assets',
                     'action_type' => 'update',
                     'item_id'     => 0,
-                    'item_name'   => 'كتالوج مواصفات الأجهزة',
-                    'note'        => 'توحيد صيغ المواصفات: '
-                        . "بطاقات محدثة {$counts['cards_updated']}، بطاقات مدموجة {$counts['cards_merged']}، "
-                        . "مجموعات محدثة {$counts['groups_updated']}، مجموعات مدموجة {$counts['groups_merged']}، "
-                        . "أصول محدثة {$counts['assets_updated']}، روابط أعيد توجيهها {$counts['links_repointed']}",
+                    'item_name'   => 'أنواع الأجهزة ومواصفاتها',
+                    'note'        => 'وحّدنا صيغ المواصفات: '
+                        . "أنواع تحدّثت {$counts['cards_updated']}، أنواع اندمجت {$counts['cards_merged']}، "
+                        . "مجموعات تحدّثت {$counts['groups_updated']}، مجموعات اندمجت {$counts['groups_merged']}، "
+                        . "أصول تحدّثت {$counts['assets_updated']}، روابط تغيّر توجيهها {$counts['links_repointed']}",
                     'after_data'  => $counts,
                 ]);
             }
@@ -2043,7 +2043,7 @@ class DeviceSpec
             'old'     => ['cls' => 'danger', 'icon' => 'bi-hourglass-split'],
             'unknown' => ['cls' => 'muted',  'icon' => 'bi-question-circle'],
         ][$info['tier']];
-        $fallback = ['modern' => 'حديث', 'mid' => 'متوسط', 'old' => 'قديم', 'unknown' => 'غير مصنف'];
+        $fallback = ['modern' => 'حديث', 'mid' => 'متوسط', 'old' => 'قديم', 'unknown' => 'ما نعرف قوته'];
         $label = function_exists('t') ? t('specs_tier_' . $info['tier']) : $fallback[$info['tier']];
         $title = '';
         if ($info['score'] !== null) {
