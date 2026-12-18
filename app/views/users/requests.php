@@ -84,6 +84,8 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                       <select name="role" class="form-select form-select-sm select-soft" style="width: 150px;">
                         <option value="user" selected><?= t('users_role_user_paren') ?></option>
                         <option value="manager"><?= t('users_role_manager_paren') ?></option>
+                        <option value="labs_manager"><?= t('users_role_labs_manager') ?></option>
+                        <option value="classrooms_manager"><?= t('users_role_classrooms_manager') ?></option>
                       </select>
 
                       <button type="submit" class="btn btn-primary btn-sm btn-soft text-nowrap">

@@ -85,6 +85,8 @@ $roleDisplayName = function ($role) use ($roleNamesMap): string {
     $presetKeys = [
         'superadmin' => 'users_role_super_general',
         'manager' => 'users_role_manager_it',
+        'labs_manager' => 'users_role_labs_manager',
+        'classrooms_manager' => 'users_role_classrooms_manager',
         'technician' => 'users_role_technician',
         'storekeeper' => 'users_role_storekeeper',
         'stock_auditor' => 'users_role_stock_auditor',
@@ -158,9 +160,14 @@ $moduleHint = function (string $modKey, array $def): string {
     <?php } ?>
   </div>
 
-  <?php if ($selectedRole && !empty($selectedRole->description)) { ?>
+  <?php
+    $presetDescKey = 'roles_desc_' . $selectedSlug;
+    $roleDesc = t($presetDescKey);
+    if ($roleDesc === $presetDescKey) $roleDesc = (string)($selectedRole->description ?? '');
+  ?>
+  <?php if ($selectedRole && $roleDesc !== '') { ?>
     <div class="small text-muted mt-2 pt-2 border-top">
-      <i class="bi bi-info-circle ms-1"></i> <?= htmlspecialchars((string)$selectedRole->description, ENT_QUOTES, 'UTF-8') ?>
+      <i class="bi bi-info-circle ms-1"></i> <?= htmlspecialchars($roleDesc, ENT_QUOTES, 'UTF-8') ?>
     </div>
   <?php } ?>
 </div>

@@ -70,6 +70,8 @@ class UsersController extends Controller
         $labels = [
             'superadmin'    => t('users_role_super_general'),
             'manager'       => t('users_role_manager_it'),
+            'labs_manager'       => t('users_role_labs_manager'),
+            'classrooms_manager' => t('users_role_classrooms_manager'),
             'technician'    => t('users_role_technician'),
             'storekeeper'   => t('users_role_storekeeper'),
             'stock_auditor' => t('users_role_stock_auditor'),
@@ -341,7 +343,7 @@ class UsersController extends Controller
         }
 
         $rolesList  = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
-        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
+        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'labs_manager', 'classrooms_manager'];
         foreach ($rolesList as $rObj) {
             $validSlugs[] = (string)$rObj->slug;
         }
@@ -727,7 +729,7 @@ class UsersController extends Controller
 
         // جلب قائمة الأدوار المتاحة من قاعدة البيانات
         $rolesList     = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
-        $validSlugs    = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor'];
+        $validSlugs    = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'labs_manager', 'classrooms_manager'];
         $roleLabelsMap = [];
         foreach ($rolesList as $rObj) {
             $validSlugs[] = (string)$rObj->slug;
@@ -1142,7 +1144,7 @@ class UsersController extends Controller
 
         $id   = (int)($_POST['id'] ?? 0);
         $role = normalizeRole($_POST['role'] ?? 'user');
-        if (!in_array($role, ['user', 'manager'], true)) {
+        if (!in_array($role, ['user', 'manager', 'labs_manager', 'classrooms_manager'], true)) {
             $role = 'user';
         }
 
@@ -1154,7 +1156,11 @@ class UsersController extends Controller
         }
 
         if ($this->userModel->approveUser($id, $role)) {
-            $roleAr   = ($role === 'manager') ? t('msg_user_role_manager') : t('msg_user_role_employee');
+            $roleAr   = [
+                'manager' => t('msg_user_role_manager'),
+                'labs_manager' => t('users_role_labs_manager'),
+                'classrooms_manager' => t('users_role_classrooms_manager'),
+            ][$role] ?? t('msg_user_role_employee');
             $mailNote = '';
 
             $mailHelper = APPROOT . '/helpers/mail_helper.php';
