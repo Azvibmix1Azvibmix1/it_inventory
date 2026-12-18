@@ -53,6 +53,14 @@ class Classroom
             return;
         }
         self::$schemaChecked = true;
+        // فحص المخطط (CREATE/SHOW/INFORMATION_SCHEMA) بكل طلب ثقيل على
+        // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
+        // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_classroom_schema_checked'] ?? 0)) < 3600) {
+            return;
+        }
+        $schemaOk = true;
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `classrooms` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -108,7 +116,13 @@ class Classroom
                         }
                     }
                 } catch (Throwable $e) {
+                    $schemaOk = false;
                     error_log('[Classroom::ensureTables ' . $col . '] ' . $e->getMessage());
+                }
+            }
+            if ($schemaOk) {
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    $_SESSION['_classroom_schema_checked'] = time();
                 }
             }
         } catch (Throwable $e) {

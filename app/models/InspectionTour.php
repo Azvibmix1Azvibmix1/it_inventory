@@ -42,6 +42,13 @@ class InspectionTour
             return;
         }
         self::$schemaChecked = true;
+        // فحص المخطط (CREATE/SHOW/INFORMATION_SCHEMA) بكل طلب ثقيل على
+        // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
+        // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_inspection_schema_checked'] ?? 0)) < 3600) {
+            return;
+        }
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `inspection_tours` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -89,6 +96,9 @@ class InspectionTour
                     REFERENCES `inspection_tours` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_inspection_schema_checked'] = time();
+            }
         } catch (Throwable $e) {
             error_log('[InspectionTour::ensureTables] ' . $e->getMessage());
         }
