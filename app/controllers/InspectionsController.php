@@ -586,7 +586,7 @@ class InspectionsController extends Controller
         }
 
         $this->log('create', $tourId, $campus . ($building !== '' ? ' - ' . $building : ''),
-            'بدء جولة ميدانية (' . t('inspections_type_' . $placeType) . ') — '
+            'بدأ جولة ميدانية (' . t('inspections_type_' . $placeType) . ') — '
             . count($places) . ' مكان، المشرف: ' . $supervisorName . '، التاريخ: ' . $tourDate);
         flash('inspections_msg', t('inspections_created', ['places' => count($places)]));
         if ($placeType === 'both' && ($foundClassrooms === 0 || $foundLabs === 0)) {
@@ -795,7 +795,7 @@ class InspectionsController extends Controller
                 }
             }
             $this->log('finish', $tourId, $this->tourTitle($tour),
-                'إنهاء جولة ميدانية — بنود تحتاج متابعة: ' . $bad . '، بنود ما انفحصت: ' . $pending);
+                'أنهى جولة ميدانية — بنود تحتاج متابعة: ' . $bad . '، بنود ما انفحصت: ' . $pending);
             flash('inspections_msg', t('inspections_finished', ['bad' => $bad, 'pending' => $pending]));
         } else {
             flash('inspections_msg', t('inspections_saved'));
@@ -966,8 +966,8 @@ class InspectionsController extends Controller
 
         if ($result['created'] > 0 || $result['linked'] > 0) {
             $this->log('create', (int)$tour->id, $this->tourTitle($tour),
-                'بلاغات من الجولة الميدانية — جديدة: ' . $result['created']
-                . '، مرتبطة ببلاغ مفتوح: ' . $result['linked']);
+                'بلاغات طلعت من الجولة الميدانية — جديدة: ' . $result['created']
+                . '، وارتبطت ببلاغ مفتوح موجود: ' . $result['linked']);
         }
         return $result;
     }
@@ -989,7 +989,7 @@ class InspectionsController extends Controller
             return;
         }
         $this->tourModel->reopen($tourId);
-        $this->log('update', $tourId, $this->tourTitle($tour), 'إعادة فتح جولة ميدانية منتهية');
+        $this->log('update', $tourId, $this->tourTitle($tour), 'أعاد فتح جولة ميدانية خلصت قبل');
         flash('inspections_msg', t('inspections_reopened'));
         redirect('index.php?page=inspections/show&id=' . $tourId);
     }
@@ -1242,7 +1242,7 @@ class InspectionsController extends Controller
         }
         $xlsx = class_exists('XlsxWriter') ? XlsxWriter::buildSheets($sheets, true) : null;
         $this->log('export', (int)$tour->id, $this->tourTitle($tour),
-            'تصدير جولة ميدانية ' . ($xlsx !== null ? 'Excel' : 'CSV') . ' بصيغة ملف الجولة');
+            'صدّر جولة ميدانية ' . ($xlsx !== null ? 'Excel' : 'CSV') . ' بصيغة ملف الجولة');
 
         $fileBase = 'inspection_tour_' . (int)$tour->id . '_' . (string)$tour->tour_date;
         while (ob_get_level() > 0) {

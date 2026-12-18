@@ -216,16 +216,16 @@ class LabsController extends Controller
                 $this->labModel->update($id, $data);
                 $locId = $this->labModel->syncLocation($id);
                 $this->log('update', $id, $data['name'],
-                    'مزامنة موقع المعمل في صفحة المواقع' . ($locId ? " (موقع #{$locId})" : ''));
-                $this->log('update', $id, $data['name'], 'تحديث بيانات معمل (' . $data['campus'] . ')');
+                    'زامن موقع المعمل بصفحة المواقع' . ($locId ? " (موقع #{$locId})" : ''));
+                $this->log('update', $id, $data['name'], 'عدّل بيانات المعمل (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_updated'));
                 redirect('index.php?page=labs/show&id=' . $id);
             } else {
                 $newId = $this->labModel->create($data);
                 $locId = $this->labModel->syncLocation($newId);
                 $this->log('create', $newId, $data['name'],
-                    'إضافة موقع المعمل في صفحة المواقع تحت مقره' . ($locId ? " (موقع #{$locId})" : ''));
-                $this->log('create', $newId, $data['name'], 'إضافة معمل جديد (' . $data['campus'] . ')');
+                    'أضاف موقع المعمل بصفحة المواقع تحت مقره' . ($locId ? " (موقع #{$locId})" : ''));
+                $this->log('create', $newId, $data['name'], 'أضاف معمل جديد (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_created'));
                 redirect('index.php?page=labs/show&id=' . $newId);
             }
@@ -253,8 +253,8 @@ class LabsController extends Controller
         if ($lab && $this->labModel->delete($id)) {
             $locDeleted = $this->labModel->deleteSyncedLocation($locId ?: null);
             $this->log('delete', $id, (string)$lab->name, $locDeleted
-                ? 'حذف موقع المعمل من صفحة المواقع'
-                : 'إبقاء موقع المعمل في صفحة المواقع لارتباطه بعناصر أخرى');
+                ? 'انحذف موقع المعمل من صفحة المواقع'
+                : 'بقّينا موقع المعمل بصفحة المواقع لأنه مربوط بأشياء ثانية');
             $this->log('delete', $id, (string)$lab->name, 'حذف معمل ومجموعات أجهزته (' . (string)$lab->campus . ')');
             flash('labs_msg', t('msg_labs_deleted'));
         }
@@ -305,13 +305,13 @@ class LabsController extends Controller
                 $this->labModel->updateGroup($groupId, $g);
                 $this->linkGroupSpec($groupId, $g);
                 $this->log('update', $labId, (string)$lab->name,
-                    "تحديث مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
+                    "عدّل مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
                 flash('labs_msg', t('msg_labs_group_updated'));
             } else {
                 $newGroupId = $this->labModel->addGroup($labId, $g);
                 $this->linkGroupSpec((int)$newGroupId, $g);
                 $this->log('create', $labId, (string)$lab->name,
-                    "إضافة مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
+                    "أضاف مجموعة أجهزة {$g['device_type']} (العدد: {$g['device_count']})");
                 flash('labs_msg', t('msg_labs_group_added'));
             }
         } catch (Throwable $e) {
@@ -365,7 +365,7 @@ class LabsController extends Controller
         if ($before && $after !== null) {
             $lab = $this->labModel->getById($labId);
             $this->log('update', $labId, (string)($lab->name ?? ''),
-                "تعديل عدد أجهزة {$before->device_type}: {$before->device_count} ← {$after}");
+                "عدّل عدد أجهزة {$before->device_type}: {$before->device_count} ← {$after}");
         }
         redirect('index.php?page=labs/show&id=' . $labId);
     }
@@ -466,7 +466,7 @@ class LabsController extends Controller
             requireCan('reports.export', 'labs/index');
         }
         $items = $this->censusItems();
-        $this->log('export', null, t('labs_title'), 'تصدير ملخص المعامل ومجموعات الأجهزة CSV');
+        $this->log('export', null, t('labs_title'), 'صدّر ملخص المعامل ومجموعات الأجهزة CSV');
         $this->sendCensusCsv($items);
     }
 
@@ -813,7 +813,7 @@ class LabsController extends Controller
         // شبكة أمان: أي مجموعة لم تُربط أثناء الاستيراد تُنشأ بطاقتها الآن
         $this->backfillSpecs();
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
-            "استيراد معامل من ملف Excel ومزامنتها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
+            "استورد معامل من ملف Excel وزامنها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
         flash('labs_msg', t('msg_labs_import_done', ['labs' => $labsDone, 'groups' => $groupsDone]));
         redirect('index.php?page=labs/index');
     }

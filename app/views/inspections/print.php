@@ -130,7 +130,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   </div>
 
   <?php if (empty($classroomGroups) && empty($labPlaces)): ?>
-    <p class="empty">لا توجد أماكن في هذه الجولة تقدر تشوفها.</p>
+    <p class="empty">ما فيه أماكن بهالجولة تقدر تشوفها.</p>
   <?php endif; ?>
 
   <?php foreach ($classroomGroups as $building => $places): ?>
