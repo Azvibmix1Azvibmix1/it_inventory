@@ -52,6 +52,7 @@ $helpers = [
   APPROOT . '/helpers/flash_helper.php',
   APPROOT . '/helpers/rbac_helper.php',
   APPROOT . '/helpers/department_scope_helper.php',
+  APPROOT . '/helpers/activity_timeline_helper.php',
   APPROOT . '/helpers/feature_flags_helper.php',
 ];
 

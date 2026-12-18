@@ -44,12 +44,36 @@ class ActionsController extends Controller
             ? array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)))
             : null;
 
+        // العرض: خط زمني بصري افتراضياً، والجدول بنفس البيانات والفلاتر
+        $viewMode = (($_GET['view'] ?? '') === 'table') ? 'table' : 'timeline';
+
+        // الفترة السريعة تتحول لمدى تاريخ؛ التواريخ الصريحة تتقدم عليها
+        $period = (string)($_GET['period'] ?? 'all');
+        if (!in_array($period, ['all', 'today', 'week', 'month', 'custom'], true)) {
+            $period = 'all';
+        }
+        $validDate = fn(string $d): string =>
+            preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && strtotime($d) !== false ? $d : '';
+        $dateFrom = $validDate(trim((string)($_GET['date_from'] ?? '')));
+        $dateTo   = $validDate(trim((string)($_GET['date_to'] ?? '')));
+        if ($dateFrom !== '' || $dateTo !== '') {
+            $period = 'custom';
+        } elseif ($period === 'today') {
+            $dateFrom = $dateTo = date('Y-m-d');
+        } elseif ($period === 'week') {
+            $dateFrom = date('Y-m-d', strtotime('-6 days'));
+            $dateTo   = date('Y-m-d');
+        } elseif ($period === 'month') {
+            $dateFrom = date('Y-m-d', strtotime('-29 days'));
+            $dateTo   = date('Y-m-d');
+        }
+
         $filters = [
             'module'      => trim((string)($_GET['module'] ?? '')),
             'action_type' => trim((string)($_GET['action_type'] ?? '')),
             'user_id'     => trim((string)($_GET['user_id'] ?? '')),
-            'date_from'   => trim((string)($_GET['date_from'] ?? '')),
-            'date_to'     => trim((string)($_GET['date_to'] ?? '')),
+            'date_from'   => $dateFrom,
+            'date_to'     => $dateTo,
             'q'           => trim((string)($_GET['q'] ?? '')),
         ];
 
@@ -68,52 +92,37 @@ class ActionsController extends Controller
         $actions = $this->actionModel->getFilteredActions($fetchFilters, $modelRole, $currentUserId) ?: [];
         $users   = $this->actionModel->getUsersForFilter() ?: [];
 
-        // تطبيق تصفية نطاق المواقع أو النطاق الشخصي على السجلات المسترجعة
-        if (is_array($cleanLocIds)) {
-            if (empty($cleanLocIds)) {
-                // نطاق شخصي (own): حركات المستخدم الحالي فقط
-                $actions = array_values(array_filter($actions, function ($act) use ($currentUserId) {
-                    $uid = (int)($this->extractField($act, 'user_id') ?? 0);
-                    return $currentUserId > 0 && $uid === $currentUserId;
-                }));
+        // نطاق الرؤية واحد للعرضين: مواقع + عزل قسم (activityScopeRows).
+        // مسؤول قسم مُنح reports.actions ما يشوف إلا حركات قسمه وحركاته.
+        if (function_exists('activityScopeRows')) {
+            $actions = activityScopeRows($actions, $currentUserId, $cleanLocIds);
+        }
 
-                $users = array_values(array_filter($users, function ($u) use ($currentUserId) {
-                    $id = (int)($this->extractField($u, 'id') ?? 0);
-                    return $currentUserId > 0 && $id === $currentUserId;
-                }));
-            } else {
-                // نطاق مواقع محددة (locations): حركات المواقع المصرح بها + حركات المستخدم نفسه
-                $actions = array_values(array_filter($actions, function ($act) use ($cleanLocIds, $currentUserId) {
-                    $locId = (int)($this->extractField($act, 'location_id') ?? 0);
-                    $uid   = (int)($this->extractField($act, 'user_id') ?? 0);
-
-                    if ($locId > 0 && in_array($locId, $cleanLocIds, true)) {
-                        return true;
-                    }
-                    // سجلات بلا موقع (صلاحيات/إعدادات/موظفين) تظهر لمن له صلاحية التقارير
-                    $mod = (string)($this->extractField($act, 'module') ?? '');
-                    if ($locId === 0 && in_array($mod, ['roles', 'settings', 'users'], true)) {
-                        return true;
-                    }
-                    return $currentUserId > 0 && $uid === $currentUserId;
-                }));
-
-                $visibleUserIds = [];
-                if ($currentUserId > 0) {
-                    $visibleUserIds[$currentUserId] = true;
-                }
-                foreach ($actions as $act) {
-                    $uid = (int)($this->extractField($act, 'user_id') ?? 0);
-                    if ($uid > 0) {
-                        $visibleUserIds[$uid] = true;
-                    }
-                }
-
-                $users = array_values(array_filter($users, function ($u) use ($visibleUserIds) {
-                    $id = (int)($this->extractField($u, 'id') ?? 0);
-                    return $id > 0 && isset($visibleUserIds[$id]);
-                }));
+        // قائمة فلتر الموظفين: بس من لهم حركات ظاهرة فعلاً لهذا المستخدم
+        // (بدون نطاق/عزل تبقى القائمة الكاملة كما كانت)
+        $section = function_exists('departmentScopeSection')
+            ? departmentScopeSection() : null;
+        if (is_array($cleanLocIds) || $section !== null) {
+            // من حركات النطاق بدون فلاتر، عشان اختيار موظف ما يخفي الباقين
+            $baseRows = $this->actionModel->getFilteredActions(
+                ['limit' => 500], $modelRole, $currentUserId) ?: [];
+            if (function_exists('activityScopeRows')) {
+                $baseRows = activityScopeRows($baseRows, $currentUserId, $cleanLocIds);
             }
+            $visibleUserIds = [];
+            if ($currentUserId > 0) {
+                $visibleUserIds[$currentUserId] = true;
+            }
+            foreach ($baseRows as $act) {
+                $uid = (int)($this->extractField($act, 'user_id') ?? 0);
+                if ($uid > 0) {
+                    $visibleUserIds[$uid] = true;
+                }
+            }
+            $users = array_values(array_filter($users, function ($u) use ($visibleUserIds) {
+                $id = (int)($this->extractField($u, 'id') ?? 0);
+                return $id > 0 && isset($visibleUserIds[$id]);
+            }));
         }
 
         // تنقل بين الصفحات بعد تصفية النطاق، بنفس نمط التذاكر:
@@ -130,6 +139,8 @@ class ActionsController extends Controller
         $this->view('actions/index', [
             'actions'    => $actionsPage,
             'filters'    => $filters,
+            'view_mode'  => $viewMode,
+            'period'     => $period,
             'users'      => $users,
             'role'       => $role,
             'pagination' => [

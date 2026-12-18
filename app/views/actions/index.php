@@ -9,6 +9,11 @@ $q       = (string)($filters['q'] ?? ($_GET['q'] ?? ''));
 $dFrom   = (string)($filters['date_from'] ?? ($_GET['date_from'] ?? ''));
 $dTo     = (string)($filters['date_to'] ?? ($_GET['date_to'] ?? ''));
 
+$viewMode = (($data['view_mode'] ?? 'timeline') === 'table') ? 'table' : 'timeline';
+$period   = (string)($data['period'] ?? 'all');
+$filterUsers = $data['users'] ?? [];
+$selectedUser = (string)($filters['user_id'] ?? ($_GET['user_id'] ?? ''));
+
 $pagination = $data['pagination'] ?? ['page' => 1, 'perPage' => 25, 'total' => count($actions), 'pages' => 1];
 $pageNum = max(1, (int)($pagination['page'] ?? 1));
 $pages   = max(1, (int)($pagination['pages'] ?? 1));
@@ -46,6 +51,7 @@ $moduleLabels = [
     'import'      => [t('actions_mod_import'), 'bg-secondary-subtle text-body border'],
     'inventory'   => [t('actions_mod_inventory'), 'bg-success-subtle text-success border'],
     'inspections' => [t('actions_mod_inspections'), 'bg-primary-subtle text-primary border'],
+    'reports'     => [t('actions_mod_reports'), 'bg-info-subtle text-info-emphasis border'],
 ];
 
 $actionLabels = [
@@ -55,77 +61,130 @@ $actionLabels = [
     'transfer' => [t('actions_type_transfer'), 'bg-info-subtle text-info-emphasis border'],
     'in'       => [t('actions_type_in'), 'bg-success-subtle text-success border'],
     'out'      => [t('actions_type_out'), 'bg-warning-subtle text-warning-emphasis border'],
+    'export'   => [t('actions_type_export'), 'bg-secondary-subtle text-body border'],
+    'finish'   => [t('actions_type_finish'), 'bg-success-subtle text-success border'],
+    'import'   => [t('actions_type_import'), 'bg-info-subtle text-info-emphasis border'],
 ];
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
   <div>
     <h3 class="fw-bold mb-1">
-      <i class="bi bi-clock-history text-primary ms-2"></i><?= t('actions_title') ?>
+      <i class="bi bi-clock-history text-primary ms-2"></i><?= $viewMode === 'timeline' ? t('activity_title') : t('actions_title') ?>
     </h3>
-    <p class="text-muted small mb-0"><?= t('actions_subtitle') ?></p>
+    <p class="text-muted small mb-0"><?= $viewMode === 'timeline' ? t('activity_subtitle') : t('actions_subtitle') ?></p>
+  </div>
+  <div class="btn-group no-print" role="group" aria-label="<?= t('activity_title') ?>">
+    <a href="<?= htmlspecialchars(buildActionsUrl(['view' => 'timeline', 'p' => 1]), ENT_QUOTES, 'UTF-8') ?>"
+       class="btn btn-sm <?= $viewMode === 'timeline' ? 'btn-primary' : 'btn-light border' ?>">
+      <i class="bi bi-list-timeline ms-1"></i><?= t('activity_view_timeline') ?>
+    </a>
+    <a href="<?= htmlspecialchars(buildActionsUrl(['view' => 'table', 'p' => 1]), ENT_QUOTES, 'UTF-8') ?>"
+       class="btn btn-sm <?= $viewMode === 'table' ? 'btn-primary' : 'btn-light border' ?>">
+      <i class="bi bi-table ms-1"></i><?= t('activity_view_table') ?>
+    </a>
   </div>
 </div>
 
-<!-- الفلاتر -->
+<!-- الفلاتر: الظاهر قليل (فترة/موظف/قسم) والباقي مطوي -->
 <div class="cardx p-3 mb-4">
-  <form method="GET" action="<?= htmlspecialchars(function_exists('url') ? url('actions/index') : 'index.php', ENT_QUOTES, 'UTF-8') ?>" class="row g-2 align-items-end">
+  <form method="GET" action="<?= htmlspecialchars(function_exists('url') ? url('actions/index') : 'index.php', ENT_QUOTES, 'UTF-8') ?>">
     <?php if (!function_exists('url') || (function_exists('prettyUrlsEnabled') && !prettyUrlsEnabled())): ?>
       <input type="hidden" name="page" value="actions/index">
     <?php endif; ?>
     <input type="hidden" name="p" value="1">
+    <input type="hidden" name="view" value="<?= $viewMode ?>">
 
-    <div class="col-md-3">
-      <label class="form-label small fw-bold"><?= t('actions_search') ?></label>
-      <input type="text" name="q" class="form-control"
-             value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
-             placeholder="<?= t('actions_search_ph') ?>">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-3">
+        <label class="form-label small fw-bold"><?= t('activity_period') ?></label>
+        <select name="period" class="form-select" onchange="if(this.value==='custom'){document.getElementById('activityMoreFilters').open=true;}">
+          <?php foreach (['all', 'today', 'week', 'month', 'custom'] as $pk): ?>
+            <option value="<?= $pk ?>" <?= $period === $pk ? 'selected' : '' ?>><?= t('activity_period_' . $pk) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+
+      <div class="col-6 col-md-3">
+        <label class="form-label small fw-bold"><?= t('activity_user') ?></label>
+        <select name="user_id" class="form-select">
+          <option value=""><?= t('activity_all_users') ?></option>
+          <?php foreach ($filterUsers as $fu): ?>
+            <?php $fuId = (string)(is_object($fu) ? ($fu->id ?? '') : ($fu['id'] ?? '')); ?>
+            <?php $fuName = (string)(is_object($fu) ? ($fu->name ?? '') : ($fu['name'] ?? '')); ?>
+            <?php if ($fuId !== ''): ?>
+              <option value="<?= htmlspecialchars($fuId, ENT_QUOTES, 'UTF-8') ?>" <?= $selectedUser === $fuId ? 'selected' : '' ?>><?= htmlspecialchars($fuName, ENT_QUOTES, 'UTF-8') ?></option>
+            <?php endif; ?>
+          <?php endforeach; ?>
+        </select>
+      </div>
+
+      <div class="col-6 col-md-3">
+        <label class="form-label small fw-bold"><?= t('actions_module') ?></label>
+        <select name="module" class="form-select">
+          <option value=""><?= t('actions_all_modules') ?></option>
+          <?php foreach ($moduleLabels as $k => $info) { ?>
+            <option value="<?= $k ?>" <?= $mod === $k ? 'selected' : '' ?>><?= $info[0] ?></option>
+          <?php } ?>
+        </select>
+      </div>
+
+      <div class="col-6 col-md-3 d-flex gap-1">
+        <button type="submit" class="btn btn-primary flex-grow-1"><i class="bi bi-search ms-1"></i><?= t('actions_apply') ?></button>
+        <a href="<?= htmlspecialchars(buildActionsUrl(['q' => '', 'module' => '', 'action_type' => '', 'user_id' => '', 'period' => '', 'date_from' => '', 'date_to' => '', 'p' => 1]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border" title="<?= t('actions_clear') ?>"><i class="bi bi-x-lg"></i></a>
+      </div>
     </div>
 
-    <div class="col-md-2">
-      <label class="form-label small fw-bold"><?= t('actions_module') ?></label>
-      <select name="module" class="form-select">
-        <option value=""><?= t('actions_all_modules') ?></option>
-        <?php foreach ($moduleLabels as $k => $info) { ?>
-          <option value="<?= $k ?>" <?= $mod === $k ? 'selected' : '' ?>><?= $info[0] ?></option>
-        <?php } ?>
-      </select>
-    </div>
-
-    <div class="col-md-2">
-      <label class="form-label small fw-bold"><?= t('actions_type') ?></label>
-      <select name="action_type" class="form-select">
-        <option value=""><?= t('actions_all_types') ?></option>
-        <?php foreach ($actionLabels as $k => $info) { ?>
-          <option value="<?= $k ?>" <?= $act === $k ? 'selected' : '' ?>><?= $info[0] ?></option>
-        <?php } ?>
-      </select>
-    </div>
-
-    <div class="col-md-2">
-      <label class="form-label small fw-bold"><?= t('actions_date_from') ?></label>
-      <input type="date" name="date_from" class="form-control" value="<?= htmlspecialchars($dFrom, ENT_QUOTES, 'UTF-8') ?>">
-    </div>
-
-    <div class="col-md-2">
-      <label class="form-label small fw-bold"><?= t('actions_date_to') ?></label>
-      <input type="date" name="date_to" class="form-control" value="<?= htmlspecialchars($dTo, ENT_QUOTES, 'UTF-8') ?>">
-    </div>
-
-    <div class="col-md-1 d-flex gap-1">
-      <button type="submit" class="btn btn-primary w-100" title="<?= t('actions_apply') ?>"><i class="bi bi-search"></i></button>
-      <a href="<?= htmlspecialchars(buildActionsUrl(['q' => '', 'module' => '', 'action_type' => '', 'user_id' => '', 'date_from' => '', 'date_to' => '', 'p' => 1]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border" title="<?= t('actions_clear') ?>"><i class="bi bi-x-lg"></i></a>
-    </div>
+    <details class="mt-2" id="activityMoreFilters" <?= ($q !== '' || $act !== '' || $period === 'custom') ? 'open' : '' ?>>
+      <summary class="small fw-bold text-muted" style="cursor:pointer;"><?= t('activity_more_filters') ?></summary>
+      <div class="row g-2 align-items-end mt-1">
+        <div class="col-md-3">
+          <label class="form-label small fw-bold"><?= t('actions_search') ?></label>
+          <input type="text" name="q" class="form-control"
+                 value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
+                 placeholder="<?= t('actions_search_ph') ?>">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-bold"><?= t('actions_type') ?></label>
+          <select name="action_type" class="form-select">
+            <option value=""><?= t('actions_all_types') ?></option>
+            <?php foreach ($actionLabels as $k => $info) { ?>
+              <option value="<?= $k ?>" <?= $act === $k ? 'selected' : '' ?>><?= $info[0] ?></option>
+            <?php } ?>
+          </select>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label small fw-bold"><?= t('actions_date_from') ?></label>
+          <input type="date" name="date_from" class="form-control" value="<?= $period === 'custom' ? htmlspecialchars($dFrom, ENT_QUOTES, 'UTF-8') : '' ?>">
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label small fw-bold"><?= t('actions_date_to') ?></label>
+          <input type="date" name="date_to" class="form-control" value="<?= $period === 'custom' ? htmlspecialchars($dTo, ENT_QUOTES, 'UTF-8') : '' ?>">
+        </div>
+      </div>
+    </details>
   </form>
 </div>
 
-<!-- جدول السجل -->
+<!-- السجل: خط زمني أو جدول، نفس البيانات والفلاتر والتنقل -->
 <div class="cardx">
-  <div class="card-header d-flex justify-content-between align-items-center">
-    <span class="fw-bold"><i class="bi bi-shield-check text-primary ms-1"></i> <?= t('actions_log_title') ?></span>
-    <span class="text-muted small"><?= t('actions_records_count') ?> <?= $total ?></span>
+  <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+    <span class="fw-bold"><i class="bi bi-shield-check text-primary ms-1"></i> <?= $viewMode === 'timeline' ? t('activity_title') : t('actions_log_title') ?></span>
+    <span class="d-flex align-items-center gap-2">
+      <span class="text-muted small"><?= t('actions_records_count') ?> <?= $total ?></span>
+      <?php if ($viewMode === 'timeline'): ?>
+        <a href="<?= htmlspecialchars(buildActionsUrl(['view' => 'table', 'p' => 1]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+          <?= t('dash_view_all') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
+        </a>
+      <?php endif; ?>
+    </span>
   </div>
 
+  <?php if ($viewMode === 'timeline'): ?>
+  <div class="p-3">
+    <?php $timelineRows = $actions; $timelineCompact = false; require APPROOT . '/views/actions/_timeline_items.php'; ?>
+  </div>
+  <?php else: ?>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0 small">
       <thead>
@@ -195,6 +254,7 @@ $actionLabels = [
       </tbody>
     </table>
   </div>
+  <?php endif; ?>
 
   <!-- التنقل بين الصفحات -->
   <div class="card-header border-top d-flex align-items-center justify-content-between flex-wrap gap-2 no-print">
