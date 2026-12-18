@@ -26,7 +26,7 @@ class LocationsController {
 
     public function add(){
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
-            $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
+            if (function_exists('verify_csrf')) { verify_csrf('index.php?page=locations'); }
             
             $data = [
                 'name_ar' => trim($_POST['name_ar']),
@@ -47,8 +47,9 @@ class LocationsController {
 
     public function delete(){
         if($_SESSION['user_role'] != 'admin'){ redirect('index.php?page=locations'); }
-        if(isset($_GET['id'])){
-            if($this->locationModel->delete($_GET['id'])){
+        if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['id'])){
+            if (function_exists('verify_csrf')) { verify_csrf('index.php?page=locations'); }
+            if($this->locationModel->delete((int)$_POST['id'])){
                 flash('location_msg', t('msg_deleted'));
                 redirect('index.php?page=locations');
             }

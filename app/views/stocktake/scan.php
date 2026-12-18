@@ -264,6 +264,8 @@ document.addEventListener('DOMContentLoaded', function () {
     lastScanTime = now;
 
     const fd = new FormData();
+    const csrfInput = document.querySelector('input[name="csrf_token"]');
+    if (csrfInput) fd.append('csrf_token', csrfInput.value);
     fd.append('session_id', sessionId);
     fd.append('code', clean);
 

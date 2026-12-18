@@ -30,7 +30,7 @@ if (isset($_SESSION['user_id'])) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="<?= $_SESSION['lang'] ?? 'ar' ?>" dir="<?= $lang_dir ?>">
+<html lang="<?= htmlspecialchars((string)($_SESSION['lang'] ?? 'ar'), ENT_QUOTES, 'UTF-8') ?>" dir="<?= $lang_dir ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -104,13 +104,13 @@ if (isset($_SESSION['user_id'])) {
                     <?php 
                         $headerAvatar = !empty($_SESSION['user_avatar']) ? "../public/uploads/avatars/" . $_SESSION['user_avatar'] : "https://via.placeholder.com/32";
                     ?>
-                    <img src="<?= $headerAvatar ?>" alt="" width="35" height="35" class="rounded-circle me-2 border border-2 border-white">
-                    <strong><?= $_SESSION['user_name'] ?? 'الموظف' ?></strong>
+                    <img src="<?= htmlspecialchars((string)$headerAvatar, ENT_QUOTES, 'UTF-8') ?>" alt="" width="35" height="35" class="rounded-circle me-2 border border-2 border-white">
+                    <strong><?= htmlspecialchars((string)($_SESSION['user_name'] ?? 'الموظف'), ENT_QUOTES, 'UTF-8') ?></strong>
                 </a>
                 <ul class="dropdown-menu dropdown-menu-end shadow">
                     <li><a class="dropdown-item" href="index.php?page=users/profile"><i class="fas fa-user-circle me-2"></i>الملف الشخصي</a></li>
                     <li><hr class="dropdown-divider"></li>
-                    <li><a class="dropdown-item text-danger" href="logout.php"><i class="fas fa-sign-out-alt me-2"></i>تسجيل الخروج</a></li>
+                    <li><form method="POST" action="logout.php" class="m-0"><?= function_exists('csrf_field') ? csrf_field() : '' ?><button type="submit" class="dropdown-item text-danger"><i class="fas fa-sign-out-alt me-2"></i>تسجيل الخروج</button></form></li>
                 </ul>
             </div>
         <?php endif; ?>

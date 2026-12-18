@@ -9,16 +9,17 @@ require_once APPROOT . '/views/layouts/header.php'; ?>
                 <i class="fa fa-edit"></i> <?= t('locations_admin_edit_title') ?>
             </div>
             <div class="card-body">
-                <form action="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo $data['location']['id']; ?>" method="post">
+                <form action="<?php echo URLROOT; ?>/index.php?page=locations/edit&id=<?php echo htmlspecialchars((string)($data['location']['id']), ENT_QUOTES, 'UTF-8'); ?>" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
                         <label><?= t('locations_admin_name_en_full') ?></label>
-                        <input type="text" name="name_en" class="form-control" value="<?php echo $data['location']['name_en']; ?>" required>
+                        <input type="text" name="name_en" class="form-control" value="<?php echo htmlspecialchars((string)($data['location']['name_en']), ENT_QUOTES, 'UTF-8'); ?>" required>
                     </div>
                     
                     <div class="mb-3">
                         <label><?= t('locations_admin_name_ar_full') ?></label>
-                        <input type="text" name="name_ar" class="form-control" value="<?php echo $data['location']['name_ar']; ?>" required>
+                        <input type="text" name="name_ar" class="form-control" value="<?php echo htmlspecialchars((string)($data['location']['name_ar']), ENT_QUOTES, 'UTF-8'); ?>" required>
                     </div>
 
                     <div class="mb-3">
@@ -37,8 +38,8 @@ require_once APPROOT . '/views/layouts/header.php'; ?>
                             <option value=""><?= t('locations_admin_parent_none_main') ?></option>
                             <?php foreach($data['all_locations'] as $loc): ?>
                                 <?php if($loc['id'] != $data['location']['id']): ?>
-                                    <option value="<?php echo $loc['id']; ?>" <?php echo ($data['location']['parent_id'] == $loc['id']) ? 'selected' : ''; ?>>
-                                        <?php echo $loc['type'] . ': ' . $loc['name_en']; ?>
+                                    <option value="<?php echo htmlspecialchars((string)($loc['id']), ENT_QUOTES, 'UTF-8'); ?>" <?php echo ($data['location']['parent_id'] == $loc['id']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars((string)($loc['type'] . ': ' . $loc['name_en']), ENT_QUOTES, 'UTF-8'); ?>
                                     </option>
                                 <?php endif; ?>
                             <?php endforeach; ?>

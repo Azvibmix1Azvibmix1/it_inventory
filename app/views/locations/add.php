@@ -57,6 +57,7 @@
         <div class="card-body">
 
           <form method="post" action="index.php?page=locations/add">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
             <div class="row g-3">
 
@@ -109,7 +110,7 @@
                       $label = $l->name_ar ?? ($l->name ?? t('locations_fallback', ['id' => $id]));
                       $sel = ((string)$parent_id === (string)$id) ? 'selected' : '';
                     ?>
-                    <option value="<?php echo $id; ?>" <?php echo $sel; ?>>
+                    <option value="<?php echo htmlspecialchars((string)($id), ENT_QUOTES, 'UTF-8'); ?>" <?php echo $sel; ?>>
                       <?php echo htmlspecialchars($label); ?>
                     </option>
                   <?php endforeach; ?>

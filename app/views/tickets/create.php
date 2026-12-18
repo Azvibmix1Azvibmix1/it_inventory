@@ -2,6 +2,7 @@
 <div class="card card-body">
     <h3><?= t('tickets_create_title') ?></h3>
     <form action="?page=tickets/create" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <div class="mb-3">
             <label><?= t('tickets_create_field_title') ?></label>
             <input type="text" name="title" class="form-control" required>
@@ -12,7 +13,7 @@
                 <select name="asset_id" class="form-select">
                     <option value=""><?= t('tickets_create_none') ?></option>
                     <?php foreach($data['assets'] as $asset): ?>
-                        <option value="<?php echo $asset['id']; ?>"><?php echo $asset['asset_tag'] . ' - ' . $asset['brand']; ?></option>
+                        <option value="<?php echo htmlspecialchars((string)($asset['id']), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string)($asset['asset_tag'] . ' - ' . $asset['brand']), ENT_QUOTES, 'UTF-8'); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
@@ -21,7 +22,7 @@
                 <select name="location_id" class="form-select">
                     <option value=""><?= t('tickets_create_none') ?></option>
                     <?php foreach($data['labs'] as $lab): ?>
-                        <option value="<?php echo $lab['id']; ?>"><?php echo $lab['name_en']; ?></option>
+                        <option value="<?php echo htmlspecialchars((string)($lab['id']), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string)($lab['name_en']), ENT_QUOTES, 'UTF-8'); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>

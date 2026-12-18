@@ -211,6 +211,19 @@ class StocktakeController extends Controller
 
         header('Content-Type: application/json; charset=utf-8');
 
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['ok' => false, 'type' => 'error', 'message' => t('msg_stocktake_scan_incomplete')], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
+        $postToken    = (string)($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
+        if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'type' => 'error', 'message' => t('msg_stocktake_scan_incomplete')], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         $sessionId = (int)($_POST['session_id'] ?? 0);
         $code      = trim((string)($_POST['code'] ?? ''));
         $uid       = (int)($_SESSION['user_id'] ?? 0);

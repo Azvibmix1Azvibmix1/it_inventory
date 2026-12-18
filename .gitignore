@@ -1,7 +1,11 @@
 public/uploads/avatars/*
 !public/uploads/avatars/.gitkeep
+!public/uploads/avatars/.htaccess
+!public/uploads/avatars/index.html
 public/uploads/logo/*
 !public/uploads/logo/.gitkeep
+!public/uploads/logo/.htaccess
+!public/uploads/logo/index.html
 public/uploads/reports/*
 !public/uploads/reports/.gitkeep
 !public/uploads/reports/.htaccess

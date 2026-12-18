@@ -47,12 +47,8 @@ class SurveysController extends Controller
             return;
         }
 
-        // إذا ضغط المستخدم على نجمة مباشرة من الإيميل ولم يكن قد قيّم مسبقاً، نحفظ التقييم المبدئي فوراً
-        if ($preselected >= 1 && $preselected <= 5 && $survey->rating === null) {
-            $this->surveyModel->submitRating($token, $preselected, '');
-            $survey = $this->surveyModel->getByToken($token);
-            $this->logSurveySubmission($survey, $preselected, '');
-        }
+        // النجمة من رابط الإيميل تنعرض مختارة بس، والحفظ يكون بزر الإرسال
+        // (POST + CSRF) عشان فتح الرابط أو معاينته ما يحفظ تقييم من نفسه.
 
         $this->view('surveys/rate', [
             'invalid'     => false,
@@ -73,6 +69,9 @@ class SurveysController extends Controller
         }
 
         $token   = trim((string)($_POST['token'] ?? ''));
+        if (function_exists('verify_csrf')) {
+            verify_csrf('index.php?page=surveys/rate&token=' . urlencode($token));
+        }
         $rating  = (int)($_POST['rating'] ?? 0);
         $comment = trim((string)($_POST['comment'] ?? ''));
 

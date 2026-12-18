@@ -21,7 +21,7 @@ class PartsController {
 
     public function add(){
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
-            $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_STRING);
+            if (function_exists('verify_csrf')) { verify_csrf('index.php?page=parts'); }
             
             $data = [
                 'name' => trim($_POST['name']),
@@ -47,7 +47,8 @@ class PartsController {
     // دالة سريعة لتحديث الكمية
     public function update_stock(){
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
-             $id = $_POST['id'];
+             if (function_exists('verify_csrf')) { verify_csrf('index.php?page=parts'); }
+             $id = (int)($_POST['id'] ?? 0);
              $qty = $_POST['quantity'];
              $this->partModel->updateQuantity($id, $qty);
              redirect('index.php?page=parts');

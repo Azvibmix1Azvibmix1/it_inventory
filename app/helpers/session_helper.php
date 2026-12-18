@@ -465,12 +465,28 @@ if (!function_exists('verify_csrf')) {
       secureSessionStart();
     }
     $sessionToken = (string)($_SESSION['_csrf_token'] ?? '');
-    $postToken    = (string)($_POST['csrf_token'] ?? '');
+    // النماذج ترسل الحقل، وطلبات AJAX تقدر ترسل نفس التوكن بهيدر X-CSRF-Token
+    $postToken    = (string)($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
 
     if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
       flash('access_denied', 'انتهت صلاحية الجلسة أو الطلب مو صالح (CSRF). حاول مرة ثانية.', 'alert alert-danger');
       redirect($redirectTo);
       exit;
     }
+  }
+}
+
+// ===== CSV Formula Injection Guard =====
+// خلية تبدأ بـ = أو + أو - أو @ ممكن تتنفذ كصيغة إذا فتحها Excel؛
+// نسبقها بفاصلة عليا فتظهر كنص مثل ما هي.
+if (!function_exists('csv_safe_row')) {
+  function csv_safe_row(array $row): array
+  {
+    return array_map(function ($v) {
+      if (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0])) {
+        return "'" . $v;
+      }
+      return $v;
+    }, $row);
   }
 }

@@ -3,7 +3,8 @@
 <h2><?= t('inventory_ongoing_title') ?></h2>
 <?php flash('inv_msg'); ?>
 
-<form action="?page=inventory/conduct&id=<?php echo $data['session_id']; ?>" method="post">
+<form action="?page=inventory/conduct&id=<?php echo htmlspecialchars((string)($data['session_id']), ENT_QUOTES, 'UTF-8'); ?>" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <div class="table-responsive">
         <table class="table table-striped table-bordered">
             <thead>
@@ -18,19 +19,19 @@
                 <?php foreach($data['details'] as $item): ?>
                 <tr>
                     <td class="text-center" style="width: 100px;">
-                        <input type="checkbox" name="items[<?php echo $item['id']; ?>]" 
+                        <input type="checkbox" name="items[<?php echo htmlspecialchars((string)($item['id']), ENT_QUOTES, 'UTF-8'); ?>]"
                                class="form-check-input" style="transform: scale(1.5);"
                                <?php echo ($item['is_found']) ? 'checked' : ''; ?>>
                     </td>
-                    <td><?php echo $item['asset_tag']; ?></td>
-                    <td><?php echo $item['brand'] . ' ' . $item['model']; ?></td>
-                    <td><?php echo $item['serial_number']; ?></td>
+                    <td><?php echo htmlspecialchars((string)($item['asset_tag']), ENT_QUOTES, 'UTF-8'); ?></td>
+                    <td><?php echo htmlspecialchars((string)($item['brand'] . ' ' . $item['model']), ENT_QUOTES, 'UTF-8'); ?></td>
+                    <td><?php echo htmlspecialchars((string)($item['serial_number']), ENT_QUOTES, 'UTF-8'); ?></td>
                 </tr>
                 <?php endforeach; ?>
             </tbody>
         </table>
     </div>
-    
+
     <div class="d-flex justify-content-between mt-3">
         <button type="submit" name="save" class="btn btn-primary"><?= t('inventory_save_progress') ?></button>
         <button type="submit" name="finish" class="btn btn-danger" onclick="return confirm(<?= json_encode(t('inventory_finish_confirm'), JSON_UNESCAPED_UNICODE) ?>);"><?= t('inventory_finalize') ?></button>

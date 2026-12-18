@@ -104,24 +104,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
       $tmpPath = (string)$_FILES['avatar']['tmp_name'];
       $orig    = (string)$_FILES['avatar']['name'];
       $size    = (int)$_FILES['avatar']['size'];
-      $ext     = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
       $allowed = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+      $ext     = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
 
       if ($size > $maxSize) {
         $errors[] = t('users_profile_upload_too_large');
-      } elseif (!in_array($ext, $allowed, true)) {
+      } elseif (!in_array($ext, $allowed, true) || !is_uploaded_file($tmpPath)) {
         $errors[] = t('users_profile_upload_bad_format');
       } else {
-        // فحص نوع الملف الفعلي للأمان
-        $mimeOk = true;
-        if (function_exists('finfo_open')) {
-          $finfo = finfo_open(FILEINFO_MIME_TYPE);
-          $mime  = $finfo ? finfo_file($finfo, $tmpPath) : '';
-          if ($finfo) finfo_close($finfo);
-          $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-          if ($mime && !in_array($mime, $allowedMimes, true)) {
-            $mimeOk = false;
-          }
+        // فحص نوع الصورة الفعلي، والامتداد المحفوظ يطلع منه مو من اسم الملف
+        // (SVG برا القائمة: ممكن يحمل سكربت)
+        $info = @getimagesize($tmpPath);
+        $mimeMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+        $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+        $mimeOk = isset($mimeMap[$mime]);
+        if ($mimeOk) {
+          $ext = $mimeMap[$mime];
         }
 
         if (!$mimeOk) {
@@ -132,6 +130,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
           } elseif (!is_writable($uploadDir)) {
             $errors[] = t('users_profile_upload_dir_not_writable', ['dir' => $uploadDir]);
           } else {
+            if (!is_file($uploadDir . '.htaccess')) {
+              @file_put_contents($uploadDir . '.htaccess', "<FilesMatch \"\\.(php|phtml|phar|html?|svg)$\">\n    Require all denied\n</FilesMatch>\n");
+            }
+            if (!is_file($uploadDir . 'index.html')) {
+              @file_put_contents($uploadDir . 'index.html', '');
+            }
             $newName = 'user_' . $user_id . '_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
             $dest    = $uploadDir . $newName;
 

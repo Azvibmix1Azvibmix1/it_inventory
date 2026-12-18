@@ -834,7 +834,7 @@ class AssetsController extends Controller
       return;
     }
 
-    if (function_exists('verify_csrf') && isset($_POST['csrf_token'])) {
+    if (function_exists('verify_csrf')) {
       verify_csrf('index.php?page=assets/index');
     }
 
@@ -910,7 +910,7 @@ class AssetsController extends Controller
       return;
     }
 
-    if (function_exists('verify_csrf') && isset($_POST['csrf_token'])) {
+    if (function_exists('verify_csrf')) {
       verify_csrf('index.php?page=assets/index');
     }
 
@@ -3411,7 +3411,7 @@ class AssetsController extends Controller
 
     foreach ($assets as $a) {
       $days = $calcDays($a->warranty_expiry ?? null);
-      fputcsv($out, [
+      fputcsv($out, csv_safe_row([
         $a->id ?? '',
         $a->asset_tag ?? '',
         $a->type ?? '',
@@ -3423,7 +3423,7 @@ class AssetsController extends Controller
         $a->warranty_expiry ?? '',
         $days === null ? '' : $days,
         $a->notes ?? '',
-      ], ';', '"', '');
+      ]), ';', '"', '');
     }
 
     fclose($out);

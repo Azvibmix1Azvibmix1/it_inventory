@@ -129,7 +129,7 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
           <div class="form-text"><?= t('import_mapping_template_hint') ?></div>
         </div>
         <div class="col-md-6 d-flex gap-2 justify-content-md-end">
-          <a href="index.php?page=import/clear" class="btn btn-light border" style="border-radius:12px;"><?= t('import_mapping_cancel') ?></a>
+          <button type="submit" formaction="index.php?page=import/clear" formmethod="post" formnovalidate class="btn btn-light border" style="border-radius:12px;"><?= t('import_mapping_cancel') ?></button>
           <button type="submit" class="btn btn-primary fw-bold" style="border-radius:12px;">
             <i class="bi bi-check2-circle ms-1"></i><?= t('import_mapping_submit') ?>
           </button>
@@ -185,9 +185,12 @@ $labSheets   = (int)($preview['lab_sheets'] ?? $mapping['lab_sheets'] ?? 1);
       </div>
 
       <div class="d-flex gap-2">
-        <a href="index.php?page=import/clear" class="btn btn-sm btn-light border" style="border-radius: 10px;">
-          <?= t('import_cancel_preview') ?>
-        </a>
+        <form method="POST" action="index.php?page=import/clear" class="d-inline">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <button type="submit" class="btn btn-sm btn-light border" style="border-radius: 10px;">
+            <?= t('import_cancel_preview') ?>
+          </button>
+        </form>
 
         <?php if ($validCnt > 0) { ?>
           <form method="POST" action="index.php?page=import/commit" class="d-inline-flex flex-wrap align-items-center gap-2">

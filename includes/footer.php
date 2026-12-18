@@ -6,7 +6,7 @@
                 كل الحقوق محفوظة &copy; <?= date('Y') ?> نظام إدارة العهد (IT Inventory).
             </span>
             <div class="small text-muted mt-1">
-                طوّره <span class="fw-bold text-primary"><?= $_SESSION['user_name'] ?? 'IT Team' ?></span>
+                طوّره <span class="fw-bold text-primary"><?= htmlspecialchars((string)($_SESSION['user_name'] ?? 'IT Team'), ENT_QUOTES, 'UTF-8') ?></span>
             </div>
         </div>
     </footer>

@@ -8,6 +8,7 @@
             </div>
             <div class="card-body">
                 <form action="<?php echo URLROOT; ?>/index.php?page=users/add" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     
                     <div class="mb-3">
                         <label><?= t('users_full_name') ?></label>
@@ -68,8 +69,8 @@
                                 <?php foreach($data['users'] as $user): ?>
                                 <tr>
                                     <td>
-                                        <strong><?php echo $user['full_name']; ?></strong><br>
-                                        <small class="text-muted">@<?php echo $user['username']; ?></small>
+                                        <strong><?php echo htmlspecialchars((string)($user['full_name']), ENT_QUOTES, 'UTF-8'); ?></strong><br>
+                                        <small class="text-muted">@<?php echo htmlspecialchars((string)($user['username']), ENT_QUOTES, 'UTF-8'); ?></small>
                                     </td>
                                     <td>
                                         <?php if($user['role'] == 'admin'): ?>
@@ -87,11 +88,12 @@
                                     </td>
                                     <td>
                                         <?php if($_SESSION['user_id'] != $user['id']): // لا يحذف نفسه ?>
-                                            <a href="<?php echo URLROOT; ?>/index.php?page=users/delete&id=<?php echo $user['id']; ?>" 
-   onclick="return confirm(<?= json_encode(t('users_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);" 
-   class="btn btn-sm btn-outline-danger">
-    <i class="fa fa-trash"></i>
-</a>
+                                            <form method="POST" action="<?php echo URLROOT; ?>/index.php?page=users/delete" class="d-inline"
+   onsubmit="return confirm(<?= json_encode(t('users_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+    <input type="hidden" name="id" value="<?php echo (int)$user['id']; ?>">
+    <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa fa-trash"></i></button>
+</form>
                                         <?php endif; ?>
                                     </td>
                                 </tr>

@@ -412,13 +412,45 @@ class TicketsController extends Controller
             if (!is_file($baseDir . 'index.html')) @file_put_contents($baseDir . 'index.html', '');
         }
         $files = $_FILES['files'];
+        $limits = $this->ticketUploadLimits();
+        // نوع المحتوى الفعلي لكل امتداد مسموح (SVG/HTML/PHP برا القائمة أصلاً)
+        $mimeMap = [
+            'jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'],
+            'png' => ['image/png'], 'webp' => ['image/webp'],
+            'pdf' => ['application/pdf'],
+            'txt' => ['text/plain', 'inode/x-empty'],
+            'zip' => ['application/zip', 'application/x-zip-compressed'],
+            'doc' => ['application/msword', 'application/octet-stream'],
+            'xls' => ['application/vnd.ms-excel', 'application/octet-stream'],
+            'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip', 'application/octet-stream'],
+            'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream'],
+        ];
+        $seen = 0;
         foreach ($files['name'] as $i => $originalName) {
             $err = (int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE);
             if ($err === UPLOAD_ERR_NO_FILE) continue;
             $name = basename((string)$originalName);
             if ($name === '') $name = '#' . ((int)$i + 1);
             $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-            if ($err !== UPLOAD_ERR_OK || !in_array($ext, $allowed, true) || !is_dir($uploadDir)) {
+            $tmpPath = (string)($files['tmp_name'][$i] ?? '');
+            $size = (int)($files['size'][$i] ?? 0);
+            $seen++;
+            if ($seen > $limits['max_photos'] || $size > $limits['max_file_bytes']
+                || $err !== UPLOAD_ERR_OK || !in_array($ext, $allowed, true)
+                || $tmpPath === '' || !is_uploaded_file($tmpPath) || !is_dir($uploadDir)) {
+                $result['failed'][] = $name;
+                continue;
+            }
+            $mime = '';
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $info = @getimagesize($tmpPath);
+                $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+            } elseif (function_exists('finfo_open')) {
+                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                $mime = $finfo ? (string)finfo_file($finfo, $tmpPath) : '';
+                if ($finfo) finfo_close($finfo);
+            }
+            if ($mime !== '' && !in_array($mime, $mimeMap[$ext] ?? [], true)) {
                 $result['failed'][] = $name;
                 continue;
             }

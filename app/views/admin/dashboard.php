@@ -5,7 +5,7 @@
         <div class="card text-white bg-primary mb-3">
             <div class="card-body">
                 <h5 class="card-title">Total Assets</h5>
-                <p class="card-text display-4"><?php echo $data['total_assets']; ?></p>
+                <p class="card-text display-4"><?php echo htmlspecialchars((string)($data['total_assets']), ENT_QUOTES, 'UTF-8'); ?></p>
             </div>
         </div>
     </div>
@@ -13,7 +13,7 @@
         <div class="card text-white bg-danger mb-3">
             <div class="card-body">
                 <h5 class="card-title">Open Tickets</h5>
-                <p class="card-text display-4"><?php echo $data['open_tickets']; ?></p>
+                <p class="card-text display-4"><?php echo htmlspecialchars((string)($data['open_tickets']), ENT_QUOTES, 'UTF-8'); ?></p>
             </div>
         </div>
     </div>
@@ -21,7 +21,7 @@
         <div class="card text-white bg-success mb-3">
             <div class="card-body">
                 <h5 class="card-title">Users</h5>
-                <p class="card-text display-4"><?php echo $data['total_users']; ?></p>
+                <p class="card-text display-4"><?php echo htmlspecialchars((string)($data['total_users']), ENT_QUOTES, 'UTF-8'); ?></p>
             </div>
         </div>
     </div>
@@ -45,6 +45,7 @@
             <div class="card-header bg-dark text-white">Post Announcement</div>
             <div class="card-body">
                 <form action="?page=dashboard/announce" method="post">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                     <input type="text" name="title" class="form-control mb-2" placeholder="Title" required>
                     <textarea name="body" class="form-control mb-2" placeholder="Message" required></textarea>
                     <button class="btn btn-sm btn-dark w-100">Post</button>
@@ -57,10 +58,10 @@
             <?php foreach($data['announcements'] as $ann): ?>
                 <a href="#" class="list-group-item list-group-item-action flex-column align-items-start">
                     <div class="d-flex w-100 justify-content-between">
-                        <h5 class="mb-1"><?php echo $ann['title']; ?></h5>
-                        <small class="text-muted"><?php echo substr($ann['created_at'], 0, 10); ?></small>
+                        <h5 class="mb-1"><?php echo htmlspecialchars((string)($ann['title']), ENT_QUOTES, 'UTF-8'); ?></h5>
+                        <small class="text-muted"><?php echo htmlspecialchars((string)(substr($ann['created_at'], 0, 10)), ENT_QUOTES, 'UTF-8'); ?></small>
                     </div>
-                    <p class="mb-1"><?php echo $ann['body']; ?></p>
+                    <p class="mb-1"><?php echo htmlspecialchars((string)($ann['body']), ENT_QUOTES, 'UTF-8'); ?></p>
                 </a>
             <?php endforeach; ?>
         </div>
@@ -76,7 +77,7 @@
             labels: ['Assets', 'Users', 'Open Tickets'],
             datasets: [{
                 label: '# of Items',
-                data: [<?php echo $data['total_assets']; ?>, <?php echo $data['total_users']; ?>, <?php echo $data['open_tickets']; ?>],
+                data: [<?php echo (int)$data['total_assets']; ?>, <?php echo (int)$data['total_users']; ?>, <?php echo (int)$data['open_tickets']; ?>],
                 borderWidth: 1
             }]
         },
