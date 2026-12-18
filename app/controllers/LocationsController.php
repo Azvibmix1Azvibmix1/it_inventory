@@ -81,14 +81,21 @@ class LocationsController extends Controller
     try {
       if (class_exists('Lab')) {
         $labModel = new Lab();
-        $labModel->syncAllLocations();
+        // المزامنة كتابة: بصلاحية إنشاء/تعديل المعامل، ومو وقت المعاينة
+        if (empty($_SESSION['impersonator'])
+            && (!function_exists('can') || can('labs.create') || can('labs.edit'))) {
+          $labModel->syncAllLocations();
+        }
         $labInfo = $labModel->labInfoByLocation();
       }
     } catch (Throwable $e) {}
     try {
       if (class_exists('Classroom')) {
         $classroomModel = new Classroom();
-        $classroomModel->syncAllLocations();
+        if (empty($_SESSION['impersonator'])
+            && (!function_exists('can') || can('classrooms.create') || can('classrooms.edit'))) {
+          $classroomModel->syncAllLocations();
+        }
         $classroomInfo = $classroomModel->classroomInfoByLocation();
       }
     } catch (Throwable $e) {}

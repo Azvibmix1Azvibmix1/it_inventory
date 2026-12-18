@@ -1314,7 +1314,7 @@ class AssetsController extends Controller
    * - الأصول: نفس قائمة الأصول (كل المواقع | مواقع محددة وفروعها + عهدتي | عهدتي فقط).
    * - القاعات: نفس صفحة القاعات (التقييد فقط عند اختيار مواقع محددة،
    *   ويشمل قاعات مبنى مصرح به؛ وضع «عهدتي فقط» لا يخفي القاعات).
-   * - المعامل: صفحة المعامل لا تطبق نطاق مواقع، فتبقى ظاهرة.
+   * - المعامل: نفس نطاق صفحة المعامل (مواقع محددة صراحة بس).
    * الإجماليات نفسها عالمية دائماً لتطابق عدّادات «أين يُستخدم؟»،
    * وما حُجب من التفاصيل يظهر رقماً واحداً «خارج نطاقك» للمطابقة.
    */
@@ -1351,9 +1351,23 @@ class AssetsController extends Controller
       }
     }
 
+    $labLocs = null;
+    try {
+      if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab.php')) {
+        require_once APPROOT . '/models/Lab.php';
+      }
+      if (class_exists('Lab')) {
+        $labLocs = (new Lab())->allowedLocationIdsForCurrentUser();
+      }
+    } catch (Throwable $e) {
+      $labLocs = [];
+    }
+
     return [
       // تفاصيل كل قسم بصلاحية قسمه، مو بصلاحية أنواع الأجهزة بس
       'can_labs' => !function_exists('can') || can('labs.view'),
+      'lab_locs' => $labLocs,
+      'lab_loc_set' => is_array($labLocs) ? array_flip(array_map('intval', $labLocs)) : null,
       'can_classrooms' => !function_exists('can') || can('classrooms.view'),
       'can_assets' => !function_exists('can') || can('assets.view'),
       'asset_locs' => $assetLocs,
@@ -1535,7 +1549,7 @@ class AssetsController extends Controller
       return $key;
     };
 
-    // المعامل: لا نطاق مواقع بصفحة المعامل، بس التفاصيل بصلاحية labs.view
+    // المعامل: التفاصيل بصلاحية labs.view وداخل نطاق مواقع المعامل
     foreach ((array)$rows['labs'] as $r) {
       $sid = (int)($r->spec_id ?? 0);
       if (!isset($bySpec[$sid])) continue;
@@ -1549,7 +1563,10 @@ class AssetsController extends Controller
       $bySpec[$sid]['campuses'][$key]['total'] += $devices;
       $bySpec[$sid]['campuses'][$key]['labs_places'][(int)($r->lab_id ?? 0)] = true;
       $bySpec[$sid]['campuses'][$key]['lab_place_ids'][(int)($r->lab_id ?? 0)] = true;
-      if (!empty($scope['can_labs'])) {
+      $labVisible = !empty($scope['can_labs'])
+        && (($scope['lab_locs'] ?? null) === null
+            || isset($scope['lab_loc_set'][(int)($r->location_id ?? 0)]));
+      if ($labVisible) {
         $bySpec[$sid]['campuses'][$key]['lab_rows'][] = [
           'id' => (int)($r->lab_id ?? 0),
           'name' => (string)($r->lab_name ?? ''),
@@ -2482,7 +2499,9 @@ class AssetsController extends Controller
       }
       $labModel = new Lab();
       return method_exists($labModel, 'getAllGroupsWithLab')
-        ? ($labModel->getAllGroupsWithLab() ?: [])
+        ? ($labModel->getAllGroupsWithLab(
+            method_exists($labModel, 'allowedLocationIdsForCurrentUser')
+              ? $labModel->allowedLocationIdsForCurrentUser() : null) ?: [])
         : [];
     } catch (Throwable $e) {
       error_log('[AssetsController::labGroupsForExport] ' . $e->getMessage());
@@ -2842,6 +2861,10 @@ class AssetsController extends Controller
   private function syncSpecCatalog(): void
   {
     // المزامنة تكتب وتدمج وتحذف: لا تُحرَّك بصلاحية العرض فقط (GET)
+    // ولا أثناء معاينة حساب موظف (وضع القراءة بس)
+    if (!empty($_SESSION['impersonator'])) {
+      return;
+    }
     if (function_exists('can') && !can('device_types.edit')) {
       return;
     }

@@ -8,7 +8,7 @@ class PartsController {
     private $locationModel;
 
     public function __construct(){
-        if(!isLoggedIn()){ redirect('index.php?page=login'); }
+        if (function_exists('requireCan')) { requireCan('spare_parts.view', 'dashboard/index'); } elseif(!isLoggedIn()){ redirect('index.php?page=login'); }
         $this->partModel = new Part();
         $this->locationModel = new Location();
     }
@@ -20,6 +20,7 @@ class PartsController {
     }
 
     public function add(){
+        if (function_exists('requireCan')) { requireCan('spare_parts.create', 'spareparts/index'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
             if (function_exists('verify_csrf')) { verify_csrf('index.php?page=parts'); }
             
@@ -46,6 +47,7 @@ class PartsController {
     
     // دالة سريعة لتحديث الكمية
     public function update_stock(){
+        if (function_exists('requireCan')) { requireCan('spare_parts.adjust', 'spareparts/index'); }
         if($_SERVER['REQUEST_METHOD'] == 'POST'){
              if (function_exists('verify_csrf')) { verify_csrf('index.php?page=parts'); }
              $id = (int)($_POST['id'] ?? 0);

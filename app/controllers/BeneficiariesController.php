@@ -15,6 +15,9 @@ class BeneficiariesController extends Controller
 
     private function requireView(): void
     {
+        if (function_exists('requireLogin')) {
+            requireLogin();
+        }
         $ok = function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
         if (!$ok) {
             if (function_exists('requireCan')) {

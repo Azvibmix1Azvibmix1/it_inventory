@@ -17,7 +17,7 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
  * الجولات الميدانية الدورية للمعامل والقاعات.
  * العرض بصلاحية عرض المعامل أو القاعات، والبدء/التعديل بصلاحية
  * تعديل النوع نفسه. صاحب الجولة أو المدير يعدّل، والباقي يعرض.
- * نطاق مواقع القاعات نفس نطاق صفحة القاعات، والمعامل بدون نطاق.
+ * نطاق مواقع القاعات والمعامل نفس نطاق صفحتيهما.
  */
 class InspectionsController extends Controller
 {
@@ -27,6 +27,7 @@ class InspectionsController extends Controller
     private $allowedLocsCache;
     private bool $allowedLocsLoaded = false;
     private array $roomScopeCache = [];
+    private array $labScopeCache = [];
 
     public function __construct()
     {
@@ -251,14 +252,19 @@ class InspectionsController extends Controller
     {
         $type = (string)$tour->place_type;
         if ($type === 'lab') {
-            return $this->canViewType('lab');
+            return $this->canViewType('lab')
+                && ($this->labModel->campusInCurrentScope((string)$tour->campus)
+                    || $this->isOwner($tour));
         }
         $classroomVisible = $this->canViewType('classroom')
             && ($this->campusInScope((string)$tour->campus) || $this->isOwner($tour));
         if ($type === 'classroom') {
             return $classroomVisible;
         }
-        return $this->canViewType('lab') || $classroomVisible;
+        return ($this->canViewType('lab')
+                && ($this->labModel->campusInCurrentScope((string)$tour->campus)
+                    || $this->isOwner($tour)))
+            || $classroomVisible;
     }
 
     /** حالة نطاق قاعة: true داخل النطاق | false خارجه | null انحذفت بعد الجولة */
@@ -279,6 +285,19 @@ class InspectionsController extends Controller
      * وقاعات داخل نطاق مواقعه. صاحب الجولة ما يتجاوز نطاق القاعات،
      * لكن لقطة قاعة انحذفت بعد الجولة تنعرض له وللمدير.
      */
+    /** حالة نطاق معمل: true داخل النطاق | false خارجه | null انحذف بعد الجولة */
+    private function labScopeState(int $labId): ?bool
+    {
+        if ($this->labModel->allowedLocationIdsForCurrentUser() === null) {
+            return true;
+        }
+        if (!array_key_exists($labId, $this->labScopeCache)) {
+            $lab = $this->labModel->getById($labId);
+            $this->labScopeCache[$labId] = $lab ? $this->labModel->labInCurrentScope($lab) : null;
+        }
+        return $this->labScopeCache[$labId];
+    }
+
     private function visibleItems(array $items, $tour = null): array
     {
         $snapshotViewer = $tour !== null && ($this->isOwner($tour) || $this->isManagerOrSuper());
@@ -288,6 +307,10 @@ class InspectionsController extends Controller
             }
             if ((string)$item->place_type === 'classroom') {
                 $state = $this->classroomScopeState((int)$item->place_id);
+                return $state === true || ($state === null && $snapshotViewer);
+            }
+            if ((string)$item->place_type === 'lab') {
+                $state = $this->labScopeState((int)$item->place_id);
                 return $state === true || ($state === null && $snapshotViewer);
             }
             return true;
@@ -302,6 +325,9 @@ class InspectionsController extends Controller
         }
         if ((string)$item->place_type === 'classroom') {
             return $this->classroomScopeState((int)$item->place_id) === true;
+        }
+        if ((string)$item->place_type === 'lab') {
+            return $this->labScopeState((int)$item->place_id) === true;
         }
         return true;
     }
@@ -398,7 +424,8 @@ class InspectionsController extends Controller
         // مجاميع SQL تشمل كل بنود الجولة؛ عند نقص صلاحية نوع أو وجود
         // نطاق مواقع نعيد حسابها من البنود المرئية بس
         if (!$this->canViewType('lab') || !$this->canViewType('classroom')
-            || $this->allowedLocs() !== null) {
+            || $this->allowedLocs() !== null
+            || $this->labModel->allowedLocationIdsForCurrentUser() !== null) {
             foreach ($tours as $tour) {
                 $visible = $this->visibleItems($this->tourModel->getItems((int)$tour->id), $tour);
                 $places = [];
@@ -457,7 +484,7 @@ class InspectionsController extends Controller
             }
         }
         if ($this->canEditType('lab')) {
-            foreach ($this->labModel->getCampuses() as $campus) {
+            foreach ($this->labModel->getCampuses($this->labModel->allowedLocationIdsForCurrentUser()) as $campus) {
                 $startCampuses[$campus] = true;
             }
         }
@@ -544,7 +571,7 @@ class InspectionsController extends Controller
             }
         }
         if ($needsLab) {
-            foreach ($this->labModel->getAll('', $campus) as $lab) {
+            foreach ($this->labModel->getAll('', $campus, $this->labModel->allowedLocationIdsForCurrentUser()) as $lab) {
                 // المعامل ما عندها حقل مبنى: نطابق اسم المعمل مع المبنى المكتوب
                 if ($building !== '' && mb_stripos((string)$lab->name, $building) === false) {
                     continue;

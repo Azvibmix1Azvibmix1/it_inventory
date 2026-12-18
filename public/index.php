@@ -198,6 +198,10 @@ spl_autoload_register(function (string $class): void {
 // يعمل بعد تحميل المساعدات والأوتولودر وقبل التوجيه، وأي خطأ لا يكسر الموقع.
 // -------------------------
 try {
+  // جلسة حساب توقّف/تغيّر دوره ما تتجاوز الصيانة بدور قديم مخزّن
+  if (!empty($_SESSION['user_id']) && function_exists('syncSessionRole')) {
+    syncSessionRole();
+  }
   $suiteRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? ''))), "/ \t\n\r\0\x0B"));
   if ($suiteRoute === '') {
     // احتياط: استنتج المسار من الرابط نفسه لو إعادة الكتابة ما مرّرت page

@@ -23,6 +23,32 @@ class UsersController extends Controller
         }
     }
 
+    /**
+     * هل يقدر المنفذ يعطي هذا الدور؟ المشرف العام دائماً، وغيره بس
+     * دور صلاحياته جزء من صلاحياته هو — وإلا أنشأ/رقّى حساباً يتحكم
+     * فيه بصلاحيات أوسع منه (تصعيد مقنّع).
+     */
+    private function actorCanGrantRole(string $roleSlug): bool
+    {
+        if ($this->actorIsSuperAdmin()) {
+            return true;
+        }
+        $slug = $this->normalizedRole($roleSlug);
+        if ($slug === 'superadmin') {
+            return false;
+        }
+        $this->loadRolePermission();
+        if (!class_exists('RolePermission') || !function_exists('can')) {
+            return false;
+        }
+        foreach ((new RolePermission())->getRolePermissionKeys($slug) as $pk) {
+            if (!can((string)$pk)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** عزل تذاكر مسؤول القسم في عدّادات المستخدمين وبطاقتهم. */
     private function departmentTicketScope($db, array &$binds, string $prefix): string
     {
@@ -414,6 +440,11 @@ class UsersController extends Controller
             $newNorm = class_exists('RolePermission') ? RolePermission::normalizeRoleSlug($rawRole) : $rawRole;
             if ($newNorm === 'superadmin') {
                 $rawRole = (function_exists('isSuperAdmin') && isSuperAdmin()) ? 'super_admin' : 'user';
+            }
+            if (!$this->actorCanGrantRole($rawRole)) {
+                flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
+                redirect('index.php?page=users/add');
+                exit;
             }
 
             $data = [
@@ -864,6 +895,13 @@ class UsersController extends Controller
                 exit;
             }
 
+            // حماية 3ب: دور أوسع من صلاحيات المنفذ ما يُمنح لغيره
+            if (!$isSelf && $newNorm !== $targetNorm && !$this->actorCanGrantRole($data['role'])) {
+                flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
+                redirect('index.php?page=users/edit&id=' . $id);
+                exit;
+            }
+
             // حماية 4: منع تخفيض صلاحيات آخر مشرف عام في النظام
             if ($targetIsSuper && !in_array($newNorm, ['superadmin', 'super_admin'], true)) {
                 $db = new Database();
@@ -1028,6 +1066,12 @@ class UsersController extends Controller
         if (!array_key_exists($newRole, $options)) {
             // يشمل محاولة منح المشرف العام من غير مشرف عام؛ الخيار غير موجود له أصلاً
             flash('user_message', t('msg_user_role_invalid'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
+
+        if (!$this->actorCanGrantRole($newRole)) {
+            flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
             redirect($returnUrl);
             exit;
         }
@@ -1234,6 +1278,12 @@ class UsersController extends Controller
         $role = normalizeRole($_POST['role'] ?? 'user');
         if (!in_array($role, ['user', 'manager', 'labs_manager', 'classrooms_manager'], true)) {
             $role = 'user';
+        }
+
+        if (!$this->actorCanGrantRole($role)) {
+            flash('access_denied', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect('index.php?page=users/requests');
+            exit;
         }
 
         $user = $id > 0 ? $this->userModel->getUserById($id) : null;

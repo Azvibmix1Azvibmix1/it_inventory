@@ -98,8 +98,11 @@ class Lab
         return sha1(implode('|', $parts));
     }
 
-    public function getAll(string $q = '', string $campus = ''): array
+    public function getAll(string $q = '', string $campus = '', ?array $allowedLocs = null): array
     {
+        if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
         $where = [];
         $params = [];
         if ($q !== '') {
@@ -111,6 +114,14 @@ class Lab
         if ($campus !== '') {
             $where[] = "l.campus = :campus";
             $params[':campus'] = $campus;
+        }
+        if ($allowedLocs !== null) {
+            $placeholders = [];
+            foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                $placeholders[] = ':loc_' . $i;
+                $params[':loc_' . $i] = $lid;
+            }
+            $where[] = "l.location_id IN (" . implode(',', $placeholders) . ")";
         }
         $sql = "SELECT l.*,
                        loc.name_ar AS location_name,
@@ -148,10 +159,27 @@ class Lab
         }
     }
 
-    public function getCampuses(): array
+    public function getCampuses(?array $allowedLocs = null): array
     {
+        if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
         try {
-            $this->db->query("SELECT DISTINCT campus FROM labs WHERE campus <> '' ORDER BY campus ASC");
+            $sql = "SELECT DISTINCT campus FROM labs WHERE campus <> ''";
+            $params = [];
+            if ($allowedLocs !== null) {
+                $placeholders = [];
+                foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                    $placeholders[] = ':loc_' . $i;
+                    $params[':loc_' . $i] = $lid;
+                }
+                $sql .= " AND location_id IN (" . implode(',', $placeholders) . ")";
+            }
+            $sql .= " ORDER BY campus ASC";
+            $this->db->query($sql);
+            foreach ($params as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             return array_map(fn($r) => (string)$r->campus, $this->db->resultSet() ?: []);
         } catch (Throwable $e) {
             return [];
@@ -511,17 +539,190 @@ class Lab
         return $g ? (int)$g->device_count : null;
     }
 
-    /** كل المجموعات مع بيانات معملها (للتصدير) */
-    public function getAllGroupsWithLab(): array
+    /** كل المجموعات مع بيانات معملها (للتصدير)، بنطاق مواقع اختياري */
+    public function getAllGroupsWithLab(?array $allowedLocs = null): array
     {
+        if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
         try {
-            $this->db->query("SELECT l.campus, l.name AS lab_name, g.*
+            $where = '';
+            $params = [];
+            if ($allowedLocs !== null) {
+                $placeholders = [];
+                foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                    $placeholders[] = ':loc_' . $i;
+                    $params[':loc_' . $i] = $lid;
+                }
+                $where = " WHERE l.location_id IN (" . implode(',', $placeholders) . ")";
+            }
+            $this->db->query("SELECT l.campus, l.name AS lab_name, l.location_id AS lab_location_id, g.*
                               FROM labs l
-                              LEFT JOIN lab_device_groups g ON g.lab_id = l.id
-                              ORDER BY l.campus ASC, l.name ASC, g.id ASC");
+                              LEFT JOIN lab_device_groups g ON g.lab_id = l.id"
+                              . $where
+                              . " ORDER BY l.campus ASC, l.name ASC, g.id ASC");
+            foreach ($params as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             return [];
         }
+    }
+
+    // ---------- نطاق مواقع المعامل (نفس منطق القاعات) ----------
+
+    private function locationTree(): array
+    {
+        try {
+            $this->db->query("SELECT id, parent_id, name_ar, type FROM locations");
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /** معرف موقع مقر موجود بالاسم (بدون إنشاء) — لفحص النطاق قبل الحفظ */
+    public function campusLocationId(string $campus): ?int
+    {
+        $campus = trim($campus);
+        if ($campus === '') return null;
+        try {
+            $this->db->query("SELECT id FROM locations
+                              WHERE TRIM(name_ar) = :n AND (parent_id IS NULL OR parent_id = 0)
+                              ORDER BY id ASC LIMIT 1");
+            $this->db->bind(':n', $campus);
+            $row = $this->db->single();
+            return $row ? (int)$row->id : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** هل داخل هذا المقر أي موقع مصرح (المقر نفسه أو مبنى/معمل تحته)؟ */
+    public function campusHasAllowedLocation(string $campus, array $allowedLocs): bool
+    {
+        $campusLocId = $this->campusLocationId($campus);
+        if ($campusLocId === null || $allowedLocs === []) {
+            return false;
+        }
+        $allowed = array_map('intval', $allowedLocs);
+        if (in_array($campusLocId, $allowed, true)) {
+            return true;
+        }
+        $children = [];
+        foreach ($this->locationTree() as $loc) {
+            $children[(int)($loc->parent_id ?? 0)][] = (int)$loc->id;
+        }
+        $queue = [$campusLocId];
+        $seen = [];
+        while ($queue) {
+            $cur = (int)array_shift($queue);
+            if (isset($seen[$cur])) continue;
+            $seen[$cur] = true;
+            if (in_array($cur, $allowed, true)) return true;
+            foreach ($children[$cur] ?? [] as $child) $queue[] = $child;
+        }
+        return false;
+    }
+
+    /**
+     * مواقع معامل تدخل بنطاق مبنى: موقع المعمل فرع مباشر للمقر،
+     * فإذا كان جذر النطاق مبنى نطابق اسمه مع اسم المعمل المركّب
+     * («مبنى X - معمل Y») داخل نفس المقر، مثل قاعات المبنى.
+     */
+    public function labLocationIdsForBuildingScope(array $rootIds): array
+    {
+        $rootIds = array_values(array_filter(array_map('intval', $rootIds), fn($id) => $id > 0));
+        if ($rootIds === []) return [];
+        $byId = [];
+        foreach ($this->locationTree() as $loc) {
+            $byId[(int)$loc->id] = $loc;
+        }
+        $buildingScopes = [];
+        foreach ($rootIds as $rootId) {
+            $node = $byId[$rootId] ?? null;
+            if (!$node || (int)($node->parent_id ?? 0) <= 0
+                || in_array((string)($node->type ?? ''), ['Lab', 'Classroom'], true)) {
+                continue;
+            }
+            $cur = $node;
+            $guard = 0;
+            while ((int)($cur->parent_id ?? 0) > 0 && isset($byId[(int)$cur->parent_id]) && $guard++ < 20) {
+                $cur = $byId[(int)$cur->parent_id];
+            }
+            $buildingScopes[] = [trim((string)$cur->name_ar), trim((string)$node->name_ar)];
+        }
+        if ($buildingScopes === []) return [];
+        $out = [];
+        try {
+            $this->db->query("SELECT location_id, campus, name FROM labs WHERE location_id IS NOT NULL");
+            foreach ($this->db->resultSet() ?: [] as $lab) {
+                foreach ($buildingScopes as [$campusName, $buildingName]) {
+                    if (trim((string)$lab->campus) === $campusName && $buildingName !== ''
+                        && mb_stripos(trim((string)$lab->name), $buildingName) !== false) {
+                        $out[] = (int)$lab->location_id;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable $e) {}
+        return array_values(array_unique($out));
+    }
+
+    /**
+     * نطاق مواقع المعامل للمستخدم الحالي: null = الكل (كل المواقع،
+     * ووضع «عهدتي فقط» own فلا يخفي المعامل مثل القاعات) |
+     * [] = لا شيء | [ids] = مواقع محددة وفروعها + معامل مبنى مصرح.
+     * فشل قراءة النطاق يغلق لا يفتح.
+     */
+    public function allowedLocationIdsForCurrentUser(): ?array
+    {
+        if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
+            return null;
+        }
+        try {
+            $role = function_exists('normalizedUserRole')
+                ? normalizedUserRole()
+                : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+            $scope = (new RolePermission())->getRoleScope((string)$role);
+        } catch (Throwable $e) {
+            return [];
+        }
+        if (($scope['mode'] ?? 'all') !== 'locations') {
+            return null;
+        }
+        $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowed === null) {
+            return null;
+        }
+        if ($allowed === []) {
+            return [];
+        }
+        $extra = $this->labLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+        return array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
+    }
+
+    /** هل المعمل داخل نطاق مواقع المستخدم الحالي؟ */
+    public function labInCurrentScope($lab): bool
+    {
+        $allowed = $this->allowedLocationIdsForCurrentUser();
+        if ($allowed === null) return true;
+        if ($allowed === [] || !$lab) return false;
+        $allowed = array_map('intval', $allowed);
+        $locId = (int)($lab->location_id ?? 0);
+        if ($locId > 0 && in_array($locId, $allowed, true)) return true;
+        // معمل لم يُزامن بعد: يكفي أن مقرّه نفسه مصرح به كاملاً
+        $campusLocId = $this->campusLocationId((string)($lab->campus ?? ''));
+        return $locId <= 0 && $campusLocId !== null && in_array($campusLocId, $allowed, true);
+    }
+
+    /** هل يقدر المستخدم ينشئ/ينقل/يستورد معملاً بهذا المقر ضمن نطاقه؟ */
+    public function campusInCurrentScope(string $campus): bool
+    {
+        $allowed = $this->allowedLocationIdsForCurrentUser();
+        if ($allowed === null) return true;
+        if ($allowed === []) return false;
+        return $this->campusHasAllowedLocation($campus, $allowed);
     }
 }

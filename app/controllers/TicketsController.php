@@ -221,7 +221,7 @@ class TicketsController extends Controller
         if (!function_exists('can') || can('labs.view')) {
             try {
                 if (!class_exists('Lab') && defined('APPROOT')) require_once APPROOT . '/models/Lab.php';
-                if (class_exists('Lab')) $labs = (new Lab())->getAll();
+                if (class_exists('Lab')) { $labModel = new Lab(); $labs = $labModel->getAll('', '', $labModel->allowedLocationIdsForCurrentUser()); }
             } catch (Throwable $e) { error_log('[Tickets labs] ' . $e->getMessage()); }
         }
         if (function_exists('can') && !can('classrooms.view')) {

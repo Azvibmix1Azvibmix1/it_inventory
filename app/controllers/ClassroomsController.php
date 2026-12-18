@@ -160,7 +160,8 @@ class ClassroomsController extends Controller
 
     public function index()
     {
-        if (!function_exists('can') || can('classrooms.create') || can('classrooms.edit')) {
+        if (empty($_SESSION['impersonator'])
+            && (!function_exists('can') || can('classrooms.create') || can('classrooms.edit'))) {
             $this->roomModel->syncAllLocations();
         }
         $q         = trim((string)($_GET['q'] ?? ''));

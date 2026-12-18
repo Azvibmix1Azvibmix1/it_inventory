@@ -41,7 +41,13 @@ class LabsController extends Controller
     {
         try {
             $loc = $this->model('Location');
-            return $loc && method_exists($loc, 'getAll') ? ($loc->getAll() ?: []) : [];
+            $all = $loc && method_exists($loc, 'getAll') ? ($loc->getAll() ?: []) : [];
+            $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
+            if (is_array($allowed)) {
+                $clean = array_map('intval', $allowed);
+                $all = array_values(array_filter($all, fn($l) => in_array((int)($l->id ?? 0), $clean, true)));
+            }
+            return $all;
         } catch (Throwable $e) {
             return [];
         }
@@ -66,9 +72,25 @@ class LabsController extends Controller
         }
     }
 
+    /** معمل داخل نطاق مواقع المستخدم، وإلا رسالة «مو موجود» بدون تسريب */
+    private function guardLab(int $id)
+    {
+        $lab = $id > 0 ? $this->labModel->getById($id) : null;
+        if (!$lab || !$this->labModel->labInCurrentScope($lab)) {
+            flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return null;
+        }
+        return $lab;
+    }
+
     private function backfillSpecs(): void
     {
         // كتابة/إنشاء بطاقات: لا تُحرَّك بصلاحية العرض فقط (GET)
+        // ولا أثناء معاينة حساب موظف (وضع القراءة بس)
+        if (!empty($_SESSION['impersonator'])) {
+            return;
+        }
         if (function_exists('can') && !can('labs.create') && !can('labs.edit')) {
             return;
         }
@@ -129,12 +151,14 @@ class LabsController extends Controller
     public function index()
     {
         $this->backfillSpecs();
-        if (!function_exists('can') || can('labs.create') || can('labs.edit')) {
+        if (empty($_SESSION['impersonator'])
+            && (!function_exists('can') || can('labs.create') || can('labs.edit'))) {
             $this->labModel->syncAllLocations();
         }
         $q      = trim((string)($_GET['q'] ?? ''));
         $campus = trim((string)($_GET['campus'] ?? ''));
-        $labs   = $this->labModel->getAll($q, $campus);
+        $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
+        $labs   = $this->labModel->getAll($q, $campus, $allowed);
 
         $byCampus = [];
         $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
@@ -157,7 +181,7 @@ class LabsController extends Controller
         $this->view('labs/index', [
             'by_campus' => $byCampus,
             'groups_by_lab' => $groupsByLab,
-            'campuses'  => $this->labModel->getCampuses(),
+            'campuses'  => $this->labModel->getCampuses($allowed),
             'q'         => $q,
             'campus'    => $campus,
             'totals'    => $totals,
@@ -169,10 +193,8 @@ class LabsController extends Controller
     public function show()
     {
         $id  = (int)($_GET['id'] ?? 0);
-        $lab = $this->labModel->getById($id);
+        $lab = $this->guardLab($id);
         if (!$lab) {
-            flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
             return;
         }
         $this->backfillSpecs();
@@ -209,9 +231,17 @@ class LabsController extends Controller
             redirect('index.php?page=labs/index');
             return;
         }
+        if (!$this->labModel->campusInCurrentScope($data['campus'])) {
+            flash('labs_msg', t('msg_labs_out_of_scope'), 'alert alert-danger');
+            redirect('index.php?page=labs/index');
+            return;
+        }
         try {
             if ($id > 0) {
-                $before = $this->labModel->getById($id);
+                $before = $this->guardLab($id);
+                if (!$before) {
+                    return;
+                }
                 $data['location_id'] = (int)($before->location_id ?? 0);
                 $this->labModel->update($id, $data);
                 $locId = $this->labModel->syncLocation($id);
@@ -248,8 +278,11 @@ class LabsController extends Controller
             verify_csrf('index.php?page=labs/index');
         }
         $id  = (int)($_POST['id'] ?? 0);
-        $lab = $this->labModel->getById($id);
-        $locId = $lab ? (int)($lab->location_id ?? 0) : 0;
+        $lab = $this->guardLab($id);
+        if (!$lab) {
+            return;
+        }
+        $locId = (int)($lab->location_id ?? 0);
         if ($lab && $this->labModel->delete($id)) {
             $locDeleted = $this->labModel->deleteSyncedLocation($locId ?: null);
             $this->log('delete', $id, (string)$lab->name, $locDeleted
@@ -288,11 +321,17 @@ class LabsController extends Controller
         if (function_exists('verify_csrf')) {
             verify_csrf('index.php?page=labs/index');
         }
-        $lab = $this->labModel->getById($labId);
+        $lab = $this->guardLab($labId);
         if (!$lab) {
-            flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
-            redirect('index.php?page=labs/index');
             return;
+        }
+        if ($groupId > 0) {
+            $existingGroup = $this->labModel->getGroupById($groupId);
+            if (!$existingGroup || (int)$existingGroup->lab_id !== $labId) {
+                flash('labs_msg', t('msg_labs_not_found'), 'alert alert-danger');
+                redirect('index.php?page=labs/show&id=' . $labId);
+                return;
+            }
         }
         $g = $this->resolveGroupSpec($this->groupDataFromPost(), (int)($_POST['spec_id'] ?? 0));
         if ($g['device_type'] === '') {
@@ -335,7 +374,8 @@ class LabsController extends Controller
         $groupId = (int)($_POST['group_id'] ?? 0);
         $labId   = (int)($_POST['lab_id'] ?? 0);
         $group   = $this->labModel->getGroupById($groupId);
-        if ($group && $this->labModel->deleteGroup($groupId)) {
+        if ($group && (int)$group->lab_id === $labId && $this->guardLab($labId)
+            && $this->labModel->deleteGroup($groupId)) {
             $lab = $this->labModel->getById($labId);
             $this->log('delete', $labId, (string)($lab->name ?? ''),
                 "حذف مجموعة أجهزة {$group->device_type} (العدد: {$group->device_count})");
@@ -361,6 +401,10 @@ class LabsController extends Controller
         $labId   = (int)($_POST['lab_id'] ?? 0);
         $delta   = ((int)($_POST['delta'] ?? 0)) >= 0 ? 1 : -1;
         $before  = $this->labModel->getGroupById($groupId);
+        if (!$before || (int)$before->lab_id !== $labId || !$this->guardLab($labId)) {
+            redirect('index.php?page=labs/index');
+            return;
+        }
         $after   = $this->labModel->adjustGroupCount($groupId, $delta);
         if ($before && $after !== null) {
             $lab = $this->labModel->getById($labId);
@@ -396,7 +440,7 @@ class LabsController extends Controller
         foreach ($this->specsList() as $sp) {
             $specsById[(int)($sp->id ?? 0)] = $sp;
         }
-        foreach ($this->labModel->getAllGroupsWithLab() as $r) {
+        foreach ($this->labModel->getAllGroupsWithLab($this->labModel->allowedLocationIdsForCurrentUser()) as $r) {
             $rowCampus = trim((string)($r->campus ?? ''));
             if ($campus !== '' && mb_strtolower($rowCampus) !== mb_strtolower($campus)) {
                 continue;
@@ -724,6 +768,20 @@ class LabsController extends Controller
             $skipped += $sheetSkipped;
         }
 
+        // مقرات برا نطاق مواقع المستخدم ما تدخل المعاينة ولا الاستيراد
+        $scopeSkipped = 0;
+        foreach (array_keys($parsed) as $parsedCampus) {
+            if (!$this->labModel->campusInCurrentScope((string)$parsedCampus)) {
+                $scopeSkipped += count($parsed[$parsedCampus]);
+                unset($parsed[$parsedCampus]);
+            }
+        }
+        if ($scopeSkipped > 0) {
+            $skipped += $scopeSkipped;
+            $sheetStats = array_values(array_filter($sheetStats,
+                fn($st) => $this->labModel->campusInCurrentScope((string)($st['campus'] ?? ''))));
+        }
+
         if ($parsed === []) {
             flash('labs_msg', t('msg_labs_import_empty'), 'alert alert-warning');
             redirect('index.php?page=labs/index');
@@ -788,8 +846,14 @@ class LabsController extends Controller
         $labsDone = $groupsDone = 0;
         $specCache = [];
         foreach ($preview['parsed'] as $campus => $labs) {
+            if (!$this->labModel->campusInCurrentScope((string)$campus)) {
+                continue;
+            }
             foreach ($labs as $labName => $groups) {
                 $existing = $this->labModel->findByCampusName((string)$campus, (string)$labName);
+                if ($existing && !$this->labModel->labInCurrentScope($existing)) {
+                    continue;
+                }
                 $labId = $existing
                     ? (int)$existing->id
                     : $this->labModel->create(['name' => $labName, 'campus' => $campus]);
