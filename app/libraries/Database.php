@@ -32,7 +32,7 @@ class Database {
         } catch (PDOException $e) {
             $this->error = $e->getMessage();
             if (defined('APP_ENV') && APP_ENV === 'production') {
-                die('تعذر الاتصال بقاعدة البيانات.');
+                die('ما قدرنا نتصل بقاعدة البيانات.');
             }
             die('Database Connection Error: ' . htmlspecialchars($this->error));
         }

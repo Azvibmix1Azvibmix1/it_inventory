@@ -42,12 +42,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_profile'])) {
     }
 
     if ($stmt->execute()) {
-        $msg = "تم تحديث البيانات بنجاح!";
+        $msg = "تحدّثت البيانات، تمام!";
         $msg_type = "success";
         // تحديث متغيرات السيشن ليظهر الاسم الجديد فوراً
         $_SESSION['user_name'] = $username;
     } else {
-        $msg = "حدث خطأ أثناء التحديث.";
+        $msg = "صار خطأ وحنا نحدّث.";
         $msg_type = "danger";
     }
 }
@@ -86,13 +86,13 @@ $user_data = $result_user->fetch_assoc();
 
                     <div class="mb-3">
                         <label class="form-label">كلمة المرور الجديدة</label>
-                        <input type="password" name="password" class="form-control" placeholder="اتركه فارغاً إذا لم ترد تغييرها">
-                        <div class="form-text">لا تكتب شيئاً هنا إذا كنت تريد الاحتفاظ بكلمة المرور القديمة.</div>
+                        <input type="password" name="password" class="form-control" placeholder="خلّه فاضي لو ما تبغى تغيّرها">
+                        <div class="form-text">لا تكتب شي هنا لو تبغى تحتفظ بكلمة المرور القديمة.</div>
                     </div>
 
                     <div class="d-grid gap-2">
                         <button type="submit" name="update_profile" class="btn btn-success">
-                            <i class="fas fa-save me-2"></i>حفظ التغييرات
+                            <i class="fas fa-save me-2"></i>احفظ التغييرات
                         </button>
                     </div>
                 </form>

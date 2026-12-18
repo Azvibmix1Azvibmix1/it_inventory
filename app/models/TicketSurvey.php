@@ -46,7 +46,7 @@ class TicketSurvey
         // التأكد من عدم إرسال استبيان مكرر لنفس التذكرة
         $existing = $this->getByTicketId($ticketId);
         if ($existing) {
-            return ['ok' => true, 'token' => $existing->token, 'message' => 'الاستبيان منشأ من قبل'];
+            return ['ok' => true, 'token' => $existing->token, 'message' => 'الاستبيان اننشئ من قبل'];
         }
 
         // جلب بيانات التذكرة وصاحبها بمرونة حسب أعمدة جدول tickets

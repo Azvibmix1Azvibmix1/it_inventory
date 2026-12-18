@@ -144,7 +144,7 @@ class StocktakeController extends Controller
                     'item_id'     => (int)$newId,
                     'item_name'   => 'بدء جلسة جرد: ' . $title,
                     'location_id' => $locId > 0 ? $locId : null,
-                    'note'        => 'إنشاء جلسة جرد ميداني جديدة',
+                    'note'        => 'اننشئت جلسة جرد ميداني جديدة',
                 ]);
             }
 
@@ -283,8 +283,8 @@ class StocktakeController extends Controller
                     'item_id'       => $sessionId,
                     'item_name'     => 'جلسة جرد: ' . ($session->title ?? "#{$sessionId}"),
                     'location_id'   => !empty($session->location_id) ? (int)$session->location_id : null,
-                    'location_name' => $session->location_name ?? 'جميع المواقع',
-                    'note'          => "اعتماد وإغلاق الجرد — تم جرد ({$scannedCnt}) جهاز، ومتبقي/مفقود ({$missingCnt})",
+                    'location_name' => $session->location_name ?? 'كل المواقع',
+                    'note'          => "اعتمدنا وسكّرنا الجرد — انجرد ({$scannedCnt}) جهاز، وباقي/مفقود ({$missingCnt})",
                 ]);
             }
 

@@ -3,10 +3,10 @@
     <footer class="footer mt-auto py-3 bg-white border-top shadow-sm">
         <div class="container text-center">
             <span class="text-muted">
-                جميع الحقوق محفوظة &copy; <?= date('Y') ?> نظام إدارة العهد (IT Inventory).
+                كل الحقوق محفوظة &copy; <?= date('Y') ?> نظام إدارة العهد (IT Inventory).
             </span>
             <div class="small text-muted mt-1">
-                تم التطوير بواسطة <span class="fw-bold text-primary"><?= $_SESSION['user_name'] ?? 'IT Team' ?></span>
+                طوّره <span class="fw-bold text-primary"><?= $_SESSION['user_name'] ?? 'IT Team' ?></span>
             </div>
         </div>
     </footer>

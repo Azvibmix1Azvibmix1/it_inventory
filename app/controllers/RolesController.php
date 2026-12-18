@@ -167,7 +167,7 @@ class RolesController extends Controller
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
                 'item_name'   => 'صلاحيات دور: ' . $role->name_ar,
-                'note'        => 'تحديث مصفوفة الصلاحيات (+' . count($added) . ' مضافة / -' . count($removed) . ' مسحوبة)',
+                'note'        => 'تحدّث جدول الصلاحيات (+' . count($added) . ' مضافة / -' . count($removed) . ' مسحوبة)',
                 'before_data' => [
                     '_rollback_type' => 'matrix',
                     '_role_slug'     => $slug,
@@ -229,8 +229,8 @@ class RolesController extends Controller
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
-                'item_name'   => 'استعادة افتراضي دور: ' . $role->name_ar,
-                'note'        => 'استعادة صلاحيات الدور الافتراضية (' . count($oldPerms) . ' ← ' . count($newPerms) . ' صلاحية)',
+                'item_name'   => 'رجوع لافتراضي دور: ' . $role->name_ar,
+                'note'        => 'رجع الدور لصلاحياته الافتراضية (' . count($oldPerms) . ' ← ' . count($newPerms) . ' صلاحية)',
                 'before_data' => [
                     '_rollback_type' => 'matrix',
                     '_role_slug'     => $slug,
@@ -276,14 +276,14 @@ class RolesController extends Controller
 
         $this->rpModel->saveRoleScope($slug, $newMode, $newLocs);
 
-        $modeNames = ['all' => 'كل المواقع', 'locations' => 'مواقع محددة وفروعها', 'own' => 'أصوله وتذاكره فقط'];
+        $modeNames = ['all' => 'كل المواقع', 'locations' => 'مواقع محددة وفروعها', 'own' => 'أصوله وبلاغاته بس'];
         if (class_exists('ActionLog')) {
             ActionLog::record([
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
                 'item_name'   => 'نطاق مواقع دور: ' . $role->name_ar,
-                'note'        => 'تغيير نطاق المواقع إلى: ' . ($modeNames[$newMode] ?? $newMode),
+                'note'        => 'تغيّر نطاق المواقع إلى: ' . ($modeNames[$newMode] ?? $newMode),
                 'before_data' => [
                     '_rollback_type' => 'scope',
                     '_role_slug'     => $slug,
@@ -323,7 +323,7 @@ class RolesController extends Controller
                     'action_type' => 'create',
                     'item_id'     => 0,
                     'item_name'   => 'دور جديد: ' . $name,
-                    'note'        => $clone !== '' ? "إنشاء دور جديد منسوخ من ({$clone})" : 'إنشاء دور جديد',
+                    'note'        => $clone !== '' ? "اننشئ دور جديد منسوخ من ({$clone})" : 'اننشئ دور جديد',
                 ]);
             }
             flash('roles_msg', $res['message']);
@@ -354,7 +354,7 @@ class RolesController extends Controller
                 'action_type' => 'delete',
                 'item_id'     => 0,
                 'item_name'   => 'حذف دور: ' . $slug,
-                'note'        => 'حذف دور مخصص من النظام',
+                'note'        => 'انحذف دور مخصص من النظام',
             ]);
         }
 
@@ -401,7 +401,7 @@ class RolesController extends Controller
                     'action_type' => 'update',
                     'item_id'     => $logId,
                     'item_name'   => 'تراجع عن صلاحيات: ' . $slug,
-                    'note'        => "استعادة مصفوفة الصلاحيات السابقة من السجل #{$logId}",
+                    'note'        => "رجعنا جدول الصلاحيات السابق من السجل #{$logId}",
                 ]);
             }
             flash('roles_msg', t('msg_role_rollback_matrix_done'));
@@ -474,13 +474,13 @@ class RolesController extends Controller
 
         $res = $this->rpModel->saveUserOverride($targetUserId, $permKey, $effect, $expiresAt, $reason, $actorId);
         if ($res['ok'] && class_exists('ActionLog')) {
-            $effLabel = $effect === 'allow' ? 'منح استثنائي' : 'سحب استثنائي';
+            $effLabel = $effect === 'allow' ? 'منح خاص' : 'سحب خاص';
             $expLabel = $expiresAt !== '' ? str_replace('T', ' ', $expiresAt) : 'دائم';
             ActionLog::record([
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => $targetUserId,
-                'item_name'   => 'استثناء صلاحية للموظف: ' . $targetUser->name,
+                'item_name'   => 'صلاحية خاصة للموظف: ' . $targetUser->name,
                 'note'        => "{$effLabel} ({$permKey}) - الانتهاء: {$expLabel}" . ($reason !== '' ? " - السبب: {$reason}" : ''),
             ]);
         }
@@ -509,8 +509,8 @@ class RolesController extends Controller
                     'module'      => 'roles',
                     'action_type' => 'delete',
                     'item_id'     => (int)$deleted->user_id,
-                    'item_name'   => 'إلغاء استثناء للموظف: ' . ($deleted->user_name ?? "#{$deleted->user_id}"),
-                    'note'        => "إلغاء الاستثناء ({$deleted->perm_key})",
+                    'item_name'   => 'إلغاء صلاحية خاصة للموظف: ' . ($deleted->user_name ?? "#{$deleted->user_id}"),
+                    'note'        => "انلغت الصلاحية الخاصة ({$deleted->perm_key})",
                 ]);
             }
             flash('roles_msg', t('msg_role_override_revoked'));
@@ -587,7 +587,7 @@ class RolesController extends Controller
                 'item_name'   => 'معاينة بصلاحيات: ' . $target->name,
                 'user_id'     => $realUserId,
                 'user_name'   => $realName,
-                'note'        => "بدء معاينة النظام كأنك الموظف ({$target->name}) بدور ({$targetNorm})",
+                'note'        => "بدأت معاينة النظام كأنك الموظف ({$target->name}) بدور ({$targetNorm})",
             ]);
         }
 
@@ -636,7 +636,7 @@ class RolesController extends Controller
                 'action_type' => 'update',
                 'item_id'     => $previewedId,
                 'item_name'   => 'إنهاء معاينة: ' . $previewedAs,
-                'note'        => "إنهاء وضع المعاينة والعودة لحساب ({$orig['user_name']})",
+                'note'        => "خلّصت المعاينة ورجع لحساب ({$orig['user_name']})",
             ]);
         }
 

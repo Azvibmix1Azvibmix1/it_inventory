@@ -83,8 +83,8 @@ class Report
             $statusCol ? "t.`{$statusCol}` AS status"   : "'-' AS status",
             $prioCol   ? "t.`{$prioCol}` AS priority"   : "'normal' AS priority",
             $dateCol   ? "t.`{$dateCol}` AS created_at" : "'' AS created_at",
-            ($locCol && $locNameCol)   ? "COALESCE(l.`{$locNameCol}`, 'غير محدد') AS location_name" : "'غير محدد' AS location_name",
-            ($userCol && $userNameCol) ? "COALESCE(u.`{$userNameCol}`, 'غير معروف') AS creator_name" : "'غير معروف' AS creator_name",
+            ($locCol && $locNameCol)   ? "COALESCE(l.`{$locNameCol}`, 'مو محدد') AS location_name" : "'مو محدد' AS location_name",
+            ($userCol && $userNameCol) ? "COALESCE(u.`{$userNameCol}`, 'مو معروف') AS creator_name" : "'مو معروف' AS creator_name",
         ];
 
         $joins = [];
@@ -177,8 +177,8 @@ class Report
             $formattedRows[] = [
                 'id'       => '#' . $r->id,
                 'subject'  => $r->subject ?? '-',
-                'location' => $r->location_name ?? 'غير محدد',
-                'creator'  => $r->creator_name ?? 'غير معروف',
+                'location' => $r->location_name ?? 'مو محدد',
+                'creator'  => $r->creator_name ?? 'مو معروف',
                 'priority' => $this->translatePriority((string)($r->priority ?? '')),
                 'status'   => $this->translateStatus((string)($r->status ?? '')),
                 'date'     => !empty($r->created_at) ? date('Y-m-d', strtotime((string)$r->created_at)) : '-',
@@ -201,10 +201,10 @@ class Report
         $map = [
             'open'        => 'مفتوحة',
             'new'         => 'جديدة',
-            'pending'     => 'قيد الانتظار',
-            'in_progress' => 'قيد المعالجة',
-            'resolved'    => 'تم الحل',
-            'closed'      => 'مغلقة',
+            'pending'     => 'ينتظر',
+            'in_progress' => 'جاري الشغل عليها',
+            'resolved'    => 'انحلّت',
+            'closed'      => 'مقفلة',
         ];
         $key = mb_strtolower(trim($st));
         return $map[$key] ?? ($st !== '' ? $st : '-');

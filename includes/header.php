@@ -101,12 +101,12 @@ if (isset($_SESSION['user_id'])) {
                         $headerAvatar = !empty($_SESSION['user_avatar']) ? "../public/uploads/avatars/" . $_SESSION['user_avatar'] : "https://via.placeholder.com/32";
                     ?>
                     <img src="<?= $headerAvatar ?>" alt="" width="35" height="35" class="rounded-circle me-2 border border-2 border-white">
-                    <strong><?= $_SESSION['user_name'] ?? 'المستخدم' ?></strong>
+                    <strong><?= $_SESSION['user_name'] ?? 'الموظف' ?></strong>
                 </a>
                 <ul class="dropdown-menu dropdown-menu-end shadow">
                     <li><a class="dropdown-item" href="index.php?page=users/profile"><i class="fas fa-user-circle me-2"></i>الملف الشخصي</a></li>
                     <li><hr class="dropdown-divider"></li>
-                    <li><a class="dropdown-item text-danger" href="logout.php"><i class="fas fa-sign-out-alt me-2"></i>تسجيل خروج</a></li>
+                    <li><a class="dropdown-item text-danger" href="logout.php"><i class="fas fa-sign-out-alt me-2"></i>تسجيل الخروج</a></li>
                 </ul>
             </div>
         <?php endif; ?>

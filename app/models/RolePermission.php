@@ -683,8 +683,8 @@ class RolePermission
                 return $this->markMigrationDone('manager_roles_v9');
             }
             $presets = [
-                ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وتذاكرها وتقاريرها'],
-                ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتذاكرها وتقاريرها'],
+                ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وبلاغاتها وتقاريرها'],
+                ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتقاريرها'],
             ];
             foreach ($presets as [$slug, $name, $desc]) {
                 $existing = $this->getRoleBySlug($slug);
@@ -834,10 +834,10 @@ class RolePermission
                 'danger'  => ['delete'],
             ],
             'tickets' => [
-                'label'   => 'التذاكر',
+                'label'   => 'البلاغات',
                 'icon'    => 'bi-ticket-perforated',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل الحالة'],
-                'special' => ['assign' => 'إسناد وإغلاق'],
+                'special' => ['assign' => 'إسناد وتسكير'],
                 'danger'  => [],
             ],
             'licenses' => [
@@ -867,15 +867,15 @@ class RolePermission
                 'label'   => 'الجرد بالمسح',
                 'icon'    => 'bi-qr-code-scan',
                 'crud'    => ['view' => 'عرض', 'create' => 'بدء جلسة', 'edit' => 'مسح QR'],
-                'special' => ['complete' => 'إكمال واعتماد الجرد'],
+                'special' => ['complete' => 'إكمال الجرد واعتماده'],
                 'danger'  => ['complete'],
             ],
             'import' => [
                 'label'   => 'الاستيراد الجماعي',
                 'icon'    => 'bi-file-earmark-spreadsheet',
-                'hint'    => 'استيراد الأصول من Excel، واعتماده ينشئ أصولاً وأنواع أجهزة',
+                'hint'    => 'استيراد الأصول من Excel؛ الحفظ ينشئ أصول وأنواع أجهزة',
                 'crud'    => ['view' => 'عرض', 'create' => 'رفع ومعاينة'],
-                'special' => ['commit' => 'اعتماد الاستيراد'],
+                'special' => ['commit' => 'حفظ الاستيراد'],
                 'danger'  => ['commit'],
             ],
             'locations' => [
@@ -887,7 +887,7 @@ class RolePermission
                 'danger'  => ['delete'],
             ],
             'users' => [
-                'label'   => 'المستخدمون',
+                'label'   => 'الموظفين',
                 'icon'    => 'bi-people',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'تعطيل وتفعيل'],
                 'special' => ['requests' => 'طلبات التسجيل (قبول ورفض)'],
@@ -898,7 +898,7 @@ class RolePermission
                 'icon'    => 'bi-bar-chart-line',
                 'hint'    => 'إنشاء التقارير الرسمية وطباعتها من «إنشاء تقارير رسمية»، وتصدير Excel يشمل الأصول وأنواع الأجهزة والمعامل وقطع الغيار والتقارير',
                 'crud'    => ['view' => 'عرض التقارير'],
-                'special' => ['create' => 'إنشاء تقارير رسمية', 'export' => 'تصدير Excel', 'actions' => 'سجل الإجراءات'],
+                'special' => ['create' => 'إنشاء تقارير رسمية', 'export' => 'تصدير Excel', 'actions' => 'سجل الحركات'],
                 'danger'  => [],
             ],
             'settings' => [
@@ -972,15 +972,15 @@ class RolePermission
 
         // 2) زراعة الأدوار الجاهزة
         $presets = [
-            ['superadmin', 'مشرف عام', 'صلاحيات كاملة على كافة وحدات وإعدادات النظام', 'all', 1],
+            ['superadmin', 'مشرف عام', 'صلاحيات كاملة على كل أقسام النظام وإعداداته', 'all', 1],
             ['manager', 'مدير تقنية', 'إدارة العمليات اليومية والأصول والتراخيص والتقارير', 'all', 1],
-            ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وتذاكرها وتقاريرها', 'all', 1],
-            ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتذاكرها وتقاريرها', 'all', 1],
-            ['technician', 'فني دعم', 'معالجة التذاكر وصيانة الأصول المحددة له', 'own', 1],
+            ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وبلاغاتها وتقاريرها', 'all', 1],
+            ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتقاريرها', 'all', 1],
+            ['technician', 'فني دعم', 'معالجة البلاغات وصيانة الأصول المحددة له', 'own', 1],
             ['storekeeper', 'أمين مخزن', 'إدارة قطع الغيار وحركات الصرف والتوريد', 'all', 1],
-            ['stock_auditor', 'مسؤول جرد', 'فتح جلسات الجرد بالمسح واعتمادها دون صلاحية الحذف', 'all', 1],
-            ['auditor', 'مدقق', 'اطلاع فقط على كافة البيانات والتقارير وسجل التدقيق', 'all', 1],
-            ['user', 'موظف مستفيد', 'عرض عهدته الشخصية ورفع ومتابعة تذاكره فقط', 'own', 1],
+            ['stock_auditor', 'مسؤول جرد', 'فتح جلسات الجرد بالمسح واعتمادها، بدون صلاحية حذف', 'all', 1],
+            ['auditor', 'مدقق', 'اطلاع بس على كل البيانات والتقارير وسجل الحركات', 'all', 1],
+            ['user', 'موظف مستفيد', 'يشوف عهدته الشخصية ويرفع ويتابع بلاغاته بس', 'own', 1],
         ];
 
         foreach ($presets as [$slug, $name, $desc, $scope, $sys]) {
@@ -1229,7 +1229,7 @@ class RolePermission
     {
         $nameAr = trim($nameAr);
         if ($nameAr === '') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_name_enter') : 'الرجاء إدخال اسم الدور')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_name_enter') : 'اكتب اسم الدور')];
         }
 
         $slug = 'role_' . substr(bin2hex(random_bytes(4)), 0, 8);
@@ -1254,7 +1254,7 @@ class RolePermission
             }
         }
 
-        return ['ok' => true, 'slug' => $slug, 'message' => (function_exists('t') ? t('msg_role_created', ['name' => $nameAr]) : "تم إنشاء الدور ({$nameAr}) بنجاح")];
+        return ['ok' => true, 'slug' => $slug, 'message' => (function_exists('t') ? t('msg_role_created', ['name' => $nameAr]) : "اننشئ الدور ({$nameAr})، تمام")];
     }
 
     public function deleteRole(string $slug): array
@@ -1262,16 +1262,16 @@ class RolePermission
         $slug = self::normalizeRoleSlug($slug);
         $role = $this->getRoleBySlug($slug);
         if (!$role) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_not_found_simple') : 'الدور غير موجود')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_not_found_simple') : 'الدور مو موجود')];
         }
         if ((int)($role->is_system ?? 0) === 1 || $slug === 'superadmin') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_core') : 'لا يمكن حذف الأدوار الأساسية للنظام')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_core') : 'ما تقدر تحذف الأدوار الأساسية بالنظام')];
         }
 
         $this->db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(role,'')) COLLATE utf8mb4_general_ci = :slug");
         $this->db->bind(':slug', $slug);
         if ((int)($this->db->single()->cnt ?? 0) > 0) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_has_users') : 'لا يمكن حذف الدور لوجود موظفين مرتبطين به حالياً')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_has_users') : 'ما تقدر تحذف الدور لأن فيه موظفين مرتبطين به الحين')];
         }
 
         $this->db->query("DELETE FROM role_permissions WHERE role_slug = :slug");
@@ -1286,7 +1286,7 @@ class RolePermission
         $this->db->bind(':slug', $slug);
         $this->db->execute();
 
-        return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_deleted') : 'تم حذف الدور بنجاح')];
+        return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_deleted') : 'انحذف الدور، تمام')];
     }
 
     /**
@@ -1359,17 +1359,17 @@ class RolePermission
         $reason  = trim($reason);
 
         if ($userId <= 0 || !in_array($permKey, self::allPermissionKeys(), true)) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_invalid_data') : 'بيانات الموظف أو مفتاح الصلاحية غير صحيح')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_invalid_data') : 'بيانات الموظف أو مفتاح الصلاحية مو صحيحة')];
         }
 
         $formattedExpiry = null;
         if ($expiresAt !== null && trim($expiresAt) !== '') {
             $ts = strtotime(str_replace('T', ' ', trim($expiresAt)));
             if ($ts === false) {
-                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_format') : 'صيغة تاريخ الانتهاء غير صحيحة')];
+                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_format') : 'صيغة تاريخ الانتهاء مو صحيحة')];
             }
             if ($ts <= time()) {
-                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_future') : 'تاريخ انتهاء التفويض يجب أن يكون في المستقبل')];
+                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_future') : 'تاريخ انتهاء الصلاحية الخاصة لازم يكون بالمستقبل')];
             }
             $formattedExpiry = date('Y-m-d H:i:s', $ts);
         }
@@ -1391,9 +1391,9 @@ class RolePermission
             $this->db->bind(':gby', $grantedBy > 0 ? $grantedBy : null);
             $this->db->execute();
 
-            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_override_saved') : 'تم حفظ الاستثناء الفردي بنجاح')];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_override_saved') : 'انحفظت الصلاحية الخاصة.')];
         } catch (Throwable $e) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_save_failed') : 'تعذر حفظ الاستثناء الفردي')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_save_failed') : 'ما قدرنا نحفظ الصلاحية الخاصة.')];
         }
     }
 

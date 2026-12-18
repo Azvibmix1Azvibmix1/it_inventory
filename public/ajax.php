@@ -10,12 +10,12 @@ require_once '../app/helpers/department_scope_helper.php';
 
 if (!isLoggedIn()) {
     http_response_code(401);
-    echo "<div class='list-group-item text-danger'>يجب تسجيل الدخول أولاً</div>";
+    echo "<div class='list-group-item text-danger'>سجّل دخولك أول</div>";
     exit;
 }
 if (!function_exists('can') || !can('assets.view')) {
     http_response_code(403);
-    echo "<div class='list-group-item text-danger'>ليس لديك صلاحية عرض الأصول</div>";
+    echo "<div class='list-group-item text-danger'>ما عندك صلاحية تشوف الأصول</div>";
     exit;
 }
 
@@ -70,6 +70,6 @@ if (isset($_POST['query'])) {
             echo "</a>";
         }
     } else {
-        echo "<div class='list-group-item text-muted'>لا توجد نتائج...</div>";
+        echo "<div class='list-group-item text-muted'>ما فيه نتائج...</div>";
     }
 }

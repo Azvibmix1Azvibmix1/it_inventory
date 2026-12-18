@@ -106,7 +106,7 @@ class SettingsController extends Controller
                         'notify_warranty'       => 'تنبيه ضمان الأجهزة',
                         'warranty_days'         => 'أيام تنبيه الضمان',
                         'notify_low_stock'      => 'تنبيه نقص قطع الغيار',
-                        'notify_sla'            => 'تنبيه SLA للتذاكر',
+                        'notify_sla'            => 'تنبيه SLA للبلاغات',
                         'sla_hours_critical'    => 'SLA حرجة (ساعات)',
                         'sla_hours_high'        => 'SLA عالية (ساعات)',
                         'sla_hours_medium'      => 'SLA متوسطة (ساعات)',
@@ -671,7 +671,7 @@ class SettingsController extends Controller
                     'module'      => 'settings',
                     'action_type' => 'update',
                     'item_id'     => 1,
-                    'item_name'   => 'أقسام التذاكر',
+                    'item_name'   => 'أقسام البلاغات',
                     'note'        => 'حدّثنا أقسام البلاغات: ' . implode('، ', array_map(
                         fn($d) => $d['ar'] . ' (' . $d['code'] . ')',
                         $departments
