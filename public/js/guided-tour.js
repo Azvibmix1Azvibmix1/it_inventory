@@ -231,12 +231,25 @@
   }
   window.addEventListener('beforeprint', function () { close(false); });
 
+  // إعادة من صفحة المساعدة: tour=1 بالرابط يبدأ الجولة حتى لو انشافت،
+  // وننظّف الباراميتر من الرابط عشان تحديث الصفحة ما يعيدها
+  var forced = false;
+  try {
+    var params = new URLSearchParams(window.location.search);
+    forced = params.get('tour') === '1';
+    if (forced && window.history && window.history.replaceState) {
+      params.delete('tour');
+      var qs = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+    }
+  } catch (e) {}
+
   // أول زيارة: تبدأ وحدها مرة وحدة، إلا لو فيه نافذة منبثقة مفتوحة —
   // ننتظرها تسكر، ولو طوّلت نتركها للزيارة الجاية بدون ما نعلّمها «انشافت»
-  if (!seen()) {
+  if (forced || !seen()) {
     var tries = 0;
     var attempt = function () {
-      if (seen() || state) return;
+      if ((seen() && !forced) || state) return;
       if (modalOpen() && tries < 15) {
         tries++;
         window.setTimeout(attempt, 800);

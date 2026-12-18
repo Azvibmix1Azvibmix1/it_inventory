@@ -244,7 +244,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 })();
 </script>
 <?php if (!$authStandalone && function_exists('guidedTourEligible') && guidedTourEligible()) { ?>
-<script src="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('js/guided-tour.js?V=1') : 'js/guided-tour.js?V=1', ENT_QUOTES, 'UTF-8') ?>"></script>
+<script src="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('js/guided-tour.js?V=2') : 'js/guided-tour.js?V=2', ENT_QUOTES, 'UTF-8') ?>"></script>
 <?php } ?>
 </body>
 </html>
