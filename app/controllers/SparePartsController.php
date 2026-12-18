@@ -239,7 +239,7 @@ class SparePartsController extends Controller
         'item_id'     => 0,
         'item_name'   => 'تصدير قطع الغيار (CSV)',
         'location_id' => !empty($data['filters']['location_id']) ? (int)$data['filters']['location_id'] : null,
-        'note'        => 'تصدير ملف CSV يحتوي على (' . count($parts) . ') قطعة',
+        'note'        => 'صدّرنا ملف CSV فيه (' . count($parts) . ') قطعة',
       ]);
     }
 
@@ -317,7 +317,7 @@ class SparePartsController extends Controller
               'qty_before'    => 0,
               'qty_change'    => $initQty,
               'qty_after'     => $initQty,
-              'note'          => $data['description'] !== '' ? $data['description'] : 'إضافة قطعة غيار جديدة للمخزون',
+              'note'          => $data['description'] !== '' ? $data['description'] : 'انضافت قطعة غيار جديدة للمخزون',
             ]);
           }
 
@@ -325,7 +325,7 @@ class SparePartsController extends Controller
           redirect('index.php?page=SpareParts/index');
           return;
         }
-        die('حدث خطأ في قاعدة البيانات');
+        die('صار خطأ بقاعدة البيانات');
       }
 
       $this->view('spare_parts/add', $data);
@@ -402,7 +402,7 @@ class SparePartsController extends Controller
 
         // لو تغيّرت الكمية نسجلها في حركات القطعة + صفحة الإجراءات
         if ($diff !== 0 && method_exists($this->spareModel, 'addMovement')) {
-          $this->spareModel->addMovement($id, $data['location_id'], $diff, 'تعديل الكمية من صفحة التعديل', $createdBy);
+          $this->spareModel->addMovement($id, $data['location_id'], $diff, 'تعدّلت الكمية من صفحة التعديل', $createdBy);
         }
 
         if (class_exists('ActionLog')) {
@@ -417,7 +417,7 @@ class SparePartsController extends Controller
             'qty_before'    => $diff !== 0 ? $oldQty : null,
             'qty_change'    => $diff !== 0 ? $diff : null,
             'qty_after'     => $diff !== 0 ? $newQty : null,
-            'note'          => $diff !== 0 ? 'تعديل كمية القطعة من صفحة التعديل' : 'تعديل بيانات القطعة',
+            'note'          => $diff !== 0 ? 'تعدّلت كمية القطعة من صفحة التعديل' : 'تعدّلت بيانات القطعة',
           ]);
         }
 
@@ -426,7 +426,7 @@ class SparePartsController extends Controller
         return;
       }
 
-      die('حدث خطأ في قاعدة البيانات');
+      die('صار خطأ بقاعدة البيانات');
     }
 
     // GET
@@ -499,7 +499,7 @@ class SparePartsController extends Controller
           'qty_before'    => $pQty,
           'qty_change'    => -$pQty,
           'qty_after'     => 0,
-          'note'          => 'حذف قطعة الغيار من المخزون',
+          'note'          => 'انحذفت قطعة الغيار من المخزون',
         ]);
       }
 
@@ -670,7 +670,7 @@ class SparePartsController extends Controller
 
     if ($ok) {
       $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-      $fromName  = $this->resolveLocationName($fromLocId) ?? 'غير محدد';
+      $fromName  = $this->resolveLocationName($fromLocId) ?? 'مو محدد';
       $toName    = $this->resolveLocationName($toLocationId) ?? "#{$toLocationId}";
       $curQty    = (int)($part->quantity ?? 0);
 
@@ -692,7 +692,7 @@ class SparePartsController extends Controller
           'qty_before'    => $curQty,
           'qty_change'    => 0,
           'qty_after'     => $curQty,
-          'note'          => "نقل القطعة من ({$fromName}) إلى ({$toName})",
+          'note'          => "انتقلت القطعة من ({$fromName}) إلى ({$toName})",
         ]);
       }
 

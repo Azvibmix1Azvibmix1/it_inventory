@@ -331,7 +331,7 @@ class AssetsController extends Controller
             $created  = $this->assetModel->getAssetById((int)$newId);
             $finalTag = $created->asset_tag ?? ($data['asset_tag'] ?? '');
 
-            $details = "إضافة جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
+            $details = "انضاف جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
             $this->logAssetAction((int)$newId, 'create', $details);
 
             redirect('index.php?page=assets/show&id=' . (int)$newId);
@@ -640,7 +640,7 @@ class AssetsController extends Controller
         redirect('index.php?page=assets/index');
         return;
       } else {
-        die('خطأ في التعديل');
+        die('صار خطأ وحنا نعدّل الجهاز');
       }
     }
 
@@ -713,7 +713,7 @@ class AssetsController extends Controller
     if ($this->assetModel->delete($id)) {
       $tag     = (string)($asset->asset_tag ?? '');
       $type    = (string)($asset->type ?? '');
-      $details = "حذف جهاز نهائياً | Tag: {$tag} | النوع: {$type}";
+      $details = "انحذف جهاز نهائياً | Tag: {$tag} | النوع: {$type}";
       $this->logAssetAction((int)$id, 'delete', $details, $asset);
 
       flash('asset_msg', t('msg_asset_deleted'));
@@ -890,7 +890,7 @@ class AssetsController extends Controller
 
     if ($ok) {
       $empName = $this->getUserDisplayName($userId);
-      $details = "تسليم الجهاز للموظف: {$empName} | AssetID={$assetId} | UserID={$userId}";
+      $details = "انسلّم الجهاز للموظف: {$empName} | AssetID={$assetId} | UserID={$userId}";
       $this->logAssetAction($assetId, 'assign', $details);
 
       flash('asset_msg', t('msg_asset_assigned'));
@@ -967,7 +967,7 @@ class AssetsController extends Controller
     ]);
 
     if ($ok) {
-      $details = "إخلاء عهدة وإلغاء تسليم الجهاز{$prevUser}";
+      $details = "انخلت العهدة وانلغى تسليم الجهاز{$prevUser}";
       $this->logAssetAction($assetId, 'unassign', $details, $oldAsset);
 
       flash('asset_msg', t('msg_asset_unassigned'));
@@ -3333,7 +3333,7 @@ class AssetsController extends Controller
     }
 
     if (empty($changes)) {
-      return "تم حفظ التعديل بدون تغييرات واضحة";
+      return "انحفظ التعديل بدون تغييرات واضحة";
     }
     return implode(" | ", $changes);
   }
