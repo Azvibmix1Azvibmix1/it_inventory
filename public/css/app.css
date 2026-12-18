@@ -3325,3 +3325,44 @@ body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
   .help-details > summary { padding: 12px 14px; }
   .help-details-body { padding: 0 14px 14px; }
 }
+
+/* شعار «رَفد» الأساسي: المربع الأخضر نفسه هو الشارة، بدون صندوق أبيض حوله.
+   الشعار المرفوع بالإعدادات يبقى contain على أبيض مثل قبل. */
+.brand-logo { display: block; flex: 0 0 auto; }
+.brand-logo--default {
+  object-fit: cover;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.brand-logo--rail { width: 44px; height: 44px; border-radius: 14px; }
+.brand-logo--panel { width: 46px; height: 46px; border-radius: 14px; }
+.brand-logo--custom-rail { max-width: 36px; max-height: 36px; object-fit: contain; }
+.brand-logo--custom-panel {
+  width: 40px; height: 40px; object-fit: contain;
+  border-radius: 14px; background: #fff; border: 1px solid var(--border);
+}
+.rail-logo--default {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: hidden;
+  padding: 0;
+}
+.login-logo-box.login-logo-box--default,
+[data-theme="dark"] .login-logo-box.login-logo-box--default,
+body.theme-dark .login-logo-box.login-logo-box--default {
+  width: 48px; height: 48px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 14px;
+}
+.login-logo-img--default {
+  width: 48px; height: 48px;
+  object-fit: cover;
+  display: block;
+}
+.login-logo-img--custom { max-width: 44px; max-height: 44px; object-fit: contain; }

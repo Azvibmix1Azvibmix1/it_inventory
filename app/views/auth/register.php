@@ -19,10 +19,11 @@ if (!is_array($data)) $data = [];
 
     <!-- الشعار العلوي -->
     <?php $registerLogoUrl = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null); ?>
-    <div class="login-logo-box"<?= $registerLogoUrl ? ' style="background:#fff;"' : '' ?>>
+    <?php $registerLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false; ?>
+    <div class="login-logo-box<?= $registerLogoIsDefault ? ' login-logo-box--default' : '' ?>"<?= ($registerLogoUrl && !$registerLogoIsDefault) ? ' style="background:#fff;"' : '' ?>>
       <?php if ($registerLogoUrl) { ?>
         <img src="<?= h($registerLogoUrl) ?>" alt="<?= h(function_exists('siteName') ? siteName() : '') ?>"
-             style="max-width:44px;max-height:44px;object-fit:contain;">
+             class="<?= $registerLogoIsDefault ? 'login-logo-img--default' : 'login-logo-img--custom' ?>">
       <?php } else { ?>
         <i class="bi bi-person-plus"></i>
       <?php } ?>

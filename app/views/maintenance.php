@@ -5,6 +5,7 @@ $mntDir   = function_exists('langDir') ? langDir() : 'rtl';
 $mntSite  = function_exists('siteName') ? siteName() : 'رَفد';
 $mntOrg   = function_exists('orgName') ? orgName() : '';
 $mntLogo  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
+$mntLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
 $mntTitle = function_exists('t') ? t('maintenance_title') : 'الموقع تحت الصيانة';
 $mntMsg   = function_exists('maintenanceMessage') ? maintenanceMessage() : '';
 $mntLogin = function_exists('t') ? t('maintenance_login_link') : 'تسجيل دخول المشرف';
@@ -37,6 +38,7 @@ $mntLangUrl  = function_exists('url') ? url('dashboard/index', ['lang' => $mntOt
       max-width: 560px; width: 100%; padding: 40px 32px; text-align: center;
     }
     .logo { max-height: 84px; max-width: 220px; object-fit: contain; margin-bottom: 14px; }
+    .logo--default { width: 84px; height: 84px; object-fit: cover; border-radius: 18px; }
     .site { font-weight: 900; font-size: 1.25rem; }
     .org { color: #64748b; font-size: .9rem; margin-bottom: 22px; }
     .icon { font-size: 2.6rem; line-height: 1; margin-bottom: 10px; }
@@ -53,7 +55,7 @@ $mntLangUrl  = function_exists('url') ? url('dashboard/index', ['lang' => $mntOt
 <body>
   <main class="card">
     <?php if ($mntLogo) { ?>
-      <img class="logo" src="<?= htmlspecialchars($mntLogo, ENT_QUOTES, 'UTF-8') ?>"
+      <img class="logo<?= $mntLogoIsDefault ? ' logo--default' : '' ?>" src="<?= htmlspecialchars($mntLogo, ENT_QUOTES, 'UTF-8') ?>"
            alt="<?= htmlspecialchars($mntSite, ENT_QUOTES, 'UTF-8') ?>">
     <?php } ?>
     <div class="site"><?= htmlspecialchars($mntSite, ENT_QUOTES, 'UTF-8') ?></div>
