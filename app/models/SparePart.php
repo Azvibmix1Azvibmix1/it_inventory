@@ -197,6 +197,7 @@ public function delete($id)
 {
   $limit = (int)$limit;
   if ($limit <= 0) $limit = 20;
+  $limit = min(500, $limit);
 
   $this->db->query("
     SELECT 
@@ -209,9 +210,10 @@ public function delete($id)
     LEFT JOIN users u ON u.id = m.created_by
     WHERE m.location_id = :loc
     ORDER BY m.id DESC
-    LIMIT {$limit}
+    LIMIT :limit
   ");
   $this->db->bind(':loc', (int)$locationId);
+  $this->db->bind(':limit', $limit);
   return $this->db->resultSet();
 }
 
@@ -268,11 +270,12 @@ public function getMovementsByPart($partId, $limit = 200) {
     LEFT JOIN users u ON u.id = m.created_by
     WHERE m.spare_part_id = :pid
     ORDER BY m.created_at DESC, m.id DESC
-    LIMIT {$limit}
+    LIMIT :limit
   ";
 
   $this->db->query($sql);
   $this->db->bind(':pid', $partId);
+  $this->db->bind(':limit', $limit);
   return $this->db->resultSet();
 }
 

@@ -120,7 +120,7 @@ class Report
         }
         if (!empty($f['q']) && $titleCol) {
             $where[] = "(t.`{$titleCol}` LIKE :q1 OR t.id = :qid)";
-            $params[':q1']  = '%' . $f['q'] . '%';
+            $params[':q1']  = Database::likeContains((string)$f['q']);
             $params[':qid'] = (int)preg_replace('/\D+/', '', $f['q']);
         }
 

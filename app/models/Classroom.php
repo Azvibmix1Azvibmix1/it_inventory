@@ -194,15 +194,19 @@ class Classroom
             $where[] = "(c.name LIKE :q OR c.campus LIKE :q OR c.building LIKE :q OR EXISTS (
                 SELECT 1 FROM classroom_items i2 WHERE i2.classroom_id = c.id
                 AND (i2.item_type LIKE :q OR i2.brand_model LIKE :q OR i2.serial LIKE :q)))";
-            $params[':q'] = '%' . $q . '%';
+            $params[':q'] = Database::likeContains($q);
         }
         if ($campus !== '') {
             $where[] = "c.campus = :campus";
             $params[':campus'] = $campus;
         }
         if ($allowedLocs !== null) {
-            $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
-            $where[] = "c.location_id IN ({$idsCsv})";
+            $placeholders = [];
+            foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                $placeholders[] = ':loc_' . $i;
+                $params[':loc_' . $i] = $lid;
+            }
+            $where[] = "c.location_id IN (" . implode(',', $placeholders) . ")";
         }
         $sql = "SELECT c.*,
                        COUNT(i.id) AS items_count,
@@ -237,12 +241,20 @@ class Classroom
         }
         try {
             $sql = "SELECT DISTINCT campus FROM classrooms WHERE campus <> ''";
+            $params = [];
             if ($allowedLocs !== null) {
-                $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
-                $sql .= " AND location_id IN ({$idsCsv})";
+                $placeholders = [];
+                foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                    $placeholders[] = ':loc_' . $i;
+                    $params[':loc_' . $i] = $lid;
+                }
+                $sql .= " AND location_id IN (" . implode(',', $placeholders) . ")";
             }
             $sql .= " ORDER BY campus ASC";
             $this->db->query($sql);
+            foreach ($params as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             return array_map(fn($r) => (string)$r->campus, $this->db->resultSet() ?: []);
         } catch (Throwable $e) {
             return [];
@@ -925,12 +937,20 @@ class Classroom
                            c.capacity, c.location_id, i.*
                     FROM classrooms c
                     LEFT JOIN classroom_items i ON i.classroom_id = c.id";
+            $params = [];
             if ($allowedLocs !== null) {
-                $idsCsv = implode(',', array_unique(array_map('intval', $allowedLocs)));
-                $sql .= " WHERE c.location_id IN ({$idsCsv})";
+                $placeholders = [];
+                foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
+                    $placeholders[] = ':loc_' . $i;
+                    $params[':loc_' . $i] = $lid;
+                }
+                $sql .= " WHERE c.location_id IN (" . implode(',', $placeholders) . ")";
             }
             $sql .= " ORDER BY c.campus ASC, c.building ASC, c.name ASC, i.id ASC";
             $this->db->query($sql);
+            foreach ($params as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[Classroom::getAllItemsWithClassroom] ' . $e->getMessage());

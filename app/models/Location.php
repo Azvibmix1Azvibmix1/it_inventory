@@ -211,6 +211,7 @@ class Location
   {
     $limit = (int)$limit;
     if ($limit <= 0) $limit = 20;
+    $limit = min(500, $limit);
 
     $this->db->query("
       SELECT a.*,
@@ -221,9 +222,10 @@ class Location
       LEFT JOIN users u ON u.id = a.user_id
       WHERE a.location_id = :loc
       ORDER BY a.id DESC
-      LIMIT $limit
+      LIMIT :limit
     ");
     $this->db->bind(':loc', (int)$locationId);
+    $this->db->bind(':limit', $limit);
     return $this->db->resultSet();
   }
 

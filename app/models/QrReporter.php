@@ -361,9 +361,10 @@ class QrReporter
                                                AND tp.place_type = 'classroom'
                                                AND tp.place_id = :cid)
                                      OR t.classroom_id = :cid2)
-                              ORDER BY t.created_at DESC LIMIT " . max(1, min(50, $limit)));
+                              ORDER BY t.created_at DESC LIMIT :limit");
             $this->db->bind(':cid', $classroomId);
             $this->db->bind(':cid2', $classroomId);
+            $this->db->bind(':limit', max(1, min(50, $limit)));
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[QrReporter::openTicketsForClassroom] ' . $e->getMessage());
@@ -381,9 +382,10 @@ class QrReporter
                               FROM tickets t
                               LEFT JOIN classrooms cr ON cr.id = t.classroom_id
                               WHERE t.reporter_email = :email OR t.reporter_phone = :email2
-                              ORDER BY t.created_at DESC LIMIT " . max(1, min(100, $limit)));
+                              ORDER BY t.created_at DESC LIMIT :limit");
             $this->db->bind(':email', $email);
             $this->db->bind(':email2', $email);
+            $this->db->bind(':limit', max(1, min(100, $limit)));
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[QrReporter::ticketsForReporter] ' . $e->getMessage());

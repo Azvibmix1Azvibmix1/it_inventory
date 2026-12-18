@@ -268,12 +268,24 @@ class UsersController extends Controller
         // كل قسم محمي لوحده حتى غياب جدول/عمود لا يطيّح الصفحة.
         $ids = array_values(array_filter(array_map(fn($u) => (int)($u->id ?? 0), $users)));
         if ($ids) {
-            $idsCsv = implode(',', $ids);
             $db = new Database();
+            // قائمة IN مربوطة ب placeholders (مفاتيح مختلفة لكل استعلام)
+            $makeIn = function (array $list, string $tag, array &$binds): string {
+                $placeholders = [];
+                foreach (array_values($list) as $i => $v) {
+                    $key = ':' . $tag . $i;
+                    $placeholders[] = $key;
+                    $binds[$key] = (int)$v;
+                }
+                return implode(',', $placeholders);
+            };
 
             $extra = [];
             try {
-                $db->query("SELECT id, phone, avatar FROM users WHERE id IN ({$idsCsv})");
+                $binds = [];
+                $inList = $makeIn($ids, 'uid_', $binds);
+                $db->query("SELECT id, phone, avatar FROM users WHERE id IN ({$inList})");
+                foreach ($binds as $k => $v) $db->bind($k, $v);
                 foreach (($db->resultSet() ?: []) as $row) {
                     $extra[(int)$row->id] = $row;
                 }
@@ -285,8 +297,10 @@ class UsersController extends Controller
             )));
             if ($managerIds) {
                 try {
-                    $mCsv = implode(',', $managerIds);
-                    $db->query("SELECT id, name FROM users WHERE id IN ({$mCsv})");
+                    $binds = [];
+                    $inList = $makeIn($managerIds, 'mid_', $binds);
+                    $db->query("SELECT id, name FROM users WHERE id IN ({$inList})");
+                    foreach ($binds as $k => $v) $db->bind($k, $v);
                     foreach (($db->resultSet() ?: []) as $row) {
                         $managerNames[(int)$row->id] = (string)$row->name;
                     }
@@ -295,8 +309,11 @@ class UsersController extends Controller
 
             $custodyCounts = [];
             try {
+                $binds = [];
+                $inList = $makeIn($ids, 'uid_', $binds);
                 $db->query("SELECT assigned_to AS uid, COUNT(*) AS cnt FROM assets
-                            WHERE assigned_to IN ({$idsCsv}) GROUP BY assigned_to");
+                            WHERE assigned_to IN ({$inList}) GROUP BY assigned_to");
+                foreach ($binds as $k => $v) $db->bind($k, $v);
                 foreach (($db->resultSet() ?: []) as $row) {
                     $custodyCounts[(int)$row->uid] = (int)$row->cnt;
                 }
@@ -306,8 +323,9 @@ class UsersController extends Controller
             try {
                 $binds = [];
                 $departmentScope = $this->departmentTicketScope($db, $binds, 'dept_users_list');
+                $inList = $makeIn($ids, 'uid_', $binds);
                 $db->query("SELECT t.assigned_to AS uid, COUNT(*) AS cnt FROM tickets t
-                            WHERE t.assigned_to IN ({$idsCsv})
+                            WHERE t.assigned_to IN ({$inList})
                               AND LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
                               {$departmentScope}
                             GROUP BY t.assigned_to");
@@ -583,8 +601,15 @@ class UsersController extends Controller
             } catch (Throwable $e) {}
             if (($scope['mode'] ?? 'all') === 'locations' && !empty($scope['location_ids'])) {
                 try {
-                    $idsCsv = implode(',', array_map('intval', $scope['location_ids']));
-                    $db->query("SELECT id, name_ar, name_en, type FROM locations WHERE id IN ({$idsCsv}) ORDER BY name_ar ASC");
+                    $binds = [];
+                    $placeholders = [];
+                    foreach (array_values(array_map('intval', $scope['location_ids'])) as $i => $lid) {
+                        $placeholders[] = ':loc_' . $i;
+                        $binds[':loc_' . $i] = $lid;
+                    }
+                    $db->query("SELECT id, name_ar, name_en, type FROM locations WHERE id IN ("
+                        . implode(',', $placeholders) . ") ORDER BY name_ar ASC");
+                    foreach ($binds as $k => $v) $db->bind($k, $v);
                     $scopeLocations = $db->resultSet() ?: [];
                 } catch (Throwable $e) {
                     $scopeLocations = [];

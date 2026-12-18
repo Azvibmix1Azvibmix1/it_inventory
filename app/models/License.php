@@ -56,7 +56,7 @@ class License
 
             $this->db->query($sql);
             if ($q !== '') {
-                $kw = '%' . $q . '%';
+                $kw = Database::likeContains($q);
                 $this->db->bind(':q1', $kw);
                 $this->db->bind(':q2', $kw);
                 $this->db->bind(':q3', $kw);

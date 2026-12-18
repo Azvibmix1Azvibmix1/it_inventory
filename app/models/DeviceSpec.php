@@ -97,6 +97,12 @@ class DeviceSpec
 
     private function addColumnIfMissing(string $table, string $column, string $definition): void
     {
+        // معرفات DDL ما تنربط ب placeholders: قائمة بيضاء للجداول ونمط صارم للعمود والتعريف
+        if (!in_array($table, ['assets', 'lab_device_groups', 'classroom_items'], true)
+            || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column)
+            || !preg_match("/^(INT UNSIGNED NULL|TINYINT\\(1\\) NOT NULL DEFAULT 0|VARCHAR\\(\\d+\\) NOT NULL DEFAULT '')$/", $definition)) {
+            return;
+        }
         if (!$this->tableExists($table) || $this->columnExists($table, $column)) {
             return;
         }
@@ -487,7 +493,7 @@ class DeviceSpec
         try {
             $this->db->query($sql);
             if ($q !== '') {
-                $this->db->bind(':q', '%' . $q . '%');
+                $this->db->bind(':q', Database::likeContains($q));
             }
             $rows = $this->db->resultSet() ?: [];
             // تفاصيل الاستخدام: مقر||معمل||عدد (مفصولة بـ ;;) لمودال
@@ -714,7 +720,7 @@ class DeviceSpec
                 $sql .= " ORDER BY ds.name ASC, ds.id ASC";
                 $this->db->query($sql);
                 if ($q !== '') {
-                    $this->db->bind(':q', '%' . $q . '%');
+                    $this->db->bind(':q', Database::likeContains($q));
                 }
                 return $this->db->resultSet() ?: [];
             } catch (Throwable $e2) {

@@ -36,7 +36,7 @@ if (isset($_POST['query'])) {
     }
 
     $db = new Database();
-    $q  = '%' . $search . '%';
+    $q  = Database::likeContains($search);
 
     // نطاق المواقع/العهدة الشخصية مثل قائمة الأصول، حتى لا تتسرب
     // نتائج خارج نطاق دور المستخدم من البحث السريع

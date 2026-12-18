@@ -17,10 +17,11 @@ class AssetLog {
   }
 
   public function getByAsset($assetId, $limit = 30){
-    $limit = max(1, (int)$limit);
+    $limit = max(1, min(500, (int)$limit));
     $this->db->query("SELECT * FROM asset_logs WHERE asset_id = :asset_id
-                      ORDER BY id DESC LIMIT {$limit}");
+                      ORDER BY id DESC LIMIT :limit");
     $this->db->bind(':asset_id', (int)$assetId);
+    $this->db->bind(':limit', $limit);
     return $this->db->resultSet();
   }
 }

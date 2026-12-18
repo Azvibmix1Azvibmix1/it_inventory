@@ -200,6 +200,9 @@ class RolePermission
         };
 
         $getCols = function (string $table): array {
+            if (!in_array($table, ['users', 'permissions', 'role_permissions', 'user_permissions'], true)) {
+                return [];
+            }
             try {
                 $this->db->query("SHOW COLUMNS FROM `{$table}`");
                 $rows = $this->db->resultSet() ?: [];
@@ -264,9 +267,11 @@ class RolePermission
                                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'permissions'
                                     AND COLUMN_NAME = 'code' AND INDEX_NAME <> 'PRIMARY'");
                 foreach ($this->db->resultSet() ?: [] as $idxRow) {
-                    $idxName = is_object($idxRow) ? $idxRow->INDEX_NAME : ($idxRow['INDEX_NAME'] ?? '');
+                    $idxName = (string)(is_object($idxRow) ? $idxRow->INDEX_NAME : ($idxRow['INDEX_NAME'] ?? ''));
                     if ($idxName !== '') {
-                        $execSafe("ALTER TABLE `permissions` DROP INDEX `{$idxName}`");
+                        // اسم فهرس من قاعدة البيانات (second-order): تهريب backtick قبل DDL
+                        $quotedIdx = '`' . str_replace('`', '``', $idxName) . '`';
+                        $execSafe("ALTER TABLE `permissions` DROP INDEX {$quotedIdx}");
                     }
                 }
             } catch (Throwable $e) {}
