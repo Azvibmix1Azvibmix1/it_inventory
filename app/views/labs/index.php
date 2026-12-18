@@ -1,7 +1,24 @@
 <?php require APPROOT . '/views/layouts/header.php'; ?>
+<?php
+if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/models/DeviceSpec.php')) {
+    require_once APPROOT . '/models/DeviceSpec.php';
+}
+?>
 
 <?php
 $byCampus  = $data['by_campus'] ?? [];
+$groupsByLab = $data['groups_by_lab'] ?? [];
+$canTicket = function_exists('can') ? can('tickets.create') : false;
+// زر «التفاصيل» اللي يفتح صف التفاصيل بنفس الصفحة
+$expandToggleHtml = function (string $targetId): string {
+    return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print"'
+        . ' aria-expanded="false" aria-controls="' . $targetId . '"'
+        . ' data-label-show="' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '"'
+        . ' data-label-hide="' . htmlspecialchars(t('expand_hide_details'), ENT_QUOTES, 'UTF-8') . '">'
+        . '<i class="bi bi-chevron-down expand-chevron" aria-hidden="true"></i> '
+        . '<span class="expand-toggle-label">' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '</span>'
+        . '</button>';
+};
 $campuses  = $data['campuses'] ?? [];
 $q         = (string)($data['q'] ?? '');
 $campus    = (string)($data['campus'] ?? '');
@@ -172,6 +189,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                   <td><span class="badge bg-success-subtle text-success border"><?= (int)$lab->devices_total ?></span></td>
                   <td><span class="badge bg-info-subtle text-info border"><?= (int)$lab->monitors_total ?></span></td>
                   <td class="text-center text-nowrap">
+                    <?= $expandToggleHtml('lab-detail-' . (int)$lab->id) ?>
                     <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary">
                       <i class="bi bi-eye"></i> <?= t('labs_view') ?>
                     </a>
@@ -196,6 +214,85 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                         </button>
                       </form>
                     <?php endif; ?>
+                  </td>
+                </tr>
+                <?php
+                  $labGroups = $groupsByLab[(int)$lab->id] ?? [];
+                  $labUpdated = (string)($lab->updated_at ?? '');
+                  foreach ($labGroups as $g) {
+                      if ((string)($g->updated_at ?? '') > $labUpdated) {
+                          $labUpdated = (string)$g->updated_at;
+                      }
+                  }
+                ?>
+                <tr class="expand-detail no-print" id="lab-detail-<?= (int)$lab->id ?>" hidden>
+                  <td colspan="5" class="expand-detail-cell">
+                    <div class="expand-detail-inner">
+                      <dl class="expand-meta">
+                        <div><dt><?= t('labs_campus') ?></dt>
+                             <dd><?= htmlspecialchars((string)($lab->campus ?: t('labs_no_campus')), ENT_QUOTES, 'UTF-8') ?></dd></div>
+                        <div><dt><?= t('labs_location') ?></dt>
+                             <dd><?= htmlspecialchars((string)($lab->location_name ?: t('labs_no_location')), ENT_QUOTES, 'UTF-8') ?></dd></div>
+                        <div><dt><?= t('labs_kpi_devices') ?></dt><dd><?= (int)$lab->devices_total ?></dd></div>
+                        <div><dt><?= t('labs_kpi_monitors') ?></dt><dd><?= (int)$lab->monitors_total ?></dd></div>
+                        <div><dt><?= t('expand_last_update') ?></dt>
+                             <dd dir="ltr" class="text-end"><?= $labUpdated !== '' ? htmlspecialchars(substr($labUpdated, 0, 16), ENT_QUOTES, 'UTF-8') : '—' ?></dd></div>
+                      </dl>
+                      <div class="expand-section-title"><?= t('labs_groups') ?> (<?= count($labGroups) ?>)</div>
+                      <?php if (empty($labGroups)): ?>
+                        <div class="small text-muted"><?= t('labs_groups_empty') ?></div>
+                      <?php else: ?>
+                        <?php foreach ($labGroups as $g): ?>
+                          <?php
+                            $specParts = array_filter(
+                                [$g->cpu, $g->gpu, $g->ram, $g->storage, $g->psu, $g->os, $g->network, $g->windows],
+                                fn($v) => trim((string)$v) !== ''
+                            );
+                          ?>
+                          <div class="expand-line">
+                            <span class="expand-line-main"><?= htmlspecialchars((string)($g->device_type ?: '—'), ENT_QUOTES, 'UTF-8') ?></span>
+                            <?php if (class_exists('DeviceSpec') && method_exists('DeviceSpec', 'tierBadgeHtml')): ?>
+                              <?= DeviceSpec::tierBadgeHtml($g) ?>
+                            <?php endif; ?>
+                            <span class="badge bg-success-subtle text-success border">
+                              <?= (int)$g->device_count ?> <?= t('labs_f_device_count') ?>
+                            </span>
+                            <?php if ((int)$g->monitor_count > 0): ?>
+                              <span class="badge bg-info-subtle text-info border">
+                                <?= (int)$g->monitor_count ?> <?= htmlspecialchars((string)($g->monitor_type ?: t('labs_kpi_monitors')), ENT_QUOTES, 'UTF-8') ?>
+                              </span>
+                            <?php endif; ?>
+                            <?php if (!empty($g->upgrade_status)): ?>
+                              <span class="badge bg-warning-subtle text-warning-emphasis border">
+                                <?= t('labs_f_upgrade') ?>: <?= htmlspecialchars((string)$g->upgrade_status, ENT_QUOTES, 'UTF-8') ?>
+                              </span>
+                            <?php endif; ?>
+                            <?php if ($specParts): ?>
+                              <span class="expand-line-sub"><?= htmlspecialchars(implode(' · ', $specParts), ENT_QUOTES, 'UTF-8') ?></span>
+                            <?php endif; ?>
+                            <?php if (!empty($g->software) || !empty($g->notes)): ?>
+                              <span class="expand-line-sub"><?= htmlspecialchars(trim((string)($g->software ?? '') . ' ' . (string)($g->notes ?? '')), ENT_QUOTES, 'UTF-8') ?></span>
+                            <?php endif; ?>
+                          </div>
+                        <?php endforeach; ?>
+                      <?php endif; ?>
+                      <?php if (!empty($lab->notes)): ?>
+                        <div class="small text-muted mt-2">
+                          <span class="fw-bold"><?= t('labs_notes') ?>:</span>
+                          <?= nl2br(htmlspecialchars((string)$lab->notes, ENT_QUOTES, 'UTF-8')) ?>
+                        </div>
+                      <?php endif; ?>
+                      <div class="expand-actions">
+                        <a href="index.php?page=labs/show&id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-primary">
+                          <i class="bi bi-eye"></i> <?= t('labs_open_full') ?>
+                        </a>
+                        <?php if ($canTicket): ?>
+                          <a href="index.php?page=tickets/add&lab_id=<?= (int)$lab->id ?>" class="btn btn-sm btn-outline-warning">
+                            <i class="bi bi-ticket-perforated"></i> <?= t('tickets_lab_ticket') ?>
+                          </a>
+                        <?php endif; ?>
+                      </div>
+                    </div>
                   </td>
                 </tr>
               <?php endforeach; ?>

@@ -222,5 +222,26 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   });
 })();
 </script>
+<script>
+// تفاصيل قابلة للتوسيع بالقوائم: زر «التفاصيل» يفتح/يسكّر صف أو بطاقة
+// التفاصيل بنفس الصفحة. كل زر مستقل (يقدر يفتح أكثر من واحد للمقارنة)،
+// والزر <button> فالكيبورد شغال، وaria-expanded يعكس الحالة.
+(function () {
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('.expand-toggle') : null;
+    if (!btn) return;
+    var target = document.getElementById(btn.getAttribute('aria-controls') || '');
+    if (!target) return;
+    var open = target.hidden;
+    target.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var label = btn.querySelector('.expand-toggle-label');
+    if (label) {
+      var text = open ? btn.getAttribute('data-label-hide') : btn.getAttribute('data-label-show');
+      if (text) label.textContent = text;
+    }
+  });
+})();
+</script>
 </body>
 </html>

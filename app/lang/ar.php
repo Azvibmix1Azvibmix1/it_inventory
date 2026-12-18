@@ -2966,4 +2966,12 @@ return [
     'official_no_matching_classrooms' => 'لا توجد قاعات تطابق بحثك.',
     'official_wizard_preview_classrooms' => 'القاعات المشمولة',
     'official_wizard_no_places_warning' => 'لم تختر أي معمل أو قاعة بعد. تقدر تتابع الآن، أو ارجع واختر المعامل أو القاعات المشمولة بالتقرير.',
+    // بطاقات قابلة للتوسيع بالقوائم (تفاصيل بنفس الصفحة)
+    'expand_details' => 'التفاصيل',
+    'expand_hide_details' => 'إخفاء التفاصيل',
+    'expand_last_update' => 'آخر تحديث',
+    'labs_open_full' => 'فتح صفحة المعمل كاملة',
+    'classrooms_open_full' => 'فتح صفحة القاعة كاملة',
+    'assets_custody' => 'العهدة',
+    'assets_custody_none' => 'بدون عهدة',
 ];

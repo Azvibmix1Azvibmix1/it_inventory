@@ -403,6 +403,38 @@ class Lab
         return $this->db->resultSet() ?: [];
     }
 
+    /**
+     * مجموعات عدة معامل باستعلام واحد (لبطاقات التفاصيل القابلة للتوسيع
+     * بقائمة المعامل، بدون N+1). ترجع خريطة lab_id => [مجموعات].
+     */
+    public function getGroupsForLabs(array $labIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $labIds), fn($v) => $v > 0)));
+        if (!$ids) {
+            return [];
+        }
+        $placeholders = [];
+        foreach ($ids as $i => $id) {
+            $placeholders[] = ':lab' . $i;
+        }
+        try {
+            $this->db->query("SELECT * FROM lab_device_groups
+                              WHERE lab_id IN (" . implode(',', $placeholders) . ")
+                              ORDER BY device_count DESC, device_type ASC, id ASC");
+            foreach ($ids as $i => $id) {
+                $this->db->bind(':lab' . $i, $id);
+            }
+            $out = [];
+            foreach ($this->db->resultSet() ?: [] as $g) {
+                $out[(int)$g->lab_id][] = $g;
+            }
+            return $out;
+        } catch (Throwable $e) {
+            error_log('[Lab::getGroupsForLabs] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function getGroupById(int $id)
     {
         $this->db->query("SELECT * FROM lab_device_groups WHERE id = :id LIMIT 1");

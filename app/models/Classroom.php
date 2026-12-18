@@ -628,6 +628,40 @@ class Classroom
         return $this->db->resultSet() ?: [];
     }
 
+    /**
+     * عناصر عدة قاعات باستعلام واحد (لبطاقات التفاصيل القابلة للتوسيع
+     * بقائمة القاعات، بدون N+1). ترجع خريطة classroom_id => [عناصر]،
+     * والمشاكل أولاً مثل getItems.
+     */
+    public function getItemsForClassrooms(array $classroomIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $classroomIds), fn($v) => $v > 0)));
+        if (!$ids) {
+            return [];
+        }
+        $placeholders = [];
+        foreach ($ids as $i => $id) {
+            $placeholders[] = ':room' . $i;
+        }
+        try {
+            $this->db->query("SELECT * FROM classroom_items
+                              WHERE classroom_id IN (" . implode(',', $placeholders) . ")
+                              ORDER BY FIELD(status, 'needs_maintenance', 'missing', 'damaged', 'working'),
+                                       item_type ASC, id ASC");
+            foreach ($ids as $i => $id) {
+                $this->db->bind(':room' . $i, $id);
+            }
+            $out = [];
+            foreach ($this->db->resultSet() ?: [] as $item) {
+                $out[(int)$item->classroom_id][] = $item;
+            }
+            return $out;
+        } catch (Throwable $e) {
+            error_log('[Classroom::getItemsForClassrooms] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function getItemById(int $id)
     {
         $this->db->query("SELECT * FROM classroom_items WHERE id = :id LIMIT 1");
