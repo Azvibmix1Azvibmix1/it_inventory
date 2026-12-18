@@ -1048,7 +1048,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                         <?php if ($navUnread > 0): ?>
                           <form method="POST" action="<?= url('notifications/mark_all_read') ?>" class="m-0">
                             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                            <input type="hidden" name="back" value="<?= h(url((string)($_GET['page'] ?? 'dashboard/index'))) ?>">
+                            <input type="hidden" name="back" value="<?= htmlspecialchars(url((string)($_GET['page'] ?? 'dashboard/index')), ENT_QUOTES, 'UTF-8') ?>">
                             <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size: 0.72rem; border-radius: 8px;"><?= t('notif_mark_all') ?></button>
                           </form>
                         <?php endif; ?>
