@@ -430,6 +430,12 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <?php } ?>
       </div>
     <?php } else { ?>
+      <?php $defaultLogoUrl = function_exists('defaultSiteLogoUrl') ? defaultSiteLogoUrl() : null; ?>
+      <?php if ($defaultLogoUrl) { ?>
+        <img src="<?= htmlspecialchars($defaultLogoUrl, ENT_QUOTES, 'UTF-8') ?>"
+             alt="<?= htmlspecialchars(t('settings_identity_logo_none'), ENT_QUOTES, 'UTF-8') ?>"
+             style="max-height:64px;max-width:180px;object-fit:contain;border:1px solid var(--border,#e2e8f0);border-radius:12px;padding:6px;background:#fff;">
+      <?php } ?>
       <div class="small text-muted border rounded p-2">
         <i class="bi bi-image ms-1"></i> <?= t('settings_identity_logo_none') ?>
       </div>
@@ -443,13 +449,13 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       <div class="col-md-6">
         <label class="form-label small fw-bold"><?= t('settings_identity_name_ar') ?></label>
         <input type="text" name="site_name_ar" class="form-control" maxlength="120"
-               placeholder="<?= htmlspecialchars(defined('SITENAME') ? (string)SITENAME : 'نظام إدارة العهد', ENT_QUOTES, 'UTF-8') ?>"
+               placeholder="رَفد"
                value="<?= htmlspecialchars((string)($s['site_name_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       </div>
       <div class="col-md-6">
         <label class="form-label small fw-bold"><?= t('settings_identity_name_en') ?></label>
         <input type="text" name="site_name_en" class="form-control" maxlength="120" dir="ltr"
-               placeholder="<?= htmlspecialchars(defined('SITENAME') ? (string)SITENAME : 'IT Inventory', ENT_QUOTES, 'UTF-8') ?>"
+               placeholder="Rafd"
                value="<?= htmlspecialchars((string)($s['site_name_en'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       </div>
       <div class="col-md-6">

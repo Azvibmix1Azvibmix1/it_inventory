@@ -18,7 +18,7 @@ if (!is_array($data)) $data = [];
   <div class="login-card" style="max-width: 460px;">
 
     <!-- الشعار العلوي -->
-    <?php $registerLogoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null; ?>
+    <?php $registerLogoUrl = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null); ?>
     <div class="login-logo-box"<?= $registerLogoUrl ? ' style="background:#fff;"' : '' ?>>
       <?php if ($registerLogoUrl) { ?>
         <img src="<?= h($registerLogoUrl) ?>" alt="<?= h(function_exists('siteName') ? siteName() : '') ?>"
@@ -27,7 +27,7 @@ if (!is_array($data)) $data = [];
         <i class="bi bi-person-plus"></i>
       <?php } ?>
     </div>
-    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : '')) ?></div>
+    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : 'رَفد') ?></div>
     <?php if (function_exists('hasCustomOrgName') && hasCustomOrgName()) { ?>
       <div class="text-muted small text-center mb-2"><?= h(orgName()) ?></div>
     <?php } ?>

@@ -14,8 +14,8 @@ if (!function_exists('siteName') && defined('APPROOT') && is_file(APPROOT . '/he
 if (!function_exists('announcementData') && defined('APPROOT') && is_file(APPROOT . '/helpers/settings_suite_helper.php')) {
   require_once APPROOT . '/helpers/settings_suite_helper.php';
 }
-$siteNameText = function_exists('siteName') ? siteName() : (defined('SITENAME') ? (string)SITENAME : 'نظام إدارة العهد');
-$siteLogoUrl  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
+$siteNameText = function_exists('siteName') ? siteName() : 'رَفد';
+$siteLogoUrl  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
 
 // ===== صلاحيات القائمة الجانبية (RBAC) =====
 $logged        = function_exists('isLoggedIn') ? isLoggedIn() : false;
@@ -484,7 +484,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
     <!-- Rail (أيقونات) -->
     <aside class="app-rail" aria-label="Sidebar rail">
-      <div class="rail-logo" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="max-width:36px;max-height:36px;object-fit:contain;"><?php } else { ?>UJ<?php } ?></div>
+      <div class="rail-logo" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="max-width:36px;max-height:36px;object-fit:contain;"><?php } else { ?>ر<?php } ?></div>
 
       <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='index.php?page=dashboard/index'">
         <i class="bi bi-grid"></i>
@@ -615,7 +615,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     <aside class="app-panel" aria-label="Sidebar panel" id="sbPanel">
       <div class="panel-head">
         <div class="brand">
-          <div class="dot"><i class="bi bi-snow"></i></div>
+          <?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" style="width:40px;height:40px;object-fit:contain;border-radius:14px;background:#fff;border:1px solid var(--border);flex:0 0 auto;"><?php } else { ?><div class="dot"><i class="bi bi-snow"></i></div><?php } ?>
           <div class="txt">
             <div class="t1"><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></div>
             <div class="t2"><?= htmlspecialchars((function_exists('hasCustomOrgName') && hasCustomOrgName()) ? orgName() : t('nav.university'), ENT_QUOTES, 'UTF-8') ?></div>
