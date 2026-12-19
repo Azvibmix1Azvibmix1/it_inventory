@@ -496,6 +496,84 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <?php } ?>
 </div>
 
+<?php if (!empty($data['can_mgmt_link'])) { ?>
+<!-- بطاقة لوحة الإدارة بالرابط السري -->
+<div class="cardx p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div>
+      <h6 class="fw-bold mb-1"><i class="bi bi-speedometer2 text-primary ms-2"></i><?= t('settings_mgmt_title') ?></h6>
+      <div class="text-muted small"><?= t('settings_mgmt_desc') ?></div>
+    </div>
+    <?php $mgmtEnabled = (($s['mgmt_link_enabled'] ?? '0') === '1'); ?>
+    <?php $mgmtHasToken = trim((string)($s['mgmt_link_token_hash'] ?? '')) !== ''; ?>
+    <?php if ($mgmtEnabled && $mgmtHasToken) { ?>
+      <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill"><?= t('settings_mgmt_status_on') ?></span>
+    <?php } elseif ($mgmtHasToken) { ?>
+      <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-3 py-2 rounded-pill"><?= t('settings_mgmt_status_off') ?></span>
+    <?php } else { ?>
+      <span class="badge bg-secondary-subtle text-secondary border px-3 py-2 rounded-pill"><?= t('settings_mgmt_status_none') ?></span>
+    <?php } ?>
+  </div>
+
+  <?php if (!empty($data['mgmt_link_once'])) { ?>
+  <div class="alert alert-success">
+    <div class="fw-bold small mb-2"><?= t('settings_mgmt_once_title') ?></div>
+    <div class="input-group">
+      <input type="text" id="mgmtLinkOnce" class="form-control" dir="ltr" readonly
+             value="<?= htmlspecialchars((string)$data['mgmt_link_once'], ENT_QUOTES, 'UTF-8') ?>">
+      <button type="button" class="btn btn-outline-success" id="mgmtLinkCopy">
+        <i class="bi bi-clipboard ms-1"></i> <?= t('settings_mgmt_copy') ?>
+      </button>
+    </div>
+    <div class="small mt-2"><?= t('settings_mgmt_once_note') ?></div>
+  </div>
+  <?php } ?>
+
+  <div class="small text-muted border rounded p-2 mb-3">
+    <i class="bi bi-eye-slash ms-1"></i> <?= t('settings_mgmt_privacy_note') ?>
+  </div>
+
+  <div class="d-flex flex-wrap gap-2">
+    <form method="POST" action="<?= url('settings/mgmt_link') ?>" class="m-0"
+          <?php if ($mgmtHasToken) { ?>onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('settings_mgmt_regenerate_confirm')), ENT_QUOTES, 'UTF-8') ?>);"<?php } ?>>
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="mgmt_action" value="generate">
+      <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
+        <i class="bi bi-link-45deg ms-1"></i> <?= t($mgmtHasToken ? 'settings_mgmt_regenerate' : 'settings_mgmt_generate') ?>
+      </button>
+    </form>
+    <?php if ($mgmtHasToken && !$mgmtEnabled) { ?>
+    <form method="POST" action="<?= url('settings/mgmt_link') ?>" class="m-0">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="mgmt_action" value="enable">
+      <button type="submit" class="btn btn-outline-success px-4" style="border-radius: 12px;">
+        <i class="bi bi-play-circle ms-1"></i> <?= t('settings_mgmt_enable') ?>
+      </button>
+    </form>
+    <?php } ?>
+    <?php if ($mgmtHasToken && $mgmtEnabled) { ?>
+    <form method="POST" action="<?= url('settings/mgmt_link') ?>" class="m-0">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="mgmt_action" value="disable">
+      <button type="submit" class="btn btn-outline-warning px-4" style="border-radius: 12px;">
+        <i class="bi bi-pause-circle ms-1"></i> <?= t('settings_mgmt_disable') ?>
+      </button>
+    </form>
+    <?php } ?>
+    <?php if ($mgmtHasToken) { ?>
+    <form method="POST" action="<?= url('settings/mgmt_link') ?>" class="m-0"
+          onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('settings_mgmt_revoke_confirm')), ENT_QUOTES, 'UTF-8') ?>);">
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <input type="hidden" name="mgmt_action" value="revoke">
+      <button type="submit" class="btn btn-outline-danger px-4" style="border-radius: 12px;">
+        <i class="bi bi-x-octagon ms-1"></i> <?= t('settings_mgmt_revoke') ?>
+      </button>
+    </form>
+    <?php } ?>
+  </div>
+</div>
+<?php } ?>
+
 <!-- بطاقة النسخ الاحتياطي لقاعدة البيانات -->
 <div class="cardx p-4 mb-4">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
@@ -601,6 +679,23 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   master.addEventListener('change', syncState);
   syncState();
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+  const input = document.getElementById('mgmtLinkOnce');
+  const button = document.getElementById('mgmtLinkCopy');
+  if (!input || !button) return;
+  button.addEventListener('click', function () {
+    input.select();
+    input.setSelectionRange(0, input.value.length);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(input.value).catch(function () {
+        document.execCommand('copy');
+      });
+    } else {
+      document.execCommand('copy');
+    }
+  });
 });
 </script>
 

@@ -43,10 +43,20 @@ class SettingsController extends Controller
             $backups = [];
         }
 
+        // رابط لوحة الإدارة يظهر مرة واحدة بعد إنشائه، ثم يختفي:
+        // المخزّن بالإعدادات هو بصمته بس، فما نقدر نعرضه من جديد
+        $mgmtLinkOnce = '';
+        if (!empty($_SESSION['mgmt_link_once']) && $this->canManageMgmtLink()) {
+            $mgmtLinkOnce = (string)$_SESSION['mgmt_link_once'];
+        }
+        unset($_SESSION['mgmt_link_once']);
+
         $this->view('settings/index', [
             'settings'     => $settings,
             'alerts_count' => count($alerts),
             'backups'      => $backups,
+            'can_mgmt_link' => $this->canManageMgmtLink(),
+            'mgmt_link_once' => $mgmtLinkOnce,
         ]);
     }
 
@@ -493,6 +503,96 @@ class SettingsController extends Controller
         redirect(url('settings/index'));
     }
 
+
+    /** رابط لوحة الإدارة للمدير والمشرف العام بس، وبصلاحية تعديل الإعدادات */
+    private function canManageMgmtLink(): bool
+    {
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+        if (!in_array($role, ['manager', 'superadmin'], true)) {
+            return false;
+        }
+        return !function_exists('can') || can('settings.edit');
+    }
+
+    /**
+     * لوحة إدارة برابط سري (POST + CSRF):
+     * generate = إنشاء/تجديد الرابط وتفعيله ويظهر مرة واحدة،
+     * enable/disable = تشغيل/إيقاف بنفس الرابط، revoke = إلغاء نهائي.
+     * المخزّن SHA-256 للرمز بس، والرمز نفسه ما يدخل سجل الحركات.
+     */
+    public function mgmtLink()
+    {
+        if (!$this->canManageMgmtLink()) {
+            flash('access_denied', t('msg_mgmt_link_no_permission'), 'alert alert-danger');
+            redirect(url('settings/index'));
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('settings/index'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('settings/index'));
+        }
+
+        $action = (string)($_POST['mgmt_action'] ?? '');
+        $settings = $this->settingModel->all();
+        $hasToken = trim((string)($settings['mgmt_link_token_hash'] ?? '')) !== '';
+        $payload = null;
+        $note = '';
+        $messageKey = 'msg_mgmt_link_saved';
+
+        if ($action === 'generate') {
+            $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $payload = [
+                'mgmt_link_enabled' => '1',
+                'mgmt_link_token_hash' => hash('sha256', $token),
+            ];
+            $note = $hasToken ? 'جدّدنا رابط لوحة الإدارة، والرابط القديم ما عاد يشتغل' : 'أنشأنا رابط لوحة الإدارة وفعّلناه';
+            $messageKey = 'msg_mgmt_link_generated';
+            if ($this->settingModel->setMany($payload)) {
+                $_SESSION['mgmt_link_once'] = absoluteUrl('mgmt/' . $token);
+            } else {
+                $payload = null;
+            }
+        } elseif ($action === 'enable' && $hasToken) {
+            $payload = ['mgmt_link_enabled' => '1'];
+            $note = 'فعّلنا رابط لوحة الإدارة';
+            $messageKey = 'msg_mgmt_link_enabled';
+        } elseif ($action === 'disable') {
+            $payload = ['mgmt_link_enabled' => '0'];
+            $note = 'وقفنا رابط لوحة الإدارة';
+            $messageKey = 'msg_mgmt_link_disabled';
+        } elseif ($action === 'revoke') {
+            $payload = ['mgmt_link_enabled' => '0', 'mgmt_link_token_hash' => ''];
+            $note = 'ألغينا رابط لوحة الإدارة نهائياً';
+            $messageKey = 'msg_mgmt_link_revoked';
+        }
+
+        if ($payload === null) {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+            redirect(url('settings/index'));
+            return;
+        }
+        if ($action !== 'generate' && !$this->settingModel->setMany($payload)) {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+            redirect(url('settings/index'));
+            return;
+        }
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'settings',
+                'action_type' => 'update',
+                'item_id'     => 1,
+                'item_name'   => 'رابط لوحة الإدارة',
+                'note'        => $note,
+            ]);
+        }
+        flash('settings_msg', t($messageKey));
+        redirect(url('settings/index'));
+    }
 
     /** تنظيف نطاقات البريد لبلاغات الباركود: فاضي أو * يعني أي بريد */
     private static function cleanEmailDomains(string $raw): string
