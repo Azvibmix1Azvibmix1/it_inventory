@@ -178,6 +178,36 @@ class SearchController extends Controller
         return $items;
     }
 
+
+    /** عدد روابط التوافق المؤكدة لمعرفات (spec_id أو part_id)، صفر لو الجدول ناقص */
+    private function compatCounts(string $column, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0)));
+        if ($ids === [] || !in_array($column, ['spec_id', 'part_id'], true)) {
+            return [];
+        }
+        try {
+            $ph = [];
+            foreach ($ids as $i => $id) {
+                $ph[] = ':compat_' . $i;
+            }
+            $this->db->query("SELECT {$column} AS ref_id, COUNT(*) AS c
+                              FROM spare_part_compat
+                              WHERE {$column} IN (" . implode(',', $ph) . ")
+                              GROUP BY {$column}");
+            foreach ($ids as $i => $id) {
+                $this->db->bind(':compat_' . $i, $id);
+            }
+            $out = [];
+            foreach (($this->db->resultSet() ?: []) as $r) {
+                $out[(int)$r->ref_id] = (int)$r->c;
+            }
+            return $out;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     private function searchDeviceTypes(string $q): array
     {
         $items = [];
@@ -271,6 +301,11 @@ class SearchController extends Controller
                     $deductBySpec = [];
                 }
             }
+            $canSpare = function_exists('can') ? can('spare_parts.view')
+                : (function_exists('isSuperAdmin') && isSuperAdmin());
+            $compatPartCounts = $canSpare
+                ? $this->compatCounts('spec_id', array_map(fn($sp) => (int)$sp->id, $foundSpecs))
+                : [];
             foreach ($foundSpecs as $sp) {
                 $labs = max(0, (int)($sp->labs_devices ?? 0));
                 $rooms = max(0, (int)($sp->classroom_devices ?? 0)
@@ -287,6 +322,12 @@ class SearchController extends Controller
                         'count' => $deduct,
                       ])
                     : "المجموع {$total}: معامل {$labs} · قاعات {$rooms} · أصول {$assets}";
+                if ($compatPartCounts !== [] && (int)($compatPartCounts[(int)$sp->id] ?? 0) > 0
+                    && function_exists('t')) {
+                    $subtitle .= ' · ' . t('parts_compat_search_parts_count', [
+                        'count' => (int)$compatPartCounts[(int)$sp->id],
+                    ]);
+                }
                 $items[] = [
                     'title' => (string)($sp->name ?? ''),
                     'subtitle' => $subtitle,
@@ -344,7 +385,13 @@ class SearchController extends Controller
                 $this->db->bind($k, $v);
             }
 
-            foreach ($this->db->resultSet() ?: [] as $p) {
+            $foundParts = $this->db->resultSet() ?: [];
+            $canTypes = function_exists('can') ? can('device_types.view')
+                : (function_exists('isSuperAdmin') && isSuperAdmin());
+            $compatTypeCounts = $canTypes
+                ? $this->compatCounts('part_id', array_map(fn($p) => (int)$p->id, $foundParts))
+                : [];
+            foreach ($foundParts as $p) {
                 $qty = (int)($p->quantity ?? 0);
                 $pn  = !empty($p->part_number) ? "PN: {$p->part_number} — " : '';
                 $specSummary = '';
@@ -355,11 +402,15 @@ class SearchController extends Controller
                     );
                 }
 
+                $compatCount = (int)($compatTypeCounts[(int)$p->id] ?? 0);
                 $items[] = [
                     'title'    => (string)($p->name ?? 'قطعة'),
-                    'subtitle' => $pn . ($specSummary !== '' ? $specSummary . ' — ' : '') . "المتوفر: {$qty}",
+                    'subtitle' => $pn . ($specSummary !== '' ? $specSummary . ' — ' : '')
+                        . "المتوفر: {$qty}"
+                        . ($compatCount > 0 && function_exists('t')
+                            ? ' · ' . t('parts_compat_search_count', ['count' => $compatCount]) : ''),
                     'badge'    => $qty <= 0 ? 'خلصت' : 'متوفر',
-                    'url'      => url('spareparts/index', ['q' => '']) . urlencode((string)($p->name ?? '')),
+                    'url'      => url('spareparts/show', ['id' => (int)$p->id, 'tab' => 'links']),
                 ];
             }
         } catch (Throwable $e) {}

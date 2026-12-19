@@ -391,6 +391,42 @@ class AssetsController extends Controller
     $this->view('assets/add', $data);
   }
 
+
+  /**
+   * قطع الغيار المتوافقة المؤكدة مع نوع جهاز.
+   * ما تطلع إلا بصلاحية قطع الغيار، وضمن نطاق مواقع المستخدم.
+   */
+  private function compatPartsForSpec(int $specId): array
+  {
+    if ($specId <= 0 || (function_exists('can') && !can('spare_parts.view'))) {
+      return [];
+    }
+    try {
+      if (!class_exists('SparePart') && defined('APPROOT')
+          && is_file(APPROOT . '/models/SparePart.php')) {
+        require_once APPROOT . '/models/SparePart.php';
+      }
+      if (!class_exists('SparePart')) {
+        return [];
+      }
+      $model = new SparePart();
+      if (!method_exists($model, 'getCompatPartsForSpec')) {
+        return [];
+      }
+      $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+      $parts = $model->getCompatPartsForSpec($specId, is_array($allowed) ? $allowed : null);
+      foreach ($parts as $part) {
+        $cat = SparePart::normalizeCategory($part->category ?? '');
+        $part->category_key = $cat !== '' ? $cat : 'other';
+        $part->specs_summary = SparePart::specSummary($part->category_key, $part->specs ?? null);
+      }
+      return $parts;
+    } catch (Throwable $e) {
+      error_log('[AssetsController::compatPartsForSpec] ' . $e->getMessage());
+      return [];
+    }
+  }
+
   public function show($id = null)
   {
     requireCan('assets.view', 'dashboard/index');
@@ -457,12 +493,16 @@ class AssetsController extends Controller
       $users = $this->userModel->getUsers();
     }
 
+    $assetSpecId = (int)($asset->spec_id ?? 0);
     $data = [
       'asset'        => $asset,
       'qrUrl'        => $qrUrl,
       'users'        => $users,
       'logs'         => $logs,
       'assignedName' => $assignedName,
+      'compat_parts' => $this->compatPartsForSpec($assetSpecId),
+      'can_spare_parts' => !function_exists('can') || can('spare_parts.view'),
+      'compat_has_type' => $assetSpecId > 0,
     ];
 
     $this->view('assets/show', $data);
@@ -1899,6 +1939,8 @@ class AssetsController extends Controller
       'can_classrooms' => !function_exists('can') || can('classrooms.view'),
       'can_assets' => !function_exists('can') || can('assets.view'),
       'can_export' => !function_exists('can') || can('reports.export'),
+      'compat_parts' => $this->compatPartsForSpec($id),
+      'can_spare_parts' => !function_exists('can') || can('spare_parts.view'),
     ]);
   }
 

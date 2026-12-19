@@ -6,6 +6,8 @@ class SparePart
   private $db;
   private static bool $schemaChecked = false;
   private static bool $schemaReady = false;
+  private static bool $compatSchemaChecked = false;
+  private static bool $compatSchemaReady = false;
 
   /** تصنيفات القطعة: اختيار التصنيف يحدد حقول المواصفات اللي تظهر بالنموذج */
   public const CATEGORIES = [
@@ -336,8 +338,17 @@ public function delete($id)
   {
     $id = (int)$id;
 
+    // إنشاء جدول التوافق قبل المعاملة: CREATE يسبب commit ضمني بـ MySQL
+    $hasCompat = false;
+    try { $hasCompat = $this->ensureCompatSchema(); } catch (Throwable $e) {}
     try {
       $this->db->beginTransaction();
+
+      if ($hasCompat) {
+        $this->db->query("DELETE FROM spare_part_compat WHERE part_id = :id");
+        $this->db->bind(':id', $id);
+        $this->db->execute();
+      }
 
       $this->db->query("DELETE FROM spare_movements WHERE spare_part_id = :id");
       $this->db->bind(':id', $id);
@@ -666,6 +677,382 @@ public function getMovementsDetailed(int $sparePartId): array
     }
     return $out;
   }
+
+  /* =========================
+     توافق القطعة مع أنواع الأجهزة
+     spare_part_compat: part_id + spec_id (نوع جهاز) + note
+     الربط يدوي مؤكد بس؛ الاقتراحات ما تنحفظ إلا بضغطة تأكيد.
+  ========================= */
+
+  public function ensureCompatSchema(): bool
+  {
+    if (self::$compatSchemaChecked) {
+      return self::$compatSchemaReady;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE
+        && (time() - (int)($_SESSION['_spare_compat_schema_checked'] ?? 0)) < 3600) {
+      self::$compatSchemaChecked = true;
+      self::$compatSchemaReady = true;
+      return true;
+    }
+    try {
+      if (!$this->tableExists('spare_parts') || !$this->tableExists('device_specs')) {
+        return false;
+      }
+      $this->db->query("CREATE TABLE IF NOT EXISTS `spare_part_compat` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `part_id` INT UNSIGNED NOT NULL,
+        `spec_id` INT UNSIGNED NOT NULL,
+        `note` VARCHAR(255) NOT NULL DEFAULT '',
+        `created_by` INT UNSIGNED NULL,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY `uq_spare_compat_part_spec` (`part_id`, `spec_id`),
+        KEY `idx_spare_compat_spec` (`spec_id`),
+        KEY `idx_spare_compat_part` (`part_id`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+      $ok = (bool)$this->db->execute() && $this->tableExists('spare_part_compat');
+      self::$compatSchemaChecked = true;
+      self::$compatSchemaReady = $ok;
+      if ($ok && session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['_spare_compat_schema_checked'] = time();
+      }
+      return $ok;
+    } catch (Throwable $e) {
+      error_log('[SparePart::ensureCompatSchema] ' . $e->getMessage());
+      return false;
+    }
+  }
+
+  private function columnExists(string $table, string $column): bool
+  {
+    try {
+      $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t
+                          AND COLUMN_NAME = :c LIMIT 1");
+      $this->db->bind(':t', $table);
+      $this->db->bind(':c', $column);
+      return (bool)$this->db->single();
+    } catch (Throwable $e) {
+      return false;
+    }
+  }
+
+  /** أعداد أجهزة النوع: معامل/قاعات/أصول (صفر لو الجدول أو العمود ناقص) */
+  private function specCountSql(string $alias): array
+  {
+    $labs = $this->tableExists('lab_device_groups')
+        && $this->columnExists('lab_device_groups', 'spec_id')
+      ? "(SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g WHERE g.spec_id = {$alias}.id)"
+      : '0';
+    $assets = $this->tableExists('assets')
+        && $this->columnExists('assets', 'spec_id')
+      ? "(SELECT COUNT(*) FROM assets a WHERE a.spec_id = {$alias}.id)"
+      : '0';
+    $rooms = '0';
+    if ($this->tableExists('classroom_items')
+        && $this->columnExists('classroom_items', 'spec_id')) {
+      $unlinked = $this->columnExists('classroom_items', 'spec_unlinked')
+        ? ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)' : '';
+      $rooms = "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
+                   FROM classroom_items ci WHERE ci.spec_id = {$alias}.id{$unlinked})";
+    }
+    return [$labs, $assets, $rooms];
+  }
+
+  /** أنواع الأجهزة المتوافقة المؤكدة لقطعة، مع أعداد أجهزتها */
+  public function getCompatForPart(int $partId): array
+  {
+    if ($partId <= 0 || !$this->ensureCompatSchema()) {
+      return [];
+    }
+    try {
+      [$labs, $assets, $rooms] = $this->specCountSql('ds');
+      $this->db->query("
+        SELECT c.id AS compat_id, c.note AS compat_note, c.created_at AS compat_created_at,
+               ds.id AS spec_id, ds.name, ds.brand, ds.type, ds.cpu, ds.gpu,
+               ds.ram, ds.storage, ds.psu, ds.network,
+               {$labs} AS labs_devices, {$assets} AS assets_count,
+               {$rooms} AS classroom_devices
+        FROM spare_part_compat c
+        INNER JOIN device_specs ds ON ds.id = c.spec_id
+        WHERE c.part_id = :pid
+        ORDER BY ds.name ASC
+      ");
+      $this->db->bind(':pid', $partId);
+      return $this->db->resultSet() ?: [];
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  /**
+   * قطع الغيار المتوافقة المؤكدة مع نوع جهاز، مع المخزون.
+   * $allowedLocationIds: null = الكل، مصفوفة = مواقعها + بلا موقع.
+   */
+  public function getCompatPartsForSpec(int $specId, ?array $allowedLocationIds = null): array
+  {
+    if ($specId <= 0 || !$this->ensureCompatSchema()) {
+      return [];
+    }
+    try {
+      $scopeSql = '';
+      $binds = [];
+      if (is_array($allowedLocationIds) && $allowedLocationIds !== []) {
+        $ph = [];
+        foreach (array_values(array_unique(array_map('intval', $allowedLocationIds))) as $i => $lid) {
+          if ($lid <= 0) continue;
+          $ph[] = ':compat_loc' . $i;
+          $binds[':compat_loc' . $i] = $lid;
+        }
+        if ($ph !== []) {
+          $scopeSql = ' AND (sp.location_id IS NULL OR sp.location_id = 0 OR sp.location_id IN ('
+            . implode(',', $ph) . '))';
+        }
+      }
+      $this->db->query("
+        SELECT c.id AS compat_id, c.note AS compat_note,
+               sp.id, sp.name, sp.part_number, sp.quantity, sp.min_quantity,
+               sp.location_id, sp.description,
+               l.name_ar AS location_name_ar, l.name_en AS location_name_en
+        FROM spare_part_compat c
+        INNER JOIN spare_parts sp ON sp.id = c.part_id
+        LEFT JOIN locations l ON l.id = sp.location_id
+        WHERE c.spec_id = :sid{$scopeSql}
+        ORDER BY sp.name ASC
+      ");
+      $this->db->bind(':sid', $specId);
+      foreach ($binds as $k => $v) {
+        $this->db->bind($k, $v);
+      }
+      $rows = $this->db->resultSet() ?: [];
+      // التصنيف/المواصفات قد لا يكونان موجودين قبل ترحيلهما
+      if ($rows !== [] && $this->columnExists('spare_parts', 'category')) {
+        $hasSpecs = $this->columnExists('spare_parts', 'specs');
+        $this->db->query('SELECT id, category' . ($hasSpecs ? ', specs' : '')
+          . ' FROM spare_parts WHERE id IN ('
+          . implode(',', array_map(fn($r) => (int)$r->id, $rows)) . ')');
+        $extra = [];
+        foreach (($this->db->resultSet() ?: []) as $r) {
+          $extra[(int)$r->id] = $r;
+        }
+        foreach ($rows as $r) {
+          $r->category = $extra[(int)$r->id]->category ?? '';
+          $r->specs = $extra[(int)$r->id]->specs ?? null;
+        }
+      }
+      return $rows;
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  /** كل أنواع الأجهزة للاختيار والاقتراحات، مع أعدادها */
+  public function getDeviceSpecsForCompat(): array
+  {
+    if (!$this->tableExists('device_specs')) {
+      return [];
+    }
+    try {
+      [$labs, $assets, $rooms] = $this->specCountSql('ds');
+      $this->db->query("
+        SELECT ds.id AS spec_id, ds.name, ds.brand, ds.type, ds.cpu, ds.gpu,
+               ds.ram, ds.storage, ds.psu, ds.network, ds.notes,
+               {$labs} AS labs_devices, {$assets} AS assets_count,
+               {$rooms} AS classroom_devices
+        FROM device_specs ds
+        ORDER BY ds.name ASC
+        LIMIT 1000
+      ");
+      return $this->db->resultSet() ?: [];
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  /** ربط مؤكد يدوياً (أو تأكيد اقتراح). يتحقق من وجود الطرفين. */
+  public function addCompat(int $partId, int $specId, string $note = '', ?int $createdBy = null): bool
+  {
+    if ($partId <= 0 || $specId <= 0 || !$this->ensureCompatSchema()) {
+      return false;
+    }
+    try {
+      $this->db->query('SELECT id FROM spare_parts WHERE id = :id LIMIT 1');
+      $this->db->bind(':id', $partId);
+      if (!$this->db->single()) {
+        return false;
+      }
+      $this->db->query('SELECT id FROM device_specs WHERE id = :id LIMIT 1');
+      $this->db->bind(':id', $specId);
+      if (!$this->db->single()) {
+        return false;
+      }
+      $this->db->query("
+        INSERT INTO spare_part_compat (part_id, spec_id, note, created_by)
+        VALUES (:pid, :sid, :note, :uid)
+        ON DUPLICATE KEY UPDATE note = VALUES(note)
+      ");
+      $this->db->bind(':pid', $partId);
+      $this->db->bind(':sid', $specId);
+      $this->db->bind(':note', mb_substr(trim($note), 0, 255));
+      $this->db->bind(':uid', $createdBy !== null && $createdBy > 0 ? $createdBy : null);
+      return (bool)$this->db->execute();
+    } catch (Throwable $e) {
+      return false;
+    }
+  }
+
+  public function removeCompat(int $partId, int $specId): bool
+  {
+    if ($partId <= 0 || $specId <= 0 || !$this->ensureCompatSchema()) {
+      return false;
+    }
+    try {
+      $this->db->query('DELETE FROM spare_part_compat WHERE part_id = :pid AND spec_id = :sid LIMIT 1');
+      $this->db->bind(':pid', $partId);
+      $this->db->bind(':sid', $specId);
+      return (bool)$this->db->execute();
+    } catch (Throwable $e) {
+      return false;
+    }
+  }
+
+  /** تنظيف نص مطابقة الاقتراحات: حروف صغيرة ومسافات موحدة */
+  private static function compatNorm($value): string
+  {
+    $v = mb_strtolower(trim((string)$value));
+    $v = str_replace(['m.2', 'm-2'], 'm2', $v);
+    return trim(preg_replace('/\s+/u', ' ', $v) ?? '');
+  }
+
+  /**
+   * اقتراحات توافق من تصنيف القطعة ومواصفاتها مقابل مواصفات نوع الجهاز.
+   * اقتراح بس — ما يرتبط شي إلا بتأكيد المستخدم.
+   * كل نتيجة: ['spec' => object, 'reasons' => [['key'=>..,'value'=>..]], 'score'=>int]
+   */
+  public static function suggestCompatSpecs($part, string $category, array $specsList, array $linkedSpecIds = []): array
+  {
+    $category = self::normalizeCategory($category);
+    $partSpecs = self::decodeSpecs(is_object($part) ? ($part->specs_array ?? $part->specs ?? null) : ($part['specs'] ?? null));
+    $partName = self::compatNorm(is_object($part) ? ($part->name ?? '') : ($part['name'] ?? ''));
+    $linked = array_map('intval', $linkedSpecIds);
+    $out = [];
+
+    $generation = '';
+    if ($category === 'memory') {
+      $genRaw = self::compatNorm(($partSpecs['generation'] ?? '') . ' ' . $partName);
+      if (preg_match('/\b(lpddr[45]|ddr[345])\b/', $genRaw, $m)) {
+        $generation = $m[1];
+      }
+    }
+    $interface = self::compatNorm($partSpecs['interface'] ?? '');
+    $storageType = self::compatNorm($partSpecs['storage_type'] ?? '');
+    $wattage = 0;
+    if ($category === 'power' && preg_match('/(\d{2,4})/', (string)($partSpecs['wattage'] ?? ''), $m)) {
+      $wattage = (int)$m[1];
+    }
+    $speed = self::compatNorm($partSpecs['speed'] ?? '');
+    $formFactor = self::compatNorm($partSpecs['form_factor'] ?? '');
+    $component = self::compatNorm($partSpecs['component_type'] ?? '');
+
+    foreach ($specsList as $spec) {
+      $sid = (int)($spec->spec_id ?? $spec->id ?? 0);
+      if ($sid <= 0 || in_array($sid, $linked, true)) {
+        continue;
+      }
+      $ram = self::compatNorm($spec->ram ?? '');
+      $storage = self::compatNorm($spec->storage ?? '');
+      $psu = self::compatNorm($spec->psu ?? '');
+      $network = self::compatNorm($spec->network ?? '');
+      $reasons = [];
+      $score = 0;
+
+      if ($category === 'memory' && $generation !== ''
+          && preg_match('/\b' . preg_quote($generation, '/') . '\b/', $ram)) {
+        $reasons[] = ['key' => 'ram_generation', 'value' => mb_strtoupper($generation)];
+        $score += 50;
+      }
+      if ($category === 'storage') {
+        $wantsNvme = str_contains($interface, 'nvme') || str_contains($interface, 'm2')
+          || str_contains($storageType, 'nvme');
+        $wantsSata = str_contains($interface, 'sata');
+        $specNvme = str_contains($storage, 'nvme') || str_contains($storage, 'm2')
+          || str_contains($storage, 'pcie');
+        $specSata = str_contains($storage, 'sata') || str_contains($storage, 'hdd');
+        if ($wantsNvme && $specNvme) {
+          $reasons[] = ['key' => 'storage_interface', 'value' => 'NVMe / M.2'];
+          $score += 50;
+        } elseif ($wantsSata && $specSata) {
+          $reasons[] = ['key' => 'storage_interface', 'value' => 'SATA'];
+          $score += 50;
+        } elseif ($storageType === 'hdd' && str_contains($storage, 'hdd')) {
+          $reasons[] = ['key' => 'storage_type', 'value' => 'HDD'];
+          $score += 40;
+        } elseif ($storageType === 'ssd' && str_contains($storage, 'ssd') && !$specNvme) {
+          $reasons[] = ['key' => 'storage_type', 'value' => 'SSD'];
+          $score += 30;
+        }
+      }
+      if ($category === 'power' && $wattage > 0
+          && preg_match('/(\d{2,4})\s*w/', $psu, $m) && (int)$m[1] > 0
+          && $wattage >= (int)$m[1]) {
+        $reasons[] = ['key' => 'psu_wattage', 'value' => $wattage . 'W ≥ ' . (int)$m[1] . 'W'];
+        $score += 40;
+      }
+      if ($category === 'network' && $speed !== '') {
+        $speedAliases = [
+          '1gbps' => ['1gbps', '1000mbps', 'gigabit', '1gbe'],
+          '2.5gbps' => ['2.5gbps', '2500mbps'],
+          '10gbps' => ['10gbps', '10000mbps'],
+          '100mbps' => ['100mbps', 'fast ethernet'],
+        ];
+        foreach (($speedAliases[$speed] ?? [$speed]) as $alias) {
+          if (str_contains(str_replace(' ', '', $network), str_replace(' ', '', $alias))) {
+            $reasons[] = ['key' => 'network_speed', 'value' => (string)($partSpecs['speed'] ?? $speed)];
+            $score += 40;
+            break;
+          }
+        }
+      }
+      if ($category === 'internal') {
+        if ($formFactor === 'm.2' || $formFactor === 'm2') {
+          if (str_contains($storage, 'nvme') || str_contains($storage, 'm2')) {
+            $reasons[] = ['key' => 'form_factor', 'value' => 'M.2'];
+            $score += 40;
+          }
+        }
+        $field = $component === 'gpu' ? self::compatNorm($spec->gpu ?? '')
+          : ($component === 'cpu' ? self::compatNorm($spec->cpu ?? '') : '');
+        if ($field !== '') {
+          foreach (preg_split('/[^a-z0-9]+/', $partName) ?: [] as $token) {
+            if (mb_strlen($token) >= 4 && str_contains($field, $token)) {
+              $reasons[] = ['key' => 'component_match', 'value' => mb_strtoupper($component)];
+              $score += 30;
+              break;
+            }
+          }
+        }
+      }
+      if ($category === 'screen') {
+        $size = self::compatNorm($partSpecs['size'] ?? '');
+        $hay = self::compatNorm(($spec->name ?? '') . ' ' . ($spec->type ?? '') . ' ' . ($spec->notes ?? ''));
+        if ($size !== '' && str_contains($hay, $size)) {
+          $reasons[] = ['key' => 'screen_size', 'value' => (string)($partSpecs['size'] ?? $size)];
+          $score += 30;
+        }
+      }
+
+      if ($reasons !== []) {
+        $devices = (int)($spec->labs_devices ?? 0) + (int)($spec->assets_count ?? 0)
+          + (int)($spec->classroom_devices ?? 0);
+        $out[] = ['spec' => $spec, 'reasons' => $reasons, 'score' => $score, 'devices' => $devices];
+      }
+    }
+    usort($out, fn($a, $b) => ($b['score'] <=> $a['score'])
+      ?: (($b['devices'] <=> $a['devices'])
+      ?: strnatcasecmp((string)($a['spec']->name ?? ''), (string)($b['spec']->name ?? ''))));
+    return array_slice($out, 0, 12);
+  }
+
   public static function countLowStock(): int
   {
     $db = new Database();

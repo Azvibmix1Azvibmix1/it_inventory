@@ -307,6 +307,14 @@ $bm = trim($brand . ' ' . $model);
     </div>
   </div>
 
+  <?php
+    $compatParts = is_array($data['compat_parts'] ?? null) ? $data['compat_parts'] : [];
+    $canSpareParts = !empty($data['can_spare_parts']);
+    $compatForType = false;
+    $compatHasType = !empty($data['compat_has_type']);
+    require APPROOT . '/views/assets/_compat_parts.php';
+  ?>
+
 </div>
 
 <script>

@@ -480,6 +480,39 @@ class SparePartsController extends Controller
       ];
     }
 
+    // الارتباطات: أنواع الأجهزة المتوافقة المؤكدة + اقتراحات للتأكيد.
+    // أسماء الأنواع وأعدادها ما تطلع إلا بصلاحية أنواع الأجهزة،
+    // وتفصيل الأعداد مقيد بصلاحية كل قسم.
+    $compat = [
+      'can_types'      => !function_exists('can') || can('device_types.view'),
+      'can_labs'       => !function_exists('can') || can('labs.view'),
+      'can_classrooms' => !function_exists('can') || can('classrooms.view'),
+      'can_assets'     => !function_exists('can') || can('assets.view'),
+      'linked'         => [],
+      'suggestions'    => [],
+      'options'        => [],
+    ];
+    if ($tab === 'links' && $compat['can_types']
+        && method_exists($this->spareModel, 'getCompatForPart')) {
+      try {
+        $compat['linked'] = $this->spareModel->getCompatForPart($id);
+        $linkedIds = array_map(fn($r) => (int)($r->spec_id ?? 0), $compat['linked']);
+        $allSpecs = method_exists($this->spareModel, 'getDeviceSpecsForCompat')
+          ? $this->spareModel->getDeviceSpecsForCompat() : [];
+        $compat['options'] = array_values(array_filter(
+          $allSpecs,
+          fn($sp) => !in_array((int)($sp->spec_id ?? 0), $linkedIds, true)
+        ));
+        if (class_exists('SparePart') && method_exists('SparePart', 'suggestCompatSpecs')) {
+          $compat['suggestions'] = SparePart::suggestCompatSpecs(
+            $part, (string)($part->category_key ?? 'other'), $allSpecs, $linkedIds
+          );
+        }
+      } catch (Throwable $e) {
+        error_log('[SparePartsController::show compat] ' . $e->getMessage());
+      }
+    }
+
     $this->view('spare_parts/show', [
       'part'        => $part,
       'tab'         => $tab,
@@ -487,6 +520,7 @@ class SparePartsController extends Controller
       'monthly'     => $monthly,
       'last_in_at'  => $lastInAt,
       'last_out_at' => $lastOutAt,
+      'compat'      => $compat,
     ]);
   }
 
@@ -945,6 +979,72 @@ class SparePartsController extends Controller
     }
 
     redirect($returnTo ?: url('spareParts/index'));
+  }
+
+
+  /** ربط قطعة بنوع جهاز متوافق (يدوي أو تأكيد اقتراح) */
+  public function compatAdd()
+  {
+    $this->compatChange(true);
+  }
+
+  /** فك ربط قطعة عن نوع جهاز */
+  public function compatRemove()
+  {
+    $this->compatChange(false);
+  }
+
+  private function compatChange(bool $add): void
+  {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.edit', 'spareparts/index');
+      requireCan('device_types.view', 'spareparts/index');
+    }
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('spareparts/index'));
+      return;
+    }
+    if (function_exists('verify_csrf')) {
+      verify_csrf(url('spareparts/index'));
+    }
+    $partId = (int)($_POST['part_id'] ?? 0);
+    $specId = (int)($_POST['spec_id'] ?? 0);
+    $note = trim((string)($_POST['note'] ?? ''));
+    $back = $partId > 0
+      ? url('spareparts/show', ['id' => $partId, 'tab' => 'links'])
+      : url('spareparts/index');
+    $part = $partId > 0 && method_exists($this->spareModel, 'getPartById')
+      ? $this->spareModel->getPartById($partId) : null;
+    if (!$this->partInScope($part) || $specId <= 0) {
+      $this->denyOutOfScope($back);
+    }
+    $ok = $add
+      ? (method_exists($this->spareModel, 'addCompat')
+          && $this->spareModel->addCompat(
+            $partId, $specId, $note,
+            isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+          ))
+      : (method_exists($this->spareModel, 'removeCompat')
+          && $this->spareModel->removeCompat($partId, $specId));
+    if ($ok && class_exists('ActionLog')) {
+      ActionLog::record([
+        'module'      => 'spare_parts',
+        'action_type' => 'update',
+        'item_id'     => $partId,
+        'item_name'   => (string)($part->name ?? "قطعة #{$partId}"),
+        'location_id' => !empty($part->location_id) ? (int)$part->location_id : null,
+        'note'        => $add
+          ? 'ارتبطت القطعة بنوع جهاز متوافق #' . $specId
+          : 'انفك ربط القطعة عن نوع الجهاز #' . $specId,
+      ]);
+    }
+    flash(
+      'part_message',
+      $ok ? t($add ? 'parts_compat_added' : 'parts_compat_removed')
+          : t('parts_compat_failed'),
+      $ok ? 'alert alert-success' : 'alert alert-danger'
+    );
+    redirect($back);
   }
 
   /**

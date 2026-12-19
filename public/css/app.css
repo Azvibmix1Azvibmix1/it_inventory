@@ -4156,3 +4156,26 @@ body.tickets-focus-mode main.site-content {
 .spare-spec-fields .form-control { min-height: 44px; }
 .spare-spec-fields [hidden], #spareSpecsWrap[hidden] { display: none !important; }
 .spare-spec-summary { font-weight: 700; overflow-wrap: anywhere; }
+
+/* توافق قطع الغيار مع أنواع الأجهزة */
+.compat-list { display: flex; flex-direction: column; }
+.compat-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 12px 4px; border-top: 1px solid var(--border);
+}
+.compat-row:first-child { border-top: 0; }
+.compat-row.is-suggested {
+  border: 1px dashed var(--border-strong, var(--border));
+  border-radius: var(--radius, 14px); padding: 12px; margin-bottom: 10px;
+}
+.compat-main { min-width: 0; overflow-wrap: anywhere; }
+.compat-side {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  justify-content: flex-end; flex-shrink: 0;
+}
+.compat-btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 575px) {
+  .compat-row { flex-direction: column; align-items: stretch; }
+  .compat-side { justify-content: flex-start; }
+  .compat-side .btn { flex: 1 1 auto; }
+}

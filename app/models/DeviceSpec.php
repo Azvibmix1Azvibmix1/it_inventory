@@ -1118,6 +1118,24 @@ class DeviceSpec
         return $out;
     }
 
+
+    /** نقل روابط توافق قطع الغيار من نوع مدموج إلى الباقي (بدون تكرار) */
+    private function repointCompatLinks(int $keeperId, int $dupId): void
+    {
+        if (!$this->tableExists('spare_part_compat')) {
+            return;
+        }
+        $this->db->query("INSERT IGNORE INTO spare_part_compat (part_id, spec_id, note, created_by)
+                          SELECT part_id, :keep, note, created_by
+                          FROM spare_part_compat WHERE spec_id = :dup");
+        $this->db->bind(':keep', $keeperId);
+        $this->db->bind(':dup', $dupId);
+        $this->db->execute();
+        $this->db->query("DELETE FROM spare_part_compat WHERE spec_id = :dup");
+        $this->db->bind(':dup', $dupId);
+        $this->db->execute();
+    }
+
     public function delete(int $id): bool
     {
         if ($id <= 0) {
@@ -1148,6 +1166,11 @@ class DeviceSpec
             }
             if ($this->tableExists('lab_device_groups')) {
                 $this->db->query("UPDATE lab_device_groups SET spec_id = NULL WHERE spec_id = :id");
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+            }
+            if ($this->tableExists('spare_part_compat')) {
+                $this->db->query("DELETE FROM spare_part_compat WHERE spec_id = :id");
                 $this->db->bind(':id', $id);
                 $this->db->execute();
             }
@@ -1313,6 +1336,7 @@ class DeviceSpec
                         $this->db->execute();
                         $counts['links_repointed'] += max(0, (int)$this->db->rowCount());
                     }
+                    $this->repointCompatLinks($keeperId, $dupId);
                     $this->db->query("DELETE FROM device_specs WHERE id = :id");
                     $this->db->bind(':id', $dupId);
                     $this->db->execute();
@@ -1772,6 +1796,7 @@ class DeviceSpec
                     $this->db->execute();
                     $result['classroom_items_moved'] += max(0, (int)$this->db->rowCount());
                 }
+                $this->repointCompatLinks($keeperId, $dupId);
                 $this->db->query("DELETE FROM device_specs WHERE id = :id");
                 $this->db->bind(':id', $dupId);
                 $this->db->execute();

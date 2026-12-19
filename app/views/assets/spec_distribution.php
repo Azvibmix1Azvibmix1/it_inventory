@@ -359,6 +359,14 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
     </div>
   </div>
   <?php endif; ?>
+
+  <?php
+    $compatParts = is_array($data['compat_parts'] ?? null) ? $data['compat_parts'] : [];
+    $canSpareParts = !empty($data['can_spare_parts']);
+    $compatForType = true;
+    $compatHasType = true;
+    require APPROOT . '/views/assets/_compat_parts.php';
+  ?>
 </div>
 
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>
