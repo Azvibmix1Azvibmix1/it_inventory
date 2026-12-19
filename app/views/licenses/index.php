@@ -58,7 +58,7 @@ $expiring   = (int)($data['expiring'] ?? 0);
 </div>
 
 <!-- الفلترة -->
-<div class="cardx p-3 mb-4">
+<div class="cardx p-3 mb-4 no-print">
   <form method="GET" action="<?= url('licenses/index') ?>" class="row g-2 align-items-center">
 
 
@@ -95,7 +95,7 @@ $expiring   = (int)($data['expiring'] ?? 0);
           <th><?= t('licenses_col_vendor') ?></th>
           <th><?= t('licenses_col_seats_usage') ?></th>
           <th><?= t('licenses_col_expiry') ?></th>
-          <th class="text-center"><?= t('licenses_col_actions') ?></th>
+          <th class="text-center no-print"><?= t('licenses_col_actions') ?></th>
         </tr>
       </thead>
       <tbody>
@@ -143,7 +143,7 @@ $expiring   = (int)($data['expiring'] ?? 0);
                   <span class="text-muted small" dir="ltr"><?= htmlspecialchars($lic->expiry_date) ?></span>
                 <?php } ?>
               </td>
-              <td class="text-center text-nowrap">
+              <td class="text-center text-nowrap no-print">
                 <a href="<?= url('licenses/show', ['id' => (int)$lic->id]) ?>" class="btn btn-sm btn-outline-primary" style="border-radius: 10px;">
                   <i class="bi bi-pc-display ms-1"></i> <?= t('licenses_manage_seats') ?>
                 </a>

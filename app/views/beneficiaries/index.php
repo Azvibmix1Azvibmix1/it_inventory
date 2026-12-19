@@ -17,7 +17,7 @@ $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 
   <?php if (function_exists('flash')) { flash('beneficiaries_msg'); } ?>
 
-  <form method="GET" class="cardx p-3 mb-4 d-flex gap-2 flex-wrap">
+  <form method="GET" class="cardx p-3 mb-4 d-flex gap-2 flex-wrap no-print">
     <input type="hidden" name="page" value="beneficiaries/index">
     <input type="search" name="q" value="<?= $esc($q) ?>" class="form-control" style="max-width:420px"
            placeholder="<?= $esc(t('beneficiaries_search_placeholder')) ?>">
@@ -39,7 +39,7 @@ $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
             <th><?= t('beneficiaries_col_last_ticket') ?></th>
             <th><?= t('beneficiaries_col_last_classroom') ?></th>
             <th><?= t('beneficiaries_col_status') ?></th>
-            <th><?= t('beneficiaries_col_actions') ?></th>
+            <th class="no-print"><?= t('beneficiaries_col_actions') ?></th>
           </tr>
         </thead>
         <tbody>
@@ -73,7 +73,7 @@ $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                 <span class="badge bg-success-subtle text-success border"><?= t('beneficiaries_active') ?></span>
               <?php endif; ?>
             </td>
-            <td>
+            <td class="no-print">
               <div class="d-flex gap-1 flex-wrap">
                 <a class="btn btn-sm btn-light border" href="<?= url('beneficiaries/show', ['id' => (int)$b->id]) ?>">
                   <i class="bi bi-eye"></i> <?= t('beneficiaries_view') ?>

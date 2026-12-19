@@ -809,6 +809,13 @@ class AssetsController extends Controller
       $assets = [];
     }
 
+    // طباعة جهاز واحد من صفحته/صفه: id يقيّد النتيجة بهذا الجهاز بس
+    $singleId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    if ($singleId > 0) {
+      $single = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($singleId) : null;
+      $assets = ($single && $this->canAccessAsset($single, $childrenMap)) ? [$single] : [];
+    }
+
     $data = [
       'assets'  => $assets,
       'filters' => $filters,
@@ -848,12 +855,18 @@ class AssetsController extends Controller
       $assets = [];
     }
 
+    $singleId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+    if ($singleId > 0) {
+      $single = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($singleId) : null;
+      $assets = ($single && $this->canAccessAsset($single, $childrenMap)) ? [$single] : [];
+    }
+
     $data = [
       'assets'  => $assets,
       'filters' => $filters,
       'mode'    => 'labels',
     ];
-    $this->view('assets/print', $data);
+    $this->view('assets/labels', $data);
   }
 
   public function generate_tag()
@@ -3341,9 +3354,13 @@ class AssetsController extends Controller
     $locationId      = isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0;
     $includeChildren = !empty($_GET['include_children']) ? 1 : 0;
 
+    $status = trim((string)($_GET['status'] ?? ''));
+    $type   = trim((string)($_GET['type'] ?? ''));
     $filters = [
       'location_id'      => $locationId,
       'q'                => trim((string)($_GET['q'] ?? '')),
+      'status'           => $status,
+      'type'             => $type,
       'include_children' => $includeChildren,
     ];
 
@@ -3380,6 +3397,14 @@ class AssetsController extends Controller
         return null;
       }
     };
+
+    // نفس فلترة القائمة بالضبط: الحالة والنوع
+    if ($status !== '') {
+      $assets = array_values(array_filter($assets, fn($a) => ($a->status ?? '') === $status));
+    }
+    if ($type !== '') {
+      $assets = array_values(array_filter($assets, fn($a) => ($a->type ?? '') === $type));
+    }
 
     if ($w === 'soon') {
       $assets = array_values(array_filter($assets, function ($a) use ($calcDays) {

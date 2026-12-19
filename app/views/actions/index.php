@@ -89,7 +89,7 @@ $actionLabels = [
 </div>
 
 <!-- الفلاتر: الظاهر قليل (فترة/موظف/قسم) والباقي مطوي -->
-<div class="cardx p-3 mb-4">
+<div class="cardx p-3 mb-4 no-print">
   <form method="GET" action="<?= htmlspecialchars(function_exists('url') ? url('actions/index') : 'index.php', ENT_QUOTES, 'UTF-8') ?>">
     <?php if (!function_exists('url') || (function_exists('prettyUrlsEnabled') && !prettyUrlsEnabled())): ?>
       <input type="hidden" name="page" value="actions/index">

@@ -188,7 +188,7 @@ $typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : 'bookings_ty
   </div>
   <?php endif; ?>
 
-  <div class="cardx p-3 mb-4">
+  <div class="cardx p-3 mb-4 no-print">
     <form method="GET" action="<?= url('bookings/index') ?>">
       <div class="row g-3 align-items-end">
         <div class="col-12 col-md-3">

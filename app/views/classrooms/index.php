@@ -181,9 +181,6 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       <a href="<?= htmlspecialchars(url('classrooms/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('classrooms_export_excel') ?>
       </a>
-      <a href="<?= htmlspecialchars(url('classrooms/export_csv', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border">
-        <i class="bi bi-filetype-csv"></i> <?= t('classrooms_export_csv') ?>
-      </a>
       <?php endif; ?>
       <?php if ($canCreate): ?>
         <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#classroomsImportModal">
@@ -278,7 +275,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
     <?php endforeach; ?>
   </div>
 
-  <div class="cardx p-3 mb-4">
+  <div class="cardx p-3 mb-4 no-print">
     <form method="GET" action="<?= url('classrooms/index') ?>" class="row g-2 align-items-center">
 
       <div class="col-md-4">
@@ -337,7 +334,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <th class="text-center"><?= t('classrooms_items') ?></th>
               <th class="text-center"><?= t('classrooms_readiness') ?></th>
               <th><?= t('classrooms_issues') ?></th>
-              <th class="text-center"><?= t('classrooms_actions') ?></th>
+              <th class="text-center no-print"><?= t('classrooms_actions') ?></th>
             </tr></thead>
             <tbody>
               <?php foreach ($block['rooms'] as $room): ?>
@@ -364,7 +361,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                     <?php endif; ?>
                   </td>
                   <td class="small"><?= $roomIssuesHtml($room) ?></td>
-                  <td class="text-center text-nowrap"><?= $roomActionsHtml($room, 'room-detail-t-' . (int)$room->id) ?></td>
+                  <td class="text-center text-nowrap no-print"><?= $roomActionsHtml($room, 'room-detail-t-' . (int)$room->id) ?></td>
                 </tr>
                 <tr class="expand-detail no-print" id="room-detail-t-<?= (int)$room->id ?>" hidden>
                   <td colspan="7" class="expand-detail-cell"><?= $roomDetailHtml($room) ?></td>

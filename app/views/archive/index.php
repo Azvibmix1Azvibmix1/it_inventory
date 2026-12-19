@@ -137,7 +137,7 @@ $formEntityId = $editing ? (int)($editing->entity_id ?? 0) : 0;
   </div>
   <?php endif; ?>
 
-  <div class="cardx p-3 mb-4">
+  <div class="cardx p-3 mb-4 no-print">
     <form method="GET" action="<?= url('archive/index') ?>" class="row g-3 align-items-end">
       <div class="col-12 col-md-4">
         <label class="form-label fw-bold" for="ar-q"><?= t('archive_search') ?></label>

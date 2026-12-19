@@ -21,7 +21,7 @@
                     <th><?= t('assets_col_type') ?></th>
                     <th><?= t('assets_col_status') ?></th>
                     <th><?= t('assets_parts_col_added') ?></th>
-                    <th><?= t('assets_col_actions') ?></th>
+                    <th class="no-print"><?= t('assets_col_actions') ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -42,7 +42,7 @@
                                 <?php endif; ?>
                             </td>
                             <td><?php echo date('Y-m-d', strtotime($part['created_at'])); ?></td>
-                            <td>
+                            <td class="no-print">
                                 <a href="<?= url('assets/edit', ['id' => $part['id']]) ?>" class="btn btn-sm btn-warning"><i class="fa fa-edit"></i></a>
                                 <form method="POST" action="<?= url('assets/delete') ?>" class="d-inline" onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm_short')) ?>)"><?= function_exists('csrf_field') ? csrf_field() : '' ?><input type="hidden" name="id" value="<?php echo (int)$part['id']; ?>"><button type="submit" class="btn btn-sm btn-danger"><i class="fa fa-trash"></i></button></form>
                             </td>

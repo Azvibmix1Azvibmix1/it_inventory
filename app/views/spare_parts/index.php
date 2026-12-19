@@ -673,6 +673,16 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
   if (printMode) {
     apply('table', false);
   } else {
+    // Ctrl+P بوضع البطاقات: الجدول يطبع دائماً، نبدّل قبل الطباعة ونرجّع بعدها
+    var beforePrintMode = null;
+    window.addEventListener('beforeprint', function () {
+      beforePrintMode = (table && !table.hidden) ? 'table' : 'cards';
+      if (cards) { cards.hidden = true; }
+      if (table) { table.hidden = false; }
+    });
+    window.addEventListener('afterprint', function () {
+      if (beforePrintMode) { apply(beforePrintMode, false); beforePrintMode = null; }
+    });
     var saved = 'cards';
     try { saved = localStorage.getItem(key) || 'cards'; } catch (e) {}
     apply(saved, false);

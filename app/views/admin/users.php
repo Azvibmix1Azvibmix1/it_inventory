@@ -61,7 +61,7 @@
                                 <th><?= t('users_admin_col_name_username') ?></th>
                                 <th><?= t('users_admin_role') ?></th>
                                 <th><?= t('users_admin_col_permissions') ?></th>
-                                <th><?= t('users_col_actions') ?></th>
+                                <th class="no-print"><?= t('users_col_actions') ?></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -86,7 +86,7 @@
                                             <i class="fa fa-times text-muted"></i> <?= t('users_admin_no_access') ?>
                                         <?php endif; ?>
                                     </td>
-                                    <td>
+                                    <td class="no-print">
                                         <?php if($_SESSION['user_id'] != $user['id']): // لا يحذف نفسه ?>
                                             <form method="POST" action="<?= url('users/delete') ?>" class="d-inline"
    onsubmit="return confirm(<?= json_encode(t('users_admin_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
