@@ -3440,3 +3440,66 @@ main.site-content, .page-wrap {
   .tickets-cards-grid { grid-template-columns: 1fr; }
   .tickets-view-toggle .btn { min-height: 44px; }
 }
+
+/* ===== Ticket show: journey timeline + redesigned cards ===== */
+.ticket-show-hero { border-inline-start: 5px solid var(--uj-gold); }
+.ticket-show-hero-subject { font-size: 1.25rem; font-weight: 900; line-height: 1.6; overflow-wrap: anywhere; }
+.ticket-show-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: .88rem; font-weight: 700; }
+.ticket-show-meta .bi { margin-inline-end: 4px; }
+.ticket-journey { list-style: none; margin: 0; padding: 0; position: relative; }
+.ticket-journey::before {
+  content: ""; position: absolute; top: 14px; bottom: 14px;
+  inset-inline-start: 17px; width: 2px; background: var(--border);
+}
+.ticket-journey-item { position: relative; display: flex; gap: 12px; padding: 7px 0; }
+.ticket-journey-dot {
+  position: relative; z-index: 1; flex: 0 0 36px; width: 36px; height: 36px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 1px solid var(--border);
+  background: var(--surface-sub); color: var(--muted); font-size: 1rem;
+}
+.ticket-journey-item.is-done .ticket-journey-dot { background: rgba(5,150,105,.14); color: #059669; border-color: rgba(5,150,105,.35); }
+.ticket-journey-item.is-current .ticket-journey-dot { background: rgba(245,158,11,.16); color: #D97706; border-color: rgba(245,158,11,.4); }
+.ticket-journey-item.is-danger .ticket-journey-dot { background: rgba(220,38,38,.12); color: #DC2626; border-color: rgba(220,38,38,.35); }
+.ticket-journey-item.is-pending { opacity: .62; }
+.ticket-journey-body { min-width: 0; padding-top: 2px; }
+.ticket-journey-title { font-weight: 900; line-height: 1.55; overflow-wrap: anywhere; }
+.ticket-journey-detail { color: var(--muted); font-size: .86rem; font-weight: 700; overflow-wrap: anywhere; }
+.ticket-journey-date { color: var(--muted); font-size: .82rem; font-weight: 700; unicode-bidi: plaintext; }
+[data-theme="dark"] .ticket-journey-item.is-done .ticket-journey-dot,
+body.theme-dark .ticket-journey-item.is-done .ticket-journey-dot { color: #34D399; }
+[data-theme="dark"] .ticket-journey-item.is-current .ticket-journey-dot,
+body.theme-dark .ticket-journey-item.is-current .ticket-journey-dot { color: #FBBF24; }
+[data-theme="dark"] .ticket-journey-item.is-danger .ticket-journey-dot,
+body.theme-dark .ticket-journey-item.is-danger .ticket-journey-dot { color: #FCA5A5; }
+.ticket-overview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ticket-overview-grid > .cardx { margin-bottom: 0 !important; }
+.ticket-stream { display: flex; flex-direction: column; gap: 10px; }
+.ticket-stream-item {
+  border: 1px solid var(--border); border-radius: 14px;
+  padding: 13px 14px; background-color: var(--surface-sub);
+}
+.ticket-stream-item.is-attachment { display: flex; gap: 12px; align-items: center; }
+.ticket-stream-thumb {
+  flex: 0 0 72px; width: 72px; height: 72px; border-radius: 10px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--card); border: 1px solid var(--border); color: var(--muted);
+}
+.ticket-stream-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ticket-stream-main { flex: 1; min-width: 0; }
+.ticket-stream-comment { white-space: pre-wrap; line-height: 1.75; overflow-wrap: anywhere; }
+.ticket-actions-card { position: sticky; top: 84px; }
+.ticket-actions-section { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--border); }
+.ticket-actions-section:first-of-type { padding-top: 0; margin-top: 0; border-top: 0; }
+.ticket-actions-heading { font-weight: 900; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.ticket-desc { white-space: pre-wrap; line-height: 1.85; overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .ticket-actions-card { position: static; } }
+@media (max-width: 767.98px) {
+  .ticket-overview-grid { grid-template-columns: 1fr; }
+  .ticket-show-hero-subject { font-size: 1.08rem; }
+  .ticket-stream-item.is-attachment { align-items: flex-start; }
+  .ticket-stream-thumb { flex-basis: 56px; width: 56px; height: 56px; }
+  .ticket-journey-dot { flex-basis: 32px; width: 32px; height: 32px; }
+  .ticket-journey::before { inset-inline-start: 15px; }
+}
+@media print { .ticket-actions-card { position: static; } }

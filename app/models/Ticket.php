@@ -1281,9 +1281,13 @@ class Ticket
                 SELECT
                   tu.*,
                   u.name AS user_name,
+                  oa.name AS old_assignee_name,
+                  na.name AS new_assignee_name,
                   tu.new_status AS status
                 FROM ticket_updates tu
                 LEFT JOIN users u ON tu.user_id = u.id
+                LEFT JOIN users oa ON tu.old_assignee_id = oa.id
+                LEFT JOIN users na ON tu.new_assignee_id = na.id
                 WHERE tu.ticket_id = :tid
                 ORDER BY tu.created_at DESC
             ");
