@@ -1337,7 +1337,6 @@ class TicketsController extends Controller
             : [];
 
         $selectedKeys = array_map(fn($p) => $p['type'] . ':' . $p['id'], $places);
-        $urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
         $out = [];
         foreach ((array)$rows as $r) {
             $matched = [];
@@ -1352,7 +1351,7 @@ class TicketsController extends Controller
                 'team' => function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)($r->team ?? '')) : (string)($r->team ?? ''),
                 'created_at' => (string)($r->created_at ?? ''),
                 'places' => array_values(array_unique($matched)),
-                'url' => ($urlRoot !== '' ? $urlRoot . '/' : '') . url('tickets/show', ['id' => '']) . (int)$r->id,
+                'url' => absoluteUrl('tickets/show', ['id' => (int)$r->id]),
             ];
         }
         echo json_encode(['ok' => true, 'duplicates' => $out], JSON_UNESCAPED_UNICODE);

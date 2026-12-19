@@ -45,7 +45,7 @@ if (!function_exists('can')) {
  * حماية الصفحة أو الإجراء داخل الكنترولر
  */
 if (!function_exists('requireCan')) {
-    function requireCan(string $permKey, string $fallbackPage = 'dashboard/index'): void
+    function requireCan(string $permKey, string $fallbackPage = 'dashboard/index', array $fallbackParams = []): void
     {
         if (function_exists('requireLogin')) {
             requireLogin();
@@ -55,7 +55,7 @@ if (!function_exists('requireCan')) {
                 flash('access_denied', 'عذراً، لا تملك الصلاحية المطلوبة (' . $permKey . ')', 'alert alert-danger');
             }
             if (function_exists('redirect')) {
-                redirect(url(ltrim($fallbackPage, '/')));
+                redirect(url(ltrim($fallbackPage, '/'), $fallbackParams));
             }
             exit;
         }

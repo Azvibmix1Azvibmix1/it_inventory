@@ -115,11 +115,10 @@ $priorityOptions = [
 ];
 
 // URLs
-$prefix = urlroot_prefix();
 $addUrl = url('tickets/add');
 // PART B: تحويل التذاكر المغلقة لتقرير رسمي (reports.create فقط)
 $canConvertToReport = function_exists('can') && can('reports.create');
-$convertReportUrl = url('reports/official_form') . '?from_tickets=';
+$convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
 ?>
 
 <div class="page-wrap">
@@ -348,9 +347,9 @@ $convertReportUrl = url('reports/official_form') . '?from_tickets=';
                         <?php endif; ?>
                       </div>
                     <?php elseif (!empty($ticket->lab_id) && !empty($ticket->lab_name)): ?>
-                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('labs/show', ['id' => '']) . (int)$ticket->lab_id) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
+                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(url('labs/show', ['id' => (int)$ticket->lab_id])) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
                     <?php elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)): ?>
-                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('classrooms/show', ['id' => '']) . (int)$ticket->classroom_id) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
+                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(url('classrooms/show', ['id' => (int)$ticket->classroom_id])) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
                     <?php endif; ?>
                     <?php if (trim($desc) !== ''): ?>
                       <div class="td-muted small mt-1"><?= h($short) ?></div>

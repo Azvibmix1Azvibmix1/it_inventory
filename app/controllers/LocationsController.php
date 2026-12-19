@@ -308,7 +308,7 @@ class LocationsController extends Controller
       // 2) حفظ الصلاحيات الفرعية على مستوى الموقع
       if (isset($_POST['save_permissions'])) {
         if (function_exists('requireCan')) {
-          requireCan('settings.roles', "locations/edit&id=$id");
+          requireCan('settings.roles', 'locations/edit', ['id' => $id]);
         }
 
         $roles = ['manager', 'user'];

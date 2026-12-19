@@ -524,7 +524,7 @@ if ($currentLoc && isset($locById[$currentLoc])) {
 
 <script>
 (function(){
-  const API_LOC_SEARCH = url('api/locations');
+  const API_LOC_SEARCH = <?= json_encode(url('api/locations')) ?>;
   const API_LIMIT = 50;
 
   // ===== Flatpickr =====
@@ -750,7 +750,7 @@ async function doSearch(q){
     </div>
   `;
 
-  const url = <?= json_encode(url('api/locations')) ?> + '?q=' + encodeURIComponent(q) + '&limit=30';
+  const url = <?= json_encode(url('api/locations', ['q' => ''])) ?> + encodeURIComponent(q) + '&limit=30';
 
   try{
     const res = await fetch(url, { signal: abortCtrl.signal, headers:{'Accept':'application/json'} });

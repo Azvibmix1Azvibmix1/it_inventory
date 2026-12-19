@@ -148,7 +148,7 @@ $statusOptions = [
 
     <div class="page-actions no-print">
       <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"
-         href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('tickets/print', ['id' => $ticketId])) ?>">
+         href="<?= h(url('tickets/print', ['id' => $ticketId])) ?>">
         <i class="bi bi-printer ms-1"></i> <?= t('tickets_print_paper') ?>
       </a>
       <a class="btn btn-light border btn-soft" href="<?= h($backUrl) ?>">
@@ -218,7 +218,7 @@ $statusOptions = [
               <div class="k"><?= t('tickets_related_asset') ?></div>
               <div class="v" dir="ltr" style="text-align:right;">
                 <?php if (!empty($ticket->asset_id)): ?>
-                  <a href="<?= h(($prefix !== '' ? $prefix . '/' : '') . url('assets/show', ['id' => '']) . (int)$ticket->asset_id) ?>" class="text-decoration-none">
+                  <a href="<?= h(url('assets/show', ['id' => (int)$ticket->asset_id])) ?>" class="text-decoration-none">
                     <?= h($assetTag) ?> <i class="bi bi-box-arrow-up-left small"></i>
                   </a>
                 <?php else: ?>
@@ -376,7 +376,7 @@ $statusOptions = [
                   $isImg = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
                   // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول
                   $url   = $attId > 0
-                    ? ($prefix !== '' ? $prefix . '/' : '') . url('tickets/attachment', ['id' => '']) . $attId
+                    ? url('tickets/attachment', ['id' => $attId])
                     : ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
                 ?>
                 <div class="attach-card">

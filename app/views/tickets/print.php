@@ -81,9 +81,7 @@ foreach ($attachments as $a) {
     }
 }
 
-$ticketUrl = function_exists('absoluteUrl')
-    ? absoluteUrl('tickets/show', ['id' => $ticketId])
-    : ((defined('URLROOT') ? rtrim(URLROOT, '/') . '/' : '') . url('tickets/show', ['id' => $ticketId]));
+$ticketUrl = absoluteUrl('tickets/show', ['id' => $ticketId]);
 $backUrl = function_exists('url')
     ? url('tickets/show', ['id' => $ticketId])
     : url('tickets/show', ['id' => $ticketId]);

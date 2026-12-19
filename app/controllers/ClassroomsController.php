@@ -560,9 +560,11 @@ class ClassroomsController extends Controller
             $subject = t('classrooms_ticket_subject_room', ['room' => $place]);
             $description = t('classrooms_ticket_desc_room', ['room' => $place]);
         }
-        redirect(url('tickets/add', ['classroom_id' => '']) . $roomId
-            . '&subject=' . urlencode($subject)
-            . '&description=' . urlencode($description));
+        redirect(url('tickets/add', [
+            'classroom_id' => $roomId,
+            'subject' => $subject,
+            'description' => $description,
+        ]));
     }
 
     // ---------- التصدير والطباعة ----------

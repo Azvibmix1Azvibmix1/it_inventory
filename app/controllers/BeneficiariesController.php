@@ -33,11 +33,12 @@ class BeneficiariesController extends Controller
         return function_exists('can') && can('users.edit');
     }
 
-    private function requireManage(string $back): void
+    /** $backUrl رابط جاهز من url()، مو اسم مسار */
+    private function requireManage(string $backUrl): void
     {
         if (!$this->canManage()) {
             flash('beneficiaries_msg', t('beneficiaries_no_manage'), 'alert alert-danger');
-            redirect(url($back));
+            redirect($backUrl);
             exit;
         }
     }
@@ -73,14 +74,14 @@ class BeneficiariesController extends Controller
     public function update(): void
     {
         $id = (int)($_POST['id'] ?? 0);
-        $back = 'beneficiaries/show&id=' . $id;
+        $back = url('beneficiaries/show', ['id' => $id]);
         $this->requireView();
         $this->requireManage($back);
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('beneficiaries/index'));
             return;
         }
-        verify_csrf(url($back));
+        verify_csrf($back);
         $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
         if ($id <= 0 || !$this->beneficiaryModel->getById($id)) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
@@ -89,22 +90,22 @@ class BeneficiariesController extends Controller
         }
         $this->beneficiaryModel->updateName($id, $name);
         flash('beneficiaries_msg', t('beneficiaries_saved'));
-        redirect(url($back));
+        redirect($back);
     }
 
     public function toggleBlock(): void
     {
         $id = (int)($_POST['id'] ?? 0);
         $back = trim((string)($_POST['back'] ?? '')) === 'show'
-            ? 'beneficiaries/show&id=' . $id
-            : 'beneficiaries/index';
+            ? url('beneficiaries/show', ['id' => $id])
+            : url('beneficiaries/index');
         $this->requireView();
         $this->requireManage($back);
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('beneficiaries/index'));
             return;
         }
-        verify_csrf(url($back));
+        verify_csrf($back);
         $beneficiary = $id > 0 ? $this->beneficiaryModel->getById($id) : null;
         if (!$beneficiary) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
@@ -114,13 +115,13 @@ class BeneficiariesController extends Controller
         $block = (int)($beneficiary->is_blocked ?? 0) !== 1;
         $this->beneficiaryModel->setBlocked($id, $block);
         flash('beneficiaries_msg', t($block ? 'beneficiaries_blocked_done' : 'beneficiaries_unblocked_done'));
-        redirect(url($back));
+        redirect($back);
     }
 
     public function delete(): void
     {
         $this->requireView();
-        $this->requireManage('beneficiaries/index');
+        $this->requireManage(url('beneficiaries/index'));
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('beneficiaries/index'));
             return;

@@ -629,7 +629,7 @@ class DashboardController extends Controller
     $parts = $needParts ? $this->partStats() : null;
     $tours = $needTours ? $this->tourStats($profile === 'technician') : null;
     $users = $profile === 'overview' ? $this->usersCount() : 0;
-    $u = fn(string $page) => url($page);
+    $u = fn(string $page, array $params = []) => url($page, $params);
     $kpis = [];
     $alerts = [];
     $actions = [];
@@ -648,7 +648,7 @@ class DashboardController extends Controller
       if ($tours['in_progress'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-clipboard2-check',
           'dash_alert_tours_in_progress', ['count' => $tours['in_progress']],
-          $u('inspections/index&status=in_progress'));
+          $u('inspections/index', ['status' => 'in_progress']));
       } elseif ($due && ($tours['last_completed'] === ''
           || strtotime($tours['last_completed']) < strtotime('-30 days'))) {
         $alerts[] = $this->alert('warning', 'bi-clipboard2-check',
@@ -661,7 +661,7 @@ class DashboardController extends Controller
         && (!function_exists('ticketFollowupEnabled') || ticketFollowupEnabled())) {
       $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_followup',
         ['count' => $tickets['followup'], 'days' => $tickets['followup_days']],
-        $u('tickets/index&followup=1'));
+        $u('tickets/index', ['followup' => '1']));
     }
 
     if ($profile === 'overview') {
@@ -692,7 +692,7 @@ class DashboardController extends Controller
       }
       if ($rooms !== null && $rooms['attention'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
-          ['count' => $rooms['attention']], $u('classrooms/index&readiness=attention'));
+          ['count' => $rooms['attention']], $u('classrooms/index', ['readiness' => 'attention']));
       }
       if ($labs !== null && $labs['old_devices'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_old_devices',
@@ -708,10 +708,10 @@ class DashboardController extends Controller
         $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'), true);
       }
       if ($this->can('classrooms.create')) {
-        $actions[] = $this->action('classrooms_add', 'bi-door-open', $u('classrooms/index&add=1'));
+        $actions[] = $this->action('classrooms_add', 'bi-door-open', $u('classrooms/index', ['add' => '1']));
       }
       if ($this->can('labs.create')) {
-        $actions[] = $this->action('labs_add', 'bi-easel2', $u('labs/index&add=1'));
+        $actions[] = $this->action('labs_add', 'bi-easel2', $u('labs/index', ['add' => '1']));
       }
       if ($this->can('labs.edit') || $this->can('classrooms.edit')) {
         $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
@@ -741,34 +741,34 @@ class DashboardController extends Controller
           $rooms['readiness'] >= 90 ? 'success' : 'warning', $u('classrooms/index'));
         $kpis[] = $this->kpi('dash_kpi_rooms_attention', $rooms['attention'], 'bi-tools',
           $rooms['attention'] > 0 ? 'danger' : 'success',
-          $u('classrooms/index&readiness=attention'),
+          $u('classrooms/index', ['readiness' => 'attention']),
           'dash_sub_room_items', ['maintenance' => $rooms['maintenance'] + $rooms['damaged'],
             'missing' => $rooms['missing']]);
       }
       if ($this->can('tickets.view')) {
         $kpis[] = $this->kpi('dash_kpi_classroom_tickets', $tickets['classroom_open'],
-          'bi-ticket-perforated', 'danger', $u('tickets/index&place_type=classroom'),
+          'bi-ticket-perforated', 'danger', $u('tickets/index', ['place_type' => 'classroom']),
           'dash_sub_qr_tickets', ['count' => $tickets['qr_open']]);
       }
       if ($tickets['qr_unassigned'] > 0) {
         $alerts[] = $this->alert('danger', 'bi-qr-code-scan', 'dash_alert_qr_unassigned',
-          ['count' => $tickets['qr_unassigned']], $u('tickets/index&place_type=classroom'));
+          ['count' => $tickets['qr_unassigned']], $u('tickets/index', ['place_type' => 'classroom']));
       }
-      $overdueAlert($tickets['overdue'], $u('tickets/index&place_type=classroom'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index', ['place_type' => 'classroom']));
       if ($rooms !== null && $rooms['attention'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
-          ['count' => $rooms['attention']], $u('classrooms/index&readiness=attention'));
+          ['count' => $rooms['attention']], $u('classrooms/index', ['readiness' => 'attention']));
       }
       $tourAlerts();
       if ($this->can('classrooms.create')) {
-        $actions[] = $this->action('classrooms_add', 'bi-plus-lg', $u('classrooms/index&add=1'), true);
+        $actions[] = $this->action('classrooms_add', 'bi-plus-lg', $u('classrooms/index', ['add' => '1']), true);
       }
       if ($this->can('classrooms.edit')) {
         $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
       }
       if ($this->can('tickets.view')) {
         $actions[] = $this->action('dash_action_classroom_tickets', 'bi-ticket-perforated',
-          $u('tickets/index&place_type=classroom'));
+          $u('tickets/index', ['place_type' => 'classroom']));
       }
       if ($this->can('classrooms.view')) {
         $actions[] = $this->action('classrooms_qr_stickers', 'bi-qr-code', $u('classrooms/qr_stickers'));
@@ -788,10 +788,10 @@ class DashboardController extends Controller
       }
       if ($this->can('tickets.view')) {
         $kpis[] = $this->kpi('dash_kpi_lab_tickets', $tickets['lab_open'],
-          'bi-ticket-perforated', 'danger', $u('tickets/index&place_type=lab'),
+          'bi-ticket-perforated', 'danger', $u('tickets/index', ['place_type' => 'lab']),
           'dash_sub_overdue', ['count' => $tickets['overdue']]);
       }
-      $overdueAlert($tickets['overdue'], $u('tickets/index&place_type=lab'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index', ['place_type' => 'lab']));
       if ($labs !== null && $labs['old_devices'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_old_devices',
           ['count' => $labs['old_devices'], 'percent' => $labs['old_share']],
@@ -799,34 +799,34 @@ class DashboardController extends Controller
       }
       $tourAlerts();
       if ($this->can('labs.create')) {
-        $actions[] = $this->action('labs_add', 'bi-plus-lg', $u('labs/index&add=1'), true);
+        $actions[] = $this->action('labs_add', 'bi-plus-lg', $u('labs/index', ['add' => '1']), true);
       }
       if ($this->can('labs.edit')) {
         $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
       }
       if ($this->can('tickets.view')) {
         $actions[] = $this->action('dash_action_lab_tickets', 'bi-ticket-perforated',
-          $u('tickets/index&place_type=lab'));
+          $u('tickets/index', ['place_type' => 'lab']));
       }
       if ($this->can('device_types.view') && $this->can('assets.view')) {
         $actions[] = $this->action('roles_mod_device_types', 'bi-pc-display',
-          $u('assets/index&view=catalog'));
+          $u('assets/index', ['view' => 'catalog']));
       }
       if ($this->can('reports.create')) {
         $actions[] = $this->action('dash_action_official_report', 'bi-file-earmark-text', $u('reports/official_form'));
       }
     } elseif ($profile === 'technician') {
       $kpis[] = $this->kpi('dash_kpi_my_tickets', $tickets['my_open'], 'bi-ticket-perforated',
-        'primary', $u('tickets/index&assigned_to=' . $this->uid),
+        'primary', $u('tickets/index', ['assigned_to' => $this->uid]),
         'dash_sub_high_priority', ['count' => $tickets['high_open']]);
       $kpis[] = $this->kpi('dash_kpi_my_overdue', $tickets['my_overdue'], 'bi-alarm',
         $tickets['my_overdue'] > 0 ? 'danger' : 'success',
-        $u('tickets/index&assigned_to=' . $this->uid));
+        $u('tickets/index', ['assigned_to' => $this->uid]));
       $kpis[] = $this->kpi('dash_kpi_unassigned', $tickets['unassigned'], 'bi-person-exclamation',
         $tickets['unassigned'] > 0 ? 'warning' : 'success', $u('tickets/index'));
       if ($tours !== null) {
         $kpis[] = $this->kpi('dash_kpi_my_tours', $tours['my_in_progress'],
-          'bi-clipboard2-check', 'primary', $u('inspections/index&status=in_progress'));
+          'bi-clipboard2-check', 'primary', $u('inspections/index', ['status' => 'in_progress']));
       } elseif ($assets !== null) {
         $kpis[] = $this->kpi('dash_kpi_my_custody', $assets['mine'], 'bi-pc-display',
           'success', $u('assets/my'));
@@ -834,18 +834,18 @@ class DashboardController extends Controller
       if ($tickets['my_overdue'] > 0) {
         $alerts[] = $this->alert('danger', 'bi-alarm', 'dash_alert_my_overdue',
           ['count' => $tickets['my_overdue']],
-          $u('tickets/index&assigned_to=' . $this->uid));
+          $u('tickets/index', ['assigned_to' => $this->uid]));
       }
       if ($tickets['qr_unassigned'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-qr-code-scan', 'dash_alert_qr_unassigned',
-          ['count' => $tickets['qr_unassigned']], $u('tickets/index&place_type=classroom'));
+          ['count' => $tickets['qr_unassigned']], $u('tickets/index', ['place_type' => 'classroom']));
       }
       $tourAlerts(false);
       if ($this->can('tickets.create')) {
         $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'), true);
       }
       $actions[] = $this->action('dash_action_my_tickets', 'bi-ticket-perforated',
-        $u('tickets/index&assigned_to=' . $this->uid));
+        $u('tickets/index', ['assigned_to' => $this->uid]));
       if ($this->can('labs.edit') || $this->can('classrooms.edit')) {
         $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
       }

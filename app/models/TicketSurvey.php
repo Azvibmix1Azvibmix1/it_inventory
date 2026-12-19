@@ -294,7 +294,7 @@ class TicketSurvey
         $starsHtml = '';
         $labels = [1 => 'مو راضي أبداً', 2 => 'مو راضي', 3 => 'مقبول', 4 => 'جيد جداً', 5 => 'ممتاز'];
         foreach ($labels as $num => $lbl) {
-            $link = $surveyUrl . '&stars=' . $num;
+            $link = absoluteUrl('surveys/rate', ['token' => $token, 'stars' => $num]);
             $starsHtml .= "<a href='{$link}' style='display:inline-block;margin:4px;padding:10px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;text-decoration:none;color:#0f172a;font-weight:bold;font-size:13px;'>
                 ⭐ {$num} ({$lbl})
             </a>";

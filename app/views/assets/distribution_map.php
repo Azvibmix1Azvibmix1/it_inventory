@@ -74,7 +74,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <?php if ($selected !== null): ?>
       <li class="breadcrumb-item"><a href="<?= url('assets/spec_distribution', ['id' => $selectedId]) ?>"><?= h($selected->name ?? '') ?></a></li>
       <?php endif; ?>
-      <li class="breadcrumb-item"><a href="<?= url('assets/distribution_map') . preg_replace('/^&(?:amp;)?/', '?', (string)($selectedId > 0 ? '&spec_id=' . $selectedId : '')) ?>"><?= t('vmap_crumb_campuses') ?></a></li>
+      <li class="breadcrumb-item"><a href="<?= url('assets/distribution_map', $selectedId > 0 ? ['spec_id' => $selectedId] : []) ?>"><?= t('vmap_crumb_campuses') ?></a></li>
       <li class="breadcrumb-item active" aria-current="page" id="vmapCrumbDetail"><?= t('vmap_crumb_detail') ?></li>
     </ol>
   </nav>

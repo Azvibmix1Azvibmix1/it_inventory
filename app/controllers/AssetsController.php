@@ -1125,8 +1125,7 @@ class AssetsController extends Controller
     verify_csrf(url('assets/index', ['view' => 'catalog']));
 
     $params = $this->sanitizeCatalogParams($_POST);
-    $back = url('assets/index', ['view' => 'catalog'])
-      . (!empty($params) ? '&' . http_build_query($params) : '');
+    $back = url('assets/index', array_merge(['view' => 'catalog'], $params));
     $action = trim((string)($_POST['preset_action'] ?? ''));
     $name = mb_substr(trim((string)($_POST['preset_name'] ?? '')), 0, 60);
     if ((int)($_SESSION['user_id'] ?? 0) <= 0 || !class_exists('Setting')) {
@@ -1958,8 +1957,7 @@ class AssetsController extends Controller
       }
       if (!$campusKnown) {
         flash('asset_msg', t('vmap_invalid_campus'), 'alert alert-danger');
-        redirect(url('assets/distribution_map')
-          . ($specId > 0 ? '&spec_id=' . $specId : ''));
+        redirect(url('assets/distribution_map', $specId > 0 ? ['spec_id' => $specId] : []));
         return;
       }
     }
@@ -2185,7 +2183,7 @@ class AssetsController extends Controller
   {
     requireCan('device_types.view', 'dashboard/index');
     // الطباعة تعرض نفس بيانات التصدير، فتشترط صلاحية التصدير نفسها
-    requireCan('reports.export', 'assets/index&view=catalog');
+    requireCan('reports.export', 'assets/index', ['view' => 'catalog']);
     $this->syncSpecCatalog();
     $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     $all = $this->loadSpecs('');
@@ -2312,7 +2310,7 @@ class AssetsController extends Controller
   public function specDistributionExport()
   {
     requireCan('device_types.view', 'dashboard/index');
-    requireCan('reports.export', 'assets/index&view=catalog');
+    requireCan('reports.export', 'assets/index', ['view' => 'catalog']);
     $this->syncSpecCatalog();
     $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     $specs = $this->loadSpecs('');
@@ -2385,7 +2383,7 @@ class AssetsController extends Controller
   {
     requireCan('device_types.view', 'dashboard/index');
     // الطباعة تعرض نفس بيانات التصدير، فتشترط صلاحية التصدير نفسها
-    requireCan('reports.export', 'assets/index&view=catalog');
+    requireCan('reports.export', 'assets/index', ['view' => 'catalog']);
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $allSpecs = $this->loadSpecs('');
@@ -2409,7 +2407,7 @@ class AssetsController extends Controller
   public function specExport()
   {
     requireCan('device_types.view', 'dashboard/index');
-    requireCan('reports.export', 'assets/index&view=catalog');
+    requireCan('reports.export', 'assets/index', ['view' => 'catalog']);
     $this->syncSpecCatalog();
     $filters = $this->catalogFiltersFromRequest();
     $allSpecs = $this->loadSpecs('');
@@ -2689,7 +2687,7 @@ class AssetsController extends Controller
   public function specSave()
   {
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
-    requireCan($id > 0 ? 'device_types.edit' : 'device_types.create', 'assets/index&view=catalog');
+    requireCan($id > 0 ? 'device_types.edit' : 'device_types.create', 'assets/index', ['view' => 'catalog']);
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect(url('assets/index', ['view' => 'catalog']));
@@ -2743,7 +2741,7 @@ class AssetsController extends Controller
 
   public function specDelete()
   {
-    requireCan('device_types.delete', 'assets/index&view=catalog');
+    requireCan('device_types.delete', 'assets/index', ['view' => 'catalog']);
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect(url('assets/index', ['view' => 'catalog']));
@@ -2785,7 +2783,7 @@ class AssetsController extends Controller
   /** دمج بطاقات كتالوج متشابهة (أو مختارة يدوياً) في بطاقة باقية */
   public function specMerge()
   {
-    requireCan('device_types.edit', 'assets/index&view=catalog');
+    requireCan('device_types.edit', 'assets/index', ['view' => 'catalog']);
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       redirect(url('assets/index', ['view' => 'catalog']));
       return;

@@ -6,11 +6,7 @@
   $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
   $link = function (array $item, array $extra = []) use ($h): string {
       $params = array_merge($item['params'] ?? [], $extra);
-      $url = url($item['route'] ?? 'dashboard/index');
-      if ($params !== []) {
-          $url .= '&' . http_build_query($params);
-      }
-      return $h($url);
+      return $h(url($item['route'] ?? 'dashboard/index', $params));
   };
 ?>
 

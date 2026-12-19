@@ -141,8 +141,8 @@ foreach ($catalogParamMap as $param => $key) {
   $v = (string)($catalogFilters[$key] ?? '');
   if ($v !== '' && !($key === 'sort' && $v === 'name')) $specPrintParams[$param] = $v;
 }
-$specPrintHref = url('assets/spec_print') . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
-$specExportHref = url('assets/spec_export') . (!empty($specPrintParams) ? '&' . http_build_query($specPrintParams) : '');
+$specPrintHref = url('assets/spec_print', $specPrintParams);
+$specExportHref = url('assets/spec_export', $specPrintParams);
 $specColumns    = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
 // زر «التفاصيل» اللي يفتح تفاصيل الصف/البطاقة بنفس الصفحة
 $expandToggleHtml = function (string $targetId) {
@@ -336,7 +336,7 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
 // رابط تصدير CSV (يحافظ على الفلاتر)
 $q2 = $_GET ?? [];
 unset($q2['page']);
-$exportHref = url('assets/exportcsv') . (!empty($q2) ? '&' . http_build_query($q2) : '');
+$exportHref = url('assets/exportcsv', $q2);
 
 $statusOptions = [
   'Active'   => t('assets_status_active'),
@@ -504,7 +504,7 @@ $statusOptions = [
     var data = {};
     try { data = JSON.parse((btn && btn.getAttribute('data-usage')) || '{}'); } catch (e) { data = {}; }
     var whereLink = document.getElementById('specUsageWhereLink');
-    if (whereLink) whereLink.href = url('assets/spec_distribution', ['id' => '']) + (data.id || 0);
+    if (whereLink) whereLink.href = <?= json_encode(url('assets/spec_distribution', ['id' => ''])) ?> + (data.id || 0);
     document.getElementById('specUsageTitle').textContent =
       <?= json_encode(t('specs_usage_details'), JSON_UNESCAPED_UNICODE) ?> + (data.name ? ' — ' + data.name : '');
     var deviceWord = <?= json_encode(t('specs_usage_device_word'), JSON_UNESCAPED_UNICODE) ?>;
@@ -540,19 +540,19 @@ $statusOptions = [
       data.assets || [], function (a) {
         var main = (a.tag || ('#' + a.id)) + (a.serial ? ' · ' + a.serial : '');
         var side = [a.location, a.assigned, a.duplicate ? <?= json_encode(t('vmap_asset_duplicate_badge'), JSON_UNESCAPED_UNICODE) ?> : ''].filter(Boolean).join(' · ');
-        return line(main, side, url('assets/show', ['id' => '']) + a.id);
+        return line(main, side, <?= json_encode(url('assets/show', ['id' => ''])) ?> + a.id);
       });
     section('specUsageLabs', <?= json_encode(t('specs_usage_labs_title'), JSON_UNESCAPED_UNICODE) ?>,
       data.labs || [], function (row) {
         return line((row.campus ? row.campus + ' — ' : '') + row.name,
           row.count + ' ' + deviceWord,
-          row.id ? url('labs/show', ['id' => '']) + row.id : null);
+          row.id ? <?= json_encode(url('labs/show', ['id' => ''])) ?> + row.id : null);
       });
     section('specUsageRooms', <?= json_encode(t('specs_usage_classrooms_title'), JSON_UNESCAPED_UNICODE) ?>,
       data.rooms || [], function (row) {
         return line((row.campus ? row.campus + ' — ' : '') + row.name,
           row.count + ' ' + deviceWord,
-          row.id ? url('classrooms/show', ['id' => '']) + row.id : null);
+          row.id ? <?= json_encode(url('classrooms/show', ['id' => ''])) ?> + row.id : null);
       });
     if ((data.hidden || 0) > 0) {
       var hiddenBox = document.getElementById('specUsageRooms');
@@ -653,8 +653,7 @@ $statusOptions = [
       <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
         <span class="td-muted small fw-bold"><i class="bi bi-bookmark ms-1"></i><?= t('specs_preset_title') ?>:</span>
         <?php foreach ($catalogPresets as $preset): ?>
-          <?php $presetHref = url('assets/index', ['view' => 'catalog'])
-            . (!empty($preset['params']) ? '&' . http_build_query($preset['params']) : ''); ?>
+          <?php $presetHref = url('assets/index', array_merge(['view' => 'catalog'], (array)($preset['params'] ?? []))); ?>
           <span class="d-inline-flex align-items-center gap-1">
             <a href="<?= h($presetHref) ?>" class="badgex muted text-decoration-none"
                title="<?= t('specs_preset_apply_hint') ?>"><?= h($preset['name']) ?></a>
@@ -702,8 +701,7 @@ $statusOptions = [
         $isActiveTier = (($catalogFilters['tier'] ?? '') === $tierKey);
         $chipParams = $tierBaseParams;
         if (!$isActiveTier) $chipParams['ctier'] = $tierKey;
-        $chipHref = url('assets/index', ['view' => 'catalog'])
-          . (!empty($chipParams) ? '&' . http_build_query($chipParams) : '');
+        $chipHref = url('assets/index', array_merge(['view' => 'catalog'], $chipParams));
       ?>
       <a href="<?= h($chipHref) ?>" class="badgex <?= $tierCls ?> text-decoration-none"
          <?= $isActiveTier ? 'style="outline:2px solid currentColor;outline-offset:1px"' : '' ?>

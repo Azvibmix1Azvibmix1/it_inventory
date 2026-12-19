@@ -611,7 +611,7 @@ class ReportsController extends Controller
     {
         $this->officialRememberOldInput($id);
         flash('official_msg', $message, 'alert alert-danger');
-        redirect(url('reports/official_form') . ($id > 0 ? '&id=' . $id : ''));
+        redirect(url('reports/official_form', $id > 0 ? ['id' => $id] : []));
     }
 
     /** مجلد الصور الجديد خارج public حتى لا تُفتح برابط مباشر */
@@ -964,12 +964,17 @@ class ReportsController extends Controller
             && empty($_POST) && empty($_FILES)) {
             flash('official_msg', t('official_post_too_large', ['limit' => $limits['post_max_label']]), 'alert alert-danger');
             $backUrl = url('reports/official_form');
-            $refererQuery = parse_url((string)($_SERVER['HTTP_REFERER'] ?? ''), PHP_URL_QUERY);
+            $referer = (string)($_SERVER['HTTP_REFERER'] ?? '');
+            $refererQuery = parse_url($referer, PHP_URL_QUERY);
+            $refererPath = (string)(parse_url($referer, PHP_URL_PATH) ?? '');
             if (is_string($refererQuery)) {
                 parse_str($refererQuery, $refererParams);
-                if (($refererParams['page'] ?? '') === 'reports/official_form') {
+                // الرابط النظيف ما فيه page=، فنتحقق من آخر المسار أيضاً
+                $fromForm = ($refererParams['page'] ?? '') === 'reports/official_form'
+                    || str_ends_with(rtrim($refererPath, '/'), '/reports/official_form');
+                if ($fromForm) {
                     $backId = (int)($refererParams['id'] ?? 0);
-                    $backUrl .= $backId > 0 ? '&id=' . $backId : '';
+                    $backUrl = url('reports/official_form', $backId > 0 ? ['id' => $backId] : []);
                 }
             }
             redirect($backUrl);
@@ -977,7 +982,7 @@ class ReportsController extends Controller
         }
 
         $id = (int)($_POST['id'] ?? 0);
-        $formUrl = url('reports/official_form') . ($id > 0 ? '&id=' . $id : '');
+        $formUrl = url('reports/official_form', $id > 0 ? ['id' => $id] : []);
         if (function_exists('verify_csrf')) {
             verify_csrf($formUrl);
         }
