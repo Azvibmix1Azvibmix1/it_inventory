@@ -207,12 +207,23 @@ class NotificationCenter
                         ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
                     )),
                 ]) : '';
+            // نطاق شخصي (محاضر/موظف): تنبيهات بلاغاته بس، مو عناوين بلاغات غيره
+            $ownScope = '';
+            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+            if ($allowedLocs === []) {
+                $binds[':own_uid'] = (int)($_SESSION['user_id'] ?? 0);
+                $ownCols = array_values(array_intersect(
+                    ['created_by', 'requested_for_user_id', 'assigned_to'], $cols));
+                $ownScope = $ownCols === [] ? ' AND 1=0 '
+                    : ' AND (' . implode(' OR ', array_map(
+                        fn($c) => "t.`{$c}` = :own_uid", $ownCols)) . ') ';
+            }
             $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status, {$selectPrio}, t.created_at,
                                      TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours
                               FROM tickets t
                               WHERE LOWER(COALESCE(t.status, '')) IN ('open', 'new', 'pending', 'in_progress', 'in progress', 'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل')
                                 AND TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :warn_h
-                                {$departmentScope}
+                                {$departmentScope} {$ownScope}
                               ORDER BY elapsed_hours DESC
                               LIMIT 100");
             foreach ($binds as $k => $v) {

@@ -76,6 +76,13 @@ if (!function_exists('helpProfile')) {
         if ($can('labs.view') && !$can('classrooms.view')) {
             return 'labs';
         }
+        // محاضر/دكتور: بلاغات + عرض معامل وقاعات بدون تعديل/تقارير
+        if ($can('tickets.view') && $can('tickets.create')
+            && $can('labs.view') && $can('classrooms.view')
+            && !$can('tickets.edit') && !$can('assets.view')
+            && !$can('reports.view') && !$can('spare_parts.view')) {
+            return 'lecturer';
+        }
         return 'general';
     }
 }
@@ -90,11 +97,12 @@ if (!function_exists('helpSectionDefinitions')) {
         return [
             'general'       => ['icon' => 'bi-house', 'route' => 'dashboard/index'],
             'classrooms'    => ['icon' => 'bi-door-open', 'can' => ['classrooms.view'], 'route' => 'classrooms/index'],
-            'beneficiaries' => ['icon' => 'bi-person-heart', 'can' => ['users.view'], 'can_all' => ['tickets.view', 'classrooms.view'], 'route' => 'beneficiaries/index'],
+            'beneficiaries' => ['icon' => 'bi-person-heart', 'can' => ['users.view'], 'can_all' => ['tickets.view', 'classrooms.edit'], 'route' => 'beneficiaries/index'],
             'labs'          => ['icon' => 'bi-pc-display', 'can' => ['labs.view'], 'route' => 'labs/index'],
             'device_types'  => ['icon' => 'bi-collection', 'can' => ['device_types.view'], 'route' => 'assets/index', 'params' => ['view' => 'catalog']],
-            'inspections'   => ['icon' => 'bi-clipboard2-check', 'can' => ['labs.view', 'classrooms.view'], 'route' => 'inspections/index'],
+            'inspections'   => ['icon' => 'bi-clipboard2-check', 'can' => ['labs.edit', 'classrooms.edit'], 'route' => 'inspections/index'],
             'tickets'       => ['icon' => 'bi-ticket-perforated', 'can' => ['tickets.view'], 'route' => 'tickets/index'],
+            'bookings'      => ['icon' => 'bi-calendar-week', 'can' => ['labs.view', 'classrooms.view'], 'route' => 'bookings/index'],
             'assets'        => ['icon' => 'bi-grid', 'can' => ['assets.view'], 'route' => 'assets/index'],
             'spare_parts'   => ['icon' => 'bi-tools', 'can' => ['spare_parts.view'], 'route' => 'spare_parts/index'],
             'import'        => ['icon' => 'bi-file-earmark-spreadsheet', 'can' => ['import.view'], 'route' => 'import/assets'],
@@ -146,6 +154,8 @@ if (!function_exists('helpTaskDefinitions')) {
             'settings_tune'   => ['can' => ['settings.edit'], 'route' => 'settings/index'],
             'official_report' => ['can' => ['reports.create'], 'route' => 'reports/official'],
             'backup'          => ['can' => ['settings.backup'], 'route' => 'settings/index'],
+            // محاضر / حجوزات
+            'booking_create'  => ['can' => ['labs.view', 'classrooms.view'], 'route' => 'bookings/index'],
             // عام
             'ticket_open'     => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
             'ticket_track'    => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
@@ -165,7 +175,7 @@ if (!function_exists('helpFaqDefinitions')) {
             'other_dept'     => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
             'census_import'  => ['can' => ['labs.create'], 'route' => 'labs/index'],
             'ticket_open'    => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
-            'tour'           => ['can' => ['labs.view', 'classrooms.view'], 'route' => 'inspections/index'],
+            'tour'           => ['can' => ['labs.edit', 'classrooms.edit'], 'route' => 'inspections/index'],
             'ticket_print'   => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
             'followup_badge' => ['can' => ['tickets.view'], 'route' => 'tickets/index', 'params' => ['followup' => '1']],
             'readiness'      => ['can' => ['classrooms.view'], 'route' => 'classrooms/index'],
@@ -202,6 +212,10 @@ if (!function_exists('helpProfileOrder')) {
             'admin' => [
                 'sections' => ['users', 'roles', 'settings', 'reports', 'actions', 'tickets', 'labs', 'classrooms', 'assets', 'general'],
                 'tasks'    => ['user_add', 'role_perms', 'settings_tune', 'official_report', 'backup'],
+            ],
+            'lecturer' => [
+                'sections' => ['bookings', 'tickets', 'labs', 'classrooms', 'general'],
+                'tasks'    => ['booking_create', 'ticket_open', 'ticket_track', 'profile_prefs', 'tour_replay'],
             ],
             'general' => [
                 'sections' => ['general', 'tickets', 'assets', 'device_types'],

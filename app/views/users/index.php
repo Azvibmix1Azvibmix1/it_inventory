@@ -24,6 +24,7 @@ $roleLabels = [
   'manager'       => t('users_role_manager_it'),
   'labs_manager'       => t('users_role_labs_manager'),
   'classrooms_manager' => t('users_role_classrooms_manager'),
+  'lecturer'       => t('users_role_lecturer'),
   'technician'    => t('users_role_technician'),
   'storekeeper'   => t('users_role_storekeeper'),
   'stock_auditor' => t('users_role_stock_auditor'),

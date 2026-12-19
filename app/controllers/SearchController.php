@@ -546,6 +546,7 @@ class SearchController extends Controller
                 'manager'       => 'مدير تقنية',
                 'labs_manager'       => 'مسؤول معامل',
                 'classrooms_manager' => 'مسؤول قاعات',
+                'lecturer'       => 'محاضر / دكتور',
                 'technician'    => 'فني دعم',
                 'storekeeper'   => 'أمين مخزن',
                 'stock_auditor' => 'مسؤول جرد',

@@ -51,6 +51,10 @@ class ArchiveController extends Controller
 
     private function canSeeArchive(): bool
     {
+        // المحاضر/الدكتور: بلاغاته وحجوزاته بس، بدون أرشيف
+        if (function_exists('isLecturer') && isLecturer()) {
+            return false;
+        }
         foreach (['reports.view', 'tickets.view', 'labs.view', 'classrooms.view', 'assets.view', 'users.view'] as $p) {
             if ($this->can($p)) {
                 return true;

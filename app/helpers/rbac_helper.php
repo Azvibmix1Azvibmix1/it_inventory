@@ -12,6 +12,14 @@ if (!function_exists('normalizedUserRole')) {
     }
 }
 
+if (!function_exists('isLecturer')) {
+    /** دور المحاضر/الدكتور: بلاغات وحجوزات شخصية بس */
+    function isLecturer(): bool
+    {
+        return normalizedUserRole() === 'lecturer';
+    }
+}
+
 if (!function_exists('isSuperAdmin')) {
     function isSuperAdmin(): bool
     {
