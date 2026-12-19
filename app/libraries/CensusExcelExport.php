@@ -149,7 +149,7 @@ class CensusExcelExport
      * PhpSpreadsheet إن وُجدت vendor، وإلا الكاتب الأصلي XlsxWriter،
      * ويعيد null إن تعذّر الاثنان (لا zip) فيسقط المستدعي إلى CSV.
      *
-     * @param array<int,array{name:string,rows:array,widths?:array,filter?:bool}> $sheets
+     * @param array<int,array{name:string,rows:array,widths?:array,filter?:bool,header_row?:int}> $sheets
      */
     public static function buildXlsx(array $sheets): ?string
     {
@@ -212,10 +212,12 @@ class CensusExcelExport
                         );
                     }
                 }
-                $colCount = count($rows[0] ?? []);
+                $headerRow = isset($sh['header_row']) ? (int)$sh['header_row'] : 1;
+                $headerRow = max(0, min($headerRow, max(1, count($rows))));
+                $colCount = $headerRow > 0 ? count($rows[$headerRow - 1] ?? []) : 0;
                 if ($colCount > 0) {
                     $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colCount);
-                    $head = $sheet->getStyle('A1:' . $lastCol . '1');
+                    $head = $sheet->getStyle('A' . $headerRow . ':' . $lastCol . $headerRow);
                     $head->getFont()->setBold(true);
                     $head->getFill()
                         ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
@@ -224,10 +226,10 @@ class CensusExcelExport
                         ->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER)
                         ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
                         ->setWrapText(true);
-                    $sheet->getRowDimension(1)->setRowHeight(30);
-                    $sheet->freezePane('A2');
-                    if (($sh['filter'] ?? true) !== false && count($rows) > 1) {
-                        $sheet->setAutoFilter('A1:' . $lastCol . count($rows));
+                    $sheet->getRowDimension($headerRow)->setRowHeight(30);
+                    $sheet->freezePane('A' . ($headerRow + 1));
+                    if (($sh['filter'] ?? true) !== false && count($rows) > $headerRow) {
+                        $sheet->setAutoFilter('A' . $headerRow . ':' . $lastCol . count($rows));
                     }
                 }
                 foreach ((array)($sh['widths'] ?? []) as $i => $w) {

@@ -1,8 +1,11 @@
 <?php require APPROOT . '/views/inc/header.php'; ?>
 <style>
+  @page { size: A4 portrait; margin: 10mm; }
   @media print {
     .no-print, .no-print * { display:none !important; }
     body { background:#fff !important; }
+    .sheet { padding: 0 !important; }
+    .label { break-inside: avoid; page-break-inside: avoid; }
   }
 
   .sheet {

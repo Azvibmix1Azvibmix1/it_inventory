@@ -651,12 +651,8 @@ class ClassroomsController extends Controller
             ];
         }
 
-        if (!class_exists('XlsxWriter') && defined('APPROOT')
-            && is_file(APPROOT . '/libraries/XlsxWriter.php')) {
-            require_once APPROOT . '/libraries/XlsxWriter.php';
-        }
         $rtl = !function_exists('currentLang') || currentLang() === 'ar';
-        $xlsx = class_exists('XlsxWriter') ? XlsxWriter::buildSheets($sheets, $rtl) : null;
+        $xlsx = ExcelExport::build($sheets, $rtl);
 
         $itemsCount = 0;
         foreach ($rows as $r) {
@@ -666,16 +662,7 @@ class ClassroomsController extends Controller
             'صدّر القاعات الدراسية ' . ($xlsx !== null ? 'Excel' : 'CSV') . " — {$itemsCount} عنصر");
 
         if ($xlsx !== null) {
-            while (ob_get_level() > 0) {
-                ob_end_clean();
-            }
-            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            header('Content-Disposition: attachment; filename="classrooms_' . date('Y-m-d_His') . '.xlsx"');
-            header('Content-Length: ' . strlen($xlsx));
-            header('Pragma: no-cache');
-            header('Expires: 0');
-            echo $xlsx;
-            exit;
+            ExcelExport::send($xlsx, $sheets, 'classrooms_' . date('Y-m-d_His'));
         }
         $this->sendCsv($rows);
     }
@@ -692,27 +679,11 @@ class ClassroomsController extends Controller
 
     private function sendCsv(array $rows): void
     {
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="classrooms_' . date('Y-m-d') . '.csv"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, $this->exportHeaders(), ',', '"', '');
+        $csvRows = [$this->exportHeaders()];
         foreach ($rows as $r) {
-            $row = $this->exportRow($r);
-            // حماية من حقن الصيغ عند فتح CSV في Excel
-            $row = array_map(function ($v) {
-                return (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0]))
-                    ? "'" . $v : $v;
-            }, $row);
-            fputcsv($out, $row, ',', '"', '');
+            $csvRows[] = $this->exportRow($r);
         }
-        fclose($out);
-        exit;
+        ExcelExport::sendCsv($csvRows, 'classrooms_' . date('Y-m-d'));
     }
 
     /** كشف طباعة رسمي A4 للقاعات حسب الفلاتر الحالية */

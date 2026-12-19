@@ -2165,7 +2165,7 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
 }
 
 /* ===== تثبيت شريط الأيقونات اليمين وبداية المحتوى تحت الهيدر ===== */
-@media (min-width: 992px) {
+@media screen and (min-width: 992px) {
   .app-shell > .app-rail {
     display: flex !important;
     flex: 0 0 68px !important;
@@ -3183,7 +3183,7 @@ body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
 .activity-timeline-compact .activity-item { padding: 7px 0; border-bottom: 1px solid var(--border); }
 .activity-timeline-compact .activity-item::before { display: none; }
 .activity-timeline-compact .activity-dot { width: 34px; height: 34px; font-size: .95rem; }
-@media (min-width: 768px) {
+@media screen and (min-width: 768px) {
   .activity-timeline-compact { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 576px) {
@@ -3374,7 +3374,7 @@ main.site-content, .page-wrap {
   visibility: visible !important;
   opacity: 1 !important;
 }
-@media (min-width: 992px) {
+@media screen and (min-width: 992px) {
   body.sb-open .backdrop {
     opacity: 0 !important;
     pointer-events: none !important;
@@ -3390,7 +3390,7 @@ main.site-content, .page-wrap {
   opacity: 1 !important;
   transform: none !important;
 }
-@media (min-width: 992px) {
+@media screen and (min-width: 992px) {
   .backdrop { display: none !important; pointer-events: none !important; }
 }
 
@@ -3788,7 +3788,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible,
    على الشاشات الواسعة حاوية الجدول لها سقف ارتفاع فالرأس
    يثبت فعلًا؛ بالجوال يبقى التمرير الأفقي والعمود الأول
    الثابت مثل ما هم بدون حبس تمرير عمودي داخل بطاقة. */
-@media (min-width: 992px) {
+@media screen and (min-width: 992px) {
   .table-responsive {
     max-height: calc(100dvh - 240px);
     overflow: auto;
@@ -4262,4 +4262,136 @@ body.tickets-focus-mode main.site-content {
 }
 @media print {
   .stocktake-action-bar, .stocktake-tools { display: none !important; }
+}
+
+/* =========================================================
+   طباعة القوائم داخل هيكل الموقع (قطع غيار وأي قائمة ثانية):
+   A4 عرضي، بلا شريط أيقونات/قائمة جانبية/شريط علوي/أزرار،
+   جدول بعرض الصفحة بدون قص يمين أو يسار، ورأس جدول يتكرر
+   بكل صفحة. صفحات الطباعة المستقلة (خطاب رسمي، بلاغ ورقي،
+   حصر، جولة...) لها CSS خاص ولا تحمل هذا الملف.
+   ========================================================= */
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+@media print {
+  /* ألوان فاتحة دائماً حتى لو الواجهة بالوضع الليلي */
+  :root, [data-theme="dark"], body.theme-dark {
+    --bg: #FFFFFF;
+    --card: #FFFFFF;
+    --surface-sub: #F3F6FA;
+    --text: #111827;
+    --muted: #556274;
+    --icon: #475467;
+    --border: #D7DDE6;
+    --border-strong: #B9C4D4;
+    --active-bg: #EEF2F7;
+    --hover-bg: #F8FAFC;
+    --shadow: none;
+    --shadow2: none;
+    --sb-offset: 0px;
+  }
+  html, body {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* إخفاء هيكل الموقع وأدوات الشاشة — بخصوصية أعلى من قواعد
+     الشاشة الواسعة حتى لا يظهر شريط الأيقونات بالطباعة */
+  body .app-shell > .app-rail,
+  body .app-shell > .app-panel,
+  body aside.app-rail,
+  body aside.app-panel,
+  .app-topbar, .app-footer, .backdrop, #sbBackdrop,
+  .preview-banner, #announcementBar, #idleWarning,
+  .auth-standalone-bar,
+  .no-print, .page-actions, .pagination,
+  .modal, .modal-backdrop, .dropdown-menu,
+  .flash-toast-stack, .guided-tour-blocker,
+  .guided-tour-spotlight, .guided-tour-tooltip,
+  form.filters, .filters,
+  .btn, button {
+    display: none !important;
+  }
+  /* المحتوى بعرض الصفحة كامل بدون إزاحة القائمة الجانبية */
+  .app-shell {
+    display: block !important;
+    min-height: 0 !important;
+    width: auto !important;
+  }
+  body .app-shell > .app-content,
+  .app-content {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+  }
+  body .app-shell main.site-content,
+  main.site-content,
+  .container, .container-fluid,
+  .page-wrap {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+  .page-head { margin-bottom: 10px !important; }
+  .page-title { font-size: 18pt !important; color: #111827 !important; }
+  .page-sub { color: #556274 !important; }
+  body .card, body .cardx {
+    break-inside: auto;
+    background: #FFFFFF !important;
+    border-color: #D7DDE6 !important;
+    box-shadow: none !important;
+  }
+  .cardx-body, .card-body { padding: 8px 0 !important; }
+  .card-header { padding: 6px 0 !important; background: #FFFFFF !important; }
+  a { color: #111827 !important; text-decoration: none !important; }
+
+  /* الجداول: عرض الصفحة، نص يلتف، رأس يتكرر، صف لا ينقسم */
+  .table-responsive {
+    overflow: visible !important;
+    max-height: none !important;
+    width: 100% !important;
+  }
+  table, .table, .tablex {
+    width: 100% !important;
+    max-width: 100% !important;
+    font-size: 9.5pt !important;
+  }
+  thead { display: table-header-group !important; }
+  tfoot { display: table-footer-group !important; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  .table thead th, .tablex thead th, thead th {
+    position: static !important;
+    background: #EEF2F7 !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+  }
+  .table th, .table td,
+  .tablex th, .tablex td,
+  th, td {
+    padding: 5px 6px !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    vertical-align: top !important;
+    color: #111827 !important;
+  }
+  .text-nowrap { white-space: normal !important; }
+  .td-muted, .text-muted { color: #556274 !important; }
+
+  /* قطع الغيار: الجدول دائماً بالطباعة وعمود المخزون بلا عرض أدنى يقص */
+  #spareCardsWrap, .spare-alerts, .spare-view-toggle { display: none !important; }
+  #spareTableWrap { display: block !important; }
+  #spareTableWrap table { font-size: 9pt !important; }
+  .spare-col-stock { min-width: 0 !important; width: 13% !important; }
+  .spare-stock-bar { border: 1px solid #D7DDE6; }
 }

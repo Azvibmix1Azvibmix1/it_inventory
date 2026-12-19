@@ -19,9 +19,15 @@ function h($v){ return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
     th{ background:#f3f4f6; font-weight:800; }
     .ltr{ direction:ltr; unicode-bidi: plaintext; text-align:left; font-family: Consolas, monospace; white-space:nowrap; }
     .muted{ color:#6b7280; }
+    @page{ size: A4 landscape; margin: 10mm; }
     @media print{
       .no-print{ display:none !important; }
       body{ margin: 0; }
+      table{ width:100%; table-layout:fixed; }
+      thead{ display: table-header-group; }
+      tr{ break-inside: avoid; page-break-inside: avoid; }
+      th, td{ padding:5px 6px; font-size:10.5pt; overflow-wrap:anywhere; }
+      .ltr{ white-space:normal; }
       th{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>

@@ -825,7 +825,7 @@ try {
     exit;
   }
 
-  // SpareParts Export CSV (Excel)
+  // SpareParts Export Excel (XLSX, CSV fallback)
   if (in_array($routeKey, ['spareparts/export', 'spare_parts/export'], true)) {
     if (class_exists('SparePartsController')) {
       (new SparePartsController())->exportExcel();

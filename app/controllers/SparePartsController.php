@@ -307,7 +307,7 @@ class SparePartsController extends Controller
 
     // ====== PAGINATION ======
     $perPage = $allRows ? max(1, count($parts)) : 10;
-    $pageNum = (int)($_GET['p'] ?? 1);
+    $pageNum = $allRows ? 1 : (int)($_GET['p'] ?? 1);
     if ($pageNum < 1) {
       $pageNum = 1;
     }
@@ -374,52 +374,66 @@ class SparePartsController extends Controller
       requirePermission('reports.export', 'spareparts/index');
     }
 
+    // كل الصفوف المطابقة للفلاتر الحالية وضمن نطاق مواقع المستخدم
     $data  = $this->buildPartsData(true);
     $parts = $data['parts'] ?? [];
 
-    if (class_exists('ActionLog')) {
-      ActionLog::record([
-        'module'      => 'spare_parts',
-        'action_type' => 'update',
-        'item_id'     => 0,
-        'item_name'   => 'تصدير قطع الغيار (CSV)',
-        'location_id' => !empty($data['filters']['location_id']) ? (int)$data['filters']['location_id'] : null,
-        'note'        => 'صدّرنا ملف CSV فيه (' . count($parts) . ') قطعة',
-      ]);
-    }
-
-    $filename = 'spare_parts_' . date('Ymd') . '.csv';
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="' . $filename . '"');
-    header('Pragma: no-cache');
-    header('Expires: 0');
-
-    $out = fopen('php://output', 'w');
-    fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['اسم القطعة', 'رقم القطعة', 'التصنيف', 'المواصفات', 'الكمية', 'الحد الأدنى', 'الموقع', 'الحالة'], ';', '"', '');
-
+    $rows = [[
+      t('parts_name'), t('parts_export_pn'), t('parts_category'),
+      t('parts_export_specs'), t('parts_qty'), t('parts_min_level'),
+      t('parts_location'), t('parts_status'),
+    ]];
     foreach ($parts as $part) {
       $qty = (int)($part->quantity ?? 0);
       $min = (int)($part->min_quantity ?? 0);
-      $status = $qty <= 0 ? 'نافذ' : ($qty <= $min ? 'منخفض' : 'متوفر');
-      $locName = (string)($part->location_name_ar ?? ($part->location_name ?? ''));
+      $status = $qty <= 0
+        ? t('parts_status_out_label')
+        : ($qty <= $min ? t('parts_status_low_label') : t('parts_status_ok'));
+      $isAr = !function_exists('currentLang') || currentLang() === 'ar';
+      $locName = trim((string)($isAr
+        ? ($part->location_name_ar ?? ($part->location_name_en ?? ''))
+        : ($part->location_name_en ?? ($part->location_name_ar ?? ''))));
       if ($locName === '' && !empty($part->location_id)) {
         $locName = (string)($this->resolveLocationName((int)$part->location_id) ?? '');
       }
-      fputcsv($out, csv_safe_row([
-        $part->name ?? '',
-        $part->part_number ?? '',
+      $rows[] = [
+        (string)($part->name ?? ''),
+        (string)($part->part_number ?? ''),
         t('parts_cat_' . (string)($part->category_key ?? 'other')),
         (string)($part->specs_summary ?? ''),
         $qty,
         $min,
         $locName,
         $status,
-      ]), ';', '"', '');
+      ];
     }
 
-    fclose($out);
-    exit;
+    $sheets = [[
+      'name'   => t('parts_title'),
+      'rows'   => $rows,
+      'widths' => [28, 18, 16, 30, 12, 14, 28, 14],
+    ]];
+    $rtl  = !function_exists('currentLang') || currentLang() === 'ar';
+    $xlsx = ExcelExport::build($sheets, $rtl);
+
+    if (class_exists('ActionLog')) {
+      try {
+        ActionLog::record([
+          'module'      => 'spare_parts',
+          'action_type' => 'export',
+          'item_id'     => 0,
+          'item_name'   => t('parts_title'),
+          'location_id' => !empty($data['filters']['location_id']) ? (int)$data['filters']['location_id'] : null,
+          'note'        => t('parts_export_log', [
+            'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+            'count'  => count($parts),
+          ]),
+        ]);
+      } catch (Throwable $e) {
+      }
+    }
+
+    ExcelExport::send($xlsx, $sheets, 'spare_parts_' . date('Y-m-d'), $rows);
   }
 
   public function show($id = null)

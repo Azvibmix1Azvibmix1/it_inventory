@@ -27,7 +27,7 @@ class XlsxWriter
      * يبني ملف xlsx متعدد الأوراق ويعيد محتواه الثنائي.
      * أسماء الأوراق تُنظَّف (<=31 حرفاً، بدون رموز ممنوعة) وتُجعَل فريدة.
      *
-     * @param array<int,array{name:string,rows:array,widths?:array}> $sheets
+     * @param array<int,array{name:string,rows:array,widths?:array,filter?:bool,header_row?:int}> $sheets
      */
     public static function buildSheets(array $sheets, bool $rtl = false): ?string
     {
@@ -60,7 +60,8 @@ class XlsxWriter
                         is_array($sh['rows'] ?? null) ? $sh['rows'] : [],
                         is_array($sh['widths'] ?? null) ? $sh['widths'] : [],
                         $rtl,
-                        ($sh['filter'] ?? true) !== false
+                        ($sh['filter'] ?? true) !== false,
+                        isset($sh['header_row']) ? (int)$sh['header_row'] : 1
                     )
                 );
             }
@@ -140,7 +141,7 @@ class XlsxWriter
         return $s;
     }
 
-    private static function sheetXml(array $rows, array $widths, bool $rtl, bool $autoFilter = true): string
+    private static function sheetXml(array $rows, array $widths, bool $rtl, bool $autoFilter = true, int $headerRow = 1): string
     {
         $colCount = 0;
         foreach ($rows as $r) {
@@ -149,12 +150,19 @@ class XlsxWriter
         $lastCol = $colCount > 0 ? self::colLetter($colCount - 1) : 'A';
         $lastRow = max(1, count($rows));
 
+        $headerRow = max(0, min($headerRow, max(1, count($rows))));
         $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n"
             . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
             . '<sheetViews><sheetView workbookViewId="0"'
-            . ($rtl ? ' rightToLeft="1"' : '')
-            . '><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
-            . '<selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'
+            . ($rtl ? ' rightToLeft="1"' : '') . '>';
+        if ($headerRow > 0) {
+            // تجميد ما فوق صف العناوين والعناوين نفسها
+            $xml .= '<pane ySplit="' . $headerRow . '" topLeftCell="A' . ($headerRow + 1)
+                . '" activePane="bottomLeft" state="frozen"/>'
+                . '<selection pane="bottomLeft" activeCell="A' . ($headerRow + 1)
+                . '" sqref="A' . ($headerRow + 1) . '"/>';
+        }
+        $xml .= '</sheetView></sheetViews>'
             . '<sheetFormatPr defaultRowHeight="15"/>';
 
         if ($widths !== []) {
@@ -169,12 +177,12 @@ class XlsxWriter
         $xml .= '<sheetData>';
         foreach (array_values($rows) as $ri => $row) {
             $rowNum = $ri + 1;
-            $xml .= $ri === 0
-                ? '<row r="1" ht="30" customHeight="1">'
+            $xml .= ($headerRow > 0 && $rowNum === $headerRow)
+                ? '<row r="' . $rowNum . '" ht="30" customHeight="1">'
                 : '<row r="' . $rowNum . '">';
             foreach (array_values((array)$row) as $ci => $val) {
                 $ref = self::colLetter($ci) . $rowNum;
-                $style = $ri === 0 ? ' s="1"' : '';
+                $style = ($headerRow > 0 && $rowNum === $headerRow) ? ' s="1"' : '';
                 if ($val === null || $val === '') {
                     continue;
                 }
@@ -188,8 +196,8 @@ class XlsxWriter
             $xml .= '</row>';
         }
         $xml .= '</sheetData>';
-        if ($autoFilter && $colCount > 0 && $lastRow > 1) {
-            $xml .= '<autoFilter ref="A1:' . $lastCol . $lastRow . '"/>';
+        if ($autoFilter && $headerRow > 0 && $colCount > 0 && $lastRow > $headerRow) {
+            $xml .= '<autoFilter ref="A' . $headerRow . ':' . $lastCol . $lastRow . '"/>';
         }
         $xml .= '</worksheet>';
         return $xml;
