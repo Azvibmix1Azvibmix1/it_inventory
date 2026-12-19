@@ -58,9 +58,12 @@ if (!function_exists('spareCategoryLabel')) {
       'network'     => 'parts_cat_network',
       'screen'      => 'parts_cat_screen',
       'cables'      => 'parts_cat_cables',
-      'peripherals' => 'parts_cat_peripherals',
-      'components'  => 'parts_cat_components',
-      'consumables' => 'parts_cat_consumables',
+      'accessories' => 'parts_cat_accessories',
+      'internal'    => 'parts_cat_internal',
+      'consumable'  => 'parts_cat_consumable',
+      'peripherals' => 'parts_cat_accessories',
+      'components'  => 'parts_cat_internal',
+      'consumables' => 'parts_cat_consumable',
       'other'       => 'parts_cat_other',
     ];
     return t($map[$key] ?? 'parts_cat_other');
@@ -72,8 +75,10 @@ if (!function_exists('spareCategoryIcon')) {
     $map = [
       'memory' => 'bi-memory', 'storage' => 'bi-device-hdd', 'power' => 'bi-plug',
       'network' => 'bi-diagram-3', 'screen' => 'bi-display', 'cables' => 'bi-usb-plug',
+      'accessories' => 'bi-mouse', 'internal' => 'bi-cpu',
+      'consumable' => 'bi-droplet', 'other' => 'bi-box-seam',
       'peripherals' => 'bi-mouse', 'components' => 'bi-cpu',
-      'consumables' => 'bi-droplet', 'other' => 'bi-box-seam',
+      'consumables' => 'bi-droplet',
     ];
     return $map[$key] ?? 'bi-box-seam';
   }
@@ -140,6 +145,7 @@ if (!function_exists('sparePartMeta')) {
       'barPct' => $barPct, 'minPct' => $minPct, 'levelLbl' => $levelLbl,
       'lastText' => $lastText,
       'catKey' => (string)($part->category_key ?? 'other'),
+      'specsSummary' => (string)($part->specs_summary ?? ''),
     ];
   }
 }
@@ -435,6 +441,9 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                     <div class="td-muted small">
                       <span dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></span>
                       · <?= h(spareCategoryLabel($m['catKey'])) ?>
+                      <?php if ($m['specsSummary'] !== ''): ?>
+                        <span class="spare-spec-summary" dir="auto">· <?= h($m['specsSummary']) ?></span>
+                      <?php endif; ?>
                     </div>
                   </div>
                 </div>
@@ -535,9 +544,14 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                     <div class="fw-bold"><a class="text-decoration-none text-reset" href="<?= url('spareparts/show', ['id' => (int)($part->id ?? 0)]) ?>"><?= h($part->name ?? '—') ?></a></div>
                     <div class="td-muted small text-nowrap" dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></div>
                   </td>
-                  <td class="text-nowrap">
-                    <i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?> text-primary"></i>
-                    <?= h(spareCategoryLabel($m['catKey'])) ?>
+                  <td>
+                    <div class="text-nowrap">
+                      <i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?> text-primary"></i>
+                      <?= h(spareCategoryLabel($m['catKey'])) ?>
+                    </div>
+                    <?php if ($m['specsSummary'] !== ''): ?>
+                      <div class="td-muted small spare-spec-summary" dir="auto"><?= h($m['specsSummary']) ?></div>
+                    <?php endif; ?>
                   </td>
                   <td class="text-nowrap" dir="ltr">
                     <span class="fw-bold"><?= $m['qty'] ?></span>

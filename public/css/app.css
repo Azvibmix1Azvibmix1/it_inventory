@@ -4147,3 +4147,12 @@ body.tickets-focus-mode main.site-content {
 @media print {
   .spare-detail-tabs { display: none !important; }
 }
+
+/* حقول مواصفات قطعة الغيار حسب التصنيف */
+.spare-spec-fields {
+  border: 1px solid var(--border); border-radius: var(--radius, 14px);
+  padding: 14px; background: var(--surface-sub, rgba(148, 163, 184, .08));
+}
+.spare-spec-fields .form-control { min-height: 44px; }
+.spare-spec-fields [hidden], #spareSpecsWrap[hidden] { display: none !important; }
+.spare-spec-summary { font-weight: 700; overflow-wrap: anywhere; }

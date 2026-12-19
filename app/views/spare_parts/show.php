@@ -18,9 +18,12 @@ if (!function_exists('spareCategoryLabel')) {
       'network'     => 'parts_cat_network',
       'screen'      => 'parts_cat_screen',
       'cables'      => 'parts_cat_cables',
-      'peripherals' => 'parts_cat_peripherals',
-      'components'  => 'parts_cat_components',
-      'consumables' => 'parts_cat_consumables',
+      'accessories' => 'parts_cat_accessories',
+      'internal'    => 'parts_cat_internal',
+      'consumable'  => 'parts_cat_consumable',
+      'peripherals' => 'parts_cat_accessories',
+      'components'  => 'parts_cat_internal',
+      'consumables' => 'parts_cat_consumable',
       'other'       => 'parts_cat_other',
     ];
     return t($map[$key] ?? 'parts_cat_other');
@@ -32,8 +35,10 @@ if (!function_exists('spareCategoryIcon')) {
     $map = [
       'memory' => 'bi-memory', 'storage' => 'bi-device-hdd', 'power' => 'bi-plug',
       'network' => 'bi-diagram-3', 'screen' => 'bi-display', 'cables' => 'bi-usb-plug',
+      'accessories' => 'bi-mouse', 'internal' => 'bi-cpu',
+      'consumable' => 'bi-droplet', 'other' => 'bi-box-seam',
       'peripherals' => 'bi-mouse', 'components' => 'bi-cpu',
-      'consumables' => 'bi-droplet', 'other' => 'bi-box-seam',
+      'consumables' => 'bi-droplet',
     ];
     return $map[$key] ?? 'bi-box-seam';
   }
@@ -62,6 +67,9 @@ $locName = trim((string)($part->location_name ?? ''));
 $pn      = trim((string)($part->part_number ?? ''));
 $desc    = trim((string)($part->description ?? ''));
 $maker   = trim((string)($part->manufacturer ?? $part->brand ?? ''));
+$specsArray   = is_array($part->specs_array ?? null) ? $part->specs_array : [];
+$specsSummary = (string)($part->specs_summary ?? '');
+$specFieldDefs = class_exists('SparePart') ? (SparePart::SPEC_FIELDS[$catKey] ?? []) : [];
 
 if ($qty <= 0) {
   $stCls = 'danger'; $stLbl = t('parts_status_out_label'); $stIcon = 'bi-x-circle';
@@ -119,6 +127,9 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
       <div class="page-sub">
         <span dir="ltr"><?= h($pn !== '' ? $pn : '—') ?></span>
         · <?= h(spareCategoryLabel($catKey)) ?>
+        <?php if ($specsSummary !== ''): ?>
+          <span class="spare-spec-summary" dir="auto">· <?= h($specsSummary) ?></span>
+        <?php endif; ?>
       </div>
     </div>
 
@@ -300,6 +311,22 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
             <dd><span class="badgex <?= h($reCls) ?>"><?= h($reLbl) ?></span></dd>
           </div>
         </dl>
+
+        <div class="fw-bold mt-4 mb-2">
+          <i class="bi bi-sliders text-primary ms-1"></i> <?= t('parts_specs_title') ?>
+        </div>
+        <?php if ($specsArray !== []): ?>
+          <dl class="spare-info-grid">
+            <?php foreach ($specsArray as $specField => $specValue): ?>
+              <div>
+                <dt><?= h(isset($specFieldDefs[$specField]) ? t($specFieldDefs[$specField]['label']) : $specField) ?></dt>
+                <dd dir="auto"><?= h($specValue) ?></dd>
+              </div>
+            <?php endforeach; ?>
+          </dl>
+        <?php else: ?>
+          <p class="td-muted mb-0"><?= t('parts_specs_empty') ?></p>
+        <?php endif; ?>
 
         <div class="fw-bold mt-4 mb-2"><?= t('parts_specs_notes') ?></div>
         <?php if ($desc !== ''): ?>

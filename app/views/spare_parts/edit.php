@@ -65,6 +65,8 @@ $selectedLoc = (int)($data['location_id'] ?? 0);
                    value="<?= h($data['part_number'] ?? '') ?>">
           </div>
 
+          <?php require APPROOT . '/views/spare_parts/_category_fields.php'; ?>
+
           <div class="col-12 col-md-6">
             <label class="form-label fw-bold"><?= t('parts_location') ?></label>
             <select class="form-select select-soft" name="location_id">
