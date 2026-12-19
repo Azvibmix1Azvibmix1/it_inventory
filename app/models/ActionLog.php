@@ -187,6 +187,30 @@ class ActionLog
         return self::record($meta);
     }
 
+    /**
+     * حركات عنصر واحد (مثل بلاغ) بترتيبها الزمني، لسجل النشاط الموحد
+     * بصفحة العنصر. الحسم بمن يشوف وش عند الكنترولر، مو هنا.
+     */
+    public function getForItem(string $module, int $itemId, int $limit = 200): array
+    {
+        if ($module === '' || $itemId <= 0) return [];
+        try {
+            $this->db->query("SELECT id, module, action_type, item_id, item_name,
+                                     user_id, user_name, note, before_data, after_data, created_at
+                              FROM system_actions
+                              WHERE module = :mod AND item_id = :iid
+                              ORDER BY created_at ASC, id ASC
+                              LIMIT :limit");
+            $this->db->bind(':mod', $module);
+            $this->db->bind(':iid', $itemId);
+            $this->db->bind(':limit', max(1, min(500, $limit)));
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[ActionLog::getForItem] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function getFiltered(array $filters = [], int $limit = 150): array
     {
         try {

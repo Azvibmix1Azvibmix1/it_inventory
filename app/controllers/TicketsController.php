@@ -161,6 +161,499 @@ class TicketsController extends Controller
             && (int)($ticket->requested_for_user_id ?? 0) !== $me;
     }
 
+    /** اسم الحالة بلغة الواجهة، والقيم العربية القديمة تمر كما هي */
+    private function ticketStatusLabel(string $status): string
+    {
+        $labels = [
+            'open' => 'tickets_status_open',
+            'in progress' => 'tickets_status_in_progress',
+            'resolved' => 'tickets_status_resolved',
+            'closed' => 'tickets_status_closed',
+            'escalated' => 'tickets_status_escalated',
+        ];
+        $key = $labels[mb_strtolower(trim($status))] ?? null;
+        return $key !== null ? t($key) : trim($status);
+    }
+
+    /**
+     * بلاغات مرتبطة بهذا البلاغ (نفس مكان/جهاز/مبلّغ أو موضوع مشابه)،
+     * 6 كحد أقصى مرتبة بالأقرب. كل مرشح يعاد فحصه بـ canAccessTicket،
+     * فعزل القسم ونطاق المحاضر الشخصي ينطبقان هنا مثل صفحة البلاغ
+     * نفسه، ولا يمر للعرض إلا حقول العرض (بدون بريد/جوال/وصف).
+     */
+    private function relatedTickets($ticket): array
+    {
+        if (!$ticket || !method_exists($this->ticketModel, 'getRelatedCandidates')) {
+            return [];
+        }
+        $places = [];
+        foreach ((is_array($ticket->places ?? null) ? $ticket->places : []) as $place) {
+            $places[] = ['type' => (string)($place->place_type ?? ''), 'id' => (int)($place->place_id ?? 0)];
+        }
+        if ((int)($ticket->lab_id ?? 0) > 0) $places[] = ['type' => 'lab', 'id' => (int)$ticket->lab_id];
+        if ((int)($ticket->classroom_id ?? 0) > 0) $places[] = ['type' => 'classroom', 'id' => (int)$ticket->classroom_id];
+
+        $keywords = method_exists($this->ticketModel, 'subjectKeywords')
+            ? Ticket::subjectKeywords((string)($ticket->subject ?? '')) : [];
+        try {
+            $candidates = $this->ticketModel->getRelatedCandidates($ticket, $places, $keywords, 60);
+        } catch (Throwable $e) {
+            return [];
+        }
+
+        $myPlaceLabels = [];
+        foreach ((is_array($ticket->places ?? null) ? $ticket->places : []) as $place) {
+            $myPlaceLabels[($place->place_type ?? '') . ':' . (int)($place->place_id ?? 0)]
+                = trim((string)($place->label ?? ''));
+        }
+        foreach ($places as $place) {
+            $key = $place['type'] . ':' . $place['id'];
+            if (!isset($myPlaceLabels[$key])) $myPlaceLabels[$key] = '';
+        }
+
+        $phoneTail = static function ($raw): string {
+            $digits = (string)preg_replace('/\D+/', '', (string)$raw);
+            return strlen($digits) >= 9 ? substr($digits, -9) : '';
+        };
+        $myEmail = mb_strtolower(trim((string)($ticket->reporter_email ?? '')));
+        $myPhone = $phoneTail($ticket->reporter_phone ?? '');
+        $mySource = mb_strtolower(trim((string)($ticket->source ?? '')));
+        $keywordThreshold = count($keywords) >= 2 ? 2 : 1;
+
+        $related = [];
+        foreach ((array)$candidates as $candidate) {
+            if ((int)($candidate->id ?? 0) <= 0 || (int)$candidate->id === (int)$ticket->id) continue;
+            // الحسم الأخير: ما يظهر إلا بلاغ يقدر المستخدم يفتحه فعلاً
+            if (!$this->canAccessTicket($candidate)) continue;
+
+            $reasons = [];
+            $score = 0;
+
+            $sharedLabels = [];
+            foreach ((is_array($candidate->places ?? null) ? $candidate->places : []) as $place) {
+                $key = ($place->place_type ?? '') . ':' . (int)($place->place_id ?? 0);
+                if (array_key_exists($key, $myPlaceLabels)) {
+                    $label = trim((string)($place->label ?? '')) !== ''
+                        ? trim((string)$place->label) : $myPlaceLabels[$key];
+                    if ($label !== '') $sharedLabels[] = $label;
+                    else $sharedLabels[] = $key;
+                }
+            }
+            if ($sharedLabels === [] && (int)($candidate->lab_id ?? 0) > 0
+                && array_key_exists('lab:' . (int)$candidate->lab_id, $myPlaceLabels)) {
+                $sharedLabels[] = $myPlaceLabels['lab:' . (int)$candidate->lab_id];
+            }
+            if ($sharedLabels === [] && (int)($candidate->classroom_id ?? 0) > 0
+                && array_key_exists('classroom:' . (int)$candidate->classroom_id, $myPlaceLabels)) {
+                $sharedLabels[] = $myPlaceLabels['classroom:' . (int)$candidate->classroom_id];
+            }
+            $sharedLabels = array_values(array_unique(array_filter($sharedLabels)));
+            if ($sharedLabels !== []) {
+                $reasons[] = 'place';
+                $score += min(80, 40 * count($sharedLabels));
+            }
+
+            if ((int)($ticket->asset_id ?? 0) > 0
+                && (int)($candidate->asset_id ?? 0) === (int)$ticket->asset_id) {
+                $reasons[] = 'asset';
+                $score += 50;
+            }
+
+            $candidateSource = mb_strtolower(trim((string)($candidate->source ?? '')));
+            $sameReporter = false;
+            if ((int)($ticket->beneficiary_id ?? 0) > 0
+                && (int)($candidate->beneficiary_id ?? 0) === (int)$ticket->beneficiary_id) {
+                $sameReporter = true;
+            } elseif ($myEmail !== ''
+                && mb_strtolower(trim((string)($candidate->reporter_email ?? ''))) === $myEmail) {
+                $sameReporter = true;
+            } elseif ($myPhone !== '' && $phoneTail($candidate->reporter_phone ?? '') === $myPhone) {
+                $sameReporter = true;
+            } elseif ((int)($ticket->requested_for_user_id ?? 0) > 0
+                && (int)($candidate->requested_for_user_id ?? 0) === (int)$ticket->requested_for_user_id) {
+                $sameReporter = true;
+            } elseif ((int)($ticket->created_by ?? 0) > 0
+                && (int)($candidate->created_by ?? 0) === (int)$ticket->created_by
+                && !str_starts_with($mySource, 'qr_') && !str_starts_with($candidateSource, 'qr_')
+                && (int)($ticket->beneficiary_id ?? 0) <= 0
+                && (int)($candidate->beneficiary_id ?? 0) <= 0
+                && $myEmail === '' && trim((string)($candidate->reporter_email ?? '')) === ''
+                && $myPhone === '' && $phoneTail($candidate->reporter_phone ?? '') === '') {
+                // منشئ واحد بدون مبلّغ باركود: حساب نظام الباركود المشترك
+                // ما يجعل كل بلاغات الباركود «نفس المبلّغ»
+                $sameReporter = true;
+            }
+            if ($sameReporter) {
+                $reasons[] = 'reporter';
+                $score += 25;
+            }
+
+            $matchedKeywords = 0;
+            if ($keywords !== [] && method_exists($this->ticketModel, 'subjectKeywords')) {
+                $candidateKeywords = Ticket::subjectKeywords((string)($candidate->subject ?? ''));
+                $matchedKeywords = count(array_intersect($keywords, $candidateKeywords));
+            }
+            if ($matchedKeywords >= $keywordThreshold
+                || ($reasons !== [] && $matchedKeywords >= 1)) {
+                $reasons[] = 'subject';
+                $score += min(30, 10 * $matchedKeywords);
+            }
+
+            if ($reasons === []) continue;
+
+            $status = trim((string)($candidate->status ?? ''));
+            $isOpen = !in_array(mb_strtolower($status), ['closed', 'resolved'], true);
+            if ($isOpen) $score += 5;
+
+            $related[] = [
+                'id' => (int)$candidate->id,
+                'ticket_no' => trim((string)($candidate->ticket_no ?? '')) !== ''
+                    ? (string)$candidate->ticket_no
+                    : 'TCK-' . str_pad((string)(int)$candidate->id, 6, '0', STR_PAD_LEFT),
+                'subject' => (string)($candidate->subject ?? ''),
+                'status' => $status,
+                'priority' => trim((string)($candidate->priority ?? '')),
+                'created_at' => (string)($candidate->created_at ?? ''),
+                'reasons' => $reasons,
+                'place_labels' => $sharedLabels,
+                'asset_tag' => in_array('asset', $reasons, true)
+                    ? trim((string)($candidate->asset_tag ?? '')) : '',
+                'score' => $score,
+                'is_open' => $isOpen,
+            ];
+        }
+
+        usort($related, static function (array $a, array $b): int {
+            if ($a['score'] !== $b['score']) return $b['score'] <=> $a['score'];
+            if ($a['is_open'] !== $b['is_open']) return $a['is_open'] ? -1 : 1;
+            return strcmp((string)$b['created_at'], (string)$a['created_at']);
+        });
+
+        return array_slice($related, 0, 6);
+    }
+
+    /**
+     * سجل نشاط موحد: تحديثات البلاغ ومرفقاته وسجل حركات النظام
+     * مدموجة بترتيب زمني (الأحدث فوق) بجمل واضحة: من غيّر الحالة أو
+     * المسؤول أو القسم أو علّم مكاناً، وعدد التعليقات والمرفقات.
+     * التحديثات/المرفقات وصلت محجوبة الداخلية أصلاً، ومدخلات سجل
+     * الحركات الداخلية (تعليق داخلي/تقييم رضا) ما تطلع لغير الطاقم،
+     * والمدخل المكرر بين المصدرين (نفس الحركة مسجلة هنا وهناك)
+     * يظهر مرة واحدة، ونص التعليق نفسه ما يتكرر هنا (المحادثة فوقه).
+     */
+    private function unifiedTicketActivity($ticket, array $updates, array $attachments, array $actionRows, bool $canInternal, array $users): array
+    {
+        $entries = [];
+        $seq = 0;
+        $add = static function (string $icon, string $text, $date, bool $internal = false) use (&$entries, &$seq): void {
+            $ts = $date ? strtotime((string)$date) : false;
+            $entries[] = [
+                'icon' => $icon,
+                'text' => $text,
+                'date' => $date,
+                'internal' => $internal,
+                'ts' => $ts === false ? 0 : $ts,
+                'seq' => $seq++,
+            ];
+        };
+        $actorName = static function ($raw): string {
+            $name = trim((string)$raw);
+            if ($name === '' || str_contains($name, '@')) {
+                return t('tickets_activity_reporter');
+            }
+            return $name;
+        };
+
+        $userNameById = [];
+        foreach ($users as $formUser) {
+            $uid = (int)($formUser->id ?? 0);
+            if ($uid > 0) $userNameById[$uid] = (string)($formUser->name ?? ('#' . $uid));
+        }
+        if ((int)($ticket->assigned_to ?? 0) > 0 && trim((string)($ticket->assigned_to_name ?? '')) !== '') {
+            $userNameById[(int)$ticket->assigned_to] = (string)$ticket->assigned_to_name;
+        }
+        foreach ($updates as $u) {
+            foreach (['old_assignee_id' => 'old_assignee_name', 'new_assignee_id' => 'new_assignee_name'] as $idKey => $nameKey) {
+                $uid = (int)($u->$idKey ?? 0);
+                if ($uid > 0 && trim((string)($u->$nameKey ?? '')) !== '') {
+                    $userNameById[$uid] = (string)$u->$nameKey;
+                }
+            }
+        }
+        $nameForId = function (int $uid) use (&$userNameById): string {
+            if ($uid <= 0) return '—';
+            if (!isset($userNameById[$uid])) {
+                try {
+                    $found = $this->userModel->getUserById($uid);
+                    $userNameById[$uid] = trim((string)($found->name ?? '')) !== ''
+                        ? (string)$found->name : ('#' . $uid);
+                } catch (Throwable $e) {
+                    $userNameById[$uid] = '#' . $uid;
+                }
+            }
+            return $userNameById[$uid];
+        };
+
+        $updatesAsc = array_reverse($updates);
+        $updateTs = static function ($u): int {
+            $ts = !empty($u->created_at) ? strtotime((string)$u->created_at) : false;
+            return $ts === false ? 0 : $ts;
+        };
+        // حركة سجل الحركات نفسها مسجلة كتحديث؟ (نفس الموظف ووقت متقارب)
+        $findUpdate = static function ($action, callable $predicate) use ($updatesAsc, $updateTs) {
+            $actionTs = !empty($action->created_at) ? strtotime((string)$action->created_at) : false;
+            foreach ($updatesAsc as $u) {
+                if ((int)($action->user_id ?? 0) > 0
+                    && (int)($u->user_id ?? 0) !== (int)$action->user_id) {
+                    continue;
+                }
+                if ($actionTs !== false && abs($updateTs($u) - $actionTs) > 180) continue;
+                if ($predicate($u)) return $u;
+            }
+            return null;
+        };
+
+        // قسم التصعيد من سجل الحركات يكمل تحديث التصعيد (تحديثه ما يحمل القسم)
+        $escalateDeptByUpdateId = [];
+        foreach ($actionRows as $action) {
+            $note = trim((string)($action->note ?? ''));
+            if (preg_match('/^تصعيد البلاغ لقسم \(([^)]+)\)/u', $note, $m)) {
+                $matched = $findUpdate($action, static fn($u) =>
+                    mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
+                if ($matched !== null) {
+                    $escalateDeptByUpdateId[(int)($matched->id ?? 0)] = trim($m[1]);
+                }
+            }
+        }
+
+        $add('bi-plus-circle-fill', t('tickets_activity_created', [
+            'actor' => $actorName($ticket->user_name ?? ''),
+        ]), $ticket->created_at ?? null);
+
+        $hasAssignmentEvent = false;
+        foreach ($updatesAsc as $u) {
+            if ((int)($u->old_assignee_id ?? 0) !== (int)($u->new_assignee_id ?? 0)) {
+                $hasAssignmentEvent = true;
+                break;
+            }
+        }
+        if ((int)($ticket->assigned_to ?? 0) > 0 && !$hasAssignmentEvent) {
+            $add('bi-person-check', t('tickets_activity_assigned_initial', [
+                'name' => $nameForId((int)$ticket->assigned_to),
+            ]), $ticket->created_at ?? null);
+        }
+
+        $commentsCount = 0;
+        foreach ($updatesAsc as $u) {
+            $actor = $actorName($u->user_name ?? '');
+            $date = $u->created_at ?? null;
+            $internal = !empty($u->is_internal);
+            $comment = trim((string)($u->comment ?? ''));
+            if ($comment !== '') $commentsCount++;
+
+            $oldAssigneeId = (int)($u->old_assignee_id ?? 0);
+            $newAssigneeId = (int)($u->new_assignee_id ?? 0);
+            if ($oldAssigneeId !== $newAssigneeId) {
+                if ($newAssigneeId > 0) {
+                    $add('bi-person-check', t($oldAssigneeId > 0
+                        ? 'tickets_activity_reassigned' : 'tickets_activity_assigned', [
+                        'actor' => $actor,
+                        'name' => $nameForId($newAssigneeId),
+                    ]), $date, $internal);
+                } else {
+                    $add('bi-person-slash', t('tickets_activity_unassigned', [
+                        'actor' => $actor,
+                        'name' => $nameForId($oldAssigneeId),
+                    ]), $date, $internal);
+                }
+            }
+
+            $oldStatus = trim((string)($u->old_status ?? ''));
+            $newStatus = trim((string)($u->new_status ?? ($u->status ?? '')));
+            $isEscalation = $newStatus !== ''
+                && mb_strtolower($newStatus) === 'escalated'
+                && mb_strtolower($oldStatus) !== 'escalated';
+            if ($isEscalation) {
+                $deptCode = $escalateDeptByUpdateId[(int)($u->id ?? 0)] ?? '';
+                if ($deptCode === '' && preg_match('/^تصعّد البلاغ إلى:\s*(.+)$/u', $comment, $m)) {
+                    $deptCode = trim($m[1]);
+                }
+                $add('bi-arrow-up-right-circle', $deptCode !== ''
+                    ? t('tickets_activity_escalated_to', [
+                        'actor' => $actor,
+                        'department' => function_exists('ticketDepartmentLabel')
+                            ? ticketDepartmentLabel($deptCode) : $deptCode,
+                    ])
+                    : t('tickets_activity_escalated', ['actor' => $actor]),
+                    $date, $internal);
+            } elseif ($newStatus !== '' && $newStatus !== $oldStatus) {
+                $add('bi-activity', $oldStatus !== ''
+                    ? t('tickets_activity_status_changed', [
+                        'actor' => $actor,
+                        'from' => $this->ticketStatusLabel($oldStatus),
+                        'to' => $this->ticketStatusLabel($newStatus),
+                    ])
+                    : t('tickets_activity_status_to', [
+                        'actor' => $actor,
+                        'status' => $this->ticketStatusLabel($newStatus),
+                    ]), $date, $internal);
+            }
+
+            if ($comment !== '') {
+                if (preg_match('/^خلص المكان:\s*(.+)$/u', $comment, $m)) {
+                    $add('bi-geo-alt-fill', t('tickets_activity_place_done', [
+                        'actor' => $actor, 'place' => trim($m[1]),
+                    ]), $date, $internal);
+                } elseif (preg_match('/^رجع المكان للي لسا ما خلص:\s*(.+)$/u', $comment, $m)) {
+                    $add('bi-geo-alt', t('tickets_activity_place_pending', [
+                        'actor' => $actor, 'place' => trim($m[1]),
+                    ]), $date, $internal);
+                } elseif (!preg_match('/^تصعّد البلاغ إلى:/u', $comment)) {
+                    $add($internal ? 'bi-lock-fill' : 'bi-chat-left-text',
+                        t($internal ? 'tickets_activity_internal_comment' : 'tickets_activity_comment', [
+                            'actor' => $actor,
+                        ]), $date, $internal);
+                }
+            }
+        }
+
+        foreach ($attachments as $a) {
+            $name = trim((string)($a->original_name ?? basename((string)($a->file_path ?? ''))));
+            $add('bi-paperclip', t('tickets_activity_attachment', [
+                'actor' => $actorName($a->uploaded_by_name ?? ''),
+                'name' => $name !== '' ? $name : '—',
+            ]), $a->created_at ?? null, !empty($a->is_internal));
+        }
+
+        foreach ($actionRows as $action) {
+            $note = trim((string)($action->note ?? ''));
+            $itemName = trim((string)($action->item_name ?? ''));
+            $actor = $actorName($action->user_name ?? '');
+            $date = $action->created_at ?? null;
+            $isInternalAction = str_contains($note, 'تعليق داخلي');
+            $isSurvey = str_starts_with($itemName, 'تقييم بلاغ')
+                || str_starts_with($note, 'تقييم الرضا');
+            // الداخلي والتقييم للطاقم بس، مثل التعليقات الداخلية بالضبط
+            if (($isInternalAction || $isSurvey) && !$canInternal) continue;
+
+            if ($isSurvey) {
+                $rating = preg_match('/\((\d+)\/5/u', $note, $m) ? $m[1] : '—';
+                $add('bi-star-fill', t('tickets_activity_survey', [
+                    'actor' => $actor, 'rating' => $rating,
+                ]), $date, true);
+                continue;
+            }
+
+            $before = json_decode((string)($action->before_data ?? ''), true);
+            $after = json_decode((string)($action->after_data ?? ''), true);
+            $before = is_array($before) ? $before : [];
+            $after = is_array($after) ? $after : [];
+            if ($before !== [] || $after !== []) {
+                // فرق قبل/بعد: الحالة والمسؤول، إلا إن التحديث نفسه غطاهما
+                $oldStatus = trim((string)($before['حالة البلاغ'] ?? $before['status'] ?? ''));
+                $newStatus = trim((string)($after['حالة البلاغ'] ?? $after['status'] ?? ''));
+                if ($newStatus !== '' && $newStatus !== $oldStatus) {
+                    $matched = $findUpdate($action, static fn($u) =>
+                        trim((string)($u->old_status ?? '')) === $oldStatus
+                        && trim((string)($u->new_status ?? '')) === $newStatus);
+                    if ($matched === null) {
+                        $add('bi-activity', $oldStatus !== ''
+                            ? t('tickets_activity_status_changed', [
+                                'actor' => $actor,
+                                'from' => $this->ticketStatusLabel($oldStatus),
+                                'to' => $this->ticketStatusLabel($newStatus),
+                            ])
+                            : t('tickets_activity_status_to', [
+                                'actor' => $actor,
+                                'status' => $this->ticketStatusLabel($newStatus),
+                            ]), $date, $isInternalAction);
+                    }
+                }
+                $oldAssigneeId = (int)($before['رقم المسؤول'] ?? $before['assigned_to'] ?? 0);
+                $newAssigneeId = (int)($after['رقم المسؤول'] ?? $after['assigned_to'] ?? 0);
+                if ($oldAssigneeId !== $newAssigneeId) {
+                    $matched = $findUpdate($action, static fn($u) =>
+                        (int)($u->old_assignee_id ?? 0) === $oldAssigneeId
+                        && (int)($u->new_assignee_id ?? 0) === $newAssigneeId);
+                    if ($matched === null) {
+                        if ($newAssigneeId > 0) {
+                            $add('bi-person-check', t($oldAssigneeId > 0
+                                ? 'tickets_activity_reassigned' : 'tickets_activity_assigned', [
+                                'actor' => $actor, 'name' => $nameForId($newAssigneeId),
+                            ]), $date, $isInternalAction);
+                        } else {
+                            $add('bi-person-slash', t('tickets_activity_unassigned', [
+                                'actor' => $actor, 'name' => $nameForId($oldAssigneeId),
+                            ]), $date, $isInternalAction);
+                        }
+                    }
+                }
+                continue;
+            }
+
+            if (preg_match('/^تصعيد البلاغ لقسم \(([^)]+)\)/u', $note, $m)) {
+                $matched = $findUpdate($action, static fn($u) =>
+                    mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
+                if ($matched === null) {
+                    $deptCode = trim($m[1]);
+                    $add('bi-arrow-up-right-circle', t('tickets_activity_escalated_to', [
+                        'actor' => $actor,
+                        'department' => function_exists('ticketDepartmentLabel')
+                            ? ticketDepartmentLabel($deptCode) : $deptCode,
+                    ]), $date, $isInternalAction);
+                }
+                continue;
+            }
+
+            if (preg_match('/^خلص المكان:\s*(.+)$/u', $note, $m)
+                || preg_match('/^رجع المكان للي لسا ما خلص:\s*(.+)$/u', $note, $m)) {
+                $placeDone = str_starts_with($note, 'خلص المكان');
+                $matched = $findUpdate($action, static fn($u) =>
+                    trim((string)($u->comment ?? '')) === $note);
+                if ($matched === null) {
+                    $add($placeDone ? 'bi-geo-alt-fill' : 'bi-geo-alt',
+                        t($placeDone ? 'tickets_activity_place_done' : 'tickets_activity_place_pending', [
+                            'actor' => $actor, 'place' => trim($m[1]),
+                        ]), $date, $isInternalAction);
+                }
+                continue;
+            }
+
+            if ($isInternalAction
+                || str_starts_with($note, 'تحديث ظاهر للمبلّغ')
+                || str_starts_with($note, 'تحديث البلاغ')) {
+                $matched = $findUpdate($action, static fn($u) =>
+                    trim((string)($u->comment ?? '')) !== '');
+                if ($matched === null) {
+                    $add($isInternalAction ? 'bi-lock-fill' : 'bi-chat-left-text',
+                        t($isInternalAction ? 'tickets_activity_internal_comment' : 'tickets_activity_comment', [
+                            'actor' => $actor,
+                        ]), $date, $isInternalAction);
+                }
+                continue;
+            }
+
+            if (mb_strtolower(trim((string)($action->action_type ?? ''))) === 'create') {
+                continue;
+            }
+
+            // أي حركة ثانية مسجلة على البلاغ: جملة عامة بدون نص الملاحظة الخام
+            $add('bi-pencil', t('tickets_activity_updated', ['actor' => $actor]),
+                $date, $isInternalAction);
+        }
+
+        usort($entries, static function (array $a, array $b): int {
+            if ($a['ts'] !== $b['ts']) return $b['ts'] <=> $a['ts'];
+            return $b['seq'] <=> $a['seq'];
+        });
+
+        return [
+            'entries' => $entries,
+            'comments_count' => $commentsCount,
+            'attachments_count' => count($attachments),
+        ];
+    }
+
     private function normalizeDepartment(string $code): ?string
     {
         $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
@@ -898,6 +1391,22 @@ class TicketsController extends Controller
             $this->ticketModel->attachPlaces([$ticket]);
         }
 
+        // بلاغات مرتبطة + سجل نشاط موحد. المرتبطة تنحسب قبل حجب رقم
+        // المبلّغ تحت (مطابقة نفس المبلّغ تحتاجه، وما يطلع بالعرض).
+        $relatedTickets = $this->relatedTickets($ticket);
+        $actionRows = [];
+        try {
+            $actionLogModel = $this->model('ActionLog');
+            if (method_exists($actionLogModel, 'getForItem')) {
+                $actionRows = $actionLogModel->getForItem('tickets', $ticketId);
+            }
+        } catch (Throwable $e) {
+            $actionRows = [];
+        }
+        $activity = $this->unifiedTicketActivity(
+            $ticket, (array)$updates, (array)$attachments, (array)$actionRows, $canInternal, (array)$users
+        );
+
         // أزرار واتساب للطاقم بس: رقم الفني ما يوصل أصلًا للمحاضر
         // ولا لمنشئ البلاغ/المطلوب له من غير الطاقم، فما يظهر بالصفحة.
         $me = (int)($_SESSION['user_id'] ?? 0);
@@ -968,6 +1477,8 @@ class TicketsController extends Controller
             'whatsapp_staff' => $isStaff,
             'assignee_phone' => $assigneePhone,
             'reporter_phone' => $reporterPhone,
+            'related_tickets' => $relatedTickets,
+            'activity' => $activity,
         ]);
     }
 
