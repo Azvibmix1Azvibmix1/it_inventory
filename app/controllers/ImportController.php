@@ -17,6 +17,11 @@ class ImportController extends Controller
     private $hiddenSheetsSkipped = 0;
     /** بنية أوراق الملف الأخير المقروء: [['name'=>..., 'headers'=>[...]], ...] لكشف ملفات المعامل */
     private $sheetMeta = [];
+    /** كل أوراق الملف الأخير الظاهرة بصفوفها: [['name'=>..., 'rows'=>[...]], ...] */
+    private $workbookSheets = [];
+    /** قفل اعتماد الاستيراد (GET_LOCK) لمنع الاعتماد المزدوج */
+    private $commitLockName = null;
+    private $commitLockHeld = false;
 
     /** حقول مواصفات الجهاز القابلة للاستيراد وربطها بكتالوج المواصفات */
     private const SPEC_FIELDS = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
@@ -132,11 +137,26 @@ class ImportController extends Controller
         $locations = $this->getScopedLocations();
         $preview   = $_SESSION['import_assets_preview'] ?? null;
         $mapping   = $_SESSION['import_assets_mapping'] ?? null;
+        // منتقي الأوراق: بيانات وصفية فقط بدون الصفوف نفسها
+        $sheetPick = null;
+        $sheetsState = $_SESSION['import_assets_sheets'] ?? null;
+        if (is_array($sheetsState) && !empty($sheetsState['sheets'])) {
+            $sheetPick = [
+                'file_name'           => (string)($sheetsState['file_name'] ?? ''),
+                'default_location_id' => (int)($sheetsState['default_location_id'] ?? 0),
+                'sheets'              => array_map(fn($sh) => [
+                    'name'       => (string)($sh['name'] ?? ''),
+                    'row_count'  => (int)($sh['row_count'] ?? 0),
+                    'total_rows' => (int)($sh['total_rows'] ?? 0),
+                ], (array)$sheetsState['sheets']),
+            ];
+        }
 
         $this->view('import/assets', [
             'locations' => $locations,
             'preview'   => $preview,
             'mapping'   => $mapping,
+            'sheet_pick'=> $sheetPick,
             'fields'    => self::importFields(),
             'templates' => $this->mappingTemplates(),
         ]);
@@ -156,11 +176,14 @@ class ImportController extends Controller
             'type',
             'brand',
             'model',
+            'spec_name',
             'serial_no',
+            'asset_tag',
             'mac_address',
             'host_name',
             'location',
             'status',
+            'assigned_to',
             'purchase_date',
             'warranty_expiry',
             'cpu',
@@ -176,11 +199,14 @@ class ImportController extends Controller
             'Desktop',
             'Dell',
             'OptiPlex 7090',
+            'OptiPlex 7090',
             'SN-2026-001',
+            'AST-2026-001',
             'AA-BB-CC-11-22-33',
             'LAB1-PC01',
             'معمل الحاسب 1',
             'Active',
+            '',
             '2026-01-15',
             '2029-01-15',
             'Intel Core i7-12700',
@@ -196,11 +222,14 @@ class ImportController extends Controller
             'Laptop',
             'HP',
             'ProBook 450 G10',
+            'ProBook 450 G10',
             'SN-2026-002',
+            'AST-2026-002',
             '',
             'IT-LAP02',
             '',
             'Active',
+            '',
             '2026-02-01',
             '2028-02-01',
             'Intel Core i5-1235U',
@@ -216,7 +245,7 @@ class ImportController extends Controller
         $sheets = [[
             'name'   => 'Assets import',
             'rows'   => $rows,
-            'widths' => [14, 14, 20, 18, 20, 16, 22, 12, 16, 16, 24, 24, 12, 16, 12, 20, 20, 30],
+            'widths' => [14, 14, 20, 20, 18, 16, 20, 16, 22, 12, 24, 16, 16, 24, 24, 12, 16, 12, 20, 20, 30],
         ]];
         // عناوين القالب إنجليزية بحقول الاستيراد، فالورقة LTR مثل ترتيبها
         $xlsx = ExcelExport::build($sheets, false);
@@ -240,6 +269,8 @@ class ImportController extends Controller
         if (function_exists('verify_csrf')) {
             verify_csrf(url('import/assets'));
         }
+        // رفع جديد يلغي منتقي أوراق أي رفع سابق
+        unset($_SESSION['import_assets_sheets']);
 
         if (empty($_FILES['import_file']['tmp_name']) || !is_uploaded_file($_FILES['import_file']['tmp_name'])) {
             flash('import_msg', t('msg_import_choose_file'), 'alert alert-danger');
@@ -265,7 +296,34 @@ class ImportController extends Controller
         }
 
         $rawRows = $this->parseSpreadsheetFile($tmpPath, $ext);
-        if ($this->parseError === 'truncated' || count($rawRows) < 2) {
+
+        // كل الأوراق الظاهرة بصفوفها (CSV ورقة واحدة)؛ الورقة «غير الفارغة»
+        // فيها عناوين وصف بيانات واحد على الأقل فيه قيمة
+        $allSheets = $this->workbookSheets !== []
+            ? $this->workbookSheets
+            : [['name' => '', 'rows' => $rawRows]];
+        $nonEmpty = [];
+        foreach ($allSheets as $sh) {
+            $rows = $this->trimSheetRows((array)($sh['rows'] ?? []));
+            $dataRows = 0;
+            for ($i = 1; $i < count($rows); $i++) {
+                if (count(array_filter((array)$rows[$i], fn($v) => trim((string)$v) !== '')) > 0) {
+                    $dataRows++;
+                }
+            }
+            $headerOk = isset($rows[0])
+                && count(array_filter((array)$rows[0], fn($v) => trim((string)$v) !== '')) > 0;
+            if ($headerOk && $dataRows >= 1) {
+                $nonEmpty[] = [
+                    'name'       => (string)($sh['name'] ?? ''),
+                    'rows'       => $rows,
+                    'row_count'  => $dataRows,
+                    'total_rows' => count($rows),
+                ];
+            }
+        }
+
+        if ($this->parseError === 'truncated' || $nonEmpty === []) {
             $msgKey = 'msg_import_empty_file';
             if ($this->parseError === 'truncated') {
                 // ملف أكبر من حدود القراءة: رفض واضح بدل استيراد جزئي صامت
@@ -282,30 +340,133 @@ class ImportController extends Controller
             return;
         }
 
-        // حماية من المحتوى الثنائي (ملف تالف أو صيغة مقنّعة) قبل خطوة المطابقة
-        if ($this->looksBinary((array)$rawRows[0])) {
-            flash('import_msg', t('msg_import_unreadable_file'), 'alert alert-danger');
-            redirect(url('import/assets'));
-            return;
+        // حماية من المحتوى الثنائي (ملف تالف أو صيغة مقنّعة) قبل أي خطوة
+        foreach ($nonEmpty as $sh) {
+            if ($this->looksBinary((array)$sh['rows'][0])) {
+                flash('import_msg', t('msg_import_unreadable_file'), 'alert alert-danger');
+                redirect(url('import/assets'));
+                return;
+            }
         }
 
-        // حدود أمان لحفظ الصفوف الخام في الجلسة أثناء خطوة المطابقة
-        if (count($rawRows) > 2001 || count((array)$rawRows[0]) > 30) {
+        // حدود أمان لكل ورقة وللمجموع المحفوظ بالجلسة
+        $totalStored = 0;
+        foreach ($nonEmpty as $sh) {
+            $totalStored += count($sh['rows']);
+            if (count($sh['rows']) > 2001 || count((array)$sh['rows'][0]) > 30) {
+                flash('import_msg', t('msg_import_too_large'), 'alert alert-danger');
+                redirect(url('import/assets'));
+                return;
+            }
+        }
+        if ($totalStored > 6000) {
             flash('import_msg', t('msg_import_too_large'), 'alert alert-danger');
             redirect(url('import/assets'));
             return;
         }
-        $rawRows = array_map(fn($r) => array_map(
-            fn($v) => mb_substr(trim((string)$v), 0, 500),
-            array_values((array)$r)
-        ), $rawRows);
 
         if ($this->hiddenSheetsSkipped > 0) {
             flash('import_msg', t('msg_xlsx_hidden_sheets_skipped',
                 ['count' => $this->hiddenSheetsSkipped]), 'alert alert-warning');
         }
-        $headersRaw = array_map(fn($h) => trim((string)$h), (array)$rawRows[0]);
-        $labDetect  = $this->detectLabFile($headersRaw);
+        $labDetect = $this->detectLabFile(
+            array_map(fn($h) => trim((string)$h), (array)$nonEmpty[0]['rows'][0]));
+
+        // أكثر من ورقة فيها بيانات: المستخدم يختار ورقة واحدة للاستيراد
+        if (count($nonEmpty) > 1) {
+            unset($_SESSION['import_assets_preview'], $_SESSION['import_assets_mapping'], $_SESSION['import_assets_sheets']);
+            $_SESSION['import_assets_sheets'] = [
+                'file_name'           => $fileName,
+                'default_location_id' => $defaultLoc,
+                'sheets'              => $nonEmpty,
+                'lab_detected'        => !empty($labDetect['detected']),
+                'lab_sheets'          => (int)($labDetect['sheets'] ?? count($nonEmpty)),
+            ];
+            redirect(url('import/assets'));
+            return;
+        }
+
+        $this->proceedWithRows($nonEmpty[0]['rows'], $fileName, $defaultLoc, [
+            'sheet_name'   => $nonEmpty[0]['name'],
+            'sheets_total' => 1,
+            'other_sheets' => [],
+            'lab_detected' => !empty($labDetect['detected']),
+            'lab_sheets'   => (int)($labDetect['sheets'] ?? 1),
+        ]);
+        redirect(url('import/assets'));
+    }
+
+    /** اختيار ورقة واحدة من ملف متعدد الأوراق ثم نفس مسار المعاينة/المطابقة */
+    public function sheet()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('import.create', 'import/assets');
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('import/assets'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('import/assets'));
+        }
+        $state = $_SESSION['import_assets_sheets'] ?? null;
+        $index = (int)($_POST['sheet_index'] ?? -1);
+        if (!is_array($state) || empty($state['sheets'])
+            || !isset($state['sheets'][$index]) || empty($state['sheets'][$index]['rows'])) {
+            flash('import_msg', t('msg_import_no_mapping'), 'alert alert-warning');
+            redirect(url('import/assets'));
+            return;
+        }
+        $chosen = $state['sheets'][$index];
+        $otherNames = [];
+        foreach ((array)$state['sheets'] as $i => $sh) {
+            if ((int)$i !== $index) {
+                $otherNames[] = (string)($sh['name'] ?? '');
+            }
+        }
+        $defaultLoc = isset($_POST['default_location_id'])
+            ? (int)$_POST['default_location_id']
+            : (int)($state['default_location_id'] ?? 0);
+        unset($_SESSION['import_assets_sheets']);
+
+        $this->proceedWithRows((array)$chosen['rows'],
+            (string)($state['file_name'] ?? ''), $defaultLoc, [
+                'sheet_name'   => (string)($chosen['name'] ?? ''),
+                'sheets_total' => count((array)$state['sheets']),
+                'other_sheets' => $otherNames,
+                'lab_detected' => !empty($state['lab_detected']),
+                'lab_sheets'   => (int)($state['lab_sheets'] ?? count((array)$state['sheets'])),
+            ]);
+        redirect(url('import/assets'));
+    }
+
+    /** قصّ الصفوف الفارغة من آخر الورقة وتطبيع الخلايا نصوصاً مقصوصة */
+    private function trimSheetRows(array $rows): array
+    {
+        $rows = array_map(fn($r) => array_map(
+            fn($v) => mb_substr(trim((string)$v), 0, 500),
+            array_values((array)$r)
+        ), array_values($rows));
+        while ($rows !== []
+            && count(array_filter((array)end($rows), fn($v) => trim((string)$v) !== '')) === 0) {
+            array_pop($rows);
+        }
+        return $rows;
+    }
+
+    /**
+     * مسار ما بعد اختيار الورقة: قالب محفوظ أو تخمين واثق => معاينة،
+     * وإلا خطوة مطابقة الأعمدة. $sheetInfo يحمل اسم الورقة وباقي الأوراق
+     * ونتيجة كشف ملفات المعامل.
+     */
+    private function proceedWithRows(array $rawRows, string $fileName, int $defaultLoc, array $sheetInfo = []): void
+    {
+        $rawRows = $this->trimSheetRows($rawRows);
+        $headersRaw = array_map(fn($h) => trim((string)$h), (array)($rawRows[0] ?? []));
+        $labDetect = [
+            'detected' => !empty($sheetInfo['lab_detected']),
+            'sheets'   => (int)($sheetInfo['lab_sheets'] ?? 1),
+        ];
         $signature  = $this->headerSignature($headersRaw);
         $templates  = $this->mappingTemplates();
 
@@ -317,8 +478,7 @@ class ImportController extends Controller
                 $saved[$i] = in_array($f, self::importFields(), true) ? $f : '';
             }
             if ($this->mappingIsValid($saved, false)) {
-                $this->buildPreview($rawRows, $saved, $fileName, $defaultLoc, $labDetect);
-                redirect(url('import/assets'));
+                $this->buildPreview($rawRows, $saved, $fileName, $defaultLoc, $labDetect, $sheetInfo);
                 return;
             }
         }
@@ -339,8 +499,7 @@ class ImportController extends Controller
 
         // ملف مطابق للقالب/واضح الأعمدة: نفس السلوك القديم مباشرة للمعاينة
         if ($confident) {
-            $this->buildPreview($rawRows, $mapping, $fileName, $defaultLoc, $labDetect);
-            redirect(url('import/assets'));
+            $this->buildPreview($rawRows, $mapping, $fileName, $defaultLoc, $labDetect, $sheetInfo);
             return;
         }
 
@@ -353,12 +512,14 @@ class ImportController extends Controller
             'signature'          => $signature,
             'lab_detected'       => !empty($labDetect['detected']),
             'lab_sheets'         => (int)($labDetect['sheets'] ?? 1),
+            'sheet_name'         => (string)($sheetInfo['sheet_name'] ?? ''),
+            'sheets_total'       => (int)($sheetInfo['sheets_total'] ?? 1),
+            'other_sheets'       => array_values((array)($sheetInfo['other_sheets'] ?? [])),
             'rows'               => $rawRows,
         ];
-        redirect(url('import/assets'));
     }
 
-    private function buildPreview(array $rawRows, array $mapping, string $fileName, int $defaultLoc, array $labDetect = []): void
+    private function buildPreview(array $rawRows, array $mapping, string $fileName, int $defaultLoc, array $labDetect = [], array $sheetInfo = []): void
     {
         // نطاق المواقع المسموح به للدور الحالي
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
@@ -386,18 +547,9 @@ class ImportController extends Controller
             }
         }
 
-        // جلب الأرقام التسلسلية والماك الموجودة مسبقاً في قاعدة البيانات
-        $existingSerials = [];
-        $existingMacs    = [];
-        try {
-            $this->db->query("SELECT serial_no, mac_address FROM assets");
-            foreach ($this->db->resultSet() ?: [] as $ex) {
-                $s = mb_strtolower(trim((string)($ex->serial_no ?? '')));
-                $m = strtoupper(trim((string)($ex->mac_address ?? '')));
-                if ($s !== '') $existingSerials[$s] = true;
-                if ($m !== '') $existingMacs[$m]    = true;
-            }
-        } catch (Throwable $e) {}
+        // الموجود بالنظام لمقارنات التكرار (سيريال/ماك/تاغ/مفاتيح بلا معرّف)
+        $existing = $this->fetchExistingAssets();
+        $users    = $this->fetchUsersForCustody();
 
         // الموقع الافتراضي يجب أن يكون موجوداً وداخل نطاق المستخدم، وإلا يُتجاهل
         if ($defaultLoc > 0 && (!isset($locById[$defaultLoc])
@@ -409,6 +561,8 @@ class ImportController extends Controller
 
         $seenSerialsInFile = [];
         $seenMacsInFile    = [];
+        $seenTagsInFile    = [];
+        $seenKeysInFile    = [];
         $parsedRows        = [];
         $validCount        = 0;
         $errorCount        = 0;
@@ -426,16 +580,27 @@ class ImportController extends Controller
                 }
             }
 
+            $issues   = [];   // أخطاء مانعة
+            $warnings = [];   // تنبيهات لا تمنع الاعتماد
+
             $type     = $assoc['type'] ?? '';
             $brand    = $assoc['brand'] ?? '';
             $model    = $assoc['model'] ?? '';
-            $serial   = $assoc['serial_no'] ?? '';
+            $specName = $this->clearPlaceholder($assoc['spec_name'] ?? '', 'spec_name', $warnings);
+            // الوهميات ليست معرّفات: تُفرَّغ بتنبيه بدل أن تتكرر كقيمة واحدة
+            $serial   = $this->clearPlaceholder($assoc['serial_no'] ?? '', 'serial_no', $warnings);
+            $assetTag = $this->clearPlaceholder($assoc['asset_tag'] ?? '', 'asset_tag', $warnings);
+            $hostName = $this->clearPlaceholder($assoc['host_name'] ?? '', 'host_name', $warnings);
             $rawMac   = $assoc['mac_address'] ?? '';
-            $hostName = $assoc['host_name'] ?? '';
-            $locInput = $assoc['location'] ?? '';
-            $status   = ($assoc['status'] ?? '') !== '' ? $assoc['status'] : 'Active';
-            $pDate    = $this->normalizeDate($assoc['purchase_date'] ?? '');
-            $wDate    = $this->normalizeDate($assoc['warranty_expiry'] ?? '');
+            if ($rawMac !== '' && $this->isPlaceholderMac($rawMac)) {
+                $warnings[] = t('msg_import_warn_placeholder_cleared', [
+                    'field' => t('import_field_mac_address'), 'value' => $rawMac,
+                ]);
+                $rawMac = '';
+            } else {
+                $rawMac = $this->clearPlaceholder($rawMac, 'mac_address', $warnings);
+            }
+            $locInput = $this->clearPlaceholder($assoc['location'] ?? '', 'location', $warnings);
             $notes    = $assoc['notes'] ?? '';
             $specVals = [];
             foreach (self::SPEC_FIELDS as $sf) {
@@ -447,6 +612,58 @@ class ImportController extends Controller
             }
 
             $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $rawMac));
+
+            // الحالة: ترجمة للمسمى الرسمي، والمجهولة خطأ مانع لا تمر بصمت
+            $statusRaw = trim((string)($assoc['status'] ?? ''));
+            if ($statusRaw !== '' && $this->isPlaceholderValue($statusRaw)) {
+                $warnings[] = t('msg_import_warn_placeholder_cleared', [
+                    'field' => t('import_field_status'), 'value' => $statusRaw,
+                ]);
+            }
+            $status = $this->canonicalStatus($statusRaw);
+            if ($status === null) {
+                $issues[] = t('msg_import_issue_status_unknown', ['status' => $statusRaw]);
+                $status = $statusRaw;
+            }
+
+            // التواريخ: تحليل صريح، وغير المفهوم خطأ مانع لا يُفرَّغ بصمت
+            $pRaw = trim((string)($assoc['purchase_date'] ?? ''));
+            $wRaw = trim((string)($assoc['warranty_expiry'] ?? ''));
+            $pParsed = $this->parseImportDate($pRaw);
+            $wParsed = $this->parseImportDate($wRaw);
+            foreach ([['purchase_date', $pRaw, $pParsed], ['warranty_expiry', $wRaw, $wParsed]] as $dt) {
+                if (!empty($dt[2]['placeholder'])) {
+                    $warnings[] = t('msg_import_warn_placeholder_cleared', [
+                        'field' => t('import_field_' . $dt[0]), 'value' => $dt[1],
+                    ]);
+                } elseif (empty($dt[2]['valid'])) {
+                    $issues[] = t('msg_import_issue_date_invalid', [
+                        'field' => t('import_field_' . $dt[0]), 'value' => $dt[1],
+                    ]);
+                }
+            }
+            $pDate = $pParsed['valid'] ? $pParsed['date'] : '';
+            $wDate = $wParsed['valid'] ? $wParsed['date'] : '';
+            if ($pDate !== '' && $wDate !== '' && $wDate < $pDate) {
+                $warnings[] = t('msg_import_warn_warranty_before_purchase');
+            }
+            if ($pDate !== '' && $pDate > date('Y-m-d')) {
+                $warnings[] = t('msg_import_warn_purchase_future');
+            }
+
+            // العهدة: بريد مطابق أو اسم فريد أو رقم مستخدم، وإلا خطأ مانع
+            $custodyRaw = $this->clearPlaceholder($assoc['assigned_to'] ?? '', 'assigned_to', $warnings);
+            $custodyId = null;
+            $custodyLabel = '';
+            if ($custodyRaw !== '') {
+                $resolved = $this->resolveCustody($custodyRaw, $users);
+                if ($resolved === null) {
+                    $issues[] = t('msg_import_issue_custody_unknown', ['value' => $custodyRaw]);
+                } else {
+                    $custodyId = $resolved['id'];
+                    $custodyLabel = $resolved['label'];
+                }
+            }
 
             // تحديد الموقع: موقع مكتوب بالملف ومو موجود/ملتبس = خطأ صف،
             // ولا يُستبدل بالموقع الافتراضي بصمت (الافتراضي للفارغ بس)
@@ -467,7 +684,6 @@ class ImportController extends Controller
             $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'مو محدد';
 
             // فحص صحة الصف والتكرار ونطاق المواقع
-            $issues = [];
             if ($type === '') {
                 $issues[] = t('msg_import_issue_type_required');
             }
@@ -481,7 +697,7 @@ class ImportController extends Controller
 
             if ($serial !== '') {
                 $sKey = mb_strtolower($serial);
-                if (isset($existingSerials[$sKey])) {
+                if (isset($existing['serials'][$sKey])) {
                     $issues[] = t('msg_import_issue_serial_exists');
                 } elseif (isset($seenSerialsInFile[$sKey])) {
                     $issues[] = t('msg_import_issue_serial_duplicate_file');
@@ -492,7 +708,7 @@ class ImportController extends Controller
             if ($mac !== '') {
                 if (!preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $mac)) {
                     $issues[] = t('msg_import_issue_mac_format');
-                } elseif (isset($existingMacs[$mac])) {
+                } elseif (isset($existing['macs'][$mac])) {
                     $issues[] = t('msg_import_issue_mac_exists');
                 } elseif (isset($seenMacsInFile[$mac])) {
                     $issues[] = t('msg_import_issue_mac_duplicate_file');
@@ -500,6 +716,41 @@ class ImportController extends Controller
                 $seenMacsInFile[$mac] = true;
             }
 
+            if ($assetTag !== '') {
+                $tKey = mb_strtolower($assetTag);
+                if (isset($existing['tags'][$tKey])) {
+                    $issues[] = t('msg_import_issue_tag_exists');
+                } elseif (isset($seenTagsInFile[$tKey])) {
+                    $issues[] = t('msg_import_issue_tag_duplicate_file');
+                }
+                $seenTagsInFile[$tKey] = true;
+            }
+
+            // بلا سيريال ولا ماك ولا تاغ: لا معرّف يفرّقه، فالمطابقة
+            // بالنوع/الماركة/الموديل/الاسم/الموقع مع موجود أو سابق بالملف
+            // تعني غالباً نفس الجهاز مكرراً
+            $dedupeKey = $this->noSerialKey($type, $brand, $model, $hostName, $resolvedLocId);
+            $noSerialDupSource = '';
+            if ($serial === '' && $mac === '' && $assetTag === '') {
+                if ($resolvedLocId > 0
+                    && (isset($existing['keys'][$dedupeKey]) || isset($seenKeysInFile[$dedupeKey]))) {
+                    if ($hostName !== '') {
+                        // اسم جهاز مطابق = نفس الجهاز غالباً: حظر
+                        $issues[] = t('msg_import_issue_no_serial_duplicate');
+                        $noSerialDupSource = isset($existing['keys'][$dedupeKey]) ? 'db' : 'file';
+                    } else {
+                        // بلا اسم قد يكون جهازاً ثانياً من نفس الدفعة: تنبيه
+                        $warnings[] = t('msg_import_warn_no_serial_duplicate_possible');
+                    }
+                } else {
+                    $warnings[] = t('msg_import_warn_no_serial');
+                }
+            }
+            if ($resolvedLocId > 0 && $serial === '' && $mac === '' && $assetTag === '') {
+                $seenKeysInFile[$dedupeKey] = true;
+            }
+
+            $warnings = array_values(array_unique($warnings));
             $isValid = empty($issues);
             if ($isValid) {
                 $validCount++;
@@ -511,10 +762,13 @@ class ImportController extends Controller
                 'row_num'         => $i + 1,
                 'is_valid'        => $isValid,
                 'issues'          => $issues,
+                'warnings'        => $warnings,
                 'type'            => $type,
                 'brand'           => $brand,
                 'model'           => $model,
+                'spec_name'       => $specName,
                 'serial_no'       => $serial,
+                'asset_tag'       => $assetTag,
                 'mac_address'     => $mac,
                 'host_name'       => $hostName,
                 'location_id'     => $resolvedLocId,
@@ -524,8 +778,16 @@ class ImportController extends Controller
                 'location_input'        => $locInput,
                 'location_from_default' => !$locFromFile && $resolvedLocId > 0,
                 'status'          => $status,
+                'status_raw'      => $statusRaw,
+                'assigned_to'     => $custodyRaw,
+                'assigned_to_id'  => $custodyId,
+                'assigned_to_label' => $custodyLabel,
                 'purchase_date'   => $pDate,
+                'purchase_date_raw'   => $pRaw,
                 'warranty_expiry' => $wDate,
+                'warranty_expiry_raw' => $wRaw,
+                'dedupe_key'      => $dedupeKey,
+                'no_serial_dup_source' => $noSerialDupSource,
                 'notes'           => $notes,
             ] + $specVals;
         }
@@ -537,6 +799,11 @@ class ImportController extends Controller
             'default_location_id'=> $defaultLoc,
             'lab_detected'       => !empty($labDetect['detected']),
             'lab_sheets'         => (int)($labDetect['sheets'] ?? 1),
+            'sheet_name'         => (string)($sheetInfo['sheet_name'] ?? ''),
+            'sheets_total'       => (int)($sheetInfo['sheets_total'] ?? 1),
+            'other_sheets'       => array_values((array)($sheetInfo['other_sheets'] ?? [])),
+            // رمز اعتماد لمرة واحدة: إعادة إرسال نفس النموذج تُرفض
+            'commit_token'       => bin2hex(random_bytes(16)),
             'rows'               => $parsedRows,
         ];
 
@@ -568,7 +835,18 @@ class ImportController extends Controller
             return;
         }
 
+        // رمز الاعتماد لمرة واحدة: نموذج أُرسل مرتين أو معاينة تبدّلت
+        // بعده يُرفض بدل إدخال الصفوف مرتين. معاينة قديمة بلا رمز تمر.
+        $previewToken = (string)($preview['commit_token'] ?? '');
+        if ($previewToken !== ''
+            && !hash_equals($previewToken, (string)($_POST['commit_token'] ?? ''))) {
+            flash('import_msg', t('msg_import_commit_stale'), 'alert alert-warning');
+            redirect(url('import/assets'));
+            return;
+        }
+
         // ملف معامل رُفع هنا بالغلط: لا اعتماد إلا بتأكيد صريح أنه أصول فردية
+        // (قبل استهلاك الرمز/القفل حتى يقدر يؤكد ويعيد الإرسال بنفس النموذج)
         if (!empty($preview['lab_detected']) && empty($_POST['lab_override'])) {
             flash('import_msg', t('msg_import_lab_blocked'), 'alert alert-warning');
             redirect(url('import/assets'));
@@ -584,31 +862,37 @@ class ImportController extends Controller
         $inserted = 0;
         $specCache = [];
 
+        // قفل على مستوى قاعدة البيانات: اعتماد ثانٍ بنفس الوقت لنفس
+        // المستخدم (تبويب ثانٍ/ضغطة مزدوجة) ينتظر دوره برفض واضح
+        if (!$this->acquireCommitLock((int)($uid ?? 0))) {
+            flash('import_msg', t('msg_import_commit_in_progress'), 'alert alert-warning');
+            redirect(url('import/assets'));
+            return;
+        }
+
         // إعادة فحص وقت الاعتماد: المعاينة قد تكون قديمة، فجهاز أُدخل
-        // بعدها بنفس السيريال/الماك أو موقع حُذف لا يدخل مكرراً بصمت.
+        // بعدها بنفس السيريال/الماك/التاغ أو موقع حُذف لا يدخل مكرراً بصمت.
         // Asset::add يفتح معاملة لكل صف على نفس الاتصال، فلا معاملة
         // شاملة هنا؛ البديل تقرير صف-بصف: الفاشل يبقى بالمعاينة بسبب
         // واضح والرسالة تقول كم دخل وكم ما دخل، مو «نجاح» جزئي صامت.
-        $existingSerials = [];
-        $existingMacs = [];
-        try {
-            $this->db->query("SELECT serial_no, mac_address FROM assets");
-            foreach ($this->db->resultSet() ?: [] as $ex) {
-                $sv = mb_strtolower(trim((string)($ex->serial_no ?? '')));
-                $mv = strtoupper(str_replace([' ', ':'], ['', '-'],
-                    trim((string)($ex->mac_address ?? ''))));
-                if ($sv !== '') $existingSerials[$sv] = true;
-                if ($mv !== '') $existingMacs[$mv] = true;
-            }
-        } catch (Throwable $e) {
+        $existing = $this->fetchExistingAssets();
+        if (empty($existing['ok'])) {
+            $this->releaseCommitLock();
             flash('import_msg', t('msg_import_commit_recheck_failed'), 'alert alert-danger');
             redirect(url('import/assets'));
             return;
         }
+        $users = $this->fetchUsersForCustody();
         $knownLocIds = [];
         foreach ((method_exists($this->locationModel, 'getAll')
             ? ($this->locationModel->getAll() ?: []) : []) as $l) {
             $knownLocIds[(int)($l->id ?? 0)] = true;
+        }
+
+        // استهلاك الرمز فور بدء الاعتماد الفعلي: أي إرسال مكرر بعده
+        // يجد رمزاً مختلفاً فيُرفض، والصفوف الباقية تأخذ رمزاً جديداً
+        if ($previewToken !== '' && isset($_SESSION['import_assets_preview'])) {
+            $_SESSION['import_assets_preview']['commit_token'] = bin2hex(random_bytes(16));
         }
 
         $remaining = [];   // صفوف ما دخلت: تبقى بالمعاينة بأسبابها
@@ -616,12 +900,17 @@ class ImportController extends Controller
         $skippedInvalid = 0;
         $seenSerials = [];
         $seenMacs = [];
+        $seenTags = [];
+        $seenKeys = [];
 
         foreach ($preview['rows'] as $row) {
             if (empty($row['is_valid'])) {
                 $skippedInvalid++;
                 $remaining[] = $row;
                 continue;
+            }
+            if (!isset($row['warnings']) || !is_array($row['warnings'])) {
+                $row['warnings'] = [];
             }
 
             $fail = static function (string $issue) use (&$row, &$remaining, &$failed): void {
@@ -645,8 +934,71 @@ class ImportController extends Controller
                 $fail(t('msg_import_issue_type_required'));
                 continue;
             }
-            $serialKey = mb_strtolower(trim((string)($row['serial_no'] ?? '')));
-            if ($serialKey !== '' && isset($existingSerials[$serialKey])) {
+
+            // تنظيف الوهميات أيضاً لصفوف معاينة قديمة سبقت هذا التنظيف
+            $serialVal = trim((string)($row['serial_no'] ?? ''));
+            if ($this->isPlaceholderValue($serialVal)) $serialVal = '';
+            $tagVal = trim((string)($row['asset_tag'] ?? ''));
+            if ($this->isPlaceholderValue($tagVal)) $tagVal = '';
+            $hostVal = trim((string)($row['host_name'] ?? ''));
+            if ($this->isPlaceholderValue($hostVal)) $hostVal = '';
+            $row['serial_no'] = $serialVal;
+            $row['asset_tag'] = $tagVal;
+            $row['host_name'] = $hostVal;
+
+            // الحالة والتواريخ يعاد التحقق منها وقت الاعتماد
+            $statusRaw = (string)($row['status_raw'] ?? $row['status'] ?? '');
+            $status = $this->canonicalStatus($statusRaw);
+            if ($status === null) {
+                $fail(t('msg_import_issue_status_unknown', ['status' => trim($statusRaw)]));
+                continue;
+            }
+            $row['status'] = $status;
+            $dateBad = false;
+            foreach (['purchase_date', 'warranty_expiry'] as $df) {
+                $rawDate = (string)($row[$df . '_raw'] ?? $row[$df] ?? '');
+                $parsedDate = $this->parseImportDate($rawDate);
+                if (empty($parsedDate['valid'])) {
+                    $fail(t('msg_import_issue_date_invalid', [
+                        'field' => t('import_field_' . $df), 'value' => trim($rawDate),
+                    ]));
+                    $dateBad = true;
+                    break;
+                }
+                $row[$df] = $parsedDate['date'];
+            }
+            if ($dateBad) {
+                continue;
+            }
+
+            // العهدة: المستخدم ما زال موجوداً، أو حلّها من النص لمعاينة قديمة
+            $custodyId = isset($row['assigned_to_id']) && $row['assigned_to_id'] !== null
+                ? (int)$row['assigned_to_id'] : 0;
+            $custodyRaw = trim((string)($row['assigned_to'] ?? ''));
+            if ($this->isPlaceholderValue($custodyRaw)) {
+                $custodyRaw = '';
+                $custodyId = 0;
+            }
+            if ($custodyId > 0) {
+                if (empty($users['ok']) || !isset($users['by_id'][$custodyId])) {
+                    $fail(t('msg_import_issue_custody_unknown', [
+                        'value' => $custodyRaw !== '' ? $custodyRaw : (string)$custodyId,
+                    ]));
+                    continue;
+                }
+            } elseif ($custodyRaw !== '') {
+                $resolvedCustody = $this->resolveCustody($custodyRaw, $users);
+                if ($resolvedCustody === null) {
+                    $fail(t('msg_import_issue_custody_unknown', ['value' => $custodyRaw]));
+                    continue;
+                }
+                $custodyId = $resolvedCustody['id'];
+                $row['assigned_to_id'] = $custodyId;
+                $row['assigned_to_label'] = $resolvedCustody['label'];
+            }
+
+            $serialKey = mb_strtolower($serialVal);
+            if ($serialKey !== '' && isset($existing['serials'][$serialKey])) {
                 $fail(t('msg_import_issue_serial_exists'));
                 continue;
             }
@@ -656,11 +1008,15 @@ class ImportController extends Controller
             }
             $macKey = strtoupper(str_replace([' ', ':'], ['', '-'],
                 trim((string)($row['mac_address'] ?? ''))));
+            if ($this->isPlaceholderValue($macKey) || $this->isPlaceholderMac($macKey)) {
+                $macKey = '';
+                $row['mac_address'] = '';
+            }
             if ($macKey !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $macKey)) {
                 $fail(t('msg_import_issue_mac_format'));
                 continue;
             }
-            if ($macKey !== '' && isset($existingMacs[$macKey])) {
+            if ($macKey !== '' && isset($existing['macs'][$macKey])) {
                 $fail(t('msg_import_issue_mac_exists'));
                 continue;
             }
@@ -668,10 +1024,35 @@ class ImportController extends Controller
                 $fail(t('msg_import_issue_mac_duplicate_file'));
                 continue;
             }
+            $tagKey = mb_strtolower($tagVal);
+            if ($tagKey !== '' && isset($existing['tags'][$tagKey])) {
+                $fail(t('msg_import_issue_tag_exists'));
+                continue;
+            }
+            if ($tagKey !== '' && isset($seenTags[$tagKey])) {
+                $fail(t('msg_import_issue_tag_duplicate_file'));
+                continue;
+            }
+            // بلا أي معرّف: مطابقة النوع/الماركة/الموديل/الاسم/الموقع
+            // مع موجود بالنظام أو صف دخل بنفس الاعتماد = مكرر محتمل
+            $dedupeKey = $this->noSerialKey(
+                (string)($row['type'] ?? ''), (string)($row['brand'] ?? ''),
+                (string)($row['model'] ?? ''), $hostVal, $locId);
+            $row['dedupe_key'] = $dedupeKey;
+            if ($serialKey === '' && $macKey === '' && $tagKey === '' && $hostVal !== ''
+                && (isset($existing['keys'][$dedupeKey]) || isset($seenKeys[$dedupeKey]))) {
+                $row['no_serial_dup_source'] = isset($existing['keys'][$dedupeKey]) ? 'db' : 'file';
+                $fail(t('msg_import_issue_no_serial_duplicate'));
+                continue;
+            }
             if ($serialKey !== '') $seenSerials[$serialKey] = true;
             if ($macKey !== '') $seenMacs[$macKey] = true;
+            if ($tagKey !== '') $seenTags[$tagKey] = true;
+            if ($serialKey === '' && $macKey === '' && $tagKey === '') {
+                $seenKeys[$dedupeKey] = true;
+            }
 
-            // كتالوج المواصفات من الماركة/الموديل/النوع + مواصفات الصف (محمي بالكامل)
+            // كتالوج المواصفات: اسم نوع الجهاز بالكتالوج أولاً ثم الموديل ثم النوع
             $specVals = [];
             foreach (self::SPEC_FIELDS as $sf) {
                 $v = trim((string)($row[$sf] ?? ''));
@@ -683,8 +1064,11 @@ class ImportController extends Controller
                     $specVals[$sf] = $v;
                 }
             }
-            $specName = trim((string)($row['model'] ?? '')) !== ''
-                ? trim((string)$row['model']) : trim((string)($row['type'] ?? ''));
+            $specName = trim((string)($row['spec_name'] ?? ''));
+            if ($specName === '' || $this->isPlaceholderValue($specName)) {
+                $specName = trim((string)($row['model'] ?? '')) !== ''
+                    ? trim((string)$row['model']) : trim((string)($row['type'] ?? ''));
+            }
             $specId = 0;
             if ($specName !== '') {
                 $cacheKey = md5(json_encode([
@@ -701,7 +1085,8 @@ class ImportController extends Controller
                 $specId = $specCache[$cacheKey];
             }
 
-            $tag = 'AST-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(2)));
+            $tag = $tagVal !== '' ? $tagVal
+                : 'AST-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(2)));
             $payload = [
                 'asset_tag'       => $tag,
                 'type'            => $row['type'],
@@ -711,11 +1096,11 @@ class ImportController extends Controller
                 'mac_address'     => $row['mac_address'],
                 'host_name'       => $row['host_name'],
                 'location_id'     => $locId,
-                'assigned_to'     => null,
-                'status'          => $row['status'] ?: 'Active',
+                'assigned_to'     => $custodyId > 0 ? $custodyId : null,
+                'status'          => $status,
                 'purchase_date'   => $row['purchase_date'] ?: null,
                 'warranty_expiry' => $row['warranty_expiry'] ?: null,
-                'notes'           => $row['notes'] !== '' ? $row['notes'] : null,
+                'notes'           => ($row['notes'] ?? '') !== '' ? $row['notes'] : null,
                 'created_by'      => $uid,
             ];
             // أعمدة المواصفات تُضاف فقط عند وجود قيم، حتى لا تُصفّر بيانات الكتالوج
@@ -728,8 +1113,12 @@ class ImportController extends Controller
                 $newId = $this->assetModel->add($payload);
                 if ($newId) {
                     $inserted++;
-                    if ($serialKey !== '') $existingSerials[$serialKey] = true;
-                    if ($macKey !== '') $existingMacs[$macKey] = true;
+                    if ($serialKey !== '') $existing['serials'][$serialKey] = true;
+                    if ($macKey !== '') $existing['macs'][$macKey] = true;
+                    $existing['tags'][mb_strtolower($tag)] = true;
+                    if ($serialKey === '' && $macKey === '' && $tagKey === '') {
+                        $existing['keys'][$dedupeKey] = true;
+                    }
                     if (!is_bool($newId) && is_numeric($newId)) {
                         $this->applyAssetSpecs((int)$newId, $payload);
                     }
@@ -755,6 +1144,7 @@ class ImportController extends Controller
             ]);
         }
 
+        $this->releaseCommitLock();
         if ($remaining === []) {
             unset($_SESSION['import_assets_preview']);
             flash('import_msg', t('msg_import_done', ['count' => $inserted]), 'alert alert-success');
@@ -763,10 +1153,12 @@ class ImportController extends Controller
         }
 
         // ما دخل الكل: الصفوف الباقية تبقى بالمعاينة بأسبابها، والرسالة
-        // بالأعداد كاملة بدل نجاح جزئي يبان كأنه نجاح تام
+        // بالأعداد كاملة بدل نجاح جزئي يبان كأنه نجاح تام، ورمز جديد
+        // حتى يقدر يعيد المحاولة بعد الإصلاح
         $preview['rows'] = $remaining;
         $preview['valid_count'] = 0;
         $preview['error_count'] = count($remaining);
+        $preview['commit_token'] = bin2hex(random_bytes(16));
         $_SESSION['import_assets_preview'] = $preview;
         flash('import_msg', t('msg_import_done_partial', [
             'count'   => $inserted,
@@ -818,7 +1210,6 @@ class ImportController extends Controller
 
         $locIssues = [t('msg_import_issue_location_missing'), t('msg_import_issue_location_scope')];
         $applied = 0;
-        $valid = 0;
         foreach ($preview['rows'] as $i => $row) {
             // صفوف حُسم موقعها من الملف لا تُمس؛ الجلسات القديمة بلا علم تُعامل بحذر
             $fromFile = array_key_exists('location_from_file', $row)
@@ -841,6 +1232,43 @@ class ImportController extends Controller
                 $row['issues'] = $issues;
                 $applied++;
             }
+            if (!isset($row['warnings']) || !is_array($row['warnings'])) {
+                $row['warnings'] = [];
+            }
+            $preview['rows'][$i] = $row;
+        }
+
+        // تغيير الموقع قد يخلق/يزيل تكرار صف بلا معرّف داخل الملف نفسه:
+        // نعيد حسابه بترتيب الصفوف. تكرار مصدره قاعدة البيانات يبقى كما هو.
+        $dupIssue = t('msg_import_issue_no_serial_duplicate');
+        $seenKeys = [];
+        $valid = 0;
+        foreach ($preview['rows'] as $i => $row) {
+            $rowLoc = (int)($row['location_id'] ?? 0);
+            $key = $this->rowNoSerialKey($row);
+            $row['dedupe_key'] = $key;
+            if ($this->rowHasNoIdentifier($row) && $rowLoc > 0
+                && trim((string)($row['host_name'] ?? '')) !== '') {
+                if (isset($seenKeys[$key])) {
+                    if (($row['no_serial_dup_source'] ?? '') !== 'db') {
+                        $row['no_serial_dup_source'] = 'file';
+                        if (!in_array($dupIssue, (array)$row['issues'], true)) {
+                            $row['issues'][] = $dupIssue;
+                        }
+                    }
+                } elseif (($row['no_serial_dup_source'] ?? '') === 'file') {
+                    $row['no_serial_dup_source'] = '';
+                    $row['issues'] = array_values(array_diff((array)$row['issues'], [$dupIssue]));
+                }
+            } elseif (($row['no_serial_dup_source'] ?? '') === 'file') {
+                // صار بلا موقع: خطأ الموقع يكفي، ويرجع الحساب عند تعيين موقع
+                $row['no_serial_dup_source'] = '';
+                $row['issues'] = array_values(array_diff((array)$row['issues'], [$dupIssue]));
+            }
+            if ($rowLoc > 0 && $this->rowHasNoIdentifier($row)) {
+                $seenKeys[$key] = true;
+            }
+            // التنبيهات لا تمنع: الصلاحية من الأخطاء المانعة فقط
             $row['is_valid'] = empty($row['issues']);
             if ($row['is_valid']) $valid++;
             $preview['rows'][$i] = $row;
@@ -848,6 +1276,8 @@ class ImportController extends Controller
         $preview['valid_count'] = $valid;
         $preview['error_count'] = count($preview['rows']) - $valid;
         $preview['default_location_id'] = $locId;
+        // المعاينة تغيّرت: رمز اعتماد جديد يبطل أي نموذج اعتماد قديم مفتوح
+        $preview['commit_token'] = bin2hex(random_bytes(16));
         $_SESSION['import_assets_preview'] = $preview;
 
         flash('import_msg', t('msg_import_default_location_applied', ['count' => $applied]), 'alert alert-success');
@@ -920,7 +1350,7 @@ class ImportController extends Controller
 
     public static function importFields(): array
     {
-        return ['type','brand','model','serial_no','mac_address','host_name','location','status','purchase_date','warranty_expiry','cpu','gpu','ram','storage','psu','os','network','notes'];
+        return ['type','brand','model','spec_name','serial_no','asset_tag','mac_address','host_name','location','status','assigned_to','purchase_date','warranty_expiry','cpu','gpu','ram','storage','psu','os','network','notes'];
     }
 
     /** اعتماد مطابقة الأعمدة المختارة يدوياً ثم بناء المعاينة */
@@ -975,7 +1405,12 @@ class ImportController extends Controller
             $mapping,
             (string)($state['file_name'] ?? ''),
             (int)($state['default_location_id'] ?? 0),
-            ['detected' => !empty($state['lab_detected']), 'sheets' => (int)($state['lab_sheets'] ?? 1)]
+            ['detected' => !empty($state['lab_detected']), 'sheets' => (int)($state['lab_sheets'] ?? 1)],
+            [
+                'sheet_name'   => (string)($state['sheet_name'] ?? ''),
+                'sheets_total' => (int)($state['sheets_total'] ?? 1),
+                'other_sheets' => array_values((array)($state['other_sheets'] ?? [])),
+            ]
         );
         redirect(url('import/assets'));
     }
@@ -1062,8 +1497,11 @@ class ImportController extends Controller
             'type' => ['type','device type','category','asset type','النوع','نوع الجهاز','نوع','تصنيف','فئة','صنف'],
             'brand' => ['brand','manufacturer','vendor','make','الماركة','ماركة','الشركة','شركة','المصنع','مصنع','العلامة التجارية'],
             'model' => ['model','الموديل','موديل','الطراز','طراز'],
-            'serial_no' => ['serial','serial no','serial number','s n','sn','asset tag','asset code','tag','الرقم التسلسلي','رقم تسلسلي','سيريال','السيريال','كود الأصل','رقم الأصل','رقم العهدة','الباركود','barcode'],
-            'mac_address' => ['mac','mac address','الماك','ماك','عنوان الماك','العنوان الفيزيائي','physical address'],
+            'serial_no' => ['serial','serial no','serial number','s n','sn','الرقم التسلسلي','رقم تسلسلي','سيريال','السيريال','الرقم التسلسلي للجهاز'],
+            'asset_tag' => ['asset tag','tag','asset code','tag number','barcode','كود الأصل','رقم العهدة','الباركود','رقم الباركود','كود الجهاز'],
+            'spec_name' => ['device type name','spec name','type name','catalog name','specification name','اسم نوع الجهاز','نوع الجهاز بالكتالوج','نوع الجهاز في الكتالوج','اسم النوع بالكتالوج','اسم المواصفات','المواصفات','مواصفات'],
+            'assigned_to' => ['assigned to','assigned','custody','custodian','assigned email','custody email','assigned to email','assigned user','email','العهدة','المستلم','بعهدة','الموظف','اسم الموظف','بريد العهدة','بريد المستلم','العهدة عند','البريد الإلكتروني','الايميل'],
+            'mac_address' => ['mac','mac address','عنوان MAC','الماك','ماك','عنوان الماك','العنوان الفيزيائي','physical address'],
             'host_name' => ['host','host name','hostname','device name','computer name','اسم الجهاز','اسم الحاسب','اسم الكمبيوتر','الهوست'],
             'location' => ['location','location id','room','building','place','الموقع','موقع','المكان','مكان','القاعة','قاعة','المبنى','مبنى','المعمل','المختبر','المكتب','الغرفة'],
             'status' => ['status','state','condition','الحالة','حالة','حالة الجهاز','الوضع'],
@@ -1090,9 +1528,22 @@ class ImportController extends Controller
             $samples[$i] = $vals;
         }
 
+        // أعمدة تصدير فقط (معرف/أيام متبقية): تجاهل واثق لا يوقف المطابقة
+        $ignoreHeaders = ['id', 'asset id', 'المعرف', 'رقم المعرف', 'days left',
+            'days remaining', 'warranty days left', 'ايام متبقيه', 'الايام المتبقيه',
+            'المتبقي من الضمان', 'ايام الضمان المتبقيه'];
         $guesses = [];
         foreach ($headers as $i => $h) {
             $norm = $this->normalizeHeaderText($h);
+            if (in_array($this->normalizeDetectText($h), $ignoreHeaders, true)) {
+                $vals = $samples[$i];
+                $guesses[$i] = [
+                    'field'   => '',
+                    'score'   => 100,
+                    'samples' => array_slice($vals, 0, 3),
+                ];
+                continue;
+            }
             $scores = array_fill_keys(self::importFields(), 0);
             if ($norm !== '') {
                 foreach ($synonyms as $field => $words) {
@@ -1116,7 +1567,7 @@ class ImportController extends Controller
                     if (preg_match('/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/', $v)) $mac++;
                     if (preg_match('/^\d{4}[-\\/]\d{1,2}[-\\/]\d{1,2}$/', $v) || preg_match('/^\d{1,2}[-\\/]\d{1,2}[-\\/]\d{2,4}$/', $v)) $date++;
                     if (preg_match('/^[A-Za-z0-9][A-Za-z0-9\-_]{4,}$/', $v) && preg_match('/\d/', $v)) $serial++;
-                    if (preg_match('/^(active|inactive|maintenance|disposed|نشط|صيانة|مستبعد|معطل|متاح|قيد الاستخدام)$/iu', $v)) $status++;
+                    if ($this->canonicalStatus($v) !== null && trim($v) !== '' && !$this->isPlaceholderValue($v)) $status++;
                 }
                 if ($mac / $n >= 0.6) $scores['mac_address'] = max($scores['mac_address'], 95);
                 if ($status / $n >= 0.6) $scores['status'] = max($scores['status'], 85);
@@ -1159,6 +1610,7 @@ class ImportController extends Controller
     {
         $this->parseError = '';
         $this->sheetMeta  = [];
+        $this->workbookSheets = [];
         $this->hiddenSheetsSkipped = 0;
 
         if (in_array($ext, ['xlsx', 'xls'], true)) {
@@ -1184,14 +1636,24 @@ class ImportController extends Controller
                                 return [];
                             }
                         }
-                        // بنية كل الأوراق الظاهرة لكشف ملفات المعامل متعددة الأوراق
+                        // بنية وصفوف كل الأوراق الظاهرة: لكشف ملفات المعامل
+                        // ولمنتقي الأوراق عند تعددها
+                        $activeRows = null;
                         foreach ($spreadsheet->getAllSheets() as $sh) {
                             if ($sh->getSheetState() !== \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet::SHEETSTATE_VISIBLE) {
                                 $this->hiddenSheetsSkipped++;
                                 continue;
                             }
+                            $rows = $sh->toArray(null, true, true, false);
+                            $this->workbookSheets[] = [
+                                'name' => (string)$sh->getTitle(),
+                                'rows' => is_array($rows) ? $rows : [],
+                            ];
+                            if ($sh === $sheet) {
+                                $activeRows = $rows;
+                            }
                             $head = [];
-                            foreach ((array)$sh->rangeToArray('A1:AD5', null, true, false) as $r) {
+                            foreach (array_slice((array)$rows, 0, 5) as $r) {
                                 if (count(array_filter((array)$r, fn($v) => trim((string)$v) !== '')) > 0) {
                                     $head = array_map(fn($v) => trim((string)$v), (array)$r);
                                     break;
@@ -1199,7 +1661,7 @@ class ImportController extends Controller
                             }
                             $this->sheetMeta[] = ['name' => (string)$sh->getTitle(), 'headers' => $head];
                         }
-                        return $sheet->toArray(null, true, true, false);
+                        return is_array($activeRows) ? $activeRows : $sheet->toArray(null, true, true, false);
                     } catch (Throwable $e) {
                         if ($ext === 'xls') {
                             $this->parseError = 'unreadable';
@@ -1262,6 +1724,7 @@ class ImportController extends Controller
                 'name'    => '',
                 'headers' => array_map(fn($v) => trim((string)$v), (array)$rows[0]),
             ]];
+            $this->workbookSheets = [['name' => '', 'rows' => $rows]];
         }
         return $rows;
     }
@@ -1314,6 +1777,10 @@ class ImportController extends Controller
                     'name'    => (string)$name,
                     'headers' => array_map(fn($v) => trim((string)$v), (array)($rows[0] ?? [])),
                 ];
+                $this->workbookSheets[] = [
+                    'name' => (string)$name,
+                    'rows' => is_array($rows) ? $rows : [],
+                ];
             }
             $active = (string)($wb['active'] ?? '');
             if ($active !== '' && isset($wb['sheets'][$active])) {
@@ -1322,7 +1789,17 @@ class ImportController extends Controller
             $all = array_values((array)($wb['sheets'] ?? []));
             return $all[0] ?? [];
         }
-        return XlsxReader::readActiveSheet($path);
+        $rows = XlsxReader::readActiveSheet($path);
+        if (is_array($rows) && $rows !== []) {
+            $this->workbookSheets = [['name' => '', 'rows' => $rows]];
+            if ($this->sheetMeta === []) {
+                $this->sheetMeta = [[
+                    'name'    => '',
+                    'headers' => array_map(fn($v) => trim((string)$v), (array)($rows[0] ?? [])),
+                ]];
+            }
+        }
+        return is_array($rows) ? $rows : [];
     }
 
     private function normalizeHeader(string $h): string
@@ -1354,8 +1831,18 @@ class ImportController extends Controller
             'انتهاء الضمان'   => 'warranty_expiry',
             'notes'           => 'notes',
             'سيريال'          => 'serial_no',
-            'كود الأصل'       => 'serial_no',
-            'asset tag'       => 'serial_no',
+            'كود الأصل'       => 'asset_tag',
+            'asset tag'       => 'asset_tag',
+            'asset_tag'       => 'asset_tag',
+            'tag'             => 'asset_tag',
+            'الباركود'        => 'asset_tag',
+            'رقم العهدة'      => 'asset_tag',
+            'spec_name'       => 'spec_name',
+            'اسم نوع الجهاز'  => 'spec_name',
+            'device type name'=> 'spec_name',
+            'assigned_to'     => 'assigned_to',
+            'العهدة'          => 'assigned_to',
+            'المستلم'         => 'assigned_to',
             'تصنيف'           => 'type',
             'الشركة'          => 'brand',
             'طراز'            => 'model',
@@ -1388,6 +1875,344 @@ class ImportController extends Controller
         return $map[$h] ?? '';
     }
 
+    /**
+     * قيم «وهمية» ليست معرّفات حقيقية: N/A وبدون و0 ونحوها تُعامل كفارغة
+     * حتى لا تتكرر كأنها سيريال/تاغ واحد لعشرات الأجهزة.
+     */
+    private function isPlaceholderValue(string $val): bool
+    {
+        $v = trim($val);
+        if ($v === '') {
+            return false;
+        }
+        $lower = mb_strtolower($v);
+        $norm  = $this->normalizeDetectText($v);
+        $placeholders = [
+            'n/a', 'na', 'n.a.', 'n.a', 'none', 'null', 'nil', '-', '--', '---',
+            '0', '00', 'unknown', 'undefined', 'tbd', 'not available',
+            'not applicable', 'no serial', 'بدون', 'لا يوجد', 'لايوجد',
+            'غير متوفر', 'غير متوفره', 'مو متوفر', 'غير متاح', 'غير معروف',
+            'غير محدد', 'لا شيء', 'لاشيء', 'ما فيه', 'مافيه', 'بدون رقم',
+            'بدون سيريال', 'لا يوجد رقم',
+        ];
+        return in_array($lower, $placeholders, true)
+            || in_array($norm, $placeholders, true);
+    }
+
+    /** ماك وهمي: أصفار كاملة أو بثّ عام */
+    private function isPlaceholderMac(string $mac): bool
+    {
+        $compact = strtoupper(str_replace(['-', ':', ' ', '.'], '', trim($mac)));
+        return $compact === '000000000000' || $compact === 'FFFFFFFFFFFF';
+    }
+
+    /**
+     * تنظيف قيمة وهمية إلى فارغة مع تنبيه غير مانع بالمعاينة.
+     * يرجع القيمة بعد التنظيف.
+     */
+    private function clearPlaceholder(string $val, string $field, array &$warnings): string
+    {
+        $v = trim($val);
+        if ($v !== '' && $this->isPlaceholderValue($v)) {
+            $warnings[] = t('msg_import_warn_placeholder_cleared', [
+                'field' => t('import_field_' . $field),
+                'value' => $v,
+            ]);
+            return '';
+        }
+        return $v;
+    }
+
+    /** تطبيع نص لمفتاح تكرار: حالة أحرف وهمزات ومسافات */
+    private function normalizeKeyText(string $val): string
+    {
+        return $this->normalizeDetectText(trim($val));
+    }
+
+    /**
+     * مفتاح تكرار صف بلا سيريال ولا ماك ولا تاغ: النوع والماركة
+     * والموديل واسم الجهاز والموقع. الحالة ليست جزءاً من المفتاح:
+     * نفس الجهاز بحالة مختلفة ما زال مكرراً.
+     */
+    private function noSerialKey(string $type, string $brand, string $model, string $host, int $locId): string
+    {
+        return implode('|', [
+            $this->normalizeKeyText($type),
+            $this->normalizeKeyText($brand),
+            $this->normalizeKeyText($model),
+            $this->normalizeKeyText($host),
+            (string)$locId,
+        ]);
+    }
+
+    private function rowNoSerialKey(array $row): string
+    {
+        return $this->noSerialKey(
+            (string)($row['type'] ?? ''),
+            (string)($row['brand'] ?? ''),
+            (string)($row['model'] ?? ''),
+            (string)($row['host_name'] ?? ''),
+            (int)($row['location_id'] ?? 0)
+        );
+    }
+
+    /** هل الصف بلا أي معرّف (سيريال/ماك/تاغ) بعد تنظيف الوهميات؟ */
+    private function rowHasNoIdentifier(array $row): bool
+    {
+        foreach (['serial_no', 'mac_address', 'asset_tag'] as $f) {
+            $v = trim((string)($row[$f] ?? ''));
+            if ($v !== '' && !$this->isPlaceholderValue($v)
+                && !($f === 'mac_address' && $this->isPlaceholderMac($v))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * تحويل حالة مكتوبة (عربي/إنجليزي) للحالة الرسمية بالنظام.
+     * فارغ/وهمي => Active، ومجهول => null (خطأ صف مانع).
+     * انتبه: «معطل» بلا شدة = غير نشط، و«معطّل» بالشدة = تالف.
+     */
+    private function canonicalStatus(string $raw): ?string
+    {
+        $v = trim($raw);
+        if ($v === '' || $this->isPlaceholderValue($v)) {
+            return 'Active';
+        }
+        $norm = $this->normalizeDetectText($v);
+        if ($norm === 'معطل' && str_contains($v, "\u{0651}")) {
+            return 'Broken';
+        }
+        $map = [
+            'Active' => ['active', 'in use', 'available', 'operational', 'working',
+                'enabled', 'نشط', 'متاح', 'قيد الاستخدام', 'يعمل', 'شغال',
+                'فعال', 'مستخدم', 'جاهز'],
+            'Inactive' => ['inactive', 'disabled', 'not in use', 'idle', 'غير نشط',
+                'معطل', 'متوقف', 'موقوف', 'غير مستخدم', 'خامل'],
+            'Maintenance' => ['maintenance', 'under maintenance', 'in maintenance',
+                'صيانه', 'قيد الصيانه', 'تحت الصيانه', 'بالصيانه'],
+            'Repair' => ['repair', 'under repair', 'in repair', 'repairing',
+                'اصلاح', 'قيد الاصلاح', 'تحت الاصلاح', 'تصليح'],
+            'Broken' => ['broken', 'damaged', 'faulty', 'defective', 'not working',
+                'out of order', 'تالف', 'خربان', 'عطلان', 'لا يعمل', 'ما يشتغل'],
+            'Retired' => ['retired', 'decommissioned', 'out of service',
+                'end of life', 'خارج الخدمه', 'متقاعد', 'خارج عن الخدمه', 'منتهي'],
+            'Lost' => ['lost', 'missing', 'مفقود', 'ضائع'],
+            'Disposed' => ['disposed', 'disposal', 'scrapped', 'written off',
+                'مستبعد', 'تم استبعاده', 'مشطوب'],
+        ];
+        foreach ($map as $canonical => $synonyms) {
+            foreach ($synonyms as $syn) {
+                if ($norm === $this->normalizeDetectText($syn)) {
+                    return $canonical;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * تحليل تاريخ صريح بدون غموض strtotime: ISO، ويوم/شهر/سنة
+     * (ترتيب سعودي)، ورقم Excel التسلسلي، واسم شهر مكتوب.
+     * @return array{date: string, valid: bool, placeholder: bool}
+     *         date فارغة للفارغ/الوهمي، وvalid=false لقيمة غير مفهومة
+     */
+    private function parseImportDate(string $raw): array
+    {
+        $v = trim($raw);
+        if ($v === '') {
+            return ['date' => '', 'valid' => true, 'placeholder' => false];
+        }
+        if ($this->isPlaceholderValue($v)) {
+            return ['date' => '', 'valid' => true, 'placeholder' => true];
+        }
+        // رقم Excel التسلسلي بدون تنسيق تاريخ
+        if (is_numeric($v) && (float)$v > 20000 && (float)$v < 80000) {
+            $d = $this->excelSerialToDate((float)$v);
+            return ['date' => $d, 'valid' => $d !== '', 'placeholder' => false];
+        }
+        // إسقاط جزء الوقت إن وجد: 2026-01-15 00:00:00
+        $datePart = preg_replace('/[T ]\d{1,2}:\d{2}(:\d{2})?(\.\d+)?$/', '', $v) ?? $v;
+        $y = $m = $d = null;
+        if (preg_match('/^(\d{4})[-\\/](\d{1,2})[-\\/](\d{1,2})$/', $datePart, $mm)) {
+            [$y, $m, $d] = [(int)$mm[1], (int)$mm[2], (int)$mm[3]];
+        } elseif (preg_match('/^(\d{1,2})[-\\/.](\d{1,2})[-\\/.](\d{4})$/', $datePart, $mm)) {
+            // يوم أولاً دائماً: 15/01/2026 و01/15/2026 خطأ واضح لا تخمين
+            [$d, $m, $y] = [(int)$mm[1], (int)$mm[2], (int)$mm[3]];
+        } elseif (preg_match('/^(\d{1,2})[-\\/.](\d{1,2})[-\\/.](\d{2})$/', $datePart, $mm)) {
+            [$d, $m] = [(int)$mm[1], (int)$mm[2]];
+            $y = (int)$mm[3] < 70 ? 2000 + (int)$mm[3] : 1900 + (int)$mm[3];
+        } elseif (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $datePart, $mm)) {
+            [$y, $m, $d] = [(int)$mm[1], (int)$mm[2], (int)$mm[3]];
+        } elseif (preg_match('/[A-Za-z]{3,}/', $datePart)) {
+            // اسم شهر مكتوب (15 Jan 2026): لا غموض فيه
+            $ts = strtotime($datePart);
+            if ($ts !== false) {
+                return ['date' => date('Y-m-d', $ts), 'valid' => true, 'placeholder' => false];
+            }
+            return ['date' => '', 'valid' => false, 'placeholder' => false];
+        } else {
+            return ['date' => '', 'valid' => false, 'placeholder' => false];
+        }
+        if ($y < 1970 || $y > 2100 || !checkdate($m, $d, $y)) {
+            return ['date' => '', 'valid' => false, 'placeholder' => false];
+        }
+        return [
+            'date' => sprintf('%04d-%02d-%02d', $y, $m, $d),
+            'valid' => true,
+            'placeholder' => false,
+        ];
+    }
+
+    /**
+     * الأجهزة الموجودة لمقارنات التكرار: سيريال/ماك/تاغ (بدون الوهميات
+     * المسجلة قديماً) ومفاتيح الصفوف بلا معرّف.
+     * @return array{ok: bool, serials: array, macs: array, tags: array, keys: array}
+     */
+    private function fetchExistingAssets(): array
+    {
+        $out = ['ok' => false, 'serials' => [], 'macs' => [], 'tags' => [], 'keys' => []];
+        try {
+            $this->db->query("SELECT type, brand, model, host_name, location_id,
+                serial_no, mac_address, asset_tag FROM assets");
+            foreach ($this->db->resultSet() ?: [] as $ex) {
+                $sv = trim((string)($ex->serial_no ?? ''));
+                if ($sv !== '' && !$this->isPlaceholderValue($sv)) {
+                    $out['serials'][mb_strtolower($sv)] = true;
+                }
+                $mv = strtoupper(str_replace([' ', ':'], ['', '-'],
+                    trim((string)($ex->mac_address ?? ''))));
+                if ($mv !== '' && !$this->isPlaceholderValue($mv)
+                    && !$this->isPlaceholderMac($mv)) {
+                    $out['macs'][$mv] = true;
+                }
+                $tv = trim((string)($ex->asset_tag ?? ''));
+                if ($tv !== '' && !$this->isPlaceholderValue($tv)) {
+                    $out['tags'][mb_strtolower($tv)] = true;
+                }
+                // مفتاح التكرار لكل الأصول: الصف بلا معرّف يأخذ كوداً
+                // مولداً عند حفظه، فلو قصرنا المفتاح على أصول بلا معرّف
+                // لما انكشف تكراره عند إعادة رفع نفس الملف. قوة المطابقة
+                // (حظر/تنبيه) تُحسم عند المقارنة حسب وجود اسم الجهاز.
+                $host = trim((string)($ex->host_name ?? ''));
+                if ($this->isPlaceholderValue($host)) {
+                    $host = '';
+                }
+                $out['keys'][$this->noSerialKey(
+                    (string)($ex->type ?? ''), (string)($ex->brand ?? ''),
+                    (string)($ex->model ?? ''), $host,
+                    (int)($ex->location_id ?? 0))] = true;
+            }
+            $out['ok'] = true;
+        } catch (Throwable $e) {
+            // ok=false: المعاينة تتجاهل، والاعتماد يرفض بدل إدخال مكرر
+        }
+        return $out;
+    }
+
+    /**
+     * مستخدمون لحلّ العهدة: بالبريد أو الاسم الفريد أو الرقم.
+     * @return array{ok: bool, by_email: array, by_name: array, by_id: array}
+     */
+    private function fetchUsersForCustody(): array
+    {
+        $out = ['ok' => false, 'by_email' => [], 'by_name' => [], 'by_id' => []];
+        try {
+            $this->db->query("SELECT id, name, email FROM users");
+            foreach ($this->db->resultSet() ?: [] as $u) {
+                $id = (int)($u->id ?? 0);
+                if ($id <= 0) {
+                    continue;
+                }
+                $name  = trim((string)($u->name ?? ''));
+                $email = trim((string)($u->email ?? ''));
+                $out['by_id'][$id] = ['name' => $name, 'email' => $email];
+                if ($email !== '') {
+                    $out['by_email'][mb_strtolower($email)] = $id;
+                }
+                if ($name !== '') {
+                    $out['by_name'][$this->normalizeKeyText($name)][] = $id;
+                }
+            }
+            $out['ok'] = true;
+        } catch (Throwable $e) {
+            // ok=false وأي قيمة عهدة بالملف تصير خطأ صف واضح
+        }
+        return $out;
+    }
+
+    /**
+     * حلّ قيمة عهدة واحدة: بريد مطابق تماماً (بدون حساسية حالة)،
+     * أو اسم فريد، أو رقم مستخدم. مجهول/ملتبس => null.
+     * @return array{id: int, label: string}|null
+     */
+    private function resolveCustody(string $raw, array $users): ?array
+    {
+        $v = trim($raw);
+        if ($v === '' || empty($users['ok'])) {
+            return null;
+        }
+        $id = 0;
+        if (ctype_digit($v)) {
+            $id = isset($users['by_id'][(int)$v]) ? (int)$v : 0;
+        } elseif (isset($users['by_email'][mb_strtolower($v)])) {
+            $id = (int)$users['by_email'][mb_strtolower($v)];
+        } else {
+            $ids = $users['by_name'][$this->normalizeKeyText($v)] ?? [];
+            $id = count($ids) === 1 ? (int)$ids[0] : 0;
+        }
+        if ($id <= 0 || !isset($users['by_id'][$id])) {
+            return null;
+        }
+        $info = $users['by_id'][$id];
+        $label = $info['name'] !== '' ? $info['name'] : $info['email'];
+        if ($info['name'] !== '' && $info['email'] !== '') {
+            $label .= ' (' . $info['email'] . ')';
+        }
+        return ['id' => $id, 'label' => $label];
+    }
+
+    /** قفل اعتماد على مستوى قاعدة البيانات لكل مستخدم (GET_LOCK بدون انتظار) */
+    private function acquireCommitLock(int $uid): bool
+    {
+        $this->commitLockName = 'rafd_import_commit_' . max(0, $uid);
+        try {
+            $this->db->query("SELECT GET_LOCK(:lock_name, 0) AS got");
+            $this->db->bind(':lock_name', $this->commitLockName);
+            $row = $this->db->single();
+            if ((int)($row->got ?? 0) !== 1) {
+                return false;
+            }
+            $this->commitLockHeld = true;
+            // redirect() ينهي التنفيذ بـexit: التحرير عند الإغلاق يغطي كل المسارات
+            register_shutdown_function(function (): void {
+                $this->releaseCommitLock();
+            });
+            return true;
+        } catch (Throwable $e) {
+            // تعذّر القفل نفسه (لا انشغاله): نكمل بحماية رمز الاعتماد بالجلسة،
+            // وفحص قاعدة البيانات بعدها سيفشل أصلاً إن كانت القاعدة واقفة
+            error_log('[ImportController::commit] GET_LOCK failed: ' . $e->getMessage());
+            return true;
+        }
+    }
+
+    private function releaseCommitLock(): void
+    {
+        if (!$this->commitLockHeld || $this->commitLockName === null) {
+            return;
+        }
+        $this->commitLockHeld = false;
+        try {
+            $this->db->query("SELECT RELEASE_LOCK(:lock_name) AS released");
+            $this->db->bind(':lock_name', $this->commitLockName);
+            $this->db->single();
+        } catch (Throwable $e) {
+            // الاتصال يُغلق بنهاية الطلب فيتحرر القفل تلقائياً
+        }
+    }
+
     private function excelSerialToDate(float $serial): string
     {
         if ($serial <= 0) {
@@ -1399,13 +2224,12 @@ class ImportController extends Controller
 
     private function normalizeDate(string $val): string
     {
-        $val = trim($val);
-        if ($val === '') return '';
-        // رقم تسلسلي لتاريخ Excel وصل بدون تنسيق تاريخ
-        if (is_numeric($val) && (float)$val > 20000 && (float)$val < 80000) {
-            return $this->excelSerialToDate((float)$val);
+        // لا إفراغ صامت: الفارغ/الوهمي يرجع فارغاً، والصحيح بصيغة ISO،
+        // وغير المفهوم يرجع كما هو ليُعلَّم خطأً عند المستدعي
+        $parsed = $this->parseImportDate($val);
+        if ($parsed['valid']) {
+            return $parsed['date'];
         }
-        $ts = strtotime($val);
-        return $ts ? date('Y-m-d', $ts) : '';
+        return trim($val);
     }
 }
