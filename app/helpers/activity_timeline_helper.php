@@ -153,6 +153,7 @@ if (!function_exists('activityModuleIcon')) {
             'classrooms'  => 'bi-door-open',
             'inspections' => 'bi-clipboard2-check',
             'bookings'    => 'bi-calendar-week',
+            'archive'     => 'bi-archive',
             'reports'     => 'bi-file-earmark-text',
             'spare_parts' => 'bi-tools',
             'users'       => 'bi-people',

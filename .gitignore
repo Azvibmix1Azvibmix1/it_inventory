@@ -21,6 +21,10 @@ storage/tickets/*
 !storage/tickets/.gitkeep
 !storage/tickets/.htaccess
 !storage/tickets/index.html
+storage/archive/*
+!storage/archive/.gitkeep
+!storage/archive/.htaccess
+!storage/archive/index.html
 # نسخ قاعدة البيانات لا تُرفع إلى المستودع
 *.sql
 it_inventory.sql
