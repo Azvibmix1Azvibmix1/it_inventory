@@ -357,6 +357,39 @@ public function getMovementsDetailed(int $sparePartId): array
     }
   }
 
+  /**
+   * توريد وصرف كل شهر لقطعة وحدة، مفهرسة بـ Y-m.
+   * ترجع فاضية لو جدول الحركات مو موجود.
+   */
+  public function getMonthlyConsumption(int $partId, int $months = 6): array
+  {
+    $months = max(1, min(24, $months));
+    try {
+      $this->db->query("
+        SELECT DATE_FORMAT(created_at, '%Y-%m') AS ym,
+               COALESCE(SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END), 0) AS qty_in,
+               COALESCE(SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END), 0) AS qty_out
+        FROM spare_movements
+        WHERE spare_part_id = :pid
+          AND created_at >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL :months MONTH), '%Y-%m-01')
+        GROUP BY ym
+        ORDER BY ym ASC
+      ");
+      $this->db->bind(':pid', $partId);
+      $this->db->bind(':months', $months - 1);
+      $out = [];
+      foreach (($this->db->resultSet() ?: []) as $row) {
+        $out[(string)$row->ym] = [
+          'in'  => (int)($row->qty_in ?? 0),
+          'out' => (int)($row->qty_out ?? 0),
+        ];
+      }
+      return $out;
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
   public function getPartById(int $id)
   {
     $this->db->query("SELECT * FROM spare_parts WHERE id = :id LIMIT 1");

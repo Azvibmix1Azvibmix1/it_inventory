@@ -4102,3 +4102,48 @@ body.tickets-focus-mode main.site-content {
   #spareCardsWrap, .spare-alerts, .spare-view-toggle { display: none !important; }
   #spareTableWrap { display: block !important; }
 }
+
+/* صفحة تفاصيل قطعة الغيار */
+.spare-detail-tabs { gap: 6px; flex-wrap: wrap; }
+.spare-detail-tabs .nav-link {
+  min-height: 44px; display: inline-flex; align-items: center;
+  border: 1px solid var(--border); color: var(--text); font-weight: 700;
+  background: var(--card);
+}
+.spare-detail-tabs .nav-link.active { background: var(--bs-primary, #0d6efd); color: #fff; border-color: transparent; }
+.spare-info-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px 20px; margin: 0;
+}
+.spare-info-grid dt { color: var(--muted); font-size: .85rem; font-weight: 700; margin-bottom: 2px; }
+.spare-info-grid dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.spare-chart-legend { display: flex; gap: 18px; flex-wrap: wrap; font-weight: 700; }
+.spare-chart-dot {
+  display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+  margin-inline-end: 5px; vertical-align: -1px;
+}
+.spare-chart-dot.is-out { background: #F59E0B; }
+.spare-chart-dot.is-in { background: #22C55E; }
+.spare-chart { display: flex; flex-direction: column; gap: 14px; }
+.spare-chart-row {
+  display: grid; grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center; gap: 12px;
+}
+.spare-chart-month { font-weight: 800; color: var(--muted); text-align: center; }
+.spare-chart-bars { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.spare-chart-bar {
+  position: relative; height: 18px; min-width: 34px; border-radius: 6px;
+  display: flex; align-items: center; padding-inline: 8px;
+  color: #fff; font-size: .78rem; font-weight: 800;
+  transition: width .3s ease;
+}
+.spare-chart-bar.is-out { background: #F59E0B; }
+.spare-chart-bar.is-in { background: #22C55E; }
+@media (max-width: 575px) {
+  .spare-detail-tabs .nav-item { flex: 1 1 44%; }
+  .spare-detail-tabs .nav-link { width: 100%; justify-content: center; }
+  .spare-chart-row { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
+}
+@media print {
+  .spare-detail-tabs { display: none !important; }
+}
