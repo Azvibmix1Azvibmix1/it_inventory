@@ -312,6 +312,51 @@ public function getMovementsDetailed(int $sparePartId): array
     return $this->db->resultSet() ?: [];
   }
 
+  /**
+   * آخر حركة ومعدل الصرف الشهري لكل قطعة (صرف آخر 30 يوم).
+   * يرجع مصفوفة مفهرسة برقم القطعة، وفاضية لو جدول الحركات مو موجود.
+   */
+  public function getMovementStats(): array
+  {
+    try {
+      $this->db->query("
+        SELECT spare_part_id,
+               MAX(created_at) AS last_movement_at,
+               COALESCE(SUM(CASE WHEN delta < 0 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                                 THEN -delta ELSE 0 END), 0) AS monthly_out
+        FROM spare_movements
+        GROUP BY spare_part_id
+      ");
+      $stats = [];
+      foreach (($this->db->resultSet() ?: []) as $row) {
+        $stats[(int)$row->spare_part_id] = [
+          'last_movement_at' => (string)($row->last_movement_at ?? ''),
+          'last_delta'       => null,
+          'monthly_out'      => (int)($row->monthly_out ?? 0),
+        ];
+      }
+      if ($stats !== []) {
+        $this->db->query("
+          SELECT m.spare_part_id, m.delta
+          FROM spare_movements m
+          INNER JOIN (
+            SELECT spare_part_id, MAX(id) AS max_id
+            FROM spare_movements GROUP BY spare_part_id
+          ) latest ON latest.max_id = m.id
+        ");
+        foreach (($this->db->resultSet() ?: []) as $row) {
+          $pid = (int)$row->spare_part_id;
+          if (isset($stats[$pid])) {
+            $stats[$pid]['last_delta'] = (int)$row->delta;
+          }
+        }
+      }
+      return $stats;
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
   public function getPartById(int $id)
   {
     $this->db->query("SELECT * FROM spare_parts WHERE id = :id LIMIT 1");

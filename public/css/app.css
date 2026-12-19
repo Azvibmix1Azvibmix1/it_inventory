@@ -4032,3 +4032,73 @@ body.tickets-focus-mode main.site-content {
   .tickets-perf, .tickets-focus-exit,
   .tickets-shortcuts-backdrop, .tickets-shortcuts-modal { display: none !important; }
 }
+
+/* --- قطع الغيار: بطاقات وتنبيهات ومؤشر مخزون --- */
+.spare-view-toggle .btn { min-height: 44px; }
+.spare-alert-list { list-style: none; margin: 0; padding: 0; }
+.spare-alert-list li + li { border-top: 1px solid var(--border); }
+.spare-alert-link {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 4px; color: var(--text); text-decoration: none; font-weight: 700;
+  min-height: 44px;
+}
+.spare-alert-link:hover { color: var(--text); text-decoration: underline; }
+.spare-cards-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;
+}
+.spare-card {
+  border: 1px solid var(--border); border-inline-start: 5px solid #22C55E;
+  border-radius: var(--radius, 14px); padding: 14px; min-width: 0;
+  display: flex; flex-direction: column; gap: 12px; background: var(--card);
+}
+.spare-card.is-warn { border-inline-start-color: #F59E0B; }
+.spare-card.is-danger { border-inline-start-color: #DC2626; }
+.spare-card-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.spare-card-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.spare-cat-icon {
+  flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface-sub, rgba(148, 163, 184, .14)); color: var(--text);
+  font-size: 1.15rem;
+}
+.spare-card-nums {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  text-align: center; padding: 10px 0;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+.spare-num { font-weight: 900; font-size: 1.35rem; line-height: 1.3; }
+.spare-stock-bar {
+  position: relative; height: 10px; border-radius: 999px; overflow: hidden;
+  background: var(--surface-sub, rgba(148, 163, 184, .22));
+}
+.spare-stock-fill {
+  position: absolute; inset-block: 0; inset-inline-start: 0;
+  border-radius: 999px; background: #22C55E; min-width: 0;
+}
+.spare-stock-fill.is-warn { background: #F59E0B; }
+.spare-stock-fill.is-danger { background: #DC2626; }
+.spare-stock-min {
+  position: absolute; inset-block: -1px; width: 3px; margin-inline-start: -1px;
+  background: var(--text); opacity: .75; border-radius: 2px;
+}
+.spare-col-stock { min-width: 150px; }
+.spare-card-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; color: var(--muted);
+}
+.spare-card-actions { margin-top: auto; }
+.spare-actions .btn, .spare-actions .icon-btn {
+  min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+#spareCardsWrap[hidden], #spareTableWrap[hidden] { display: none !important; }
+@media (max-width: 575px) {
+  .spare-cards-grid { grid-template-columns: minmax(0, 1fr); }
+  .spare-view-toggle { width: 100%; }
+  .spare-view-toggle .btn { flex: 1 1 0; }
+}
+@media print {
+  #spareCardsWrap, .spare-alerts, .spare-view-toggle { display: none !important; }
+  #spareTableWrap { display: block !important; }
+}

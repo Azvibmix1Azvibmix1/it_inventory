@@ -90,6 +90,38 @@ class SparePartsController extends Controller
     exit;
   }
 
+  /**
+   * نوع القطعة مستنتج من الاسم والوصف ورقمها، لين تجي حقول التصنيف
+   * الديناميكية. يرجع مفتاح ترجمة بس، والعرض يترجمه.
+   */
+  private function inferCategoryKey($part): string
+  {
+    $hay = mb_strtolower(trim(
+      (string)($part->name ?? '') . ' ' .
+      (string)($part->description ?? '') . ' ' .
+      (string)($part->part_number ?? '')
+    ));
+    $map = [
+      'memory'      => ['ram', 'ddr', 'sodimm', 'ذاكرة', 'رام'],
+      'network'     => ['كرت شبكة', 'switch', 'router', 'ethernet', 'wifi', 'wi-fi', 'network', 'شبكة', 'سويتش', 'راوتر'],
+      'peripherals' => ['لوحة مفاتيح', 'mouse', 'keyboard', 'headset', 'webcam', 'فأرة', 'ماوس', 'كيبورد', 'سماعة', 'كاميرا'],
+      'components'  => ['كرت شاشة', 'cpu', 'processor', 'motherboard', 'gpu', 'معالج', 'لوحة أم', 'مروحة'],
+      'storage'     => ['ssd', 'hdd', 'nvme', 'm.2', 'sata', 'hard disk', 'تخزين', 'هارد', 'قرص'],
+      'power'       => ['psu', 'power supply', 'adapter', 'charger', 'battery', 'مزود طاقة', 'شاحن', 'بطارية', 'طاقة'],
+      'screen'      => ['monitor', 'screen', 'display', 'lcd', 'شاشة'],
+      'cables'      => ['cable', 'hdmi', 'كابل', 'سلك', 'وصلة'],
+      'consumables' => ['toner', 'ink', 'حبر', 'تونر', 'ورق'],
+    ];
+    foreach ($map as $key => $words) {
+      foreach ($words as $word) {
+        if ($word !== '' && mb_strpos($hay, $word) !== false) {
+          return $key;
+        }
+      }
+    }
+    return 'other';
+  }
+
   private function buildPartsData(bool $allRows = false): array
   {
     // اجلب كل القطع
@@ -111,6 +143,41 @@ class SparePartsController extends Controller
       }));
     }
 
+    // إثراء كل قطعة بنوعها وآخر حركة وصرفها الشهري
+    $movementStats = method_exists($this->spareModel, 'getMovementStats')
+      ? $this->spareModel->getMovementStats() : [];
+    foreach ($allParts as $part) {
+      $pid = (int)($part->id ?? 0);
+      $part->category_key     = $this->inferCategoryKey($part);
+      $part->last_movement_at = (string)($movementStats[$pid]['last_movement_at'] ?? '');
+      $part->last_delta       = $movementStats[$pid]['last_delta'] ?? null;
+      $part->monthly_out      = (int)($movementStats[$pid]['monthly_out'] ?? 0);
+    }
+
+    // إحصائيات وتنبيهات على كل قطع النطاق، مو على نتيجة الفلتر ولا الصفحة
+    $stats = ['total' => count($allParts), 'low' => 0, 'out' => 0];
+    $alertParts = [];
+    foreach ($allParts as $part) {
+      $qty = (int)($part->quantity ?? 0);
+      $min = (int)($part->min_quantity ?? 0);
+      if ($qty <= 0) {
+        $stats['out']++;
+        $alertParts[] = $part;
+      } elseif ($qty <= $min) {
+        $stats['low']++;
+        $alertParts[] = $part;
+      }
+    }
+    usort($alertParts, function ($a, $b) {
+      $qa = (int)($a->quantity ?? 0); $ma = max(1, (int)($a->min_quantity ?? 0));
+      $qb = (int)($b->quantity ?? 0); $mb = max(1, (int)($b->min_quantity ?? 0));
+      $sa = $qa <= 0 ? 0 : 1; $sb = $qb <= 0 ? 0 : 1;
+      if ($sa !== $sb) return $sa <=> $sb;
+      return ($qa / $ma) <=> ($qb / $mb);
+    });
+    $alertCount = count($alertParts);
+    $alertParts = array_slice($alertParts, 0, 5);
+
     // فلاتر GET
     $q          = trim((string)($_GET['q'] ?? ''));
     $locationId = (int)($_GET['location_id'] ?? 0);   // 0 = الكل
@@ -120,6 +187,7 @@ class SparePartsController extends Controller
     $parts = array_values(array_filter($allParts, function ($p) use ($q, $locationId, $status) {
       $name = mb_strtolower((string)($p->name ?? ''));
       $pn   = mb_strtolower((string)($p->part_number ?? ''));
+      $desc = mb_strtolower((string)($p->description ?? ''));
       $qty  = (int)($p->quantity ?? 0);
       $min  = (int)($p->min_quantity ?? 0);
       $loc  = (int)($p->location_id ?? 0);
@@ -127,7 +195,7 @@ class SparePartsController extends Controller
       // بحث بالاسم أو PN
       if ($q !== '') {
         $qq = mb_strtolower($q);
-        if (mb_strpos($name, $qq) === false && mb_strpos($pn, $qq) === false) {
+        if (mb_strpos($name, $qq) === false && mb_strpos($pn, $qq) === false && mb_strpos($desc, $qq) === false) {
           return false;
         }
       }
@@ -138,7 +206,9 @@ class SparePartsController extends Controller
       }
 
       // فلتر الحالة
-      if ($status === 'out') {
+      if ($status === 'attention') {
+        if (!($qty <= 0 || $qty <= $min)) return false;
+      } elseif ($status === 'out') {
         if ($qty > 0) return false;
       } elseif ($status === 'low') {
         if (!($qty > 0 && $qty <= $min)) return false;
@@ -226,6 +296,9 @@ class SparePartsController extends Controller
       'total_parts'  => $totalParts,
       'out_of_stock' => $outOfStock,
       'low_stock'    => $lowStock,
+      'stats'        => $stats,
+      'alerts'       => $alertParts,
+      'alert_count'  => $alertCount,
       'pagination'   => $pagination,
       'filters'      => [
         'q'           => $q,

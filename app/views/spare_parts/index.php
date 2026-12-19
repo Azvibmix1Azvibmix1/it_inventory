@@ -15,7 +15,6 @@ if (!function_exists('spareSortUrl')) {
     $sort    = $f['sort'] ?? 'name';
     $dir     = $f['dir'] ?? 'asc';
     $nextDir = ($sort === $key && $dir === 'asc') ? 'desc' : 'asc';
-
     $params = [
       'q'           => $f['q'] ?? '',
       'location_id' => (int)($f['location_id'] ?? 0),
@@ -46,10 +45,169 @@ if (!function_exists('sparePageUrl')) {
       'dir'         => $f['dir'] ?? 'asc',
       'p'           => $p,
     ];
-    if (function_exists('url')) {
-      return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
+    return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
+  }
+}
+
+if (!function_exists('spareCategoryLabel')) {
+  function spareCategoryLabel(string $key): string {
+    $map = [
+      'memory'      => 'parts_cat_memory',
+      'storage'     => 'parts_cat_storage',
+      'power'       => 'parts_cat_power',
+      'network'     => 'parts_cat_network',
+      'screen'      => 'parts_cat_screen',
+      'cables'      => 'parts_cat_cables',
+      'peripherals' => 'parts_cat_peripherals',
+      'components'  => 'parts_cat_components',
+      'consumables' => 'parts_cat_consumables',
+      'other'       => 'parts_cat_other',
+    ];
+    return t($map[$key] ?? 'parts_cat_other');
+  }
+}
+
+if (!function_exists('spareCategoryIcon')) {
+  function spareCategoryIcon(string $key): string {
+    $map = [
+      'memory' => 'bi-memory', 'storage' => 'bi-device-hdd', 'power' => 'bi-plug',
+      'network' => 'bi-diagram-3', 'screen' => 'bi-display', 'cables' => 'bi-usb-plug',
+      'peripherals' => 'bi-mouse', 'components' => 'bi-cpu',
+      'consumables' => 'bi-droplet', 'other' => 'bi-box-seam',
+    ];
+    return $map[$key] ?? 'bi-box-seam';
+  }
+}
+
+if (!function_exists('spareRelativeLabel')) {
+  function spareRelativeLabel($from): string {
+    $ts = is_numeric($from) ? (int)$from : strtotime((string)$from);
+    if (!$ts) return '';
+    $diff = max(0, time() - $ts);
+    if ($diff < 60) return t('parts_time_under_minute');
+    if ($diff < 3600) return t('parts_time_minutes', ['count' => max(1, (int)floor($diff / 60))]);
+    if ($diff < 86400) return t('parts_time_hours', ['count' => max(1, (int)floor($diff / 3600))]);
+    if ($diff < 86400 * 60) return t('parts_time_days', ['count' => max(1, (int)floor($diff / 86400))]);
+    return t('parts_time_months', ['count' => max(1, (int)floor($diff / (86400 * 30)))]);
+  }
+}
+
+if (!function_exists('sparePartMeta')) {
+  function sparePartMeta($part): array {
+    $qty = (int)($part->quantity ?? 0);
+    $min = (int)($part->min_quantity ?? 0);
+    $monthly = (int)($part->monthly_out ?? 0);
+    $locName = (string)($part->location_name_ar ?? '');
+    if ($locName === '' && !empty($part->location_name_en)) {
+      $locName = (string)$part->location_name_en;
     }
-    return url('spareparts/index', $params);
+    if ($qty <= 0) {
+      $stCls = 'danger'; $stLbl = t('parts_status_out_label'); $stIcon = 'bi-x-circle';
+      $reCls = 'danger'; $reLbl = t('parts_reorder_now');
+    } elseif ($qty <= $min) {
+      $stCls = 'warn'; $stLbl = t('parts_status_low_label'); $stIcon = 'bi-exclamation-triangle';
+      $reCls = 'warn'; $reLbl = t('parts_reorder_needed');
+    } else {
+      $stCls = 'ok'; $stLbl = t('parts_status_good'); $stIcon = 'bi-check-circle';
+      if ($monthly > 0 && $qty <= $min + $monthly) {
+        $reCls = 'info'; $reLbl = t('parts_reorder_soon');
+      } else {
+        $reCls = 'muted'; $reLbl = t('parts_reorder_ok');
+      }
+    }
+    // شريط المخزون: المقياس ضعف الحد الأدنى، وعلامة عند الحد نفسه
+    $scale = max(1, $min * 2, $qty);
+    $barPct = (int)round(min(100, max(0, $qty / $scale * 100)));
+    $minPct = $min > 0 ? (int)round(min(100, $min / $scale * 100)) : 0;
+    $levelLbl = $qty < $min ? t('parts_below_min') : ($qty === $min && $min > 0 ? t('parts_at_min') : t('parts_above_min'));
+
+    $lastAt = (string)($part->last_movement_at ?? '');
+    $lastDelta = $part->last_delta ?? null;
+    if ($lastAt !== '') {
+      $lastLbl = $lastDelta === null ? t('parts_last_movement')
+        : ((int)$lastDelta > 0 ? t('parts_last_in') : ((int)$lastDelta < 0 ? t('parts_last_out') : t('parts_last_adjust')));
+      $lastText = $lastLbl . ': ' . spareRelativeLabel($lastAt);
+    } elseif (!empty($part->created_at)) {
+      $lastText = t('parts_added') . ': ' . spareRelativeLabel($part->created_at);
+    } else {
+      $lastText = t('parts_no_movement');
+    }
+
+    return [
+      'qty' => $qty, 'min' => $min, 'monthly' => $monthly, 'locName' => $locName,
+      'stCls' => $stCls, 'stLbl' => $stLbl, 'stIcon' => $stIcon,
+      'reCls' => $reCls, 'reLbl' => $reLbl,
+      'barPct' => $barPct, 'minPct' => $minPct, 'levelLbl' => $levelLbl,
+      'lastText' => $lastText,
+      'catKey' => (string)($part->category_key ?? 'other'),
+    ];
+  }
+}
+
+if (!function_exists('spareActionsHtml')) {
+  function spareActionsHtml($part, array $perms, string $returnTo): string {
+    $pid   = (int)($part->id ?? 0);
+    $qty   = (int)($part->quantity ?? 0);
+    $locId = (int)($part->location_id ?? 0);
+    ob_start();
+    ?>
+    <div class="spare-actions d-inline-flex gap-1 align-items-center flex-wrap">
+      <?php if (!empty($perms['adjust'])): ?>
+        <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="id" value="<?= $pid ?>">
+          <input type="hidden" name="delta" value="1">
+          <input type="hidden" name="location_id" value="<?= $locId ?>">
+          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+          <button type="submit" class="btn btn-sm btn-success" title="<?= h(t('parts_in_one')) ?>" aria-label="<?= h(t('parts_in_one')) ?>">
+            <i class="bi bi-plus-circle"></i>
+          </button>
+        </form>
+        <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="id" value="<?= $pid ?>">
+          <input type="hidden" name="delta" value="-1">
+          <input type="hidden" name="location_id" value="<?= $locId ?>">
+          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+          <button type="submit" class="btn btn-sm btn-warning text-dark" title="<?= h(t('parts_out_one')) ?>" aria-label="<?= h(t('parts_out_one')) ?>">
+            <i class="bi bi-dash-circle"></i>
+          </button>
+        </form>
+        <button type="button" class="btn btn-sm btn-outline-primary btn-custom-adjust"
+                data-bs-toggle="modal" data-bs-target="#customAdjustModal"
+                data-id="<?= $pid ?>" data-name="<?= h($part->name ?? '') ?>"
+                data-qty="<?= $qty ?>" data-loc="<?= $locId ?>"
+                title="<?= h(t('parts_custom_adjust_title')) ?>" aria-label="<?= h(t('parts_custom_adjust_title')) ?>">
+          <i class="bi bi-plus-slash-minus"></i>
+        </button>
+      <?php endif; ?>
+      <?php if (!empty($perms['edit'])): ?>
+        <a href="<?= url('spareparts/edit', ['id' => $pid]) ?>"
+           class="icon-btn text-primary" title="<?= h(t('parts_edit')) ?>" aria-label="<?= h(t('parts_edit')) ?>">
+          <i class="bi bi-pencil"></i>
+        </a>
+      <?php endif; ?>
+      <?php if (!empty($perms['delete'])): ?>
+        <form method="post" action="<?= url('spareparts/delete') ?>" class="d-inline"
+              onsubmit="return confirm(<?= h(json_encode(t('parts_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="id" value="<?= $pid ?>">
+          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+          <button type="submit" class="icon-btn text-danger" title="<?= h(t('parts_delete')) ?>" aria-label="<?= h(t('parts_delete')) ?>">
+            <i class="bi bi-trash"></i>
+          </button>
+        </form>
+      <?php endif; ?>
+      <button type="button" class="icon-btn btn-moves"
+              data-bs-toggle="modal" data-bs-target="#movesModal"
+              data-id="<?= $pid ?>" data-name="<?= h($part->name ?? '') ?>"
+              data-pn="<?= h($part->part_number ?? '') ?>"
+              title="<?= h(t('parts_moves_btn')) ?>" aria-label="<?= h(t('parts_moves_btn')) ?>">
+        <i class="bi bi-clock-history"></i>
+      </button>
+    </div>
+    <?php
+    return (string)ob_get_clean();
   }
 }
 
@@ -59,6 +217,7 @@ $canEditParts   = !function_exists('can') || can('spare_parts.edit');
 $canDeleteParts = !function_exists('can') || can('spare_parts.delete');
 $canAdjustParts = !function_exists('can') || can('spare_parts.adjust');
 $canExportParts = !function_exists('can') || can('reports.export');
+$sparePerms = ['adjust' => $canAdjustParts, 'edit' => $canEditParts, 'delete' => $canDeleteParts];
 
 // ===== Data =====
 $printMode   = !empty($data['print_mode']);
@@ -68,43 +227,37 @@ $selectedLoc = (int)($f['location_id'] ?? 0);
 $status      = (string)($f['status'] ?? '');
 $currSort    = (string)($f['sort'] ?? 'name');
 $currDir     = (string)($f['dir'] ?? 'asc');
+$meId        = (int)($_SESSION['user_id'] ?? 0);
 
 $paramsBase = [
-  'q'           => $q,
-  'location_id' => $selectedLoc,
-  'status'      => $status,
-  'sort'        => $currSort,
-  'dir'         => $currDir,
+  'q' => $q, 'location_id' => $selectedLoc, 'status' => $status,
+  'sort' => $currSort, 'dir' => $currDir,
 ];
-
 $printUrl  = url('spareparts/print', $paramsBase);
 $exportUrl = url('spareparts/export', $paramsBase);
 $addUrl    = url('spareparts/add');
 
-// KPI Counts
-$parts      = $data['parts'] ?? [];
+$parts = $data['parts'] ?? [];
 if (!is_array($parts)) $parts = [];
-$totalCount = count($parts);
-$outCount   = 0;
-$lowCount   = 0;
+$pg = $data['pagination'] ?? null;
+$filteredCount = (int)($pg['total_rows'] ?? count($parts));
 
-foreach ($parts as $p) {
-  $qty = (int)($p->quantity ?? 0);
-  $min = (int)($p->min_quantity ?? 0);
-  if ($qty <= 0) {
-    $outCount++;
-  } elseif ($qty <= $min) {
-    $lowCount++;
+// إحصائيات كل النطاق من الكنترولر، مع بديل من الصفحة الحالية
+$stats = is_array($data['stats'] ?? null) ? $data['stats'] : null;
+if ($stats === null) {
+  $stats = ['total' => count($parts), 'low' => 0, 'out' => 0];
+  foreach ($parts as $p) {
+    $qty = (int)($p->quantity ?? 0); $min = (int)($p->min_quantity ?? 0);
+    if ($qty <= 0) $stats['out']++; elseif ($qty <= $min) $stats['low']++;
   }
 }
-
-$pg       = $data['pagination'] ?? null;
+$alerts = is_array($data['alerts'] ?? null) ? $data['alerts'] : [];
+$alertCount = (int)($data['alert_count'] ?? count($alerts));
 $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
 ?>
 
 <div class="page-wrap">
 
-  <!-- رأس الصفحة -->
   <div class="page-head">
     <div>
       <h1 class="page-title">
@@ -114,16 +267,24 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     </div>
 
     <div class="page-actions no-print">
+      <?php if (!$printMode): ?>
+        <div class="btn-group spare-view-toggle" role="group" aria-label="<?= h(t('parts_view_mode')) ?>">
+          <button type="button" class="btn btn-light border btn-soft active" data-spare-view="cards" aria-pressed="true">
+            <i class="bi bi-grid-1x2 ms-1"></i> <?= t('parts_view_cards') ?>
+          </button>
+          <button type="button" class="btn btn-light border btn-soft" data-spare-view="table" aria-pressed="false">
+            <i class="bi bi-table ms-1"></i> <?= t('parts_view_table') ?>
+          </button>
+        </div>
+      <?php endif; ?>
       <?php if ($canCreateParts): ?>
         <a href="<?= h($addUrl) ?>" class="btn btn-primary btn-soft">
           <i class="bi bi-plus-lg ms-1"></i> <?= t('parts_add_new') ?>
         </a>
       <?php endif; ?>
-
       <a href="<?= h($printUrl) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('parts_print') ?>
       </a>
-
       <?php if ($canExportParts): ?>
         <a href="<?= h($exportUrl) ?>" class="btn btn-success btn-soft">
           <i class="bi bi-file-earmark-excel ms-1"></i> Excel
@@ -134,64 +295,91 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
 
   <?php if (function_exists('flash')) { flash('part_message'); flash('access_denied'); } ?>
 
-  <!-- بطاقات المؤشرات (KPI) -->
+  <!-- إحصائيات المخزون -->
   <div class="row g-3 mb-4">
     <div class="col-md-4">
-      <div class="card kpi-stat kpi-accent-primary h-100">
+      <a class="card kpi-stat kpi-accent-primary h-100 text-decoration-none" href="<?= url('spareparts/index') ?>">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
             <div class="small fw-bold text-primary mb-1"><?= t('parts_kpi_total') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $totalCount ?></div>
+            <div class="h2 mb-0 fw-bold" dir="ltr"><?= (int)$stats['total'] ?></div>
           </div>
-          <div class="icon-circle bg-primary-soft">
-            <i class="bi bi-box-seam"></i>
-          </div>
+          <div class="icon-circle bg-primary-soft"><i class="bi bi-box-seam"></i></div>
         </div>
-      </div>
+      </a>
     </div>
-
     <div class="col-md-4">
-      <div class="card kpi-stat kpi-accent-warning h-100">
+      <a class="card kpi-stat kpi-accent-warning h-100 text-decoration-none" href="<?= url('spareparts/index', ['status' => 'low']) ?>">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
             <div class="small fw-bold text-warning mb-1"><?= t('parts_kpi_low') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $lowCount ?></div>
+            <div class="h2 mb-0 fw-bold" dir="ltr"><?= (int)$stats['low'] ?></div>
           </div>
-          <div class="icon-circle bg-warning-soft">
-            <i class="bi bi-exclamation-triangle"></i>
-          </div>
+          <div class="icon-circle bg-warning-soft"><i class="bi bi-exclamation-triangle"></i></div>
         </div>
-      </div>
+      </a>
     </div>
-
     <div class="col-md-4">
-      <div class="card kpi-stat kpi-accent-danger h-100">
+      <a class="card kpi-stat kpi-accent-danger h-100 text-decoration-none" href="<?= url('spareparts/index', ['status' => 'out']) ?>">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">
           <div>
             <div class="small fw-bold text-danger mb-1"><?= t('parts_kpi_out') ?></div>
-            <div class="h2 mb-0 fw-bold" dir="ltr"><?= $outCount ?></div>
+            <div class="h2 mb-0 fw-bold" dir="ltr"><?= (int)$stats['out'] ?></div>
           </div>
-          <div class="icon-circle bg-danger-soft">
-            <i class="bi bi-x-octagon"></i>
-          </div>
+          <div class="icon-circle bg-danger-soft"><i class="bi bi-x-octagon"></i></div>
         </div>
-      </div>
+      </a>
     </div>
   </div>
 
-  <!-- بطاقة البحث والفلترة -->
+  <?php if (!$printMode && $alertCount > 0): ?>
+    <!-- تنبيهات المخزون -->
+    <div class="cardx mb-3 no-print spare-alerts">
+      <div class="cardx-body">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+          <div class="cardx-title mb-0">
+            <i class="bi bi-bell text-danger ms-1"></i> <?= t('parts_alerts_title') ?>
+          </div>
+          <span class="badgex danger"><?= h(t('parts_alerts_important', ['count' => $alertCount])) ?></span>
+        </div>
+        <ul class="spare-alert-list">
+          <?php foreach ($alerts as $alertPart): ?>
+            <?php
+              $aQty = (int)($alertPart->quantity ?? 0);
+              $aMin = (int)($alertPart->min_quantity ?? 0);
+              $aSearch = trim((string)($alertPart->part_number ?? '')) !== ''
+                ? (string)$alertPart->part_number : (string)($alertPart->name ?? '');
+              $aText = $aQty <= 0
+                ? t('parts_alert_out', ['name' => (string)($alertPart->name ?? '')])
+                : t('parts_alert_low', ['name' => (string)($alertPart->name ?? '')]);
+            ?>
+            <li>
+              <a href="<?= url('spareparts/index', ['q' => $aSearch]) ?>" class="spare-alert-link">
+                <i class="bi <?= $aQty <= 0 ? 'bi-x-octagon text-danger' : 'bi-exclamation-triangle text-warning' ?>"></i>
+                <span><?= h($aText) ?></span>
+                <span class="td-muted small" dir="ltr"><?= $aQty ?> / <?= $aMin ?></span>
+              </a>
+            </li>
+          <?php endforeach; ?>
+        </ul>
+        <?php if ($alertCount > count($alerts)): ?>
+          <a class="btn btn-light border btn-soft btn-sm mt-2" href="<?= url('spareparts/index', ['status' => 'attention']) ?>">
+            <?= t('parts_alerts_view_all') ?> (<?= $alertCount ?>)
+          </a>
+        <?php endif; ?>
+      </div>
+    </div>
+  <?php endif; ?>
+
+  <!-- البحث والفلترة -->
   <div class="cardx mb-3 no-print">
     <div class="cardx-body">
       <div class="cardx-title">
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('parts_search_filter') ?>
       </div>
-
       <form method="get" action="<?= url('spareparts/index') ?>" class="filters">
-
-
         <input type="text" name="q" class="form-control input-soft"
-               value="<?= h($q) ?>" placeholder="<?= t('parts_search_placeholder') ?>">
-
+               value="<?= h($q) ?>" placeholder="<?= h(t('parts_search_placeholder')) ?>">
         <select name="location_id" class="form-select select-soft">
           <option value="0"><?= t('parts_all_locations') ?></option>
           <?php foreach (($data['locations'] ?? []) as $loc): ?>
@@ -201,14 +389,13 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
             </option>
           <?php endforeach; ?>
         </select>
-
         <select name="status" class="form-select select-soft">
-          <option value=""    <?= $status === '' ? 'selected' : '' ?>><?= t('parts_all_statuses') ?></option>
-          <option value="ok"  <?= $status === 'ok' ? 'selected' : '' ?>><?= t('parts_status_ok') ?></option>
+          <option value="" <?= $status === '' ? 'selected' : '' ?>><?= t('parts_all_statuses') ?></option>
+          <option value="attention" <?= $status === 'attention' ? 'selected' : '' ?>><?= t('parts_status_attention') ?></option>
+          <option value="ok" <?= $status === 'ok' ? 'selected' : '' ?>><?= t('parts_status_ok') ?></option>
           <option value="low" <?= $status === 'low' ? 'selected' : '' ?>><?= t('parts_status_low') ?></option>
           <option value="out" <?= $status === 'out' ? 'selected' : '' ?>><?= t('parts_status_out_filter') ?></option>
         </select>
-
         <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
           <button type="submit" class="btn btn-primary btn-soft">
             <i class="bi bi-search ms-1"></i> <?= t('parts_apply') ?>
@@ -221,17 +408,90 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     </div>
   </div>
 
-  <!-- جدول سجل المخزون -->
+  <!-- قائمة القطع -->
   <div class="cardx">
     <div class="card-header d-flex align-items-center justify-content-between">
       <div class="d-flex align-items-center gap-2">
-        <i class="bi bi-table text-primary"></i>
-        <span><?= t('parts_stock_log') ?></span>
+        <i class="bi bi-box-seam text-primary"></i>
+        <span><?= t('parts_list_title') ?></span>
       </div>
-      <span class="td-muted small fw-bold"><?= t('parts_records_count', ['count' => $totalCount]) ?></span>
+      <span class="td-muted small fw-bold"><?= h(t('parts_records_count', ['count' => $filteredCount])) ?></span>
     </div>
 
-    <div class="cardx-body p-0">
+    <!-- وضع البطاقات -->
+    <div id="spareCardsWrap" class="cardx-body" <?= $printMode ? 'hidden' : '' ?>>
+      <?php if (!empty($parts)): ?>
+        <div class="spare-cards-grid">
+          <?php foreach ($parts as $part): ?>
+            <?php $m = sparePartMeta($part); ?>
+            <article class="spare-card is-<?= h($m['stCls']) ?>">
+              <div class="spare-card-head">
+                <div class="spare-card-title">
+                  <span class="spare-cat-icon"><i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?>"></i></span>
+                  <div class="min-w-0">
+                    <div class="fw-bold text-truncate"><?= h($part->name ?? '—') ?></div>
+                    <div class="td-muted small">
+                      <span dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></span>
+                      · <?= h(spareCategoryLabel($m['catKey'])) ?>
+                    </div>
+                  </div>
+                </div>
+                <span class="badgex <?= h($m['stCls']) ?>">
+                  <i class="bi <?= h($m['stIcon']) ?>"></i> <?= h($m['stLbl']) ?>
+                </span>
+              </div>
+
+              <div class="spare-card-nums">
+                <div>
+                  <div class="spare-num" dir="ltr"><?= $m['qty'] ?></div>
+                  <div class="td-muted small"><?= t('parts_qty_available') ?></div>
+                </div>
+                <div>
+                  <div class="spare-num" dir="ltr"><?= $m['min'] ?></div>
+                  <div class="td-muted small"><?= t('parts_min_level') ?></div>
+                </div>
+                <div>
+                  <div class="spare-num" dir="ltr"><?= $m['monthly'] ?></div>
+                  <div class="td-muted small"><?= t('parts_monthly_use') ?></div>
+                </div>
+              </div>
+
+              <div class="spare-stock">
+                <div class="d-flex justify-content-between small mb-1">
+                  <span class="fw-bold"><?= t('parts_stock_level') ?></span>
+                  <span class="<?= $m['qty'] <= $m['min'] ? 'text-warning fw-bold' : 'td-muted' ?>"><?= h($m['levelLbl']) ?></span>
+                </div>
+                <div class="spare-stock-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="<?= $m['barPct'] ?>" aria-label="<?= h(t('parts_stock_level')) ?>">
+                  <span class="spare-stock-fill is-<?= h($m['stCls']) ?>" style="width: <?= $m['barPct'] ?>%"></span>
+                  <?php if ($m['min'] > 0): ?>
+                    <span class="spare-stock-min" style="inset-inline-start: <?= $m['minPct'] ?>%"></span>
+                  <?php endif; ?>
+                </div>
+              </div>
+
+              <div class="spare-card-meta small">
+                <span><i class="bi bi-geo-alt"></i> <?= h($m['locName'] !== '' ? $m['locName'] : t('parts_unspecified')) ?></span>
+                <span><i class="bi bi-clock-history"></i> <?= h($m['lastText']) ?></span>
+                <span class="badgex <?= h($m['reCls']) ?>"><?= h($m['reLbl']) ?></span>
+              </div>
+
+              <div class="spare-card-actions no-print">
+                <?= spareActionsHtml($part, $sparePerms, $returnTo) ?>
+              </div>
+            </article>
+          <?php endforeach; ?>
+        </div>
+      <?php else: ?>
+        <div class="text-center py-5 td-muted">
+          <i class="bi bi-box-seam fs-1 d-block mb-2 opacity-50"></i>
+          <?= t('parts_empty') ?>
+        </div>
+      <?php endif; ?>
+    </div>
+
+    <!-- وضع الجدول -->
+    <div id="spareTableWrap" class="cardx-body p-0" <?= $printMode ? '' : 'hidden' ?>>
       <div class="table-responsive">
         <table class="table table-hover tablex mb-0">
           <thead>
@@ -241,12 +501,16 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                   <?= t('parts_name') ?> <?= spareSortIcon('name', $currSort, $currDir) ?>
                 </a>
               </th>
-              <th><?= t('parts_pn') ?></th>
+              <th><?= t('parts_category') ?></th>
               <th>
                 <a href="<?= h(spareSortUrl('qty', $f)) ?>" class="text-decoration-none text-reset">
-                  <?= t('parts_qty') ?> <?= spareSortIcon('qty', $currSort, $currDir) ?>
+                  <?= t('parts_qty') ?> / <?= t('parts_min_level') ?> <?= spareSortIcon('qty', $currSort, $currDir) ?>
                 </a>
               </th>
+              <th class="spare-col-stock"><?= t('parts_stock_level') ?></th>
+              <th><?= t('parts_last_movement') ?></th>
+              <th><?= t('parts_monthly_use') ?></th>
+              <th><?= t('parts_reorder') ?></th>
               <th>
                 <a href="<?= h(spareSortUrl('location', $f)) ?>" class="text-decoration-none text-reset">
                   <?= t('parts_location') ?> <?= spareSortIcon('location', $currSort, $currDir) ?>
@@ -260,135 +524,50 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
               <th class="text-center no-print"><?= t('parts_quick_actions') ?></th>
             </tr>
           </thead>
-
           <tbody>
             <?php if (!empty($parts)): ?>
               <?php foreach ($parts as $part): ?>
-                <?php
-                  $pid     = (int)($part->id ?? 0);
-                  $qty     = (int)($part->quantity ?? 0);
-                  $minQty  = (int)($part->min_quantity ?? 0);
-                  $locId   = (int)($part->location_id ?? 0);
-                  $locName = (string)($part->location_name_ar ?? '');
-                  if ($locName === '' && !empty($part->location_name_en)) {
-                    $locName = (string)$part->location_name_en;
-                  }
-
-                  if ($qty <= 0) {
-                    $qtyCls = 'text-danger';
-                    $stCls  = 'danger';
-                    $stLbl  = t('parts_status_out');
-                    $stIcon = 'bi-x-circle';
-                  } elseif ($qty <= $minQty) {
-                    $qtyCls = 'text-warning';
-                    $stCls  = 'warn';
-                    $stLbl  = t('parts_status_low');
-                    $stIcon = 'bi-exclamation-triangle';
-                  } else {
-                    $qtyCls = 'text-success';
-                    $stCls  = 'ok';
-                    $stLbl  = t('parts_status_ok');
-                    $stIcon = 'bi-check-circle';
-                  }
-                ?>
+                <?php $m = sparePartMeta($part); ?>
                 <tr>
-                  <td class="fw-bold"><?= h($part->name ?? '—') ?></td>
-                  <td class="td-muted text-nowrap" dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></td>
-
                   <td>
-                    <span class="<?= $qtyCls ?> fw-bold" dir="ltr"><?= $qty ?></span>
+                    <div class="fw-bold"><?= h($part->name ?? '—') ?></div>
+                    <div class="td-muted small text-nowrap" dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></div>
                   </td>
-
-                  <td class="td-muted text-nowrap"><?= h($locName !== '' ? $locName : t('parts_unspecified')) ?></td>
-
+                  <td class="text-nowrap">
+                    <i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?> text-primary"></i>
+                    <?= h(spareCategoryLabel($m['catKey'])) ?>
+                  </td>
+                  <td class="text-nowrap" dir="ltr">
+                    <span class="fw-bold"><?= $m['qty'] ?></span>
+                    <span class="td-muted">/ <?= $m['min'] ?></span>
+                  </td>
+                  <td class="spare-col-stock">
+                    <div class="spare-stock-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                         aria-valuenow="<?= $m['barPct'] ?>" aria-label="<?= h(t('parts_stock_level')) ?>">
+                      <span class="spare-stock-fill is-<?= h($m['stCls']) ?>" style="width: <?= $m['barPct'] ?>%"></span>
+                      <?php if ($m['min'] > 0): ?>
+                        <span class="spare-stock-min" style="inset-inline-start: <?= $m['minPct'] ?>%"></span>
+                      <?php endif; ?>
+                    </div>
+                    <div class="small td-muted mt-1"><?= h($m['levelLbl']) ?></div>
+                  </td>
+                  <td class="td-muted text-nowrap small"><?= h($m['lastText']) ?></td>
+                  <td class="text-nowrap"><?= h(t('parts_monthly_value', ['count' => $m['monthly']])) ?></td>
+                  <td><span class="badgex <?= h($m['reCls']) ?>"><?= h($m['reLbl']) ?></span></td>
+                  <td class="td-muted text-nowrap"><?= h($m['locName'] !== '' ? $m['locName'] : t('parts_unspecified')) ?></td>
                   <td>
-                    <span class="badgex <?= $stCls ?>">
-                      <i class="bi <?= $stIcon ?>"></i> <?= $stLbl ?>
+                    <span class="badgex <?= h($m['stCls']) ?>">
+                      <i class="bi <?= h($m['stIcon']) ?>"></i> <?= h($m['stLbl']) ?>
                     </span>
                   </td>
-
                   <td class="text-center text-nowrap no-print">
-                    <div class="d-inline-flex gap-1 align-items-center">
-
-                      <?php if ($canAdjustParts): ?>
-                        <!-- توريد +1 -->
-                        <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
-                          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                          <input type="hidden" name="id" value="<?= $pid ?>">
-                          <input type="hidden" name="delta" value="1">
-                          <input type="hidden" name="location_id" value="<?= $locId ?>">
-                          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                          <button type="submit" class="btn btn-sm btn-success" title="<?= t('parts_in_one') ?>">
-                            <i class="bi bi-plus-circle"></i>
-                          </button>
-                        </form>
-
-                        <!-- صرف -1 -->
-                        <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
-                          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                          <input type="hidden" name="id" value="<?= $pid ?>">
-                          <input type="hidden" name="delta" value="-1">
-                          <input type="hidden" name="location_id" value="<?= $locId ?>">
-                          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                          <button type="submit" class="btn btn-sm btn-warning text-dark" title="<?= t('parts_out_one') ?>">
-                            <i class="bi bi-dash-circle"></i>
-                          </button>
-                        </form>
-
-                        <!-- توريد / صرف كمية مخصصة -->
-                        <button type="button"
-                                class="btn btn-sm btn-outline-primary btn-custom-adjust"
-                                data-bs-toggle="modal"
-                                data-bs-target="#customAdjustModal"
-                                data-id="<?= $pid ?>"
-                                data-name="<?= h($part->name ?? '') ?>"
-                                data-qty="<?= $qty ?>"
-                                data-loc="<?= $locId ?>"
-                                title="<?= t('parts_custom_adjust_title') ?>">
-                          <i class="bi bi-plus-slash-minus"></i>
-                        </button>
-                      <?php endif; ?>
-
-                      <?php if ($canEditParts): ?>
-                        <!-- تعديل -->
-                        <a href="<?= url('spareparts/edit', ['id' => $pid]) ?>"
-                           class="icon-btn text-primary" title="<?= t('parts_edit') ?>">
-                          <i class="bi bi-pencil"></i>
-                        </a>
-                      <?php endif; ?>
-
-                      <?php if ($canDeleteParts): ?>
-                        <!-- حذف -->
-                        <form method="post" action="<?= url('spareparts/delete') ?>" class="d-inline"
-                              onsubmit="return confirm(<?= json_encode(t('parts_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
-                          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                          <input type="hidden" name="id" value="<?= $pid ?>">
-                          <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-                          <button type="submit" class="icon-btn text-danger" title="<?= t('parts_delete') ?>">
-                            <i class="bi bi-trash"></i>
-                          </button>
-                        </form>
-                      <?php endif; ?>
-
-                      <!-- سجل الحركة -->
-                      <button type="button"
-                              class="icon-btn btn-moves"
-                              data-bs-toggle="modal"
-                              data-bs-target="#movesModal"
-                              data-id="<?= $pid ?>"
-                              data-name="<?= h($part->name ?? '') ?>"
-                              data-pn="<?= h($part->part_number ?? '') ?>"
-                              title="<?= t('parts_moves_btn') ?>">
-                        <i class="bi bi-clock-history"></i>
-                      </button>
-
-                    </div>
+                    <?= spareActionsHtml($part, $sparePerms, $returnTo) ?>
                   </td>
                 </tr>
               <?php endforeach; ?>
             <?php else: ?>
               <tr>
-                <td colspan="6" class="text-center py-5 td-muted">
+                <td colspan="10" class="text-center py-5 td-muted">
                   <i class="bi bi-box-seam fs-1 d-block mb-2 opacity-50"></i>
                   <?= t('parts_empty') ?>
                 </td>
@@ -399,7 +578,6 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
       </div>
     </div>
 
-    <!-- Pagination -->
     <?php if ($pg && ($pg['total_pages'] ?? 1) > 1): ?>
       <?php
         $current = (int)$pg['page'];
@@ -417,27 +595,23 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                 <a class="page-link" href="<?= h(sparePageUrl($current - 1, $f)) ?>" rel="prev"><?= t('parts_prev') ?></a>
               <?php endif; ?>
             </li>
-
             <?php if ($start > 1): ?>
               <li class="page-item"><a class="page-link" href="<?= h(sparePageUrl(1, $f)) ?>">1</a></li>
               <?php if ($start > 2): ?>
                 <li class="page-item disabled"><span class="page-link">…</span></li>
               <?php endif; ?>
             <?php endif; ?>
-
             <?php for ($i = $start; $i <= $end; $i++): ?>
               <li class="page-item <?= $i === $current ? 'active' : '' ?>">
                 <a class="page-link" href="<?= h(sparePageUrl($i, $f)) ?>"><?= $i ?></a>
               </li>
             <?php endfor; ?>
-
             <?php if ($end < $total): ?>
               <?php if ($end < $total - 1): ?>
                 <li class="page-item disabled"><span class="page-link">…</span></li>
               <?php endif; ?>
               <li class="page-item"><a class="page-link" href="<?= h(sparePageUrl($total, $f)) ?>"><?= $total ?></a></li>
             <?php endif; ?>
-
             <li class="page-item <?= $current >= $total ? 'disabled' : '' ?>">
               <?php if ($current >= $total): ?>
                 <span class="page-link" aria-disabled="true"><?= t('parts_next') ?></span>
@@ -447,15 +621,46 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
             </li>
           </ul>
         </nav>
-
         <div class="td-muted small fw-semibold">
-          <?= t('parts_pagination_info', ['per_page' => (int)($pg['per_page'] ?? 0), 'total' => (int)($pg['total_rows'] ?? 0)]) ?>
+          <?= h(t('parts_pagination_info', ['per_page' => (int)($pg['per_page'] ?? 0), 'total' => (int)($pg['total_rows'] ?? 0)])) ?>
         </div>
       </div>
     <?php endif; ?>
   </div>
 
 </div>
+
+<script>
+// وضع عرض قطع الغيار: بطاقات (افتراضي) أو جدول، محفوظ لكل مستخدم
+(function () {
+  var key = 'rafd_spare_view_<?= $meId ?>';
+  var cards = document.getElementById('spareCardsWrap');
+  var table = document.getElementById('spareTableWrap');
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-spare-view]'));
+  var printMode = <?= $printMode ? 'true' : 'false' ?>;
+  function apply(mode, save) {
+    if (mode !== 'table') { mode = 'cards'; }
+    if (cards) { cards.hidden = mode !== 'cards'; }
+    if (table) { table.hidden = mode !== 'table'; }
+    buttons.forEach(function (btn) {
+      var active = btn.getAttribute('data-spare-view') === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    if (save) { try { localStorage.setItem(key, mode); } catch (e) {} }
+  }
+  if (printMode) {
+    apply('table', false);
+  } else {
+    var saved = 'cards';
+    try { saved = localStorage.getItem(key) || 'cards'; } catch (e) {}
+    apply(saved, false);
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () { apply(btn.getAttribute('data-spare-view'), true); });
+    });
+  }
+})();
+</script>
 
 <!-- Movements Modal -->
 <div class="modal fade" id="movesModal" tabindex="-1" aria-hidden="true">
