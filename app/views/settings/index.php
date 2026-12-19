@@ -521,7 +521,9 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
     <div class="input-group">
       <input type="text" id="mgmtLinkOnce" class="form-control" dir="ltr" readonly
              value="<?= htmlspecialchars((string)$data['mgmt_link_once'], ENT_QUOTES, 'UTF-8') ?>">
-      <button type="button" class="btn btn-outline-success" id="mgmtLinkCopy">
+      <button type="button" class="btn btn-outline-success" id="mgmtLinkCopy"
+              data-copied="<?= htmlspecialchars(t('settings_mgmt_copied'), ENT_QUOTES, 'UTF-8') ?>"
+              data-copy-failed="<?= htmlspecialchars(t('settings_mgmt_copy_failed'), ENT_QUOTES, 'UTF-8') ?>">
         <i class="bi bi-clipboard ms-1"></i> <?= t('settings_mgmt_copy') ?>
       </button>
     </div>
@@ -685,15 +687,35 @@ document.addEventListener('DOMContentLoaded', function () {
   const input = document.getElementById('mgmtLinkOnce');
   const button = document.getElementById('mgmtLinkCopy');
   if (!input || !button) return;
+  const originalHtml = button.innerHTML;
+  let revertTimer = null;
+  function showResult(ok) {
+    button.innerHTML = ok
+      ? '<i class="bi bi-check2 ms-1"></i> ' + (button.dataset.copied || '')
+      : '<i class="bi bi-exclamation-triangle ms-1"></i> ' + (button.dataset.copyFailed || '');
+    button.classList.toggle('btn-success', ok);
+    button.classList.toggle('btn-outline-success', !ok);
+    if (revertTimer) clearTimeout(revertTimer);
+    revertTimer = setTimeout(function () {
+      button.innerHTML = originalHtml;
+      button.classList.remove('btn-success');
+      button.classList.add('btn-outline-success');
+    }, 2500);
+  }
   button.addEventListener('click', function () {
     input.select();
     input.setSelectionRange(0, input.value.length);
+    function fallbackCopy() {
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      showResult(ok);
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(input.value).catch(function () {
-        document.execCommand('copy');
-      });
+      navigator.clipboard.writeText(input.value)
+        .then(function () { showResult(true); })
+        .catch(fallbackCopy);
     } else {
-      document.execCommand('copy');
+      fallbackCopy();
     }
   });
 });

@@ -4,6 +4,8 @@
 // طباعة بلاغ واحد الورقية في tickets/print.php وما تتأثر بهذي.
 $tickets = is_array($data['tickets'] ?? null) ? $data['tickets'] : [];
 $total   = (int)($data['total'] ?? count($tickets));
+$shown   = (int)($data['shown'] ?? count($tickets));
+$capped  = $total > $shown;
 
 if (!function_exists('h')) {
     function h($v): string
@@ -50,6 +52,8 @@ $priorityLabels = [
     th { background: #f3f4f6; font-weight: 800; }
     .ltr { direction: ltr; unicode-bidi: plaintext; text-align: left; white-space: nowrap; }
     .muted { color: #6b7280; }
+    .capped { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412;
+              border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
     .places { color: #374151; font-size: 11px; margin-top: 2px; }
     @page { size: A4 landscape; margin: 10mm; }
     @media print {
@@ -75,6 +79,16 @@ $priorityLabels = [
       <button type="button" onclick="window.print()"><?= h(t('reports_print_now')) ?></button>
     </div>
   </div>
+
+  <?php if ($capped): ?>
+    <?php
+      $cappedText = t('tickets_print_list_capped', ['shown' => $shown, 'total' => $total]);
+      if (strpos($cappedText, 'tickets_print_list_capped') === 0) {
+          $cappedText = 'نعرض أول ' . $shown . ' بلاغ من ' . $total . ' حتى ما تثقل الطباعة. ضيّق الفلاتر لو تبغى الباقي.';
+      }
+    ?>
+    <div class="capped"><?= h($cappedText) ?></div>
+  <?php endif; ?>
 
   <table>
     <thead>

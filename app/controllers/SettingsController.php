@@ -45,9 +45,13 @@ class SettingsController extends Controller
 
         // رابط لوحة الإدارة يظهر مرة واحدة بعد إنشائه، ثم يختفي:
         // المخزّن بالإعدادات هو بصمته بس، فما نقدر نعرضه من جديد
+        // الرابط بالجلسة له عمر قصير (10 دقائق) ويُمسح بعد أول
+        // عرض، فما يجلس بالجلسة لين تنفتح الإعدادات بعد أيام
         $mgmtLinkOnce = '';
-        if (!empty($_SESSION['mgmt_link_once']) && $this->canManageMgmtLink()) {
-            $mgmtLinkOnce = (string)$_SESSION['mgmt_link_once'];
+        $mgmtOnce = $_SESSION['mgmt_link_once'] ?? null;
+        if (is_array($mgmtOnce) && $this->canManageMgmtLink()
+            && (int)($mgmtOnce['expires'] ?? 0) >= time()) {
+            $mgmtLinkOnce = (string)($mgmtOnce['url'] ?? '');
         }
         unset($_SESSION['mgmt_link_once']);
 
@@ -553,7 +557,10 @@ class SettingsController extends Controller
             $note = $hasToken ? 'جدّدنا رابط لوحة الإدارة، والرابط القديم ما عاد يشتغل' : 'أنشأنا رابط لوحة الإدارة وفعّلناه';
             $messageKey = 'msg_mgmt_link_generated';
             if ($this->settingModel->setMany($payload)) {
-                $_SESSION['mgmt_link_once'] = absoluteUrl('mgmt/' . $token);
+                $_SESSION['mgmt_link_once'] = [
+                    'url' => absoluteUrl('mgmt/' . $token),
+                    'expires' => time() + 600,
+                ];
             } else {
                 $payload = null;
             }
@@ -571,6 +578,9 @@ class SettingsController extends Controller
             $messageKey = 'msg_mgmt_link_revoked';
         }
 
+        if ($action !== 'generate') {
+            unset($_SESSION['mgmt_link_once']);
+        }
         if ($payload === null) {
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
             redirect(url('settings/index'));

@@ -47,6 +47,10 @@ $spareAttention = (int)($st['spare_low'] ?? 0) + (int)($st['spare_out'] ?? 0);
   .card .label{color:#a9cbc3;font-size:14px;margin-bottom:6px}
   .card .value{font-size:36px;font-weight:800;line-height:1.1}
   .card .sub{color:#a9cbc3;font-size:13px;margin-top:6px}
+  .split{display:flex;gap:18px;flex-wrap:wrap}
+  .split .part{min-width:0}
+  .split .part strong{display:block;font-size:32px;font-weight:800;line-height:1.1}
+  .split .part span{color:#a9cbc3;font-size:13px}
   .card.danger .value{color:#ff9d8a}
   .card.warn .value{color:#ffd27d}
   .bar{height:10px;background:#0b2e2a;border-radius:999px;overflow:hidden;margin-top:12px}
@@ -97,8 +101,11 @@ $spareAttention = (int)($st['spare_low'] ?? 0) + (int)($st['spare_out'] ?? 0);
     </div>
     <div class="card">
       <div class="label"><?= $h($tt('mgmt_devices')) ?></div>
-      <div class="value"><?= number_format((int)($st['lab_devices'] ?? 0) + (int)($st['assets'] ?? 0)) ?></div>
-      <div class="sub"><?= $h($tt('mgmt_assets', ['count' => $num('assets')])) ?></div>
+      <div class="split">
+        <div class="part"><strong><?= $num('lab_devices') ?></strong><span><?= $h($tt('mgmt_devices_lab')) ?></span></div>
+        <div class="part"><strong><?= $num('assets') ?></strong><span><?= $h($tt('mgmt_devices_assets')) ?></span></div>
+      </div>
+      <div class="sub"><?= $h($tt('mgmt_devices_note')) ?></div>
     </div>
     <div class="card">
       <div class="label"><?= $h($tt('mgmt_readiness')) ?></div>

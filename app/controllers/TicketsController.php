@@ -1352,9 +1352,12 @@ class TicketsController extends Controller
         $total = method_exists($this->ticketModel, 'countSearchAll')
             ? $this->ticketModel->countSearchAll($filters)
             : 0;
+        // سقف طباعة حتى ما تثقل الاستضافة بآلاف الصفوف دفعة وحدة،
+        // والكشف نفسه يوضح إنه مقتطع وكم المجموع الكلي
+        $cap = 1000;
         $tickets = method_exists($this->ticketModel, 'searchAllPaged')
-            ? $this->ticketModel->searchAllPaged($filters, max(1, $total), 0)
-            : $this->ticketModel->getAll();
+            ? $this->ticketModel->searchAllPaged($filters, max(1, min($total, $cap)), 0)
+            : array_slice((array)$this->ticketModel->getAll(), 0, $cap);
         if (!is_array($tickets)) {
             $tickets = [];
         }
@@ -1362,7 +1365,9 @@ class TicketsController extends Controller
         $this->view('tickets/print_list', [
             'tickets' => $tickets,
             'filters' => $filters,
-            'total'   => count($tickets),
+            'total'   => max($total, count($tickets)),
+            'shown'   => count($tickets),
+            'cap'     => $cap,
         ]);
     }
 
