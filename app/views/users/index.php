@@ -435,9 +435,8 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                   [$roleCls, $roleTxt, $roleIcon] = $roleUi($r);
                   [$stCls, $stIcon, $stTxt] = $statusUi[$st];
 
-                  $avatarFile = basename((string)($u->avatar ?? ''));
-                  $hasAvatar  = $avatarFile !== '' && $avatarFile !== 'default.png'
-                    && $publicDir !== '' && is_file($publicDir . '/uploads/avatars/' . $avatarFile);
+                  $avatarSrc  = function_exists('avatarUrl') ? avatarUrl((string)($u->avatar ?? '')) : null;
+                  $hasAvatar  = $avatarSrc !== null;
                   $initial = mb_strtoupper(mb_substr(trim($name), 0, 1, 'UTF-8'), 'UTF-8');
                 ?>
                 <tr>
@@ -446,8 +445,9 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                        href="<?= h(url('users/show', ['id' => $uid])) ?>"
                        title="<?= t('users_card_view') ?>">
                       <?php if ($hasAvatar): ?>
-                        <img src="<?= h($urlRoot . '/uploads/avatars/' . rawurlencode($avatarFile)) ?>"
+                        <img src="<?= h((string)$avatarSrc) ?>"
                              alt="<?= t('users_profile_avatar_alt') ?>"
+                             onerror="this.style.display='none';"
                              class="rounded-circle flex-shrink-0"
                              style="width:38px;height:38px;object-fit:cover">
                       <?php else: ?>

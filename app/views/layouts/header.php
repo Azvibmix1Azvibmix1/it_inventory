@@ -183,29 +183,11 @@ if ($userName === '') {
   $userName = $userEmail ?: t('nav.my_account');
 }
 
-$publicDir = defined('PUBLICROOT')
-  ? rtrim(PUBLICROOT, '/\\')
-  : (defined('APPROOT') ? dirname(APPROOT) . '/public' : __DIR__ . '/../../../public');
-$urlRoot = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
-
-$hasAvatar    = false;
-$topAvatarWeb = '';
-
-if ($rawAvatar !== '' && basename($rawAvatar) !== 'default.png') {
-  $cleanRel = ltrim(str_replace('\\', '/', $rawAvatar), '/');
-  if (strpos($cleanRel, '/') !== false) {
-    $fullPath = $publicDir . '/' . $cleanRel;
-    $webPath  = ($urlRoot !== '' ? $urlRoot . '/' : '') . $cleanRel;
-  } else {
-    $fullPath = $publicDir . '/uploads/avatars/' . $cleanRel;
-    $webPath  = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'uploads/avatars/' . rawurlencode($cleanRel);
-  }
-
-  if (is_file($fullPath)) {
-    $hasAvatar    = true;
-    $topAvatarWeb = $webPath . '?t=' . filemtime($fullPath);
-  }
-}
+// رابط الصورة عبر avatarUrl()/assetUrl(): بناءه من URLROOT الخام
+// كان يضاعف /public أو ينقص مجلد localhost فتطلع أيقونة مكسورة
+// رغم وجود الملف. null = ما فيه صورة، نعرض الافتراضية/الحرف.
+$topAvatarWeb = function_exists('avatarUrl') ? avatarUrl($rawAvatar) : null;
+$hasAvatar    = $topAvatarWeb !== null;
 
 $defaultAvatarSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">'
@@ -218,7 +200,7 @@ $defaultAvatarSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
   . '</svg>'
 );
 
-$topAvatarSrc = $hasAvatar ? $topAvatarWeb : $defaultAvatarSvg;
+$topAvatarSrc = $hasAvatar ? (string)$topAvatarWeb : $defaultAvatarSvg;
 
 $canRequestsNav = false;
 try {
@@ -865,6 +847,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
               <?php if ($hasAvatar): ?>
                 <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
                      alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
+                     onerror="this.onerror=null;this.src='<?= htmlspecialchars($defaultAvatarSvg, ENT_QUOTES, 'UTF-8') ?>';"
                      style="width:100%;height:100%;object-fit:cover;display:block;">
               <?php else: ?>
                 <?php echo htmlspecialchars(mb_substr(trim((string)$userName), 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
@@ -940,6 +923,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
                  title="<?= t('nav.profile_title') ?>">
                 <img src="<?= htmlspecialchars($topAvatarSrc, ENT_QUOTES, 'UTF-8') ?>"
                      alt="<?= htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') ?>"
+                     onerror="this.onerror=null;this.src='<?= htmlspecialchars($defaultAvatarSvg, ENT_QUOTES, 'UTF-8') ?>';"
                      class="topbar-user-avatar">
                 <span class="topbar-user-greeting d-none d-sm-inline">
                   <?php

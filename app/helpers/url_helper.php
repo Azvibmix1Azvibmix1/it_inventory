@@ -148,6 +148,45 @@ if (!function_exists('assetUrl')) {
     }
 }
 
+if (!function_exists('avatarUrl')) {
+    /**
+     * رابط الصورة الشخصية أو null لو ما فيه صورة فعلية على القرص،
+     * عشان العرض يرجع للحرف الأول/الافتراضية بدل أيقونة مكسورة.
+     * القيمة المخزنة ممكن تكون اسم ملف بس أو مساراً قديماً مثل
+     * uploads/avatars/x.jpg أو public/uploads/avatars/x.jpg؛
+     * ناخذ اسم الملف ونبني الرابط بـ assetUrl() دائماً، لأن بناءه
+     * من URLROOT الخام يضاعف /public لو الرابط القديم آخره /public
+     * (قاعدة الجذر تعيد الكتابة لـ public/ فيصير public/public/...)
+     * وينقص مجلد الموقع على localhost لو URLROOT بدون المجلد.
+     */
+    function avatarUrl(?string $raw): ?string
+    {
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return null;
+        }
+        if (preg_match('#^(?:https?:)?//#i', $raw) || str_starts_with($raw, 'data:')) {
+            return $raw;
+        }
+        $pathOnly = (string) (parse_url(str_replace('\\', '/', $raw), PHP_URL_PATH) ?? $raw);
+        $file = basename($pathOnly);
+        if ($file === '' || $file === 'default.png') {
+            return null;
+        }
+        $publicDir = defined('PUBLICROOT')
+            ? rtrim((string) PUBLICROOT, '/\\')
+            : (defined('APPROOT') ? dirname(APPROOT) . '/public' : '');
+        if ($publicDir === '') {
+            return null;
+        }
+        $fullPath = $publicDir . '/uploads/avatars/' . $file;
+        if (!is_file($fullPath)) {
+            return null;
+        }
+        return assetUrl('uploads/avatars/' . rawurlencode($file)) . '?t=' . filemtime($fullPath);
+    }
+}
+
 if (!function_exists('cleanLegacyUrl')) {
     /**
      * يحوّل رابطاً قديماً لصيغته النظيفة، ويترك أي رابط ثاني مثل ما هو:
