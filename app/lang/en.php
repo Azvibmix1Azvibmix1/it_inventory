@@ -383,6 +383,7 @@ return [
     'tickets_urgent_unassigned' => 'Unassigned',
     'tickets_preview' => 'Quick preview',
     'tickets_preview_loading' => 'Loading preview…',
+    'tickets_filter_loading' => 'Loading tickets…',
     'tickets_preview_error' => 'Could not load the preview, try again.',
     'tickets_preview_close' => 'Close preview',
     'tickets_preview_places' => 'Places',

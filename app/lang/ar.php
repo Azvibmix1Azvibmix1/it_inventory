@@ -383,6 +383,7 @@ return [
     'tickets_urgent_unassigned' => 'بدون مسؤول',
     'tickets_preview' => 'معاينة سريعة',
     'tickets_preview_loading' => 'جاري تحميل المعاينة…',
+    'tickets_filter_loading' => 'جاري تحميل البلاغات…',
     'tickets_preview_error' => 'ما قدرنا نجيب المعاينة، جرّب مرة ثانية.',
     'tickets_preview_close' => 'سكّر المعاينة',
     'tickets_preview_places' => 'الأماكن',

@@ -51,6 +51,7 @@ if (!function_exists('statusUi')) {
     if ($st === 'In Progress') return ['warn',  t('tickets_status_in_progress'), 'bi-arrow-repeat'];
     if ($st === 'Resolved')    return ['ok',    t('tickets_status_resolved'),    'bi-check2-circle'];
     if ($st === 'Closed')      return ['muted', t('tickets_status_closed'),      'bi-lock-fill'];
+    if ($st === 'Escalated')   return ['danger', t('tickets_status_escalated'),  'bi-exclamation-diamond-fill'];
     return ['info', ($st ?: '—'), 'bi-circle-fill'];
   }
 }
@@ -208,7 +209,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('tickets_search_filter') ?>
       </div>
 
-      <form method="get" class="filters">
+      <form method="get" class="filters" data-tickets-filter-form>
         <input type="hidden" name="page" value="tickets/index">
         <input type="hidden" name="p" value="1">
         <?php if ($followupF): ?>
@@ -304,7 +305,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
   </div>
 
   <!-- جدول التذاكر -->
-  <div class="cardx">
+  <div class="cardx tickets-results" id="ticketsResults">
     <?php if ($canConvertToReport): ?>
       <!-- PART B: شريط تحويل المحدد لتقرير رسمي -->
       <div class="cardx-body border-bottom d-flex flex-wrap align-items-center gap-2 no-print" id="ticketConvertBar">
@@ -688,6 +689,11 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
     if (text !== undefined && text !== null && text !== '') { node.textContent = text; }
     return node;
   }
+  function badgeClass(cls, fallback) {
+    // ألوان الحالة/الأولوية الموحّدة: قائمة بيضاء فقط من الخادم
+    var allowed = ['ok', 'info', 'warn', 'medium', 'high', 'urgent', 'danger', 'muted'];
+    return allowed.indexOf(cls) !== -1 ? cls : fallback;
+  }
   function metaRow(label, value) {
     if (!value) { return null; }
     var row = el('div', 'ticket-preview-meta-row');
@@ -710,8 +716,8 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
     var head = el('div', 'ticket-preview-summary');
     var badges = el('div', 'd-flex flex-wrap gap-1 align-items-center');
     badges.appendChild(el('span', 'td-muted fw-bold small', ticket.ticket_no));
-    badges.appendChild(el('span', 'badgex info', ticket.status_label));
-    badges.appendChild(el('span', 'badgex warn', ticket.priority_label));
+    badges.appendChild(el('span', 'badgex ' + badgeClass(ticket.status_class, 'info'), ticket.status_label));
+    badges.appendChild(el('span', 'badgex ' + badgeClass(ticket.priority_class, 'warn'), ticket.priority_label));
     head.appendChild(badges);
     head.appendChild(el('div', 'ticket-preview-subject', ticket.subject || '—'));
     if (ticket.description) {
@@ -918,6 +924,53 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
 <?php if (!empty($data['clear_draft'])): ?>
 <script>try{localStorage.removeItem('uj_ticket_wizard_draft_v1');}catch(e){}</script>
 <?php endif; ?>
+<script>
+// هيكل تحميل عند إرسال فلتر البلاغات: الفلترة تبقى بالخادم مثل
+// ما هي، بس المستخدم يشوف إن القائمة تتحدث بدل صفحة جامدة.
+(function () {
+  var form = document.querySelector('[data-tickets-filter-form]');
+  var results = document.getElementById('ticketsResults');
+  if (!form || !results) return;
+  var label = <?= json_encode(t('tickets_filter_loading'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  var submitted = false;
+  form.addEventListener('submit', function (ev) {
+    if (submitted) { ev.preventDefault(); return; }
+    submitted = true;
+    results.setAttribute('aria-busy', 'true');
+    var box = document.createElement('div');
+    box.className = 'tickets-skeleton no-print';
+    box.setAttribute('role', 'status');
+    var head = document.createElement('div');
+    head.className = 'tickets-skeleton-label';
+    var spin = document.createElement('span');
+    spin.className = 'spinner-border spinner-border-sm';
+    spin.setAttribute('aria-hidden', 'true');
+    head.appendChild(spin);
+    head.appendChild(document.createTextNode(label));
+    box.appendChild(head);
+    for (var i = 0; i < 4; i++) {
+      var row = document.createElement('div');
+      row.className = 'tickets-skeleton-row';
+      row.setAttribute('aria-hidden', 'true');
+      ['w-40', 'w-90', 'w-70'].forEach(function (w) {
+        var bar = document.createElement('div');
+        bar.className = 'tickets-skeleton-bar ' + w;
+        row.appendChild(bar);
+      });
+      box.appendChild(row);
+    }
+    results.appendChild(box);
+  });
+  // الرجوع بزر المتصفح من ذاكرة الصفحة: شيل الهيكل واسمح بالإرسال
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    submitted = false;
+    results.removeAttribute('aria-busy');
+    var box = results.querySelector('.tickets-skeleton');
+    if (box) box.remove();
+  });
+})();
+</script>
 <?php
 if (defined('APPROOT')) {
   require_once APPROOT . '/views/layouts/footer.php';
