@@ -610,6 +610,14 @@ $routes = [
   'bookings/update' => [BookingsController::class, 'update'],
   'bookings/cancel' => [BookingsController::class, 'cancel'],
 
+  // الأرشيف الموحّد: كل ملفات النظام بمكان واحد
+  'archive'        => [ArchiveController::class, 'index'],
+  'archive/index'  => [ArchiveController::class, 'index'],
+  'archive/upload' => [ArchiveController::class, 'upload'],
+  'archive/update' => [ArchiveController::class, 'update'],
+  'archive/delete' => [ArchiveController::class, 'delete'],
+  'archive/file'   => [ArchiveController::class, 'file'],
+
   // بلاغ قاعة بالباركود (بريد جامعي + رمز، تذاكر فقط)
   'qr'              => [QrReportController::class, 'classroom'],
   'qr/classroom'    => [QrReportController::class, 'classroom'],
