@@ -10,6 +10,9 @@ if (!defined('FEATURE_LICENSES_ENABLED')) {
 if (!defined('FEATURE_STOCKTAKE_ENABLED')) {
     define('FEATURE_STOCKTAKE_ENABLED', false);
 }
+if (!defined('FEATURE_ARCHIVE_ENABLED')) {
+    define('FEATURE_ARCHIVE_ENABLED', false);
+}
 
 if (!function_exists('featureLicensesEnabled')) {
     function featureLicensesEnabled(): bool
@@ -25,11 +28,19 @@ if (!function_exists('featureStocktakeEnabled')) {
     }
 }
 
+if (!function_exists('featureArchiveEnabled')) {
+    function featureArchiveEnabled(): bool
+    {
+        return FEATURE_ARCHIVE_ENABLED === true;
+    }
+}
+
 if (!function_exists('featureModuleEnabled')) {
     function featureModuleEnabled(string $module): bool
     {
         if ($module === 'licenses') return featureLicensesEnabled();
         if ($module === 'stocktake') return featureStocktakeEnabled();
+        if ($module === 'archive') return featureArchiveEnabled();
         return true;
     }
 }

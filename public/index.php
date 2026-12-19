@@ -675,7 +675,7 @@ $routes = [
 $route = normalize_route((string)($_GET['page'] ?? 'dashboard/index'));
 $routeKey = strtolower($route);
 
-// وحدات معطّلة مؤقتاً (التراخيص والجرد بالـ QR): الكود والبيانات باقية،
+// وحدات معطّلة مؤقتاً (التراخيص والجرد بالـ QR والأرشيف): الكود والبيانات باقية،
 // لكن المسارات لا تُفتح حتى يُعاد تفعيل العلم في feature_flags_helper.
 $disabledFeatureModule = null;
 if (($routeKey === 'licenses' || str_starts_with($routeKey, 'licenses/'))
@@ -684,6 +684,9 @@ if (($routeKey === 'licenses' || str_starts_with($routeKey, 'licenses/'))
 } elseif (($routeKey === 'stocktake' || str_starts_with($routeKey, 'stocktake/'))
     && !(function_exists('featureStocktakeEnabled') && featureStocktakeEnabled())) {
   $disabledFeatureModule = 'stocktake';
+} elseif (($routeKey === 'archive' || str_starts_with($routeKey, 'archive/'))
+    && !(function_exists('featureArchiveEnabled') && featureArchiveEnabled())) {
+  $disabledFeatureModule = 'archive';
 }
 if ($disabledFeatureModule !== null) {
   flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذي الميزة موقفة الحين.', 'alert alert-warning');
