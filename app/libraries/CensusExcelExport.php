@@ -191,6 +191,15 @@ class CensusExcelExport
                 : array_map(fn($sh) => mb_substr((string)($sh['name'] ?? 'Sheet'), 0, 31), $sheets);
 
             $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            // Arial بمحارف عربية حتى لا يظهر العربي مربعات ببعض النسخ
+            $defaultFont = $book->getDefaultStyle()->getFont();
+            $defaultFont->setName('Arial')->setSize(11);
+            if (method_exists($defaultFont, 'setCharset')) {
+                $defaultFont->setCharset(178);
+            }
+            $book->getDefaultStyle()->getAlignment()
+                ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
+                ->setWrapText(true);
             foreach (array_values($sheets) as $si => $sh) {
                 $sheet = $si === 0 ? $book->getActiveSheet() : $book->createSheet();
                 $sheet->setTitle($names[$si]);
@@ -232,7 +241,10 @@ class CensusExcelExport
                         $sheet->setAutoFilter('A' . $headerRow . ':' . $lastCol . count($rows));
                     }
                 }
-                foreach ((array)($sh['widths'] ?? []) as $i => $w) {
+                $autoWidths = class_exists('XlsxWriter')
+                    ? XlsxWriter::autoWidths($rows, (array)($sh['widths'] ?? []))
+                    : (array)($sh['widths'] ?? []);
+                foreach ($autoWidths as $i => $w) {
                     $sheet->getColumnDimensionByColumn($i + 1)->setWidth((float)$w);
                 }
             }
