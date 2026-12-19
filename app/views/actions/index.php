@@ -51,6 +51,7 @@ $moduleLabels = [
     'import'      => [t('actions_mod_import'), 'bg-secondary-subtle text-body border'],
     'inventory'   => [t('actions_mod_inventory'), 'bg-success-subtle text-success border'],
     'inspections' => [t('actions_mod_inspections'), 'bg-primary-subtle text-primary border'],
+    'bookings'    => [t('actions_mod_bookings'), 'bg-info-subtle text-info-emphasis border'],
     'reports'     => [t('actions_mod_reports'), 'bg-info-subtle text-info-emphasis border'],
 ];
 

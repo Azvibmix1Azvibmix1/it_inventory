@@ -1,0 +1,360 @@
+<?php
+
+/**
+ * حجوزات المعامل والقاعات الدراسية بالساعة.
+ * الجدول ينشأ تلقائياً مثل بقية الوحدات، ومنع التعارض هنا بالخادم:
+ * حجز مؤكد واحد بس لنفس المكان بنفس الوقت المتداخل.
+ */
+class Booking
+{
+    private $db;
+    private static bool $schemaChecked = false;
+
+    public const PLACE_TYPES = ['lab', 'classroom'];
+    public const STATUSES = ['confirmed', 'cancelled'];
+
+    public function __construct()
+    {
+        $this->db = new Database();
+        $this->ensureTables();
+    }
+
+    public function ensureTables(): void
+    {
+        if (self::$schemaChecked) {
+            return;
+        }
+        self::$schemaChecked = true;
+        if (session_status() === PHP_SESSION_ACTIVE
+            && (time() - (int)($_SESSION['_booking_schema_checked'] ?? 0)) < 3600) {
+            return;
+        }
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `bookings` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `place_type` VARCHAR(20) NOT NULL,
+                `place_id` INT UNSIGNED NOT NULL,
+                `place_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `campus` VARCHAR(190) NOT NULL DEFAULT '',
+                `building` VARCHAR(190) NOT NULL DEFAULT '',
+                `title` VARCHAR(190) NOT NULL DEFAULT '',
+                `purpose` VARCHAR(255) NOT NULL DEFAULT '',
+                `booked_by_user_id` INT UNSIGNED NULL,
+                `beneficiary_id` INT UNSIGNED NULL,
+                `booked_by_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `created_by` INT UNSIGNED NULL,
+                `booking_date` DATE NOT NULL,
+                `start_time` TIME NOT NULL,
+                `end_time` TIME NOT NULL,
+                `status` VARCHAR(20) NOT NULL DEFAULT 'confirmed',
+                `recurrence_group` VARCHAR(64) NOT NULL DEFAULT '',
+                `notes` TEXT NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                KEY `idx_booking_place_date` (`place_type`, `place_id`, `booking_date`, `status`),
+                KEY `idx_booking_date` (`booking_date`, `status`),
+                KEY `idx_booking_campus` (`campus`),
+                KEY `idx_booking_created_by` (`created_by`),
+                KEY `idx_booking_booked_by` (`booked_by_user_id`),
+                KEY `idx_booking_group` (`recurrence_group`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_booking_schema_checked'] = time();
+            }
+        } catch (Throwable $e) {
+            error_log('[Booking::ensureTables] ' . $e->getMessage());
+        }
+    }
+
+    public static function normalizePlaceType(string $type): string
+    {
+        $type = mb_strtolower(trim($type));
+        return in_array($type, self::PLACE_TYPES, true) ? $type : 'classroom';
+    }
+
+    public static function normalizeStatus(string $status): string
+    {
+        $status = mb_strtolower(trim($status));
+        return in_array($status, self::STATUSES, true) ? $status : 'confirmed';
+    }
+
+    /**
+     * قائمة الحجوزات بفلاتر بسيطة. صلاحية النوع ونطاق المواقع
+     * يطبقها الكنترولر بعدها، لأنها تعتمد على أماكن المستخدم.
+     */
+    public function listBookings(array $filters = [], int $limit = 1000): array
+    {
+        $where = [];
+        $params = [];
+        if (!empty($filters['date_from'])) {
+            $where[] = 'booking_date >= :date_from';
+            $params[':date_from'] = (string)$filters['date_from'];
+        }
+        if (!empty($filters['date_to'])) {
+            $where[] = 'booking_date <= :date_to';
+            $params[':date_to'] = (string)$filters['date_to'];
+        }
+        if (!empty($filters['campus'])) {
+            $where[] = 'campus = :campus';
+            $params[':campus'] = (string)$filters['campus'];
+        }
+        if (!empty($filters['place_type'])) {
+            $where[] = 'place_type = :place_type';
+            $params[':place_type'] = self::normalizePlaceType((string)$filters['place_type']);
+        }
+        if (!empty($filters['place_id'])) {
+            $where[] = 'place_id = :place_id';
+            $params[':place_id'] = (int)$filters['place_id'];
+        }
+        if (!empty($filters['status'])) {
+            $where[] = 'status = :status';
+            $params[':status'] = self::normalizeStatus((string)$filters['status']);
+        }
+        if (!empty($filters['mine_user_id'])) {
+            $where[] = '(created_by = :mine OR booked_by_user_id = :mine)';
+            $params[':mine'] = (int)$filters['mine_user_id'];
+        }
+        $limit = max(1, min(2000, $limit));
+        $sql = 'SELECT * FROM bookings'
+            . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+            . ' ORDER BY booking_date ASC, start_time ASC, place_name ASC LIMIT ' . $limit;
+        try {
+            $this->db->query($sql);
+            foreach ($params as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Booking::listBookings] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    public function getById(int $id)
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        try {
+            $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', $id);
+            return $this->db->single() ?: null;
+        } catch (Throwable $e) {
+            error_log('[Booking::getById] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * أول حجز مؤكد يتعارض مع الوقت المطلوب لنفس المكان، أو null.
+     * التداخل: بداية الموجود قبل نهاية المطلوب ونهايته بعد بدايته،
+     * فحجز ينتهي 10:00 وحجز يبدأ 10:00 ما يتعارضون.
+     */
+    public function findConflict(
+        string $placeType,
+        int $placeId,
+        string $date,
+        string $startTime,
+        string $endTime,
+        int $excludeId = 0
+    ) {
+        try {
+            $this->db->query("SELECT * FROM bookings
+                WHERE place_type = :pt AND place_id = :pid
+                  AND booking_date = :d AND status = 'confirmed'
+                  AND start_time < :end_time AND end_time > :start_time
+                  AND id <> :exclude_id
+                ORDER BY start_time ASC LIMIT 1");
+            $this->db->bind(':pt', self::normalizePlaceType($placeType));
+            $this->db->bind(':pid', $placeId);
+            $this->db->bind(':d', $date);
+            $this->db->bind(':end_time', $endTime);
+            $this->db->bind(':start_time', $startTime);
+            $this->db->bind(':exclude_id', $excludeId);
+            return $this->db->single() ?: null;
+        } catch (Throwable $e) {
+            error_log('[Booking::findConflict] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+
+    /** قفل صف المكان داخل المعاملة: حجزين بنفس اللحظة ما يتجاوزون الفحص */
+    private function lockPlace(string $placeType, int $placeId): void
+    {
+        $table = self::normalizePlaceType($placeType) === 'lab' ? 'labs' : 'classrooms';
+        try {
+            $this->db->query("SELECT id FROM `{$table}` WHERE id = :id FOR UPDATE");
+            $this->db->bind(':id', $placeId);
+            $this->db->single();
+        } catch (Throwable $e) {
+            // جدول المكان غير موجود بنسخة قديمة: الفحص العادي يكفي
+            error_log('[Booking::lockPlace] ' . $e->getMessage());
+        }
+    }
+
+    private function bindBooking(array $data, bool $withCreateFields = true): void
+    {
+        $this->db->bind(':place_type', self::normalizePlaceType((string)$data['place_type']));
+        $this->db->bind(':place_id', (int)$data['place_id']);
+        $this->db->bind(':place_name', mb_substr(trim((string)($data['place_name'] ?? '')), 0, 190));
+        $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
+        $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+        $this->db->bind(':title', mb_substr(trim((string)($data['title'] ?? '')), 0, 190));
+        $this->db->bind(':purpose', mb_substr(trim((string)($data['purpose'] ?? '')), 0, 255));
+        $bookedBy = (int)($data['booked_by_user_id'] ?? 0);
+        $this->db->bind(':booked_by_user_id', $bookedBy > 0 ? $bookedBy : null);
+        $beneficiary = (int)($data['beneficiary_id'] ?? 0);
+        $this->db->bind(':beneficiary_id', $beneficiary > 0 ? $beneficiary : null);
+        $this->db->bind(':booked_by_name', mb_substr(trim((string)($data['booked_by_name'] ?? '')), 0, 190));
+        if ($withCreateFields) {
+            $createdBy = (int)($data['created_by'] ?? 0);
+            $this->db->bind(':created_by', $createdBy > 0 ? $createdBy : null);
+        }
+        $this->db->bind(':booking_date', (string)$data['booking_date']);
+        $this->db->bind(':start_time', (string)$data['start_time']);
+        $this->db->bind(':end_time', (string)$data['end_time']);
+        $this->db->bind(':status', self::normalizeStatus((string)($data['status'] ?? 'confirmed')));
+        if ($withCreateFields) {
+            $this->db->bind(':recurrence_group', mb_substr(trim((string)($data['recurrence_group'] ?? '')), 0, 64));
+        }
+        $notes = trim((string)($data['notes'] ?? ''));
+        $this->db->bind(':notes', $notes !== '' ? $notes : null);
+    }
+
+    private function insertOne(array $data): int
+    {
+        $this->db->query("INSERT INTO bookings
+            (place_type, place_id, place_name, campus, building, title, purpose,
+             booked_by_user_id, beneficiary_id, booked_by_name, created_by,
+             booking_date, start_time, end_time, status, recurrence_group, notes)
+            VALUES (:place_type, :place_id, :place_name, :campus, :building, :title, :purpose,
+             :booked_by_user_id, :beneficiary_id, :booked_by_name, :created_by,
+             :booking_date, :start_time, :end_time, :status, :recurrence_group, :notes)");
+        $this->bindBooking($data);
+        $this->db->execute();
+        return (int)$this->db->lastInsertId();
+    }
+
+    /**
+     * إنشاء حجز واحد أو سلسلة أسبوعية دفعة واحدة.
+     * يفحص التعارض لكل تاريخ داخل نفس المعاملة، ولو تعارض أي تاريخ
+     * ما ينحفظ شي ويرجع ['ok'=>false,'conflict'=>row,'date'=>...].
+     */
+    public function createSeries(array $data, array $dates): array
+    {
+        $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
+        if ($dates === []) {
+            return ['ok' => false, 'conflict' => null, 'date' => '', 'ids' => []];
+        }
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            $this->lockPlace((string)$data['place_type'], (int)$data['place_id']);
+            foreach ($dates as $date) {
+                $conflict = $this->findConflict(
+                    (string)$data['place_type'],
+                    (int)$data['place_id'],
+                    $date,
+                    (string)$data['start_time'],
+                    (string)$data['end_time']
+                );
+                if ($conflict) {
+                    if ($ownTx && $pdo->inTransaction()) {
+                        $this->db->rollBack();
+                    }
+                    return ['ok' => false, 'conflict' => $conflict, 'date' => $date, 'ids' => []];
+                }
+            }
+            $ids = [];
+            foreach ($dates as $date) {
+                $row = $data;
+                $row['booking_date'] = $date;
+                $ids[] = $this->insertOne($row);
+            }
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            return ['ok' => true, 'conflict' => null, 'date' => '', 'ids' => $ids];
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try {
+                    $this->db->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            error_log('[Booking::createSeries] ' . $e->getMessage());
+            return ['ok' => false, 'conflict' => null, 'date' => '', 'ids' => [], 'error' => true];
+        }
+    }
+
+    /** تعديل حجز واحد (مو السلسلة كلها) مع فحص تعارض لو صار مؤكداً */
+    public function update(int $id, array $data): array
+    {
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        if ($ownTx) {
+            $this->db->beginTransaction();
+            $this->lockPlace((string)$data['place_type'], (int)$data['place_id']);
+        }
+        if (self::normalizeStatus((string)($data['status'] ?? 'confirmed')) === 'confirmed') {
+            $conflict = $this->findConflict(
+                (string)$data['place_type'],
+                (int)$data['place_id'],
+                (string)$data['booking_date'],
+                (string)$data['start_time'],
+                (string)$data['end_time'],
+                $id
+            );
+            if ($conflict) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => $conflict];
+            }
+        }
+        try {
+            $this->db->query("UPDATE bookings SET
+                place_type = :place_type, place_id = :place_id, place_name = :place_name,
+                campus = :campus, building = :building, title = :title, purpose = :purpose,
+                booked_by_user_id = :booked_by_user_id, beneficiary_id = :beneficiary_id,
+                booked_by_name = :booked_by_name, booking_date = :booking_date,
+                start_time = :start_time, end_time = :end_time, status = :status,
+                notes = :notes
+                WHERE id = :id");
+            // created_by وrecurrence_group ما يتغيرون بالتعديل
+            $this->bindBooking($data, false);
+            $this->db->bind(':id', $id);
+            $this->db->execute();
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            return ['ok' => true, 'conflict' => null];
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try {
+                    $this->db->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            error_log('[Booking::update] ' . $e->getMessage());
+            return ['ok' => false, 'conflict' => null, 'error' => true];
+        }
+    }
+
+    public function cancel(int $id): bool
+    {
+        try {
+            $this->db->query("UPDATE bookings SET status = 'cancelled' WHERE id = :id");
+            $this->db->bind(':id', $id);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Booking::cancel] ' . $e->getMessage());
+            return false;
+        }
+    }
+}
