@@ -91,8 +91,8 @@ class SparePartsController extends Controller
   }
 
   /**
-   * نوع القطعة مستنتج من الاسم والوصف ورقمها، لين تجي حقول التصنيف
-   * الديناميكية. يرجع مفتاح ترجمة بس، والعرض يترجمه.
+   * نوع القطعة مستنتج من الاسم والوصف ورقمها للقطع القديمة
+   * اللي ما عندها تصنيف محفوظ للحين.
    */
   private function inferCategoryKey($part): string
   {
@@ -104,13 +104,13 @@ class SparePartsController extends Controller
     $map = [
       'memory'      => ['ram', 'ddr', 'sodimm', 'ذاكرة', 'رام'],
       'network'     => ['كرت شبكة', 'switch', 'router', 'ethernet', 'wifi', 'wi-fi', 'network', 'شبكة', 'سويتش', 'راوتر'],
-      'peripherals' => ['لوحة مفاتيح', 'mouse', 'keyboard', 'headset', 'webcam', 'فأرة', 'ماوس', 'كيبورد', 'سماعة', 'كاميرا'],
-      'components'  => ['كرت شاشة', 'cpu', 'processor', 'motherboard', 'gpu', 'معالج', 'لوحة أم', 'مروحة'],
+      'accessories' => ['لوحة مفاتيح', 'mouse', 'keyboard', 'headset', 'webcam', 'فأرة', 'ماوس', 'كيبورد', 'سماعة', 'كاميرا'],
+      'internal'    => ['كرت شاشة', 'cpu', 'processor', 'motherboard', 'gpu', 'معالج', 'لوحة أم', 'مروحة'],
       'storage'     => ['ssd', 'hdd', 'nvme', 'm.2', 'sata', 'hard disk', 'تخزين', 'هارد', 'قرص'],
       'power'       => ['psu', 'power supply', 'adapter', 'charger', 'battery', 'مزود طاقة', 'شاحن', 'بطارية', 'طاقة'],
       'screen'      => ['monitor', 'screen', 'display', 'lcd', 'شاشة'],
       'cables'      => ['cable', 'hdmi', 'كابل', 'سلك', 'وصلة'],
-      'consumables' => ['toner', 'ink', 'حبر', 'تونر', 'ورق'],
+      'consumable'  => ['toner', 'ink', 'حبر', 'تونر', 'ورق'],
     ];
     foreach ($map as $key => $words) {
       foreach ($words as $word) {
@@ -120,6 +120,42 @@ class SparePartsController extends Controller
       }
     }
     return 'other';
+  }
+
+  /** التصنيف المحفوظ لو صالح، وإلا المستنتج من الاسم (قطع قديمة) */
+  private function resolveCategoryKey($part): string
+  {
+    $stored = class_exists('SparePart')
+      ? SparePart::normalizeCategory($part->category ?? '') : '';
+    return $stored !== '' ? $stored : $this->inferCategoryKey($part);
+  }
+
+  /** يجهز تصنيف القطعة ومواصفاتها وملخصها للعرض والبحث */
+  private function enrichPartSpecs($part): void
+  {
+    $part->category_key = $this->resolveCategoryKey($part);
+    $part->specs_array = class_exists('SparePart')
+      ? SparePart::decodeSpecs($part->specs ?? null) : [];
+    $part->specs_summary = class_exists('SparePart')
+      ? SparePart::specSummary($part->category_key, $part->specs_array) : '';
+  }
+
+  /**
+   * تصنيف ومواصفات من النموذج: اختيار المستخدم يفوز، ولو ما اختار
+   * نستنتج من الاسم. المواصفات تننظف على حقول التصنيف بس.
+   */
+  private function categorySpecsFromPost(string $name, string $partNumber, string $description): array
+  {
+    $category = class_exists('SparePart')
+      ? SparePart::normalizeCategory($_POST['category'] ?? '') : '';
+    if ($category === '') {
+      $category = $this->inferCategoryKey((object)[
+        'name' => $name, 'part_number' => $partNumber, 'description' => $description,
+      ]);
+    }
+    $specs = class_exists('SparePart')
+      ? SparePart::cleanSpecs($category, $_POST['specs'] ?? []) : [];
+    return [$category, $specs];
   }
 
   private function buildPartsData(bool $allRows = false): array
@@ -148,7 +184,7 @@ class SparePartsController extends Controller
       ? $this->spareModel->getMovementStats() : [];
     foreach ($allParts as $part) {
       $pid = (int)($part->id ?? 0);
-      $part->category_key     = $this->inferCategoryKey($part);
+      $this->enrichPartSpecs($part);
       $part->last_movement_at = (string)($movementStats[$pid]['last_movement_at'] ?? '');
       $part->last_delta       = $movementStats[$pid]['last_delta'] ?? null;
       $part->monthly_out      = (int)($movementStats[$pid]['monthly_out'] ?? 0);
@@ -188,6 +224,11 @@ class SparePartsController extends Controller
       $name = mb_strtolower((string)($p->name ?? ''));
       $pn   = mb_strtolower((string)($p->part_number ?? ''));
       $desc = mb_strtolower((string)($p->description ?? ''));
+      $specText = mb_strtolower(trim(
+        (string)($p->specs_summary ?? '') . ' ' .
+        (string)($p->category_key ?? '') . ' ' .
+        t('parts_cat_' . (string)($p->category_key ?? 'other'))
+      ));
       $qty  = (int)($p->quantity ?? 0);
       $min  = (int)($p->min_quantity ?? 0);
       $loc  = (int)($p->location_id ?? 0);
@@ -195,7 +236,7 @@ class SparePartsController extends Controller
       // بحث بالاسم أو PN
       if ($q !== '') {
         $qq = mb_strtolower($q);
-        if (mb_strpos($name, $qq) === false && mb_strpos($pn, $qq) === false && mb_strpos($desc, $qq) === false) {
+        if (mb_strpos($name, $qq) === false && mb_strpos($pn, $qq) === false && mb_strpos($desc, $qq) === false && mb_strpos($specText, $qq) === false) {
           return false;
         }
       }
@@ -355,7 +396,7 @@ class SparePartsController extends Controller
 
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['اسم القطعة', 'رقم القطعة', 'الكمية', 'الحد الأدنى', 'الموقع', 'الحالة'], ';', '"', '');
+    fputcsv($out, ['اسم القطعة', 'رقم القطعة', 'التصنيف', 'المواصفات', 'الكمية', 'الحد الأدنى', 'الموقع', 'الحالة'], ';', '"', '');
 
     foreach ($parts as $part) {
       $qty = (int)($part->quantity ?? 0);
@@ -368,6 +409,8 @@ class SparePartsController extends Controller
       fputcsv($out, csv_safe_row([
         $part->name ?? '',
         $part->part_number ?? '',
+        t('parts_cat_' . (string)($part->category_key ?? 'other')),
+        (string)($part->specs_summary ?? ''),
         $qty,
         $min,
         $locName,
@@ -418,7 +461,7 @@ class SparePartsController extends Controller
 
     $stats = method_exists($this->spareModel, 'getMovementStats')
       ? $this->spareModel->getMovementStats() : [];
-    $part->category_key     = $this->inferCategoryKey($part);
+    $this->enrichPartSpecs($part);
     $part->location_name    = $this->resolveLocationName((int)($part->location_id ?? 0) ?: null);
     $part->monthly_out      = (int)($stats[$id]['monthly_out'] ?? 0);
     $part->last_movement_at = (string)($stats[$id]['last_movement_at'] ?? '');
@@ -470,6 +513,9 @@ class SparePartsController extends Controller
         'locations'    => $locations,
         'name_err'     => ''
       ];
+      [$data['category'], $data['specs']] = $this->categorySpecsFromPost(
+        $data['name'], $data['part_number'], $data['description']
+      );
 
       if (empty($data['name'])) {
         $data['name_err'] = t('msg_part_name_required');
@@ -517,6 +563,8 @@ class SparePartsController extends Controller
       'min_quantity' => 5,
       'location_id'  => $prefillLoc > 0 ? $prefillLoc : '',
       'description'  => '',
+      'category'     => '',
+      'specs'        => [],
       'locations'    => $locations,
       'name_err'     => ''
     ];
@@ -566,6 +614,9 @@ class SparePartsController extends Controller
         'locations'    => $locations,
         'name_err'     => ''
       ];
+      [$data['category'], $data['specs']] = $this->categorySpecsFromPost(
+        $data['name'], $data['part_number'], $data['description']
+      );
 
       if (!$this->locationInScope($data['location_id'])) {
         $this->denyOutOfScope();
@@ -621,16 +672,24 @@ class SparePartsController extends Controller
       return;
     }
 
+    // قطعة قديمة بلا تصنيف محفوظ: نخمنه من الاسم ونعبّيه بالنموذج،
+    // والحفظ يثبته. المواصفات المحفوظة تنعرض بحقول تصنيفها.
+    $storedCategory = class_exists('SparePart')
+      ? SparePart::normalizeCategory($part->category ?? '') : '';
     $data = [
-      'id'           => $part->id,
-      'name'         => $part->name,
-      'part_number'  => $part->part_number,
-      'quantity'     => $part->quantity,
-      'min_quantity' => $part->min_quantity,
-      'location_id'  => $part->location_id,
-      'description'  => $part->description,
-      'locations'    => $locations,
-      'name_err'     => ''
+      'id'               => $part->id,
+      'name'             => $part->name,
+      'part_number'      => $part->part_number,
+      'quantity'         => $part->quantity,
+      'min_quantity'     => $part->min_quantity,
+      'location_id'      => $part->location_id,
+      'description'      => $part->description,
+      'category'         => $storedCategory !== '' ? $storedCategory : $this->inferCategoryKey($part),
+      'category_guessed' => $storedCategory === '',
+      'specs'            => class_exists('SparePart')
+        ? SparePart::decodeSpecs($part->specs ?? null) : [],
+      'locations'        => $locations,
+      'name_err'         => ''
     ];
 
     $this->view('spare_parts/edit', $data);

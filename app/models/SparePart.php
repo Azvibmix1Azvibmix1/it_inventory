@@ -4,10 +4,212 @@
 class SparePart
 {
   private $db;
+  private static bool $schemaChecked = false;
+  private static bool $schemaReady = false;
+
+  /** تصنيفات القطعة: اختيار التصنيف يحدد حقول المواصفات اللي تظهر بالنموذج */
+  public const CATEGORIES = [
+    'memory', 'storage', 'power', 'network', 'screen',
+    'cables', 'accessories', 'internal', 'consumable', 'other',
+  ];
+
+  /** أسماء قديمة للتصنيف تتحول للجديدة */
+  public const CATEGORY_ALIASES = [
+    'peripherals' => 'accessories',
+    'components'  => 'internal',
+    'consumables' => 'consumable',
+  ];
+
+  /**
+   * حقول المواصفات لكل تصنيف: مفتاح الحقل => مفتاح ترجمة ومثال واقتراحات.
+   * القيم تنحفظ JSON بعمود specs، وبس حقول التصنيف المختار تنقبل.
+   */
+  public const SPEC_FIELDS = [
+    'memory' => [
+      'capacity'   => ['label' => 'parts_spec_capacity',   'placeholder' => '8GB',     'options' => ['4GB', '8GB', '16GB', '32GB', '64GB']],
+      'generation' => ['label' => 'parts_spec_generation', 'placeholder' => 'DDR4',    'options' => ['DDR3', 'DDR4', 'DDR5', 'LPDDR4', 'LPDDR5']],
+      'frequency'  => ['label' => 'parts_spec_frequency',  'placeholder' => '3200MHz', 'options' => ['2400MHz', '2666MHz', '3200MHz', '3600MHz', '5200MHz']],
+    ],
+    'storage' => [
+      'capacity'     => ['label' => 'parts_spec_capacity',     'placeholder' => '512GB',    'options' => ['128GB', '256GB', '512GB', '1TB', '2TB', '4TB']],
+      'storage_type' => ['label' => 'parts_spec_storage_type', 'placeholder' => 'SSD',      'options' => ['SSD', 'HDD', 'NVMe SSD', 'eMMC']],
+      'interface'    => ['label' => 'parts_spec_interface',    'placeholder' => 'SATA',     'options' => ['SATA', 'NVMe M.2', 'USB', 'SAS']],
+    ],
+    'power' => [
+      'wattage'   => ['label' => 'parts_spec_wattage',   'placeholder' => '550W',    'options' => ['350W', '450W', '550W', '650W', '750W', '850W']],
+      'connector' => ['label' => 'parts_spec_connector', 'placeholder' => '24-pin',  'options' => ['24-pin', '8-pin CPU', '6+2-pin PCIe', 'USB-C', 'Barrel']],
+    ],
+    'network' => [
+      'speed' => ['label' => 'parts_spec_speed', 'placeholder' => '1Gbps', 'options' => ['100Mbps', '1Gbps', '2.5Gbps', '10Gbps']],
+      'ports' => ['label' => 'parts_spec_ports', 'placeholder' => '8',     'options' => ['1', '4', '8', '16', '24', '48']],
+    ],
+    'screen' => [
+      'size'       => ['label' => 'parts_spec_size',       'placeholder' => '24"',       'options' => ['19"', '21.5"', '24"', '27"', '32"']],
+      'resolution' => ['label' => 'parts_spec_resolution', 'placeholder' => '1920x1080', 'options' => ['1366x768', '1920x1080', '2560x1440', '3840x2160']],
+    ],
+    'cables' => [
+      'cable_type' => ['label' => 'parts_spec_cable_type', 'placeholder' => 'HDMI', 'options' => ['HDMI', 'DisplayPort', 'USB-C', 'USB-A', 'Cat6', 'Power']],
+      'length'     => ['label' => 'parts_spec_length',     'placeholder' => '1.5m', 'options' => ['0.5m', '1m', '1.5m', '2m', '3m', '5m']],
+    ],
+    'accessories' => [
+      'accessory_type' => ['label' => 'parts_spec_accessory_type', 'placeholder' => '', 'options' => []],
+      'connection'     => ['label' => 'parts_spec_connection',     'placeholder' => 'USB', 'options' => ['USB', 'Bluetooth', 'Wireless', 'HDMI', '3.5mm']],
+    ],
+    'internal' => [
+      'component_type' => ['label' => 'parts_spec_component_type', 'placeholder' => 'GPU',  'options' => ['CPU', 'GPU', 'Motherboard', 'Fan', 'Sound card']],
+      'form_factor'    => ['label' => 'parts_spec_form_factor',    'placeholder' => 'ATX',  'options' => ['ATX', 'mATX', 'ITX', 'PCIe', 'M.2']],
+    ],
+    'consumable' => [
+      'consumable_type' => ['label' => 'parts_spec_consumable_type', 'placeholder' => 'Toner', 'options' => ['Toner', 'Ink', 'Paper', 'Drum']],
+      'color'           => ['label' => 'parts_spec_color',           'placeholder' => 'Black', 'options' => ['Black', 'Cyan', 'Magenta', 'Yellow']],
+      'yield'           => ['label' => 'parts_spec_yield',           'placeholder' => '3000',  'options' => []],
+    ],
+    'other' => [
+      'detail' => ['label' => 'parts_spec_detail', 'placeholder' => '', 'options' => []],
+    ],
+  ];
 
   public function __construct()
   {
     $this->db = new Database();
+    $this->ensureSchema();
+  }
+
+  /**
+   * عمودا التصنيف والمواصفات ينضافان تلقائياً لو ناقصين.
+   * لو فشل الترحيل (صلاحيات مثلاً) ترجع false وعمليات الحفظ
+   * تشتغل بدونهما بدل ما تنكسر.
+   */
+  public function ensureSchema(): bool
+  {
+    if (self::$schemaChecked) {
+      return self::$schemaReady;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE
+        && (time() - (int)($_SESSION['_spare_schema_checked'] ?? 0)) < 3600) {
+      self::$schemaChecked = true;
+      self::$schemaReady = true;
+      return true;
+    }
+    try {
+      if (!$this->tableExists('spare_parts')) {
+        return false;
+      }
+      $ok = $this->addColumnIfMissing('category', "VARCHAR(30) NOT NULL DEFAULT ''");
+      $ok = $this->addColumnIfMissing('specs', 'TEXT NULL') && $ok;
+      self::$schemaChecked = true;
+      self::$schemaReady = $ok;
+      if ($ok && session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['_spare_schema_checked'] = time();
+      }
+      return $ok;
+    } catch (Throwable $e) {
+      error_log('[SparePart::ensureSchema] ' . $e->getMessage());
+      return false;
+    }
+  }
+
+  private function tableExists(string $table): bool
+  {
+    $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t LIMIT 1");
+    $this->db->bind(':t', $table);
+    return (bool)$this->db->single();
+  }
+
+  private function addColumnIfMissing(string $column, string $definition): bool
+  {
+    if (!in_array($column, ['category', 'specs'], true)) {
+      return false;
+    }
+    $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'spare_parts'
+                        AND COLUMN_NAME = :c LIMIT 1");
+    $this->db->bind(':c', $column);
+    if ($this->db->single()) {
+      return true;
+    }
+    $this->db->query("ALTER TABLE `spare_parts` ADD COLUMN `{$column}` {$definition}");
+    return (bool)$this->db->execute();
+  }
+
+  /** تصنيف صالح أو '' لو فاضي/مو معروف (المستدعي يستنتجه أو يخليه other) */
+  public static function normalizeCategory($category): string
+  {
+    $category = mb_strtolower(trim((string)$category));
+    $category = self::CATEGORY_ALIASES[$category] ?? $category;
+    return in_array($category, self::CATEGORIES, true) ? $category : '';
+  }
+
+  /** مواصفات من JSON أو مصفوفة، قيم نصية نظيفة بس */
+  public static function decodeSpecs($raw): array
+  {
+    if (is_string($raw)) {
+      $raw = trim($raw);
+      if ($raw === '') {
+        return [];
+      }
+      $decoded = json_decode($raw, true);
+      $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) {
+      return [];
+    }
+    $out = [];
+    foreach ($raw as $key => $value) {
+      if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]*$/', $key) || !is_scalar($value)) {
+        continue;
+      }
+      $value = trim(preg_replace('/\s+/u', ' ', (string)$value) ?? '');
+      if ($value !== '') {
+        $out[$key] = mb_substr($value, 0, 100);
+      }
+    }
+    return $out;
+  }
+
+  /** بس حقول التصنيف المختار تنحفظ، وأي حقل ثاني ينرمي */
+  public static function cleanSpecs(string $category, $raw): array
+  {
+    $fields = self::SPEC_FIELDS[$category] ?? [];
+    $specs = self::decodeSpecs($raw);
+    $out = [];
+    foreach (array_keys($fields) as $field) {
+      if (isset($specs[$field])) {
+        $out[$field] = $specs[$field];
+      }
+    }
+    return $out;
+  }
+
+  /** سطر مواصفات مختصر للبطاقة والبحث: 8GB · DDR4 · 3200MHz */
+  public static function specSummary(string $category, $raw): string
+  {
+    $specs = self::decodeSpecs($raw);
+    $parts = [];
+    foreach (array_keys(self::SPEC_FIELDS[$category] ?? []) as $field) {
+      if (isset($specs[$field])) {
+        $parts[] = $specs[$field];
+      }
+    }
+    foreach ($specs as $field => $value) {
+      if (!in_array($value, $parts, true)) {
+        $parts[] = $value;
+      }
+    }
+    return implode(' · ', $parts);
+  }
+
+  private function categoryAndSpecsJson(array $data): array
+  {
+    $category = self::normalizeCategory($data['category'] ?? '');
+    if ($category === '') {
+      $category = 'other';
+    }
+    $specs = self::cleanSpecs($category, $data['specs'] ?? []);
+    $json = $specs === [] ? null
+      : json_encode($specs, JSON_UNESCAPED_UNICODE);
+    return [$category, $json === false ? null : $json];
   }
 
   /* =========================
@@ -48,12 +250,24 @@ class SparePart
 
   public function add($data)
   {
-    $this->db->query("
-      INSERT INTO spare_parts
-        (name, part_number, quantity, min_quantity, location_id, description, created_at)
-      VALUES
-        (:name, :part_num, :qty, :min_qty, :location_id, :desc, NOW())
-    ");
+    [$category, $specsJson] = $this->categoryAndSpecsJson($data);
+    if ($this->ensureSchema()) {
+      $this->db->query("
+        INSERT INTO spare_parts
+          (name, part_number, quantity, min_quantity, location_id, description, category, specs, created_at)
+        VALUES
+          (:name, :part_num, :qty, :min_qty, :location_id, :desc, :category, :specs, NOW())
+      ");
+      $this->db->bind(':category', $category);
+      $this->db->bind(':specs', $specsJson);
+    } else {
+      $this->db->query("
+        INSERT INTO spare_parts
+          (name, part_number, quantity, min_quantity, location_id, description, created_at)
+        VALUES
+          (:name, :part_num, :qty, :min_qty, :location_id, :desc, NOW())
+      ");
+    }
 
     $this->db->bind(':name', trim($data['name'] ?? ''));
     $this->db->bind(':part_num', trim($data['part_number'] ?? ''));
@@ -73,17 +287,36 @@ class SparePart
 
   public function update($data)
   {
-    $this->db->query("
-      UPDATE spare_parts
-      SET name = :name,
-          part_number = :part_num,
-          quantity = :qty,
-          min_quantity = :min_qty,
-          location_id = :location_id,
-          description = :desc
-      WHERE id = :id
-      LIMIT 1
-    ");
+    [$category, $specsJson] = $this->categoryAndSpecsJson($data);
+    if ($this->ensureSchema()) {
+      $this->db->query("
+        UPDATE spare_parts
+        SET name = :name,
+            part_number = :part_num,
+            quantity = :qty,
+            min_quantity = :min_qty,
+            location_id = :location_id,
+            description = :desc,
+            category = :category,
+            specs = :specs
+        WHERE id = :id
+        LIMIT 1
+      ");
+      $this->db->bind(':category', $category);
+      $this->db->bind(':specs', $specsJson);
+    } else {
+      $this->db->query("
+        UPDATE spare_parts
+        SET name = :name,
+            part_number = :part_num,
+            quantity = :qty,
+            min_quantity = :min_qty,
+            location_id = :location_id,
+            description = :desc
+        WHERE id = :id
+        LIMIT 1
+      ");
+    }
 
     $this->db->bind(':name', trim($data['name'] ?? ''));
     $this->db->bind(':part_num', trim($data['part_number'] ?? ''));

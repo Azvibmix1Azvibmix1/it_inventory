@@ -315,13 +315,31 @@ class SearchController extends Controller
                 $scopeSql = " AND (location_id IS NULL OR location_id = 0 OR location_id IN ("
                     . implode(',', $placeholders) . "))";
             }
-            $this->db->query("SELECT id, name, part_number, quantity, min_quantity
+            // عمودا التصنيف والمواصفات قد لا يكونان موجودين قبل أول
+            // فتح لصفحة قطع الغيار (الترحيل هناك)، فنتحقق قبل استخدامهما.
+            $this->db->query("SHOW COLUMNS FROM `spare_parts`");
+            $spareCols = array_map(
+                fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''),
+                $this->db->resultSet() ?: []
+            );
+            $hasSpecs = in_array('specs', $spareCols, true);
+            $hasCategory = in_array('category', $spareCols, true);
+            $extraCols = ($hasCategory ? ', category' : '') . ($hasSpecs ? ', specs' : '');
+            $extraLike = ($hasSpecs ? ' OR specs LIKE :q3' : '')
+                . ($hasCategory ? ' OR category LIKE :q4' : '');
+            $this->db->query("SELECT id, name, part_number, quantity, min_quantity{$extraCols}
                               FROM spare_parts
-                              WHERE (name LIKE :q1 OR part_number LIKE :q2){$scopeSql}
+                              WHERE (name LIKE :q1 OR part_number LIKE :q2{$extraLike}){$scopeSql}
                               ORDER BY name ASC
                               LIMIT 6");
             $this->db->bind(':q1', $kw);
             $this->db->bind(':q2', $kw);
+            if ($hasSpecs) {
+                $this->db->bind(':q3', $kw);
+            }
+            if ($hasCategory) {
+                $this->db->bind(':q4', $kw);
+            }
             foreach ($scopeBinds as $k => $v) {
                 $this->db->bind($k, $v);
             }
@@ -329,10 +347,17 @@ class SearchController extends Controller
             foreach ($this->db->resultSet() ?: [] as $p) {
                 $qty = (int)($p->quantity ?? 0);
                 $pn  = !empty($p->part_number) ? "PN: {$p->part_number} — " : '';
+                $specSummary = '';
+                if (!empty($p->specs) && class_exists('SparePart')) {
+                    $specCategory = SparePart::normalizeCategory($p->category ?? '');
+                    $specSummary = SparePart::specSummary(
+                        $specCategory !== '' ? $specCategory : 'other', $p->specs
+                    );
+                }
 
                 $items[] = [
                     'title'    => (string)($p->name ?? 'قطعة'),
-                    'subtitle' => $pn . "المتوفر: {$qty}",
+                    'subtitle' => $pn . ($specSummary !== '' ? $specSummary . ' — ' : '') . "المتوفر: {$qty}",
                     'badge'    => $qty <= 0 ? 'خلصت' : 'متوفر',
                     'url'      => url('spareparts/index', ['q' => '']) . urlencode((string)($p->name ?? '')),
                 ];

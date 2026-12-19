@@ -62,6 +62,8 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                    value="<?= h($data['part_number'] ?? '') ?>">
           </div>
 
+          <?php require APPROOT . '/views/spare_parts/_category_fields.php'; ?>
+
           <div class="col-12">
             <label class="form-label fw-bold"><?= t('parts_location_optional') ?></label>
             <select name="location_id" class="form-select select-soft">
