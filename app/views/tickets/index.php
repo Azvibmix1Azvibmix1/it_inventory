@@ -100,6 +100,9 @@ $roomIdF = (int)($filters['classroom_id'] ?? 0);
 $followupF = !empty($filters['followup']);
 $followupDays = (int)($data['followup_days'] ?? 3);
 $followupCount = (int)($data['followup_count'] ?? 0);
+$urgentF = (string)($filters['urgent'] ?? '');
+$urgentCounts = is_array($data['urgent_counts'] ?? null) ? $data['urgent_counts'] : [];
+$previewUrl = url('tickets/preview');
 $labsList = is_array($data['labs'] ?? null) ? $data['labs'] : [];
 $roomsList = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
 
@@ -167,6 +170,37 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
 
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
+  <!-- مركز العاجلة: أعداد ضمن نطاقك، والضغط يفلتر القائمة -->
+  <?php
+    $urgentChips = [
+      ['key' => 'critical', 'icon' => 'bi-fire', 'label' => t('tickets_urgent_critical'),
+       'count' => (int)($urgentCounts['critical'] ?? 0), 'active' => $urgentF === 'critical',
+       'url' => buildTicketsUrl(['urgent' => $urgentF === 'critical' ? '' : 'critical',
+         'followup' => '', 'status' => '', 'priority' => '', 'p' => 1])],
+      ['key' => 'overdue', 'icon' => 'bi-alarm', 'label' => t('tickets_urgent_overdue'),
+       'count' => (int)($urgentCounts['overdue'] ?? 0), 'active' => $urgentF === 'overdue',
+       'url' => buildTicketsUrl(['urgent' => $urgentF === 'overdue' ? '' : 'overdue',
+         'followup' => '', 'status' => '', 'p' => 1])],
+      ['key' => 'followup', 'icon' => 'bi-hourglass-split', 'label' => t('tickets_urgent_followup'),
+       'count' => $followupCount, 'active' => $followupF,
+       'url' => buildTicketsUrl(['followup' => $followupF ? '' : '1', 'urgent' => '', 'p' => 1])],
+      ['key' => 'unassigned', 'icon' => 'bi-person-exclamation', 'label' => t('tickets_urgent_unassigned'),
+       'count' => (int)($urgentCounts['unassigned'] ?? 0), 'active' => $urgentF === 'unassigned',
+       'url' => buildTicketsUrl(['urgent' => $urgentF === 'unassigned' ? '' : 'unassigned',
+         'followup' => '', 'status' => '', 'assigned_to' => '', 'p' => 1])],
+    ];
+  ?>
+  <div class="tickets-urgent no-print" role="group" aria-label="<?= h(t('tickets_urgent_title')) ?>">
+    <span class="tickets-urgent-title"><i class="bi bi-lightning-charge-fill"></i> <?= t('tickets_urgent_title') ?></span>
+    <?php foreach ($urgentChips as $chip): ?>
+      <a class="tickets-urgent-chip<?= $chip['active'] ? ' is-active' : '' ?><?= $chip['count'] > 0 ? ' has-count' : '' ?>"
+         href="<?= h($chip['url']) ?>" aria-pressed="<?= $chip['active'] ? 'true' : 'false' ?>">
+        <i class="bi <?= h($chip['icon']) ?>"></i> <?= h($chip['label']) ?>
+        <strong dir="ltr"><?= (int)$chip['count'] ?></strong>
+      </a>
+    <?php endforeach; ?>
+  </div>
+
   <!-- بحث وفلترة -->
   <div class="cardx mb-3 no-print" data-tour="tickets-filters">
     <div class="cardx-body">
@@ -179,6 +213,9 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         <input type="hidden" name="p" value="1">
         <?php if ($followupF): ?>
           <input type="hidden" name="followup" value="1">
+        <?php endif; ?>
+        <?php if ($urgentF !== ''): ?>
+          <input type="hidden" name="urgent" value="<?= h($urgentF) ?>">
         <?php endif; ?>
 
         <input class="form-control input-soft" name="q" value="<?= h($q) ?>"
@@ -253,11 +290,11 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
             <i class="bi bi-search ms-1"></i> <?= t('tickets_apply') ?>
           </button>
           <a class="btn btn-light border btn-soft"
-             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'followup' => '', 'p' => 1])) ?>">
+             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'followup' => '', 'urgent' => '', 'p' => 1])) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
           </a>
           <a class="btn <?= $followupF ? 'btn-warning' : 'btn-outline-warning' ?> btn-soft" data-tour="tickets-followup"
-             href="<?= h(buildTicketsUrl(['followup' => $followupF ? '' : '1', 'p' => 1])) ?>"
+             href="<?= h(buildTicketsUrl(['followup' => $followupF ? '' : '1', 'urgent' => '', 'p' => 1])) ?>"
              aria-pressed="<?= $followupF ? 'true' : 'false' ?>">
             <i class="bi bi-hourglass-split ms-1"></i> <?= t('tickets_followup_filter', ['count' => $followupCount]) ?>
           </a>
@@ -325,7 +362,9 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                 $placeLabel = teamLabel($dept);
               }
               $createdTs = strtotime((string)($ticket->created_at ?? '')) ?: 0;
-              $isOpen = in_array(trim((string)($ticket->status ?? '')), ['Open', 'In Progress'], true);
+              $isOpen = function_exists('ticketFollowupIsOpen')
+                ? ticketFollowupIsOpen((string)($ticket->status ?? ''))
+                : in_array(trim((string)($ticket->status ?? '')), ['Open', 'In Progress'], true);
               $slaHours = function_exists('slaHoursForPriority')
                 ? slaHoursForPriority((string)($ticket->priority ?? ''))
                 : 72;
@@ -375,8 +414,26 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                 </span>
                 <span><i class="bi bi-chat-dots"></i> <?= (int)($ticket->updates_count ?? 0) ?> <?= h(t('tickets_col_updates')) ?>
                   · <i class="bi bi-paperclip"></i> <?= (int)($ticket->attachments_count ?? 0) ?> <?= h(t('tickets_col_attachments')) ?></span>
+                <?php
+                  $healthMissing = class_exists('Ticket') ? Ticket::healthMissing($ticket) : [];
+                  $healthLabels = [
+                    'assignee' => t('tickets_health_missing_assignee'),
+                    'place' => t('tickets_health_missing_place'),
+                    'description' => t('tickets_health_missing_description'),
+                    'photo' => t('tickets_health_missing_photo'),
+                  ];
+                ?>
+                <?php if ($healthMissing === []): ?>
+                  <span class="ticket-health is-complete"><i class="bi bi-check-circle-fill"></i> <?= t('tickets_health_complete') ?></span>
+                <?php else: ?>
+                  <span class="ticket-health is-missing"><i class="bi bi-exclamation-circle-fill"></i>
+                    <?= h(t('tickets_health_missing', ['items' => implode((function_exists('currentLang') && currentLang() === 'en') ? ', ' : '، ', array_map(
+                      fn($key) => $healthLabels[$key] ?? $key, $healthMissing))])) ?></span>
+                <?php endif; ?>
               </div>
               <div class="ticket-card-actions no-print">
+                <button type="button" class="btn btn-light border btn-soft btn-sm" data-ticket-preview="<?= $id ?>"
+                        aria-haspopup="dialog"><i class="bi bi-layout-sidebar-reverse ms-1"></i><?= t('tickets_preview') ?></button>
                 <a class="btn btn-light border btn-soft btn-sm" href="<?= h($showUrl) ?>"><i class="bi bi-eye ms-1"></i><?= t('tickets_view_details') ?></a>
                 <a class="btn btn-light border btn-soft btn-sm" href="<?= h($printUrl) ?>" target="_blank" rel="noopener"><i class="bi bi-printer ms-1"></i><?= t('tickets_print') ?></a>
                 <?php if ($waUrl !== ''): ?>
@@ -521,7 +578,12 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                   <td class="td-muted text-center fw-semibold" dir="ltr"><?= $attachCount ?></td>
                   <td class="td-muted text-nowrap small" dir="ltr"><?= h($dt) ?></td>
 
-                  <td class="text-center no-print">
+                  <td class="text-center no-print text-nowrap">
+                    <button type="button" class="icon-btn" data-ticket-preview="<?= $id ?>"
+                            title="<?= h(t('tickets_preview')) ?>" aria-label="<?= h(t('tickets_preview')) ?>"
+                            aria-haspopup="dialog">
+                      <i class="bi bi-layout-sidebar-reverse"></i>
+                    </button>
                     <a class="icon-btn" href="<?= h($showUrl) ?>" title="<?= t('tickets_view_details') ?>">
                       <i class="bi bi-eye"></i>
                     </a>
@@ -570,6 +632,208 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
   </div>
 
 </div>
+
+<!-- معاينة سريعة: لوحة جانبية بدون مغادرة القائمة -->
+<div class="ticket-preview-backdrop no-print" id="ticketPreviewBackdrop" hidden></div>
+<aside class="ticket-preview no-print" id="ticketPreview" role="dialog" aria-modal="true"
+       aria-labelledby="ticketPreviewTitle" hidden>
+  <div class="ticket-preview-head">
+    <strong id="ticketPreviewTitle"><?= t('tickets_preview') ?></strong>
+    <button type="button" class="icon-btn" id="ticketPreviewClose"
+            aria-label="<?= h(t('tickets_preview_close')) ?>" title="<?= h(t('tickets_preview_close')) ?>">
+      <i class="bi bi-x-lg"></i>
+    </button>
+  </div>
+  <div class="ticket-preview-body" id="ticketPreviewBody"></div>
+  <div class="ticket-preview-actions" id="ticketPreviewActions"></div>
+</aside>
+
+<script>
+// معاينة سريعة للبلاغ بلوحة جانبية؛ النصوص تُبنى بـ textContent فما
+// يتنفذ أي HTML جاي من بيانات البلاغ، والصلاحيات محسومة بالخادم.
+(function () {
+  var baseUrl = <?= json_encode($previewUrl, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  var L = <?= json_encode([
+    'loading' => t('tickets_preview_loading'),
+    'error' => t('tickets_preview_error'),
+    'places' => t('tickets_preview_places'),
+    'lastUpdates' => t('tickets_preview_last_updates'),
+    'noUpdates' => t('tickets_no_updates'),
+    'internal' => t('tickets_internal_badge'),
+    'assignee' => t('tickets_col_assignee'),
+    'requester' => t('tickets_col_requester'),
+    'requestedFor' => t('tickets_col_requested_for'),
+    'department' => t('tickets_col_team'),
+    'asset' => t('tickets_col_asset'),
+    'created' => t('tickets_created_at'),
+    'updated' => t('tickets_col_last_update'),
+    'healthComplete' => t('tickets_health_complete'),
+    'healthMissing' => t('tickets_health_missing'),
+    'open' => t('tickets_view_details'),
+    'print' => t('tickets_print'),
+    'whatsapp' => t('tickets_whatsapp_assignee'),
+    'sep' => (function_exists('currentLang') && currentLang() === 'en') ? ', ' : '، ',
+  ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  var panel = document.getElementById('ticketPreview');
+  var backdrop = document.getElementById('ticketPreviewBackdrop');
+  var body = document.getElementById('ticketPreviewBody');
+  var actions = document.getElementById('ticketPreviewActions');
+  var closeBtn = document.getElementById('ticketPreviewClose');
+  var lastTrigger = null;
+  var requestSeq = 0;
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text !== undefined && text !== null && text !== '') { node.textContent = text; }
+    return node;
+  }
+  function metaRow(label, value) {
+    if (!value) { return null; }
+    var row = el('div', 'ticket-preview-meta-row');
+    row.appendChild(el('span', 'ticket-preview-meta-label', label));
+    row.appendChild(el('span', '', value));
+    return row;
+  }
+  function actionLink(href, cls, icon, label, blank) {
+    var a = el('a', cls);
+    a.href = href;
+    if (blank) { a.target = '_blank'; a.rel = 'noopener'; }
+    var i = el('i', 'bi ' + icon + ' ms-1');
+    a.appendChild(i);
+    a.appendChild(document.createTextNode(label));
+    return a;
+  }
+  function render(ticket) {
+    body.textContent = '';
+    actions.textContent = '';
+    var head = el('div', 'ticket-preview-summary');
+    var badges = el('div', 'd-flex flex-wrap gap-1 align-items-center');
+    badges.appendChild(el('span', 'td-muted fw-bold small', ticket.ticket_no));
+    badges.appendChild(el('span', 'badgex info', ticket.status_label));
+    badges.appendChild(el('span', 'badgex warn', ticket.priority_label));
+    head.appendChild(badges);
+    head.appendChild(el('div', 'ticket-preview-subject', ticket.subject || '—'));
+    if (ticket.description) {
+      head.appendChild(el('p', 'ticket-preview-desc', ticket.description));
+    }
+    var meta = el('div', 'ticket-preview-meta');
+    [metaRow(L.assignee, ticket.assignee),
+     metaRow(L.requester, ticket.requester),
+     metaRow(L.requestedFor, ticket.requested_for),
+     metaRow(L.department, ticket.department_label),
+     metaRow(L.asset, ticket.asset_tag),
+     metaRow(L.created, ticket.created_at),
+     metaRow(L.updated, ticket.updated_at)].forEach(function (row) {
+      if (row) { meta.appendChild(row); }
+    });
+    var missing = ticket.health_missing || [];
+    var health = el('div', 'ticket-health ' + (missing.length ? 'is-missing' : 'is-complete'));
+    health.appendChild(el('i', 'bi ' + (missing.length ? 'bi-exclamation-circle-fill' : 'bi-check-circle-fill')));
+    health.appendChild(document.createTextNode(' ' + (missing.length
+      ? L.healthMissing.replace('{items}', missing.join(L.sep))
+      : L.healthComplete)));
+    meta.appendChild(health);
+    head.appendChild(meta);
+    body.appendChild(head);
+
+    if ((ticket.places || []).length) {
+      body.appendChild(el('div', 'ticket-preview-heading', L.places));
+      var list = el('ul', 'ticket-preview-places');
+      ticket.places.forEach(function (place) {
+        var item = el('li', '');
+        var link = el('a', 'text-decoration-none', place.label);
+        link.href = place.url;
+        item.appendChild(link);
+        if (place.done) {
+          item.appendChild(el('span', 'badgex ok ms-2', '✓'));
+        }
+        list.appendChild(item);
+      });
+      body.appendChild(list);
+    }
+
+    body.appendChild(el('div', 'ticket-preview-heading', L.lastUpdates));
+    if (!(ticket.updates || []).length) {
+      body.appendChild(el('div', 'td-muted small', L.noUpdates));
+    } else {
+      var updates = el('div', 'ticket-preview-updates');
+      ticket.updates.forEach(function (update) {
+        var item = el('div', 'ticket-preview-update' + (update.internal ? ' is-internal' : ''));
+        var top = el('div', 'd-flex flex-wrap gap-2 align-items-center');
+        top.appendChild(el('strong', '', update.user || '—'));
+        top.appendChild(el('span', 'td-muted small', update.created_at));
+        if (update.internal) {
+          top.appendChild(el('span', 'badgex warn', L.internal));
+        }
+        item.appendChild(top);
+        item.appendChild(el('div', 'ticket-preview-update-text', update.text));
+        updates.appendChild(item);
+      });
+      body.appendChild(updates);
+    }
+
+    actions.appendChild(actionLink(ticket.show_url, 'btn btn-primary btn-soft btn-sm', 'bi-eye', L.open, false));
+    actions.appendChild(actionLink(ticket.print_url, 'btn btn-light border btn-soft btn-sm', 'bi-printer', L.print, true));
+    if (ticket.whatsapp_url) {
+      actions.appendChild(actionLink(ticket.whatsapp_url, 'btn btn-success btn-soft btn-sm', 'bi-whatsapp', L.whatsapp, true));
+    }
+  }
+  function openPanel(trigger) {
+    lastTrigger = trigger;
+    panel.hidden = false;
+    backdrop.hidden = false;
+    document.body.classList.add('ticket-preview-open');
+    requestAnimationFrame(function () {
+      panel.classList.add('is-open');
+      backdrop.classList.add('is-open');
+    });
+    if (closeBtn) { closeBtn.focus(); }
+  }
+  function closePanel() {
+    requestSeq++;
+    panel.classList.remove('is-open');
+    backdrop.classList.remove('is-open');
+    document.body.classList.remove('ticket-preview-open');
+    setTimeout(function () {
+      panel.hidden = true;
+      backdrop.hidden = true;
+    }, 220);
+    if (lastTrigger) { lastTrigger.focus(); }
+  }
+  document.querySelectorAll('[data-ticket-preview]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var seq = ++requestSeq;
+      openPanel(btn);
+      body.textContent = '';
+      actions.textContent = '';
+      body.appendChild(el('div', 'td-muted py-4 text-center', L.loading));
+      var sep = baseUrl.indexOf('?') === -1 ? '?' : '&';
+      fetch(baseUrl + sep + 'id=' + encodeURIComponent(btn.getAttribute('data-ticket-preview')),
+        { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (res) {
+          if (!res.ok) { throw new Error('preview'); }
+          return res.json();
+        })
+        .then(function (data) {
+          if (seq !== requestSeq) { return; }
+          if (!data || !data.ok || !data.ticket) { throw new Error('preview'); }
+          render(data.ticket);
+        })
+        .catch(function () {
+          if (seq !== requestSeq) { return; }
+          body.textContent = '';
+          body.appendChild(el('div', 'alert alert-danger mb-0', L.error));
+        });
+    });
+  });
+  if (closeBtn) { closeBtn.addEventListener('click', closePanel); }
+  if (backdrop) { backdrop.addEventListener('click', closePanel); }
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !panel.hidden) { closePanel(); }
+  });
+})();
+</script>
 
 <script>
 // وضع عرض البلاغات: بطاقات (افتراضي) أو جدول، محفوظ لكل مستخدم

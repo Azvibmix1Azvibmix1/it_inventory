@@ -759,6 +759,111 @@ class Ticket
         return " AND t.assigned_to = {$key} ";
     }
 
+    /** البلاغ المفتوح لمركز العاجلة: مو مغلق ولا محلول (يشمل المصعّد) */
+    private function urgentOpenSql(): string
+    {
+        return "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')";
+    }
+
+    /**
+     * شرط مركز العاجلة (critical/overdue/unassigned) بدون AND بادئة.
+     * المتأخر = مفتوح وتجاوز ساعات SLA لأولويته من تاريخ الإنشاء،
+     * بنفس حساب شارة «متأخر» بالبطاقة (slaHoursForPriority).
+     */
+    private function urgentConditionSql(string $kind, array &$binds, string $prefix): string
+    {
+        $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'urg';
+        $open = $this->urgentOpenSql();
+        if ($kind === 'critical') {
+            return "({$open} AND LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة'))";
+        }
+        if ($kind === 'unassigned') {
+            return "({$open} AND (t.assigned_to IS NULL OR t.assigned_to = 0))";
+        }
+        // overdue
+        $hours = function (string $priority, int $fallback): int {
+            return function_exists('slaHoursForPriority')
+                ? max(1, slaHoursForPriority($priority)) : $fallback;
+        };
+        $binds[':' . $prefix . '_sla_critical'] = $hours('Critical', 4);
+        $binds[':' . $prefix . '_sla_high'] = $hours('High', 24);
+        $binds[':' . $prefix . '_sla_medium'] = $hours('Medium', 72);
+        $binds[':' . $prefix . '_sla_low'] = $hours('Low', 168);
+        $binds[':' . $prefix . '_sla_default'] = $hours('', 72);
+        $prio = "LOWER(COALESCE(t.priority, ''))";
+        $groups = [
+            ["'critical', 'urgent', 'حرجة', 'عاجلة'", 'critical'],
+            ["'high', 'عالية'", 'high'],
+            ["'medium', 'normal', 'متوسطة'", 'medium'],
+            ["'low', 'منخفضة', 'منخفض'", 'low'],
+        ];
+        $conds = [];
+        $known = [];
+        foreach ($groups as [$values, $key]) {
+            $known[] = $values;
+            $conds[] = "({$prio} IN ({$values})"
+                . " AND t.created_at < DATE_SUB(NOW(), INTERVAL :{$prefix}_sla_{$key} HOUR))";
+        }
+        $conds[] = "({$prio} NOT IN (" . implode(', ', $known) . ")"
+            . " AND t.created_at < DATE_SUB(NOW(), INTERVAL :{$prefix}_sla_default HOUR))";
+        return "({$open} AND t.created_at IS NOT NULL AND (" . implode(' OR ', $conds) . '))';
+    }
+
+    /**
+     * عدّادات مركز العاجلة ضمن ما يشوفه المستخدم أصلاً بالقائمة
+     * (نطاق المواقع/الشخصي + عزل القسم)، عشان الرقم يطابق الفلتر.
+     * المتابعة عددها من countFollowupTickets (لها قاعدة صلة خاصة).
+     */
+    public function urgentCounts(): array
+    {
+        $out = ['critical' => 0, 'overdue' => 0, 'unassigned' => 0];
+        $binds = [];
+        $scope = $this->buildRbacScopeSql($binds, 'rb_urg');
+        $critical = $this->urgentConditionSql('critical', $binds, 'urg_c');
+        $overdue = $this->urgentConditionSql('overdue', $binds, 'urg_o');
+        $unassigned = $this->urgentConditionSql('unassigned', $binds, 'urg_u');
+        try {
+            $this->db->query("SELECT"
+                . " SUM(CASE WHEN {$critical} THEN 1 ELSE 0 END) AS critical_count,"
+                . " SUM(CASE WHEN {$overdue} THEN 1 ELSE 0 END) AS overdue_count,"
+                . " SUM(CASE WHEN {$unassigned} THEN 1 ELSE 0 END) AS unassigned_count"
+                . " FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id"
+                . " WHERE 1=1 {$scope}");
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $row = $this->db->single();
+            if ($row) {
+                $out['critical'] = (int)($row->critical_count ?? 0);
+                $out['overdue'] = (int)($row->overdue_count ?? 0);
+                $out['unassigned'] = (int)($row->unassigned_count ?? 0);
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::urgentCounts] ' . $e->getMessage());
+        }
+        return $out;
+    }
+
+    /**
+     * مؤشر اكتمال البلاغ: وش ناقصه من مسؤول/مكان/وصف/صورة.
+     * الصورة تُحسب من المرفقات الظاهرة (attachments_count يستثني
+     * الداخلية)، فما يتسرب وجود مرفق داخلي لغير الطاقم.
+     * المكان = مكان مرتبط أو معمل/قاعة أو جهاز؛ القسم وحده مو مكان.
+     */
+    public static function healthMissing($ticket): array
+    {
+        $missing = [];
+        if ((int)($ticket->assigned_to ?? 0) <= 0) $missing[] = 'assignee';
+        $hasPlace = (is_array($ticket->places ?? null) && $ticket->places !== [])
+            || (int)($ticket->places_total ?? 0) > 0
+            || (int)($ticket->lab_id ?? 0) > 0
+            || (int)($ticket->classroom_id ?? 0) > 0
+            || trim((string)($ticket->asset_tag ?? '')) !== ''
+            || (int)($ticket->asset_id ?? 0) > 0;
+        if (!$hasPlace) $missing[] = 'place';
+        if (trim((string)($ticket->description ?? '')) === '') $missing[] = 'description';
+        if ((int)($ticket->attachments_count ?? 0) <= 0) $missing[] = 'photo';
+        return $missing;
+    }
+
     /**
      * بلاغات تحتاج متابعة وتخص المستخدم الحالي، الأقدم تحديثاً أولاً.
      * تمر بنطاق المواقع + عزل القسم (buildRbacScopeSql) ثم قاعدة
@@ -970,6 +1075,12 @@ class Ticket
             $cond = trim($this->followupStaleSql($binds, 'flt')
                 . $this->followupRelevanceSql($binds, 'flt'));
             $where[] = '(' . preg_replace('/^AND\s+/i', '', $cond) . ')';
+        }
+
+        // فلتر مركز العاجلة: حرجة / متأخرة عن SLA / بدون مسؤول (مفتوحة بس)
+        if (!empty($filters['urgent'])
+            && in_array($filters['urgent'], ['critical', 'overdue', 'unassigned'], true)) {
+            $where[] = $this->urgentConditionSql((string)$filters['urgent'], $binds, 'flt_urg');
         }
 
         if (!empty($where)) {

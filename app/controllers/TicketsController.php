@@ -511,6 +511,8 @@ class TicketsController extends Controller
             'classroom_id'=> (int)($_GET['classroom_id'] ?? 0),
             'place_type'  => in_array(($_GET['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_GET['place_type'] : '',
             'followup'    => (($_GET['followup'] ?? '') === '1') ? 1 : 0,
+            'urgent'      => in_array(($_GET['urgent'] ?? ''), ['critical', 'overdue', 'unassigned'], true)
+                ? (string)$_GET['urgent'] : '',
         ];
 
         $teams = method_exists($this->ticketModel, 'getDistinctTeams')
@@ -614,6 +616,9 @@ class TicketsController extends Controller
             'followup_days'  => function_exists('followupAlertDays') ? followupAlertDays() : 3,
             'followup_count' => method_exists($this->ticketModel, 'countFollowupTickets')
                 ? $this->ticketModel->countFollowupTickets() : 0,
+            'urgent_counts' => method_exists($this->ticketModel, 'urgentCounts')
+                ? $this->ticketModel->urgentCounts()
+                : ['critical' => 0, 'overdue' => 0, 'unassigned' => 0],
             'teams'      => $teams,
             'users'      => $usersForFilter,
             'whatsapp_staff'  => $isStaff,
@@ -964,6 +969,155 @@ class TicketsController extends Controller
             'assignee_phone' => $assigneePhone,
             'reporter_phone' => $reporterPhone,
         ]);
+    }
+
+    /**
+     * معاينة سريعة من القائمة (JSON): ملخص + أماكن + آخر تحديثات.
+     * نفس حماية صفحة البلاغ: الوصول (عزل قسم/محاضر/نطاق) قبل أي
+     * بيانات، والداخلي للطاقم بس، وواتساب المسؤول للطاقم بس ومو
+     * لنفسه، ورقم المبلّغ وبيانات التواصل ما تطلع هنا أصلاً.
+     */
+    public function preview($id = null)
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $ticketId = !empty($id) ? (int)$id : (isset($_GET['id']) ? (int)$_GET['id'] : 0);
+        $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
+        if (!$ticket || !$this->canAccessTicket($ticket)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if (method_exists($this->ticketModel, 'attachPlaces')) {
+            $this->ticketModel->attachPlaces([$ticket]);
+        }
+        $places = [];
+        foreach ((is_array($ticket->places ?? null) ? $ticket->places : []) as $place) {
+            $places[] = [
+                'label' => (string)($place->label ?? ''),
+                'type'  => (string)($place->place_type ?? ''),
+                'done'  => (($place->status ?? '') === 'done'),
+                'url'   => url((($place->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show'),
+                    ['id' => (int)($place->place_id ?? 0)]),
+            ];
+        }
+
+        $statusLabels = [
+            'Open' => t('tickets_status_open'),
+            'In Progress' => t('tickets_status_in_progress'),
+            'Resolved' => t('tickets_status_resolved'),
+            'Closed' => t('tickets_status_closed'),
+            'Escalated' => t('tickets_status_escalated'),
+        ];
+        $priorityLabels = [
+            'Critical' => t('tickets_priority_critical'),
+            'High' => t('tickets_priority_high'),
+            'Medium' => t('tickets_priority_medium'),
+            'Low' => t('tickets_priority_low'),
+        ];
+        $status = trim((string)($ticket->status ?? ''));
+        $priority = trim((string)($ticket->priority ?? ''));
+
+        // آخر التحديثات: الداخلية ما تطلع إلا لمن يقدر يشوفها بالصفحة
+        $canInternal = $this->canSeeInternalComments($ticket);
+        $updates = [];
+        $rows = method_exists($this->ticketModel, 'getUpdatesByTicketId')
+            ? $this->ticketModel->getUpdatesByTicketId($ticketId, $canInternal) : [];
+        foreach (array_slice((array)$rows, 0, 5) as $row) {
+            $comment = trim((string)($row->comment ?? ''));
+            $newStatus = trim((string)($row->new_status ?? ''));
+            $text = $comment;
+            if ($text === '' && $newStatus !== '') {
+                $text = t('tickets_preview_status_changed',
+                    ['status' => $statusLabels[$newStatus] ?? $newStatus]);
+            }
+            if ($text === '') continue;
+            $updates[] = [
+                'user' => (string)($row->user_name ?? ''),
+                'text' => $text,
+                'created_at' => (string)($row->created_at ?? ''),
+                'internal' => !empty($row->is_internal),
+            ];
+        }
+
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $isStaff = !(function_exists('isLecturer') && isLecturer())
+            && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('isManager') && isManager())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        $assigneeId = (int)($ticket->assigned_to ?? 0);
+        $ticketNo = trim((string)($ticket->ticket_no ?? ''));
+        if ($ticketNo === '') {
+            $ticketNo = 'TCK-' . str_pad((string)$ticketId, 6, '0', STR_PAD_LEFT);
+        }
+        $placeLabel = $places[0]['label'] ?? trim((string)($ticket->asset_tag ?? ''));
+        $whatsappUrl = '';
+        if ($isStaff && $assigneeId > 0 && $assigneeId !== $me) {
+            try {
+                if (!class_exists('QrReporter') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/QrReporter.php')) {
+                    require_once APPROOT . '/models/QrReporter.php';
+                }
+                $assigneeUser = $this->userModel->getUserById($assigneeId);
+                $digits = class_exists('QrReporter')
+                    ? ltrim(QrReporter::normalizeWhatsapp((string)($assigneeUser->phone ?? '')), '+')
+                    : '';
+                if ($digits !== '') {
+                    $whatsappUrl = 'https://wa.me/' . $digits . '?text=' . rawurlencode(
+                        t('tickets_whatsapp_msg_assignee', [
+                            'name' => (string)($ticket->assigned_to_name ?? ''),
+                            'no' => $ticketNo,
+                            'subject' => (string)($ticket->subject ?? ''),
+                            'place' => $placeLabel,
+                            'priority' => $priorityLabels[$priority] ?? $priority,
+                            'status' => $statusLabels[$status] ?? $status,
+                            'link' => function_exists('absoluteUrl')
+                                ? absoluteUrl('tickets/show', ['id' => $ticketId])
+                                : url('tickets/show', ['id' => $ticketId]),
+                        ]));
+                }
+            } catch (Throwable $e) {
+                $whatsappUrl = '';
+            }
+        }
+
+        $healthLabels = [
+            'assignee' => t('tickets_health_missing_assignee'),
+            'place' => t('tickets_health_missing_place'),
+            'description' => t('tickets_health_missing_description'),
+            'photo' => t('tickets_health_missing_photo'),
+        ];
+        $missing = method_exists($this->ticketModel, 'healthMissing')
+            ? Ticket::healthMissing($ticket) : [];
+
+        echo json_encode([
+            'ok' => true,
+            'ticket' => [
+                'id' => $ticketId,
+                'ticket_no' => $ticketNo,
+                'subject' => (string)($ticket->subject ?? ''),
+                'description' => (string)($ticket->description ?? ''),
+                'status_label' => $statusLabels[$status] ?? $status,
+                'priority_label' => $priorityLabels[$priority] ?? $priority,
+                'department_label' => function_exists('ticketDepartmentLabel')
+                    ? ticketDepartmentLabel((string)($ticket->department ?? $ticket->team ?? ''))
+                    : (string)($ticket->department ?? $ticket->team ?? ''),
+                'requester' => (string)($ticket->user_name ?? ''),
+                'requested_for' => (string)($ticket->requested_for_name ?? ''),
+                'assignee' => (string)($ticket->assigned_to_name ?? t('tickets_unassigned')),
+                'asset_tag' => trim((string)($ticket->asset_tag ?? '')),
+                'created_at' => (string)($ticket->created_at ?? ''),
+                'updated_at' => (string)($ticket->updated_at ?? ''),
+                'places' => $places,
+                'updates' => $updates,
+                'health_missing' => array_values(array_map(
+                    fn($key) => $healthLabels[$key] ?? $key, $missing)),
+                'show_url' => url('tickets/show', ['id' => $ticketId]),
+                'print_url' => url('tickets/print', ['id' => $ticketId]),
+                'whatsapp_url' => $whatsappUrl,
+            ],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /** طباعة ورقية: ورقة A4 واحدة واضحة تنعطى للموظف باليد */
