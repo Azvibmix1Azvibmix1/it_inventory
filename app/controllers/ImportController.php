@@ -267,6 +267,8 @@ class ImportController extends Controller
             $msgKey = 'msg_import_empty_file';
             if ($this->parseError === 'xls_needs_vendor') {
                 $msgKey = 'msg_import_xls_needs_vendor';
+            } elseif ($this->parseError === 'needs_zip') {
+                $msgKey = 'msg_xlsx_needs_zip';
             } elseif ($this->parseError === 'unreadable') {
                 $msgKey = 'msg_import_unreadable_file';
             }
@@ -1056,8 +1058,12 @@ class ImportController extends Controller
                         }
                         return $sheet->toArray(null, true, true, false);
                     } catch (Throwable $e) {
-                        $this->parseError = 'unreadable';
-                        return [];
+                        if ($ext === 'xls') {
+                            $this->parseError = 'unreadable';
+                            return [];
+                        }
+                        // xlsx: المكتبة فشلت (غالباً إضافة zip معطلة)
+                        // نسقط للقارئ الأصلي تحت بدل إيقاف الاستيراد
                     }
                 }
             }
@@ -1069,7 +1075,7 @@ class ImportController extends Controller
                 return [];
             }
             $rows = $this->parseXlsxNative($path);
-            if ($rows === []) {
+            if ($rows === [] && $this->parseError === '') {
                 $this->parseError = 'unreadable';
             }
             return $rows;
@@ -1148,6 +1154,10 @@ class ImportController extends Controller
         }
         if (method_exists('XlsxReader', 'readWorkbook')) {
             $wb = XlsxReader::readWorkbook($path);
+            if (($wb['sheets'] ?? []) === [] && method_exists('XlsxReader', 'lastError')
+                && in_array(XlsxReader::lastError(), ['needs_zip', 'no_simplexml'], true)) {
+                $this->parseError = 'needs_zip';
+            }
             foreach ((array)($wb['sheets'] ?? []) as $name => $rows) {
                 $this->sheetMeta[] = [
                     'name'    => (string)$name,
