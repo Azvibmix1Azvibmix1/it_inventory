@@ -627,7 +627,9 @@ class LabsController extends Controller
             ? XlsxReader::readAllSheets((string)$_FILES['labs_file']['tmp_name'])
             : [];
         if ($sheets === []) {
-            flash('labs_msg', t('msg_labs_import_unreadable'), 'alert alert-danger');
+            $needsZip = class_exists('XlsxReader') && method_exists('XlsxReader', 'lastError')
+                && in_array(XlsxReader::lastError(), ['needs_zip', 'no_simplexml'], true);
+            flash('labs_msg', t($needsZip ? 'msg_xlsx_needs_zip' : 'msg_labs_import_unreadable'), 'alert alert-danger');
             redirect(url('labs/index'));
             return;
         }

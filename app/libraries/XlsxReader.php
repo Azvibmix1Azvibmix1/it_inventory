@@ -1,12 +1,23 @@
 <?php
 
 /**
- * قارئ XLSX أصلي بدون مكتبات: ZipArchive + SimpleXML.
+ * قارئ XLSX أصلي بدون مكتبات: SimpleXML + فتح ZIP.
+ * فتح ZIP يتم بـ ZipArchive إن وُجدت إضافة zip، وإلا بقارئ ZIP يدوي
+ * (فهرس مركزي + stored/deflate عبر zlib) حتى يعمل الاستيراد حتى لو
+ * إضافة zip معطلة بـ XAMPP — مثل ما يعمل التصدير بالكاتب الأصلي.
  * يقرأ كل الأوراق أو الورقة النشطة، النصوص المشتركة والمضمنة،
  * القيم المخزنة للصيغ، ويحوّل التواريخ من الرقم التسلسلي.
  */
 class XlsxReader
 {
+    /** آخر سبب فشل: '' أو corrupt أو needs_zip أو no_simplexml */
+    private static string $lastError = '';
+
+    public static function lastError(): string
+    {
+        return self::$lastError;
+    }
+
     /** @return array<string,array<int,array<int,string>>> اسم الورقة => صفوفها */
     public static function readAllSheets(string $path): array
     {
@@ -35,16 +46,21 @@ class XlsxReader
 
     private static function read(string $path, bool $all): array
     {
+        self::$lastError = '';
         $empty = ['sheets' => [], 'active_index' => 0, 'active_name' => ''];
-        if (!class_exists('ZipArchive') || !class_exists('SimpleXMLElement')) {
+        if (!class_exists('SimpleXMLElement')) {
+            self::$lastError = 'no_simplexml';
             return $empty;
         }
-        $zip = new ZipArchive();
-        if ($zip->open($path) !== true) {
+        $pkg = self::openPackage($path);
+        if ($pkg === null) {
+            if (self::$lastError === '') {
+                self::$lastError = 'corrupt';
+            }
             return $empty;
         }
         try {
-            $workbook = self::xlsxXml($zip, 'xl/workbook.xml');
+            $workbook = self::xlsxXml($pkg, 'xl/workbook.xml');
             if ($workbook === null) return $empty;
             $date1904 = false;
             foreach (self::xlsxQuery($workbook, '//m:workbookPr') as $pr) {
@@ -62,22 +78,24 @@ class XlsxReader
                 $sheetEls = [$sheetEls[$activeTab]];
             }
             $relsMap = [];
-            $rels = self::xlsxXml($zip, 'xl/_rels/workbook.xml.rels');
+            $rels = self::xlsxXml($pkg, 'xl/_rels/workbook.xml.rels');
             if ($rels !== null) {
                 foreach (self::xlsxQuery($rels, '//m:Relationship') as $rel) {
-                    $target = ltrim((string)($rel['Target'] ?? ''), '/');
-                    $relsMap[(string)($rel['Id'] ?? '')] = str_starts_with($target, 'xl/') ? $target : 'xl/' . $target;
+                    $target = rawurldecode(ltrim((string)($rel['Target'] ?? ''), '/'));
+                    $relsMap[(string)($rel['Id'] ?? '')] = self::normalizePackagePath(
+                        str_starts_with($target, 'xl/') ? $target : 'xl/' . $target
+                    );
                 }
             }
             $shared = [];
-            $sharedXml = self::xlsxXml($zip, 'xl/sharedStrings.xml');
+            $sharedXml = self::xlsxXml($pkg, 'xl/sharedStrings.xml');
             if ($sharedXml !== null) {
                 foreach (self::xlsxQuery($sharedXml, '//m:si') as $si) {
                     $shared[] = self::xlsxText($si);
                     if (count($shared) >= 100000) break;
                 }
             }
-            $dateStyles = self::xlsxDateStyles($zip);
+            $dateStyles = self::xlsxDateStyles($pkg);
             $out = [];
             $activeName = '';
             foreach ($sheetEls as $idx => $sheetEl) {
@@ -94,10 +112,10 @@ class XlsxReader
                     if ($rid !== '') break;
                 }
                 $sheetPath = $relsMap[$rid] ?? null;
-                if ($sheetPath === null || $zip->locateName($sheetPath) === false) {
+                if ($sheetPath === null || !self::packageHas($pkg, $sheetPath)) {
                     $sheetPath = 'xl/worksheets/sheet' . ($idx + 1) . '.xml';
                 }
-                $sheet = self::xlsxXml($zip, $sheetPath);
+                $sheet = self::xlsxXml($pkg, $sheetPath);
                 if ($sheet === null) continue;
                 $rows = [];
                 foreach (self::xlsxQuery($sheet, '//m:sheetData/m:row') as $rowEl) {
@@ -125,27 +143,392 @@ class XlsxReader
                 $out[$key] = $rows;
                 if (($all && $idx === $activeTab) || (!$all && $activeName === '')) $activeName = $key;
             }
+            if ($out !== []) {
+                self::$lastError = '';
+            } elseif (self::$lastError === '') {
+                self::$lastError = 'corrupt';
+            }
             return ['sheets' => $out, 'active_index' => $all ? $activeTab : 0, 'active_name' => $activeName];
         } catch (Throwable $e) {
+            if (self::$lastError === '') {
+                self::$lastError = 'corrupt';
+            }
             return $empty;
         } finally {
-            $zip->close();
+            if (($pkg['zip'] ?? null) instanceof ZipArchive) {
+                $pkg['zip']->close();
+            }
         }
     }
 
-    /** قراءة XML من داخل ملف XLSX مع حد حجم وحماية من الكيانات الخارجية */
-    private static function xlsxXml(ZipArchive $zip, string $name): ?SimpleXMLElement
+    // ---------- فتح حزمة ZIP: ZipArchive إن وُجدت، وإلا يدوياً ----------
+
+    /**
+     * @return array{zip:?ZipArchive,bytes:?string,entries:array<string,array>}|null
+     */
+    private static function openPackage(string $path): ?array
     {
-        $idx = $zip->locateName($name);
-        if ($idx === false) {
+        if (class_exists('ZipArchive')) {
+            $zip = new ZipArchive();
+            if ($zip->open($path) === true) {
+                return ['zip' => $zip, 'bytes' => null, 'entries' => []];
+            }
+            // فشل ZipArchive لا يعني النهاية: جرّب القارئ اليدوي تحت
+        }
+        if (!is_file($path)) {
             return null;
         }
-        $stat = $zip->statIndex($idx);
-        if ($stat === false || (int)($stat['size'] ?? 0) > 20 * 1024 * 1024) {
+        $size = filesize($path);
+        if ($size === false || $size < 22 || $size > 64 * 1024 * 1024) {
             return null;
         }
-        $xml = $zip->getFromIndex($idx);
-        if ($xml === false || trim($xml) === '') {
+        $bytes = file_get_contents($path);
+        if ($bytes === false || strlen($bytes) < 22) {
+            return null;
+        }
+        $entries = self::parseCentralDirectory($bytes);
+        if ($entries === []) {
+            $entries = self::parseLocalHeaders($bytes);
+        }
+        if ($entries === []) {
+            return null;
+        }
+        return ['zip' => null, 'bytes' => $bytes, 'entries' => $entries];
+    }
+
+    private static function packageHas(array $pkg, string $name): bool
+    {
+        if (($pkg['zip'] ?? null) instanceof ZipArchive) {
+            return $pkg['zip']->locateName($name) !== false;
+        }
+        return isset($pkg['entries'][$name]);
+    }
+
+    /** محتوى جزء من الحزمة مع حد حجم 20MB لكل جزء XML */
+    private static function packageGet(array $pkg, string $name): ?string
+    {
+        if (($pkg['zip'] ?? null) instanceof ZipArchive) {
+            $idx = $pkg['zip']->locateName($name);
+            if ($idx === false) {
+                return null;
+            }
+            $stat = $pkg['zip']->statIndex($idx);
+            if ($stat === false || (int)($stat['size'] ?? 0) > 20 * 1024 * 1024) {
+                return null;
+            }
+            $data = $pkg['zip']->getFromIndex($idx);
+            if ($data === false
+                && (!in_array((int)($stat['comp_method'] ?? 0), [0, 8], true)
+                    || (int)($stat['encryption_method'] ?? 0) !== 0)) {
+                self::$lastError = 'needs_zip';
+            }
+            return $data === false ? null : $data;
+        }
+        $meta = $pkg['entries'][$name] ?? null;
+        if ($meta === null || !is_string($pkg['bytes'] ?? null)) {
+            return null;
+        }
+        if ((int)$meta['uncomp'] > 20 * 1024 * 1024) {
+            return null;
+        }
+        return self::extractEntry($pkg['bytes'], $meta);
+    }
+
+    /**
+     * فك جزء واحد من أرشيف ZIP يدوياً: stored (0) أو deflate (8)
+     * عبر gzinflate. الأحجام والـ CRC من الفهرس المركزي، فتشتغل
+     * الملفات ذات واصف البيانات (data descriptor) بعد.
+     */
+    private static function extractEntry(string $bytes, array $meta): ?string
+    {
+        if (((int)$meta['flags'] & 0x1) !== 0) {
+            self::$lastError = 'needs_zip'; // ملف مشفر
+            return null;
+        }
+        $offset = (int)$meta['offset'];
+        if ($offset < 0 || $offset + 30 > strlen($bytes)
+            || substr($bytes, $offset, 4) !== "PK\x03\x04") {
+            self::$lastError = 'corrupt';
+            return null;
+        }
+        $local = unpack(
+            'Vsig/vverNeed/vflags/vmethod/vtime/vdate/Vcrc/Vcomp/Vuncomp/vnameLen/vextraLen',
+            substr($bytes, $offset, 30)
+        );
+        if ($local === false) {
+            self::$lastError = 'corrupt';
+            return null;
+        }
+        $dataStart = $offset + 30 + (int)$local['nameLen'] + (int)$local['extraLen'];
+        $compSize  = (int)$meta['comp'];
+        if ($dataStart < 0 || $compSize < 0 || $dataStart + $compSize > strlen($bytes)) {
+            self::$lastError = 'corrupt';
+            return null;
+        }
+        $data = substr($bytes, $dataStart, $compSize);
+        $method = (int)$meta['method'];
+        if ($method === 0) {
+            $out = $data;
+        } elseif ($method === 8) {
+            if (!function_exists('gzinflate') && !function_exists('inflate_init')) {
+                self::$lastError = 'needs_zip'; // لا zlib ولا zip
+                return null;
+            }
+            $limit = 20 * 1024 * 1024 + 1;
+            $out = function_exists('gzinflate') ? @gzinflate($data, $limit) : false;
+            if ($out === false && function_exists('gzuncompress')) {
+                $out = @gzuncompress($data, $limit); // deflate مغلف بـ zlib
+            }
+            if ($out === false && function_exists('inflate_init')) {
+                $ctx = @inflate_init(ZLIB_ENCODING_RAW);
+                $out = $ctx !== false ? @inflate_add($ctx, $data, ZLIB_FINISH) : false;
+            }
+            if ($out === false) {
+                self::$lastError = 'corrupt';
+                return null;
+            }
+        } else {
+            // ضغط غير مدعوم يدوياً (bzip2/lzma...): إضافة zip قد تقراه
+            self::$lastError = 'needs_zip';
+            return null;
+        }
+        if (strlen($out) > 20 * 1024 * 1024
+            || ((int)$meta['uncomp'] > 0 && strlen($out) !== (int)$meta['uncomp'])
+            || ((int)$meta['crc'] !== 0 && (crc32($out) & 0xFFFFFFFF) !== (int)$meta['crc'])) {
+            self::$lastError = 'corrupt';
+            return null;
+        }
+        return $out;
+    }
+
+    /**
+     * قراءة الفهرس المركزي (مع ZIP64 وإزاحة البادئة إن وُجدت).
+     * @return array<string,array> اسم الجزء => بياناته
+     */
+    private static function parseCentralDirectory(string $bytes): array
+    {
+        $len = strlen($bytes);
+        $tailLen = min($len, 65557); // نهاية الفهرس + تعليق حتى 64KB
+        $tailStart = $len - $tailLen;
+        $eocdPos = -1;
+        $eocd = null;
+        for ($i = $len - 22; $i >= $tailStart; $i--) {
+            if (substr($bytes, $i, 4) !== "PK\x05\x06") {
+                continue;
+            }
+            $cand = unpack('Vsig/vdisk/vcdDisk/ventriesDisk/ventries/VcdSize/VcdOffset/vcommentLen', substr($bytes, $i, 22));
+            if ($cand !== false && $i + 22 + (int)$cand['commentLen'] === $len) {
+                $eocdPos = $i;
+                $eocd = $cand;
+                break;
+            }
+        }
+        if ($eocd === null) {
+            return [];
+        }
+        $entriesTotal = (int)$eocd['entries'];
+        $cdSize = (int)$eocd['cdSize'];
+        $cdOffset = (int)$eocd['cdOffset'];
+        if ((int)$eocd['disk'] !== 0 || (int)$eocd['cdDisk'] !== 0) {
+            self::$lastError = 'needs_zip'; // أرشيف متعدد الأقراص
+            return [];
+        }
+        // ZIP64: القيم الحقيقية بسجل نهاية فهرس موسع قبل هذا السجل
+        if ($entriesTotal === 0xFFFF || $cdSize === 0xFFFFFFFF || $cdOffset === 0xFFFFFFFF) {
+            $zip64 = self::parseZip64End($bytes, $eocdPos);
+            if ($zip64 === null) {
+                return [];
+            }
+            [$entriesTotal, $cdSize, $cdOffset] = $zip64;
+        }
+        if ($entriesTotal < 1 || $entriesTotal > 5000 || $cdSize < 0 || $cdOffset < 0) {
+            return [];
+        }
+        // بادئة قبل الأرشيف (نادر) تزحزح كل الإزاحات بنفس المقدار
+        $shift = $eocdPos - $cdSize - $cdOffset;
+        if ($shift < 0) {
+            $shift = 0;
+        }
+        $pos = $cdOffset + $shift;
+        if ($pos + $cdSize > $len) {
+            return [];
+        }
+        $entries = [];
+        for ($n = 0; $n < $entriesTotal; $n++) {
+            if ($pos + 46 > $len || substr($bytes, $pos, 4) !== "PK\x01\x02") {
+                break;
+            }
+            $cd = unpack(
+                'Vsig/vverMade/vverNeed/vflags/vmethod/vtime/vdate/Vcrc/Vcomp/Vuncomp'
+                . '/vnameLen/vextraLen/vcommentLen/vdiskStart/vintAttr/VextAttr/Voffset',
+                substr($bytes, $pos, 46)
+            );
+            if ($cd === false) {
+                break;
+            }
+            $nameLen = (int)$cd['nameLen'];
+            $extraLen = (int)$cd['extraLen'];
+            $commentLen = (int)$cd['commentLen'];
+            if ($pos + 46 + $nameLen + $extraLen + $commentLen > $len) {
+                break;
+            }
+            $name = substr($bytes, $pos + 46, $nameLen);
+            $extra = substr($bytes, $pos + 46 + $nameLen, $extraLen);
+            $uncomp = (int)$cd['uncomp'];
+            $comp = (int)$cd['comp'];
+            $offset = (int)$cd['offset'];
+            if ($uncomp === 0xFFFFFFFF || $comp === 0xFFFFFFFF || $offset === 0xFFFFFFFF) {
+                [$uncomp, $comp, $offset] = self::applyZip64Extra($extra, $uncomp, $comp, $offset);
+            }
+            if ((int)$cd['diskStart'] === 0 && $name !== '' && !str_ends_with($name, '/')) {
+                $entries[str_replace('\\', '/', $name)] = [
+                    'flags'  => (int)$cd['flags'],
+                    'method' => (int)$cd['method'],
+                    'crc'    => (int)$cd['crc'],
+                    'comp'   => $comp,
+                    'uncomp' => $uncomp,
+                    'offset' => $offset + $shift,
+                ];
+            }
+            $pos += 46 + $nameLen + $extraLen + $commentLen;
+        }
+        return $entries;
+    }
+
+    /** @return array{0:int,1:int,2:int}|null [العدد, حجم الفهرس, إزاحته] */
+    private static function parseZip64End(string $bytes, int $eocdPos): ?array
+    {
+        // محدد موقع سجل ZIP64 يسبق نهاية الفهرس العادية مباشرة
+        $locPos = $eocdPos - 20;
+        if ($locPos < 0 || substr($bytes, $locPos, 4) !== "PK\x06\x07") {
+            return null;
+        }
+        $loc = unpack('Vsig/Vdisk/Poffset/Vdisks', substr($bytes, $locPos, 20));
+        if ($loc === false || (int)$loc['disk'] !== 0) {
+            return null;
+        }
+        $pos = (int)$loc['offset'];
+        if ($pos < 0 || $pos + 56 > strlen($bytes) || substr($bytes, $pos, 4) !== "PK\x06\x06") {
+            return null;
+        }
+        $rec = unpack(
+            'Vsig/Psize/vverMade/vverNeed/Vdisk/VcdDisk/PentriesDisk/Pentries/PcdSize/PcdOffset',
+            substr($bytes, $pos, 56)
+        );
+        if ($rec === false || (int)$rec['disk'] !== 0 || (int)$rec['cdDisk'] !== 0) {
+            return null;
+        }
+        return [(int)$rec['entries'], (int)$rec['cdSize'], (int)$rec['cdOffset']];
+    }
+
+    /**
+     * قيم ZIP64 من الحقل الإضافي 0x0001، بترتيب: غير مضغوط، مضغوط،
+     * إزاحة — ولا تظهر إلا القيم التي كانت 0xFFFFFFFF بالترويسة.
+     * @return array{0:int,1:int,2:int}
+     */
+    private static function applyZip64Extra(string $extra, int $uncomp, int $comp, int $offset): array
+    {
+        $pos = 0;
+        $len = strlen($extra);
+        while ($pos + 4 <= $len) {
+            $head = unpack('vid/vsize', substr($extra, $pos, 4));
+            if ($head === false) {
+                break;
+            }
+            $size = (int)$head['size'];
+            $data = substr($extra, $pos + 4, $size);
+            if ((int)$head['id'] === 0x0001) {
+                $p = 0;
+                foreach ([&$uncomp, &$comp, &$offset] as &$val) {
+                    if ($val === 0xFFFFFFFF && $p + 8 <= strlen($data)) {
+                        $val = (int)unpack('P', substr($data, $p, 8))[1];
+                        $p += 8;
+                    }
+                }
+                unset($val);
+                break;
+            }
+            $pos += 4 + $size;
+        }
+        return [$uncomp, $comp, $offset];
+    }
+
+    /**
+     * بديل أخير لو الفهرس المركزي تالف: مسح الترويسات المحلية.
+     * يشتغل على ملفات بلا واصف بيانات وأحجام معروفة (كملفات كاتبنا).
+     * @return array<string,array>
+     */
+    private static function parseLocalHeaders(string $bytes): array
+    {
+        $entries = [];
+        $len = strlen($bytes);
+        $pos = 0;
+        while ($pos + 30 <= $len && count($entries) < 5000) {
+            $found = strpos($bytes, "PK\x03\x04", $pos);
+            if ($found === false || $found + 30 > $len) {
+                break;
+            }
+            $local = unpack(
+                'Vsig/vverNeed/vflags/vmethod/vtime/vdate/Vcrc/Vcomp/Vuncomp/vnameLen/vextraLen',
+                substr($bytes, $found, 30)
+            );
+            if ($local === false) {
+                break;
+            }
+            $nameLen = (int)$local['nameLen'];
+            $extraLen = (int)$local['extraLen'];
+            $dataStart = $found + 30 + $nameLen + $extraLen;
+            if ($dataStart > $len) {
+                break;
+            }
+            $name = substr($bytes, $found + 30, $nameLen);
+            $extra = substr($bytes, $found + 30 + $nameLen, $extraLen);
+            $uncomp = (int)$local['uncomp'];
+            $comp = (int)$local['comp'];
+            if ($uncomp === 0xFFFFFFFF || $comp === 0xFFFFFFFF) {
+                [$uncomp, $comp] = self::applyZip64Extra($extra, $uncomp, $comp, 0);
+            }
+            // واصف بيانات أو حجم مجهول: ما نعرف وين ينتهي الجزء
+            if (((int)$local['flags'] & 0x8) !== 0 || $dataStart + $comp > $len) {
+                break;
+            }
+            if ($name !== '' && !str_ends_with($name, '/')) {
+                $entries[str_replace('\\', '/', $name)] = [
+                    'flags'  => (int)$local['flags'],
+                    'method' => (int)$local['method'],
+                    'crc'    => (int)$local['crc'],
+                    'comp'   => $comp,
+                    'uncomp' => $uncomp,
+                    'offset' => $found,
+                ];
+            }
+            $pos = $dataStart + $comp;
+        }
+        return $entries;
+    }
+
+    /** تطبيع مسار جزء داخل الحزمة (حل . و .. بدون خروج عن الجذر) */
+    private static function normalizePackagePath(string $path): string
+    {
+        $parts = [];
+        foreach (explode('/', str_replace('\\', '/', $path)) as $seg) {
+            if ($seg === '' || $seg === '.') {
+                continue;
+            }
+            if ($seg === '..') {
+                array_pop($parts);
+                continue;
+            }
+            $parts[] = $seg;
+        }
+        return implode('/', $parts);
+    }
+
+    /** قراءة XML من داخل ملف XLSX مع حد حجم وحماية من الكيانات الخارجية */
+    private static function xlsxXml(array $pkg, string $name): ?SimpleXMLElement
+    {
+        $xml = self::packageGet($pkg, $name);
+        if ($xml === null || trim($xml) === '') {
             return null;
         }
         $prev = libxml_use_internal_errors(true);
@@ -203,9 +586,9 @@ class XlsxReader
     }
 
     /** فهارس أنماط الخلايا التي تمثل تاريخاً */
-    private static function xlsxDateStyles(ZipArchive $zip): array
+    private static function xlsxDateStyles(array $pkg): array
     {
-        $styles = self::xlsxXml($zip, 'xl/styles.xml');
+        $styles = self::xlsxXml($pkg, 'xl/styles.xml');
         if ($styles === null) {
             return [];
         }
