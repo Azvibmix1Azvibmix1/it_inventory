@@ -778,13 +778,21 @@ class AssetsController extends Controller
    * طباعة (قائمة + ملصقات)
    * ========================= */
 
-  public function print_list()
+  /**
+   * أجهزة الطباعة/الملصقات: كل المطابقة لفلاتر القائمة
+   * (بحث/حالة/نوع/موقع+توابعه/ضمان) وضمن نطاق مواقع المستخدم،
+   * أو جهاز واحد بـ id. نفس فلترة index حتى ما تطبع أكثر من المعروض.
+   */
+  private function assetsForPrint(): array
   {
-    requireCan('assets.view', 'dashboard/index');
-
+    $status   = trim((string)($_GET['status'] ?? ''));
+    $type     = trim((string)($_GET['type'] ?? ''));
+    $warranty = trim((string)($_GET['warranty'] ?? ''));
     $filters = [
       'location_id'      => isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0,
-      'q'                => trim($_GET['q'] ?? ''),
+      'q'                => trim((string)($_GET['q'] ?? '')),
+      'status'           => $status,
+      'type'             => $type,
       'include_children' => !empty($_GET['include_children']) ? 1 : 0,
     ];
 
@@ -799,73 +807,64 @@ class AssetsController extends Controller
     if ($filters['location_id'] > 0 && $filters['include_children'] == 1) {
       $desc = $this->getDescendants($filters['location_id'], $childrenMap);
       $filters['location_ids'] = array_values(array_unique(array_merge([(int)$filters['location_id']], $desc)));
-    }
-
-    $assets = method_exists($this->assetModel, 'getAssetsFiltered')
-      ? $this->assetModel->getAssetsFiltered($filters, $allowedLocationIds)
-      : [];
-
-    if ($filters['location_id'] > 0 && is_array($allowedLocationIds) && !in_array((int)$filters['location_id'], $allowedLocationIds, true)) {
-      $assets = [];
     }
 
     // طباعة جهاز واحد من صفحته/صفه: id يقيّد النتيجة بهذا الجهاز بس
     $singleId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     if ($singleId > 0) {
       $single = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($singleId) : null;
-      $assets = ($single && $this->canAccessAsset($single, $childrenMap)) ? [$single] : [];
-    }
-
-    $data = [
-      'assets'  => $assets,
-      'filters' => $filters,
-      'mode'    => 'list',
-    ];
-    $this->view('assets/print', $data);
-  }
-
-  public function print_labels()
-  {
-    requireCan('assets.view', 'dashboard/index');
-
-    $filters = [
-      'location_id'      => isset($_GET['location_id']) ? (int)$_GET['location_id'] : 0,
-      'q'                => trim($_GET['q'] ?? ''),
-      'include_children' => !empty($_GET['include_children']) ? 1 : 0,
-    ];
-
-    $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
-    [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
-
-    $allowedLocationIds = $this->getAllowedLocationIdsForAssets();
-    if (is_array($allowedLocationIds)) {
-      $allowedLocationIds = $this->expandIdsWithDescendants($allowedLocationIds, $childrenMap);
-    }
-
-    if ($filters['location_id'] > 0 && $filters['include_children'] == 1) {
-      $desc = $this->getDescendants($filters['location_id'], $childrenMap);
-      $filters['location_ids'] = array_values(array_unique(array_merge([(int)$filters['location_id']], $desc)));
+      return [
+        'assets'  => ($single && $this->canAccessAsset($single, $childrenMap)) ? [$single] : [],
+        'filters' => $filters,
+      ];
     }
 
     $assets = method_exists($this->assetModel, 'getAssetsFiltered')
-      ? $this->assetModel->getAssetsFiltered($filters, $allowedLocationIds)
+      ? (array)$this->assetModel->getAssetsFiltered($filters, $allowedLocationIds)
       : [];
 
     if ($filters['location_id'] > 0 && is_array($allowedLocationIds) && !in_array((int)$filters['location_id'], $allowedLocationIds, true)) {
       $assets = [];
     }
 
-    $singleId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
-    if ($singleId > 0) {
-      $single = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById($singleId) : null;
-      $assets = ($single && $this->canAccessAsset($single, $childrenMap)) ? [$single] : [];
+    // نفس فلترة القائمة الإضافية للحالة والنوع
+    if ($status !== '') {
+      $assets = array_values(array_filter($assets, fn($a) => ($a->status ?? '') === $status));
+    }
+    if ($type !== '') {
+      $assets = array_values(array_filter($assets, fn($a) => ($a->type ?? '') === $type));
+    }
+    // فلتر الضمان مثل عرض القائمة (قريب الانتهاء/منتهي)
+    if ($warranty === 'soon' || $warranty === 'expired') {
+      $today = new DateTime('today');
+      $assets = array_values(array_filter($assets, function ($a) use ($warranty, $today) {
+        $dateStr = trim((string)($a->warranty_expiry ?? ($a->warranty_expiry_date ?? ($a->warranty_end ?? ''))));
+        if ($dateStr === '' || $dateStr === '-') return false;
+        try {
+          $days = (int)$today->diff(new DateTime($dateStr))->format('%r%a');
+        } catch (Throwable $e) {
+          return false;
+        }
+        return $warranty === 'soon' ? ($days >= 0 && $days <= 30) : ($days < 0);
+      }));
     }
 
-    $data = [
-      'assets'  => $assets,
-      'filters' => $filters,
-      'mode'    => 'labels',
-    ];
+    return ['assets' => $assets, 'filters' => $filters];
+  }
+
+  public function print_list()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    $data = $this->assetsForPrint();
+    $data['mode'] = 'list';
+    $this->view('assets/print', $data);
+  }
+
+  public function print_labels()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    $data = $this->assetsForPrint();
+    $data['mode'] = 'labels';
     $this->view('assets/labels', $data);
   }
 

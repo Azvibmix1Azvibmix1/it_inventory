@@ -189,6 +189,21 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           <i class="bi bi-table ms-1"></i> <?= t('tickets_view_table') ?>
         </button>
       </div>
+      <?php
+        // طباعة كل البلاغات المطابقة للفلاتر الحالية (مو صفحة الـ15)
+        $printListParams = array_filter([
+          'q' => $q, 'status' => $status, 'priority' => $priority, 'team' => $team,
+          'assigned_to' => $assTo, 'place_type' => $placeTypeF,
+          'lab_id' => $labIdF ?: '', 'classroom_id' => $roomIdF ?: '',
+          'followup' => $followupF ? '1' : '', 'urgent' => $urgentF,
+        ], fn($v) => $v !== '' && $v !== '0');
+        $printListLabel = t('tickets_print_list');
+        if ($printListLabel === 'tickets_print_list') $printListLabel = 'اطبع كل البلاغات';
+      ?>
+      <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"
+         href="<?= h(url('tickets/print_list', $printListParams)) ?>">
+        <i class="bi bi-printer ms-1"></i> <?= h($printListLabel) ?>
+      </a>
       <a class="btn btn-primary btn-soft" data-tour="tickets-new" href="<?= h($addUrl) ?>">
         <i class="bi bi-plus-lg ms-1"></i> <?= t('tickets_new') ?>
       </a>

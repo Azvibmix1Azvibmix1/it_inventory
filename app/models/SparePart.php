@@ -10,6 +10,7 @@ class SparePart
   private static bool $compatSchemaReady = false;
   private static bool $stocktakeSchemaChecked = false;
   private static bool $stocktakeSchemaReady = false;
+  private $compatScopeCache = null;
 
   /** تصنيفات القطعة: اختيار التصنيف يحدد حقول المواصفات اللي تظهر بالنموذج */
   public const CATEGORIES = [
@@ -880,36 +881,325 @@ public function getMovementsDetailed(int $sparePartId): array
     }
   }
 
-  /** أعداد أجهزة النوع: معامل/قاعات/أصول (صفر لو الجدول أو العمود ناقص) */
-  private function specCountSql(string $alias): array
+  /**
+   * نطاق عدّ أجهزة التوافق للمستخدم الحالي — نفس قواعد صفحات الأقسام:
+   * - الأصول: كل المواقع | مواقع محددة وفروعها + عهدتي | عهدتي فقط.
+   * - المعامل/القاعات: التقييد عند اختيار مواقع محددة بس (وضع «عهدتي»
+   *   ما يخفيها)، والقاعات تشمل قاعات مبنى مصرح به.
+   * - كل قسم بصلاحية عرضه؛ بدونها عدّاده صفر ولا يُحسب أصلاً.
+   * partial = العدد ما يمثل كل المواقع/الأقسام، فينعرض موسوماً كذا.
+   */
+  public function compatCountScope(): array
   {
-    $labs = $this->tableExists('lab_device_groups')
-        && $this->columnExists('lab_device_groups', 'spec_id')
-      ? "(SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g WHERE g.spec_id = {$alias}.id)"
-      : '0';
-    $assets = $this->tableExists('assets')
-        && $this->columnExists('assets', 'spec_id')
-      ? "(SELECT COUNT(*) FROM assets a WHERE a.spec_id = {$alias}.id)"
-      : '0';
+    if (is_array($this->compatScopeCache)) {
+      return $this->compatScopeCache;
+    }
+    $can = static fn(string $perm): bool => !function_exists('can') || can($perm);
+    $assetLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    $mode = 'all';
+    $rootIds = [];
+    try {
+      if (!(function_exists('isSuperAdmin') && isSuperAdmin())) {
+        if (!class_exists('RolePermission') && defined('APPROOT')
+            && is_file(APPROOT . '/models/RolePermission.php')) {
+          require_once APPROOT . '/models/RolePermission.php';
+        }
+        if (class_exists('RolePermission')) {
+          $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+          $roleScope = (new RolePermission())->getRoleScope((string)$role);
+          $mode = (string)($roleScope['mode'] ?? 'all');
+          $rootIds = array_map('intval', (array)($roleScope['location_ids'] ?? []));
+        } elseif (is_array($assetLocs)) {
+          // ما قدرنا نقرأ النطاق: إغلاق لا فتح
+          $mode = 'locations';
+        }
+      }
+    } catch (Throwable $e) {
+      $mode = 'locations';
+      $rootIds = [];
+    }
+
+    $labLocs = null;
+    $roomLocs = null;
+    if ($mode === 'locations') {
+      $labLocs = [];
+      try {
+        if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab.php')) {
+          require_once APPROOT . '/models/Lab.php';
+        }
+        if (class_exists('Lab')) {
+          $labLocs = (new Lab())->allowedLocationIdsForCurrentUser();
+        }
+      } catch (Throwable $e) {
+        $labLocs = [];
+      }
+      if ($assetLocs === null) {
+        $roomLocs = null;
+      } elseif ($assetLocs === []) {
+        $roomLocs = [];
+      } else {
+        $extra = [];
+        try {
+          if (!class_exists('Classroom') && defined('APPROOT')
+              && is_file(APPROOT . '/models/Classroom.php')) {
+            require_once APPROOT . '/models/Classroom.php';
+          }
+          if (class_exists('Classroom')) {
+            $extra = (new Classroom())->classroomLocationIdsForBuildingScope($rootIds);
+          }
+        } catch (Throwable $e) {
+          $extra = [];
+        }
+        $roomLocs = array_values(array_unique(array_merge(array_map('intval', $assetLocs), $extra)));
+      }
+    }
+
+    $scope = [
+      'can_labs' => $can('labs.view'),
+      'can_classrooms' => $can('classrooms.view'),
+      'can_assets' => $can('assets.view'),
+      'lab_locs' => $labLocs,
+      'room_locs' => $roomLocs,
+      'asset_locs' => $assetLocs,
+      'uid' => (int)($_SESSION['user_id'] ?? 0),
+    ];
+    $scope['partial'] = !$scope['can_labs'] || !$scope['can_classrooms'] || !$scope['can_assets']
+      || $labLocs !== null || $roomLocs !== null || $assetLocs !== null;
+    return $this->compatScopeCache = $scope;
+  }
+
+  /** شرط موقع معمل/قاعة بعدّ التوافق: موقعه داخل النطاق، أو غير مزامَن ومقرّه كاملاً مصرح */
+  private function compatPlaceScopeSql(string $alias, string $table, ?array $locs, array &$binds, string $prefix): string
+  {
+    if ($locs === null) {
+      return '';
+    }
+    $clean = array_values(array_unique(array_filter(array_map('intval', $locs), fn($v) => $v > 0)));
+    if ($clean === []) {
+      return ' AND 1=0';
+    }
+    $inList = function (string $tag) use (&$binds, $prefix, $clean): string {
+      $ph = [];
+      foreach ($clean as $i => $lid) {
+        $key = ':' . $prefix . '_' . $tag . $i;
+        $ph[] = $key;
+        $binds[$key] = $lid;
+      }
+      return implode(',', $ph);
+    };
+    $conds = [];
+    if ($this->columnExists($table, 'location_id')) {
+      $conds[] = "{$alias}.location_id IN (" . $inList('loc') . ')';
+      if ($this->columnExists($table, 'campus') && $this->tableExists('locations')) {
+        $conds[] = "(({$alias}.location_id IS NULL OR {$alias}.location_id = 0)"
+          . " AND EXISTS (SELECT 1 FROM locations {$prefix}_root"
+          . " WHERE ({$prefix}_root.parent_id IS NULL OR {$prefix}_root.parent_id = 0)"
+          . " AND TRIM({$prefix}_root.name_ar) = TRIM({$alias}.campus)"
+          . " AND {$prefix}_root.id IN (" . $inList('root') . ')))';
+      }
+    }
+    return $conds === [] ? ' AND 1=0' : ' AND (' . implode(' OR ', $conds) . ')';
+  }
+
+  /**
+   * أعداد أجهزة النوع ضمن نطاق المستخدم وصلاحيات أقسامه:
+   * معامل/قاعات/أصول (صفر لو الجدول أو العمود ناقص أو بلا صلاحية القسم).
+   * مجموعات المعامل كميات مجمعة بلا أرقام تسلسلية، فما تنخصم منها
+   * نسخة مكررة مع أصل/قاعة؛ الخصم المؤكد بالتسلسلي بين الأصول
+   * والقاعات بس (dedupeCompatCounts).
+   */
+  private function specCountSql(string $alias, array $scope, array &$binds): array
+  {
+    $labs = '0';
+    if (!empty($scope['can_labs']) && $this->tableExists('lab_device_groups')
+        && $this->columnExists('lab_device_groups', 'spec_id')) {
+      if ($this->tableExists('labs')) {
+        $placeSql = $this->compatPlaceScopeSql('lb', 'labs', $scope['lab_locs'], $binds, 'cmp_lab');
+        $labs = "(SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g"
+          . " JOIN labs lb ON lb.id = g.lab_id WHERE g.spec_id = {$alias}.id{$placeSql})";
+      } elseif ($scope['lab_locs'] === null) {
+        $labs = "(SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g WHERE g.spec_id = {$alias}.id)";
+      }
+    }
+
+    $assets = '0';
+    if (!empty($scope['can_assets']) && $this->tableExists('assets')
+        && $this->columnExists('assets', 'spec_id')) {
+      $assetSql = '';
+      if (is_array($scope['asset_locs'])) {
+        $clean = array_values(array_unique(array_filter(array_map('intval', $scope['asset_locs']), fn($v) => $v > 0)));
+        if ($clean === []) {
+          if ($this->columnExists('assets', 'assigned_to')) {
+            $binds[':cmp_asset_uid'] = (int)$scope['uid'];
+            $assetSql = ' AND a.assigned_to = :cmp_asset_uid';
+          } else {
+            $assetSql = ' AND 1=0';
+          }
+        } else {
+          $conds = [];
+          if ($this->columnExists('assets', 'location_id')) {
+            $ph = [];
+            foreach ($clean as $i => $lid) {
+              $ph[] = ':cmp_asset_loc' . $i;
+              $binds[':cmp_asset_loc' . $i] = $lid;
+            }
+            $conds[] = 'a.location_id IN (' . implode(',', $ph) . ')';
+          }
+          if ($this->columnExists('assets', 'assigned_to')) {
+            $binds[':cmp_asset_uid'] = (int)$scope['uid'];
+            $conds[] = 'a.assigned_to = :cmp_asset_uid';
+          }
+          $assetSql = $conds === [] ? ' AND 1=0' : ' AND (' . implode(' OR ', $conds) . ')';
+        }
+      }
+      $assets = "(SELECT COUNT(*) FROM assets a WHERE a.spec_id = {$alias}.id{$assetSql})";
+    }
+
     $rooms = '0';
-    if ($this->tableExists('classroom_items')
+    if (!empty($scope['can_classrooms']) && $this->tableExists('classroom_items')
         && $this->columnExists('classroom_items', 'spec_id')) {
       $unlinked = $this->columnExists('classroom_items', 'spec_unlinked')
         ? ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)' : '';
-      $rooms = "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
-                   FROM classroom_items ci WHERE ci.spec_id = {$alias}.id{$unlinked})";
+      if ($this->tableExists('classrooms')) {
+        $placeSql = $this->compatPlaceScopeSql('cr', 'classrooms', $scope['room_locs'], $binds, 'cmp_room');
+        $rooms = "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)"
+          . " FROM classroom_items ci JOIN classrooms cr ON cr.id = ci.classroom_id"
+          . " WHERE ci.spec_id = {$alias}.id{$unlinked}{$placeSql})";
+      } elseif ($scope['room_locs'] === null) {
+        $rooms = "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)"
+          . " FROM classroom_items ci WHERE ci.spec_id = {$alias}.id{$unlinked})";
+      }
     }
     return [$labs, $assets, $rooms];
   }
 
-  /** أنواع الأجهزة المتوافقة المؤكدة لقطعة، مع أعداد أجهزتها */
+  /** هل الأصل داخل نطاق العدّ؟ (نفس شرط SQL فوق، لخصم التكرار) */
+  private function compatAssetVisible($row, array $scope): bool
+  {
+    if (empty($scope['can_assets'])) return false;
+    if ($scope['asset_locs'] === null) return true;
+    if ((int)$scope['uid'] > 0 && (int)($row->assigned_to ?? 0) === (int)$scope['uid']) return true;
+    $locId = (int)($row->location_id ?? 0);
+    return $locId > 0 && in_array($locId, array_map('intval', (array)$scope['asset_locs']), true);
+  }
+
+  /** هل القاعة داخل نطاق العدّ؟ $campusRootIds: اسم المقر => معرف موقع جذره */
+  private function compatRoomVisible($row, array $scope, array $campusRootIds): bool
+  {
+    if (empty($scope['can_classrooms'])) return false;
+    if ($scope['room_locs'] === null) return true;
+    $allowed = array_map('intval', (array)$scope['room_locs']);
+    $locId = (int)($row->location_id ?? 0);
+    if ($locId > 0) return in_array($locId, $allowed, true);
+    $rootId = (int)($campusRootIds[trim((string)($row->campus ?? ''))] ?? 0);
+    return $rootId > 0 && in_array($rootId, $allowed, true);
+  }
+
+  /**
+   * خصم النسخ المكررة المؤكدة من عدّادات الصفوف: نفس الرقم التسلسلي
+   * الحقيقي ونفس النوع بأصل وعنصر قاعة (أو أصلين/عنصرين) ينحسب مرة
+   * وحدة ضمن ما يشوفه المستخدم، والزائدة تنخصم من عدّاد مصدرها —
+   * نفس قاعدة DeviceSpec::duplicateExtras بصفحة أنواع الأجهزة.
+   */
+  private function dedupeCompatCounts(array $rows, array $scope): array
+  {
+    if ($rows === []) return $rows;
+    $specIds = [];
+    $rowById = [];
+    foreach ($rows as $row) {
+      $sid = (int)($row->spec_id ?? $row->id ?? 0);
+      $row->duplicate_deduct = 0;
+      if ($sid > 0) {
+        $specIds[$sid] = $sid;
+        $rowById[$sid] = $row;
+      }
+    }
+    if ($specIds === []) return $rows;
+    try {
+      if (!class_exists('DeviceSpec') && defined('APPROOT')
+          && is_file(APPROOT . '/models/DeviceSpec.php')) {
+        require_once APPROOT . '/models/DeviceSpec.php';
+      }
+      if (!class_exists('DeviceSpec') || !method_exists('DeviceSpec', 'duplicateExtras')) {
+        return $rows;
+      }
+      $in = implode(',', array_map('intval', $specIds));
+      $occurrences = [];
+      if (!empty($scope['can_assets']) && $this->tableExists('assets')
+          && $this->columnExists('assets', 'spec_id')
+          && $this->columnExists('assets', 'serial_no')) {
+        $locCol = $this->columnExists('assets', 'location_id') ? 'location_id' : 'NULL AS location_id';
+        $asgCol = $this->columnExists('assets', 'assigned_to') ? 'assigned_to' : 'NULL AS assigned_to';
+        $this->db->query("SELECT id, spec_id, serial_no, {$locCol}, {$asgCol} FROM assets"
+          . " WHERE spec_id IN ({$in})");
+        foreach ($this->db->resultSet() ?: [] as $a) {
+          if (!$this->compatAssetVisible($a, $scope)) continue;
+          $occurrences[] = [
+            'kind' => 'asset', 'spec_id' => (int)$a->spec_id,
+            'serial' => trim((string)($a->serial_no ?? '')),
+            'asset_id' => (int)$a->id, 'item_id' => 0, 'quantity' => 1,
+          ];
+        }
+      }
+      if (!empty($scope['can_classrooms']) && $this->tableExists('classroom_items')
+          && $this->tableExists('classrooms')
+          && $this->columnExists('classroom_items', 'spec_id')
+          && $this->columnExists('classroom_items', 'serial')) {
+        $campusRootIds = [];
+        if (is_array($scope['room_locs']) && $this->tableExists('locations')) {
+          $this->db->query("SELECT id, name_ar FROM locations"
+            . " WHERE parent_id IS NULL OR parent_id = 0");
+          foreach ($this->db->resultSet() ?: [] as $loc) {
+            $campusRootIds[trim((string)$loc->name_ar)] = (int)$loc->id;
+          }
+        }
+        $unlinked = $this->columnExists('classroom_items', 'spec_unlinked')
+          ? ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)' : '';
+        $locCol = $this->columnExists('classrooms', 'location_id') ? 'cr.location_id AS location_id' : 'NULL AS location_id';
+        $campusCol = $this->columnExists('classrooms', 'campus') ? 'cr.campus AS campus' : "'' AS campus";
+        $this->db->query("SELECT ci.id, ci.classroom_id, ci.spec_id, ci.serial, ci.quantity,"
+          . " {$locCol}, {$campusCol}"
+          . " FROM classroom_items ci JOIN classrooms cr ON cr.id = ci.classroom_id"
+          . " WHERE ci.spec_id IN ({$in}){$unlinked}");
+        foreach ($this->db->resultSet() ?: [] as $ci) {
+          if (!$this->compatRoomVisible($ci, $scope, $campusRootIds)) continue;
+          $occurrences[] = [
+            'kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
+            'serial' => trim((string)($ci->serial ?? '')),
+            'asset_id' => 0, 'item_id' => (int)$ci->id,
+            'classroom_id' => (int)$ci->classroom_id,
+            'quantity' => max(0, (int)$ci->quantity),
+          ];
+        }
+      }
+      foreach ((DeviceSpec::duplicateExtras($occurrences)['extras'] ?? []) as $extra) {
+        $row = $rowById[(int)($extra['spec_id'] ?? 0)] ?? null;
+        if ($row === null) continue;
+        $row->duplicate_deduct++;
+        if (($extra['kind'] ?? '') === 'asset') {
+          $row->assets_count = max(0, (int)($row->assets_count ?? 0) - 1);
+        } else {
+          $row->classroom_devices = max(0, (int)($row->classroom_devices ?? 0) - 1);
+        }
+      }
+    } catch (Throwable $e) {
+      error_log('[SparePart::dedupeCompatCounts] ' . $e->getMessage());
+    }
+    return $rows;
+  }
+
+  /** أنواع الأجهزة المتوافقة المؤكدة لقطعة، مع أعداد أجهزتها ضمن نطاق المستخدم */
   public function getCompatForPart(int $partId): array
   {
     if ($partId <= 0 || !$this->ensureCompatSchema()) {
       return [];
     }
     try {
-      [$labs, $assets, $rooms] = $this->specCountSql('ds');
+      $scope = $this->compatCountScope();
+      $binds = [];
+      [$labs, $assets, $rooms] = $this->specCountSql('ds', $scope, $binds);
       $this->db->query("
         SELECT c.id AS compat_id, c.note AS compat_note, c.created_at AS compat_created_at,
                ds.id AS spec_id, ds.name, ds.brand, ds.type, ds.cpu, ds.gpu,
@@ -922,7 +1212,8 @@ public function getMovementsDetailed(int $sparePartId): array
         ORDER BY ds.name ASC
       ");
       $this->db->bind(':pid', $partId);
-      return $this->db->resultSet() ?: [];
+      foreach ($binds as $k => $v) $this->db->bind($k, $v);
+      return $this->dedupeCompatCounts($this->db->resultSet() ?: [], $scope);
     } catch (Throwable $e) {
       return [];
     }
@@ -996,7 +1287,9 @@ public function getMovementsDetailed(int $sparePartId): array
       return [];
     }
     try {
-      [$labs, $assets, $rooms] = $this->specCountSql('ds');
+      $scope = $this->compatCountScope();
+      $binds = [];
+      [$labs, $assets, $rooms] = $this->specCountSql('ds', $scope, $binds);
       $this->db->query("
         SELECT ds.id AS spec_id, ds.name, ds.brand, ds.type, ds.cpu, ds.gpu,
                ds.ram, ds.storage, ds.psu, ds.network, ds.notes,
@@ -1006,7 +1299,8 @@ public function getMovementsDetailed(int $sparePartId): array
         ORDER BY ds.name ASC
         LIMIT 1000
       ");
-      return $this->db->resultSet() ?: [];
+      foreach ($binds as $k => $v) $this->db->bind($k, $v);
+      return $this->dedupeCompatCounts($this->db->resultSet() ?: [], $scope);
     } catch (Throwable $e) {
       return [];
     }

@@ -190,6 +190,38 @@ class LabsController extends Controller
         ]);
     }
 
+    /**
+     * طباعة كشف المعامل: كل المعامل المطابقة لبحث/فلتر مقر القائمة،
+     * بنفس نطاق مواقع المستخدم، وبدون أي مزامنة/كتابة (طباعة بس).
+     */
+    public function printList()
+    {
+        $q      = trim((string)($_GET['q'] ?? ''));
+        $campus = trim((string)($_GET['campus'] ?? ''));
+        $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
+        $labs   = $this->labModel->getAll($q, $campus, $allowed);
+
+        $byCampus = [];
+        $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
+        foreach ($labs as $lab) {
+            $c = trim((string)($lab->campus ?? '')) !== '' ? (string)$lab->campus : t('labs_no_campus');
+            $byCampus[$c]['labs'][] = $lab;
+            $byCampus[$c]['devices']  = ($byCampus[$c]['devices'] ?? 0) + (int)$lab->devices_total;
+            $byCampus[$c]['monitors'] = ($byCampus[$c]['monitors'] ?? 0) + (int)$lab->monitors_total;
+            $totals['labs']++;
+            $totals['devices']  += (int)$lab->devices_total;
+            $totals['monitors'] += (int)$lab->monitors_total;
+            $totals['groups']   += (int)$lab->groups_count;
+        }
+
+        $this->view('labs/print', [
+            'by_campus' => $byCampus,
+            'q'         => $q,
+            'campus'    => $campus,
+            'totals'    => $totals,
+        ]);
+    }
+
     public function show()
     {
         $id  = (int)($_GET['id'] ?? 0);
