@@ -198,8 +198,12 @@ class OfficialReport
             $params[':date_to'] = $dateTo;
         }
 
+        // النطاق: مدير/مشرف الكل، مسؤول قسم قسمه، والبقية (فني...)
+        // تقاريرهم بس. بدون الهيلبر نقفل على تقارير المستخدم نفسه
+        // بدل فتح الكل (مسؤول القسم يضيق لتقاريره، لا يتوسع).
         $departmentScope = function_exists('departmentOfficialReportScopeSql')
-            ? departmentOfficialReportScopeSql('r', $params, 'dept_or') : '';
+            ? departmentOfficialReportScopeSql('r', $params, 'dept_or')
+            : $this->ownScopeFallbackSql($params);
         $sql = "SELECT r.*,
                        u.name AS creator_name,
                        (SELECT COUNT(*) FROM official_report_photos p WHERE p.report_id = r.id) AS photo_count
@@ -242,8 +246,13 @@ class OfficialReport
                 return null;
             }
             self::decodeRow($row);
-            if (function_exists('canAccessDepartmentOfficialReport')
-                && !canAccessDepartmentOfficialReport($row)) {
+            // نفس نطاق القائمة: عرض/تعديل/حذف/نسخ/صور/طباعة كلها
+            // تمر من هنا، فغير المسموح يرجع null كأنه غير موجود.
+            if (function_exists('canAccessDepartmentOfficialReport')) {
+                if (!canAccessDepartmentOfficialReport($row)) {
+                    return null;
+                }
+            } elseif (!$this->canAccessOwnScopeFallback($row)) {
                 return null;
             }
             return $row;
@@ -251,6 +260,43 @@ class OfficialReport
             error_log('[OfficialReport::getById] ' . $e->getMessage());
             return null;
         }
+    }
+
+    /** مدير/مشرف؟ بديل محلي إن غاب هيلبر عزل الأقسام. */
+    private function isManagerOrSuperFallback(): bool
+    {
+        if ((function_exists('isManager') && isManager())
+            || (function_exists('isSuperAdmin') && isSuperAdmin())) {
+            return true;
+        }
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+        return in_array($role, ['manager', 'superadmin', 'super_admin'], true);
+    }
+
+    /** شرط SQL احتياطي بدون الهيلبر: الكل للمدير/المشرف، وتقارير المستخدم للبقية. */
+    private function ownScopeFallbackSql(array &$params): string
+    {
+        if ($this->isManagerOrSuperFallback()) {
+            return '';
+        }
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return ' AND 1=0 ';
+        }
+        $params[':own_or_uid'] = $uid;
+        return ' AND r.created_by = :own_or_uid ';
+    }
+
+    /** فحص تقرير واحد احتياطياً بدون الهيلبر، بنفس قاعدة القائمة. */
+    private function canAccessOwnScopeFallback($row): bool
+    {
+        if ($this->isManagerOrSuperFallback()) {
+            return true;
+        }
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        return $uid > 0 && (int)($row->created_by ?? 0) === $uid;
     }
 
     public function create(array $data): int

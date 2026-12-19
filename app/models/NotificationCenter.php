@@ -58,7 +58,7 @@ class NotificationCenter
 
         if (($this->settings['notify_low_stock'] ?? '1') === '1'
             && $this->canSeeAlerts('spare_parts.view', $forDigest)) {
-            $alerts = array_merge($alerts, $this->checkSpareParts());
+            $alerts = array_merge($alerts, $this->checkSpareParts($forDigest));
         }
 
         if (($this->settings['notify_sla'] ?? '1') === '1'
@@ -113,23 +113,41 @@ class NotificationCenter
     }
 
     /**
-     * 1) فحص قطع الغيار التي وصلت أو نزلت عن الحد الأدنى min_quantity
+     * 1) قطع الغيار بتعريفها الموحّد: «قرب تخلص» (0 < qty <= min)
+     * تنبيه تحذير، و«خلصت» (qty <= 0) تنبيه خطر لحالها — النافدة
+     * ما تنحسب قرب تخلص. الجرس يلتزم بنطاق مواقع المستخدم (نفس
+     * صفحة القطع واللوحة، والصلاحية مفلترة بـcanSeeAlerts)،
+     * وملخص البريد يبقى شاملاً.
      */
-    private function checkSpareParts(): array
+    private function checkSpareParts(bool $forDigest = false): array
     {
         $out = [];
         try {
+            if (!class_exists('SparePart') && defined('APPROOT')
+                && is_file(APPROOT . '/models/SparePart.php')) {
+                require_once APPROOT . '/models/SparePart.php';
+            }
+            $binds = [];
+            $scope = class_exists('SparePart')
+                ? SparePart::locationScopeSql($binds, 'sp_bell', $forDigest) : '';
+            $attention = class_exists('SparePart')
+                ? '(' . SparePart::lowStockSql() . ' OR ' . SparePart::outOfStockSql() . ')'
+                : '(COALESCE(quantity, 0) <= COALESCE(min_quantity, 0))';
             $this->db->query("SELECT id, name, part_number, quantity, min_quantity
                               FROM spare_parts
-                              WHERE COALESCE(quantity, 0) <= COALESCE(min_quantity, 0)
+                              WHERE {$attention} {$scope}
                               ORDER BY quantity ASC
                               LIMIT 25");
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             $rows = $this->db->resultSet() ?: [];
 
             foreach ($rows as $p) {
                 $qty = (int)($p->quantity ?? 0);
                 $min = (int)($p->min_quantity ?? 0);
-                $isOut = ($qty <= 0);
+                $isOut = class_exists('SparePart')
+                    ? SparePart::isOutOfStock($qty) : ($qty <= 0);
 
                 $out[] = [
                     'key'      => 'part_' . $p->id,
@@ -218,10 +236,18 @@ class NotificationCenter
                     : ' AND (' . implode(' OR ', array_map(
                         fn($c) => "t.`{$c}` = :own_uid", $ownCols)) . ') ';
             }
+            if (!class_exists('Ticket') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Ticket.php')) {
+                require_once APPROOT . '/models/Ticket.php';
+            }
+            // «مفتوح» الموحّد: يشمل المصعّد، ويستبعد المحلول/المقفل بصيغهما
+            $openSql = class_exists('Ticket')
+                ? Ticket::openStatusSql()
+                : "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved')";
             $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status, {$selectPrio}, t.created_at,
                                      TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours
                               FROM tickets t
-                              WHERE LOWER(COALESCE(t.status, '')) IN ('open', 'new', 'pending', 'in_progress', 'in progress', 'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل')
+                              WHERE {$openSql}
                                 AND TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :warn_h
                                 {$departmentScope} {$ownScope}
                               ORDER BY elapsed_hours DESC

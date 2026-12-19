@@ -64,14 +64,80 @@ class Ticket
     public static function statusVariants(string $canonical): array
     {
         $variants = [
-            'Open' => ['Open', 'open', 'new', 'مفتوح', 'مفتوحة', 'جديد', 'جديدة'],
+            'Open' => ['Open', 'open', 'new', 'مفتوح', 'مفتوحة', 'جديد', 'جديدة', 'مفتوح (open)'],
             'In Progress' => ['In Progress', 'in progress', 'in_progress', 'processing',
-                'قيد المعالجة', 'قيد التنفيذ', 'جاري العمل', 'جاري الشغل عليه', 'جاري الشغل عليها'],
-            'Resolved' => ['Resolved', 'resolved', 'تم الحل', 'انحل', 'انحلّت', 'انحلت', 'محلول', 'محلولة'],
-            'Closed' => ['Closed', 'closed', 'مغلق', 'مغلقة', 'مقفل', 'مقفلة'],
+                'قيد المعالجة', 'قيد التنفيذ', 'جاري العمل', 'جاري الشغل عليه', 'جاري الشغل عليها',
+                'جاري الشغل عليه (in progress)'],
+            'Resolved' => ['Resolved', 'resolved', 'تم الحل', 'انحل', 'انحلّت', 'انحلت', 'محلول', 'محلولة', 'انحل (resolved)'],
+            'Closed' => ['Closed', 'closed', 'مغلق', 'مغلقة', 'مقفل', 'مقفلة', 'مقفل (closed)'],
             'Escalated' => ['Escalated', 'escalated', 'مصعّد', 'مصعد', 'مصعّدة', 'مصعدة', 'مصعّد لقسم ثاني'],
         ];
         return $variants[$canonical] ?? [$canonical];
+    }
+
+    /**
+     * التعريف الموحّد الوحيد لعدّادات البلاغات بكل الموقع:
+     * «مفتوح» = مو محلول ولا مقفل، فيشمل Open وIn Progress
+     * وEscalated وصيغها العربية/القديمة (وأي قيمة غريبة قديمة،
+     * عشان مفتوح + مقفل = الكلي دايماً). «مقفل» للعدّ = Resolved
+     * أو Closed بصيغهما. الشارة واللوحة والتقرير والجرس والمتابعة
+     * والعاجلة كلها تمر من هنا بدل قوائم محلية تختلف بينها.
+     */
+    public static function isClosedStatus($status): bool
+    {
+        return in_array(self::normalizeStatus($status), ['Resolved', 'Closed'], true);
+    }
+
+    public static function isOpenStatus($status): bool
+    {
+        return !self::isClosedStatus($status);
+    }
+
+    /** سلة العدّ بالتقرير: progress/escalated أجزاء من open، وclosed الباقي */
+    public static function statusBucket($status): string
+    {
+        $canonical = self::normalizeStatus($status);
+        if ($canonical === 'In Progress') return 'progress';
+        if ($canonical === 'Escalated') return 'escalated';
+        if ($canonical === 'Resolved' || $canonical === 'Closed') return 'closed';
+        return 'open';
+    }
+
+    /** عمود حالة آمن للتضمين بنص SQL (اسم أو alias.اسم بس) */
+    private static function statusSqlColumn(string $column): string
+    {
+        return preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/', $column) === 1
+            ? $column : 't.status';
+    }
+
+    /** كل صيغ Resolved/Closed المخزنة، صغيرة الأحرف، لنص SQL */
+    private static function closedStatusSqlList(): string
+    {
+        $values = [];
+        foreach (['Resolved', 'Closed'] as $canonical) {
+            foreach (self::statusVariants($canonical) as $variant) {
+                $values[mb_strtolower(trim($variant))] = true;
+            }
+        }
+        $quoted = array_map(
+            fn($v) => "'" . str_replace("'", "''", $v) . "'",
+            array_keys($values)
+        );
+        return implode(', ', $quoted);
+    }
+
+    /** شرط SQL «مقفل للعدّ» (Resolved/Closed بصيغهما) بدون AND بادئة */
+    public static function closedStatusSql(string $column = 't.status'): string
+    {
+        $col = self::statusSqlColumn($column);
+        return "LOWER(TRIM(COALESCE({$col}, ''))) IN (" . self::closedStatusSqlList() . ')';
+    }
+
+    /** شرط SQL «مفتوح» الموحّد: عكس المقفل تماماً، بدون AND بادئة */
+    public static function openStatusSql(string $column = 't.status'): string
+    {
+        $col = self::statusSqlColumn($column);
+        return "LOWER(TRIM(COALESCE({$col}, ''))) NOT IN (" . self::closedStatusSqlList() . ')';
     }
 
     /** هل بالتحديث حركة حالة/مسؤول تنشاف للمبلّغ حتى لو تعليقه داخلي؟ */
@@ -506,7 +572,7 @@ class Ticket
                        " . (self::$hasClassroomColumn ? "t.classroom_id" : "NULL AS classroom_id") . "
                 FROM tickets t
                 LEFT JOIN assets a ON t.asset_id = a.id
-                WHERE t.status NOT IN ('Closed', 'Resolved')
+                WHERE " . self::openStatusSql() . "
                   AND (" . implode(' OR ', $placeConds) . ")
                   AND (" . implode(' OR ', $matchConds) . ")
                   {$scope}
@@ -662,7 +728,7 @@ class Ticket
                   AND (" . implode(' OR ', $conds) . ")
                   {$scope}
                 ORDER BY related_score DESC,
-                         (LOWER(COALESCE(t.status, '')) IN ('closed', 'resolved')) ASC,
+                         (" . self::closedStatusSql() . ") ASC,
                          t.created_at DESC
                 LIMIT :rel_limit";
         $binds[':rel_limit'] = max(1, min(100, $limit));
@@ -945,7 +1011,7 @@ class Ticket
         $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'fu';
         $key = ':' . $prefix . '_followup_days';
         $binds[$key] = $this->followupDays();
-        return " AND LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')"
+        return ' AND ' . self::openStatusSql()
             . " AND {$this->followupLastActivitySql()} <= DATE_SUB(NOW(), INTERVAL {$key} DAY) ";
     }
 
@@ -979,7 +1045,7 @@ class Ticket
     /** البلاغ المفتوح لمركز العاجلة: مو مغلق ولا محلول (يشمل المصعّد) */
     private function urgentOpenSql(): string
     {
-        return "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')";
+        return self::openStatusSql();
     }
 
     /**
@@ -1073,7 +1139,7 @@ class Ticket
         $out = ['days' => $days, 'current' => $empty, 'previous' => $empty];
         $binds = [];
         $scope = $this->buildRbacScopeSql($binds, 'rb_perf');
-        $closedStatus = "LOWER(COALESCE(t.status, '')) IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')";
+        $closedStatus = self::closedStatusSql();
         $closedAt = "COALESCE(t.closed_at, t.updated_at, t.created_at)";
         // $days من قائمة بيضاء (7/30) وساعات SLA أعداد صحيحة مقيدة،
         // فتضمينها بالنص آمن ويتفادى تكرار أسماء الربط بالتجميعات.
@@ -2184,7 +2250,9 @@ class Ticket
         $inst  = new self();
         $binds = [];
         $scope = $inst->buildRbacScopeSql($binds, 'rb_co');
-        $inst->db->query("SELECT COUNT(*) AS cnt FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id WHERE t.status = 'Open' {$scope}");
+        // شارة القائمة الجانبية بنفس تعريف اللوحة: كل المفتوح
+        // (Open/In Progress/Escalated) ضمن نطاق المستخدم، مو Open بس
+        $inst->db->query("SELECT COUNT(*) AS cnt FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id WHERE " . self::openStatusSql() . " {$scope}");
         foreach ($binds as $k => $v) {
             $inst->db->bind($k, $v);
         }
@@ -2194,8 +2262,14 @@ class Ticket
 
     public static function countLowStock(): int
     {
+        // نفس تعريف قطع الغيار الموحّد (قرب تخلص بس، بدون النافدة)
+        // وبنفس نطاق المواقع والصلاحية، من مصدره الوحيد SparePart
+        if (class_exists('SparePart') && method_exists('SparePart', 'countLowStock')) {
+            return SparePart::countLowStock();
+        }
         $db = new Database();
-        $db->query("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity <= COALESCE(min_quantity, 0)");
+        $db->query("SELECT COUNT(*) AS cnt FROM spare_parts"
+            . " WHERE COALESCE(quantity, 0) > 0 AND quantity <= COALESCE(min_quantity, 0)");
         $row = $db->single();
         return (int)($row->cnt ?? 0);
     }

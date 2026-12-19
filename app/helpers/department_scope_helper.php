@@ -14,6 +14,10 @@
  *   تخص مسؤول المعامل وحده، ولا يغيّر قسمها/مصدرها هذا الحكم. القسم
  *   والمصدر والمبلّغ لا يُستخدمون إلا لتذكرة بلا مكان.
  * - بقية الأدوار لا تتغير بهذا الملف، وتبقى محكومة بصلاحياتها ونطاق مواقعها.
+ *   استثناء التقارير الرسمية: من ليس مديراً/مشرفاً ولا مسؤول قسم
+ *   (مثل الفني بنطاق own) لا يرى/يعدّل/يحذف إلا تقاريره التي أنشأها،
+ *   فالتقرير القديم بلا منشئ (created_by فارغ) لا يطابق نطاق own أبداً
+ *   ويبقى للمدير/المشرف (ومسؤول قسمه إن كان تقرير قسمه، كالسابق).
  */
 
 if (!function_exists('departmentScopeSection')) {
@@ -416,16 +420,51 @@ if (!function_exists('departmentOfficialReportSections')) {
     }
 }
 
+if (!function_exists('departmentOfficialReportScopeTier')) {
+    /**
+     * مستوى نطاق التقارير الرسمية للمستخدم الحالي:
+     * - all: المدير/المشرف العام، كل التقارير.
+     * - section: مسؤول قاعات/معامل، عزل القسم القائم.
+     * - own: البقية (فني، مدقق، أمين مخزن، دور مخصص...)،
+     *   تقاريرهم التي أنشأوها بس مهما كانت صلاحية reports.create.
+     */
+    function departmentOfficialReportScopeTier(): string
+    {
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+        if ($role === 'super_admin') {
+            $role = 'superadmin';
+        }
+        if (in_array($role, ['manager', 'superadmin'], true)
+            || (function_exists('isManager') && isManager())
+            || (function_exists('isSuperAdmin') && isSuperAdmin())) {
+            return 'all';
+        }
+        if (departmentScopeSection() !== null) {
+            return 'section';
+        }
+        return 'own';
+    }
+}
+
 if (!function_exists('canAccessDepartmentOfficialReport')) {
     function canAccessDepartmentOfficialReport($report): bool
     {
-        $section = departmentScopeSection();
-        if ($section === null) {
+        $tier = departmentOfficialReportScopeTier();
+        if ($tier === 'all') {
             return true;
         }
         if (!$report) {
             return false;
         }
+        if ($tier === 'own') {
+            // created_by فارغ/صفر (تقرير قديم) لا يطابق أي مستخدم
+            $uid = (int)($_SESSION['user_id'] ?? 0);
+            return $uid > 0
+                && (int)(departmentScopeField($report, 'created_by') ?? 0) === $uid;
+        }
+        $section = departmentScopeSection();
         $sections = departmentOfficialReportSections($report);
         if ($sections === [$section]) {
             return true;
@@ -445,14 +484,24 @@ if (!function_exists('departmentOfficialReportScopeSql')) {
         array &$binds = [],
         string $prefix = 'dept_r'
     ): string {
-        $section = departmentScopeSection();
-        if ($section === null) {
+        $tier = departmentOfficialReportScopeTier();
+        if ($tier === 'all') {
             return '';
         }
         if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias)) {
             $alias = 'r';
         }
         $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'dept_r';
+        if ($tier === 'own') {
+            $uid = (int)($_SESSION['user_id'] ?? 0);
+            if ($uid <= 0) {
+                return ' AND 1=0 ';
+            }
+            $uidKey = ':' . $prefix . '_own_uid';
+            $binds[$uidKey] = $uid;
+            return " AND {$alias}.created_by = {$uidKey} ";
+        }
+        $section = departmentScopeSection();
         $jsonList = function (string $column) use ($alias): string {
             return "(COALESCE(TRIM({$alias}.{$column}), '') NOT IN ('', '[]', 'null'))";
         };

@@ -353,9 +353,16 @@ class QrReporter
     public function openTicketsForClassroom(int $classroomId, int $limit = 10): array
     {
         try {
+            if (!class_exists('Ticket') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Ticket.php')) {
+                require_once APPROOT . '/models/Ticket.php';
+            }
+            $openSql = class_exists('Ticket')
+                ? Ticket::openStatusSql()
+                : "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved')";
             $this->db->query("SELECT t.id, t.ticket_no, t.subject, t.status, t.created_at
                               FROM tickets t
-                              WHERE t.status NOT IN ('Closed', 'Resolved')
+                              WHERE {$openSql}
                                 AND (EXISTS (SELECT 1 FROM ticket_places tp
                                              WHERE tp.ticket_id = t.id
                                                AND tp.place_type = 'classroom'

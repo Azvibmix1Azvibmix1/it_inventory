@@ -769,7 +769,16 @@ class AssetsController extends Controller
     requireCan('assets.view', 'dashboard/index');
 
     $userId   = (int)($_SESSION['user_id'] ?? 0);
-    $myAssets = method_exists($this->assetModel, 'getAssetsByUserId') ? $this->assetModel->getAssetsByUserId($userId) : [];
+    $myAssets = [];
+    if ($userId > 0 && method_exists($this->assetModel, 'getAssetsByUserId')) {
+      try {
+        // عهدة المستخدم الحالي بس (assigned_to = هو)، بدون نطاق مواقع
+        $myAssets = (array)$this->assetModel->getAssetsByUserId($userId);
+      } catch (Throwable $e) {
+        error_log('[AssetsController::my_assets] ' . $e->getMessage());
+        $myAssets = [];
+      }
+    }
     $data     = ['assets' => $myAssets];
     $this->view('assets/my_assets', $data);
   }

@@ -112,12 +112,17 @@ class ReportsController extends Controller
             return $inLocation || $isOwn;
         }));
 
-        // إعادة احتساب الإحصائيات بما يتطابق مع الصفوف المصفّاة
+        // إعادة احتساب الإحصائيات بما يتطابق مع الصفوف المصفّاة،
+        // بالتعريف الموحّد ومن الحالة الخام قبل الترجمة:
+        // open يشمل قيد المعالجة والمصعّد، وclosed = محلول/مقفل،
+        // فـopen + closed = total. progress/escalated أجزاء من open.
         $summary = is_array($reportData['summary'] ?? null) ? $reportData['summary'] : [];
         $counts  = [
             'total'       => count($filteredRows),
             'open'        => 0,
+            'progress'    => 0,
             'in_progress' => 0,
+            'escalated'   => 0,
             'resolved'    => 0,
             'closed'      => 0,
             'high'        => 0,
@@ -128,17 +133,36 @@ class ReportsController extends Controller
         ];
 
         foreach ($filteredRows as $r) {
-            $st = mb_strtolower(trim((string)($this->extractField($r, 'status') ?? '')));
-            $pr = mb_strtolower(trim((string)($this->extractField($r, 'priority') ?? '')));
+            $rawStatus = $this->extractField($r, 'status_raw');
+            $st = (string)($rawStatus !== null && trim((string)$rawStatus) !== ''
+                ? $rawStatus : ($this->extractField($r, 'status') ?? ''));
+            $rawPriority = $this->extractField($r, 'priority_raw');
+            $pr = mb_strtolower(trim((string)(
+                $rawPriority !== null && trim((string)$rawPriority) !== ''
+                    ? $rawPriority : ($this->extractField($r, 'priority') ?? ''))));
 
-            if (in_array($st, ['open', 'مفتوحة', 'مفتوح', 'جديدة'], true)) {
-                $counts['open']++;
-            } elseif (in_array($st, ['in_progress', 'in progress', 'قيد المعالجة', 'جاري العمل'], true)) {
-                $counts['in_progress']++;
-            } elseif (in_array($st, ['resolved', 'تم الحل'], true)) {
-                $counts['resolved']++;
-            } elseif (in_array($st, ['closed', 'مغلقة', 'مغلق'], true)) {
+            $bucket = class_exists('Ticket')
+                ? Ticket::statusBucket($st)
+                : (in_array(mb_strtolower(trim($st)), ['closed', 'resolved', 'مقفلة', 'مغلقة', 'انحلّت', 'تم الحل'], true)
+                    ? 'closed'
+                    : (in_array(mb_strtolower(trim($st)), ['in progress', 'in_progress', 'جاري الشغل عليها', 'قيد المعالجة'], true)
+                        ? 'progress' : 'open'));
+            if ($bucket === 'closed') {
                 $counts['closed']++;
+                $canonical = class_exists('Ticket') ? Ticket::normalizeStatus($st) : null;
+                if ($canonical === 'Resolved'
+                    || in_array(mb_strtolower(trim($st)), ['resolved', 'انحلّت', 'تم الحل'], true)) {
+                    $counts['resolved']++;
+                }
+            } else {
+                $counts['open']++;
+                if ($bucket === 'progress') {
+                    $counts['progress']++;
+                    $counts['in_progress']++;
+                }
+                if ($bucket === 'escalated') {
+                    $counts['escalated']++;
+                }
             }
 
             if (in_array($pr, ['high', 'عالية', 'عالي'], true)) {
@@ -146,18 +170,16 @@ class ReportsController extends Controller
             } elseif (in_array($pr, ['urgent', 'critical', 'عاجلة', 'حرجة'], true)) {
                 $counts['urgent']++;
                 $counts['critical']++;
-            } elseif (in_array($pr, ['medium', 'متوسطة', 'متوسط'], true)) {
+            } elseif (in_array($pr, ['medium', 'normal', 'متوسطة', 'متوسط', 'عادية'], true)) {
                 $counts['medium']++;
             } elseif (in_array($pr, ['low', 'منخفضة', 'منخفض'], true)) {
                 $counts['low']++;
             }
         }
 
-        foreach ($counts as $k => $v) {
-            if (array_key_exists($k, $summary)) {
-                $summary[$k] = $v;
-            }
-        }
+        // كل مفاتيح العدّ تتحدث، بما فيها progress (كانت تبقى قديمة
+        // لأن العدّ كان يكتب in_progress والملخص مفتاحه progress)
+        $summary = array_merge($summary, $counts);
 
         $reportData['rows']    = $filteredRows;
         $reportData['summary'] = $summary;

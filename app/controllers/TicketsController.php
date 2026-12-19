@@ -483,7 +483,9 @@ class TicketsController extends Controller
             if ($reasons === []) continue;
 
             $status = trim((string)($candidate->status ?? ''));
-            $isOpen = !in_array(mb_strtolower($status), ['closed', 'resolved'], true);
+            $isOpen = class_exists('Ticket')
+                ? Ticket::isOpenStatus($status)
+                : !in_array(mb_strtolower($status), ['closed', 'resolved'], true);
             if ($isOpen) $score += 5;
 
             $related[] = [

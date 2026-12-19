@@ -234,12 +234,12 @@ class SparePartsController extends Controller
     $stats = ['total' => count($allParts), 'low' => 0, 'out' => 0];
     $alertParts = [];
     foreach ($allParts as $part) {
-      $qty = (int)($part->quantity ?? 0);
-      $min = (int)($part->min_quantity ?? 0);
-      if ($qty <= 0) {
+      // التعريف الموحّد: قرب تخلص = 0 < qty <= min، وخلصت لحالها
+      $bucket = SparePart::stockBucket($part->quantity ?? 0, $part->min_quantity ?? 0);
+      if ($bucket === 'out') {
         $stats['out']++;
         $alertParts[] = $part;
-      } elseif ($qty <= $min) {
+      } elseif ($bucket === 'low') {
         $stats['low']++;
         $alertParts[] = $part;
       }
@@ -286,15 +286,16 @@ class SparePartsController extends Controller
         return false;
       }
 
-      // فلتر الحالة
+      // فلتر الحالة بنفس سلة التعريف الموحّد
+      $bucket = SparePart::stockBucket($qty, $min);
       if ($status === 'attention') {
-        if (!($qty <= 0 || $qty <= $min)) return false;
+        if ($bucket === 'ok') return false;
       } elseif ($status === 'out') {
-        if ($qty > 0) return false;
+        if ($bucket !== 'out') return false;
       } elseif ($status === 'low') {
-        if (!($qty > 0 && $qty <= $min)) return false;
+        if ($bucket !== 'low') return false;
       } elseif ($status === 'ok') {
-        if (!($qty > $min)) return false;
+        if ($bucket !== 'ok') return false;
       }
 
       return true;
@@ -306,11 +307,10 @@ class SparePartsController extends Controller
     $lowStock   = 0;
 
     foreach ($parts as $part) {
-      $qty = (int)($part->quantity ?? 0);
-      $min = (int)($part->min_quantity ?? 0);
-      if ($qty <= 0) {
+      $bucket = SparePart::stockBucket($part->quantity ?? 0, $part->min_quantity ?? 0);
+      if ($bucket === 'out') {
         $outOfStock++;
-      } elseif ($qty <= $min) {
+      } elseif ($bucket === 'low') {
         $lowStock++;
       }
     }

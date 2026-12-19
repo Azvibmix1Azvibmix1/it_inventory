@@ -498,8 +498,8 @@ public function delete($id)
       SELECT
         COUNT(*) AS total_items,
         COALESCE(SUM(quantity), 0) AS total_qty,
-        COALESCE(SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END), 0) AS out_count,
-        COALESCE(SUM(CASE WHEN quantity > 0 AND quantity <= min_quantity THEN 1 ELSE 0 END), 0) AS low_count
+        COALESCE(SUM(CASE WHEN " . self::outOfStockSql() . " THEN 1 ELSE 0 END), 0) AS out_count,
+        COALESCE(SUM(CASE WHEN " . self::lowStockSql() . " THEN 1 ELSE 0 END), 0) AS low_count
       FROM spare_parts
       WHERE location_id = :loc
     ");
@@ -2110,10 +2110,112 @@ public function getMovementsDetailed(int $sparePartId): array
     }
   }
 
+  /**
+   * التعريف الموحّد الوحيد لمخزون قطع الغيار بكل الموقع:
+   * «قرب تخلص» (low) = فيه كمية بس وصلت حد التنبيه أو أقل
+   * (0 < qty <= min)، و«خلصت» (out) = qty <= 0 لحالها.
+   * النافدة ما تنحسب قرب تخلص أبداً، فالشارة واللوحة وصفحة
+   * القطع والجرس ولوحة الإدارة كلها تمر من هنا.
+   */
+  public static function isLowStock($quantity, $minQuantity): bool
+  {
+    $qty = (int)$quantity;
+    return $qty > 0 && $qty <= (int)$minQuantity;
+  }
+
+  public static function isOutOfStock($quantity): bool
+  {
+    return (int)$quantity <= 0;
+  }
+
+  /** سلة القطعة: out | low | ok */
+  public static function stockBucket($quantity, $minQuantity): string
+  {
+    if (self::isOutOfStock($quantity)) return 'out';
+    return self::isLowStock($quantity, $minQuantity) ? 'low' : 'ok';
+  }
+
+  /** عمود كمية آمن للتضمين بنص SQL (اسم أو alias.اسم بس) */
+  private static function stockSqlColumn(string $column, string $fallback): string
+  {
+    return preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/', $column) === 1
+      ? $column : $fallback;
+  }
+
+  /** شرط SQL «قرب تخلص» بدون AND بادئة */
+  public static function lowStockSql(string $qtyColumn = 'quantity', string $minColumn = 'min_quantity'): string
+  {
+    $qty = self::stockSqlColumn($qtyColumn, 'quantity');
+    $min = self::stockSqlColumn($minColumn, 'min_quantity');
+    return "(COALESCE({$qty}, 0) > 0 AND {$qty} <= COALESCE({$min}, 0))";
+  }
+
+  /** شرط SQL «خلصت» بدون AND بادئة */
+  public static function outOfStockSql(string $qtyColumn = 'quantity'): string
+  {
+    $qty = self::stockSqlColumn($qtyColumn, 'quantity');
+    return "(COALESCE({$qty}, 0) <= 0)";
+  }
+
+  /**
+   * نطاق مواقع القطع بنفس قاعدة صفحة القطع واللوحة بالضبط:
+   * مواقع محددة = مواقعها + القطع بلا موقع؛ الكل أو «عهدتي فقط»
+   * ([]) = بلا قصر. يرجع شرط SQL يبدأ بـ AND أو فاضي، والروابط بـ$binds.
+   * $forDigest لملخص البريد يبقى شاملاً مثل تنبيهات الجرس.
+   */
+  public static function locationScopeSql(array &$binds, string $prefix = 'sp_scope', bool $forDigest = false, string $column = 'location_id'): string
+  {
+    if ($forDigest || !function_exists('getAllowedLocationIds')) {
+      return '';
+    }
+    $allowed = getAllowedLocationIds();
+    if (!is_array($allowed) || $allowed === []) {
+      return '';
+    }
+    $clean = array_values(array_unique(array_filter(
+      array_map('intval', $allowed), fn($v) => $v > 0
+    )));
+    if ($clean === []) {
+      return '';
+    }
+    $col = self::stockSqlColumn($column, 'location_id');
+    $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'sp_scope';
+    $holders = [];
+    foreach ($clean as $i => $locId) {
+      $key = ':' . $prefix . '_' . $i;
+      $holders[] = $key;
+      $binds[$key] = $locId;
+    }
+    return " AND (COALESCE({$col}, 0) = 0 OR {$col} IN (" . implode(', ', $holders) . ')) ';
+  }
+
+  /** هل المستخدم الحالي عنده عرض قطع الغيار؟ (بلا جلسة = بلا قصر) */
+  public static function currentUserCanView(): bool
+  {
+    if (empty($_SESSION['user_id']) || !function_exists('can')) {
+      return true;
+    }
+    return (bool)can('spare_parts.view');
+  }
+
+  /**
+   * عدد شارة القائمة الجانبية: «قرب تخلص» بس (النافدة برا)،
+   * ضمن نطاق مواقع المستخدم وبصلاحية spare_parts.view،
+   * فيطابق رقم اللوحة وصفحة القطع لنفس المستخدم.
+   */
   public static function countLowStock(): int
   {
+    if (!self::currentUserCanView()) {
+      return 0;
+    }
+    $binds = [];
+    $scope = self::locationScopeSql($binds, 'sp_badge');
     $db = new Database();
-    $db->query("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity <= COALESCE(min_quantity, 0)");
+    $db->query("SELECT COUNT(*) AS cnt FROM spare_parts WHERE "
+      . self::lowStockSql() . $scope);
+    foreach ($binds as $k => $v) {
+      $db->bind($k, $v);
+    }
     $row = $db->single();
     return (int)($row->cnt ?? 0);
   }

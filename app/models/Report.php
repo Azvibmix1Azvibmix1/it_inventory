@@ -77,8 +77,18 @@ class Report
         $locNameCol  = $this->pickCol('locations', ['name_ar', 'name', 'title']);
         $userNameCol = $this->pickCol('users', ['name', 'username']);
 
+        $ticketColsEarly = $this->getColumns('tickets');
+        $ownerSelect = [];
+        foreach (['created_by', 'assigned_to', 'requested_for_user_id'] as $ownerCol) {
+            $ownerSelect[] = in_array($ownerCol, $ticketColsEarly, true)
+                ? "t.`{$ownerCol}` AS {$ownerCol}" : "NULL AS {$ownerCol}";
+        }
+
         $select = [
             "t.id AS id",
+            $locCol ? "t.`{$locCol}` AS location_id" : "NULL AS location_id",
+            $statusCol ? "t.`{$statusCol}` AS status_raw" : "'' AS status_raw",
+            $prioCol ? "t.`{$prioCol}` AS priority_raw" : "'' AS priority_raw",
             $titleCol  ? "t.`{$titleCol}` AS subject"   : "'-' AS subject",
             $statusCol ? "t.`{$statusCol}` AS status"   : "'-' AS status",
             $prioCol   ? "t.`{$prioCol}` AS priority"   : "'normal' AS priority",
@@ -86,6 +96,7 @@ class Report
             ($locCol && $locNameCol)   ? "COALESCE(l.`{$locNameCol}`, 'مو محدد') AS location_name" : "'مو محدد' AS location_name",
             ($userCol && $userNameCol) ? "COALESCE(u.`{$userNameCol}`, 'مو معروف') AS creator_name" : "'مو معروف' AS creator_name",
         ];
+        $select = array_merge($select, $ownerSelect);
 
         $joins = [];
         if ($locCol && $locNameCol) {
@@ -103,8 +114,39 @@ class Report
             $params[':location_id'] = (int)$f['location_id'];
         }
         if (!empty($f['status']) && $statusCol) {
-            $where[] = "t.`{$statusCol}` = :status";
-            $params[':status'] = $f['status'];
+            // فلتر الحالة بالصيغ الرسمية ومرادفاتها المخزنة، مو مطابقة
+            // حرفية تخلي in_progress ما يطابق In Progress أبداً.
+            // «مقفلة/انحلّت» بالواجهة تعني Resolved + Closed معاً.
+            $filterKey = mb_strtolower(trim((string)$f['status']));
+            $variants = null;
+            if (class_exists('Ticket')) {
+                if ($filterKey === 'closed') {
+                    $variants = array_merge(
+                        Ticket::statusVariants('Resolved'),
+                        Ticket::statusVariants('Closed')
+                    );
+                } elseif ($filterKey === 'progress') {
+                    $variants = Ticket::statusVariants('In Progress');
+                } else {
+                    $canonical = Ticket::normalizeStatus($filterKey);
+                    $variants = $canonical !== null
+                        ? Ticket::statusVariants($canonical) : null;
+                }
+            }
+            if ($variants !== null && $variants !== []) {
+                $holders = [];
+                foreach (array_values(array_unique($variants)) as $i => $variant) {
+                    $key = ':status_' . $i;
+                    $holders[] = $key;
+                    $params[$key] = $variant;
+                }
+                $where[] = "LOWER(TRIM(COALESCE(t.`{$statusCol}`, ''))) IN ("
+                    . implode(', ', array_map(
+                        fn($h) => 'LOWER(' . $h . ')', $holders)) . ')';
+            } else {
+                $where[] = "t.`{$statusCol}` = :status";
+                $params[':status'] = $f['status'];
+            }
         }
         if (!empty($f['priority']) && $prioCol) {
             $where[] = "t.`{$prioCol}` = :priority";
@@ -158,20 +200,27 @@ class Report
             $rows = [];
         }
 
-        $total    = count($rows);
-        $open     = 0;
-        $progress = 0;
-        $closed   = 0;
+        $total     = count($rows);
+        $open      = 0;
+        $progress  = 0;
+        $escalated = 0;
+        $closed    = 0;
         $formattedRows = [];
 
         foreach ($rows as $r) {
-            $st = mb_strtolower(trim((string)($r->status ?? '')));
-            if (in_array($st, ['open', 'new', 'pending', 'مفتوحة', 'جديدة'], true)) {
-                $open++;
-            } elseif (in_array($st, ['in_progress', 'processing', 'قيد المعالجة', 'جاري العمل'], true)) {
-                $progress++;
-            } else {
+            // التعريف الموحّد: open يشمل Open وقيد المعالجة والمصعّد،
+            // وclosed = محلول/مقفل، فـopen + closed = total دايماً.
+            // progress/escalated أجزاء من open للعرض، مو سلال منفصلة.
+            $bucket = class_exists('Ticket')
+                ? Ticket::statusBucket($r->status ?? '')
+                : (in_array(mb_strtolower(trim((string)($r->status ?? ''))),
+                    ['closed', 'resolved'], true) ? 'closed' : 'open');
+            if ($bucket === 'closed') {
                 $closed++;
+            } else {
+                $open++;
+                if ($bucket === 'progress') $progress++;
+                if ($bucket === 'escalated') $escalated++;
             }
 
             $formattedRows[] = [
@@ -182,15 +231,27 @@ class Report
                 'priority' => $this->translatePriority((string)($r->priority ?? '')),
                 'status'   => $this->translateStatus((string)($r->status ?? '')),
                 'date'     => !empty($r->created_at) ? date('Y-m-d', strtotime((string)$r->created_at)) : '-',
+                // خام للفلترة وإعادة العدّ بالنطاق: الحالة/الأولوية قبل
+                // الترجمة ومعرّفات الموقع والمالكين، عشان ما يضيع العدّ
+                // بين «In Progress» و«جاري الشغل عليها» مثل قبل
+                'status_raw'              => (string)($r->status_raw ?? ($r->status ?? '')),
+                'priority_raw'            => (string)($r->priority_raw ?? ($r->priority ?? '')),
+                'location_id'             => isset($r->location_id) ? (int)$r->location_id : null,
+                'created_by'              => isset($r->created_by) ? (int)$r->created_by : null,
+                'assigned_to'             => isset($r->assigned_to) ? (int)$r->assigned_to : null,
+                'requested_for_user_id'   => isset($r->requested_for_user_id)
+                    ? (int)$r->requested_for_user_id : null,
             ];
         }
 
         return [
             'summary' => [
-                'total'    => $total,
-                'open'     => $open,
-                'progress' => $progress,
-                'closed'   => $closed,
+                'total'       => $total,
+                'open'        => $open,
+                'progress'    => $progress,
+                'in_progress' => $progress,
+                'escalated'   => $escalated,
+                'closed'      => $closed,
             ],
             'rows' => $formattedRows,
         ];
@@ -198,16 +259,22 @@ class Report
 
     private function translateStatus(string $st): string
     {
+        $canonical = class_exists('Ticket') ? Ticket::normalizeStatus($st) : null;
         $map = [
-            'open'        => 'مفتوحة',
-            'new'         => 'جديدة',
-            'pending'     => 'ينتظر',
-            'in_progress' => 'جاري الشغل عليها',
-            'resolved'    => 'انحلّت',
-            'closed'      => 'مقفلة',
+            'Open'        => 'مفتوحة',
+            'In Progress' => 'جاري الشغل عليها',
+            'Escalated'   => 'مصعّد لقسم ثاني',
+            'Resolved'    => 'انحلّت',
+            'Closed'      => 'مقفلة',
         ];
+        if ($canonical !== null && isset($map[$canonical])) {
+            return $map[$canonical];
+        }
         $key = mb_strtolower(trim($st));
-        return $map[$key] ?? ($st !== '' ? $st : '-');
+        if ($key === 'pending') {
+            return 'ينتظر';
+        }
+        return $st !== '' ? $st : '-';
     }
 
     private function translatePriority(string $p): string
@@ -218,6 +285,7 @@ class Report
             'normal' => 'عادية',
             'high'   => 'عالية',
             'urgent' => 'عاجلة',
+            'critical' => 'حرجة',
         ];
         $key = mb_strtolower(trim($p));
         return $map[$key] ?? ($p !== '' ? $p : 'عادية');
