@@ -125,6 +125,7 @@ $followupF = !empty($filters['followup']);
 $followupDays = (int)($data['followup_days'] ?? 3);
 $followupCount = (int)($data['followup_count'] ?? 0);
 $urgentF = (string)($filters['urgent'] ?? '');
+$sourceF = (string)($filters['source'] ?? '');
 $urgentCounts = is_array($data['urgent_counts'] ?? null) ? $data['urgent_counts'] : [];
 $previewUrl = url('tickets/preview');
 $performance = is_array($data['performance'] ?? null) ? $data['performance'] : null;
@@ -195,7 +196,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           'q' => $q, 'status' => $status, 'priority' => $priority, 'team' => $team,
           'assigned_to' => $assTo, 'place_type' => $placeTypeF,
           'lab_id' => $labIdF ?: '', 'classroom_id' => $roomIdF ?: '',
-          'followup' => $followupF ? '1' : '', 'urgent' => $urgentF,
+          'followup' => $followupF ? '1' : '', 'urgent' => $urgentF, 'source' => $sourceF,
         ], fn($v) => $v !== '' && $v !== '0');
         $printListLabel = t('tickets_print_list');
         if ($printListLabel === 'tickets_print_list') $printListLabel = 'اطبع كل البلاغات';

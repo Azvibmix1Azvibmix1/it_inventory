@@ -4429,9 +4429,37 @@ body.print-landscape {
   /* البلاغات: الجدول بالطباعة بدل البطاقات (زر الطباعة يجيب الكل) */
   #ticketsCardsWrap, .tickets-view-toggle { display: none !important; }
   body #ticketsTableWrap, body #ticketsTableWrap[hidden] { display: block !important; }
-  /* مربعات اختيار داخل جدول هي بيانات (مصفوفة صلاحيات) فتبقى */
+  /* مربعات اختيار داخل جدول هي بيانات (مصفوفة صلاحيات) فتبقى:
+     الحاوية والعنوان بعد، مو المربع بس — عنوان الصلاحية «الخاصة»
+     هو label داخل td وكان يختفي بقاعدة form label فوق */
+  td .form-check, th .form-check {
+    display: inline-flex !important;
+  }
   td input[type="checkbox"], th input[type="checkbox"] {
     display: inline-block !important;
+  }
+  td label.special-perm-item, form label.special-perm-item {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+    background: #EEF2F7 !important;
+    color: #111827 !important;
+    border: 1px solid #D7DDE6;
+    border-radius: 8px;
+    padding: 2px 8px !important;
+    white-space: normal !important;
+  }
+  /* ملاحظة بند الجولة المكتوبة تبقى بالطباعة كنص، والفاضية تختفي */
+  input.insp-item-notes:not(:placeholder-shown) {
+    display: block !important;
+    width: 100% !important;
+    border: 0 !important;
+    border-inline-start: 3px solid #B9C4D4 !important;
+    background: #F3F6FA !important;
+    color: #111827 !important;
+    padding: 4px 8px !important;
+    margin-top: 6px !important;
+    font-size: 10pt !important;
   }
   /* حالة بند الجولة المختارة تبقى ظاهرة كنص مؤطر */
   .btn-check:checked + label.btn {

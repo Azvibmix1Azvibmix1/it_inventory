@@ -27,18 +27,6 @@ class MgmtController extends Controller
         }
         $this->securityHeaders();
 
-        // حد معدل على العنوان: التحديث كل 5 دقائق = 12/ساعة،
-        // والحد أوسع من كذا للاستخدام الطبيعي ويوقف التخمين الآلي
-        if (function_exists('rateLimitHit')) {
-            $ip = function_exists('rateLimitClientIp') ? rateLimitClientIp() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
-            $rate = rateLimitHit('mgmt_link', 'ip:' . $ip, 120, 3600);
-            if (empty($rate['allowed'])) {
-                header('Retry-After: ' . max(1, (int)($rate['retry_after'] ?? 60)));
-                $this->plain404(429);
-                return;
-            }
-        }
-
         $settings = [];
         try {
             $settings = (new Setting())->all();
@@ -51,6 +39,21 @@ class MgmtController extends Controller
             && $storedHash !== ''
             && preg_match('/^[A-Za-z0-9_-]{32,128}$/', $token) === 1
             && hash_equals($storedHash, hash('sha256', $token));
+        // حد المعدل بعد فحص الرمز: الرابط الصحيح حدّه واسع لأن
+        // موظفي الجامعة يطلعون من IP واحد مشترك وكل تبويب يحدّث
+        // 12 مرة/ساعة، والتخمين برمز غلط حدّه صارم لحاله فما
+        // يخنق الرابط الصحيح ولا العكس.
+        if (function_exists('rateLimitHit')) {
+            $ip = function_exists('rateLimitClientIp') ? rateLimitClientIp() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            $rate = $tokenOk
+                ? rateLimitHit('mgmt_link_valid', 'ip:' . $ip, 1200, 3600)
+                : rateLimitHit('mgmt_link_invalid', 'ip:' . $ip, 60, 3600);
+            if (empty($rate['allowed'])) {
+                header('Retry-After: ' . max(1, (int)($rate['retry_after'] ?? 60)));
+                $this->plain404(429);
+                return;
+            }
+        }
         if (!$tokenOk) {
             $this->plain404(404);
             return;
@@ -84,7 +87,7 @@ class MgmtController extends Controller
             'org_name' => $orgName,
             'logo_url' => $logoUrl,
             'lang_url' => $langUrl,
-            'updated_at' => date('Y-m-d H:i'),
+            'updated_at' => (new DateTimeImmutable('now', new DateTimeZone('Asia/Riyadh')))->format('Y-m-d H:i'),
             'stats' => $stats,
         ]);
     }
@@ -204,6 +207,9 @@ class MgmtController extends Controller
         $otherOverdue = 0;
         foreach ($deptRows as $row) {
             $code = mb_strtolower(trim((string)($row->team ?? '')));
+            if ((int)$row->open_cnt === 0 && (int)$row->overdue_cnt === 0) {
+                continue; // قسم 0/0 ما يفيد الإدارة، نخفيه
+            }
             if (isset($deptLabels[$code])) {
                 $departments[] = [
                     'label' => $deptLabels[$code],
@@ -257,6 +263,10 @@ class MgmtController extends Controller
             );
         }
 
+        // «اليوم» بتوقيت الرياض، مو توقيت خادم قاعدة البيانات
+        // (الاستضافة ممكن تكون UTC فتتأخر الحجوزات 3 ساعات)
+        $todayRiyadh = (new DateTimeImmutable('now', new DateTimeZone('Asia/Riyadh')))->format('Y-m-d');
+
         return [
             'labs' => $this->scalar("SELECT COUNT(*) AS cnt FROM labs"),
             'classrooms' => $this->scalar("SELECT COUNT(*) AS cnt FROM classrooms"),
@@ -278,9 +288,9 @@ class MgmtController extends Controller
                 'building' => (string)($r->building ?? ''),
                 'count' => (int)($r->cnt ?? 0),
             ], $topPlaces),
-            'bookings_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = CURDATE() AND status = 'confirmed'"),
-            'bookings_labs_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = CURDATE() AND status = 'confirmed' AND place_type = 'lab'"),
-            'bookings_rooms_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = CURDATE() AND status = 'confirmed' AND place_type = 'classroom'"),
+            'bookings_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed'", [':today' => $todayRiyadh]),
+            'bookings_labs_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'lab'", [':today' => $todayRiyadh]),
+            'bookings_rooms_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'classroom'", [':today' => $todayRiyadh]),
             'spare_low' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity > 0 AND quantity <= COALESCE(min_quantity, 0)"),
             'spare_out' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity <= 0"),
         ];

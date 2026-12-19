@@ -167,7 +167,7 @@ $statusBtn = [
             </label>
           <?php endforeach; ?>
         </div>
-        <input type="text" class="form-control mt-2" name="items[<?= (int)$item->id ?>][notes]"
+        <input type="text" class="form-control mt-2 insp-item-notes" name="items[<?= (int)$item->id ?>][notes]"
                value="<?= $h($item->notes ?? '') ?>"
                placeholder="<?= $h(t('inspections_item_notes_placeholder')) ?>"
                <?= $itemLocked ? 'disabled' : '' ?>>
