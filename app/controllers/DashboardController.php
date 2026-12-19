@@ -207,13 +207,14 @@ class DashboardController extends Controller
       return $stats;
     }
 
-    // «مفتوح» بنفس تعريف مركز العاجلة وفلتر القائمة: مو مغلق ولا
-    // محلول (يشمل المصعّد)، مو قائمة حالات مفتوحة منفصلة.
-    $closedStatuses = ['closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول'];
+    // «مفتوح» بالتعريف الموحّد من نموذج البلاغات: مو محلول ولا
+    // مقفل بصيغهما، فيشمل المصعّد وقيد المعالجة مثل الشارة والتقرير.
     $now = time();
     foreach ($tickets as $ticket) {
-      $status = mb_strtolower(trim((string)($ticket->status ?? '')));
-      $isOpen = !in_array($status, $closedStatuses, true);
+      $isOpen = class_exists('Ticket')
+        ? Ticket::isOpenStatus($ticket->status ?? '')
+        : !in_array(mb_strtolower(trim((string)($ticket->status ?? ''))),
+            ['closed', 'resolved'], true);
       $assignedTo = (int)($ticket->assigned_to ?? 0);
       $mine = $assignedTo > 0 && $assignedTo === $this->uid;
       $createdByMe = (int)($ticket->created_by ?? 0) === $this->uid
@@ -540,12 +541,15 @@ class DashboardController extends Controller
     }
     $stats = ['total' => count($parts), 'low' => 0, 'out' => 0];
     foreach ($parts as $part) {
-      $qty = (int)($part->quantity ?? 0);
-      // نفس تعريف النموذج: الكمية وصلت حد التنبيه أو أقل
-      if ($qty <= (int)($part->min_quantity ?? 0)) {
+      // التعريف الموحّد: قرب تخلص = 0 < qty <= min، وخلصت = qty <= 0
+      // لحالها (ما تنحسب بالاثنين)، فيطابق الشارة وصفحة القطع
+      $bucket = class_exists('SparePart')
+        ? SparePart::stockBucket($part->quantity ?? 0, $part->min_quantity ?? 0)
+        : (((int)($part->quantity ?? 0) <= 0) ? 'out'
+          : (((int)($part->quantity ?? 0) <= (int)($part->min_quantity ?? 0)) ? 'low' : 'ok'));
+      if ($bucket === 'low') {
         $stats['low']++;
-      }
-      if ($qty <= 0) {
+      } elseif ($bucket === 'out') {
         $stats['out']++;
       }
     }
@@ -811,9 +815,13 @@ class DashboardController extends Controller
           ['count' => $labs['old_devices'], 'percent' => $labs['old_share']],
           $u('labs/index'));
       }
+      if ($parts !== null && $parts['out'] > 0) {
+        $alerts[] = $this->alert('danger', 'bi-tools', 'dash_alert_out_of_stock',
+          ['count' => $parts['out']], $u('spareParts/index', ['status' => 'out']));
+      }
       if ($parts !== null && $parts['low'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-tools', 'dash_alert_low_stock',
-          ['count' => $parts['low']], $u('spareParts/index'));
+          ['count' => $parts['low']], $u('spareParts/index', ['status' => 'low']));
       }
       $tourAlerts();
       if ($this->can('tickets.create')) {
@@ -980,15 +988,18 @@ class DashboardController extends Controller
         $kpis[] = $this->kpi('dash_kpi_parts', $parts['total'], 'bi-tools', 'primary',
           $u('spareParts/index'));
         $kpis[] = $this->kpi('dash_kpi_low_stock', $parts['low'], 'bi-exclamation-triangle',
-          $parts['low'] > 0 ? 'warning' : 'success', $u('spareParts/index'),
-          'dash_sub_out_of_stock', ['count' => $parts['out']]);
+          $parts['low'] > 0 ? 'warning' : 'success',
+          $u('spareParts/index', ['status' => 'low']),
+          // النافدة منفصلة عن قرب تخلص، مو «منها»
+          'dash_alert_out_of_stock', ['count' => $parts['out']]);
       }
       if ($parts !== null && $parts['out'] > 0) {
         $alerts[] = $this->alert('danger', 'bi-tools', 'dash_alert_out_of_stock',
-          ['count' => $parts['out']], $u('spareParts/index'));
-      } elseif ($parts !== null && $parts['low'] > 0) {
+          ['count' => $parts['out']], $u('spareParts/index', ['status' => 'out']));
+      }
+      if ($parts !== null && $parts['low'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-tools', 'dash_alert_low_stock',
-          ['count' => $parts['low']], $u('spareParts/index'));
+          ['count' => $parts['low']], $u('spareParts/index', ['status' => 'low']));
       }
       if ($this->can('assets.create')) {
         $actions[] = $this->action('dash_action_add_asset', 'bi-plus-lg', $u('assets/add'), true);
@@ -1049,11 +1060,17 @@ class DashboardController extends Controller
       }
       if ($parts !== null) {
         $kpis[] = $this->kpi('dash_kpi_low_stock', $parts['low'], 'bi-exclamation-triangle',
-          $parts['low'] > 0 ? 'warning' : 'success', $u('spareParts/index'));
+          $parts['low'] > 0 ? 'warning' : 'success',
+          $u('spareParts/index', ['status' => 'low']),
+          'dash_alert_out_of_stock', ['count' => $parts['out']]);
+      }
+      if ($parts !== null && $parts['out'] > 0) {
+        $alerts[] = $this->alert('danger', 'bi-tools', 'dash_alert_out_of_stock',
+          ['count' => $parts['out']], $u('spareParts/index', ['status' => 'out']));
       }
       if ($parts !== null && $parts['low'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-tools', 'dash_alert_low_stock',
-          ['count' => $parts['low']], $u('spareParts/index'));
+          ['count' => $parts['low']], $u('spareParts/index', ['status' => 'low']));
       }
       if ($this->can('assets.view')) {
         $actions[] = $this->action('nav.assets', 'bi-pc-display', $u('assets/index'));

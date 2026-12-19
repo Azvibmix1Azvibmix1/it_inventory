@@ -89,7 +89,8 @@ class BookingsController extends Controller
 
     /**
      * نفس قاعدة صفحة المستفيدين (BeneficiariesController): مسؤول
-     * القاعات، المدير/المشرف، أو users.view — والمحاضر مستثنى.
+     * القاعات، المدير/المشرف، أو users.edit (مو users.view وحدها)
+     * — والمحاضر مستثنى.
      * مسؤول المعامل ما يشوف المستفيدين، فما تنحل له أسماؤهم هنا بعد.
      */
     private function canViewBeneficiaries(): bool
@@ -98,7 +99,7 @@ class BookingsController extends Controller
             return false;
         }
         if ($this->isManagerOrSuper()
-            || (function_exists('can') && can('users.view'))) {
+            || (function_exists('can') && can('users.edit'))) {
             return true;
         }
         if (function_exists('departmentScopeSection')

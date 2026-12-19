@@ -14,7 +14,8 @@ if (!function_exists('helpGate')) {
      */
     function helpGate(array $def): bool
     {
-        // بوابة المستفيدين الخاصة: مسؤول قاعات/مدير/مشرف/users.view
+        // بوابة المستفيدين الخاصة: مسؤول قاعات/مدير/مشرف/users.edit
+        // (users.view وحدها ما تكفي: المدقق ما يشوف أرقام المستفيدين)
         // بس (الفني عنده tickets.view+classrooms.edit وما يدخلها)
         if (($def['gate'] ?? '') === 'beneficiaries') {
             if (function_exists('isLecturer') && isLecturer()) {
@@ -22,7 +23,7 @@ if (!function_exists('helpGate')) {
             }
             if ((function_exists('isSuperAdmin') && isSuperAdmin())
                 || (function_exists('isManager') && isManager())
-                || (function_exists('can') && can('users.view'))) {
+                || (function_exists('can') && can('users.edit'))) {
                 return true;
             }
             if (function_exists('departmentScopeSection')

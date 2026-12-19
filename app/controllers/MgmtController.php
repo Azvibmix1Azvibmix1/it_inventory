@@ -150,7 +150,18 @@ class MgmtController extends Controller
 
     private function aggregates(array $settings, string $lang): array
     {
-        $openSql = "LOWER(COALESCE(status, '')) NOT IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')";
+        // نفس التعريفات الموحّدة بالموقع كله: مفتوح = مو محلول/مقفل
+        // (يشمل المصعّد)، وقرب تخلص = 0 < qty <= min وخلصت لحالها.
+        // لوحة الإدارة مجمعة بلا مستخدم، فبلا نطاق مواقع عمداً.
+        $openSql = class_exists('Ticket')
+            ? Ticket::openStatusSql('status')
+            : "LOWER(COALESCE(status, '')) NOT IN ('closed', 'resolved')";
+        $spareLowSql = class_exists('SparePart')
+            ? SparePart::lowStockSql()
+            : '(COALESCE(quantity, 0) > 0 AND quantity <= COALESCE(min_quantity, 0))';
+        $spareOutSql = class_exists('SparePart')
+            ? SparePart::outOfStockSql()
+            : '(COALESCE(quantity, 0) <= 0)';
         $sla = [
             'critical' => max(1, (int)($settings['sla_hours_critical'] ?? 4)),
             'high' => max(1, (int)($settings['sla_hours_high'] ?? ($settings['sla_hours'] ?? 24))),
@@ -291,8 +302,8 @@ class MgmtController extends Controller
             'bookings_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed'", [':today' => $todayRiyadh]),
             'bookings_labs_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'lab'", [':today' => $todayRiyadh]),
             'bookings_rooms_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'classroom'", [':today' => $todayRiyadh]),
-            'spare_low' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity > 0 AND quantity <= COALESCE(min_quantity, 0)"),
-            'spare_out' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE quantity <= 0"),
+            'spare_low' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE {$spareLowSql}"),
+            'spare_out' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE {$spareOutSql}"),
         ];
     }
 }

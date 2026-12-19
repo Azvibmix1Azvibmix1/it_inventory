@@ -493,11 +493,21 @@ class InspectionTour
         if ($placeId <= 0 || trim($subject) === '') {
             return 0;
         }
+        if (!class_exists('Ticket') && defined('APPROOT')
+            && is_file(APPROOT . '/models/Ticket.php')) {
+            require_once APPROOT . '/models/Ticket.php';
+        }
+        $openSql = class_exists('Ticket')
+            ? Ticket::openStatusSql()
+            : "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved')";
+        $openSqlLegacy = class_exists('Ticket')
+            ? Ticket::openStatusSql('status')
+            : "LOWER(COALESCE(status, '')) NOT IN ('closed', 'resolved')";
         try {
             $this->db->query("SELECT t.id FROM tickets t
                               INNER JOIN ticket_places tp
                                 ON tp.ticket_id = t.id AND tp.place_type = :place_type AND tp.place_id = :place_id
-                              WHERE t.status NOT IN ('Closed', 'Resolved')
+                              WHERE {$openSql}
                                 AND LOWER(t.team) = LOWER(:team) AND t.subject = :subject
                               ORDER BY t.id DESC LIMIT 1");
             $this->db->bind(':place_type', $placeType);
@@ -514,7 +524,7 @@ class InspectionTour
         $legacyCol = $placeType === 'lab' ? 'lab_id' : 'classroom_id';
         try {
             $this->db->query("SELECT id FROM tickets
-                              WHERE status NOT IN ('Closed', 'Resolved')
+                              WHERE {$openSqlLegacy}
                                 AND {$legacyCol} = :place_id
                                 AND LOWER(team) = LOWER(:team) AND subject = :subject
                               ORDER BY id DESC LIMIT 1");

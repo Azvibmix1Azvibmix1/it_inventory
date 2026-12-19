@@ -237,8 +237,8 @@ class Location
       SELECT
         COUNT(*) AS items_count,
         COALESCE(SUM(quantity), 0) AS total_qty,
-        COALESCE(SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END), 0) AS zero_count,
-        COALESCE(SUM(CASE WHEN quantity > 0 AND quantity <= COALESCE(min_quantity, 0) THEN 1 ELSE 0 END), 0) AS low_count
+        COALESCE(SUM(CASE WHEN " . (class_exists('SparePart') ? SparePart::outOfStockSql() : '(COALESCE(quantity, 0) <= 0)') . " THEN 1 ELSE 0 END), 0) AS zero_count,
+        COALESCE(SUM(CASE WHEN " . (class_exists('SparePart') ? SparePart::lowStockSql() : '(COALESCE(quantity, 0) > 0 AND quantity <= COALESCE(min_quantity, 0))') . " THEN 1 ELSE 0 END), 0) AS low_count
       FROM spare_parts
       WHERE location_id = :loc
     ");

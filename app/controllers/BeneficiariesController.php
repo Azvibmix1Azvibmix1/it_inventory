@@ -16,8 +16,9 @@ class BeneficiariesController extends Controller
     /**
      * أرقام/بريد المستفيدين لجهات محددة بس: مسؤول القاعات
      * (بلاغات الباركود شغله)، المدير/المشرف، أو من عنده
-     * users.view. الفني عنده tickets.view + classrooms.edit
-     * ونطاقه own، فما يشوف القائمة ولا الأرقام، والمحاضر مستثنى.
+     * users.edit (قدرة إدارية). users.view وحدها ما تكفي
+     * (المدقق يشوف الحسابات، مو أرقام المستفيدين)، والفني
+     * نطاقه own فما يشوف القائمة ولا الأرقام، والمحاضر مستثنى.
      */
     private function canViewBeneficiaries(): bool
     {
@@ -26,7 +27,7 @@ class BeneficiariesController extends Controller
         }
         if ((function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('isManager') && isManager())
-            || (function_exists('can') && can('users.view'))) {
+            || (function_exists('can') && can('users.edit'))) {
             return true;
         }
         if (function_exists('departmentScopeSection')
@@ -49,7 +50,7 @@ class BeneficiariesController extends Controller
         $ok = $this->canViewBeneficiaries();
         if (!$ok) {
             if (function_exists('requireCan')) {
-                requireCan('users.view', 'dashboard/index');
+                requireCan('users.edit', 'dashboard/index');
             }
             redirect(url('dashboard/index'));
             exit;

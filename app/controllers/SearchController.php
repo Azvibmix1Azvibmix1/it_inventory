@@ -9,6 +9,12 @@ if (!class_exists('DeviceSpec') && defined('APPROOT') && is_file(APPROOT . '/mod
 if (!function_exists('featureLicensesEnabled') && defined('APPROOT') && is_file(APPROOT . '/helpers/feature_flags_helper.php')) {
     require_once APPROOT . '/helpers/feature_flags_helper.php';
 }
+if (!class_exists('Lab') && defined('APPROOT') && is_file(APPROOT . '/models/Lab.php')) {
+    require_once APPROOT . '/models/Lab.php';
+}
+if (!class_exists('Classroom') && defined('APPROOT') && is_file(APPROOT . '/models/Classroom.php')) {
+    require_once APPROOT . '/models/Classroom.php';
+}
 
 class SearchController extends Controller
 {
@@ -57,7 +63,32 @@ class SearchController extends Controller
             }
         }
 
-        // 3) قطع الغيار
+        // 3) المعامل (labs.view بس، وبنفس نطاق مواقع صفحة المعامل:
+        // مسؤول القاعات ما يشوفها، والمحاضر يشوفها مثل صفحتها)
+        if ($canCheck('labs.view')) {
+            $labs = $this->searchLabs($q);
+            if (!empty($labs)) {
+                $groups[] = [
+                    'title' => function_exists('t') ? t('labs_title') : 'المعامل',
+                    'icon' => 'bi-pc-display-horizontal',
+                    'items' => $labs,
+                ];
+            }
+        }
+
+        // 4) القاعات الدراسية (classrooms.view بس، وبنفس نطاق صفحة القاعات)
+        if ($canCheck('classrooms.view')) {
+            $classrooms = $this->searchClassrooms($q);
+            if (!empty($classrooms)) {
+                $groups[] = [
+                    'title' => function_exists('t') ? t('classrooms_title') : 'القاعات الدراسية',
+                    'icon' => 'bi-door-open',
+                    'items' => $classrooms,
+                ];
+            }
+        }
+
+        // 5) قطع الغيار
         if ($canCheck('spare_parts.view')) {
             $parts = $this->searchSpareParts($q);
             if (!empty($parts)) {
@@ -65,7 +96,7 @@ class SearchController extends Controller
             }
         }
 
-        // 3) التذاكر
+        // 6) البلاغات
         if ($canCheck('tickets.view')) {
             $tickets = $this->searchTickets($q);
             if (!empty($tickets)) {
@@ -73,7 +104,7 @@ class SearchController extends Controller
             }
         }
 
-        // 4) التراخيص
+        // 7) التراخيص
         if (function_exists('featureLicensesEnabled') && featureLicensesEnabled() && $canCheck('licenses.view')) {
             $licenses = $this->searchLicenses($q);
             if (!empty($licenses)) {
@@ -81,7 +112,7 @@ class SearchController extends Controller
             }
         }
 
-        // 5) المواقع
+        // 8) المواقع
         if ($canCheck('locations.view')) {
             $locations = $this->searchLocations($q);
             if (!empty($locations)) {
@@ -89,7 +120,7 @@ class SearchController extends Controller
             }
         }
 
-        // 6) الموظفون
+        // 9) الموظفون
         if ($canCheck('users.view')) {
             $users = $this->searchUsers($q);
             if (!empty($users)) {
@@ -333,6 +364,116 @@ class SearchController extends Controller
                     'subtitle' => $subtitle,
                     'badge' => $total . ' ' . (function_exists('t') ? t('specs_usage_device_word') : 'جهاز'),
                     'url' => url('assets/spec_distribution', ['id' => '']) . (int)$sp->id,
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $items;
+    }
+
+    /**
+     * المعامل بنفس بحث ونطاق صفحة المعامل تماماً: Lab::getAll تبحث
+     * بالاسم والمقر ونوع الجهاز والمعالج، والنطاق من
+     * allowedLocationIdsForCurrentUser (null = الكل ويشمل وضع «عهدتي
+     * فقط» مثل الصفحة، [] = لا شيء، [ids] = مواقع محددة وفروعها
+     * وقاعات/معامل مبنى مصرح به).
+     */
+    private function searchLabs(string $q): array
+    {
+        $items = [];
+        if (!class_exists('Lab')) {
+            return $items;
+        }
+        try {
+            $labModel = new Lab();
+            $allowed = $labModel->allowedLocationIdsForCurrentUser();
+            $rows = array_slice($labModel->getAll($q, '', $allowed), 0, 6);
+            foreach ($rows as $lab) {
+                $devices = max(0, (int)($lab->devices_total ?? 0));
+                $campus = trim((string)($lab->campus ?? ''));
+                $items[] = [
+                    'title' => (string)($lab->name ?? ''),
+                    'subtitle' => $campus,
+                    'badge' => $devices . ' ' . (function_exists('t') ? t('specs_usage_device_word') : 'جهاز'),
+                    'url' => url('labs/show', ['id' => (int)$lab->id]),
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $items;
+    }
+
+    /**
+     * نطاق مواقع القاعات مثل ClassroomsController::allowedLocs بالضبط:
+     * null = الكل (ويشمل وضع «عهدتي فقط» مثل صفحة القاعات) |
+     * [] = لا شيء | [ids] = مواقع محددة وفروعها وقاعات مبنى مصرح به.
+     * فشل قراءة النطاق = إغلاق لا فتح.
+     */
+    private function classroomsAllowedLocs(): ?array
+    {
+        if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
+            return null;
+        }
+        try {
+            $role = function_exists('normalizedUserRole')
+                ? normalizedUserRole()
+                : (function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user'));
+            $scope = (new RolePermission())->getRoleScope((string)$role);
+        } catch (Throwable $e) {
+            return [];
+        }
+        if (($scope['mode'] ?? 'all') !== 'locations') {
+            return null;
+        }
+        $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        if ($allowed === null) {
+            return null;
+        }
+        if ($allowed === []) {
+            return [];
+        }
+        $extra = [];
+        if (class_exists('Classroom')) {
+            try {
+                $extra = (new Classroom())->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+            } catch (Throwable $e) {
+                $extra = [];
+            }
+        }
+        return array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
+    }
+
+    /**
+     * القاعات بنفس بحث ونطاق صفحة القاعات: Classroom::getAll تبحث
+     * بالاسم والمقر والمبنى ونوع العنصر وماركته ورقمه التسلسلي،
+     * والجاهزية بنفس حساب الصفحة (عناصر التجهيز بس).
+     */
+    private function searchClassrooms(string $q): array
+    {
+        $items = [];
+        if (!class_exists('Classroom')) {
+            return $items;
+        }
+        try {
+            $roomModel = new Classroom();
+            $rows = array_slice($roomModel->getAll($q, '', $this->classroomsAllowedLocs()), 0, 6);
+            foreach ($rows as $room) {
+                $parts = array_values(array_filter([
+                    trim((string)($room->campus ?? '')),
+                    trim((string)($room->building ?? '')),
+                ], fn($v) => $v !== ''));
+                $capacity = (int)($room->capacity ?? 0);
+                if ($capacity > 0 && function_exists('t')) {
+                    $parts[] = t('classrooms_capacity_value', ['count' => $capacity]);
+                }
+                $readinessTotal = Classroom::roomReadinessTotal($room);
+                $badge = $readinessTotal > 0
+                    ? (function_exists('t') ? t('classrooms_readiness') : 'الجاهزية')
+                        . ' ' . Classroom::roomReadiness($room) . '%'
+                    : (function_exists('t') ? t('classrooms_readiness_empty') : 'مو مجهزة');
+                $items[] = [
+                    'title' => (string)($room->name ?? ''),
+                    'subtitle' => implode(' · ', $parts),
+                    'badge' => $badge,
+                    'url' => url('classrooms/show', ['id' => (int)$room->id]),
                 ];
             }
         } catch (Throwable $e) {}

@@ -353,7 +353,7 @@ class UsersController extends Controller
                 $inList = $makeIn($ids, 'uid_', $binds);
                 $db->query("SELECT t.assigned_to AS uid, COUNT(*) AS cnt FROM tickets t
                             WHERE t.assigned_to IN ({$inList})
-                              AND LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
+                              AND " . (class_exists('Ticket') ? Ticket::openStatusSql() : "LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved')") . "
                               {$departmentScope}
                             GROUP BY t.assigned_to");
                 foreach ($binds as $k => $v) $db->bind($k, $v);
@@ -668,7 +668,7 @@ class UsersController extends Controller
                             SUM(CASE WHEN t.created_by = :uid1 THEN 1 ELSE 0 END) AS created_cnt,
                             SUM(CASE WHEN t.assigned_to = :uid2 THEN 1 ELSE 0 END) AS assigned_cnt,
                             SUM(CASE WHEN t.assigned_to = :uid3
-                                      AND LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved','مغلقة','تم الحل')
+                                      AND " . (class_exists('Ticket') ? Ticket::openStatusSql() : "LOWER(COALESCE(t.status,'')) NOT IN ('closed','resolved')") . "
                                      THEN 1 ELSE 0 END) AS assigned_open_cnt
                         FROM tickets t
                         WHERE (t.created_by = :uid4 OR t.assigned_to = :uid5 OR t.requested_for_user_id = :uid6)

@@ -255,8 +255,13 @@ if (!function_exists('ticketFollowupIsOpen')) {
      */
     function ticketFollowupIsOpen(?string $status): bool
     {
+        // التعريف الموحّد من نموذج البلاغات (يشمل المصعّد وكل صيغ
+        // المحلول/المقفل)، عشان يطابق SQL المتابعة والشارة واللوحة
+        if (class_exists('Ticket')) {
+            return Ticket::isOpenStatus($status);
+        }
         $st = mb_strtolower(trim((string)$status));
-        return !in_array($st, ['closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول'], true);
+        return !in_array($st, ['closed', 'resolved', 'مغلقة', 'مغلق', 'مقفل', 'مقفلة', 'تم الحل', 'انحل', 'انحلّت', 'انحلت', 'محلولة', 'محلول'], true);
     }
 }
 
