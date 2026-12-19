@@ -553,6 +553,33 @@ class TicketsController extends Controller
 
         $pages = max(1, (int)ceil($total / $perPage));
 
+        // واتساب سريع بالبطاقات للطاقم بس: أرقام المسؤولين ما توصل
+        // أصلًا للمحاضر ولا لمنشئ البلاغ من غير الطاقم.
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $isStaff = !(function_exists('isLecturer') && isLecturer())
+            && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('isManager') && isManager())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        $assigneePhones = [];
+        if (is_array($tickets)) {
+            foreach ($tickets as $t) {
+                $t->reporter_phone = '';
+                if (!$isStaff && (int)($t->created_by ?? 0) !== $me) {
+                    $t->contact_info = '';
+                }
+                $assigneeId = (int)($t->assigned_to ?? 0);
+                if ($isStaff && $assigneeId > 0 && $assigneeId !== $me
+                    && !array_key_exists($assigneeId, $assigneePhones)) {
+                    try {
+                        $assigneeUser = $this->userModel->getUserById($assigneeId);
+                        $assigneePhones[$assigneeId] = (string)($assigneeUser->phone ?? '');
+                    } catch (Throwable $e) {
+                        $assigneePhones[$assigneeId] = '';
+                    }
+                }
+            }
+        }
+
         $places = $this->getPlacesForForm();
         $clearDraft = !empty($_SESSION['ticket_draft_clear']);
         unset($_SESSION['ticket_draft_clear']);
@@ -567,6 +594,8 @@ class TicketsController extends Controller
                 ? $this->ticketModel->countFollowupTickets() : 0,
             'teams'      => $teams,
             'users'      => $usersForFilter,
+            'whatsapp_staff'  => $isStaff,
+            'assignee_phones' => $assigneePhones,
             'pagination' => [
                 'page'    => $page,
                 'perPage' => $perPage,

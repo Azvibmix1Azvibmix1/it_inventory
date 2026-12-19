@@ -3393,3 +3393,50 @@ main.site-content, .page-wrap {
 @media (min-width: 992px) {
   .backdrop { display: none !important; pointer-events: none !important; }
 }
+
+/* بطاقات البلاغات: وضع عرض مرن بدل الجدول، لون جانبي للأولوية */
+.tickets-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+.ticket-card {
+  border: 1px solid var(--border);
+  border-inline-start: 5px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.ticket-card:hover { transform: translateY(-2px); box-shadow: var(--shadow2); }
+.ticket-card.priority-urgent { border-inline-start-color: #DC2626; }
+.ticket-card.priority-high { border-inline-start-color: #EA580C; }
+.ticket-card.priority-medium { border-inline-start-color: #D97706; }
+.ticket-card.priority-muted { border-inline-start-color: #94A3B8; }
+.ticket-card.is-overdue { outline: 2px solid rgba(220,38,38,.45); }
+.ticket-card.needs-followup { background: rgba(245,158,11,.06); }
+.ticket-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ticket-card-subject {
+  font-weight: 900; font-size: 1.02rem; color: var(--text);
+  text-decoration: none; line-height: 1.5;
+}
+.ticket-card-subject:hover { text-decoration: underline; }
+.ticket-card-meta {
+  display: flex; flex-direction: column; gap: 5px;
+  color: var(--muted); font-size: .88rem; font-weight: 600;
+}
+.ticket-card-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto;
+  opacity: 0; transition: opacity .15s ease;
+}
+.ticket-card:hover .ticket-card-actions,
+.ticket-card:focus-within .ticket-card-actions { opacity: 1; }
+@media (hover: none) {
+  .ticket-card-actions { opacity: 1; }
+  .ticket-card-actions .btn { min-height: 44px; }
+}
+@media (max-width: 575.98px) {
+  .tickets-cards-grid { grid-template-columns: 1fr; }
+  .tickets-view-toggle .btn { min-height: 44px; }
+}
