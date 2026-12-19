@@ -68,7 +68,7 @@ $fields = [
           <th><?= t('labs_f_monitor_type') ?></th>
           <th class="text-center"><?= t('labs_f_monitor_count') ?></th>
           <th><?= t('labs_f_upgrade') ?></th>
-          <th class="text-center"><?= t('labs_actions') ?></th>
+          <th class="text-center no-print"><?= t('labs_actions') ?></th>
         </tr></thead>
         <tbody>
           <?php if (empty($groups)): ?>
@@ -119,7 +119,7 @@ $fields = [
                 <td><?= htmlspecialchars((string)($g->monitor_type ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="text-center"><span class="badge bg-info-subtle text-info border"><?= (int)$g->monitor_count ?></span></td>
                 <td><?= htmlspecialchars((string)($g->upgrade_status ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
-                <td class="text-center text-nowrap">
+                <td class="text-center text-nowrap no-print">
                   <?php if ($canEdit): ?>
                     <button type="button" class="btn btn-sm btn-light border" title="<?= t('labs_edit') ?>"
                             data-bs-toggle="modal" data-bs-target="#groupFormModal"

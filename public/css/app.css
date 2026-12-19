@@ -4390,7 +4390,19 @@ body.tickets-focus-mode main.site-content {
 
   /* قطع الغيار: الجدول دائماً بالطباعة وعمود المخزون بلا عرض أدنى يقص */
   #spareCardsWrap, .spare-alerts, .spare-view-toggle { display: none !important; }
-  #spareTableWrap { display: block !important; }
+  body #spareTableWrap, body #spareTableWrap[hidden] { display: block !important; }
+  /* فلاتر القوائم ما تنطبع فوق الجدول */
+  form[method="get" i], form[method="GET"] { display: none !important; }
+  /* اسم نوع الجهاز زر رابط: يظهر كنص بالطباعة بدل عمود فاضي */
+  td .btn-link, th .btn-link {
+    display: inline !important;
+    color: #111827 !important;
+    font-weight: 700 !important;
+    text-decoration: none !important;
+    padding: 0 !important;
+  }
+  input[type="checkbox"], input[type="radio"] { display: none !important; }
+  .classroom-cards, .classroom-card-actions { display: none !important; }
   #spareTableWrap table { font-size: 9pt !important; }
   .spare-col-stock { min-width: 0 !important; width: 13% !important; }
   .spare-stock-bar { border: 1px solid #D7DDE6; }

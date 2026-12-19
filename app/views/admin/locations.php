@@ -73,7 +73,7 @@
                                 <th><?= t('locations_admin_col_name') ?></th>
                                 <th><?= t('locations_admin_type_label') ?></th>
                                 <th><?= t('locations_admin_col_parent') ?></th>
-                                <th class="text-center"><?= t('locations_admin_col_actions') ?></th>
+                                <th class="no-print text-center"><?= t('locations_admin_col_actions') ?></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -97,7 +97,7 @@
                                         <?php echo !empty($loc['parent_name']) ? htmlspecialchars((string)$loc['parent_name'], ENT_QUOTES, 'UTF-8') : '<span class="text-muted">-</span>'; ?>
                                     </td>
                                     
-                                    <td class="text-center">
+                                    <td class="text-center no-print">
                                         <div class="btn-group" role="group">
                                             <a href="<?= url('locations/edit', ['id' => $loc['id']]) ?>" class="btn btn-sm btn-warning text-dark" title="<?= t('locations_edit_action') ?>">
                                                 <i class="fa fa-edit"></i>

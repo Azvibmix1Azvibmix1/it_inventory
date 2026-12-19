@@ -53,7 +53,7 @@ $typeBadgeClass = [
 
 <?php if (function_exists('flash')) { flash('official_msg'); flash('access_denied'); } ?>
 
-<div class="cardx p-3 mb-4">
+<div class="cardx p-3 mb-4 no-print">
   <form method="GET" action="<?= url('reports/official') ?>" class="row g-2 align-items-end">
 
 
@@ -181,7 +181,7 @@ $typeBadgeClass = [
           <th><?= t('official_period') ?></th>
           <th class="text-center"><?= t('official_photos') ?></th>
           <th><?= t('official_creator') ?></th>
-          <th><?= t('official_actions') ?></th>
+          <th class="no-print"><?= t('official_actions') ?></th>
         </tr>
       </thead>
       <tbody>
@@ -225,7 +225,7 @@ $typeBadgeClass = [
                 <i class="bi bi-images text-muted ms-1"></i><?= (int)($r['photo_count'] ?? 0) ?>
               </td>
               <td><?= h(($r['creator_name'] ?? '') !== '' ? $r['creator_name'] : '—') ?></td>
-              <td>
+              <td class="no-print">
                 <div class="d-flex flex-wrap gap-1">
                   <a href="<?= url('reports/official_print', ['id' => $reportId]) ?>" target="_blank" rel="noopener"
                      class="btn btn-sm btn-outline-primary" style="border-radius: 8px;">

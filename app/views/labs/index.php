@@ -43,9 +43,6 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       <a href="<?= htmlspecialchars(url('labs/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('labs_export_excel') ?>
       </a>
-      <a href="<?= htmlspecialchars(url('labs/export_csv', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border">
-        <i class="bi bi-filetype-csv"></i> <?= t('labs_export_csv') ?>
-      </a>
       <?php endif; ?>
       <?php if ($canCreate): ?>
         <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#labsImportModal">
@@ -124,7 +121,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
     <?php endforeach; ?>
   </div>
 
-  <div class="cardx p-3 mb-4">
+  <div class="cardx p-3 mb-4 no-print">
     <form method="GET" action="<?= url('labs/index') ?>" class="row g-2 align-items-center">
 
       <div class="col-md-5">
@@ -173,7 +170,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
               <th><?= t('labs_groups') ?></th>
               <th><?= t('labs_kpi_devices') ?></th>
               <th><?= t('labs_kpi_monitors') ?></th>
-              <th class="text-center"><?= t('labs_actions') ?></th>
+              <th class="text-center no-print"><?= t('labs_actions') ?></th>
             </tr></thead>
             <tbody>
               <?php foreach ($block['labs'] as $lab): ?>
@@ -189,7 +186,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                   <td><?= (int)$lab->groups_count ?></td>
                   <td><span class="badge bg-success-subtle text-success border"><?= (int)$lab->devices_total ?></span></td>
                   <td><span class="badge bg-info-subtle text-info border"><?= (int)$lab->monitors_total ?></span></td>
-                  <td class="text-center text-nowrap">
+                  <td class="text-center text-nowrap no-print">
                     <?= $expandToggleHtml('lab-detail-' . (int)$lab->id) ?>
                     <a href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>" class="btn btn-sm btn-outline-primary" data-tour="labs-open">
                       <i class="bi bi-eye"></i> <?= t('labs_view') ?>

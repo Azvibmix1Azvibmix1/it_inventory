@@ -115,7 +115,7 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
   </div>
   <?php endif; ?>
 
-  <div class="cardx p-3 mb-4">
+  <div class="cardx p-3 mb-4 no-print">
     <form method="GET" action="<?= url('inspections/index') ?>">
 
       <div class="row g-3 align-items-end">

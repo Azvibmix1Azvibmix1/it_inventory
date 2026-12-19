@@ -87,7 +87,7 @@ $placeParts = array_filter([
           <th><?= t('classrooms_status') ?></th>
           <th><?= t('classrooms_brand_model') ?></th>
           <th><?= t('classrooms_serial') ?></th>
-          <th class="text-center"><?= t('classrooms_actions') ?></th>
+          <th class="text-center no-print"><?= t('classrooms_actions') ?></th>
         </tr></thead>
         <tbody>
           <?php if (empty($items)): ?>
@@ -152,7 +152,7 @@ $placeParts = array_filter([
                   <?php endif; ?>
                 </td>
                 <td dir="ltr" class="text-start"><?= htmlspecialchars((string)($item->serial ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
-                <td class="text-center text-nowrap">
+                <td class="text-center text-nowrap no-print">
                   <?php if ($canTicket && (string)$item->status !== 'working'): ?>
                     <a href="<?= url('classrooms/ticket', ['item_id' => (int)$item->id]) ?>"
                        class="btn btn-sm btn-outline-warning" title="<?= t('classrooms_ticket_item') ?>">
