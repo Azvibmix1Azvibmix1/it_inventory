@@ -318,6 +318,22 @@ class UsersController extends Controller
                 }
             } catch (Throwable $e) {}
 
+            // آخر دخول: عموده ينشأ تلقائياً عند أول دخول/عرض،
+            // وغيابه قبلها ما يطيّح بقية الإثراء
+            $lastLogins = [];
+            try {
+                if (class_exists('UsageStat')) {
+                    (new UsageStat())->ensureSchema();
+                }
+                $binds = [];
+                $inList = $makeIn($ids, 'uid_', $binds);
+                $db->query("SELECT id, last_login FROM users WHERE id IN ({$inList})");
+                foreach ($binds as $k => $v) $db->bind($k, $v);
+                foreach (($db->resultSet() ?: []) as $row) {
+                    $lastLogins[(int)$row->id] = $row->last_login ?? null;
+                }
+            } catch (Throwable $e) {}
+
             $managerNames = [];
             $managerIds = array_values(array_unique(array_filter(
                 array_map(fn($u) => (int)($u->manager_id ?? 0), $users)
@@ -380,6 +396,7 @@ class UsersController extends Controller
                 $u->custody_count = $custodyCounts[$uid] ?? 0;
                 $u->open_tickets_count = $openTicketCounts[$uid] ?? 0;
                 $u->locked_until = $lockedByEmail[mb_strtolower((string)($u->email ?? ''), 'UTF-8')] ?? null;
+                $u->last_login = $lastLogins[$uid] ?? null;
             }
         }
 

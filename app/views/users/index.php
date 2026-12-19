@@ -400,7 +400,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
     <div class="cardx-body p-0">
       <div class="table-responsive">
         <table class="table table-hover tablex mb-0 users-table">
-          <colgroup><col class="users-col-name"><col class="users-col-role"><col class="users-col-manager"><col class="users-col-counts"><col class="users-col-date"><col class="users-col-status"><col class="users-col-actions"></colgroup>
+          <colgroup><col class="users-col-name"><col class="users-col-role"><col class="users-col-manager"><col class="users-col-counts"><col class="users-col-date"><col class="users-col-date"><col class="users-col-status"><col class="users-col-actions"></colgroup>
           <thead>
             <tr>
               <th><?= t('users_col_name') ?></th>
@@ -408,6 +408,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
               <th><?= t('users_col_manager') ?></th>
               <th><?= t('users_col_custody_tickets') ?></th>
               <th><?= t('users_col_registered_at') ?></th>
+              <th><?= t('users_card_last_login') ?></th>
               <th><?= t('users_col_status') ?></th>
               <th class="text-center no-print"><?= t('users_col_actions') ?></th>
             </tr>
@@ -415,7 +416,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
           <tbody>
             <?php if (empty($filtered)): ?>
               <tr>
-                <td colspan="7" class="text-center td-muted py-5">
+                <td colspan="8" class="text-center td-muted py-5">
                   <i class="bi bi-people fs-1 d-block mb-2 opacity-50"></i>
                   <?= t('users_empty_filtered') ?>
                 </td>
@@ -427,6 +428,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                   $email     = (string)($u->email ?? '—');
                   $r         = $normRole($u->role ?? 'user');
                   $createdAt = !empty($u->created_at) ? date('Y-m-d', strtotime((string)$u->created_at)) : '—';
+                  $lastLoginAt = !empty($u->last_login) ? date('Y-m-d H:i', strtotime((string)$u->last_login)) : '';
                   $uid       = (int)($u->id ?? 0);
                   $active    = isset($u->is_active) ? (int)$u->is_active : 1;
                   $st        = $userStatus($u);
@@ -487,6 +489,8 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                   </td>
 
                   <td class="td-muted text-nowrap small text-center" dir="ltr"><?= h($createdAt) ?></td>
+
+                  <td class="td-muted text-nowrap small text-center" dir="ltr"><?= $lastLoginAt !== '' ? h($lastLoginAt) : h(t('users_last_login_never')) ?></td>
 
                   <td class="text-nowrap text-center">
                     <span class="badgex <?= h($stCls) ?>">

@@ -576,6 +576,10 @@ $routes = [
   'actions'       => [ActionsController::class, 'index'],
   'actions/index' => [ActionsController::class, 'index'],
 
+  // إحصائيات الاستخدام الداخلية (عدّادات مجمعة، نفس صلاحية سجل الحركات)
+  'stats'       => [StatsController::class, 'index'],
+  'stats/index' => [StatsController::class, 'index'],
+
   // Help
   'help'       => [HelpController::class, 'index'],
   'help/index' => [HelpController::class, 'index'],
@@ -815,6 +819,14 @@ if (function_exists('rateLimitHit')) {
       exit;
     }
   }
+}
+
+// عدّاد زيارات الأقسام (إحصائيات داخلية مجمعة): GET لموظف مسجل
+// على مسار معروف بس، وفشله صامت داخل الموديل فما يبطئ/يكسر صفحة.
+if ((isset($routes[$routeKey])
+    || in_array($routeKey, ['spare_parts', 'spareparts', 'spare_parts/index', 'spareparts/index'], true))
+    && class_exists('UsageStat')) {
+  UsageStat::recordVisit($routeKey, (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 }
 
 try {

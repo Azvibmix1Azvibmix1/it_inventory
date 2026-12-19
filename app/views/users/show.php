@@ -351,12 +351,10 @@ $actionLabels = [
           <div class="td-muted fw-bold"><?= h(t('users_card_created')) ?></div>
           <div dir="ltr" class="user-field-value"><?= h($fmtDate($u->created_at ?? '')) ?></div>
         </div>
-        <?php if ($lastLogin): ?>
-          <div class="col-md-3 col-6 user-field">
-            <div class="td-muted fw-bold"><?= h(t('users_card_last_login')) ?></div>
-            <div dir="ltr" class="user-field-value"><?= h($fmtDate($lastLogin, true)) ?></div>
-          </div>
-        <?php endif; ?>
+        <div class="col-md-3 col-6 user-field">
+          <div class="td-muted fw-bold"><?= h(t('users_card_last_login')) ?></div>
+          <div dir="ltr" class="user-field-value"><?= $lastLogin ? h($fmtDate($lastLogin, true)) : h(t('users_last_login_never')) ?></div>
+        </div>
       </div>
     </div>
   </div>
