@@ -603,6 +603,13 @@ $routes = [
   'inspections/print'        => [InspectionsController::class, 'printTour'],
   'inspections/export_excel' => [InspectionsController::class, 'exportExcel'],
 
+  // حجز المعامل والقاعات بالساعة
+  'bookings'        => [BookingsController::class, 'index'],
+  'bookings/index'  => [BookingsController::class, 'index'],
+  'bookings/create' => [BookingsController::class, 'create'],
+  'bookings/update' => [BookingsController::class, 'update'],
+  'bookings/cancel' => [BookingsController::class, 'cancel'],
+
   // بلاغ قاعة بالباركود (بريد جامعي + رمز، تذاكر فقط)
   'qr'              => [QrReportController::class, 'classroom'],
   'qr/classroom'    => [QrReportController::class, 'classroom'],

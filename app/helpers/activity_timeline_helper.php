@@ -152,6 +152,7 @@ if (!function_exists('activityModuleIcon')) {
             'labs'        => 'bi-easel2',
             'classrooms'  => 'bi-door-open',
             'inspections' => 'bi-clipboard2-check',
+            'bookings'    => 'bi-calendar-week',
             'reports'     => 'bi-file-earmark-text',
             'spare_parts' => 'bi-tools',
             'users'       => 'bi-people',

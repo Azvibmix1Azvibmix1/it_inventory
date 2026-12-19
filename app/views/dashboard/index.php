@@ -262,6 +262,40 @@
     <?php endif; ?>
   </div>
 
+  <!-- حجوزات اليوم -->
+  <?php if (isset($data['today_bookings']) && is_array($data['today_bookings'])): ?>
+  <div class="card mt-3">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-calendar-week text-primary"></i>
+        <span><?= t('dash_bookings_today') ?></span>
+      </div>
+      <a href="<?= url('bookings/index') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
+        <?= t('dash_bookings_open') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
+      </a>
+    </div>
+    <div class="card-body">
+      <?php if (empty($data['today_bookings'])): ?>
+        <div class="text-center py-3 td-muted"><?= t('dash_bookings_none') ?></div>
+      <?php else: ?>
+        <?php foreach ($data['today_bookings'] as $booking): ?>
+          <div class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom">
+            <div>
+              <span class="fw-bold"><?= $h($booking->title) ?></span>
+              <span class="small td-muted">· <?= $h($booking->place_name) ?>
+                <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
+              </span>
+            </div>
+            <span class="fw-bold text-nowrap" dir="ltr">
+              <?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?>
+            </span>
+          </div>
+        <?php endforeach; ?>
+      <?php endif; ?>
+    </div>
+  </div>
+  <?php endif; ?>
+
   <!-- سجل حركة النظام المصغر (لمن له صلاحية سجل الإجراءات فقط) -->
   <?php if (isset($data['recent_activity']) && is_array($data['recent_activity'])): ?>
   <div class="card mt-3" data-tour="dash-activity">

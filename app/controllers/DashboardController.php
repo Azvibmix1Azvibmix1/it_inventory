@@ -555,6 +555,78 @@ class DashboardController extends Controller
     return ['label' => $label, 'icon' => $icon, 'url' => $url, 'primary' => $primary];
   }
 
+
+  /**
+   * حجوزات اليوم لبطاقة اللوحة: صلاحية عرض النوع + عزل القسم +
+   * نطاق المواقع (أماكن مرئية بنفس منطق صفحة الحجوزات).
+   * null = ما عنده عرض معامل ولا قاعات، فلا بطاقة.
+   */
+  private function todayBookings(): ?array
+  {
+    if (!$this->can('labs.view') && !$this->can('classrooms.view')) {
+      return null;
+    }
+    $model = $this->loadModel('Booking');
+    if (!$model || !method_exists($model, 'listBookings')) {
+      return null;
+    }
+    try {
+      $rows = $model->listBookings([
+        'date_from' => date('Y-m-d'),
+        'date_to'   => date('Y-m-d'),
+        'status'    => 'confirmed',
+      ], 200);
+    } catch (Throwable $e) {
+      error_log('[DashboardController::todayBookings] ' . $e->getMessage());
+      return null;
+    }
+    // الأماكن المرئية داخل النطاق، بنفس قوائم صفحتي المعامل والقاعات
+    $visible = ['lab' => null, 'classroom' => null];
+    try {
+      if ($this->can('labs.view')) {
+        $labModel = $this->loadModel('Lab');
+        $visible['lab'] = [];
+        if ($labModel) {
+          $allowed = $labModel->allowedLocationIdsForCurrentUser();
+          foreach ($labModel->getAll('', '', $allowed) as $lab) {
+            if ($labModel->labInCurrentScope($lab)) {
+              $visible['lab'][(int)$lab->id] = true;
+            }
+          }
+        }
+      }
+      if ($this->can('classrooms.view')) {
+        if (!$this->roomModel) {
+          $this->roomModel = $this->loadModel('Classroom');
+        }
+        $visible['classroom'] = [];
+        if ($this->roomModel) {
+          foreach ($this->roomModel->getAll('', '', $this->classroomAllowedLocs()) as $room) {
+            $visible['classroom'][(int)$room->id] = true;
+          }
+        }
+      }
+    } catch (Throwable $e) {
+      error_log('[DashboardController::todayBookings scope] ' . $e->getMessage());
+      return null;
+    }
+    $out = [];
+    foreach ((array)$rows as $booking) {
+      $type = (string)($booking->place_type ?? '');
+      if ($this->section === 'classrooms' && $type !== 'classroom') {
+        continue;
+      }
+      if ($this->section === 'labs' && $type !== 'lab') {
+        continue;
+      }
+      if (!isset($visible[$type][(int)($booking->place_id ?? 0)])) {
+        continue;
+      }
+      $out[] = $booking;
+    }
+    return array_slice($out, 0, 5);
+  }
+
   /**
    * آخر الحركات لبطاقة «سجل حركة النظام» المصغرة.
    * نفس صلاحية صفحة الإجراءات (reports.actions) ونفس نطاقها حرفياً
@@ -1026,6 +1098,7 @@ class DashboardController extends Controller
       'can_view_parts' => $this->can('spare_parts.view'),
       'can_view_users' => $this->can('users.view'),
       'recent_activity' => $this->recentActivity(),
+      'today_bookings' => $this->todayBookings(),
     ];
 
     $this->view('dashboard/index', $data);

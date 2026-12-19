@@ -41,7 +41,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   'register', 'auth/register', 'users/register',
 ], true);
 $canAssets = $canTickets = $canSpareParts = $canLicenses = $canLabs = false;
-$canClassrooms = $canInspections = $canStocktake = $canImport = $canLocations = $canReports = false;
+$canClassrooms = $canInspections = $canBookings = $canStocktake = $canImport = $canLocations = $canReports = false;
 $canUsers = $canSettings = $canRoles = $canBeneficiaries = false;
 try {
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
@@ -51,6 +51,7 @@ $canLicenses   = $logged && function_exists('featureLicensesEnabled') && feature
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
 $canInspections = $canLabs || $canClassrooms;
+$canBookings = $canLabs || $canClassrooms;
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
 $canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
@@ -139,6 +140,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'labs') === 0)       return t('section.labs');
     if (strpos($k, 'classrooms') === 0) return t('section.classrooms');
     if (strpos($k, 'inspections') === 0) return t('section.inspections');
+    if (strpos($k, 'bookings') === 0) return t('section.bookings');
     if (strpos($k, 'stocktake') === 0)  return t('section.stocktake');
     if (strpos($k, 'import') === 0)     return t('section.import');
     if (strpos($k, 'locations') === 0)  return t('section.locations');
@@ -568,6 +570,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         </button>
       <?php endif; ?>
 
+      <?php if ($canBookings): ?>
+        <button class="rail-btn<?= activeClass('bookings') ?>" title="<?= t('nav.bookings') ?>" onclick="location.href='<?= url('bookings/index') ?>'">
+          <i class="bi bi-calendar-week"></i>
+        </button>
+      <?php endif; ?>
+
       <?php if ($canStocktake): ?>
         <button class="rail-btn<?= activeClass('stocktake') ?>" title="<?= t('nav.stocktake') ?>" onclick="location.href='<?= url('stocktake/index') ?>'">
           <i class="bi bi-qr-code-scan"></i>
@@ -731,6 +739,12 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
         <?php if ($canInspections): ?>
           <a class="<?= activeClass('inspections') ?>" href="<?= url('inspections/index') ?>" data-tour="nav-inspections" data-label="الجولات الميدانية فحص دوري معامل قاعات مشرف inspections tours">
             <div class="l"><i class="bi bi-clipboard2-check"></i><span><?= t('nav.inspections') ?></span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if ($canBookings): ?>
+          <a class="<?= activeClass('bookings') ?>" href="<?= url('bookings/index') ?>" data-label="الحجوزات حجز معمل قاعة جدول مواعيد bookings calendar">
+            <div class="l"><i class="bi bi-calendar-week"></i><span><?= t('nav.bookings') ?></span></div>
           </a>
         <?php endif; ?>
 
