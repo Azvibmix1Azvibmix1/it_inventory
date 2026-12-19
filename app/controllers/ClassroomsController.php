@@ -601,11 +601,14 @@ class ClassroomsController extends Controller
 
     private function exportHeaders(): array
     {
+        // آخر عمودين إضافيين لرجوع البيانات كاملة عند إعادة الاستيراد:
+        // ملاحظات القاعة نفسها واسم نوع الجهاز المرتبط بالعنصر.
+        // الملفات القديمة بدونها ما زالت تُستورد (الأعمدة اختيارية).
         return [
             t('classrooms_campus'), t('classrooms_building'), t('classrooms_col_room'),
             t('classrooms_capacity'), t('classrooms_item'), t('classrooms_quantity'),
             t('classrooms_status'), t('classrooms_brand_model'), t('classrooms_serial'),
-            t('classrooms_notes'),
+            t('classrooms_notes'), t('classrooms_room_notes'), t('classrooms_device_type'),
         ];
     }
 
@@ -622,6 +625,14 @@ class ClassroomsController extends Controller
             (string)($r->brand_model ?? ''),
             (string)($r->serial ?? ''),
             (string)($r->notes ?? ''),
+            (string)($r->classroom_notes ?? ''),
+            // ربط صريح مفكوك ينكتب باسمه حتى لا تعيد المطابقة ربطه،
+            // والمرتبط ينكتب اسم نوعه (الماركة قد تختلف عن اسم النوع)
+            !empty($r->id)
+                ? (!empty($r->spec_unlinked)
+                    ? t('classrooms_device_type_none')
+                    : (string)($r->spec_name ?? ''))
+                : '',
         ];
     }
 
@@ -632,7 +643,7 @@ class ClassroomsController extends Controller
         }
         $rows = $this->exportRows();
         $headers = $this->exportHeaders();
-        $widths = [22, 16, 18, 10, 20, 10, 16, 20, 16, 26];
+        $widths = [22, 16, 18, 10, 20, 10, 16, 20, 16, 26, 26, 24];
 
         $byCampus = [];
         foreach ($rows as $r) {
@@ -789,6 +800,11 @@ class ClassroomsController extends Controller
             'serial' => 'serial', 'serial number' => 'serial', 's/n' => 'serial',
             'ملاحظات' => 'notes', 'notes' => 'notes',
             'ملاحظات القاعة' => 'room_notes', 'room notes' => 'room_notes',
+            'classroom notes' => 'room_notes', 'classrooms_room_notes' => 'room_notes',
+            'نوع الجهاز' => 'spec_name',
+            'نوع الجهاز (من أنواع الأجهزة ومواصفاتها)' => 'spec_name',
+            'device type' => 'spec_name',
+            'device type (from catalog)' => 'spec_name',
         ];
     }
 
@@ -980,7 +996,8 @@ class ClassroomsController extends Controller
             }
         }
 
-        $campus = $meta['campus'] !== '' ? $meta['campus'] : 'الرئيسي';
+        $campus = $meta['campus'] !== ''
+            ? $this->normalizeImportCampus($meta['campus']) : 'الرئيسي';
         $buildingRaw = $meta['building'] !== '' ? $meta['building'] : trim($sheetName);
         $buildingDigits = strtr($buildingRaw, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
                                                 '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
@@ -1148,6 +1165,57 @@ class ClassroomsController extends Controller
         return null;
     }
 
+    /** «بدون مقر»/«No campus» اسم ورقة/قيمة عرضية، مو مقر حقيقي */
+    private function normalizeImportCampus(string $campus): string
+    {
+        $campus = trim($campus);
+        $sentinels = ['بدون مقر', 'no campus'];
+        if (function_exists('t')) {
+            $sentinels[] = mb_strtolower(trim(t('classrooms_no_campus')));
+        }
+        return in_array(mb_strtolower($campus), array_unique($sentinels), true) ? '' : $campus;
+    }
+
+    /**
+     * اسم ورقة مقصوص لحد Excel (31) أو منظف: يطابَق بمقر قاعات موجود
+     * وحيد ينتج نفس الاسم عند التصدير. عمود المقر بالصفوف يغلب أصلاً
+     * ويرجع بالاسم الكامل، فهذا احتياط لملفات بلا عمود مقر.
+     */
+    private function resolveSheetCampus(string $sheetName): string
+    {
+        $campus = $this->normalizeImportCampus($sheetName);
+        if ($campus === '') {
+            return '';
+        }
+        try {
+            $existing = $this->roomModel->getCampuses() ?: [];
+        } catch (Throwable $e) {
+            return $campus;
+        }
+        if (in_array($campus, $existing, true)) {
+            return $campus;
+        }
+        $clean = static function (string $name): string {
+            $name = preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? '';
+            $name = trim(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $name));
+            return mb_substr(trim($name, " \t'"), 0, 31);
+        };
+        $candidates = [];
+        foreach ($existing as $known) {
+            $known = trim((string)$known);
+            if ($known === '' || $known === $campus) continue;
+            if ($clean($known) === $campus) {
+                $candidates[] = $known;
+            } elseif (preg_match('/^(.*) \(\d+\)$/u', $campus, $m)
+                && mb_substr($clean($known), 0, mb_strlen($m[1])) === $m[1]
+                && mb_strlen($clean($known)) > mb_strlen($m[1])) {
+                $candidates[] = $known;
+            }
+        }
+        $candidates = array_values(array_unique($candidates));
+        return count($candidates) === 1 ? $candidates[0] : $campus;
+    }
+
     public function importPreview()
     {
         if (function_exists('requireCan')) {
@@ -1182,13 +1250,19 @@ class ClassroomsController extends Controller
         $sheets = class_exists('XlsxReader')
             ? XlsxReader::readAllSheets((string)$_FILES['classrooms_file']['tmp_name'])
             : [];
-        if ($sheets === []) {
-            $needsZip = class_exists('XlsxReader') && method_exists('XlsxReader', 'lastError')
-                && in_array(XlsxReader::lastError(), ['needs_zip', 'no_simplexml'], true);
-            flash('classrooms_msg', t($needsZip ? 'msg_xlsx_needs_zip' : 'msg_classrooms_import_unreadable'), 'alert alert-danger');
+        $readerError = class_exists('XlsxReader') && method_exists('XlsxReader', 'lastError')
+            ? XlsxReader::lastError() : '';
+        if ($sheets === [] || $readerError === 'truncated') {
+            $msgKey = $readerError === 'truncated'
+                ? 'msg_xlsx_truncated'
+                : (in_array($readerError, ['needs_zip', 'no_simplexml'], true)
+                    ? 'msg_xlsx_needs_zip' : 'msg_classrooms_import_unreadable');
+            flash('classrooms_msg', t($msgKey), 'alert alert-danger');
             redirect(url('classrooms/index'));
             return;
         }
+        $hiddenSkipped = class_exists('XlsxReader') && method_exists('XlsxReader', 'hiddenSheetsSkipped')
+            ? XlsxReader::hiddenSheetsSkipped() : 0;
 
         $parsed  = [];   // "campus|building|name" => room data + items
         $skipped = 0;
@@ -1196,12 +1270,12 @@ class ClassroomsController extends Controller
         $sheetStats = [];
         $tourInfo = null;
         foreach ($sheets as $sheetName => $rows) {
-            $sheetCampus = trim((string)$sheetName);
+            $sheetCampus = $this->resolveSheetCampus((string)$sheetName);
             // ورقة القوائم المنسدلة بملف الجولة ليست قاعات
             if (mb_strtolower($sheetCampus) === 'lists') {
                 continue;
             }
-            $tour = $this->parseTourSheet($sheetCampus, (array)$rows);
+            $tour = $this->parseTourSheet(trim((string)$sheetName), (array)$rows);
             if ($tour !== null) {
                 if ($tourInfo === null) {
                     $tourInfo = [
@@ -1262,7 +1336,7 @@ class ClassroomsController extends Controller
                 continue;
             }
             if (count($rows) < 2) {
-                $sheetStats[] = ['campus' => $sheetCampus, 'rooms' => 0, 'items' => 0, 'skipped' => 0];
+                $sheetStats[] = ['campus' => $sheetCampus !== '' ? $sheetCampus : t('classrooms_no_campus'), 'rooms' => 0, 'items' => 0, 'skipped' => 0];
                 continue;
             }
             $headerIdx = -1;
@@ -1282,7 +1356,7 @@ class ClassroomsController extends Controller
                 }
             }
             if ($headerIdx < 0) {
-                $sheetStats[] = ['campus' => $sheetCampus, 'rooms' => 0, 'items' => 0,
+                $sheetStats[] = ['campus' => $sheetCampus !== '' ? $sheetCampus : t('classrooms_no_campus'), 'rooms' => 0, 'items' => 0,
                                  'skipped' => count($rows), 'no_header' => true];
                 $skipped += count($rows);
                 continue;
@@ -1308,9 +1382,12 @@ class ClassroomsController extends Controller
                         $assoc[$carry] = $last[$carry];
                     }
                 }
-                // عمود المقر يغلب اسم الورقة؛ بدونه اسم الورقة هو المقر
+                // عمود المقر يغلب اسم الورقة (ويرجع بالاسم الكامل لو اسم
+                // الورقة مقصوص)؛ بدونه اسم الورقة هو المقر.
+                // «بدون مقر» بالعمود أو الورقة يعني مقراً فارغاً، مو مقراً جديداً
                 $campus = trim((string)($assoc['campus'] ?? '')) !== ''
-                    ? trim((string)$assoc['campus']) : $sheetCampus;
+                    ? $this->normalizeImportCampus((string)$assoc['campus'])
+                    : $sheetCampus;
                 $building = trim((string)($assoc['building'] ?? ''));
                 $rawRoom  = trim((string)($assoc['room_name'] ?? ''));
                 if ($rawRoom === '') {
@@ -1348,6 +1425,10 @@ class ClassroomsController extends Controller
                     continue; // صف قاعة فقط بدون عنصر
                 }
                 $qtyRaw = trim((string)($assoc['quantity'] ?? ''));
+                $specName = mb_substr(trim((string)($assoc['spec_name'] ?? '')), 0, 190);
+                $specUnlinked = in_array(mb_strtolower($specName),
+                    ['مو مربوط بنوع', 'not linked to a type',
+                     mb_strtolower(trim(t('classrooms_device_type_none')))], true);
                 $parsed[$key]['items'][] = [
                     'item_type'   => $this->normalizeItemType($itemType),
                     'quantity'    => $qtyRaw === '' ? 1 : $this->parseCount($qtyRaw),
@@ -1355,11 +1436,16 @@ class ClassroomsController extends Controller
                     'brand_model' => mb_substr(trim((string)($assoc['brand_model'] ?? '')), 0, 190),
                     'serial'      => mb_substr(trim((string)($assoc['serial'] ?? '')), 0, 190),
                     'notes'       => mb_substr(trim((string)($assoc['notes'] ?? '')), 0, 2000),
+                    // عمود نوع الجهاز الإضافي: اسم النوع يرجع الربط،
+                    // و«مو مربوط بنوع» فكّ صريح يثبت. غياب العمود (ملفات
+                    // قديمة) يبقي المطابقة بالموديل كما كانت.
+                    'spec_name'     => $specUnlinked ? '' : $specName,
+                    'spec_unlinked' => $specUnlinked ? 1 : 0,
                 ];
                 $sheetItems++;
             }
             $sheetStats[] = [
-                'campus'  => $sheetCampus,
+                'campus'  => $sheetCampus !== '' ? $sheetCampus : t('classrooms_no_campus'),
                 'rooms'   => count($sheetRooms),
                 'items'   => $sheetItems,
                 'skipped' => $sheetSkipped,
@@ -1405,6 +1491,10 @@ class ClassroomsController extends Controller
                 'skipped' => $skipped, 'scope_skipped' => $scopeSkipped,
             ],
         ];
+        if ($hiddenSkipped > 0) {
+            flash('classrooms_msg', t('msg_xlsx_hidden_sheets_skipped', ['count' => $hiddenSkipped]),
+                'alert alert-warning');
+        }
         redirect(url('classrooms/index') . '#classrooms-import-preview');
     }
 
@@ -1424,6 +1514,8 @@ class ClassroomsController extends Controller
         }
         $roomsDone = $itemsDone = $scopeSkipped = 0;
         foreach ($preview['parsed'] as $roomData) {
+            // جلسات معاينة قديمة قد تحمل «بدون مقر» كمقر: لا نزرعه حقيقياً
+            $roomData['campus'] = $this->normalizeImportCampus((string)($roomData['campus'] ?? ''));
             if (!$this->campusInScope((string)$roomData['campus'])) {
                 $scopeSkipped++;
                 continue;

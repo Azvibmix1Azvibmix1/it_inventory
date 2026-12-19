@@ -32,6 +32,17 @@ if (!function_exists('fmt_dt')) {
 if (!function_exists('ticketStatusUi')) {
   function ticketStatusUi(string $st): array {
     $st = trim($st);
+    // العربية القديمة تطلع بشارة حالتها الرسمية
+    $legacy = [
+      'مفتوح' => 'Open', 'مفتوحة' => 'Open', 'جديدة' => 'Open',
+      'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
+      'جاري الشغل عليها' => 'In Progress', 'جاري العمل' => 'In Progress',
+      'تم الحل' => 'Resolved', 'انحل' => 'Resolved', 'محلولة' => 'Resolved',
+      'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
+      'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+      'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+    ];
+    $st = $legacy[mb_strtolower($st)] ?? $st;
     if ($st === 'Open')        return ['info',   t('tickets_status_open'),        'bi-circle-fill'];
     if ($st === 'In Progress') return ['warn',   t('tickets_status_in_progress'), 'bi-arrow-repeat'];
     if ($st === 'Resolved')    return ['ok',     t('tickets_status_resolved'),    'bi-check2-circle'];
@@ -91,6 +102,18 @@ $ticketId = (int)($ticket->id ?? 0);
 $ticketNo = (string)($ticket->ticket_no ?? ($ticket->ticket_number ?? ('TCK-' . str_pad((string)$ticketId, 6, '0', STR_PAD_LEFT))));
 
 $status   = (string)($ticket->status ?? '');
+// الحالة الحالية بصيغتها الرسمية عشان تنختار بالنموذج، فبلاغ
+// مصعّد/عربي قديم ما يرجع مفتوحاً بمجرد حفظ النموذج
+$statusLegacyMap = [
+  'open' => 'Open', 'مفتوح' => 'Open', 'مفتوحة' => 'Open', 'جديدة' => 'Open',
+  'in progress' => 'In Progress', 'قيد المعالجة' => 'In Progress',
+  'جاري الشغل عليه' => 'In Progress', 'جاري الشغل عليها' => 'In Progress',
+  'resolved' => 'Resolved', 'تم الحل' => 'Resolved', 'انحل' => 'Resolved',
+  'closed' => 'Closed', 'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
+  'escalated' => 'Escalated', 'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+  'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+];
+$status = $statusLegacyMap[mb_strtolower(trim($status))] ?? $status;
 $priority = (string)($ticket->priority ?? '');
 
 [$stCls, $stLbl, $stIcon] = ticketStatusUi($status);
@@ -136,6 +159,7 @@ $statusOptions = [
   'In Progress' => t('tickets_status_in_progress_opt'),
   'Resolved'    => t('tickets_status_resolved_opt'),
   'Closed'      => t('tickets_status_closed_opt'),
+  'Escalated'   => t('tickets_status_escalated'),
 ];
 
 // ===== واتساب: محادثة جاهزة برسالة معبأة (بدون API) =====
@@ -934,7 +958,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               <div class="mb-2">
                 <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
                 <select class="form-select select-soft" name="assigned_to">
-                  <option value=""><?= t('tickets_unassigned_opt') ?></option>
+                  <option value="" <?= empty($ticket->assigned_to) ? 'selected' : '' ?>><?= t('tickets_unassigned_opt') ?></option>
                   <?php foreach ($users as $u): ?>
                     <?php
                       $uid = (int)($u->id ?? 0);

@@ -75,7 +75,7 @@ foreach ($items as $item) {
     $summary['uncounted']++;
     continue;
   }
-  $diff = (int)($item->difference ?? 0);
+  $diff = (int)$item->actual_qty - (int)($item->expected_qty ?? 0);
   $summary['counted']++;
   if ($diff === 0) $summary['matched']++;
   elseif ($diff < 0) $summary['short']++;
@@ -235,6 +235,7 @@ $progressPct = $summary['total'] > 0
                   onsubmit="return confirm(<?= h(json_encode(t('parts_stocktake_cancel_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="session_id" value="<?= (int)$session->id ?>">
+              <input type="hidden" name="version" value="<?= (int)($session->version ?? 1) ?>">
               <button type="submit" class="btn btn-outline-danger btn-soft stocktake-touch-btn">
                 <i class="bi bi-x-circle ms-1"></i> <?= t('parts_stocktake_cancel_btn') ?>
               </button>
@@ -279,6 +280,7 @@ $progressPct = $summary['total'] > 0
           data-finish-url="<?= url('spareparts/stocktake_finish') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="session_id" value="<?= (int)$session->id ?>">
+      <input type="hidden" name="version" id="stocktakeVersion" value="<?= (int)($session->version ?? 1) ?>">
       <input type="hidden" name="expected_items" value="<?= count($items) ?>">
 
       <div class="cardx">
@@ -287,9 +289,11 @@ $progressPct = $summary['total'] > 0
             <?php
               $partId = (int)($item->part_id ?? 0);
               $isCompleted = (string)($session->status ?? '') === 'completed';
-              $recorded = $isCompleted || ($item->current_qty ?? null) === null
-                ? (int)($item->expected_qty ?? 0)
-                : (int)$item->current_qty;
+              // المسجل هو لقطة بدء الجرد الثابتة، مو الرصيد الحالي
+              $recorded = (int)($item->expected_qty ?? 0);
+              $stockMoved = !$isCompleted
+                && ($item->current_qty ?? null) !== null
+                && (int)$item->current_qty !== $recorded;
               $actual = $item->actual_qty ?? null;
               $diff = $actual === null ? null : (int)$actual - $recorded;
               $state = (string)($item->status ?? 'pending');
@@ -326,6 +330,10 @@ $progressPct = $summary['total'] > 0
                 </div>
                 <?php if (($item->current_part_id ?? null) === null): ?>
                   <div class="small text-danger fw-bold"><?= t('parts_stocktake_deleted_part') ?></div>
+                <?php elseif ($stockMoved): ?>
+                  <div class="small text-warning fw-bold">
+                    <?= h(t('parts_stocktake_stock_changed', ['current' => (int)$item->current_qty])) ?>
+                  </div>
                 <?php elseif ($isCompleted && (int)($item->applied_delta ?? 0) !== 0): ?>
                   <div class="small fw-bold">
                     <?= h(t('parts_stocktake_applied', [
@@ -532,6 +540,8 @@ $progressPct = $summary['total'] > 0
     if (!chunks.length) chunks.push([]);
     var csrf = form.querySelector('input[name="csrf_token"]');
     var sessionInput = form.querySelector('input[name="session_id"]');
+    var versionInput = document.getElementById('stocktakeVersion');
+    var currentVersion = versionInput ? versionInput.value : '';
     setBusy(true, '');
 
     var chain = Promise.resolve();
@@ -544,6 +554,7 @@ $progressPct = $summary['total'] > 0
         var data = new FormData();
         data.append('csrf_token', csrf ? csrf.value : '');
         data.append('session_id', sessionInput ? sessionInput.value : '');
+        data.append('version', currentVersion);
         data.append('ajax', '1');
         data.append('expected_items', String(chunk.length));
         chunk.forEach(function (input) {
@@ -558,6 +569,11 @@ $progressPct = $summary['total'] > 0
               var error = new Error(payload && payload.message ? payload.message : 'save failed');
               error.batch = index + 1;
               throw error;
+            }
+            // كل دفعة ترفع نسخة الجلسة: الدفعة اللي بعدها تستخدم الجديدة
+            if (payload.version) {
+              currentVersion = String(payload.version);
+              if (versionInput) versionInput.value = currentVersion;
             }
           });
         });
@@ -574,7 +590,8 @@ $progressPct = $summary['total'] > 0
       finishForm.method = 'post';
       finishForm.action = form.getAttribute('data-finish-url') || form.action;
       [['csrf_token', csrf ? csrf.value : ''],
-       ['session_id', sessionInput ? sessionInput.value : '']].forEach(function (pair) {
+       ['session_id', sessionInput ? sessionInput.value : ''],
+       ['version', currentVersion]].forEach(function (pair) {
         var input = document.createElement('input');
         input.type = 'hidden';
         input.name = pair[0];

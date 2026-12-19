@@ -47,6 +47,16 @@ if (!function_exists('buildTicketsUrl')) {
 if (!function_exists('statusUi')) {
   function statusUi(string $st): array {
     $st = trim($st);
+    $legacy = [
+      'مفتوح' => 'Open', 'مفتوحة' => 'Open', 'جديدة' => 'Open',
+      'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
+      'جاري الشغل عليها' => 'In Progress', 'جاري العمل' => 'In Progress',
+      'تم الحل' => 'Resolved', 'انحل' => 'Resolved', 'محلولة' => 'Resolved',
+      'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
+      'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+      'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+    ];
+    $st = $legacy[mb_strtolower($st)] ?? $st;
     if ($st === 'Open')        return ['info',  t('tickets_status_open'),        'bi-circle-fill'];
     if ($st === 'In Progress') return ['warn',  t('tickets_status_in_progress'), 'bi-arrow-repeat'];
     if ($st === 'Resolved')    return ['ok',    t('tickets_status_resolved'),    'bi-check2-circle'];
@@ -136,6 +146,7 @@ $statusOptions = [
   'In Progress' => t('tickets_status_in_progress'),
   'Resolved'    => t('tickets_status_resolved'),
   'Closed'      => t('tickets_status_closed'),
+  'Escalated'   => t('tickets_status_escalated'),
 ];
 
 $priorityOptions = [

@@ -118,6 +118,15 @@ class CensusExcelExport
         if ($noCampus !== [] || $extraNoCampusRows !== []) {
             $rows = [self::headers()];
             $seq = 0;
+            // الأنواع غير المستخدمة (معمل فارغ) أولاً قبل أي معمل حقيقي:
+            // لو جاءت بعده، مستورِد يعتمد خلايا مدمجة (اسم المعمل يظهر
+            // بأول صف فقط) سيلحقها بآخر معمل بالغلط. والمستورِد عندنا
+            // يميزها أيضاً بعدّاد فارغ، فهذا دفاع مزدوج.
+            foreach ($extraNoCampusRows as $row) {
+                $row = array_values((array)$row);
+                $row[0] = ++$seq;
+                $rows[] = $row;
+            }
             foreach ($noCampus as $item) {
                 $rows[] = self::row(
                     ++$seq,
@@ -125,11 +134,6 @@ class CensusExcelExport
                     $item['group'] ?? [],
                     $item['spec'] ?? null
                 );
-            }
-            foreach ($extraNoCampusRows as $row) {
-                $row = array_values((array)$row);
-                $row[0] = ++$seq;
-                $rows[] = $row;
             }
             $sheets[] = ['name' => $noCampusName, 'rows' => $rows, 'widths' => self::WIDTHS];
         }

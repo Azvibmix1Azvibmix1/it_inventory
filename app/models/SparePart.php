@@ -186,6 +186,60 @@ class SparePart
     return $out;
   }
 
+  /** مواصفات معروفة بس (من أي تصنيف)، عشان ما تتراكم مفاتيح غريبة */
+  public static function knownSpecs($raw): array
+  {
+    $known = [];
+    foreach (self::SPEC_FIELDS as $fields) {
+      foreach (array_keys($fields) as $field) {
+        $known[$field] = true;
+      }
+    }
+    $out = [];
+    foreach (self::decodeSpecs($raw) as $field => $value) {
+      if (isset($known[$field])) {
+        $out[$field] = $value;
+      }
+    }
+    return $out;
+  }
+
+  /**
+   * دمج مواصفات جديدة فوق القديمة بدون مسح صامت عند تغيير التصنيف:
+   * حقول التصنيف القديم تبقى محفوظة، وحقول التصنيف الجديد المرسلة
+   * تدمج فوقها. الحقل المرسل فاضياً من التصنيف الحالي ينحذف عمداً
+   * (المستخدم مسحه بنفسه)، واللي ما انرسل أصلاً يبقى مثل ما هو.
+   */
+  public static function mergeSpecs($oldRaw, string $category, $newRaw): array
+  {
+    $merged = self::knownSpecs($oldRaw);
+    if (is_string($newRaw)) {
+      $decoded = json_decode(trim($newRaw), true);
+      $newRaw = is_array($decoded) ? $decoded : [];
+    }
+    $submitted = is_array($newRaw) ? $newRaw : [];
+    $cleaned = self::decodeSpecs($submitted);
+    foreach (array_keys(self::SPEC_FIELDS[$category] ?? []) as $field) {
+      if (!array_key_exists($field, $submitted)) {
+        continue;
+      }
+      if (isset($cleaned[$field])) {
+        $merged[$field] = $cleaned[$field];
+      } else {
+        unset($merged[$field]);
+      }
+    }
+    // حقول التصنيف الحالي أولاً بالعرض، وبعدها المحفوظة من تصنيف سابق
+    $out = [];
+    foreach (array_keys(self::SPEC_FIELDS[$category] ?? []) as $field) {
+      if (isset($merged[$field])) {
+        $out[$field] = $merged[$field];
+        unset($merged[$field]);
+      }
+    }
+    return $out + $merged;
+  }
+
   /** سطر مواصفات مختصر للبطاقة والبحث: 8GB · DDR4 · 3200MHz */
   public static function specSummary(string $category, $raw): string
   {
@@ -204,16 +258,36 @@ class SparePart
     return implode(' · ', $parts);
   }
 
-  private function categoryAndSpecsJson(array $data): array
+  private function categoryAndSpecsJson(array $data, $existingSpecs = null): array
   {
     $category = self::normalizeCategory($data['category'] ?? '');
     if ($category === '') {
       $category = 'other';
     }
-    $specs = self::cleanSpecs($category, $data['specs'] ?? []);
+    // الأساس: مواصفات القطعة المحفوظة + اللي حفظها النموذج من
+    // تصنيف سابق، وبعدها حقول التصنيف الحالي المرسلة تدمج فوقها.
+    $base = array_merge(
+      self::knownSpecs($existingSpecs),
+      self::knownSpecs($data['preserved_specs'] ?? [])
+    );
+    $specs = self::mergeSpecs($base, $category, $data['specs'] ?? []);
     $json = $specs === [] ? null
       : json_encode($specs, JSON_UNESCAPED_UNICODE);
     return [$category, $json === false ? null : $json];
+  }
+
+  /** كمية صالحة: عدد صحيح صفر أو أكثر، لا سالب ولا كسر */
+  public static function isValidQuantity($value): bool
+  {
+    if (is_int($value)) {
+      return $value >= 0 && $value <= 2000000000;
+    }
+    if (!is_string($value)) {
+      return false;
+    }
+    $value = trim($value);
+    return preg_match('/^\d{1,10}$/', $value) === 1
+      && (int)$value <= 2000000000;
   }
 
   /* =========================
@@ -254,6 +328,10 @@ class SparePart
 
   public function add($data)
   {
+    if (!self::isValidQuantity($data['quantity'] ?? null)
+        || !self::isValidQuantity($data['min_quantity'] ?? null)) {
+      return false;
+    }
     [$category, $specsJson] = $this->categoryAndSpecsJson($data);
     if ($this->ensureSchema()) {
       $this->db->query("
@@ -291,7 +369,24 @@ class SparePart
 
   public function update($data)
   {
-    [$category, $specsJson] = $this->categoryAndSpecsJson($data);
+    if (!self::isValidQuantity($data['quantity'] ?? null)
+        || !self::isValidQuantity($data['min_quantity'] ?? null)) {
+      return false;
+    }
+    // مواصفات القطعة الحالية من القاعدة نفسها (مو من النموذج)
+    // عشان تغيير التصنيف ما يمسحها: تندمج تحت حقول التصنيف الجديد.
+    $existingSpecs = null;
+    if ($this->ensureSchema()) {
+      try {
+        $this->db->query("SELECT specs FROM spare_parts WHERE id = :id LIMIT 1");
+        $this->db->bind(':id', (int)($data['id'] ?? 0));
+        $row = $this->db->single();
+        $existingSpecs = $row->specs ?? null;
+      } catch (Throwable $e) {
+        $existingSpecs = null;
+      }
+    }
+    [$category, $specsJson] = $this->categoryAndSpecsJson($data, $existingSpecs);
     if ($this->ensureSchema()) {
       $this->db->query("
         UPDATE spare_parts
@@ -415,20 +510,66 @@ public function delete($id)
      Quick adjust
   ========================= */
 
-  public function adjustQuantity($id, $delta)
+  /**
+   * توريد/صرف ذري: الصرف أكبر من الرصيد ينرفض كاملاً — لا كمية
+   * تنقص جزئياً، لا رصيد سالب، ولا حركة وهمية تنسجل.
+   * لو مررت $note تنسجل الحركة بنفس المعاملة مع تعديل الكمية.
+   * يرجع ['ok'=>bool, 'error'=>''|'invalid'|'not_found'|'insufficient'|'db',
+   *       'before'=>int, 'after'=>int]
+   */
+  public function adjustQuantity($id, $delta, $locationId = null, $note = null, $createdBy = null): array
   {
-    $this->db->query("
-      UPDATE spare_parts
-      SET quantity = CASE
-        WHEN (quantity + :delta) < 0 THEN 0
-        ELSE (quantity + :delta)
-      END
-      WHERE id = :id
-      LIMIT 1
-    ");
-    $this->db->bind(':delta', (int)$delta);
-    $this->db->bind(':id', (int)$id);
-    return $this->db->execute();
+    $id = (int)$id;
+    $delta = (int)$delta;
+    if ($id <= 0 || $delta === 0) {
+      return ['ok' => false, 'error' => 'invalid', 'before' => 0, 'after' => 0];
+    }
+    // جدول الحركات ينبني قبل المعاملة (DDL يسبب commit ضمني)
+    if ($note !== null) {
+      $this->ensureStocktakeSchema();
+    }
+    try {
+      $this->db->beginTransaction();
+      $this->db->query("SELECT quantity FROM spare_parts WHERE id = :id LIMIT 1 FOR UPDATE");
+      $this->db->bind(':id', $id);
+      $part = $this->db->single();
+      if (!$part) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'not_found', 'before' => 0, 'after' => 0];
+      }
+      $before = (int)$part->quantity;
+      $after = $before + $delta;
+      if ($after < 0) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'insufficient', 'before' => $before, 'after' => $before];
+      }
+      if ($after > 2000000000) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'invalid', 'before' => $before, 'after' => $before];
+      }
+      $this->db->query("UPDATE spare_parts SET quantity = :qty WHERE id = :id LIMIT 1");
+      $this->db->bind(':qty', $after);
+      $this->db->bind(':id', $id);
+      $this->db->execute();
+      if ($note !== null) {
+        $this->db->query("
+          INSERT INTO spare_movements (spare_part_id, location_id, delta, note, created_by, created_at)
+          VALUES (:pid, :loc, :delta, :note, :uid, NOW())
+        ");
+        $this->db->bind(':pid', $id);
+        $this->db->bind(':loc', !empty($locationId) ? (int)$locationId : null);
+        $this->db->bind(':delta', $delta);
+        $this->db->bind(':note', (string)$note);
+        $this->db->bind(':uid', !empty($createdBy) ? (int)$createdBy : null);
+        $this->db->execute();
+      }
+      $this->db->commit();
+      return ['ok' => true, 'error' => '', 'before' => $before, 'after' => $after];
+    } catch (Throwable $e) {
+      try { $this->db->rollBack(); } catch (Throwable $t) {}
+      error_log('[SparePart::adjustQuantity] ' . $e->getMessage());
+      return ['ok' => false, 'error' => 'db', 'before' => 0, 'after' => 0];
+    }
   }
 
   /* =========================
@@ -1068,7 +1209,7 @@ public function getMovementsDetailed(int $sparePartId): array
       return self::$stocktakeSchemaReady;
     }
     if (session_status() === PHP_SESSION_ACTIVE
-        && (time() - (int)($_SESSION['_spare_stocktake_schema_checked'] ?? 0)) < 3600) {
+        && (time() - (int)($_SESSION['_spare_stocktake_schema_checked_v2'] ?? 0)) < 3600) {
       self::$stocktakeSchemaChecked = true;
       self::$stocktakeSchemaReady = true;
       return true;
@@ -1104,6 +1245,7 @@ public function getMovementsDetailed(int $sparePartId): array
         `over_items` INT UNSIGNED NOT NULL DEFAULT 0,
         `short_qty` INT UNSIGNED NOT NULL DEFAULT 0,
         `over_qty` INT UNSIGNED NOT NULL DEFAULT 0,
+        `version` INT UNSIGNED NOT NULL DEFAULT 1,
         `created_by` INT UNSIGNED NULL,
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1138,10 +1280,18 @@ public function getMovementsDetailed(int $sparePartId): array
       $ok = (bool)$this->db->execute()
         && $this->tableExists('spare_stocktake_sessions')
         && $this->tableExists('spare_stocktake_items');
+      // ترحيل تلقائي: عمود نسخة الجلسة للقفل المتفائل (صفحة قديمة
+      // ما تمسح حفظ زميلها). الجلسات الموجودة تبدأ من 1.
+      if ($ok && !$this->columnExists('spare_stocktake_sessions', 'version')) {
+        $this->db->query("ALTER TABLE `spare_stocktake_sessions`
+          ADD COLUMN `version` INT UNSIGNED NOT NULL DEFAULT 1");
+        $ok = (bool)$this->db->execute()
+          && $this->columnExists('spare_stocktake_sessions', 'version');
+      }
       self::$stocktakeSchemaChecked = true;
       self::$stocktakeSchemaReady = $ok;
       if ($ok && session_status() === PHP_SESSION_ACTIVE) {
-        $_SESSION['_spare_stocktake_schema_checked'] = time();
+        $_SESSION['_spare_stocktake_schema_checked_v2'] = time();
       }
       return $ok;
     } catch (Throwable $e) {
@@ -1180,10 +1330,13 @@ public function getMovementsDetailed(int $sparePartId): array
 
   private function updateStocktakeSummary(int $sessionId, array $summary): void
   {
+    // كل حفظ/إنهاء يرفع نسخة الجلسة: أي صفحة مفتوحة من قبل
+    // تصير قديمة وينرفض حفظها بدل ما يمسح شغل غيرها.
     $this->db->query("UPDATE spare_stocktake_sessions
       SET total_items = :total, counted_items = :counted,
           matched_items = :matched, short_items = :short,
-          over_items = :over, short_qty = :short_qty, over_qty = :over_qty
+          over_items = :over, short_qty = :short_qty, over_qty = :over_qty,
+          version = version + 1
       WHERE id = :id LIMIT 1");
     $this->db->bind(':total', (int)$summary['total']);
     $this->db->bind(':counted', (int)$summary['counted']);
@@ -1199,18 +1352,69 @@ public function getMovementsDetailed(int $sparePartId): array
   /**
    * بدء جلسة جرد بلقطة القطع الممررة (مفلترة ومقيدة بالنطاق بالكنترولر).
    * $meta: category_filter, location_id (0=الكل، -1=بلا موقع), scope_ids (?array), note, created_by
+   * يرجع ['ok'=>bool, 'session_id'=>int,
+   *        'error'=>''|'overlap'|'schema'|'db',
+   *        'overlap_session_id'=>int, 'overlap_count'=>int]
+   * جلسة مفتوحة تغطي أي قطعة من هذي تمنع البدء: جردين بنفس الوقت
+   * على نفس القطع يطبقون تسويات فوق بعض ويمسحون حركات بعض.
    */
-  public function createStocktakeSession(array $parts, array $meta): int
+  public function createStocktakeSession(array $parts, array $meta): array
   {
+    $fail = ['ok' => false, 'session_id' => 0, 'error' => 'db',
+             'overlap_session_id' => 0, 'overlap_count' => 0];
     if ($parts === [] || !$this->ensureStocktakeSchema()) {
-      return 0;
+      $fail['error'] = 'schema';
+      return $fail;
     }
+    $partIds = [];
+    foreach ($parts as $part) {
+      $pid = (int)($part->id ?? 0);
+      if ($pid > 0) {
+        $partIds[$pid] = true;
+      }
+    }
+    $partIds = array_keys($partIds);
+    if ($partIds === []) {
+      $fail['error'] = 'schema';
+      return $fail;
+    }
+    $locked = false;
     try {
+      // قفل اسمي يمنع بدء جلستين متداخلتين بنفس اللحظة: بدون
+      // جلسة مفتوحة أصلاً ما فيه صف ينقفل بـ FOR UPDATE.
+      $this->db->query("SELECT GET_LOCK('spare_stocktake_start', 5) AS got");
+      $lockRow = $this->db->single();
+      $locked = (int)($lockRow->got ?? 0) === 1;
+      if (!$locked) {
+        return $fail;
+      }
       $scopeIds = $meta['scope_ids'] ?? null;
       $scopeJson = is_array($scopeIds)
         ? json_encode(array_values(array_unique(array_map('intval', $scopeIds))))
         : null;
       $this->db->beginTransaction();
+
+      $placeholders = implode(',', array_fill(0, count($partIds), '?'));
+      $this->db->query("
+        SELECT s.id AS session_id, COUNT(DISTINCT i.part_id) AS overlap_count
+        FROM spare_stocktake_sessions s
+        INNER JOIN spare_stocktake_items i ON i.session_id = s.id
+        WHERE s.status = 'open' AND i.part_id IN ({$placeholders})
+        GROUP BY s.id
+        ORDER BY s.id ASC
+        LIMIT 1
+      ");
+      foreach ($partIds as $i => $pid) {
+        $this->db->bind($i + 1, $pid);
+      }
+      $overlap = $this->db->single();
+      if ($overlap) {
+        $this->db->rollBack();
+        return ['ok' => false, 'session_id' => 0, 'error' => 'overlap',
+                'overlap_session_id' => (int)$overlap->session_id,
+                'overlap_count' => (int)$overlap->overlap_count];
+      }
+
       $this->db->query("INSERT INTO spare_stocktake_sessions
         (status, category_filter, location_id, scope_json, note, total_items, created_by)
         VALUES ('open', :category, :location_id, :scope_json, :note, :total, :created_by)");
@@ -1247,15 +1451,23 @@ public function getMovementsDetailed(int $sparePartId): array
         $partLoc = (int)($part->location_id ?? 0);
         $this->db->bind(':location_id', $partLoc > 0 ? $partLoc : null);
         $this->db->bind(':location_name', mb_substr($locName, 0, 255));
-        $this->db->bind(':expected_qty', (int)($part->quantity ?? 0));
+        $this->db->bind(':expected_qty', max(0, (int)($part->quantity ?? 0)));
         $this->db->execute();
       }
       $this->db->commit();
-      return $sessionId;
+      return ['ok' => true, 'session_id' => $sessionId, 'error' => '',
+              'overlap_session_id' => 0, 'overlap_count' => 0];
     } catch (Throwable $e) {
       try { $this->db->rollBack(); } catch (Throwable $t) {}
       error_log('[SparePart::createStocktakeSession] ' . $e->getMessage());
-      return 0;
+      return $fail;
+    } finally {
+      if ($locked) {
+        try {
+          $this->db->query("SELECT RELEASE_LOCK('spare_stocktake_start') AS released");
+          $this->db->single();
+        } catch (Throwable $t) {}
+      }
     }
   }
 
@@ -1339,9 +1551,13 @@ public function getMovementsDetailed(int $sparePartId): array
 
   /**
    * حفظ تقدم العد: $counts[part_id] = كمية فعلية أو null (ما انعدت).
-   * الفرق ينحسب مقابل كمية القطعة الحالية وقت الحفظ.
+   * اللقطة (expected_qty) ثابتة من بدء الجلسة وما تتحدث أبداً،
+   * والفرق دائماً الفعلي ناقص اللقطة — حركات المخزون أثناء العد
+   * ما تنمسح ولا تغيّر أساس المقارنة.
+   * $expectedVersion نسخة الجلسة اللي شافتها الصفحة: لو تغيرت
+   * (زميل حفظ بعدها) ينرفض الحفظ كاملاً بدل ما يمسح شغله.
    */
-  public function saveStocktakeCounts(int $sessionId, array $counts, ?int $userId): array
+  public function saveStocktakeCounts(int $sessionId, array $counts, ?int $userId, ?int $expectedVersion = null): array
   {
     if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
       return ['ok' => false, 'error' => 'schema'];
@@ -1359,6 +1575,11 @@ public function getMovementsDetailed(int $sparePartId): array
         $this->db->rollBack();
         return ['ok' => false, 'error' => 'closed'];
       }
+      $version = (int)($session->version ?? 1);
+      if ($expectedVersion === null || $expectedVersion !== $version) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'stale', 'version' => $version];
+      }
 
       $saved = 0;
       foreach ($counts as $partId => $actual) {
@@ -1367,9 +1588,8 @@ public function getMovementsDetailed(int $sparePartId): array
           continue;
         }
         $this->db->query("
-          SELECT i.id, i.expected_qty, sp.quantity AS current_qty
+          SELECT i.id, i.expected_qty
           FROM spare_stocktake_items i
-          LEFT JOIN spare_parts sp ON sp.id = i.part_id
           WHERE i.session_id = :session_id AND i.part_id = :part_id
           LIMIT 1 FOR UPDATE
         ");
@@ -1379,8 +1599,7 @@ public function getMovementsDetailed(int $sparePartId): array
         if (!$item) {
           continue;
         }
-        $expected = $item->current_qty !== null
-          ? (int)$item->current_qty : (int)$item->expected_qty;
+        $expected = (int)$item->expected_qty;
         if ($actual === null) {
           $difference = null;
           $status = 'pending';
@@ -1389,13 +1608,13 @@ public function getMovementsDetailed(int $sparePartId): array
           $difference = $actual - $expected;
           $status = $difference === 0 ? 'matched' : ($difference < 0 ? 'short' : 'over');
         }
+        // expected_qty ما يدخل بالتحديث: اللقطة ثابتة
         $this->db->query("UPDATE spare_stocktake_items
-          SET expected_qty = :expected, actual_qty = :actual,
+          SET actual_qty = :actual,
               difference = :difference, status = :status,
               counted_by = :counted_by,
               counted_at = " . ($actual === null ? 'NULL' : 'NOW()') . "
           WHERE id = :id LIMIT 1");
-        $this->db->bind(':expected', $expected);
         $this->db->bind(':actual', $actual);
         $this->db->bind(':difference', $difference);
         $this->db->bind(':status', $status);
@@ -1411,7 +1630,8 @@ public function getMovementsDetailed(int $sparePartId): array
       $summary = $this->stocktakeSummaryFromItems($this->db->resultSet() ?: []);
       $this->updateStocktakeSummary($sessionId, $summary);
       $this->db->commit();
-      return ['ok' => true, 'saved' => $saved, 'summary' => $summary];
+      return ['ok' => true, 'saved' => $saved, 'summary' => $summary,
+              'version' => $version + 1];
     } catch (Throwable $e) {
       try { $this->db->rollBack(); } catch (Throwable $t) {}
       error_log('[SparePart::saveStocktakeCounts] ' . $e->getMessage());
@@ -1420,11 +1640,14 @@ public function getMovementsDetailed(int $sparePartId): array
   }
 
   /**
-   * إنهاء الجرد وتطبيق التسويات: كمية كل قطعة معدودة تصير الفعلية،
-   * وكل فرق ينسجل حركة مخزون بملاحظة «جرد مخزون #رقم الجلسة».
-   * اللي ما انعد يبقى مثل ما هو.
+   * إنهاء الجرد وتطبيق التسويات بدون مسح حركات صارت أثناء العد:
+   * النهائي = المعدود + (الحالي - اللقطة)، فالتوريد/الصرف اللي
+   * صار بعد بدء الجرد يبقى محسوب، وحركة التسوية المسجلة هي
+   * النهائي ناقص الحالي (= المعدود ناقص اللقطة).
+   * لو النهائي بيصير سالب لأي قطعة ينوقف الإنهاء كاملاً بدون
+   * أي تعديل. اللي ما انعد يبقى مثل ما هو، واللقطة ما تتغير.
    */
-  public function finishStocktake(int $sessionId, ?int $userId): array
+  public function finishStocktake(int $sessionId, ?int $userId, ?int $expectedVersion = null): array
   {
     if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
       return ['ok' => false, 'error' => 'schema'];
@@ -1441,6 +1664,11 @@ public function getMovementsDetailed(int $sparePartId): array
       if ((string)$session->status !== 'open') {
         $this->db->rollBack();
         return ['ok' => false, 'error' => 'closed'];
+      }
+      $version = (int)($session->version ?? 1);
+      if ($expectedVersion === null || $expectedVersion !== $version) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'stale', 'version' => $version];
       }
 
       $this->db->query("
@@ -1460,6 +1688,26 @@ public function getMovementsDetailed(int $sparePartId): array
         return ['ok' => false, 'error' => 'none_counted'];
       }
 
+      // فحص مسبق قبل أي تعديل: نهائي سالب يعني انصرف بعد العد
+      // أكثر من المعدود، والتطبيق بيخلي الرصيد سالب أو يمسح صرف.
+      $negativeParts = [];
+      foreach ($items as $item) {
+        if (($item->actual_qty ?? null) === null
+            || ($item->current_part_id ?? null) === null) {
+          continue;
+        }
+        $final = (int)$item->actual_qty
+          + ((int)$item->current_qty - (int)$item->expected_qty);
+        if ($final < 0) {
+          $negativeParts[] = (string)$item->part_name;
+        }
+      }
+      if ($negativeParts !== []) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'negative_final',
+                'parts' => $negativeParts, 'version' => $version];
+      }
+
       $adjustments = [];
       $skippedDeleted = 0;
       foreach ($items as $item) {
@@ -1476,13 +1724,15 @@ public function getMovementsDetailed(int $sparePartId): array
           $item->status = 'skipped';
           continue;
         }
+        $snapshot = (int)$item->expected_qty;
         $before = (int)$item->current_qty;
         $actual = max(0, (int)$item->actual_qty);
-        $delta = $actual - $before;
+        $final = $actual + ($before - $snapshot);
+        $delta = $final - $before;
         $movementId = null;
         if ($delta !== 0) {
           $this->db->query("UPDATE spare_parts SET quantity = :qty WHERE id = :id LIMIT 1");
-          $this->db->bind(':qty', $actual);
+          $this->db->bind(':qty', $final);
           $this->db->bind(':id', (int)$item->part_id);
           $this->db->execute();
 
@@ -1501,23 +1751,23 @@ public function getMovementsDetailed(int $sparePartId): array
             'part_id' => (int)$item->part_id,
             'part_name' => (string)$item->part_name,
             'location_id' => $locId > 0 ? $locId : null,
-            'before' => $before, 'delta' => $delta, 'after' => $actual,
+            'before' => $before, 'delta' => $delta, 'after' => $final,
           ];
         }
-        $status = $delta === 0 ? 'matched' : ($delta < 0 ? 'short' : 'over');
+        $difference = $actual - $snapshot;
+        $status = $difference === 0 ? 'matched' : ($difference < 0 ? 'short' : 'over');
+        // expected_qty (اللقطة) ما يتحدث: يبقى أساس المقارنة التاريخي
         $this->db->query("UPDATE spare_stocktake_items
-          SET expected_qty = :expected, difference = :difference, status = :status,
+          SET difference = :difference, status = :status,
               applied_delta = :applied, movement_id = :movement_id
           WHERE id = :id LIMIT 1");
-        $this->db->bind(':expected', $before);
-        $this->db->bind(':difference', $delta);
+        $this->db->bind(':difference', $difference);
         $this->db->bind(':status', $status);
         $this->db->bind(':applied', $delta);
         $this->db->bind(':movement_id', $movementId);
         $this->db->bind(':id', (int)$item->id);
         $this->db->execute();
-        $item->expected_qty = $before;
-        $item->difference = $delta;
+        $item->difference = $difference;
         $item->status = $status;
       }
 
@@ -1537,6 +1787,7 @@ public function getMovementsDetailed(int $sparePartId): array
       $this->db->commit();
       return [
         'ok' => true, 'summary' => $summary, 'adjustments' => $adjustments,
+        'version' => $version + 1,
       ];
     } catch (Throwable $e) {
       try { $this->db->rollBack(); } catch (Throwable $t) {}
@@ -1545,17 +1796,19 @@ public function getMovementsDetailed(int $sparePartId): array
     }
   }
 
-  public function cancelStocktake(int $sessionId, ?int $userId): bool
+  public function cancelStocktake(int $sessionId, ?int $userId, ?int $expectedVersion = null): bool
   {
-    if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
+    if ($sessionId <= 0 || $expectedVersion === null || !$this->ensureStocktakeSchema()) {
       return false;
     }
     try {
       $this->db->query("UPDATE spare_stocktake_sessions
-        SET status = 'cancelled', completed_by = :uid, completed_at = NOW()
-        WHERE id = :id AND status = 'open' LIMIT 1");
+        SET status = 'cancelled', completed_by = :uid, completed_at = NOW(),
+            version = version + 1
+        WHERE id = :id AND status = 'open' AND version = :version LIMIT 1");
       $this->db->bind(':uid', $userId !== null && $userId > 0 ? $userId : null);
       $this->db->bind(':id', $sessionId);
+      $this->db->bind(':version', $expectedVersion);
       $this->db->execute();
       return $this->db->rowCount() > 0;
     } catch (Throwable $e) {

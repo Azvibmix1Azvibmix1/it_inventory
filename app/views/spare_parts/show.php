@@ -70,7 +70,13 @@ $desc    = trim((string)($part->description ?? ''));
 $maker   = trim((string)($part->manufacturer ?? $part->brand ?? ''));
 $specsArray   = is_array($part->specs_array ?? null) ? $part->specs_array : [];
 $specsSummary = (string)($part->specs_summary ?? '');
-$specFieldDefs = class_exists('SparePart') ? (SparePart::SPEC_FIELDS[$catKey] ?? []) : [];
+// تعريفات كل التصنيفات: مواصفات محفوظة من تصنيف سابق تنعرض بعنوانها
+$specFieldDefs = [];
+if (class_exists('SparePart')) {
+  foreach (SparePart::SPEC_FIELDS as $catFields) {
+    $specFieldDefs += $catFields;
+  }
+}
 
 if ($qty <= 0) {
   $stCls = 'danger'; $stLbl = t('parts_status_out_label'); $stIcon = 'bi-x-circle';
@@ -219,7 +225,7 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
           </div>
           <div class="col-6 col-md-3">
             <label class="form-label small fw-bold" for="spareShowAmount"><?= t('parts_qty') ?></label>
-            <input type="number" id="spareShowAmount" class="form-control" min="1" value="1" required>
+            <input type="number" id="spareShowAmount" class="form-control" min="1" step="1" value="1" required>
           </div>
           <div class="col-12 col-md-4">
             <label class="form-label small fw-bold" for="spareShowNote"><?= t('parts_note_reason') ?></label>
@@ -241,8 +247,13 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
       var stock = <?= $qty ?>;
       form.addEventListener('submit', function (e) {
         var op = document.getElementById('spareShowOp').value;
-        var amt = Math.abs(parseInt(document.getElementById('spareShowAmount').value || '0', 10));
-        if (amt <= 0) { e.preventDefault(); return; }
+        var amtRaw = String(document.getElementById('spareShowAmount').value || '').trim();
+        if (!/^\d+$/.test(amtRaw) || parseInt(amtRaw, 10) <= 0) {
+          alert(<?= json_encode(t('parts_qty_invalid'), JSON_UNESCAPED_UNICODE) ?>);
+          e.preventDefault();
+          return;
+        }
+        var amt = parseInt(amtRaw, 10);
         if (op === 'out' && amt > stock) {
           alert(<?= json_encode(t('parts_out_exceeds'), JSON_UNESCAPED_UNICODE) ?>.replace('{amt}', amt).replace('{stock}', stock));
           e.preventDefault();

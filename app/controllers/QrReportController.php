@@ -482,18 +482,12 @@ class QrReportController extends Controller
         $isWhatsapp = ($reporter['channel'] ?? '') === 'whatsapp_demo';
         if ($isWhatsapp) {
             $phone = (string)$reporter['email']; // رقم الواتساب المتحقق منه
-            $fullDescription .= "\n" . t('qr_ticket_whatsapp_line', ['phone' => $phone]);
-            if (trim((string)($reporter['name'] ?? '')) !== '') {
-                $fullDescription .= "\n" . t('qr_ticket_name_line', ['name' => (string)$reporter['name']]);
-            }
-        } else {
-            $fullDescription .= "\n" . t('qr_ticket_reporter_line', ['email' => (string)$reporter['email']]);
-            if (trim((string)($reporter['name'] ?? '')) !== '') {
-                $fullDescription .= "\n" . t('qr_ticket_name_line', ['name' => (string)$reporter['name']]);
-            }
-            if ($phone !== '') {
-                $fullDescription .= "\n" . t('qr_ticket_phone_line', ['phone' => $phone]);
-            }
+        }
+        // جوال/بريد المبلّغ ما ينزرع بالوصف أبداً: الوصف ينشاف
+        // لغير الطاقم، والتواصل محفوظ بحقوله الخاصة المحجوبة
+        // عنهم (reporter_phone/reporter_email/contact_info)
+        if (trim((string)($reporter['name'] ?? '')) !== '') {
+            $fullDescription .= "\n" . t('qr_ticket_name_line', ['name' => (string)$reporter['name']]);
         }
 
         // مستفيد بدون حساب/صلاحية: ينشأ/يتحدث من هوية البلاغ ويرتبط بالتذكرة

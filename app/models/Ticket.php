@@ -24,6 +24,70 @@ class Ticket
     }
 
     /**
+     * الحالات المعتمدة فقط. القيم العربية/الإنجليزية القديمة تُطبَّع
+     * لصيغتها الرسمية، وأي قيمة ثانية ترجع null فتُرفض بالخادم
+     * بدل ما تنحفظ حالة غريبة تكسر الفلاتر والشارات.
+     */
+    public static function normalizeStatus($status): ?string
+    {
+        $key = mb_strtolower(trim((string)$status));
+        $key = (string)preg_replace('/\s+/u', ' ', $key);
+        $map = [
+            'open' => 'Open', 'new' => 'Open',
+            'مفتوح' => 'Open', 'مفتوحة' => 'Open',
+            'جديد' => 'Open', 'جديدة' => 'Open',
+            'مفتوح (open)' => 'Open',
+            'in progress' => 'In Progress', 'in_progress' => 'In Progress',
+            'processing' => 'In Progress',
+            'قيد المعالجة' => 'In Progress', 'قيد التنفيذ' => 'In Progress',
+            'جاري العمل' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
+            'جاري الشغل عليها' => 'In Progress',
+            'جاري الشغل عليه (in progress)' => 'In Progress',
+            'resolved' => 'Resolved',
+            'تم الحل' => 'Resolved', 'انحل' => 'Resolved',
+            'انحلّت' => 'Resolved', 'انحلت' => 'Resolved',
+            'محلول' => 'Resolved', 'محلولة' => 'Resolved',
+            'انحل (resolved)' => 'Resolved',
+            'closed' => 'Closed',
+            'مغلق' => 'Closed', 'مغلقة' => 'Closed',
+            'مقفل' => 'Closed', 'مقفلة' => 'Closed',
+            'مقفل (closed)' => 'Closed',
+            'escalated' => 'Escalated',
+            'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+            'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+            'مصعّد لقسم ثاني' => 'Escalated',
+        ];
+        return $map[$key] ?? null;
+    }
+
+    /** كل الصيغ المخزنة تاريخياً لحالة رسمية، لفلترة القائمة */
+    public static function statusVariants(string $canonical): array
+    {
+        $variants = [
+            'Open' => ['Open', 'open', 'new', 'مفتوح', 'مفتوحة', 'جديد', 'جديدة'],
+            'In Progress' => ['In Progress', 'in progress', 'in_progress', 'processing',
+                'قيد المعالجة', 'قيد التنفيذ', 'جاري العمل', 'جاري الشغل عليه', 'جاري الشغل عليها'],
+            'Resolved' => ['Resolved', 'resolved', 'تم الحل', 'انحل', 'انحلّت', 'انحلت', 'محلول', 'محلولة'],
+            'Closed' => ['Closed', 'closed', 'مغلق', 'مغلقة', 'مقفل', 'مقفلة'],
+            'Escalated' => ['Escalated', 'escalated', 'مصعّد', 'مصعد', 'مصعّدة', 'مصعدة', 'مصعّد لقسم ثاني'],
+        ];
+        return $variants[$canonical] ?? [$canonical];
+    }
+
+    /** هل بالتحديث حركة حالة/مسؤول تنشاف للمبلّغ حتى لو تعليقه داخلي؟ */
+    public static function updateHasVisibleEvent($row): bool
+    {
+        $oldStatus = self::normalizeStatus($row->old_status ?? '')
+            ?? trim((string)($row->old_status ?? ''));
+        $newStatus = self::normalizeStatus($row->new_status ?? ($row->status ?? ''))
+            ?? trim((string)($row->new_status ?? ($row->status ?? '')));
+        if ($newStatus !== '' && $newStatus !== $oldStatus) {
+            return true;
+        }
+        return (int)($row->old_assignee_id ?? 0) !== (int)($row->new_assignee_id ?? 0);
+    }
+
+    /**
      * عمود التعليق الداخلي على تحديثات/مرفقات البلاغ (is_internal).
      * يُضاف تلقائياً مرة، وأعلامه تُستعاد من الجلسة ساعة كاملة مثل بقية
      * فحوص المخطط، حتى ما يثقل على الاستضافة المشتركة.
@@ -1243,8 +1307,20 @@ class Ticket
         }
 
         if (!empty($filters['status'])) {
-            $where[] = "t.status = :status";
-            $binds[':status'] = $filters['status'];
+            // فلتر الحالة يطابق الرسمية وصيغها العربية القديمة معاً،
+            // والقيمة الغريبة ما تطابق شي بدل ما تمر كما هي
+            $canonical = self::normalizeStatus($filters['status']);
+            if ($canonical === null) {
+                $where[] = '1=0';
+            } else {
+                $placeholders = [];
+                foreach (self::statusVariants($canonical) as $i => $variant) {
+                    $key = ':status_' . $i;
+                    $placeholders[] = $key;
+                    $binds[$key] = $variant;
+                }
+                $where[] = 't.status IN (' . implode(',', $placeholders) . ')';
+            }
         }
 
         if (!empty($filters['priority'])) {
@@ -1492,7 +1568,11 @@ class Ticket
 
     public function updateStatus($id, $status)
     {
-        $status = (string)$status;
+        // قائمة بيضاء بالخادم: العربية القديمة تُطبَّع، والغريبة تُرفض
+        $status = self::normalizeStatus($status);
+        if ($status === null) {
+            return false;
+        }
 
         if ($status === 'Closed' || $status === 'Resolved') {
             $this->db->query("UPDATE tickets SET status = :status, closed_at = NOW(), updated_at = NOW() WHERE id = :id");
@@ -1505,7 +1585,30 @@ class Ticket
         return $this->db->execute();
     }
 
-    public function updateTeam($id, $team)
+    /**
+     * حالة ومسؤول بضربة وحدة (منها إلغاء التعيين بـ null)، فما
+     * ينحفظ نص التغيير لو فشل النص الثاني. الحالة قائمة بيضاء.
+     */
+    public function updateStatusAndAssignee($id, $status, $assignedTo, bool $changeAssignee): bool
+    {
+        $canonical = self::normalizeStatus($status);
+        if ($canonical === null) {
+            return false;
+        }
+        $closedSql = in_array($canonical, ['Closed', 'Resolved'], true)
+            ? 'closed_at = NOW()' : 'closed_at = NULL';
+        if ($changeAssignee) {
+            $this->db->query("UPDATE tickets SET status = :status, assigned_to = :assigned_to, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            $this->db->bind(':assigned_to', !empty($assignedTo) ? (int)$assignedTo : null);
+        } else {
+            $this->db->query("UPDATE tickets SET status = :status, {$closedSql}, updated_at = NOW() WHERE id = :id");
+        }
+        $this->db->bind(':status', $canonical);
+        $this->db->bind(':id', (int)$id);
+        return (bool)$this->db->execute();
+    }
+
+    public function updateTeam($id, $team, $status = null)
     {
         // التصعيد لا يخلق تعارض مكان/قسم: قسم مخالف لمكان التذكرة يُصحَّح
         // لقسم مكانها حتى لا تختفي عن مسؤول قسمها.
@@ -1526,7 +1629,20 @@ class Ticket
                 );
             }
         }
-        $this->db->query("UPDATE tickets SET team = :team, updated_at = NOW() WHERE id = :id");
+        // التصعيد يغيّر القسم والحالة بضربة وحدة، فما يبقى بلاغ
+        // مصعّد بقسمه الجديد وحالته القديمة (أو العكس) لو فشل نص الشغل
+        $canonical = $status === null ? null : self::normalizeStatus($status);
+        if ($status !== null && $canonical === null) {
+            return false;
+        }
+        if ($canonical !== null) {
+            $closedSql = in_array($canonical, ['Closed', 'Resolved'], true)
+                ? 'closed_at = NOW()' : 'closed_at = NULL';
+            $this->db->query("UPDATE tickets SET team = :team, status = :status, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            $this->db->bind(':status', $canonical);
+        } else {
+            $this->db->query("UPDATE tickets SET team = :team, updated_at = NOW() WHERE id = :id");
+        }
         $this->db->bind(':team', $team);
         $this->db->bind(':id', (int)$id);
         return $this->db->execute();
@@ -1669,14 +1785,63 @@ class Ticket
     // ---------------- Timeline (Updates) ----------------
 
     /**
-     * تحديثات البلاغ. الافتراضي الآمن: الظاهرة للمبلّغ بس؛ التعليقات
-     * الداخلية ما تطلع إلا بطلب صريح من كنترولر تحقق من صلاحية الطاقم.
+     * نص حركة ظاهرة للمبلّغ (حالة/مسؤول) بدون أي نص تعليق.
+     * يُستخدم بصفحة الباركود اللي تعرض التعليق بس، فالحركة
+     * المنفصلة عن التعليق الداخلي توصل المبلّغ كجملة واضحة.
+     */
+    private static function visibleEventText($row): string
+    {
+        $parts = [];
+        $oldStatus = self::normalizeStatus($row->old_status ?? '')
+            ?? trim((string)($row->old_status ?? ''));
+        $newStatus = self::normalizeStatus($row->new_status ?? ($row->status ?? ''))
+            ?? trim((string)($row->new_status ?? ($row->status ?? '')));
+        if ($newStatus !== '' && $newStatus !== $oldStatus) {
+            if ($newStatus === 'Escalated') {
+                $parts[] = function_exists('t') ? t('tickets_system_escalated') : 'Escalated';
+            } else {
+                $labelKeys = [
+                    'Open' => 'tickets_status_open',
+                    'In Progress' => 'tickets_status_in_progress',
+                    'Resolved' => 'tickets_status_resolved',
+                    'Closed' => 'tickets_status_closed',
+                    'Escalated' => 'tickets_status_escalated',
+                ];
+                $label = isset($labelKeys[$newStatus]) && function_exists('t')
+                    ? t($labelKeys[$newStatus]) : $newStatus;
+                $parts[] = function_exists('t')
+                    ? t('tickets_system_status', ['status' => $label])
+                    : ('Status: ' . $label);
+            }
+        }
+        $oldAssignee = (int)($row->old_assignee_id ?? 0);
+        $newAssignee = (int)($row->new_assignee_id ?? 0);
+        if ($oldAssignee !== $newAssignee) {
+            if ($newAssignee > 0) {
+                $name = trim((string)($row->new_assignee_name ?? '')) !== ''
+                    ? (string)$row->new_assignee_name : ('#' . $newAssignee);
+                $key = $oldAssignee > 0 ? 'tickets_journey_reassigned' : 'tickets_journey_assigned';
+                $parts[] = function_exists('t') ? t($key, ['name' => $name]) : $name;
+            } else {
+                $name = trim((string)($row->old_assignee_name ?? '')) !== ''
+                    ? (string)$row->old_assignee_name : ('#' . $oldAssignee);
+                $parts[] = function_exists('t')
+                    ? t('tickets_journey_unassigned', ['name' => $name]) : $name;
+            }
+        }
+        return implode(' — ', $parts);
+    }
+
+    /**
+     * تحديثات البلاغ. الافتراضي الآمن: الظاهرة للمبلّغ بس؛ نص
+     * التعليق الداخلي ما يطلع إلا بطلب صريح من كنترولر تحقق من
+     * صلاحية الطاقم. بس حركة الحالة/المسؤول اللي انكتبت مع تعليق
+     * داخلي (بيانات قديمة قبل الفصل) تطلع للمبلّغ كحدث بدون النص،
+     * فما تختفي الحركة عنه لأن تعليقها داخلي.
      */
     public function getUpdatesByTicketId(int $ticketId, bool $includeInternal = false): array
     {
         try {
-            $internalSql = (!$includeInternal && self::$hasUpdateInternalColumn)
-                ? ' AND tu.is_internal = 0' : '';
             $this->db->query("
                 SELECT
                   tu.*,
@@ -1689,11 +1854,30 @@ class Ticket
                 LEFT JOIN users u ON tu.user_id = u.id
                 LEFT JOIN users oa ON tu.old_assignee_id = oa.id
                 LEFT JOIN users na ON tu.new_assignee_id = na.id
-                WHERE tu.ticket_id = :tid{$internalSql}
+                WHERE tu.ticket_id = :tid
                 ORDER BY tu.created_at DESC, tu.id DESC
             ");
             $this->db->bind(':tid', $ticketId);
-            return $this->db->resultSet();
+            $rows = $this->db->resultSet() ?: [];
+            $out = [];
+            foreach ($rows as $row) {
+                foreach (['old_status', 'new_status', 'status'] as $field) {
+                    $canonical = self::normalizeStatus($row->$field ?? '');
+                    if ($canonical !== null) {
+                        $row->$field = $canonical;
+                    }
+                }
+                if (!$includeInternal && !empty($row->is_internal)) {
+                    if (!self::updateHasVisibleEvent($row)) {
+                        continue;
+                    }
+                    // الحدث ظاهر، والنص الداخلي ينمسح قبل ما يطلع من النموذج
+                    $row->comment = '';
+                    $row->is_internal = 0;
+                }
+                $out[] = $row;
+            }
+            return $out;
         } catch (Throwable $e) {
             return [];
         }
@@ -1701,7 +1885,8 @@ class Ticket
 
     /**
      * آخر التحديثات الظاهرة للمبلّغ لعدة بلاغات (صفحة الباركود).
-     * الداخلية مستثناة دائماً هنا، وترجع خريطة ticket_id => تحديثات.
+     * نص الداخلي مستثنى دائماً هنا، بس حركة حالته/مسؤوله تطلع
+     * كجملة حدث، وترجع خريطة ticket_id => تحديثات.
      */
     public function getVisibleUpdatesForTickets(array $ticketIds, int $perTicket = 5): array
     {
@@ -1716,14 +1901,20 @@ class Ticket
                 $placeholders[] = $key;
                 $binds[$key] = $tid;
             }
-            $internalSql = self::$hasUpdateInternalColumn ? ' AND tu.is_internal = 0' : '';
+            $internalCol = self::$hasUpdateInternalColumn
+                ? 'tu.is_internal' : '0 AS is_internal';
             $this->db->query("
-                SELECT tu.ticket_id, tu.comment, tu.new_status, tu.created_at,
-                       u.name AS user_name
+                SELECT tu.ticket_id, tu.comment, tu.old_status, tu.new_status,
+                       tu.old_assignee_id, tu.new_assignee_id, tu.created_at,
+                       {$internalCol},
+                       u.name AS user_name,
+                       oa.name AS old_assignee_name,
+                       na.name AS new_assignee_name
                 FROM ticket_updates tu
                 LEFT JOIN users u ON tu.user_id = u.id
-                WHERE tu.ticket_id IN (" . implode(',', $placeholders) . "){$internalSql}
-                  AND tu.comment IS NOT NULL AND TRIM(tu.comment) <> ''
+                LEFT JOIN users oa ON tu.old_assignee_id = oa.id
+                LEFT JOIN users na ON tu.new_assignee_id = na.id
+                WHERE tu.ticket_id IN (" . implode(',', $placeholders) . ")
                 ORDER BY tu.created_at DESC, tu.id DESC
             ");
             foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -1731,6 +1922,21 @@ class Ticket
             foreach (($this->db->resultSet() ?: []) as $row) {
                 $tid = (int)$row->ticket_id;
                 if (count($out[$tid] ?? []) >= max(1, $perTicket)) continue;
+                $eventText = self::visibleEventText($row);
+                if (!empty($row->is_internal)) {
+                    // الداخلي: الحدث بس، ونص التعليق ما يطلع أبداً
+                    if ($eventText === '') continue;
+                    $row->comment = $eventText;
+                    $row->is_internal = 0;
+                } else {
+                    $comment = trim((string)($row->comment ?? ''));
+                    if ($comment === '' && $eventText === '') continue;
+                    $row->comment = $comment !== '' && $eventText !== ''
+                        ? $comment . ' — ' . $eventText
+                        : ($comment !== '' ? $comment : $eventText);
+                }
+                $canonical = self::normalizeStatus($row->new_status ?? '');
+                if ($canonical !== null) $row->new_status = $canonical;
                 $out[$tid][] = $row;
             }
             foreach ($out as $tid => $rows) $out[$tid] = array_reverse($rows);
@@ -1748,6 +1954,12 @@ class Ticket
 
             $oldStatus = $data['old_status'] ?? null;
             $newStatus = $data['new_status'] ?? ($data['status'] ?? null);
+            // الحالات بالسجل بصيغتها الرسمية متى ما عُرفت، فالعربية
+            // القديمة ورسميتها ما تنحسب حركتين مختلفتين بالخط الزمني
+            $oldCanonical = $oldStatus === null ? null : self::normalizeStatus($oldStatus);
+            if ($oldCanonical !== null) $oldStatus = $oldCanonical;
+            $newCanonical = $newStatus === null ? null : self::normalizeStatus($newStatus);
+            if ($newCanonical !== null) $newStatus = $newCanonical;
 
             $oldAssignee = !empty($data['old_assignee_id']) ? (int)$data['old_assignee_id'] : null;
             $newAssignee = !empty($data['new_assignee_id']) ? (int)$data['new_assignee_id'] : null;
@@ -1757,7 +1969,8 @@ class Ticket
             // تحديد نوع الحركة
             $action = 'update';
             if ($oldStatus !== null && $newStatus !== null && $oldStatus !== $newStatus) $action = 'status_change';
-            if ($oldAssignee !== null && $newAssignee !== null && $oldAssignee !== $newAssignee) $action = 'assign_change';
+            // التعيين من لا أحد وإلغاء التعيين حركتا مسؤول بعد
+            if ((int)$oldAssignee !== (int)$newAssignee) $action = 'assign_change';
             if ($comment !== '') $action = ($action === 'update') ? 'comment' : ($action . '+comment');
 
             $isInternal = !empty($data['is_internal']) ? 1 : 0;

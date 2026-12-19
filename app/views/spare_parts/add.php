@@ -84,17 +84,20 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
           <div class="col-12 col-md-6">
             <label class="form-label fw-bold"><?= t('parts_qty_available') ?> <span class="text-danger">*</span></label>
             <input type="number" name="quantity"
-                   class="form-control input-soft ltr-input"
-                   value="<?= (int)($data['quantity'] ?? 1) ?>"
-                   min="0" required>
+                   class="form-control input-soft ltr-input <?= !empty($data['qty_err']) ? 'is-invalid' : '' ?>"
+                   value="<?= h($data['quantity'] ?? 1) ?>"
+                   min="0" step="1" required>
+            <?php if (!empty($data['qty_err'])): ?>
+              <div class="invalid-feedback d-block"><?= h($data['qty_err']) ?></div>
+            <?php endif; ?>
           </div>
 
           <div class="col-12 col-md-6">
             <label class="form-label fw-bold"><?= t('parts_min_alert') ?></label>
             <input type="number" name="min_quantity"
                    class="form-control input-soft ltr-input"
-                   value="<?= (int)($data['min_quantity'] ?? 5) ?>"
-                   min="0">
+                   value="<?= h($data['min_quantity'] ?? 5) ?>"
+                   min="0" step="1">
             <div class="help"><?= t('parts_min_hint_add') ?></div>
           </div>
 

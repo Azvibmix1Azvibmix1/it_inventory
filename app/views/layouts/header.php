@@ -61,7 +61,7 @@ $canReports    = $logged && (function_exists('can') ? can('reports.view') : fals
 $canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
-$canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.edit')));
+$canBeneficiaries = $logged && !$isLecturerNav && ((function_exists('isSuperAdmin') && isSuperAdmin()) || (function_exists('isManager') && isManager()) || (function_exists('can') && can('users.view')) || (function_exists('departmentScopeSection') && departmentScopeSection() === 'classrooms') || mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))) === 'classrooms_manager');
 } catch (Throwable $e) {
   error_log('[header permissions] ' . $e->getMessage());
 }
