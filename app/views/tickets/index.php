@@ -66,6 +66,18 @@ if (!function_exists('priorityUi')) {
   }
 }
 
+if (!function_exists('ticketDurationLabel')) {
+  function ticketDurationLabel($from): string {
+    $ts = is_numeric($from) ? (int)$from : strtotime((string)$from);
+    if (!$ts) return '—';
+    $diff = max(0, time() - $ts);
+    if ($diff < 60) return t('tickets_time_under_minute');
+    if ($diff < 3600) return t('tickets_time_minutes', ['count' => max(1, (int)floor($diff / 60))]);
+    if ($diff < 86400) return t('tickets_time_hours', ['count' => max(1, (int)floor($diff / 3600))]);
+    return t('tickets_time_days', ['count' => max(1, (int)floor($diff / 86400))]);
+  }
+}
+
 if (!function_exists('teamLabel')) {
   function teamLabel(string $team): string {
     return function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel($team) : ($team !== '' ? $team : '—');
@@ -119,6 +131,12 @@ $addUrl = url('tickets/add');
 // PART B: تحويل التذاكر المغلقة لتقرير رسمي (reports.create فقط)
 $canConvertToReport = function_exists('can') && can('reports.create');
 $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
+$waStaff = !empty($data['whatsapp_staff']);
+$assigneePhones = is_array($data['assignee_phones'] ?? null) ? $data['assignee_phones'] : [];
+$meId = (int)($_SESSION['user_id'] ?? 0);
+if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/models/QrReporter.php')) {
+  require_once APPROOT . '/models/QrReporter.php';
+}
 ?>
 
 <div class="page-wrap">
@@ -133,6 +151,14 @@ $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
 
     <div class="page-actions no-print">
       <?= function_exists('guidedTourHtml') ? guidedTourHtml('tickets') : '' ?>
+      <div class="btn-group tickets-view-toggle" role="group" aria-label="<?= h(t('tickets_view_mode')) ?>">
+        <button type="button" class="btn btn-light border btn-soft active" data-tickets-view="cards" aria-pressed="true">
+          <i class="bi bi-grid-1x2 ms-1"></i> <?= t('tickets_view_cards') ?>
+        </button>
+        <button type="button" class="btn btn-light border btn-soft" data-tickets-view="table" aria-pressed="false">
+          <i class="bi bi-table ms-1"></i> <?= t('tickets_view_table') ?>
+        </button>
+      </div>
       <a class="btn btn-primary btn-soft" data-tour="tickets-new" href="<?= h($addUrl) ?>">
         <i class="bi bi-plus-lg ms-1"></i> <?= t('tickets_new') ?>
       </a>
@@ -253,7 +279,116 @@ $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
         <span class="small td-muted"><?= t('official_tickets_convert_hint') ?></span>
       </div>
     <?php endif; ?>
-    <div class="cardx-body p-0">
+
+    <!-- بطاقات البلاغات (الافتراضي) -->
+    <div class="cardx-body" id="ticketsCardsWrap">
+      <?php if (empty($tickets)): ?>
+        <div class="text-center td-muted py-5">
+          <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
+          <?= t('tickets_empty') ?>
+        </div>
+      <?php else: ?>
+        <div class="tickets-cards-grid">
+          <?php foreach ($tickets as $ticket): ?>
+            <?php
+              $id = (int)($ticket->id ?? 0);
+              $ticketNo = (string)($ticket->ticket_number ?? ($ticket->ticket_no ?? ('TCK-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT))));
+              $subject = (string)($ticket->subject ?? '');
+              $requester = (string)($ticket->user_name ?? $ticket->requester_name ?? '—');
+              $assigned = (string)($ticket->assigned_to_name ?? t('tickets_unassigned'));
+              $dept = (string)($ticket->department ?? ($ticket->team ?? ''));
+              [$stCls, $stLbl, $stIcon] = statusUi((string)($ticket->status ?? ''));
+              [$prCls, $prLbl, $prIcon] = priorityUi((string)($ticket->priority ?? ''));
+              $showUrl = url('tickets/show', ['id' => $id]);
+              $printUrl = url('tickets/print', ['id' => $id]);
+              $rowPlaces = is_array($ticket->places ?? null) ? $ticket->places : [];
+              $placeLabel = ''; $placeUrl = '';
+              if ($rowPlaces !== []) {
+                $fp = $rowPlaces[0];
+                $placeLabel = (string)($fp->label ?? '');
+                $placeUrl = url((($fp->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show'), ['id' => (int)$fp->place_id]);
+                if (count($rowPlaces) > 1) {
+                  $placeLabel .= ' ' . t('tickets_places_more', ['count' => count($rowPlaces) - 1])
+                    . ' · ' . t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]);
+                }
+              } elseif (!empty($ticket->lab_id) && !empty($ticket->lab_name)) {
+                $placeLabel = trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name);
+                $placeUrl = url('labs/show', ['id' => (int)$ticket->lab_id]);
+              } elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)) {
+                $placeLabel = trim((string)($ticket->classroom_campus ?? ''))
+                  . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '')
+                  . ' - ' . trim((string)$ticket->classroom_name);
+                $placeUrl = url('classrooms/show', ['id' => (int)$ticket->classroom_id]);
+              } elseif (!empty($ticket->asset_tag)) {
+                $placeLabel = (string)$ticket->asset_tag;
+              } else {
+                $placeLabel = teamLabel($dept);
+              }
+              $createdTs = strtotime((string)($ticket->created_at ?? '')) ?: 0;
+              $isOpen = in_array(trim((string)($ticket->status ?? '')), ['Open', 'In Progress'], true);
+              $slaHours = function_exists('slaHoursForPriority')
+                ? slaHoursForPriority((string)($ticket->priority ?? ''))
+                : 72;
+              $isOverdue = $isOpen && $createdTs > 0 && (time() - $createdTs) > $slaHours * 3600;
+              $needsFollowup = function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays);
+              $assigneeId = (int)($ticket->assigned_to ?? 0);
+              $waUrl = '';
+              if ($waStaff && $assigneeId > 0 && $assigneeId !== $meId && class_exists('QrReporter')) {
+                $waDigits = ltrim(QrReporter::normalizeWhatsapp((string)($assigneePhones[$assigneeId] ?? '')), '+');
+                if ($waDigits !== '') {
+                  $waUrl = 'https://wa.me/' . $waDigits . '?text=' . rawurlencode(t('tickets_whatsapp_msg_assignee', [
+                    'name' => $assigned, 'no' => $ticketNo, 'subject' => $subject,
+                    'place' => $placeLabel, 'priority' => $prLbl, 'status' => $stLbl,
+                    'link' => function_exists('absoluteUrl') ? absoluteUrl('tickets/show', ['id' => $id]) : $showUrl,
+                  ]));
+                }
+              }
+            ?>
+            <article class="ticket-card priority-<?= h($prCls) ?><?= $isOverdue ? ' is-overdue' : '' ?><?= $needsFollowup ? ' needs-followup' : '' ?>">
+              <div class="ticket-card-head">
+                <?php if ($canConvertToReport): ?>
+                  <?php $ticketConvertible = in_array(trim((string)($ticket->status ?? '')), ['Closed', 'Resolved'], true); ?>
+                  <input class="form-check-input ticket-convert-check" type="checkbox" value="<?= $id ?>"
+                         <?= $ticketConvertible ? '' : 'disabled' ?>
+                         title="<?= h(t($ticketConvertible ? 'official_tickets_convert' : 'official_tickets_convert_closed_only')) ?>"
+                         aria-label="<?= h(t('official_tickets_convert')) ?>">
+                <?php endif; ?>
+                <span class="td-muted fw-bold small" dir="ltr"><?= h($ticketNo) ?></span>
+                <span class="ms-auto d-flex flex-wrap gap-1">
+                  <span class="badgex <?= h($stCls) ?>"><i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?></span>
+                  <span class="badgex <?= h($prCls) ?>"><i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?></span>
+                  <?php if ($isOverdue): ?><span class="badgex urgent"><i class="bi bi-alarm"></i> <?= t('tickets_overdue_badge') ?></span><?php endif; ?>
+                  <?php if ($needsFollowup): ?><span class="badgex followup" data-tour="tickets-badge"><i class="bi bi-hourglass-split"></i> <?= t('tickets_followup_badge') ?></span><?php endif; ?>
+                </span>
+              </div>
+              <a class="ticket-card-subject" href="<?= h($showUrl) ?>"><?= h($subject !== '' ? $subject : '—') ?></a>
+              <div class="ticket-card-meta">
+                <span><i class="bi bi-geo-alt"></i>
+                  <?php if ($placeUrl !== ''): ?><a class="text-decoration-none" href="<?= h($placeUrl) ?>"><?= h($placeLabel) ?></a>
+                  <?php else: ?><?= h($placeLabel) ?><?php endif; ?>
+                </span>
+                <span><i class="bi bi-person"></i> <?= h(t('tickets_col_assignee')) ?>: <?= h($assigned) ?></span>
+                <span><i class="bi bi-person-raised-hand"></i> <?= h(t('tickets_col_requester')) ?>: <?= h($requester) ?></span>
+                <span title="<?= h((string)($ticket->updated_at ?? '')) ?>"><i class="bi bi-clock-history"></i>
+                  <?= h(t('tickets_last_update_relative', ['time' => t('tickets_time_ago', ['time' => ticketDurationLabel($ticket->updated_at ?? $ticket->created_at ?? '')])])) ?>
+                  · <?= h(t('tickets_age_label', ['time' => ticketDurationLabel($ticket->created_at ?? '')])) ?>
+                </span>
+                <span><i class="bi bi-chat-dots"></i> <?= (int)($ticket->updates_count ?? 0) ?> <?= h(t('tickets_col_updates')) ?>
+                  · <i class="bi bi-paperclip"></i> <?= (int)($ticket->attachments_count ?? 0) ?> <?= h(t('tickets_col_attachments')) ?></span>
+              </div>
+              <div class="ticket-card-actions no-print">
+                <a class="btn btn-light border btn-soft btn-sm" href="<?= h($showUrl) ?>"><i class="bi bi-eye ms-1"></i><?= t('tickets_view_details') ?></a>
+                <a class="btn btn-light border btn-soft btn-sm" href="<?= h($printUrl) ?>" target="_blank" rel="noopener"><i class="bi bi-printer ms-1"></i><?= t('tickets_print') ?></a>
+                <?php if ($waUrl !== ''): ?>
+                  <a class="btn btn-success btn-soft btn-sm" href="<?= h($waUrl) ?>" target="_blank" rel="noopener"><i class="bi bi-whatsapp ms-1"></i><?= t('tickets_whatsapp_assignee') ?></a>
+                <?php endif; ?>
+              </div>
+            </article>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
+    </div>
+    <div class="cardx-body p-0" id="ticketsTableWrap" hidden>
       <div class="table-responsive">
         <table class="table table-hover tablex mb-0">
           <thead>
@@ -436,6 +571,32 @@ $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
 
 </div>
 
+<script>
+// وضع عرض البلاغات: بطاقات (افتراضي) أو جدول، محفوظ لكل مستخدم
+(function () {
+  var key = 'rafd_tickets_view_<?= $meId ?>';
+  var cards = document.getElementById('ticketsCardsWrap');
+  var table = document.getElementById('ticketsTableWrap');
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-tickets-view]'));
+  function apply(mode) {
+    if (mode !== 'table') { mode = 'cards'; }
+    if (cards) { cards.hidden = mode !== 'cards'; }
+    if (table) { table.hidden = mode !== 'table'; }
+    buttons.forEach(function (btn) {
+      var active = btn.getAttribute('data-tickets-view') === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    try { localStorage.setItem(key, mode); } catch (e) {}
+  }
+  var saved = 'cards';
+  try { saved = localStorage.getItem(key) || 'cards'; } catch (e) {}
+  apply(saved);
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function () { apply(btn.getAttribute('data-tickets-view')); });
+  });
+})();
+</script>
 <?php if ($canConvertToReport): ?>
 <script>
 // PART B: تحديد التذاكر المغلقة/المحلولة وتحويلها لتقرير رسمي
@@ -448,21 +609,30 @@ $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
     return Array.prototype.slice.call(document.querySelectorAll('.ticket-convert-check:not(:disabled)'));
   }
   function selectedIds() {
+    var seen = {};
     return enabledBoxes().filter(function (box) { return box.checked; })
-      .map(function (box) { return box.value; });
+      .map(function (box) { return box.value; })
+      .filter(function (id) { if (seen[id]) { return false; } seen[id] = true; return true; });
+  }
+  function syncBoxes(source) {
+    enabledBoxes().forEach(function (box) {
+      if (box.value === source.value) { box.checked = source.checked; }
+    });
   }
   function refresh() {
     var ids = selectedIds();
     if (countEl) { countEl.textContent = countLabel.replace('{count}', ids.length); }
     if (button) { button.disabled = ids.length === 0; }
     if (selectAll) {
-      var enabled = enabledBoxes();
-      selectAll.checked = enabled.length > 0 && ids.length === enabled.length;
-      selectAll.indeterminate = ids.length > 0 && ids.length < enabled.length;
+      var unique = {};
+      enabledBoxes().forEach(function (box) { unique[box.value] = true; });
+      var total = Object.keys(unique).length;
+      selectAll.checked = total > 0 && ids.length === total;
+      selectAll.indeterminate = ids.length > 0 && ids.length < total;
     }
   }
   document.querySelectorAll('.ticket-convert-check').forEach(function (box) {
-    box.addEventListener('change', refresh);
+    box.addEventListener('change', function () { syncBoxes(box); refresh(); });
   });
   if (selectAll) {
     selectAll.addEventListener('change', function () {
