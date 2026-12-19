@@ -461,6 +461,159 @@ class Ticket
         return $rows;
     }
 
+    /**
+     * كلمات موضوع البلاغ الدالة على المشكلة/الجهاز، بدون كلمات عامة.
+     * «ال» تنشال من أول الكلمة حتى تتطابق «البروجكتر» مع «بروجكتر».
+     */
+    public static function subjectKeywords(string $subject): array
+    {
+        $subject = (string)preg_replace('/\p{Mn}+/u', '', mb_strtolower(trim($subject)));
+        $stopwords = [
+            'بلاغ', 'مشكلة', 'تذكرة', 'طلب', 'صيانة', 'عطل', 'عطلان', 'خربان',
+            'يعمل', 'شغال', 'يحتاج', 'اصلاح', 'إصلاح', 'في', 'من', 'الى', 'إلى',
+            'على', 'عن', 'مع', 'لا', 'ما', 'هو', 'هي', 'هذا', 'هذه', 'عند',
+            'بعد', 'قبل', 'كل', 'اي', 'أي', 'تم', 'يتم', 'كون', 'ذو', 'ذات',
+            'report', 'issue', 'ticket', 'problem', 'request', 'broken',
+            'not', 'working', 'the', 'and', 'for', 'with', 'from', 'this',
+        ];
+        $keywords = [];
+        foreach (preg_split('/[^\p{L}\p{N}]+/u', $subject) ?: [] as $word) {
+            $word = trim($word);
+            if (mb_strlen($word) > 4 && mb_substr($word, 0, 2) === 'ال') {
+                $word = mb_substr($word, 2);
+            }
+            if (mb_strlen($word) < 3 || in_array($word, $stopwords, true)
+                || in_array($word, $keywords, true)) {
+                continue;
+            }
+            $keywords[] = $word;
+            if (count($keywords) >= 6) break;
+        }
+        return $keywords;
+    }
+
+    /**
+     * مرشحون للبلاغات المرتبطة: نفس المكان أو الجهاز أو المبلّغ أو
+     * موضوع مشابه. الاستعلام نفسه مقيد بنطاق المستخدم وعزل القسم
+     * (buildRbacScopeSql: المحاضر بلاغاته بس، ومسؤول القسم قسمه بس)،
+     * والكنترولر يعيد فحص كل مرشح بـ canAccessTicket قبل العرض،
+     * فما يطلع بلاغ ما يقدر المستخدم يفتحه أصلاً.
+     */
+    public function getRelatedCandidates($ticket, array $places, array $keywords, int $limit = 60): array
+    {
+        $ticketId = (int)($ticket->id ?? 0);
+        if ($ticketId <= 0) return [];
+        $binds = [':rel_self' => $ticketId];
+        $conds = [];
+        $scoreParts = [];
+
+        foreach (self::normalizePlaces($places) as $i => $p) {
+            $placeConds = [];
+            if (self::$hasTicketPlacesTable) {
+                $placeConds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.place_type = :rel_pt{$i} AND tp.place_id = :rel_pid{$i})";
+                $binds[':rel_pt' . $i] = $p['type'];
+                $binds[':rel_pid' . $i] = $p['id'];
+            }
+            $legacyCol = $p['type'] === 'lab' ? 'lab_id' : 'classroom_id';
+            $hasLegacy = $p['type'] === 'lab' ? self::$hasLabColumn : self::$hasClassroomColumn;
+            if ($hasLegacy) {
+                $placeConds[] = "t.{$legacyCol} = :rel_leg{$i}";
+                $binds[':rel_leg' . $i] = $p['id'];
+            }
+            if ($placeConds !== []) {
+                $cond = '(' . implode(' OR ', $placeConds) . ')';
+                $conds[] = $cond;
+                $scoreParts[] = "({$cond} * 40)";
+            }
+        }
+
+        if ((int)($ticket->asset_id ?? 0) > 0) {
+            $conds[] = 't.asset_id = :rel_asset';
+            $binds[':rel_asset'] = (int)$ticket->asset_id;
+            $scoreParts[] = '((t.asset_id = :rel_asset) * 50)';
+        }
+
+        $reporterConds = [];
+        if (self::$hasBeneficiaryColumn && (int)($ticket->beneficiary_id ?? 0) > 0) {
+            $reporterConds[] = 't.beneficiary_id = :rel_beneficiary';
+            $binds[':rel_beneficiary'] = (int)$ticket->beneficiary_id;
+        }
+        if (self::$hasReporterColumns && trim((string)($ticket->reporter_email ?? '')) !== '') {
+            $reporterConds[] = "LOWER(t.reporter_email) = :rel_email";
+            $binds[':rel_email'] = mb_strtolower(trim((string)$ticket->reporter_email));
+        }
+        if (self::$hasReporterColumns && trim((string)($ticket->reporter_phone ?? '')) !== '') {
+            $reporterConds[] = 't.reporter_phone = :rel_phone';
+            $binds[':rel_phone'] = trim((string)$ticket->reporter_phone);
+        }
+        if ((int)($ticket->created_by ?? 0) > 0) {
+            $reporterConds[] = 't.created_by = :rel_creator';
+            $binds[':rel_creator'] = (int)$ticket->created_by;
+        }
+        if ((int)($ticket->requested_for_user_id ?? 0) > 0) {
+            $reporterConds[] = 't.requested_for_user_id = :rel_requested';
+            $binds[':rel_requested'] = (int)$ticket->requested_for_user_id;
+        }
+        if ($reporterConds !== []) {
+            $cond = '(' . implode(' OR ', $reporterConds) . ')';
+            $conds[] = $cond;
+            $scoreParts[] = "({$cond} * 25)";
+        }
+
+        $keywords = array_values(array_unique(array_filter(
+            array_map(fn($k) => mb_strtolower(trim((string)$k)), $keywords),
+            fn($k) => mb_strlen($k) >= 3
+        )));
+        if ($keywords !== []) {
+            $likes = [];
+            foreach (array_slice($keywords, 0, 6) as $i => $kw) {
+                $likes[] = '(t.subject LIKE :rel_kw' . $i . ')';
+                $binds[':rel_kw' . $i] = Database::likeContains($kw);
+            }
+            $threshold = count($likes) >= 2 ? 2 : 1;
+            $conds[] = '((' . implode(' + ', $likes) . ') >= ' . $threshold . ')';
+            $scoreParts[] = '((' . implode(' + ', $likes) . ') * 10)';
+        }
+
+        if ($conds === []) return [];
+
+        $scope = $this->buildRbacScopeSql($binds, 'rb_rel');
+        $scoreSql = $scoreParts !== [] ? implode(' + ', $scoreParts) : '0';
+        $sql = "SELECT t.id, t.ticket_no, t.subject, t.status, t.priority, t.team,
+                       t.created_at, t.updated_at, t.created_by,
+                       t.requested_for_user_id, t.assigned_to, t.asset_id,
+                       " . (self::$hasLabColumn ? 't.lab_id,' : 'NULL AS lab_id,') . "
+                       " . (self::$hasClassroomColumn ? 't.classroom_id,' : 'NULL AS classroom_id,') . "
+                       " . (self::$hasReporterColumns
+                            ? 't.reporter_email, t.reporter_phone, t.source,'
+                            : "'' AS reporter_email, '' AS reporter_phone, '' AS source,") . "
+                       " . (self::$hasBeneficiaryColumn ? 't.beneficiary_id,' : 'NULL AS beneficiary_id,') . "
+                       a.asset_tag, a.location_id AS asset_location_id,
+                       " . $this->placeSelectSql() . "
+                       ({$scoreSql}) AS related_score
+                FROM tickets t
+                LEFT JOIN assets a ON t.asset_id = a.id
+                " . $this->placeJoinSql() . "
+                WHERE t.id <> :rel_self
+                  AND (" . implode(' OR ', $conds) . ")
+                  {$scope}
+                ORDER BY related_score DESC,
+                         (LOWER(COALESCE(t.status, '')) IN ('closed', 'resolved')) ASC,
+                         t.created_at DESC
+                LIMIT :rel_limit";
+        $binds[':rel_limit'] = max(1, min(100, $limit));
+        try {
+            $this->db->query($sql);
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $rows = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Ticket::getRelatedCandidates] ' . $e->getMessage());
+            return [];
+        }
+        if ($rows !== []) $this->attachPlaces($rows);
+        return $rows;
+    }
+
     private function placeSelectSql(): string
     {
         $labLoc = $this->columnExists('labs', 'location_id') ? "lb.location_id AS lab_location_id," : "NULL AS lab_location_id,";

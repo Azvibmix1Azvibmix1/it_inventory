@@ -3647,3 +3647,49 @@ html[dir="rtl"] .ticket-preview { transform: translateX(-105%); }
   .tickets-urgent-title { flex-basis: 100%; }
 }
 @media print { .ticket-preview, .ticket-preview-backdrop, .tickets-urgent { display: none !important; } }
+
+/* ===== Ticket show: related tickets + unified activity ===== */
+.ticket-related-list { display: flex; flex-direction: column; gap: 10px; }
+.ticket-related-item {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  min-height: 44px; padding: 12px 14px; border: 1px solid var(--border);
+  border-radius: 14px; background: var(--surface-sub); color: var(--text);
+  text-decoration: none; transition: border-color .15s ease, transform .15s ease;
+}
+.ticket-related-item:hover { border-color: #4f46e5; color: var(--text); }
+.ticket-related-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ticket-related-subject { font-weight: 900; line-height: 1.6; overflow-wrap: anywhere; }
+.ticket-related-meta {
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  color: var(--muted); font-size: .84rem; font-weight: 700; overflow-wrap: anywhere;
+}
+.ticket-related-meta .bi { margin-inline-end: 3px; }
+.ticket-related-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.ticket-related-status { flex: 0 0 auto; }
+.ticket-activity { list-style: none; margin: 0; padding: 0; position: relative; }
+.ticket-activity::before {
+  content: ""; position: absolute; top: 14px; bottom: 14px;
+  inset-inline-start: 15px; width: 2px; background: var(--border);
+}
+.ticket-activity-item { position: relative; display: flex; gap: 12px; padding: 7px 0; }
+.ticket-activity-dot {
+  position: relative; z-index: 1; flex: 0 0 32px; width: 32px; height: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 1px solid var(--border);
+  background: var(--surface-sub); color: var(--muted); font-size: .9rem;
+}
+.ticket-activity-item.is-internal .ticket-activity-dot {
+  background: rgba(245,158,11,.14); color: #B45309; border-color: rgba(245,158,11,.45);
+}
+[data-theme="dark"] .ticket-activity-item.is-internal .ticket-activity-dot,
+body.theme-dark .ticket-activity-item.is-internal .ticket-activity-dot { color: #FBBF24; }
+.ticket-activity-body { min-width: 0; padding-top: 3px; }
+.ticket-activity-text { font-weight: 800; line-height: 1.7; overflow-wrap: anywhere; }
+.ticket-activity-date { color: var(--muted); font-size: .82rem; font-weight: 700; unicode-bidi: plaintext; }
+@media (max-width: 767.98px) {
+  .ticket-related-item { flex-direction: column; }
+  .ticket-related-status { align-self: flex-start; }
+  .ticket-activity-dot { flex-basis: 28px; width: 28px; height: 28px; font-size: .82rem; }
+  .ticket-activity::before { inset-inline-start: 13px; }
+}
+@media print { .ticket-related-item { break-inside: avoid; } }

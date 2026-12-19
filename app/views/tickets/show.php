@@ -69,6 +69,9 @@ $canInternal = !empty($data['can_internal']);
 $updates     = is_array($data['updates'] ?? null) ? $data['updates'] : [];
 $attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [];
 $users       = is_array($data['users'] ?? null) ? $data['users'] : [];
+$relatedTickets = is_array($data['related_tickets'] ?? null) ? $data['related_tickets'] : [];
+$activity    = is_array($data['activity'] ?? null) ? $data['activity'] : [];
+$activityEntries = is_array($activity['entries'] ?? null) ? $activity['entries'] : [];
 
 $prefix  = urlroot_prefix();
 $backUrl = url('tickets/index');
@@ -593,6 +596,64 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
       </div>
       <?php endif; ?>
 
+      <!-- بلاغات مرتبطة: نفس مكان/جهاز/مبلّغ أو موضوع مشابه -->
+      <div class="cardx mb-3">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-diagram-2 text-primary"></i>
+            <span><?= t('tickets_related_title') ?></span>
+          </div>
+          <span class="badgex muted"><?= count($relatedTickets) ?></span>
+        </div>
+        <div class="cardx-body">
+          <?php if ($relatedTickets === []): ?>
+            <div class="text-center td-muted py-2">
+              <i class="bi bi-diagram-2 fs-3 d-block mb-1 opacity-50"></i>
+              <?= t('tickets_related_empty') ?>
+            </div>
+          <?php else: ?>
+            <div class="ticket-related-list">
+              <?php foreach ($relatedTickets as $related): ?>
+                <?php
+                  [$relStCls, $relStLbl, $relStIcon] = ticketStatusUi((string)($related['status'] ?? ''));
+                  $reasonLabels = [
+                    'place' => t('tickets_related_reason_place'),
+                    'asset' => t('tickets_related_reason_asset'),
+                    'reporter' => t('tickets_related_reason_reporter'),
+                    'subject' => t('tickets_related_reason_subject'),
+                  ];
+                ?>
+                <a class="ticket-related-item" href="<?= h(url('tickets/show', ['id' => (int)$related['id']])) ?>">
+                  <span class="ticket-related-main">
+                    <span class="ticket-related-subject"><?= h($related['subject'] ?? '—') ?></span>
+                    <span class="ticket-related-meta">
+                      <span dir="ltr"><i class="bi bi-hash"></i><?= h($related['ticket_no'] ?? '') ?></span>
+                      <span dir="ltr"><i class="bi bi-clock-history"></i> <?= h(fmt_dt($related['created_at'] ?? null)) ?></span>
+                      <?php if (!empty($related['place_labels'])): ?>
+                        <span><i class="bi bi-geo-alt"></i> <?= h(implode('، ', (array)$related['place_labels'])) ?></span>
+                      <?php endif; ?>
+                      <?php if (trim((string)($related['asset_tag'] ?? '')) !== ''): ?>
+                        <span dir="ltr"><i class="bi bi-pc-display"></i> <?= h($related['asset_tag']) ?></span>
+                      <?php endif; ?>
+                    </span>
+                    <span class="ticket-related-reasons">
+                      <?php foreach ((array)($related['reasons'] ?? []) as $reason): ?>
+                        <?php if (isset($reasonLabels[$reason])): ?>
+                          <span class="badgex info"><?= h($reasonLabels[$reason]) ?></span>
+                        <?php endif; ?>
+                      <?php endforeach; ?>
+                    </span>
+                  </span>
+                  <span class="badgex <?= h($relStCls) ?> ticket-related-status">
+                    <i class="bi <?= h($relStIcon) ?>"></i> <?= h($relStLbl) ?>
+                  </span>
+                </a>
+              <?php endforeach; ?>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+
       <!-- سجل المحادثة: تحديثات ظاهرة للمبلّغ وتعليقات داخلية للطاقم -->
       <div class="cardx" id="ticket-conversation">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -750,6 +811,48 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <!-- سجل نشاط موحد: تحديثات ومرفقات وحركات نظام بجمل واضحة -->
+      <div class="cardx mt-3">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-list-ul text-primary"></i>
+            <span><?= t('tickets_activity_title') ?></span>
+          </div>
+          <span class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badgex muted">
+              <i class="bi bi-chat-left-text"></i>
+              <?= t('tickets_activity_comments', ['count' => (int)($activity['comments_count'] ?? 0)]) ?>
+            </span>
+            <span class="badgex muted">
+              <i class="bi bi-paperclip"></i>
+              <?= t('tickets_activity_attachments', ['count' => (int)($activity['attachments_count'] ?? 0)]) ?>
+            </span>
+          </span>
+        </div>
+        <div class="cardx-body">
+          <ol class="ticket-activity">
+            <?php foreach ($activityEntries as $entry): ?>
+              <li class="ticket-activity-item<?= !empty($entry['internal']) ? ' is-internal' : '' ?>">
+                <span class="ticket-activity-dot" aria-hidden="true">
+                  <i class="bi <?= h($entry['icon'] ?? 'bi-activity') ?>"></i>
+                </span>
+                <div class="ticket-activity-body">
+                  <div class="ticket-activity-text">
+                    <?= h($entry['text'] ?? '') ?>
+                    <?php if (!empty($entry['internal'])): ?>
+                      <span class="badgex warn"><i class="bi bi-lock-fill"></i> <?= t('tickets_internal_badge') ?></span>
+                    <?php endif; ?>
+                  </div>
+                  <?php if (!empty($entry['date'])): ?>
+                    <div class="ticket-activity-date" dir="ltr"><?= h(fmt_dt($entry['date'])) ?></div>
+                  <?php endif; ?>
+                </div>
+              </li>
+            <?php endforeach; ?>
+          </ol>
         </div>
       </div>
 
