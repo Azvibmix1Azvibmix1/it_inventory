@@ -500,6 +500,11 @@ class AuthController extends Controller
     $_SESSION['user_role']  = $normalizedRole;
     $_SESSION['last_activity'] = time();
 
+    // آخر دخول + عدّاد دخول اليوم (إحصائية مجمعة، فشلها صامت)
+    if (class_exists('UsageStat')) {
+      UsageStat::recordLogin((int)($user->id ?? 0));
+    }
+
     session_write_close();
 
     redirect(url('dashboard/index'));

@@ -151,6 +151,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'import') === 0)     return t('section.import');
     if (strpos($k, 'locations') === 0)  return t('section.locations');
     if (strpos($k, 'actions') === 0)    return t('section.actions');
+    if (strpos($k, 'stats') === 0)      return t('section.stats');
     if (strpos($k, 'reports') === 0)    return t('section.reports');
     if (strpos($k, 'beneficiaries') === 0) return t('section.beneficiaries');
     if (strpos($k, 'users') === 0)      return t('section.users');
@@ -233,6 +234,7 @@ $adminMenuActive = $showAdminMenu && (
   || isActive('beneficiaries')
   || isActive('roles')
   || isActive('actions')
+  || isActive('stats')
 );
 $adminMenuBadge = $canRequests ? (int)$navPending : 0;
 
@@ -853,6 +855,9 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
                 <?php if ($canActions): ?>
                   <a class="<?= activeClass('actions') ?>" href="<?= url('actions/index') ?>" data-label="سجل الإجراءات الحركة">
                     <div class="l"><i class="bi bi-clock-history"></i><span><?= t('nav.actions') ?></span></div>
+                  </a>
+                  <a class="<?= activeClass('stats') ?>" href="<?= url('stats/index') ?>" data-label="إحصائيات الاستخدام الدخول الزيارات usage statistics">
+                    <div class="l"><i class="bi bi-graph-up"></i><span><?= t('nav.stats') ?></span></div>
                   </a>
                 <?php endif; ?>
               </div>
