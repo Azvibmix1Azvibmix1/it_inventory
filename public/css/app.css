@@ -3693,3 +3693,260 @@ body.theme-dark .ticket-activity-item.is-internal .ticket-activity-dot { color: 
   .ticket-activity::before { inset-inline-start: 13px; }
 }
 @media print { .ticket-related-item { break-inside: avoid; } }
+
+/* =========================================================
+   UI smoothness — سلاسة الواجهة (آمنة، بدون إعادة بناء SPA)
+   دخول خفيف للصفحة، رفع بطاقات عند التمرير، ضغط أزرار،
+   رأس جدول ثابت، تنبيهات Toast، ألوان حالة/أولوية موحّدة،
+   هيكل تحميل لقائمة البلاغات، وحلقات تركيز واضحة.
+   ملاحظة: حماية فراغ المحتوى تفرض opacity/transform على
+   main و.page-wrap بـ !important، فالدخول على أبنائهما.
+   ========================================================= */
+:root {
+  --ui-focus: rgba(116, 99, 246, 0.55);
+  --ui-ok: #047857;        --ui-ok-bg: rgba(16, 185, 129, 0.14);
+  --ui-info: #6E5CF6;      --ui-info-bg: rgba(139, 124, 255, 0.16);
+  --ui-warn: #B45309;      --ui-warn-bg: rgba(245, 158, 11, 0.16);
+  --ui-high: #C2410C;      --ui-high-bg: rgba(234, 88, 12, 0.14);
+  --ui-danger: #B91C1C;    --ui-danger-bg: rgba(239, 68, 68, 0.14);
+  --ui-muted-badge: #475569; --ui-muted-badge-bg: rgba(100, 116, 139, 0.15);
+  --ui-skeleton: rgba(100, 116, 139, 0.16);
+  --ui-skeleton-shine: rgba(255, 255, 255, 0.55);
+}
+[data-theme="dark"], body.theme-dark {
+  --ui-focus: rgba(180, 169, 255, 0.65);
+  --ui-ok: #34D399;        --ui-ok-bg: rgba(16, 185, 129, 0.18);
+  --ui-info: #B4A9FF;      --ui-info-bg: rgba(139, 124, 255, 0.20);
+  --ui-warn: #FBBF24;      --ui-warn-bg: rgba(245, 158, 11, 0.20);
+  --ui-high: #FB923C;      --ui-high-bg: rgba(234, 88, 12, 0.20);
+  --ui-danger: #F87171;    --ui-danger-bg: rgba(239, 68, 68, 0.20);
+  --ui-muted-badge: #CBD5E1; --ui-muted-badge-bg: rgba(148, 163, 184, 0.16);
+  --ui-skeleton: rgba(148, 163, 184, 0.18);
+  --ui-skeleton-shine: rgba(255, 255, 255, 0.10);
+}
+
+/* --- دخول الصفحة: تلاشي خفيف متدرج لأقسام المحتوى --- */
+@keyframes ui-page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+main.site-content > *:not(.page-wrap):not(script):not(style),
+main.site-content > .page-wrap > *:not(script):not(style),
+.auth-main > *:not(script):not(style) {
+  animation: ui-page-in 0.22s ease-out both;
+}
+main.site-content > .page-wrap > *:nth-child(2),
+main.site-content > *:nth-child(2) { animation-delay: 0.03s; }
+main.site-content > .page-wrap > *:nth-child(3),
+main.site-content > *:nth-child(3) { animation-delay: 0.06s; }
+main.site-content > .page-wrap > *:nth-child(n+4),
+main.site-content > *:nth-child(n+4) { animation-delay: 0.09s; }
+
+/* --- رفع البطاقات عند التمرير (أجهزة بمؤشر دقيق فقط) ---
+   البطاقات اللي فيها جدول/نموذج/قائمة منسدلة ما تتحرك،
+   عشان ما يهتز الشغل داخلها ولا تنقص القوائم. */
+@media (hover: hover) and (pointer: fine) {
+  .ticket-card, .stat-tile, .kpi-stat,
+  .cardx:not(:has(table, form, .dropdown-menu, .table-responsive)),
+  .card:not(:has(table, form, .dropdown-menu, .table-responsive)) {
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  }
+  .ticket-card:hover, .stat-tile:hover,
+  .cardx:not(:has(table, form, .dropdown-menu, .table-responsive)):hover,
+  .card:not(:has(table, form, .dropdown-menu, .table-responsive)):hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+  }
+}
+
+/* --- إحساس ضغط الأزرار --- */
+.btn:not(.btn-close), .icon-btn, .rail-btn,
+.tickets-urgent-chip, .tickets-view-btn {
+  transition: color 0.15s ease, background-color 0.15s ease,
+    border-color 0.15s ease, box-shadow 0.15s ease, transform 0.08s ease;
+}
+.btn:not(.btn-close):not(:disabled):not(.disabled):active,
+.icon-btn:active, .rail-btn:active,
+.tickets-urgent-chip:active {
+  transform: scale(0.97);
+}
+
+/* --- حلقات تركيز واضحة للكيبورد --- */
+a:focus-visible, button:focus-visible, summary:focus-visible,
+.btn:focus-visible, .icon-btn:focus-visible, .rail-btn:focus-visible,
+[tabindex]:focus-visible, .form-check-input:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.form-control:focus-visible, .form-select:focus-visible,
+.input-soft:focus-visible, .select-soft:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+/* --- رأس جدول ثابت أثناء التمرير ---
+   على الشاشات الواسعة حاوية الجدول لها سقف ارتفاع فالرأس
+   يثبت فعلًا؛ بالجوال يبقى التمرير الأفقي والعمود الأول
+   الثابت مثل ما هم بدون حبس تمرير عمودي داخل بطاقة. */
+@media (min-width: 992px) {
+  .table-responsive {
+    max-height: calc(100dvh - 240px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .table-responsive > .table thead th,
+  .table-responsive > .tablex thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background-color: var(--surface-sub) !important;
+    box-shadow: 0 1px 0 var(--border);
+  }
+}
+
+/* --- ألوان حالة/أولوية موحّدة بكل الموقع ---
+   مفتوح=بنفسجي معلوماتي، جاري=كهرماني، منجز=أخضر،
+   مغلق/منخفض=رمادي، عالي=برتقالي، حرج/مصعّد/متأخر=أحمر. */
+.badgex.ok, .badgex.active, .badgex.resolved {
+  background: var(--ui-ok-bg) !important; color: var(--ui-ok) !important;
+}
+.badgex.info, .badgex.new, .badgex.open {
+  background: var(--ui-info-bg) !important; color: var(--ui-info) !important;
+}
+.badgex.warn, .badgex.pending, .badgex.maintenance, .badgex.medium {
+  background: var(--ui-warn-bg) !important; color: var(--ui-warn) !important;
+}
+.badgex.high {
+  background: var(--ui-high-bg) !important; color: var(--ui-high) !important;
+}
+.badgex.danger, .badgex.out, .badgex.urgent, .badgex.followup {
+  background: var(--ui-danger-bg) !important; color: var(--ui-danger) !important;
+}
+.badgex.muted, .badgex.retired, .badgex.closed, .badgex.low {
+  background: var(--ui-muted-badge-bg) !important; color: var(--ui-muted-badge) !important;
+}
+.ticket-card.priority-urgent { border-inline-start-color: var(--ui-danger); }
+.ticket-card.priority-high { border-inline-start-color: var(--ui-high); }
+.ticket-card.priority-medium { border-inline-start-color: var(--ui-warn); }
+.ticket-card.priority-muted { border-inline-start-color: var(--ui-muted-badge); }
+.ticket-health.is-complete { color: var(--ui-ok); }
+.ticket-health.is-missing { color: var(--ui-warn); }
+.bg-success-soft { background-color: var(--ui-ok-bg); color: var(--ui-ok); }
+.bg-warning-soft { background-color: var(--ui-warn-bg); color: var(--ui-warn); }
+.bg-danger-soft { background-color: var(--ui-danger-bg); color: var(--ui-danger); }
+.bg-primary-soft { background-color: var(--ui-info-bg); color: var(--ui-info); }
+
+/* --- تنبيهات Toast: الفوتر ينقل رسائل flash لهذه الحاوية ---
+   بدون جافاسكربت تبقى الرسالة شريطًا داخل الصفحة مثل قبل. */
+.flash-toast-stack {
+  position: fixed;
+  bottom: 18px;
+  inset-inline-end: 18px;
+  z-index: 1070;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.flash-toast-stack .flash-banner {
+  pointer-events: auto;
+  margin-bottom: 0;
+  padding: 13px 16px !important;
+  padding-inline-end: 44px !important;
+  background-color: var(--card);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.flash-toast-stack .flash-banner.is-in { opacity: 1; transform: none; }
+.flash-toast-stack .flash-banner.is-out { opacity: 0; transform: translateY(6px); }
+.flash-toast-stack .flash-banner .btn-close {
+  left: auto;
+  right: auto;
+  inset-inline-end: 10px;
+}
+@media (max-width: 575.98px) {
+  .flash-toast-stack { bottom: 12px; inset-inline: 12px; width: auto; }
+}
+
+/* --- أقسام قابلة للطي موجودة أصلًا: دخول ناعم للمحتوى --- */
+details > summary { transition: background-color 0.15s ease, color 0.15s ease; }
+details > summary:hover { color: var(--ui-info); }
+details[open] > *:not(summary) { animation: ui-page-in 0.18s ease-out both; }
+.collapse { transition: height 0.25s ease; }
+
+/* --- هيكل تحميل قائمة البلاغات عند إرسال الفلتر --- */
+.tickets-results { position: relative; }
+.tickets-skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: var(--card);
+  border-radius: inherit;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.tickets-skeleton-label {
+  font-weight: 800;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tickets-skeleton-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.tickets-skeleton-bar {
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ui-skeleton) 25%,
+    var(--ui-skeleton-shine) 50%, var(--ui-skeleton) 75%);
+  background-size: 200% 100%;
+  animation: ui-skeleton-shine 1.2s ease-in-out infinite;
+}
+.tickets-skeleton-bar.w-40 { width: 40%; }
+.tickets-skeleton-bar.w-70 { width: 70%; }
+.tickets-skeleton-bar.w-90 { width: 90%; }
+@keyframes ui-skeleton-shine {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* --- تقليل الحركة: احترام إعداد النظام --- */
+@media (prefers-reduced-motion: reduce) {
+  main.site-content > *, main.site-content > .page-wrap > *,
+  .auth-main > *, details[open] > *:not(summary) { animation: none !important; }
+  .ticket-card, .stat-tile, .kpi-stat, .cardx, .card,
+  .btn, .icon-btn, .rail-btn, .tickets-urgent-chip,
+  .flash-toast-stack .flash-banner, .collapse,
+  details > summary { transition: none !important; }
+  .ticket-card:hover, .stat-tile:hover, .kpi-stat:hover,
+  .cardx:hover, .card:hover { transform: none !important; }
+  .btn:not(.btn-close):active, .icon-btn:active, .rail-btn:active,
+  .tickets-urgent-chip:active { transform: none !important; }
+  .flash-toast-stack .flash-banner { opacity: 1; transform: none; }
+  .tickets-skeleton-bar { animation: none; }
+}
+
+/* --- الطباعة: لا حركة ولا حبس تمرير ولا تنبيهات --- */
+@media print {
+  main.site-content > *, main.site-content > .page-wrap > *,
+  .auth-main > *, details[open] > *:not(summary) { animation: none !important; }
+  .table-responsive { max-height: none !important; overflow: visible !important; }
+  .table-responsive > .table thead th,
+  .table-responsive > .tablex thead th { position: static !important; box-shadow: none; }
+  .flash-toast-stack, .tickets-skeleton { display: none !important; }
+  .ticket-card:hover, .stat-tile:hover, .cardx:hover, .card:hover {
+    transform: none !important; box-shadow: none !important;
+  }
+}

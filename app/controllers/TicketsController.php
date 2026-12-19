@@ -1610,6 +1610,16 @@ class TicketsController extends Controller
                 'description' => (string)($ticket->description ?? ''),
                 'status_label' => $statusLabels[$status] ?? $status,
                 'priority_label' => $priorityLabels[$priority] ?? $priority,
+                // نفس ألوان شارات القائمة وصفحة البلاغ (موحّدة)
+                'status_class' => [
+                    'Open' => 'info', 'In Progress' => 'warn',
+                    'Resolved' => 'ok', 'Closed' => 'muted',
+                    'Escalated' => 'danger',
+                ][$status] ?? 'info',
+                'priority_class' => [
+                    'Critical' => 'urgent', 'High' => 'high',
+                    'Medium' => 'medium', 'Low' => 'muted',
+                ][$priority] ?? 'muted',
                 'department_label' => function_exists('ticketDepartmentLabel')
                     ? ticketDepartmentLabel((string)($ticket->department ?? $ticket->team ?? ''))
                     : (string)($ticket->department ?? $ticket->team ?? ''),

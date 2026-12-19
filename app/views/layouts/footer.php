@@ -243,6 +243,39 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   });
 })();
 </script>
+<script>
+// رسائل flash تتحول لتنبيهات Toast صغيرة أسفل الشاشة بدل شريط
+// يدفع محتوى الصفحة. النجاح والمعلومة يختفون لحالهم بعد ثواني
+// (ويوقف العد عند التمرير/التركيز)، والتحذير والخطأ يبقون لين
+// يسكّرهم المستخدم. بدون جافاسكربت تبقى الرسالة مكانها.
+(function () {
+  var banners = document.querySelectorAll('.flash-banner');
+  if (!banners.length) return;
+  var stack = document.createElement('div');
+  stack.className = 'flash-toast-stack no-print';
+  document.body.appendChild(stack);
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  banners.forEach(function (banner) {
+    stack.appendChild(banner);
+    requestAnimationFrame(function () { banner.classList.add('is-in'); });
+    var auto = banner.classList.contains('alert-success')
+      || banner.classList.contains('alert-info');
+    if (!auto) return;
+    var timer = null;
+    function dismiss() {
+      banner.classList.add('is-out');
+      setTimeout(function () { banner.remove(); }, reduced ? 0 : 240);
+    }
+    function arm() { timer = setTimeout(dismiss, 6000); }
+    function disarm() { if (timer) { clearTimeout(timer); timer = null; } }
+    banner.addEventListener('mouseenter', disarm);
+    banner.addEventListener('mouseleave', arm);
+    banner.addEventListener('focusin', disarm);
+    banner.addEventListener('focusout', arm);
+    arm();
+  });
+})();
+</script>
 <?php if (!$authStandalone && function_exists('guidedTourEligible') && guidedTourEligible()) { ?>
 <script src="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('js/guided-tour.js?V=2') : 'js/guided-tour.js?V=2', ENT_QUOTES, 'UTF-8') ?>"></script>
 <?php } ?>
