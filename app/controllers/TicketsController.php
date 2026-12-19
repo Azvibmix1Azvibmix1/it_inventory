@@ -840,15 +840,63 @@ class TicketsController extends Controller
             $this->ticketModel->attachPlaces([$ticket]);
         }
 
-        // رقم جوال المسؤول لزر واتساب بصفحة البلاغ
+        // أزرار واتساب للطاقم بس: رقم الفني ما يوصل أصلًا للمحاضر
+        // ولا لمنشئ البلاغ/المطلوب له من غير الطاقم، فما يظهر بالصفحة.
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $isStaff = !(function_exists('isLecturer') && isLecturer())
+            && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('isManager') && isManager())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        $assigneeId = (int)($ticket->assigned_to ?? 0);
+        // المسؤول نفسه يقدر يتواصل مع المبلّغ، بس ما يحتاج زر لنفسه
+        $canWhatsappReporter = $isStaff || ($me > 0 && $assigneeId === $me
+            && !(function_exists('isLecturer') && isLecturer()));
+
+        // رقم جوال المسؤول لزر واتساب: للطاقم بس ومو للمسؤول نفسه
         $assigneePhone = '';
-        if (!empty($ticket->assigned_to)) {
+        if ($isStaff && $assigneeId > 0 && $assigneeId !== $me) {
             try {
-                $assigneeUser = $this->userModel->getUserById((int)$ticket->assigned_to);
+                $assigneeUser = $this->userModel->getUserById($assigneeId);
                 $assigneePhone = (string)($assigneeUser->phone ?? '');
             } catch (Throwable $e) {
                 $assigneePhone = '';
             }
+        }
+
+        // رقم المبلّغ لزر واتساب: للطاقم/المسؤول بس، ومو لو المبلّغ هو نفسه
+        $reporterPhone = trim((string)($ticket->reporter_phone ?? ''));
+        if ($reporterPhone === '') {
+            $reporterPhone = trim((string)($ticket->contact_info ?? ''));
+        }
+        $reporterIsMe = $me > 0
+            && ((int)($ticket->created_by ?? 0) === $me
+                || (int)($ticket->requested_for_user_id ?? 0) === $me);
+        if (!$reporterIsMe && $reporterPhone !== '' && $canWhatsappReporter) {
+            // بلاغ أنشأه موظف برقمه ببيانات التواصل: لا زر يكلّم نفسه
+            try {
+                if (!class_exists('QrReporter') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/QrReporter.php')) {
+                    require_once APPROOT . '/models/QrReporter.php';
+                }
+                $myUser = $this->userModel->getUserById($me);
+                $myPhone = trim((string)($myUser->phone ?? ''));
+                if ($myPhone !== '' && class_exists('QrReporter')) {
+                    $reporterIsMe = QrReporter::normalizeWhatsapp($reporterPhone) !== ''
+                        && QrReporter::normalizeWhatsapp($reporterPhone)
+                            === QrReporter::normalizeWhatsapp($myPhone);
+                }
+            } catch (Throwable $e) {
+                // تعذّر المقارنة ما يفتح الزر لغير الطاقم؛ البوابة فوق كافية
+            }
+        }
+        if (!$canWhatsappReporter || $reporterIsMe) {
+            $reporterPhone = '';
+        }
+        // الرقم الخام ما يبقى على كائن البلاغ الممرر للعرض، وبيانات
+        // التواصل تنحجب عن غير الطاقم إلا منشئ البلاغ نفسه
+        $ticket->reporter_phone = '';
+        if (!$canWhatsappReporter && (int)($ticket->created_by ?? 0) !== $me) {
+            $ticket->contact_info = '';
         }
 
         $this->view('tickets/show', [
@@ -858,7 +906,9 @@ class TicketsController extends Controller
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
+            'whatsapp_staff' => $isStaff,
             'assignee_phone' => $assigneePhone,
+            'reporter_phone' => $reporterPhone,
         ]);
     }
 

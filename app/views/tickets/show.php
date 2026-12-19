@@ -153,14 +153,19 @@ $waParams = [
   'no' => $ticketNo, 'subject' => $subject, 'place' => $waPlaceText,
   'priority' => $prLbl, 'status' => $stLbl, 'link' => $waLink,
 ];
+// الخصوصية تنحسم بالكنترولر: الأرقام ما توصل هنا إلا للطاقم،
+// وهذي البوابات حماية ثانية بالعرض (لا زر للنفس أبدًا)
+$waStaff = !empty($data['whatsapp_staff']);
+$meId = (int)($_SESSION['user_id'] ?? 0);
 $assigneeId = (int)($ticket->assigned_to ?? 0);
-$assigneeWa = $waDigits($data['assignee_phone'] ?? '');
-$assigneeWaUrl = ($assigneeWa !== '' && $assigneeId !== (int)($_SESSION['user_id'] ?? 0))
+$assigneeWa = $waStaff ? $waDigits($data['assignee_phone'] ?? '') : '';
+$assigneeWaUrl = ($assigneeWa !== '' && $assigneeId !== $meId)
   ? 'https://wa.me/' . $assigneeWa . '?text=' . rawurlencode(t('tickets_whatsapp_msg_assignee', $waParams + ['name' => $assignee]))
   : '';
-$reporterPhoneRaw = trim((string)($ticket->reporter_phone ?? ''));
-if ($reporterPhoneRaw === '') $reporterPhoneRaw = trim((string)($ticket->contact_info ?? ''));
-$reporterWa = $waDigits($reporterPhoneRaw);
+$reporterIsMe = $meId > 0
+  && ((int)($ticket->created_by ?? 0) === $meId
+    || (int)($ticket->requested_for_user_id ?? 0) === $meId);
+$reporterWa = $reporterIsMe ? '' : $waDigits($data['reporter_phone'] ?? '');
 $reporterWaUrl = $reporterWa !== ''
   ? 'https://wa.me/' . $reporterWa . '?text=' . rawurlencode(t('tickets_whatsapp_msg_reporter', $waParams + ['name' => $requester]))
   : '';
@@ -473,7 +478,7 @@ $reporterWaUrl = $reporterWa !== ''
       </div>
 
       <!-- تواصل واتساب -->
-      <?php if ($assigneeWaUrl !== '' || $reporterWaUrl !== '' || $assigneeId <= 0 || $assigneeWa === ''): ?>
+      <?php if ($reporterWaUrl !== '' || ($waStaff && ($assigneeWaUrl !== '' || $assigneeId <= 0 || ($assigneeWa === '' && $assigneeId !== $meId)))): ?>
       <div class="cardx mb-3">
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-whatsapp text-success"></i>
@@ -485,9 +490,9 @@ $reporterWaUrl = $reporterWa !== ''
             <a class="btn btn-success btn-soft w-100" href="<?= h($assigneeWaUrl) ?>" target="_blank" rel="noopener">
               <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_assignee') ?>
             </a>
-          <?php elseif ($assigneeId <= 0): ?>
+          <?php elseif ($waStaff && $assigneeId <= 0): ?>
             <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_assignee') ?></div>
-          <?php elseif ($assigneeWa === ''): ?>
+          <?php elseif ($waStaff && $assigneeWa === '' && $assigneeId !== $meId): ?>
             <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_phone') ?></div>
           <?php endif; ?>
 
