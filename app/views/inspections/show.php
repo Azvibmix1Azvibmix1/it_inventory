@@ -408,7 +408,7 @@ $statusBtn = [
           data.append('items[' + item.id + '][status]', item.status);
           data.append('items[' + item.id + '][notes]', item.notes);
         });
-        return post(url('inspections/save'), data).catch(function (err) {
+        return post(<?= json_encode(url('inspections/save')) ?>, data).catch(function (err) {
           err.batch = index + 1;
           throw err;
         });
@@ -417,7 +417,7 @@ $statusBtn = [
 
     chain.then(function () {
       if (!finishing && !wantTickets) {
-        window.location.href = <?= json_encode(url('inspections/show')) ?> + '?id=' +
+        window.location.href = <?= json_encode(url('inspections/show', ['id' => ''])) ?> +
           encodeURIComponent(form.querySelector('input[name="id"]').value);
         return null;
       }
@@ -429,10 +429,10 @@ $statusBtn = [
         data.append('create_tickets', '1');
         if (department) data.append('ticket_department', department.value);
       }
-      return post(finishing ? url('inspections/finish') : url('inspections/save'), data)
+      return post(finishing ? <?= json_encode(url('inspections/finish')) ?> : <?= json_encode(url('inspections/save')) ?>, data)
         .then(function (json) {
           window.location.href = json.redirect ||
-            (url('inspections/show', ['id' => '']) +
+            (<?= json_encode(url('inspections/show', ['id' => ''])) ?> +
              encodeURIComponent(form.querySelector('input[name="id"]').value));
         });
     }).catch(function (err) {

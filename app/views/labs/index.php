@@ -38,12 +38,12 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
     </div>
     <div class="page-actions">
       <?= function_exists('guidedTourHtml') ? guidedTourHtml('labs') : '' ?>
-      <?php $exportQs = http_build_query(array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== '')); ?>
+      <?php $exportParams = array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== ''); ?>
       <?php if (!function_exists('can') || can('reports.export')): ?>
-      <a href="<?= url('labs/export_excel') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '')) ?>" class="btn btn-success">
+      <a href="<?= htmlspecialchars(url('labs/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('labs_export_excel') ?>
       </a>
-      <a href="<?= url('labs/export_csv') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '')) ?>" class="btn btn-light border">
+      <a href="<?= htmlspecialchars(url('labs/export_csv', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border">
         <i class="bi bi-filetype-csv"></i> <?= t('labs_export_csv') ?>
       </a>
       <?php endif; ?>

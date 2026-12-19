@@ -569,7 +569,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     setLoading();
 
     try {
-      const url  = <?= json_encode(url('spareparts/movements')) ?> + '?id=' + encodeURIComponent(id);
+      const url  = <?= json_encode(url('spareparts/movements', ['id' => ''])) ?> + encodeURIComponent(id);
       const res  = await fetch(url, { credentials: 'same-origin' });
       const data = await res.json();
 

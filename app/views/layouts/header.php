@@ -1267,7 +1267,7 @@ document.addEventListener('DOMContentLoaded', function () {
       resEl.innerHTML = '<div class="p-4 text-center text-muted small">' + esc(L.searching) + '</div>';
 
       try {
-        const res  = await fetch(<?= json_encode(url('search/global')) ?> + '?q=' + encodeURIComponent(q), {
+        const res  = await fetch(<?= json_encode(url('search/global', ['q' => ''])) ?> + encodeURIComponent(q), {
           signal: controller.signal,
           credentials: 'same-origin'
         });

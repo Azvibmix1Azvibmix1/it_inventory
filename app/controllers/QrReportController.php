@@ -519,7 +519,7 @@ class QrReportController extends Controller
         $this->reporterModel->savePhone((string)$reporter['email'], $phone);
         $photoSaved = $this->savePhoto($ticketId);
         $ticketNo = 'TCK-' . str_pad((string)$ticketId, 6, '0', STR_PAD_LEFT);
-        redirect(url('qr/tickets', ['done' => '']) . urlencode($ticketNo) . ($photoSaved ? '' : '&photo_failed=1'));
+        redirect(url('qr/tickets', $photoSaved ? ['done' => $ticketNo] : ['done' => $ticketNo, 'photo_failed' => 1]));
     }
 
     private function validatePhoto(): string

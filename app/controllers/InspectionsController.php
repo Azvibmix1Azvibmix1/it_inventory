@@ -343,14 +343,18 @@ class InspectionsController extends Controller
         return $tour;
     }
 
-    private function requirePostCsrf(string $back = 'inspections/index'): bool
+    /** $backUrl رابط جاهز من url()، مو اسم مسار */
+    private function requirePostCsrf(string $backUrl = ''): bool
     {
+        if ($backUrl === '') {
+            $backUrl = url('inspections/index');
+        }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            redirect(url($back));
+            redirect($backUrl);
             return false;
         }
         if (function_exists('verify_csrf')) {
-            verify_csrf(url($back));
+            verify_csrf($backUrl);
         }
         return true;
     }
@@ -691,7 +695,7 @@ class InspectionsController extends Controller
         $isAjax = !empty($_POST['ajax']);
         $isPartial = !empty($_POST['partial']);
         $tourId = (int)($_POST['id'] ?? 0);
-        if (!$this->requirePostCsrf($tourId > 0 ? 'inspections/show&id=' . $tourId : 'inspections/index')) {
+        if (!$this->requirePostCsrf($tourId > 0 ? url('inspections/show', ['id' => $tourId]) : url('inspections/index'))) {
             return;
         }
         $tour = $this->guardTour($tourId);
@@ -1002,7 +1006,7 @@ class InspectionsController extends Controller
     public function reopen()
     {
         $tourId = (int)($_POST['id'] ?? 0);
-        if (!$this->requirePostCsrf($tourId > 0 ? 'inspections/show&id=' . $tourId : 'inspections/index')) {
+        if (!$this->requirePostCsrf($tourId > 0 ? url('inspections/show', ['id' => $tourId]) : url('inspections/index'))) {
             return;
         }
         $tour = $this->guardTour($tourId);
@@ -1024,7 +1028,7 @@ class InspectionsController extends Controller
     public function delete()
     {
         $tourId = (int)($_POST['id'] ?? 0);
-        if (!$this->requirePostCsrf('inspections/index')) {
+        if (!$this->requirePostCsrf(url('inspections/index'))) {
             return;
         }
         $tour = $this->guardTour($tourId);

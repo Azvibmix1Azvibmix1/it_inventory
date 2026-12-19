@@ -81,6 +81,17 @@ if (!function_exists('url')) {
      */
     function url(string $route = '', array $params = []): string
     {
+        // شبكة أمان: مسار قديم فيه باراميترات ملزوقة مثل
+        // 'tickets/index&followup=1' أو 'tickets/show?id=5' ينفصل هنا
+        // ويمر كباراميترات، عشان يشتغل بالروابط النظيفة وبالاحتياطية.
+        // الباراميترات الصريحة بـ $params لها الأولوية عند التعارض.
+        if (str_contains($route, '&') || str_contains($route, '?')) {
+            $parts = preg_split('/[?&]/', $route, 2) ?: [$route];
+            $route = (string) $parts[0];
+            $inline = [];
+            parse_str(str_replace('&amp;', '&', (string) ($parts[1] ?? '')), $inline);
+            $params = array_merge($inline, $params);
+        }
         $route = trim(str_replace('\\', '/', $route), '/');
         $query = $params !== [] ? http_build_query($params) : '';
 
@@ -99,6 +110,14 @@ if (!function_exists('absoluteUrl')) {
     /** رابط كامل للنطاقات الخارجية: باركود القاعة، روابط البريد. */
     function absoluteUrl(string $route = '', array $params = []): string
     {
+        // نفس فصل الباراميترات الملزوقة بالمسار مثل url() فوق
+        if (str_contains($route, '&') || str_contains($route, '?')) {
+            $parts = preg_split('/[?&]/', $route, 2) ?: [$route];
+            $route = (string) $parts[0];
+            $inline = [];
+            parse_str(str_replace('&amp;', '&', (string) ($parts[1] ?? '')), $inline);
+            $params = array_merge($inline, $params);
+        }
         $route = trim(str_replace('\\', '/', $route), '/');
         $query = $params !== [] ? http_build_query($params) : '';
 

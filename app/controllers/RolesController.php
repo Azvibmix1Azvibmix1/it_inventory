@@ -213,7 +213,7 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_matrix_saved', ['role' => $role->name_ar]));
-        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=matrix');
+        redirect(url('roles/index', ['role' => $slug, 'tab' => 'matrix']));
     }
 
     /** استعادة صلاحيات الدور الجاهز لافتراضيها (يصلح دوراً ناقص الزرع) */
@@ -279,7 +279,7 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_defaults_restored', ['role' => $role->name_ar, 'count' => count($newPerms)]));
-        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=matrix');
+        redirect(url('roles/index', ['role' => $slug, 'tab' => 'matrix']));
     }
 
     public function saveScope()
@@ -295,13 +295,13 @@ class RolesController extends Controller
         $slug = RolePermission::normalizeRoleSlug((string)($_POST['role_slug'] ?? ''));
         $role = $this->rpModel->getRoleBySlug($slug);
         if (!$role || $slug === 'superadmin') {
-            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
+            redirect(url('roles/index', ['role' => $slug, 'tab' => 'scope']));
             return;
         }
 
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', t('msg_role_edit_own_scope'), 'alert alert-danger');
-            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
+            redirect(url('roles/index', ['role' => $slug, 'tab' => 'scope']));
             return;
         }
 
@@ -310,7 +310,7 @@ class RolesController extends Controller
         // من نطاقه مواقع محددة ما يوسّع دور ثاني لكل المواقع
         if ($newMode === 'all' && $this->actorScopeMode() === 'locations') {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
+            redirect(url('roles/index', ['role' => $slug, 'tab' => 'scope']));
             return;
         }
         $newLocs  = array_values(array_unique(array_map('intval', $_POST['location_ids'] ?? [])));
@@ -339,7 +339,7 @@ class RolesController extends Controller
         }
 
         flash('roles_msg', t('msg_role_scope_updated'));
-        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=scope');
+        redirect(url('roles/index', ['role' => $slug, 'tab' => 'scope']));
     }
 
     public function createRole()
@@ -449,19 +449,19 @@ class RolesController extends Controller
         // وصلاحيات/نطاق أوسع منك ما تمنحها بالتراجع.
         if (!isSuperAdmin() && $slug === normalizedUserRole()) {
             flash('roles_msg', t('msg_role_edit_own'), 'alert alert-danger');
-            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
+            redirect(url('roles/index', ['role' => $slug, 'tab' => 'audit']));
             return;
         }
         if ($type === 'matrix' && isset($before['_perms']) && is_array($before['_perms'])
             && !$this->actorCanGrantPerms($before['_perms'])) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
+            redirect(url('roles/index', ['role' => $slug, 'tab' => 'audit']));
             return;
         }
         if ($type === 'scope' && (string)($before['_mode'] ?? '') === 'all'
             && $this->actorScopeMode() === 'locations') {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
-            redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
+            redirect(url('roles/index', ['role' => $slug, 'tab' => 'audit']));
             return;
         }
 
@@ -482,7 +482,7 @@ class RolesController extends Controller
             flash('roles_msg', t('msg_role_rollback_scope_done'));
         }
 
-        redirect(url('roles/index', ['role' => '']) . urlencode($slug) . '&tab=audit');
+        redirect(url('roles/index', ['role' => $slug, 'tab' => 'audit']));
     }
 
     /**

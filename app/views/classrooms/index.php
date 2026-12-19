@@ -26,11 +26,10 @@ $expandToggleHtml = function (string $targetId): string {
         . '<span class="expand-toggle-label">' . htmlspecialchars(t('expand_details'), ENT_QUOTES, 'UTF-8') . '</span>'
         . '</button>';
 };
-$exportQs  = http_build_query(array_filter(
+$exportParams = array_filter(
     ['q' => $q, 'campus' => $campus, 'readiness' => $readiness],
     fn($v) => $v !== ''
-));
-$exportSuffix = $exportQs !== '' ? '&' . htmlspecialchars($exportQs, ENT_QUOTES, 'UTF-8') : '';
+);
 $readinessBadge = function (int $pct, int $itemsTotal): string {
     if ($itemsTotal === 0) {
         return '<span class="badge bg-secondary-subtle text-secondary border">'
@@ -172,17 +171,17 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
     </div>
     <div class="page-actions">
       <?= function_exists('guidedTourHtml') ? guidedTourHtml('classrooms') : '' ?>
-      <a href="<?= url('classrooms/print') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" target="_blank" rel="noopener" class="btn btn-light border">
+      <a href="<?= htmlspecialchars(url('classrooms/print', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= t('classrooms_print') ?>
       </a>
-      <a href="<?= url('classrooms/qr_stickers') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" target="_blank" rel="noopener" class="btn btn-light border" data-tour="rooms-qr">
+      <a href="<?= htmlspecialchars(url('classrooms/qr_stickers', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border" data-tour="rooms-qr">
         <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
       </a>
       <?php if ($canExport): ?>
-      <a href="<?= url('classrooms/export_excel') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" class="btn btn-success">
+      <a href="<?= htmlspecialchars(url('classrooms/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('classrooms_export_excel') ?>
       </a>
-      <a href="<?= url('classrooms/export_csv') . preg_replace('/^&(?:amp;)?/', '?', (string)($exportSuffix)) ?>" class="btn btn-light border">
+      <a href="<?= htmlspecialchars(url('classrooms/export_csv', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-light border">
         <i class="bi bi-filetype-csv"></i> <?= t('classrooms_export_csv') ?>
       </a>
       <?php endif; ?>

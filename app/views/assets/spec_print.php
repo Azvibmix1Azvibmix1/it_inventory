@@ -48,8 +48,7 @@ foreach (['cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
     $v = (string)($filters[$key] ?? '');
     if ($v !== '' && !($key === 'sort' && $v === 'name')) $backParams[$param] = $v;
 }
-$backHref = url('assets/index', ['view' => 'catalog'])
-    . (!empty($backParams) ? '&' . http_build_query($backParams) : '');
+$backHref = url('assets/index', array_merge(['view' => 'catalog'], $backParams));
 $filterSummary = $summaryParts ? implode(' • ', $summaryParts) : t('specs_filter_none');
 
 $totalAssets = $totalGroups = $totalDevices = $totalClassroomDevices = $totalDuplicates = 0;
