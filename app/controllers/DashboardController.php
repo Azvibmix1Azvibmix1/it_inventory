@@ -162,6 +162,13 @@ class DashboardController extends Controller
     if ($this->can('labs.view') && !$this->can('classrooms.view')) {
       return 'labs';
     }
+    // محاضر/دكتور: بلاغات + عرض معامل وقاعات، بدون تعديل/أصول/تقارير
+    if ($this->can('tickets.view') && $this->can('tickets.create')
+        && $this->can('labs.view') && $this->can('classrooms.view')
+        && !$this->can('tickets.edit') && !$this->can('assets.view')
+        && !$this->can('reports.view') && !$this->can('spare_parts.view')) {
+      return 'lecturer';
+    }
     if ($this->can('tickets.view')) {
       return 'my';
     }
@@ -611,7 +618,14 @@ class DashboardController extends Controller
       return null;
     }
     $out = [];
+    $lecturer = function_exists('isLecturer') && isLecturer();
+    $uid = (int)($_SESSION['user_id'] ?? 0);
     foreach ((array)$rows as $booking) {
+      // المحاضر يشوف حجوزاته اليوم بس
+      if ($lecturer && (int)($booking->created_by ?? 0) !== $uid
+          && (int)($booking->booked_by_user_id ?? 0) !== $uid) {
+        continue;
+      }
       $type = (string)($booking->place_type ?? '');
       if ($this->section === 'classrooms' && $type !== 'classroom') {
         continue;
@@ -689,6 +703,7 @@ class DashboardController extends Controller
   {
     $profile = $this->profile();
     $tickets = $this->ticketStats();
+    $todayBookings = $this->todayBookings();
     $needRooms = in_array($profile, ['overview', 'classrooms', 'generic'], true);
     $needLabs = in_array($profile, ['overview', 'labs', 'generic'], true);
     $needAssets = in_array($profile, ['overview', 'store', 'my', 'generic', 'technician'], true);
@@ -962,6 +977,20 @@ class DashboardController extends Controller
       if ($this->can('spare_parts.view')) {
         $actions[] = $this->action('nav.spare_parts', 'bi-tools', $u('spareParts/index'));
       }
+    } elseif ($profile === 'lecturer') {
+      $kpis[] = $this->kpi('dash_kpi_my_open_tickets', $tickets['my_open'] + $this->myCreatedOpen($tickets),
+        'bi-ticket-perforated', 'primary', $u('tickets/index'));
+      $kpis[] = $this->kpi('dash_bookings_today', is_array($todayBookings) ? count($todayBookings) : 0,
+        'bi-calendar-week', 'success', $u('bookings/index', ['mine' => '1']));
+      $kpis[] = $this->kpi('dash_kpi_my_closed_tickets', $tickets['my_closed'],
+        'bi-check2-circle', 'success', $u('tickets/index'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index'));
+      $actions[] = $this->action('dash_action_book', 'bi-calendar-plus', $u('bookings/index'), true);
+      if ($this->can('tickets.create')) {
+        $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'));
+      }
+      $actions[] = $this->action('dash_action_my_bookings', 'bi-calendar-week', $u('bookings/index', ['mine' => '1']));
+      $actions[] = $this->action('dash_action_my_tickets', 'bi-ticket-perforated', $u('tickets/index'));
     } elseif ($profile === 'my') {
       $kpis[] = $this->kpi('dash_kpi_my_open_tickets', $tickets['my_open'] + $this->myCreatedOpen($tickets),
         'bi-ticket-perforated', 'primary', $u('tickets/index'));
@@ -1055,7 +1084,7 @@ class DashboardController extends Controller
       } elseif ($profile === 'labs') {
         $listTitle = 'dash_list_lab_tickets';
         $listTickets = $open;
-      } elseif ($profile === 'my') {
+      } elseif ($profile === 'my' || $profile === 'lecturer') {
         $listTitle = 'dash_list_my_tickets';
         $listTickets = $tickets['all'];
       } else {
@@ -1098,7 +1127,7 @@ class DashboardController extends Controller
       'can_view_parts' => $this->can('spare_parts.view'),
       'can_view_users' => $this->can('users.view'),
       'recent_activity' => $this->recentActivity(),
-      'today_bookings' => $this->todayBookings(),
+      'today_bookings' => $todayBookings,
     ];
 
     $this->view('dashboard/index', $data);

@@ -11,6 +11,7 @@ foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary'] as 
  * حجز المعامل والقاعات بالساعة.
  * العرض بصلاحية عرض النوع، والإنشاء/الإدارة بصلاحية تعديل النوع نفسه:
  * مسؤول المعامل يشوف ويحجز المعامل بس، ومسؤول القاعات القاعات بس.
+ * المحاضر/الدكتور استثناء: يحجز بعرض النوع، ويشوف ويدير حجوزاته بس.
  * نطاق المواقع نفس نطاق صفحتي المعامل والقاعات.
  */
 class BookingsController extends Controller
@@ -63,6 +64,18 @@ class BookingsController extends Controller
             && can($placeType === 'lab' ? 'labs.edit' : 'classrooms.edit');
     }
 
+    private function isLecturer(): bool
+    {
+        return function_exists('isLecturer') && isLecturer();
+    }
+
+    /** إنشاء حجز: تعديل النوع، أو محاضر عنده عرض النوع (لنفسه بس) */
+    private function canCreateType(string $placeType): bool
+    {
+        return $this->canEditType($placeType)
+            || ($this->isLecturer() && $this->canViewType($placeType));
+    }
+
     private function isManagerOrSuper(): bool
     {
         if (function_exists('isSuperAdmin') && isSuperAdmin()) {
@@ -108,9 +121,12 @@ class BookingsController extends Controller
             || (int)($booking->booked_by_user_id ?? 0) === $uid);
     }
 
-    /** إدارة الحجز: صلاحية تعديل نوعه + صاحبه أو المدير */
+    /** إدارة الحجز: صاحبه أو المدير، بصلاحية تعديل نوعه أو محاضر صاحبه */
     private function canManage($booking): bool
     {
+        if ($this->isLecturer()) {
+            return $this->isMine($booking) && $this->canViewType((string)$booking->place_type);
+        }
         return $this->canEditType((string)$booking->place_type)
             && ($this->isMine($booking) || $this->isManagerOrSuper());
     }
@@ -225,6 +241,10 @@ class BookingsController extends Controller
         if (!$this->canViewType($type)) {
             return false;
         }
+        // المحاضر يشوف حجوزاته بس، مو جدول حجوزات غيره
+        if ($this->isLecturer() && !$this->isMine($booking)) {
+            return false;
+        }
         if ($this->visiblePlace($type, (int)$booking->place_id) !== null) {
             return true;
         }
@@ -258,6 +278,15 @@ class BookingsController extends Controller
 
     private function conflictMessage($conflict, string $date): string
     {
+        // المحاضر ما يشوف حجوزات غيره، فلا نسمّي له الحجز المتعارض
+        if ($this->isLecturer() && !$this->isMine($conflict)) {
+            return t('bookings_conflict_busy', [
+                'date' => $date,
+                'place' => $this->placeLabel($conflict),
+                'from' => substr((string)$conflict->start_time, 0, 5),
+                'to' => substr((string)$conflict->end_time, 0, 5),
+            ]);
+        }
         return t('bookings_conflict', [
             'date'  => $date,
             'title' => $this->bookingTitle($conflict),
@@ -320,7 +349,7 @@ class BookingsController extends Controller
         if ($type === '' || $placeId <= 0) {
             return [null, 'bookings_err_place'];
         }
-        if (!$this->canEditType($type)) {
+        if (!$this->canCreateType($type)) {
             return [null, 'bookings_no_permission'];
         }
         $place = $this->visiblePlace($type, $placeId);
@@ -376,6 +405,12 @@ class BookingsController extends Controller
             $bookedByUserId = $this->currentUserId();
             $bookedByName = $this->currentUserName();
         }
+        // المحاضر يحجز لنفسه بس، مهما أُرسل بالنموذج
+        if ($this->isLecturer()) {
+            $bookedByUserId = $this->currentUserId();
+            $beneficiaryId = 0;
+            $bookedByName = $this->currentUserName();
+        }
 
         return [[
             'place_type'        => $type,
@@ -400,6 +435,10 @@ class BookingsController extends Controller
     /** قائمة الموظفين والمستفيدين لاختيار «محجوز لـ» */
     private function bookedForOptions(): array
     {
+        // المحاضر ما يشوف قوائم الموظفين/المستفيدين: الحجز لنفسه
+        if ($this->isLecturer()) {
+            return ['users' => [], 'beneficiaries' => []];
+        }
         $users = [];
         try {
             if (class_exists('User')) {
@@ -534,8 +573,8 @@ class BookingsController extends Controller
             'filters'         => $filters,
             'places'          => $places,
             'campuses'        => $campuses,
-            'can_create_lab'       => $this->canEditType('lab'),
-            'can_create_classroom' => $this->canEditType('classroom'),
+            'can_create_lab'       => $this->canCreateType('lab'),
+            'can_create_classroom' => $this->canCreateType('classroom'),
             'booked_for'      => $this->bookedForOptions(),
             'editing'         => $editing,
             'current_user_name' => $this->currentUserName(),

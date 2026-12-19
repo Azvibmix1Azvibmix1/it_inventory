@@ -97,6 +97,7 @@ return [
     'dash_subtitle_technician' => 'شغلك اليوم: البلاغات المسندة لك ومتابعتها',
     'dash_subtitle_store' => 'الأصول والعهد وقطع الغيار',
     'dash_subtitle_my' => 'بلاغاتك وعهدتك',
+    'dash_subtitle_lecturer' => 'بلاغاتك وحجوزاتك للمعامل والقاعات',
     'dash_subtitle_generic' => 'نظرة سريعة على شغلك',
     'dash_kpi_labs' => 'المعامل',
     'dash_kpi_classrooms' => 'القاعات الدراسية',
@@ -146,6 +147,8 @@ return [
     'dash_action_classroom_tickets' => 'بلاغات القاعات',
     'dash_action_lab_tickets' => 'بلاغات المعامل',
     'dash_action_my_tickets' => 'بلاغاتي',
+    'dash_action_book' => 'احجز معمل أو قاعة',
+    'dash_action_my_bookings' => 'حجوزاتي',
     'dash_action_my_custody' => 'عهدتي',
     'dash_action_add_asset' => 'إضافة أصل',
     'dash_action_add_part' => 'إضافة قطعة غيار',
@@ -1011,8 +1014,10 @@ return [
     'users_role_user_fallback' => 'موظف مستفيد',
     'users_role_labs_manager' => 'مسؤول معامل',
     'users_role_classrooms_manager' => 'مسؤول قاعات',
+    'users_role_lecturer' => 'محاضر / دكتور',
     'roles_desc_labs_manager' => 'يدير المعامل وأنواع الأجهزة وجولاتها وبلاغاتها وتقاريرها',
     'roles_desc_classrooms_manager' => 'يدير القاعات الدراسية وجولاتها وبلاغات الباركود وتقاريرها',
+    'roles_desc_lecturer' => 'يرفع ويتابع بلاغاته ويحجز المعامل والقاعات لنفسه بس',
     'users_role_technician' => 'فني دعم',
     'users_role_storekeeper' => 'أمين مخزن',
     'users_role_stock_auditor' => 'مسؤول جرد',
@@ -3073,6 +3078,8 @@ return [
     'help_sec_device_types_body' => 'مواصفات كل نوع جهاز تنكتب مرة وحدة وترتبط بأجهزة المعامل والقاعات والعهدة. من هنا تشوف وين يُستخدم النوع، وقوته (حديث/متوسط/قديم)، وتدمج الأنواع المتشابهة.',
     'help_sec_inspections_title' => 'الجولات الميدانية',
     'help_sec_inspections_body' => 'فحص دوري للمعامل والقاعات باسمك: تختار المقر والمبنى، وتعلّم على كل عنصر، والنتيجة تحدّث حالة القاعة. وتقدر تفتح بلاغات تلقائياً على العناصر اللي تحتاج صيانة.',
+    'help_sec_bookings_title' => 'الحجوزات',
+    'help_sec_bookings_body' => 'احجز معمل أو قاعة بالساعة لنفسك، وعدّل أو ألغِ حجوزاتك. لو الوقت محجوز بيقول لك النظام ومتى يفضى المكان.',
     'help_sec_tickets_title' => 'البلاغات',
     'help_sec_tickets_body' => 'كل بلاغات قسمك بمكان واحد: افتح بلاغ جديد، اسنده، تابع حالته، واطبعه ورقي للفني. البلاغ اللي ما تحدّث من زمان تطلع عليه شارة «يحتاج متابعة».',
     'help_sec_assets_title' => 'الأجهزة والعهدة',
@@ -3218,6 +3225,11 @@ return [
 تقدر تنشئ نسخة يدوية قبل أي تعديل كبير
 نزّل النسخة واحفظها برا الاستضافة
 الاسترجاع يكون من phpMyAdmin عند الحاجة',
+    'help_task_booking_create_title' => 'احجز معمل أو قاعة',
+    'help_task_booking_create_steps' => 'من الحجوزات اختر «حجز جديد»
+حدّد المقر والمعمل أو القاعة
+اختر التاريخ ووقت البداية والنهاية، وفعّل التكرار الأسبوعي لو محاضرتك ثابتة
+احفظ، وبتشوف حجزك بجدول الأسبوع وبطاقة حجوزات اليوم',
     'help_task_ticket_open_title' => 'افتح بلاغ جديد',
     'help_task_ticket_open_steps' => 'من البلاغات اختر «بلاغ جديد»
 حدّد المكان: معمل أو قاعة، واكتب وش المشكلة
@@ -3332,6 +3344,7 @@ return [
     'bookings_updated' => 'انحفظ تعديل الحجز.',
     'bookings_cancelled' => 'انلغى الحجز وصار المكان متاح.',
     'bookings_conflict' => 'ما قدرنا نحجز بتاريخ {date}: المكان {place} محجوز أصلاً من {from} إلى {to} بعنوان «{title}» لـ {by}. اختر وقت ثاني.',
+    'bookings_conflict_busy' => 'ما قدرنا نحجز بتاريخ {date}: المكان {place} محجوز أصلاً من {from} إلى {to}. اختر وقت ثاني.',
     'bookings_err_place' => 'اختر المعمل أو القاعة أول.',
     'bookings_err_place_scope' => 'هالمكان برا نطاق المواقع المسموحة لك.',
     'bookings_err_datetime' => 'تأكد من التاريخ ووقت البداية والنهاية.',

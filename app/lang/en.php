@@ -97,6 +97,7 @@ return [
     'dash_subtitle_technician' => 'Your work today: tickets assigned to you',
     'dash_subtitle_store' => 'Assets, custody, and spare parts',
     'dash_subtitle_my' => 'Your tickets and custody',
+    'dash_subtitle_lecturer' => 'Your tickets and lab/classroom bookings',
     'dash_subtitle_generic' => 'A quick look at your work',
     'dash_kpi_labs' => 'Labs',
     'dash_kpi_classrooms' => 'Classrooms',
@@ -146,6 +147,8 @@ return [
     'dash_action_classroom_tickets' => 'Classroom Tickets',
     'dash_action_lab_tickets' => 'Lab Tickets',
     'dash_action_my_tickets' => 'My Tickets',
+    'dash_action_book' => 'Book a Lab or Classroom',
+    'dash_action_my_bookings' => 'My Bookings',
     'dash_action_my_custody' => 'My Custody',
     'dash_action_add_asset' => 'Add Asset',
     'dash_action_add_part' => 'Add Spare Part',
@@ -1011,8 +1014,10 @@ return [
     'users_role_user_fallback' => 'Employee',
     'users_role_labs_manager' => 'Labs Manager',
     'users_role_classrooms_manager' => 'Classrooms Manager',
+    'users_role_lecturer' => 'Lecturer / Doctor',
     'roles_desc_labs_manager' => 'Manages labs, device types, lab tours, tickets and reports',
     'roles_desc_classrooms_manager' => 'Manages classrooms, classroom tours, QR reports, tickets and reports',
+    'roles_desc_lecturer' => 'Raises and tracks own tickets and books labs/classrooms for themselves only',
     'users_role_technician' => 'Support Technician',
     'users_role_storekeeper' => 'Storekeeper',
     'users_role_stock_auditor' => 'Stock Auditor',
@@ -3073,6 +3078,8 @@ return [
     'help_sec_device_types_body' => 'Each device type is written once and linked to lab, classroom and custody devices. See where a type is used, its strength tier, and merge similar types.',
     'help_sec_inspections_title' => 'Field tours',
     'help_sec_inspections_body' => 'Periodic inspection of labs and classrooms under your name: pick campus and building, check each item, and results update the room status. Faulty items can raise tickets automatically.',
+    'help_sec_bookings_title' => 'Bookings',
+    'help_sec_bookings_body' => 'Book a lab or classroom by the hour for yourself, and edit or cancel your bookings. If the time is taken, the system tells you when the place is free.',
     'help_sec_tickets_title' => 'Tickets',
     'help_sec_tickets_body' => 'All your section tickets in one place: open, assign, track, and print on paper for the technician. Tickets left untouched get a "needs follow-up" badge.',
     'help_sec_assets_title' => 'Devices & custody',
@@ -3218,6 +3225,11 @@ Review the preview, save, and print ready A4',
 Create a manual backup before any big change
 Download it and keep it outside the hosting
 Restore through phpMyAdmin when needed',
+    'help_task_booking_create_title' => 'Book a lab or classroom',
+    'help_task_booking_create_steps' => 'From Bookings choose "New booking"
+Pick the campus and the lab or classroom
+Choose the date and start/end times, and enable weekly repeat for a fixed lecture
+Save, and your booking shows in the week view and today\'s bookings card',
     'help_task_ticket_open_title' => 'Open a new ticket',
     'help_task_ticket_open_steps' => 'From Tickets choose "New ticket"
 Pick the place — lab or classroom — and describe the problem
@@ -3332,6 +3344,7 @@ The tour also appears by itself on your first visit to each page',
     'bookings_updated' => 'Booking changes saved.',
     'bookings_cancelled' => 'Booking cancelled and the place is free.',
     'bookings_conflict' => 'Could not book on {date}: {place} is already booked from {from} to {to} as "{title}" for {by}. Pick another time.',
+    'bookings_conflict_busy' => 'Could not book on {date}: {place} is already booked from {from} to {to}. Pick another time.',
     'bookings_err_place' => 'Choose the lab or classroom first.',
     'bookings_err_place_scope' => 'This place is outside your allowed locations.',
     'bookings_err_datetime' => 'Check the date, start and end times.',

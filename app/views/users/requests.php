@@ -86,6 +86,7 @@ $urlRoot  = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
                         <option value="manager"><?= t('users_role_manager_paren') ?></option>
                         <option value="labs_manager"><?= t('users_role_labs_manager') ?></option>
                         <option value="classrooms_manager"><?= t('users_role_classrooms_manager') ?></option>
+                        <option value="lecturer"><?= t('users_role_lecturer') ?></option>
                       </select>
 
                       <button type="submit" class="btn btn-primary btn-sm btn-soft text-nowrap">

@@ -18,7 +18,7 @@ class BeneficiariesController extends Controller
         if (function_exists('requireLogin')) {
             requireLogin();
         }
-        $ok = function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
+        $ok = function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.edit')));
         if (!$ok) {
             if (function_exists('requireCan')) {
                 requireCan('users.view', 'dashboard/index');

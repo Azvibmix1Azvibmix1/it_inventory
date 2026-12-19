@@ -50,9 +50,10 @@ $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : 
 $canLicenses   = $logged && function_exists('featureLicensesEnabled') && featureLicensesEnabled() && (function_exists('can') ? can('licenses.view') : false);
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
-$canInspections = $canLabs || $canClassrooms;
+$isLecturerNav = $logged && function_exists('isLecturer') && isLecturer();
+$canInspections = !$isLecturerNav && ($canLabs || $canClassrooms);
 $canBookings = $canLabs || $canClassrooms;
-$canArchive = $logged && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canAssets || can('users.view'));
+$canArchive = !$isLecturerNav && $logged && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canAssets || can('users.view'));
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
 $canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
@@ -60,7 +61,7 @@ $canReports    = $logged && (function_exists('can') ? can('reports.view') : fals
 $canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
-$canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
+$canBeneficiaries = $logged && function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.edit')));
 } catch (Throwable $e) {
   error_log('[header permissions] ' . $e->getMessage());
 }

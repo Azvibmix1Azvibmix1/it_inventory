@@ -34,7 +34,9 @@ class InspectionsController extends Controller
         if (function_exists('requireLogin')) {
             requireLogin();
         }
-        if (!$this->canViewType('lab') && !$this->canViewType('classroom')) {
+        // المحاضر/الدكتور: بلاغاته وحجوزاته بس، بدون جولات
+        if ((function_exists('isLecturer') && isLecturer())
+            || (!$this->canViewType('lab') && !$this->canViewType('classroom'))) {
             flash('access_denied', t('inspections_no_permission'), 'alert alert-danger');
             redirect(url('dashboard/index'));
         }

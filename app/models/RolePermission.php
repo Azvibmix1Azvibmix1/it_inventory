@@ -28,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '9';
+    private const SCHEMA_VERSION = '10';
 
     public function ensureTablesAndSeed(): void
     {
@@ -166,9 +166,12 @@ class RolePermission
             // 9) v9: دورا مسؤول المعامل ومسؤول القاعات الجاهزان
             $managerRolesOk = $this->ensureManagerRolesV9();
 
+            // 10) v10: دور المحاضر/الدكتور الجاهز (نطاق شخصي own)
+            $lecturerRoleOk = $this->ensureLecturerRoleV10();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
@@ -722,6 +725,39 @@ class RolePermission
     }
 
     /**
+     * ترحيل v10: دور المحاضر/الدكتور الجاهز بنطاق شخصي (own).
+     * نفس قاعدة v9: يُنشأ إن لم يوجد ويأخذ افتراضيه مرة واحدة بعلامة؛
+     * دور مخصص سابق بنفس المعرّف لا تُمس صلاحياته ولا نطاقه.
+     */
+    private function ensureLecturerRoleV10(): bool
+    {
+        try {
+            if ($this->migrationDone('lecturer_role_v10') || $this->priorSchemaVersion >= 10) {
+                return $this->markMigrationDone('lecturer_role_v10');
+            }
+            $existing = $this->getRoleBySlug('lecturer');
+            if (!$existing) {
+                $this->db->query("INSERT IGNORE INTO `roles` (slug, name_ar, description, scope_mode, is_system)
+                                  VALUES ('lecturer', 'محاضر / دكتور', 'يرفع ويتابع بلاغاته ويحجز المعامل والقاعات لنفسه بس', 'own', 1)");
+                $this->db->execute();
+                $existing = $this->getRoleBySlug('lecturer');
+            }
+            if ($existing && (int)($existing->is_system ?? 0) === 1) {
+                foreach (self::defaultPermissionsFor('lecturer') ?? [] as $pk) {
+                    $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key) VALUES ('lecturer', :pk)");
+                    $this->db->bind(':pk', $pk);
+                    $this->db->execute();
+                }
+            }
+            self::$permCache = [];
+            return $this->markMigrationDone('lecturer_role_v10');
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureLecturerRoleV10] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * صلاحيات كل دور جاهز الافتراضية (null = دور مخصص ما له افتراضي).
      * المدير شبه كامل: كل الصلاحيات إلا إدارة الأدوار نفسها.
      */
@@ -781,6 +817,12 @@ class RolePermission
                 'assets.view', 'device_types.view',
                 'tickets.view', 'tickets.create',
             ],
+            // محاضر/دكتور: بلاغاته وحجوزاته بس (نطاق own)،
+            // وعرض المعامل والقاعات عشان يبلّغ ويحجز
+            'lecturer' => [
+                'tickets.view', 'tickets.create',
+                'labs.view', 'classrooms.view',
+            ],
         ];
 
         return $defaultsMap[self::normalizeRoleSlug($slug)] ?? null;
@@ -788,7 +830,7 @@ class RolePermission
 
     public function seedDefaultRolePermissions(): void
     {
-        foreach (['superadmin', 'manager', 'labs_manager', 'classrooms_manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user'] as $slug) {
+        foreach (['superadmin', 'manager', 'labs_manager', 'classrooms_manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user', 'lecturer'] as $slug) {
             $permList = self::defaultPermissionsFor($slug);
             if ($permList !== null) {
                 $this->replaceRolePermissions($slug, $permList);
@@ -986,6 +1028,7 @@ class RolePermission
             ['stock_auditor', 'مسؤول جرد', 'فتح جلسات الجرد بالمسح واعتمادها، بدون صلاحية حذف', 'all', 1],
             ['auditor', 'مدقق', 'اطلاع بس على كل البيانات والتقارير وسجل الحركات', 'all', 1],
             ['user', 'موظف مستفيد', 'يشوف عهدته الشخصية ويرفع ويتابع بلاغاته بس', 'own', 1],
+            ['lecturer', 'محاضر / دكتور', 'يرفع ويتابع بلاغاته ويحجز المعامل والقاعات لنفسه بس', 'own', 1],
         ];
 
         foreach ($presets as [$slug, $name, $desc, $scope, $sys]) {
