@@ -170,6 +170,14 @@ class Archive
     public function listTicketAttachments(int $limit = 2000): array
     {
         try {
+            // المرفقات الداخلية ما تدخل الأرشيف أبداً
+            $internalSql = '';
+            try {
+                $this->db->query("SHOW COLUMNS FROM `ticket_attachments` LIKE 'is_internal'");
+                if ($this->db->single()) $internalSql = ' WHERE ta.is_internal = 0';
+            } catch (Throwable $e) {
+                $internalSql = '';
+            }
             $this->db->query('SELECT ta.id, ta.ticket_id, ta.file_path, ta.original_name,
                     ta.uploaded_by, ta.created_at, u.name AS uploader_name,
                     t.subject AS ticket_subject, t.team, t.source, t.lab_id, t.classroom_id,
@@ -177,7 +185,7 @@ class Archive
                     t.reporter_email, t.reporter_phone, t.beneficiary_id
                 FROM ticket_attachments ta
                 JOIN tickets t ON t.id = ta.ticket_id
-                LEFT JOIN users u ON u.id = ta.uploaded_by
+                LEFT JOIN users u ON u.id = ta.uploaded_by' . $internalSql . '
                 ORDER BY ta.created_at DESC, ta.id DESC LIMIT ' . max(1, min(5000, $limit)));
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {

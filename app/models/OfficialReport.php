@@ -1155,8 +1155,10 @@ class OfficialReport
                     $placeholders[] = $key;
                     $binds[$key] = $tid;
                 }
+                $internalSql = $this->columnExists('ticket_attachments', 'is_internal')
+                    ? ' AND is_internal = 0' : '';
                 $this->db->query('SELECT ticket_id, COUNT(*) AS cnt FROM ticket_attachments
-                                  WHERE ticket_id IN (' . implode(',', $placeholders) . ')
+                                  WHERE ticket_id IN (' . implode(',', $placeholders) . ')' . $internalSql . '
                                   GROUP BY ticket_id');
                 foreach ($binds as $k => $v) {
                     $this->db->bind($k, $v);
@@ -1225,8 +1227,10 @@ class OfficialReport
                 $placeholders[] = $key;
                 $binds[$key] = $tid;
             }
+            $internalSql = $this->columnExists('ticket_attachments', 'is_internal')
+                ? ' AND is_internal = 0' : '';
             $this->db->query('SELECT id, ticket_id, file_path, original_name FROM ticket_attachments
-                              WHERE ticket_id IN (' . implode(',', $placeholders) . ')
+                              WHERE ticket_id IN (' . implode(',', $placeholders) . ')' . $internalSql . '
                               ORDER BY ticket_id ASC, id ASC');
             foreach ($binds as $k => $v) {
                 $this->db->bind($k, $v);

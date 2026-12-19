@@ -65,6 +65,7 @@ if (!is_array($data)) $data = [];
 $ticket      = $data['ticket'] ?? null;
 $ticketPlaces = is_array($data['places'] ?? null) ? $data['places'] : (is_array($ticket->places ?? null) ? $ticket->places : []);
 $canTogglePlaces = !empty($data['can_toggle_places']);
+$canInternal = !empty($data['can_internal']);
 $updates     = is_array($data['updates'] ?? null) ? $data['updates'] : [];
 $attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [];
 $users       = is_array($data['users'] ?? null) ? $data['users'] : [];
@@ -96,6 +97,7 @@ $togglePlaceUrl = url('tickets/toggle_place');
 $updateUrl = url('tickets/update_status');
 $escUrl    = url('tickets/escalate');
 $uploadUrl = url('tickets/upload');
+$commentUrl = url('tickets/comment');
 
 $subject   = (string)($ticket->subject ?? '—');
 $desc      = (string)($ticket->description ?? '—');
@@ -335,11 +337,32 @@ foreach ($attachments as $a) {
   $ts = !empty($a->created_at) ? strtotime((string)$a->created_at) : false;
   $stream[] = ['type' => 'attachment', 'item' => $a, 'ts' => $ts === false ? 0 : $ts, 'id' => $attId];
 }
+// المحادثة بترتيبها الطبيعي: القديم فوق والجديد تحت عند خانة الكتابة
 usort($stream, static function (array $a, array $b): int {
-  if ($a['ts'] !== $b['ts']) return $b['ts'] <=> $a['ts'];
-  if ($a['type'] !== $b['type']) return $a['type'] === 'attachment' ? -1 : 1;
-  return $b['id'] <=> $a['id'];
+  if ($a['ts'] !== $b['ts']) return $a['ts'] <=> $b['ts'];
+  if ($a['type'] !== $b['type']) return $a['type'] === 'update' ? -1 : 1;
+  return $a['id'] <=> $b['id'];
 });
+
+// صورة/أحرف صاحب الرسالة
+if (!function_exists('ticketChatAvatar')) {
+  function ticketChatAvatar(string $name, $rawAvatar): string {
+    $url = function_exists('avatarUrl') ? avatarUrl($rawAvatar !== null ? (string)$rawAvatar : null) : null;
+    if ($url !== null && $url !== '') {
+      return '<span class="ticket-chat-avatar"><img src="'
+        . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" alt="" loading="lazy"'
+        . ' onerror="this.parentNode.classList.add(\'is-initials\');this.remove();"></span>';
+    }
+    $initials = '';
+    foreach (preg_split('/\s+/u', trim($name)) ?: [] as $part) {
+      if ($part === '') continue;
+      $initials .= mb_substr($part, 0, 1);
+      if (mb_strlen($initials) >= 2) break;
+    }
+    return '<span class="ticket-chat-avatar is-initials" aria-hidden="true">'
+      . htmlspecialchars($initials !== '' ? $initials : '؟', ENT_QUOTES, 'UTF-8') . '</span>';
+  }
+}
 $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact : '—';
 ?>
 
@@ -570,12 +593,12 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
       </div>
       <?php endif; ?>
 
-      <!-- التحديثات والمرفقات بمجرى واحد -->
-      <div class="cardx">
+      <!-- سجل المحادثة: تحديثات ظاهرة للمبلّغ وتعليقات داخلية للطاقم -->
+      <div class="cardx" id="ticket-conversation">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-chat-dots text-primary"></i>
-            <span><?= t('tickets_stream_title') ?></span>
+            <span><?= t('tickets_conversation_title') ?></span>
           </div>
           <span class="badgex muted"><?= t('tickets_stream_count', ['updates' => count($updates), 'files' => count($attachments)]) ?></span>
         </div>
@@ -584,53 +607,68 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           <?php if ($stream === []): ?>
             <div class="text-center td-muted py-3">
               <i class="bi bi-chat-square-text fs-3 d-block mb-1 opacity-50"></i>
-              <?= t('tickets_stream_empty') ?>
+              <?= t('tickets_conversation_empty') ?>
             </div>
           <?php else: ?>
-            <div class="ticket-stream">
+            <div class="ticket-chat">
               <?php foreach ($stream as $entry): ?>
                 <?php if ($entry['type'] === 'update'): ?>
                   <?php
                     $u = $entry['item'];
-                    $us  = (string)($u->status ?? ($u->new_status ?? ''));
-                    [$usCls, $usLbl, $usIcon] = ticketStatusUi($us);
-                    $who = (string)($u->user_name ?? '—');
-                    $cm  = (string)($u->comment ?? '');
+                    $who = trim((string)($u->user_name ?? '')) !== '' ? (string)$u->user_name : '—';
+                    $cm  = trim((string)($u->comment ?? ''));
                     $dt  = $u->created_at ?? null;
+                    $isInternalMsg = !empty($u->is_internal);
+                    $isMine = $meId > 0 && (int)($u->user_id ?? 0) === $meId;
+                    $oldKey = ticketStatusKey((string)($u->old_status ?? ''));
+                    $newKey = ticketStatusKey((string)($u->new_status ?? ($u->status ?? '')));
+                    $systemLines = [];
                     $oldA = (int)($u->old_assignee_id ?? 0);
                     $newA = (int)($u->new_assignee_id ?? 0);
-                    $assignNote = '';
                     if ($oldA !== $newA && $newA > 0) {
                       $newName = trim((string)($u->new_assignee_name ?? ''));
                       if ($newName === '') $newName = $userNameById[$newA] ?? ('#' . $newA);
-                      $assignNote = t($oldA > 0 ? 'tickets_journey_reassigned' : 'tickets_journey_assigned', ['name' => $newName]);
+                      $systemLines[] = ['bi-person-check', t($oldA > 0 ? 'tickets_journey_reassigned' : 'tickets_journey_assigned', ['name' => $newName])];
                     } elseif ($oldA !== $newA) {
                       $oldName = trim((string)($u->old_assignee_name ?? ''));
                       if ($oldName === '') $oldName = $userNameById[$oldA] ?? ('#' . $oldA);
-                      $assignNote = t('tickets_journey_unassigned', ['name' => $oldName]);
+                      $systemLines[] = ['bi-person-slash', t('tickets_journey_unassigned', ['name' => $oldName])];
+                    }
+                    if ($newKey !== '' && $newKey !== $oldKey) {
+                      if ($newKey === 'Escalated') {
+                        $systemLines[] = ['bi-arrow-up-right-circle', t('tickets_system_escalated')];
+                      } else {
+                        [, $toLbl] = ticketStatusUi($newKey);
+                        $systemLines[] = ['bi-activity', t('tickets_system_status', ['status' => $toLbl])];
+                      }
                     }
                   ?>
-                  <div class="ticket-stream-item">
-                    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                      <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <?php if (trim($us) !== ''): ?>
-                          <span class="badgex <?= h($usCls) ?>">
-                            <i class="bi <?= h($usIcon) ?>"></i> <?= h($usLbl) ?>
-                          </span>
-                        <?php endif; ?>
-                        <span class="td-muted small fw-bold">
-                          <i class="bi bi-person-circle ms-1"></i><?= h($who) ?>
-                        </span>
-                      </div>
-                      <span class="td-muted small fw-semibold" dir="ltr"><?= h(fmt_dt($dt)) ?></span>
+                  <?php foreach ($systemLines as [$sysIcon, $sysText]): ?>
+                    <div class="ticket-chat-system">
+                      <span><i class="bi <?= h($sysIcon) ?>"></i> <?= h($who) ?> · <?= h($sysText) ?>
+                        <span class="ticket-chat-system-time" dir="ltr"><?= h(fmt_dt($dt)) ?></span></span>
                     </div>
-                    <?php if ($assignNote !== ''): ?>
-                      <div class="mt-2 small fw-bold"><i class="bi bi-person-check ms-1"></i><?= h($assignNote) ?></div>
-                    <?php endif; ?>
-                    <?php if (trim($cm) !== ''): ?>
-                      <div class="ticket-stream-comment mt-2 pt-2 border-top"><?= h($cm) ?></div>
-                    <?php endif; ?>
-                  </div>
+                  <?php endforeach; ?>
+                  <?php if ($cm !== ''): ?>
+                    <div class="ticket-chat-row<?= $isMine ? ' is-mine' : '' ?>">
+                      <?= ticketChatAvatar($who, $u->user_avatar ?? null) ?>
+                      <div class="ticket-chat-bubble<?= $isInternalMsg ? ' is-internal' : '' ?>">
+                        <div class="ticket-chat-head">
+                          <span class="ticket-chat-name"><?= h($who) ?></span>
+                          <?php if ($isInternalMsg): ?>
+                            <span class="badgex warn"><i class="bi bi-lock-fill"></i> <?= t('tickets_internal_badge') ?></span>
+                          <?php endif; ?>
+                          <span class="ticket-chat-time" dir="ltr"><?= h(fmt_dt($dt)) ?></span>
+                        </div>
+                        <div class="ticket-chat-text"><?= h($cm) ?></div>
+                      </div>
+                    </div>
+                  <?php elseif ($systemLines === []): ?>
+                    <div class="ticket-chat-system">
+                      <span><i class="bi bi-pencil"></i> <?= h($who) ?>
+                        <span class="ticket-chat-system-time" dir="ltr"><?= h(fmt_dt($dt)) ?></span></span>
+                    </div>
+                  <?php endif; ?>
                 <?php else: ?>
                   <?php
                     $a = $entry['item'];
@@ -639,41 +677,79 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                     $name  = (string)($a->original_name ?? basename($path));
                     $ext   = strtolower(pathinfo($path !== '' ? $path : $name, PATHINFO_EXTENSION));
                     $isImg = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
-                    // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول
+                    // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول والظهور
                     $url   = $attId > 0
                       ? url('tickets/attachment', ['id' => $attId])
                       : ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
                     $uploader = trim((string)($a->uploaded_by_name ?? ''));
+                    $isInternalAtt = !empty($a->is_internal);
+                    $isMineAtt = $meId > 0 && (int)($a->uploaded_by ?? 0) === $meId;
                   ?>
-                  <div class="ticket-stream-item is-attachment">
-                    <div class="ticket-stream-thumb">
-                      <?php if ($isImg): ?>
-                        <img src="<?= h($url) ?>" alt="<?= h($name) ?>" loading="lazy">
-                      <?php else: ?>
-                        <div class="d-flex flex-column align-items-center justify-content-center">
-                          <i class="bi bi-file-earmark-text fs-3"></i>
-                          <div class="small fw-bold mt-1" dir="ltr"><?= h(strtoupper($ext ?: 'FILE')) ?></div>
-                        </div>
-                      <?php endif; ?>
-                    </div>
-                    <div class="ticket-stream-main">
-                      <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                        <span class="badgex muted"><i class="bi bi-paperclip"></i> <?= t('tickets_attachment_added') ?></span>
-                        <span class="td-muted small fw-semibold" dir="ltr"><?= h(fmt_dt($a->created_at ?? null)) ?></span>
+                  <div class="ticket-chat-row<?= $isMineAtt ? ' is-mine' : '' ?>">
+                    <?= ticketChatAvatar($uploader !== '' ? $uploader : '—', $a->uploaded_by_avatar ?? null) ?>
+                    <div class="ticket-chat-bubble<?= $isInternalAtt ? ' is-internal' : '' ?>">
+                      <div class="ticket-chat-head">
+                        <span class="ticket-chat-name"><?= h($uploader !== '' ? $uploader : t('tickets_attachment_added')) ?></span>
+                        <?php if ($isInternalAtt): ?>
+                          <span class="badgex warn"><i class="bi bi-lock-fill"></i> <?= t('tickets_internal_badge') ?></span>
+                        <?php endif; ?>
+                        <span class="ticket-chat-time" dir="ltr"><?= h(fmt_dt($a->created_at ?? null)) ?></span>
                       </div>
-                      <div class="fw-bold mt-1" title="<?= h($name) ?>" style="overflow-wrap:anywhere;"><?= h($name) ?></div>
-                      <?php if ($uploader !== ''): ?>
-                        <div class="td-muted small fw-semibold"><?= h(t('tickets_uploaded_by', ['name' => $uploader])) ?></div>
+                      <?php if ($isImg): ?>
+                        <a href="<?= h($url) ?>" target="_blank" rel="noopener" class="ticket-chat-photo">
+                          <img src="<?= h($url) ?>" alt="<?= h($name) ?>" loading="lazy">
+                        </a>
                       <?php endif; ?>
+                      <div class="d-flex align-items-center gap-2 flex-wrap mt-1">
+                        <span class="fw-bold" title="<?= h($name) ?>" style="overflow-wrap:anywhere;">
+                          <i class="bi bi-paperclip"></i> <?= h($name) ?>
+                        </span>
+                        <a class="btn btn-light border btn-soft btn-sm text-nowrap" href="<?= h($url) ?>" target="_blank" rel="noopener">
+                          <i class="bi bi-box-arrow-up-left"></i> <?= t('tickets_open_file') ?>
+                        </a>
+                      </div>
                     </div>
-                    <a class="btn btn-light border btn-soft btn-sm text-nowrap" href="<?= h($url) ?>" target="_blank" rel="noopener">
-                      <i class="bi bi-box-arrow-up-left"></i> <?= t('tickets_open_file') ?>
-                    </a>
                   </div>
                 <?php endif; ?>
               <?php endforeach; ?>
             </div>
           <?php endif; ?>
+
+          <!-- خانة الكتابة -->
+          <form class="ticket-composer no-print" method="post" action="<?= h($commentUrl) ?>" enctype="multipart/form-data">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+            <?php if ($canInternal): ?>
+              <div class="ticket-composer-visibility" role="radiogroup" aria-label="<?= h(t('tickets_visibility_label')) ?>">
+                <label>
+                  <input type="radio" name="visibility" value="visible" checked>
+                  <span><i class="bi bi-eye"></i> <?= t('tickets_comment_visible') ?></span>
+                </label>
+                <label>
+                  <input type="radio" name="visibility" value="internal">
+                  <span><i class="bi bi-lock-fill"></i> <?= t('tickets_comment_internal') ?></span>
+                </label>
+              </div>
+              <div class="ticket-composer-hint" id="ticketComposerHint"
+                   data-visible="<?= h(t('tickets_comment_visible_hint')) ?>"
+                   data-internal="<?= h(t('tickets_comment_internal_hint')) ?>"><?= t('tickets_comment_visible_hint') ?></div>
+            <?php else: ?>
+              <input type="hidden" name="visibility" value="visible">
+              <div class="ticket-composer-hint"><i class="bi bi-eye"></i> <?= t('tickets_comment_visible_hint') ?></div>
+            <?php endif; ?>
+            <textarea class="form-control input-soft" name="comment" rows="3" maxlength="5000"
+                      placeholder="<?= h(t('tickets_composer_placeholder')) ?>"></textarea>
+            <div class="d-flex align-items-center gap-2 flex-wrap mt-2">
+              <label class="btn btn-light border btn-soft btn-sm mb-0">
+                <i class="bi bi-image ms-1"></i> <?= t('tickets_composer_photo') ?>
+                <input type="file" name="files[]" accept="image/jpeg,image/png,image/webp" class="d-none" id="ticketComposerPhoto">
+              </label>
+              <span class="td-muted small fw-semibold" id="ticketComposerPhotoName"></span>
+              <button class="btn btn-primary btn-soft ms-auto" type="submit">
+                <i class="bi bi-send ms-1"></i> <?= t('tickets_composer_send') ?>
+              </button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -776,11 +852,21 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                 </select>
               </div>
 
-              <div class="mb-3">
+              <div class="mb-2">
                 <label class="form-label fw-bold small"><?= t('tickets_comment_optional') ?></label>
                 <textarea class="form-control input-soft" name="comment" rows="3"
                           placeholder="<?= t('tickets_comment_placeholder') ?>"></textarea>
               </div>
+
+              <?php if ($canInternal): ?>
+              <div class="mb-3">
+                <label class="form-label fw-bold small"><?= t('tickets_visibility_label') ?></label>
+                <select class="form-select select-soft" name="visibility">
+                  <option value="visible"><?= t('tickets_comment_visible') ?></option>
+                  <option value="internal"><?= t('tickets_comment_internal') ?></option>
+                </select>
+              </div>
+              <?php endif; ?>
 
               <button class="btn btn-primary btn-soft w-100" type="submit">
                 <i class="bi bi-check2-circle ms-1"></i> <?= t('tickets_save_changes') ?>
@@ -852,6 +938,27 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
   </div>
 
 </div>
+
+<script>
+(function () {
+  var hint = document.getElementById('ticketComposerHint');
+  if (hint) {
+    document.querySelectorAll('.ticket-composer input[name="visibility"]').forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        hint.textContent = radio.value === 'internal' ? hint.dataset.internal : hint.dataset.visible;
+        hint.classList.toggle('is-internal', radio.value === 'internal');
+      });
+    });
+  }
+  var photo = document.getElementById('ticketComposerPhoto');
+  var photoName = document.getElementById('ticketComposerPhotoName');
+  if (photo && photoName) {
+    photo.addEventListener('change', function () {
+      photoName.textContent = photo.files && photo.files[0] ? photo.files[0].name : '';
+    });
+  }
+})();
+</script>
 
 <?php
 if (defined('APPROOT')) {
