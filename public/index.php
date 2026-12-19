@@ -477,6 +477,7 @@ $routes = [
   'tickets/index'         => [TicketsController::class, 'index'],
   'tickets/add'           => [TicketsController::class, 'add'],
   'tickets/show'          => [TicketsController::class, 'show'],
+  'tickets/preview'       => [TicketsController::class, 'preview'],
   'tickets/print'         => [TicketsController::class, 'printTicket'],
   'tickets/update_status' => [TicketsController::class, 'update_status'],
   'tickets/comment'       => [TicketsController::class, 'comment'],
