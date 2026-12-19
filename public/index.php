@@ -114,11 +114,12 @@ set_exception_handler(static function (Throwable $e): void {
 $helpers = [
   APPROOT . '/helpers/security_helper.php',
   APPROOT . '/helpers/session_helper.php',
+  APPROOT . '/helpers/url_helper.php',
+  APPROOT . '/helpers/preference_cookie_helper.php',
   APPROOT . '/helpers/lang_helper.php',
   APPROOT . '/helpers/rate_limit_helper.php',
   APPROOT . '/helpers/site_helper.php',
   APPROOT . '/helpers/settings_suite_helper.php',
-  APPROOT . '/helpers/url_helper.php',
   APPROOT . '/helpers/flash_helper.php',
   APPROOT . '/helpers/rbac_helper.php',
   APPROOT . '/helpers/department_scope_helper.php',

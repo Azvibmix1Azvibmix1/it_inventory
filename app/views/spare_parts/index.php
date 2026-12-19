@@ -668,7 +668,10 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    if (save) { try { localStorage.setItem(key, mode); } catch (e) {} }
+    if (save) {
+      if (window.RafdPrefs) { window.RafdPrefs.set(key, mode); }
+      else { try { localStorage.setItem(key, mode); } catch (e) {} }
+    }
   }
   if (printMode) {
     apply('table', false);
@@ -684,7 +687,9 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
       if (beforePrintMode) { apply(beforePrintMode, false); beforePrintMode = null; }
     });
     var saved = 'cards';
-    try { saved = localStorage.getItem(key) || 'cards'; } catch (e) {}
+    try {
+      saved = (window.RafdPrefs ? window.RafdPrefs.migrate(key) : localStorage.getItem(key)) || 'cards';
+    } catch (e) {}
     apply(saved, false);
     buttons.forEach(function (btn) {
       btn.addEventListener('click', function () { apply(btn.getAttribute('data-spare-view'), true); });

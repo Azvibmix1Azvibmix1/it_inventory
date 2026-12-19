@@ -2,6 +2,9 @@
 if (!function_exists('can') && defined('APPROOT') && is_file(APPROOT . '/helpers/rbac_helper.php')) {
   require_once APPROOT . '/helpers/rbac_helper.php';
 }
+if (!function_exists('preferenceCookiesScript') && defined('APPROOT') && is_file(APPROOT . '/helpers/preference_cookie_helper.php')) {
+  require_once APPROOT . '/helpers/preference_cookie_helper.php';
+}
 if (!function_exists('t') && defined('APPROOT') && is_file(APPROOT . '/helpers/lang_helper.php')) {
   require_once APPROOT . '/helpers/lang_helper.php';
 }
@@ -251,14 +254,40 @@ $printLandscapeRoutes = [
   'spare_parts/stocktake', 'spareparts/stocktake',
 ];
 $printLandscape = in_array($printRouteKey, $printLandscapeRoutes, true);
+// تفضيلات الكوكيز تنطبق من الخادم قبل أول رسم (ومنها صفحة الدخول)،
+// والترحيل من localStorage بالسكربت تحت قبل CSS عشان ما يومض الثيم.
+$prefDarkMode = function_exists('darkModePreference') ? darkModePreference() : false;
+$prefAdminMenuOpen = function_exists('adminMenuOpenPreference') ? adminMenuOpenPreference() : false;
+$bodyClasses = [];
+if ($authStandalone) $bodyClasses[] = 'auth-page';
+if ($printLandscape) $bodyClasses[] = 'print-landscape';
+if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
 ?>
 <!doctype html>
-<html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
+<html lang="<?= currentLang() ?>" dir="<?= langDir() ?>"<?= $prefDarkMode ? ' data-theme="dark" data-bs-theme="dark"' : '' ?>>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></title>
   <?php if ($siteLogoUrl) { ?><link rel="icon" href="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>"><?php } ?>
+
+  <?php if (function_exists('preferenceCookiesScript')) { echo preferenceCookiesScript(); } ?>
+  <script>
+    (function () {
+      try {
+        var dark = window.RafdPrefs
+          ? window.RafdPrefs.migrate('uj_theme_dark') === '1'
+          : localStorage.getItem('uj_theme_dark') === '1';
+        if (dark) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+          document.documentElement.setAttribute('data-bs-theme', 'dark');
+        } else {
+          document.documentElement.removeAttribute('data-theme');
+          document.documentElement.removeAttribute('data-bs-theme');
+        }
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- Bootstrap CSS -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/<?= currentLang() === 'ar' ? 'bootstrap.rtl.min.css' : 'bootstrap.min.css' ?>" rel="stylesheet">
@@ -266,18 +295,6 @@ $printLandscape = in_array($printRouteKey, $printLandscapeRoutes, true);
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <!-- خط عربي -->
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-
-  <!-- منع وميض الوضع النهاري قبل تحميل الصفحة -->
-  <script>
-    (function () {
-      try {
-        if (localStorage.getItem('uj_theme_dark') === '1') {
-          document.documentElement.setAttribute('data-theme', 'dark');
-          document.documentElement.setAttribute('data-bs-theme', 'dark');
-        }
-      } catch (e) {}
-    })();
-  </script>
 
   <!-- ملف التصميم الموحّد -->
   <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=50') : 'css/app.css?V=50', ENT_QUOTES, 'UTF-8') ?>">
@@ -402,7 +419,7 @@ $printLandscape = in_array($printRouteKey, $printLandscapeRoutes, true);
   </style>
 </head>
 
-<body<?= $authStandalone ? ' class="auth-page"' : ($printLandscape ? ' class="print-landscape"' : '') ?>>
+<body<?= $bodyClasses !== [] ? ' class="' . htmlspecialchars(implode(' ', $bodyClasses), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
 <?php if ($authStandalone) { ?>
   <div class="auth-standalone-bar no-print">
     <a class="auth-standalone-btn" href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>">
@@ -785,9 +802,9 @@ $printLandscape = in_array($printRouteKey, $printLandscapeRoutes, true);
         <?php endif; ?>
 
         <?php if ($showAdminMenu): ?>
-          <div class="menu-group<?= $adminMenuActive ? ' open has-active' : '' ?>" id="adminMenuGroup" data-admin-active="<?= $adminMenuActive ? '1' : '0' ?>">
+          <div class="menu-group<?= $adminMenuActive ? ' open has-active' : ($prefAdminMenuOpen ? ' open' : '') ?>" id="adminMenuGroup" data-admin-active="<?= $adminMenuActive ? '1' : '0' ?>">
             <button type="button" class="menu-group-toggle" id="adminMenuToggle"
-                    aria-expanded="<?= $adminMenuActive ? 'true' : 'false' ?>" aria-controls="adminMenuItems"
+                    aria-expanded="<?= ($adminMenuActive || $prefAdminMenuOpen) ? 'true' : 'false' ?>" aria-controls="adminMenuItems"
                     data-label="الإدارة المستخدمون المستفيدون طلبات التسجيل الصلاحيات سجل الإجراءات admin administration users beneficiaries requests roles permissions actions log">
               <div class="l">
                 <i class="bi bi-shield-lock"></i><span><?= t('nav.admin') ?></span>
@@ -845,9 +862,12 @@ $printLandscape = in_array($printRouteKey, $printLandscapeRoutes, true);
             // تطبيق حالة الطي المحفوظة فورًا قبل رسم بقية الصفحة (بدون وميض)
             (function () {
               var g = document.getElementById('adminMenuGroup');
-              if (!g || g.dataset.adminActive === '1') return;
+              if (!g) return;
               try {
-                if (localStorage.getItem('uj_admin_menu_open') === '1') {
+                var saved = window.RafdPrefs
+                  ? window.RafdPrefs.migrate('uj_admin_menu_open')
+                  : localStorage.getItem('uj_admin_menu_open');
+                if (g.dataset.adminActive !== '1' && saved === '1') {
                   g.classList.add('open');
                   var t = document.getElementById('adminMenuToggle');
                   if (t) t.setAttribute('aria-expanded', 'true');

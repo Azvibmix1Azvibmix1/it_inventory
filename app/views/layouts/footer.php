@@ -112,7 +112,11 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   toggle.addEventListener('click', function () {
     const open = group.classList.toggle('open');
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    try { localStorage.setItem('uj_admin_menu_open', open ? '1' : '0'); } catch (e) {}
+    if (window.RafdPrefs) {
+      window.RafdPrefs.set('uj_admin_menu_open', open ? '1' : '0');
+    } else {
+      try { localStorage.setItem('uj_admin_menu_open', open ? '1' : '0'); } catch (e) {}
+    }
   });
 })();
 
@@ -162,7 +166,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   const panelToggle = document.getElementById('themeToggle');
   const key = 'uj_theme_dark';
 
-  function applyTheme(isDark) {
+  function applyTheme(isDark, save) {
     body.classList.toggle('theme-dark', isDark);
     if (isDark) {
       html.setAttribute('data-theme', 'dark');
@@ -171,11 +175,20 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
       html.removeAttribute('data-theme');
       html.removeAttribute('data-bs-theme');
     }
-    try { localStorage.setItem(key, isDark ? '1' : '0'); } catch (e) {}
+    if (save) {
+      if (window.RafdPrefs) {
+        window.RafdPrefs.set(key, isDark ? '1' : '0');
+      } else {
+        try { localStorage.setItem(key, isDark ? '1' : '0'); } catch (e) {}
+      }
+    }
   }
 
   try {
-    applyTheme(localStorage.getItem(key) === '1');
+    const savedTheme = window.RafdPrefs
+      ? window.RafdPrefs.migrate(key)
+      : localStorage.getItem(key);
+    applyTheme(savedTheme === '1', false);
   } catch (e) {}
 
   [railToggle, panelToggle].forEach(function (btn) {
@@ -183,7 +196,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
       btn.addEventListener('click', function (e) {
         e.preventDefault();
         const isDark = !body.classList.contains('theme-dark');
-        applyTheme(isDark);
+        applyTheme(isDark, true);
       });
     }
   });

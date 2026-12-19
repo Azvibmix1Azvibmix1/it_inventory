@@ -205,6 +205,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
         $_SESSION['user_name']   = $nameInput;
         $_SESSION['user_email']  = $email;
         $_SESSION['user_avatar'] = $avatar_path;
+        $_SESSION['lang']        = $lang;
+        // كوكيز التفضيلات تتزامن مع حفظ الملف الشخصي، فتبقى اللغة
+        // والثيم بعد الخروج حتى لو انحفظا من هنا مو من أزرار الهيدر.
+        if (function_exists('setPreferenceCookie')) {
+          setPreferenceCookie('lang', $lang, true);
+          setPreferenceCookie('uj_theme_dark', $dark_mode ? '1' : '0');
+        }
 
         // تغيّرت كلمة المرور: معرّف جلسة جديد + CSRF جديد
         // (النموذج يعاد عرضه بعدها بالتوكن الجديد)
