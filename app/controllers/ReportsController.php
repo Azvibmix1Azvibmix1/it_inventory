@@ -232,51 +232,59 @@ class ReportsController extends Controller
         $reportData = $this->reportModel->getTicketsReport($filters);
         $reportData = $this->applyScopeToReportData($reportData, $locations);
 
-        if (class_exists('ActionLog')) {
-            $rowsCount = count($reportData['rows'] ?? []);
-            ActionLog::record([
-                'module'      => 'tickets',
-                'action_type' => 'update',
-                'item_id'     => 0,
-                'item_name'   => 'تصدير تقرير البلاغات الرسمي (CSV)',
-                'location_id' => $filters['location_id'] !== '' ? (int)$filters['location_id'] : null,
-                'note'        => "صدّرنا ملف CSV فيه ({$rowsCount}) سجل",
-            ]);
-        }
-
-        $filename = 'tickets_official_report_' . date('Y-m-d') . '.csv';
-
-        if (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
-
-        fputcsv($out, ['جامعة جدة — التقرير الرسمي لبلاغات وتذاكر الدعم الفني'], ',', '"', '');
-        fputcsv($out, ['تاريخ الإصدار: ' . date('Y-m-d H:i'), 'أُعد بواسطة: ' . ($_SESSION['user_name'] ?? 'مستخدم')], ',', '"', '');
-        fputcsv($out, [], ',', '"', '');
-        fputcsv($out, ['رقم التذكرة', 'موضوع البلاغ', 'الموقع / المعمل', 'مقدم البلاغ', 'الأولوية', 'الحالة', 'تاريخ البلاغ'], ',', '"', '');
-
+        $rows = [
+            [t('reports_university') . ' — ' . t('reports_title')],
+            [
+                t('reports_issue_date') . ' ' . date('Y-m-d H:i'),
+                t('reports_prepared_by_label') . ' ' . (string)($_SESSION['user_name'] ?? t('reports_system_user')),
+            ],
+            [],
+            [
+                t('reports_ticket_no'), t('reports_subject'), t('reports_location'),
+                t('reports_creator'), t('reports_priority'), t('reports_status'),
+                t('reports_ticket_date'),
+            ],
+        ];
         foreach (($reportData['rows'] ?? []) as $row) {
-            fputcsv($out, csv_safe_row([
-                $row['id'],
-                $row['subject'],
-                $row['location'],
-                $row['creator'],
-                $row['priority'],
-                $row['status'],
-                $row['date'],
-            ]), ',', '"', '');
+            $rows[] = [
+                is_numeric($row['id'] ?? null) ? (int)$row['id'] : (string)($row['id'] ?? ''),
+                (string)($row['subject'] ?? ''),
+                (string)($row['location'] ?? ''),
+                (string)($row['creator'] ?? ''),
+                (string)($row['priority'] ?? ''),
+                (string)($row['status'] ?? ''),
+                (string)($row['date'] ?? ''),
+            ];
+        }
+        $sheets = [[
+            'name'       => t('reports_export_sheet'),
+            'rows'       => $rows,
+            'widths'     => [14, 44, 28, 22, 14, 16, 18],
+            'header_row' => 4,
+        ]];
+        $rtl  = !function_exists('currentLang') || currentLang() === 'ar';
+        $xlsx = ExcelExport::build($sheets, $rtl);
+
+        if (class_exists('ActionLog')) {
+            try {
+                ActionLog::record([
+                    'module'      => 'tickets',
+                    'action_type' => 'export',
+                    'item_id'     => 0,
+                    'item_name'   => t('reports_export_sheet'),
+                    'location_id' => $filters['location_id'] !== '' ? (int)$filters['location_id'] : null,
+                    'note'        => t('reports_export_log', [
+                        'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+                        'count'  => count($reportData['rows'] ?? []),
+                    ]),
+                ]);
+            } catch (Throwable $e) {
+            }
         }
 
-        fclose($out);
-        exit;
+        ExcelExport::send(
+            $xlsx, $sheets, 'tickets_official_report_' . date('Y-m-d'), $rows
+        );
     }
 
     // ============================================================

@@ -480,26 +480,16 @@ class LabsController extends Controller
         foreach ($items as $item) {
             if (!empty($item['group']->id)) $groupsCount++;
         }
-        $xlsx = null;
-        if ($this->censusExportLib()) {
-            $sheets = CensusExcelExport::sheets($items, [], t('labs_no_campus'));
-            $xlsx = CensusExcelExport::buildXlsx($sheets);
-        }
+        $sheets = $this->censusExportLib()
+            ? CensusExcelExport::sheets($items, [], t('labs_no_campus'))
+            : [];
+        $xlsx = $sheets !== [] ? ExcelExport::build($sheets, true) : null;
         $this->log('export', null, t('labs_title'), t('labs_export_excel_log', [
             'format' => $xlsx !== null ? 'XLSX' : 'CSV',
             'count'  => $groupsCount,
         ]));
         if ($xlsx !== null) {
-            while (ob_get_level() > 0) {
-                ob_end_clean();
-            }
-            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            header('Content-Disposition: attachment; filename="labs_census_' . date('Y-m-d_His') . '.xlsx"');
-            header('Content-Length: ' . strlen($xlsx));
-            header('Pragma: no-cache');
-            header('Expires: 0');
-            echo $xlsx;
-            exit;
+            ExcelExport::send($xlsx, $sheets, 'labs_census_' . date('Y-m-d_His'));
         }
         $this->sendCensusCsv($items);
     }
@@ -517,21 +507,12 @@ class LabsController extends Controller
     /** CSV بنفس أعمدة الحصر + عمود المقر أخيراً (CSV لا يدعم الأوراق) */
     private function sendCensusCsv(array $items): void
     {
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="labs_census_' . date('Y-m-d') . '.csv"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
         $headers = $this->censusExportLib()
             ? CensusExcelExport::headers()
             : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
                'مزود الطاقة', 'النظام', 'الانترنت', 'العدد الاجهزة', 'نوع الشاشة',
                'العدد الشاشات', 'التطوير', 'الويندوز', 'البرامج والتحديثات'];
-        fputcsv($out, array_merge($headers, [t('labs_campus')]), ',', '"', '');
+        $rows = [array_merge($headers, [t('labs_campus')])];
         $seqByCampus = [];
         foreach ($items as $item) {
             $campus = (string)($item['campus'] ?? '');
@@ -540,15 +521,9 @@ class LabsController extends Controller
                 ? CensusExcelExport::row($seqByCampus[$campus], (string)$item['lab'], $item['group'], $item['spec'] ?? null)
                 : [$seqByCampus[$campus], (string)$item['lab']];
             $row[] = $campus;
-            // حماية من حقن الصيغ عند فتح CSV في Excel
-            $row = array_map(function ($v) {
-                return (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0]))
-                    ? "'" . $v : $v;
-            }, $row);
-            fputcsv($out, $row, ',', '"', '');
+            $rows[] = $row;
         }
-        fclose($out);
-        exit;
+        ExcelExport::sendCsv($rows, 'labs_census_' . date('Y-m-d'));
     }
 
     // ---------- استيراد ملف المعامل متعدد الأوراق ----------

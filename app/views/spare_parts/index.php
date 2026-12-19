@@ -311,7 +311,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
   <?php if (function_exists('flash')) { flash('part_message'); flash('access_denied'); } ?>
 
   <!-- إحصائيات المخزون -->
-  <div class="row g-3 mb-4">
+  <div class="row g-3 mb-4 no-print">
     <div class="col-md-4">
       <a class="card kpi-stat kpi-accent-primary h-100 text-decoration-none" href="<?= url('spareparts/index') ?>">
         <div class="card-body d-flex align-items-center justify-content-between gap-3">

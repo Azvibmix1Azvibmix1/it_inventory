@@ -261,7 +261,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=46') : 'css/app.css?V=46', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=47') : 'css/app.css?V=47', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -307,7 +307,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     }
 
     /* تثبيت شريط الأيقونات وبداية المحتوى تحت الهيدر مباشرة */
-    @media (min-width: 992px) {
+    @media screen and (min-width: 992px) {
       .app-shell > .app-rail {
         display: flex !important;
         flex: 0 0 68px !important;
@@ -340,7 +340,8 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
       padding-top: 1.25rem !important;
     }
 
-    /* تفعيل السكرول الداخلي للقائمة الجانبية مهما زادت العناصر */
+    /* تفعيل السكرول الداخلي للقائمة الجانبية مهما زادت العناصر (شاشة فقط، لا طباعة) */
+    @media screen {
     aside,
     .app-sidebar,
     .sidebar-panel {
@@ -377,6 +378,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
     }
     #menuList::-webkit-scrollbar-thumb:hover {
       background: rgba(148, 163, 184, 0.6);
+    }
     }
   </style>
 </head>

@@ -145,17 +145,12 @@ class ImportController extends Controller
      */
     public function template()
     {
-        if (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="assets_import_template.csv"');
-
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM لدعم العربي في Excel
-
-        fputcsv($out, [
+        // نفس العناوين والترتيب والصفين التجريبيين كما كانا، لكن
+        // XLSX حقيقي حتى تفتح الأعمدة سليمة بأي لغة Excel، وCSV
+        // احتياطي بفاصلة منقوطة (يكتشفها قارئ الاستيراد) وبدون
+        // سطر sep=; حتى يبقى صف العناوين أول سطر عند إعادة الرفع.
+        $rows = [
+        [
             'type',
             'brand',
             'model',
@@ -174,10 +169,8 @@ class ImportController extends Controller
             'os',
             'network',
             'notes',
-        ], ',', '"', '');
-
-        // صفين تجريبيين لتوضيح طريقة التعبئة
-        fputcsv($out, [
+        ],
+        [
             'Desktop',
             'Dell',
             'OptiPlex 7090',
@@ -196,9 +189,8 @@ class ImportController extends Controller
             'Windows 11 Pro',
             'Gigabit Ethernet',
             'دفعة المعامل الجديدة',
-        ], ',', '"', '');
-
-        fputcsv($out, [
+        ],
+        [
             'Laptop',
             'HP',
             'ProBook 450 G10',
@@ -217,10 +209,16 @@ class ImportController extends Controller
             'Windows 11 Pro',
             'Wi-Fi 6',
             '',
-        ], ',', '"', '');
-
-        fclose($out);
-        exit;
+        ],
+        ];
+        $sheets = [[
+            'name'   => 'Assets import',
+            'rows'   => $rows,
+            'widths' => [14, 14, 20, 18, 20, 16, 22, 12, 16, 16, 24, 24, 12, 16, 12, 20, 20, 30],
+        ]];
+        // عناوين القالب إنجليزية بحقول الاستيراد، فالورقة LTR مثل ترتيبها
+        $xlsx = ExcelExport::build($sheets, false);
+        ExcelExport::send($xlsx, $sheets, 'assets_import_template', $rows, false);
     }
 
     /**

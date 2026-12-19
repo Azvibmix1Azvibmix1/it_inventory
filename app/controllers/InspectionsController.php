@@ -1234,6 +1234,7 @@ class InspectionsController extends Controller
                 'rows' => array_merge($rows, $approvalRows),
                 'widths' => [14, 14, 14, 14, 22, 14, 14, 14, 16, 40],
                 'filter' => false,
+                'header_row' => 9,
             ];
         }
         if ($labPlaces !== []) {
@@ -1249,10 +1250,11 @@ class InspectionsController extends Controller
                 'rows' => array_merge($rows, $approvalRows),
                 'widths' => [26, 14, 14, 14, 14, 14, 14, 14, 40],
                 'filter' => false,
+                'header_row' => 9,
             ];
         }
         if ($sheets === []) {
-            $sheets[] = ['name' => 'الجولة', 'rows' => $metaRows((string)$tour->building), 'filter' => false];
+            $sheets[] = ['name' => 'الجولة', 'rows' => $metaRows((string)$tour->building), 'filter' => false, 'header_row' => 0];
         }
         return $sheets;
     }
@@ -1269,45 +1271,12 @@ class InspectionsController extends Controller
         $items = $this->visibleItems($this->tourModel->getItems((int)$tour->id), $tour);
         $sheets = $this->excelSheets($tour, $items);
 
-        if (!class_exists('XlsxWriter') && defined('APPROOT')
-            && is_file(APPROOT . '/libraries/XlsxWriter.php')) {
-            require_once APPROOT . '/libraries/XlsxWriter.php';
-        }
-        $xlsx = class_exists('XlsxWriter') ? XlsxWriter::buildSheets($sheets, true) : null;
+        $xlsx = ExcelExport::build($sheets, true);
         $this->log('export', (int)$tour->id, $this->tourTitle($tour),
             'صدّر جولة ميدانية ' . ($xlsx !== null ? 'Excel' : 'CSV') . ' بصيغة ملف الجولة');
 
         $fileBase = 'inspection_tour_' . (int)$tour->id . '_' . (string)$tour->tour_date;
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        if ($xlsx !== null) {
-            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-            header('Content-Disposition: attachment; filename="' . $fileBase . '.xlsx"');
-            header('Content-Length: ' . strlen($xlsx));
-            header('Pragma: no-cache');
-            header('Expires: 0');
-            echo $xlsx;
-            exit;
-        }
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $fileBase . '.csv"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
-        foreach ($sheets as $sheet) {
-            fputcsv($out, [(string)$sheet['name']], ',', '"', '');
-            foreach ((array)$sheet['rows'] as $row) {
-                $row = array_map(function ($v) {
-                    return (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0]))
-                        ? "'" . $v : $v;
-                }, (array)$row);
-                fputcsv($out, $row, ',', '"', '');
-            }
-            fputcsv($out, [], ',', '"', '');
-        }
-        fclose($out);
-        exit;
+        // CSV احتياطي بنفس شكل الأوراق: اسم الورقة ثم صفوفها
+        ExcelExport::send($xlsx, $sheets, $fileBase);
     }
 }

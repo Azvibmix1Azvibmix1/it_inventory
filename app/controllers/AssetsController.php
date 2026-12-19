@@ -1018,15 +1018,10 @@ class AssetsController extends Controller
     redirect(url('assets/show', ['id' => $assetId]));
   }
 
+  /** تصدير الأصول Excel — نفس مسار exportCsv الذي صار XLSX حقيقياً */
   public function exportXlsx()
   {
-    requireCan('assets.view', 'dashboard/index');
-    requireCan('reports.export', 'assets/index');
-
-    $autoload = APPROOT . '/../vendor/autoload.php';
-    echo "autoload path: " . $autoload . "<br>";
-    echo "autoload exists? " . (file_exists($autoload) ? "YES" : "NO") . "<br>";
-    exit;
+    $this->exportCsv();
   }
 
 
@@ -2369,10 +2364,7 @@ class AssetsController extends Controller
     $stamp = date('Y-m-d_His');
     $base = 'spec_distribution' . ($id > 0 ? '_' . $id : '_all') . '_' . $stamp;
 
-    $xlsx = null;
-    if ($this->censusExportLib()) {
-      $xlsx = CensusExcelExport::buildXlsx($sheets);
-    }
+    $xlsx = ExcelExport::build($sheets, true);
     if (class_exists('ActionLog')) {
       try {
         ActionLog::record([
@@ -2388,36 +2380,8 @@ class AssetsController extends Controller
       } catch (Throwable $e) {
       }
     }
-    while (ob_get_level() > 0) {
-      ob_end_clean();
-    }
-    if ($xlsx !== null) {
-      header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      header('Content-Disposition: attachment; filename="' . $base . '.xlsx"');
-      header('Content-Length: ' . strlen($xlsx));
-      header('Pragma: no-cache');
-      header('Expires: 0');
-      echo $xlsx;
-      exit;
-    }
-    // CSV احتياطي: ورقة المقرات (أوضح ورقة منفردة)
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="' . $base . '.csv"');
-    header('Pragma: no-cache');
-    header('Expires: 0');
-    $out = fopen('php://output', 'w');
-    fwrite($out, "\xEF\xBB\xBF");
-    foreach ((array)($sheets[1]['rows'] ?? []) as $row) {
-      $safe = array_map(function ($v) {
-        if (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0])) {
-          return "'" . $v;
-        }
-        return $v;
-      }, (array)$row);
-      fputcsv($out, $safe, ';', '"', '');
-    }
-    fclose($out);
-    exit;
+    // CSV احتياطي عند غياب zip: ورقة المقرات (أوضح ورقة منفردة)
+    ExcelExport::send($xlsx, $sheets, $base, (array)($sheets[1]['rows'] ?? []));
   }
 
   /** طباعة كتالوج المواصفات بفلاتره الحالية — صفحة رسمية مستقلة */
@@ -2460,10 +2424,7 @@ class AssetsController extends Controller
     $sheets = $this->catalogExportSheets($specs, $model, $filters);
     $stamp = date('Y-m-d_His');
 
-    $xlsx = null;
-    if ($this->censusExportLib()) {
-      $xlsx = CensusExcelExport::buildXlsx($sheets);
-    }
+    $xlsx = ExcelExport::build($sheets, true);
 
     $format = $xlsx !== null ? 'xlsx' : 'csv';
     if (class_exists('ActionLog')) {
@@ -2482,39 +2443,10 @@ class AssetsController extends Controller
       }
     }
 
-    while (ob_get_level() > 0) {
-      ob_end_clean();
-    }
-    if ($xlsx !== null) {
-      header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      header('Content-Disposition: attachment; filename="specs_catalog_' . $stamp . '.xlsx"');
-      header('Content-Length: ' . strlen($xlsx));
-      header('Pragma: no-cache');
-      header('Expires: 0');
-      echo $xlsx;
-      exit;
-    }
-
     // CSV لا يدعم الأوراق: أعمدة الحصر نفسها + عمود المقر أخيراً
-    $rows = $this->catalogExportCsvRows($sheets);
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="specs_catalog_' . $stamp . '.csv"');
-    header('Pragma: no-cache');
-    header('Expires: 0');
-    $out = fopen('php://output', 'w');
-    fwrite($out, "\xEF\xBB\xBF");
-    foreach ($rows as $row) {
-      // حماية من حقن الصيغ عند فتح CSV في Excel
-      $safe = array_map(function ($v) {
-        if (is_string($v) && $v !== '' && str_contains("=+-@\t\r", $v[0])) {
-          return "'" . $v;
-        }
-        return $v;
-      }, $row);
-      fputcsv($out, $safe, ';', '"', '');
-    }
-    fclose($out);
-    exit;
+    ExcelExport::send(
+      $xlsx, $sheets, 'specs_catalog_' . $stamp, $this->catalogExportCsvRows($sheets)
+    );
   }
 
   private function censusExportLib(): bool
@@ -3461,36 +3393,52 @@ class AssetsController extends Controller
       }));
     }
 
-    $filename = 'assets_' . date('Ymd_His') . '.csv';
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="' . $filename . '"');
-    header('Pragma: no-cache');
-    header('Expires: 0');
-
-    $out = fopen('php://output', 'w');
-    fwrite($out, "\xEF\xBB\xBF");
-
-    fputcsv($out, ['ID', 'Tag', 'النوع', 'الماركة', 'الموديل', 'Serial', 'الحالة', 'الموقع', 'انتهاء الضمان', 'أيام متبقية', 'ملاحظات'], ';', '"', '');
-
+    $rows = [[
+      t('assets_export_id'), t('assets_export_tag'), t('assets_col_type'),
+      t('assets_export_brand'), t('assets_export_model'), t('assets_export_serial'),
+      t('assets_col_status'), t('assets_col_location'),
+      t('assets_export_warranty_end'), t('assets_export_days_left'),
+      t('assets_export_notes'),
+    ]];
     foreach ($assets as $a) {
       $days = $calcDays($a->warranty_expiry ?? null);
-      fputcsv($out, csv_safe_row([
-        $a->id ?? '',
-        $a->asset_tag ?? '',
-        $a->type ?? '',
-        $a->brand ?? '',
-        $a->model ?? '',
-        $a->serial_no ?? '',
-        $a->status ?? '',
-        $a->location_name ?? '',
-        $a->warranty_expiry ?? '',
+      $rows[] = [
+        (int)($a->id ?? 0),
+        (string)($a->asset_tag ?? ''),
+        (string)($a->type ?? ''),
+        (string)($a->brand ?? ''),
+        (string)($a->model ?? ''),
+        (string)($a->serial_no ?? ''),
+        (string)($a->status ?? ''),
+        (string)($a->location_name ?? ''),
+        (string)($a->warranty_expiry ?? ''),
         $days === null ? '' : $days,
-        $a->notes ?? '',
-      ]), ';', '"', '');
+        (string)($a->notes ?? ''),
+      ];
     }
-
-    fclose($out);
-    exit;
+    $sheets = [[
+      'name'   => t('assets_export_sheet'),
+      'rows'   => $rows,
+      'widths' => [8, 16, 14, 16, 20, 20, 14, 28, 16, 14, 34],
+    ]];
+    $rtl  = !function_exists('currentLang') || currentLang() === 'ar';
+    $xlsx = ExcelExport::build($sheets, $rtl);
+    if (class_exists('ActionLog')) {
+      try {
+        ActionLog::record([
+          'module'      => 'assets',
+          'action_type' => 'export',
+          'item_id'     => 0,
+          'item_name'   => t('assets_export_sheet'),
+          'note'        => t('assets_export_log', [
+            'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+            'count'  => count($assets),
+          ]),
+        ]);
+      } catch (Throwable $e) {
+      }
+    }
+    ExcelExport::send($xlsx, $sheets, 'assets_' . date('Y-m-d_His'), $rows);
   }
 
   private function getUserDisplayName(int $userId): string
