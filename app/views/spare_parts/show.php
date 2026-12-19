@@ -57,6 +57,7 @@ $movements = is_array($data['movements'] ?? null) ? $data['movements'] : [];
 $monthly   = is_array($data['monthly'] ?? null) ? $data['monthly'] : [];
 $lastInAt  = (string)($data['last_in_at'] ?? '');
 $lastOutAt = (string)($data['last_out_at'] ?? '');
+$compat    = is_array($data['compat'] ?? null) ? $data['compat'] : [];
 
 $pid     = (int)($part->id ?? 0);
 $qty     = (int)($part->quantity ?? 0);
@@ -440,13 +441,196 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
     </div>
 
   <?php else: ?>
-    <div class="cardx">
-      <div class="cardx-body text-center py-5">
-        <i class="bi bi-link-45deg fs-1 d-block mb-2 opacity-50 td-muted"></i>
-        <div class="fw-bold mb-1"><?= t('parts_links_empty_title') ?></div>
-        <p class="td-muted mb-0"><?= t('parts_links_empty_text') ?></p>
+    <?php
+      $compatLinked = is_array($compat['linked'] ?? null) ? $compat['linked'] : [];
+      $compatSuggestions = is_array($compat['suggestions'] ?? null) ? $compat['suggestions'] : [];
+      $compatOptions = is_array($compat['options'] ?? null) ? $compat['options'] : [];
+      $compatCounts = function ($row) use ($compat): array {
+        $labs = !empty($compat['can_labs']) ? (int)($row->labs_devices ?? 0) : null;
+        $rooms = !empty($compat['can_classrooms']) ? (int)($row->classroom_devices ?? 0) : null;
+        $assets = !empty($compat['can_assets']) ? (int)($row->assets_count ?? 0) : null;
+        $total = (int)($labs ?? 0) + (int)($rooms ?? 0) + (int)($assets ?? 0);
+        return [$total, $labs, $rooms, $assets];
+      };
+      $compatSpecLine = function ($row): string {
+        $bits = [];
+        foreach (['brand', 'ram', 'storage', 'psu', 'network'] as $f) {
+          $v = trim((string)($row->$f ?? ''));
+          if ($v !== '') $bits[] = $v;
+        }
+        return implode(' · ', $bits);
+      };
+    ?>
+    <div class="cardx mb-3">
+      <div class="cardx-body">
+        <div class="cardx-title">
+          <i class="bi bi-pc-display text-primary ms-1"></i> <?= t('parts_compat_title') ?>
+          <span class="badgex muted"><?= count($compatLinked) ?></span>
+        </div>
+        <p class="td-muted small"><?= t('parts_compat_sub') ?></p>
+
+        <?php if (empty($compat['can_types'])): ?>
+          <div class="text-center py-4 td-muted">
+            <i class="bi bi-eye-slash fs-1 d-block mb-2 opacity-50"></i>
+            <?= t('parts_compat_no_perm') ?>
+          </div>
+        <?php elseif ($compatLinked === []): ?>
+          <div class="text-center py-4 td-muted">
+            <i class="bi bi-link-45deg fs-1 d-block mb-2 opacity-50"></i>
+            <div class="fw-bold mb-1"><?= t('parts_links_empty_title') ?></div>
+            <p class="mb-0"><?= t('parts_compat_none') ?></p>
+          </div>
+        <?php else: ?>
+          <div class="compat-list">
+            <?php foreach ($compatLinked as $row): ?>
+              <?php [$cTotal, $cLabs, $cRooms, $cAssets] = $compatCounts($row); ?>
+              <div class="compat-row">
+                <div class="compat-main">
+                  <a class="fw-bold text-decoration-none"
+                     href="<?= url('assets/spec_distribution', ['id' => (int)$row->spec_id]) ?>">
+                    <?= h((string)($row->name ?? '—')) ?>
+                  </a>
+                  <?php if ($compatSpecLine($row) !== ''): ?>
+                    <div class="td-muted small" dir="auto"><?= h($compatSpecLine($row)) ?></div>
+                  <?php endif; ?>
+                  <?php if (trim((string)($row->compat_note ?? '')) !== ''): ?>
+                    <div class="small"><i class="bi bi-sticky ms-1"></i><?= h((string)$row->compat_note) ?></div>
+                  <?php endif; ?>
+                  <div class="td-muted small">
+                    <?php if ($cLabs !== null): ?><?= t('specs_usage_labs_short') ?> <strong><?= $cLabs ?></strong><?php endif; ?>
+                    <?php if ($cRooms !== null): ?> · <?= t('specs_usage_classrooms_short') ?> <strong><?= $cRooms ?></strong><?php endif; ?>
+                    <?php if ($cAssets !== null): ?> · <?= t('specs_usage_custody_short') ?> <strong><?= $cAssets ?></strong><?php endif; ?>
+                  </div>
+                </div>
+                <div class="compat-side">
+                  <span class="badgex ok"><strong><?= $cTotal ?></strong> <?= t('parts_compat_devices') ?></span>
+                  <?php if ($canEditParts): ?>
+                    <form method="post" action="<?= url('spareparts/compat_remove') ?>" class="d-inline no-print"
+                          onsubmit="return confirm(<?= h(json_encode(t('parts_compat_remove_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+                      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                      <input type="hidden" name="part_id" value="<?= $pid ?>">
+                      <input type="hidden" name="spec_id" value="<?= (int)$row->spec_id ?>">
+                      <button type="submit" class="btn btn-sm btn-outline-danger btn-soft compat-btn">
+                        <i class="bi bi-x-lg ms-1"></i> <?= t('parts_compat_remove') ?>
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                </div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
       </div>
     </div>
+
+    <?php if (!empty($compat['can_types']) && $compatSuggestions !== []): ?>
+      <div class="cardx mb-3 no-print">
+        <div class="cardx-body">
+          <div class="cardx-title">
+            <i class="bi bi-lightbulb text-warning ms-1"></i> <?= t('parts_compat_suggest_title') ?>
+            <span class="badgex warn"><?= count($compatSuggestions) ?></span>
+          </div>
+          <p class="td-muted small"><?= t('parts_compat_suggest_sub') ?></p>
+          <div class="compat-list">
+            <?php foreach ($compatSuggestions as $sug): ?>
+              <?php $row = $sug['spec']; [$cTotal] = $compatCounts($row); ?>
+              <div class="compat-row is-suggested">
+                <div class="compat-main">
+                  <a class="fw-bold text-decoration-none"
+                     href="<?= url('assets/spec_distribution', ['id' => (int)$row->spec_id]) ?>">
+                    <?= h((string)($row->name ?? '—')) ?>
+                  </a>
+                  <?php if ($compatSpecLine($row) !== ''): ?>
+                    <div class="td-muted small" dir="auto"><?= h($compatSpecLine($row)) ?></div>
+                  <?php endif; ?>
+                  <div class="d-flex flex-wrap gap-1 mt-1">
+                    <?php foreach (($sug['reasons'] ?? []) as $reason): ?>
+                      <span class="badgex info">
+                        <?= h(t('parts_compat_reason_' . (string)($reason['key'] ?? ''), ['value' => (string)($reason['value'] ?? '')])) ?>
+                      </span>
+                    <?php endforeach; ?>
+                    <span class="badgex muted"><strong><?= $cTotal ?></strong> <?= t('parts_compat_devices') ?></span>
+                  </div>
+                </div>
+                <?php if ($canEditParts): ?>
+                  <form method="post" action="<?= url('spareparts/compat_add') ?>" class="compat-side">
+                    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                    <input type="hidden" name="part_id" value="<?= $pid ?>">
+                    <input type="hidden" name="spec_id" value="<?= (int)$row->spec_id ?>">
+                    <button type="submit" class="btn btn-sm btn-primary btn-soft compat-btn">
+                      <i class="bi bi-check-lg ms-1"></i> <?= t('parts_compat_confirm') ?>
+                    </button>
+                  </form>
+                <?php endif; ?>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        </div>
+      </div>
+    <?php endif; ?>
+
+    <?php if (!empty($compat['can_types']) && $canEditParts): ?>
+      <div class="cardx no-print">
+        <div class="cardx-body">
+          <div class="cardx-title">
+            <i class="bi bi-plus-circle text-primary ms-1"></i> <?= t('parts_compat_add_title') ?>
+          </div>
+          <form method="post" action="<?= url('spareparts/compat_add') ?>" class="row g-2 align-items-end">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <input type="hidden" name="part_id" value="<?= $pid ?>">
+            <div class="col-12 col-md-4">
+              <label class="form-label small fw-bold" for="compatSearch"><?= t('parts_compat_search_ph') ?></label>
+              <input type="search" id="compatSearch" class="form-control" autocomplete="off"
+                     placeholder="<?= h(t('parts_compat_search_ph')) ?>">
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label small fw-bold" for="compatSpec"><?= t('parts_compat_add_title') ?></label>
+              <select name="spec_id" id="compatSpec" class="form-select" required>
+                <option value=""><?= t('parts_compat_choose') ?></option>
+                <?php foreach ($compatOptions as $opt): ?>
+                  <?php [$oTotal] = $compatCounts($opt); ?>
+                  <option value="<?= (int)$opt->spec_id ?>"
+                          data-search="<?= h(mb_strtolower((string)($opt->name ?? '') . ' ' . $compatSpecLine($opt))) ?>">
+                    <?= h((string)($opt->name ?? '—')) ?> (<?= $oTotal ?> <?= t('parts_compat_devices') ?>)
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="col-12 col-md-3">
+              <label class="form-label small fw-bold" for="compatNote"><?= t('parts_note') ?></label>
+              <input type="text" name="note" id="compatNote" class="form-control" maxlength="255"
+                     placeholder="<?= h(t('parts_compat_note_ph')) ?>">
+            </div>
+            <div class="col-12 col-md-1">
+              <button type="submit" class="btn btn-primary btn-soft w-100 compat-btn">
+                <i class="bi bi-link-45deg"></i> <?= t('parts_compat_add_btn') ?>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <script>
+      (function () {
+        var search = document.getElementById('compatSearch');
+        var select = document.getElementById('compatSpec');
+        if (!search || !select) { return; }
+        var options = Array.prototype.slice.call(select.options);
+        search.addEventListener('input', function () {
+          var q = search.value.trim().toLowerCase();
+          var firstVisible = '';
+          options.forEach(function (opt) {
+            if (!opt.value) { opt.hidden = false; return; }
+            var hay = opt.getAttribute('data-search') || opt.textContent.toLowerCase();
+            opt.hidden = q !== '' && hay.indexOf(q) === -1;
+            if (!opt.hidden && firstVisible === '') { firstVisible = opt.value; }
+          });
+          if (select.selectedOptions.length && select.selectedOptions[0].hidden) {
+            select.value = firstVisible;
+          }
+        });
+      })();
+      </script>
+    <?php endif; ?>
   <?php endif; ?>
 
 </div>
