@@ -2,11 +2,23 @@
 // app/helpers/lang_helper.php
 // أساس تعدد اللغات: عربي (افتراضي) / إنجليزي
 
+if (!function_exists('setPreferenceCookie') && is_file(__DIR__ . '/preference_cookie_helper.php')) {
+    require_once __DIR__ . '/preference_cookie_helper.php';
+}
+
 if (!function_exists('currentLang')) {
     function currentLang(): string
     {
-        $lang = $_SESSION['lang'] ?? ($_COOKIE['lang'] ?? 'ar');
-        return in_array($lang, ['ar', 'en'], true) ? $lang : 'ar';
+        // كوكي اللغة تنقرأ هنا قبل أي عرض (ومنها صفحة الدخول بعد
+        // تسجيل الخروج)، والجلسة الحالية لها الأولوية لو صالحة.
+        $sessionLang = $_SESSION['lang'] ?? null;
+        if (is_string($sessionLang) && in_array($sessionLang, ['ar', 'en'], true)) {
+            return $sessionLang;
+        }
+        $cookieLang = function_exists('preferenceCookieValue')
+            ? preferenceCookieValue('lang')
+            : (($_COOKIE['lang'] ?? null) === 'en' ? 'en' : (($_COOKIE['lang'] ?? null) === 'ar' ? 'ar' : null));
+        return $cookieLang ?? 'ar';
     }
 }
 
@@ -61,19 +73,21 @@ if (!function_exists('langSwitchUrl')) {
     }
 }
 
-// تبديل اللغة عبر ?lang=ar|en — ينحفظ بالجلسة وكوكي 30 يوم
+// تبديل اللغة عبر ?lang=ar|en — ينحفظ بالجلسة وكوكي تفضيل 180 يوم
+// بمسار الموقع نفسه، فيبقى بعد الخروج وإغلاق المتصفح.
 if (isset($_GET['lang']) && in_array($_GET['lang'], ['ar', 'en'], true)) {
     $_SESSION['lang'] = $_GET['lang'];
-    if (!headers_sent()) {
+    if (function_exists('setPreferenceCookie')) {
+        // HttpOnly لأن ما فيه سكربت يقرأ كوكي اللغة
+        setPreferenceCookie('lang', $_GET['lang'], true);
+    } elseif (!headers_sent()) {
         setcookie('lang', $_GET['lang'], [
-            'expires'  => time() + 30 * 24 * 60 * 60,
+            'expires'  => time() + 180 * 24 * 60 * 60,
             'path'     => '/',
-            // Secure على https بس عشان ما تنكسر على XAMPP المحلي،
-            // وHttpOnly لأن ما فيه سكربت يقرأ هذي الكوكي
             'secure'   => function_exists('isHttpsRequest') && isHttpsRequest(),
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
+        $_COOKIE['lang'] = $_GET['lang'];
     }
-    $_COOKIE['lang'] = $_GET['lang'];
 }

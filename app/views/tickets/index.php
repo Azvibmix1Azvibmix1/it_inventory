@@ -967,7 +967,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
   var cards = document.getElementById('ticketsCardsWrap');
   var table = document.getElementById('ticketsTableWrap');
   var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-tickets-view]'));
-  function apply(mode) {
+  function apply(mode, save) {
     if (mode !== 'table') { mode = 'cards'; }
     if (cards) { cards.hidden = mode !== 'cards'; }
     if (table) { table.hidden = mode !== 'table'; }
@@ -976,13 +976,18 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    try { localStorage.setItem(key, mode); } catch (e) {}
+    if (save) {
+      if (window.RafdPrefs) { window.RafdPrefs.set(key, mode); }
+      else { try { localStorage.setItem(key, mode); } catch (e) {} }
+    }
   }
   var saved = 'cards';
-  try { saved = localStorage.getItem(key) || 'cards'; } catch (e) {}
-  apply(saved);
+  try {
+    saved = (window.RafdPrefs ? window.RafdPrefs.migrate(key) : localStorage.getItem(key)) || 'cards';
+  } catch (e) {}
+  apply(saved, false);
   buttons.forEach(function (btn) {
-    btn.addEventListener('click', function () { apply(btn.getAttribute('data-tickets-view')); });
+    btn.addEventListener('click', function () { apply(btn.getAttribute('data-tickets-view'), true); });
   });
 })();
 </script>
