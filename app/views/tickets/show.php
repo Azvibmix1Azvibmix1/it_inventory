@@ -169,6 +169,178 @@ $reporterWa = $reporterIsMe ? '' : $waDigits($data['reporter_phone'] ?? '');
 $reporterWaUrl = $reporterWa !== ''
   ? 'https://wa.me/' . $reporterWa . '?text=' . rawurlencode(t('tickets_whatsapp_msg_reporter', $waParams + ['name' => $requester]))
   : '';
+
+// ===== رحلة البلاغ: مراحل من التحديثات المسجلة =====
+if (!function_exists('ticketStatusKey')) {
+  function ticketStatusKey(string $st): string {
+    $st = mb_strtolower(trim($st));
+    if (in_array($st, ['open', 'مفتوح'], true)) return 'Open';
+    if (in_array($st, ['in progress', 'جاري الشغل عليه', 'قيد المعالجة'], true)) return 'In Progress';
+    if (in_array($st, ['resolved', 'تم الحل', 'انحل'], true)) return 'Resolved';
+    if (in_array($st, ['closed', 'مغلق', 'مغلقة', 'مقفل'], true)) return 'Closed';
+    if (in_array($st, ['escalated', 'مصعّد', 'مصعد'], true)) return 'Escalated';
+    return trim($st) === '' ? '' : $st;
+  }
+}
+
+$userNameById = [];
+foreach ($users as $formUser) {
+  $formUserId = (int)($formUser->id ?? 0);
+  if ($formUserId > 0) $userNameById[$formUserId] = (string)($formUser->name ?? ('#' . $formUserId));
+}
+if ($assigneeId > 0 && !isset($userNameById[$assigneeId])) {
+  $userNameById[$assigneeId] = $assignee;
+}
+
+$journey = [];
+$journeySeq = 0;
+$addJourney = static function (string $title, string $detail, $date, string $icon, string $state) use (&$journey, &$journeySeq): void {
+  $ts = $date ? strtotime((string)$date) : false;
+  $journey[] = [
+    'title' => $title,
+    'detail' => $detail,
+    'date' => $date,
+    'icon' => $icon,
+    'state' => $state,
+    'ts' => $ts === false ? 0 : $ts,
+    'seq' => $journeySeq++,
+  ];
+};
+
+$addJourney(
+  t('tickets_journey_created'),
+  $requester !== '—' ? t('tickets_journey_by', ['name' => $requester]) : '',
+  $createdAt,
+  'bi-plus-circle-fill',
+  'done'
+);
+
+$updatesAsc = array_reverse($updates);
+$hasAssignmentEvent = false;
+$hasProgressEvent = false;
+$hasCloseEvent = false;
+foreach ($updatesAsc as $u) {
+  $actor = trim((string)($u->user_name ?? ''));
+  $actorDetail = $actor !== '' ? t('tickets_journey_by', ['name' => $actor]) : '';
+  $eventDate = $u->created_at ?? null;
+
+  $oldAssigneeId = (int)($u->old_assignee_id ?? 0);
+  $newAssigneeId = (int)($u->new_assignee_id ?? 0);
+  if ($oldAssigneeId !== $newAssigneeId) {
+    $hasAssignmentEvent = true;
+    if ($newAssigneeId > 0) {
+      $newName = trim((string)($u->new_assignee_name ?? ''));
+      if ($newName === '') $newName = $userNameById[$newAssigneeId] ?? ('#' . $newAssigneeId);
+      $addJourney(
+        t($oldAssigneeId > 0 ? 'tickets_journey_reassigned' : 'tickets_journey_assigned', ['name' => $newName]),
+        $actor !== '' && $actor !== $newName ? $actorDetail : '',
+        $eventDate,
+        $oldAssigneeId > 0 ? 'bi-person-gear' : 'bi-person-check',
+        'done'
+      );
+    } else {
+      $oldName = trim((string)($u->old_assignee_name ?? ''));
+      if ($oldName === '') $oldName = $userNameById[$oldAssigneeId] ?? ('#' . $oldAssigneeId);
+      $addJourney(
+        t('tickets_journey_unassigned', ['name' => $oldName]),
+        $actorDetail,
+        $eventDate,
+        'bi-person-slash',
+        'current'
+      );
+    }
+  }
+
+  $oldStatusKey = ticketStatusKey((string)($u->old_status ?? ''));
+  $newStatusKey = ticketStatusKey((string)($u->new_status ?? ($u->status ?? '')));
+  if ($newStatusKey !== '' && $newStatusKey !== $oldStatusKey) {
+    if ($newStatusKey === 'Escalated') {
+      $addJourney(t('tickets_journey_escalated'), $actorDetail, $eventDate, 'bi-arrow-up-right-circle', 'danger');
+    } elseif ($newStatusKey === 'In Progress') {
+      $hasProgressEvent = true;
+      $addJourney(t('tickets_journey_in_progress'), $actorDetail, $eventDate, 'bi-arrow-repeat', 'current');
+    } elseif ($newStatusKey === 'Resolved') {
+      $hasCloseEvent = true;
+      $addJourney(t('tickets_journey_resolved'), $actorDetail, $eventDate, 'bi-check2-circle', 'done');
+    } elseif ($newStatusKey === 'Closed') {
+      $hasCloseEvent = true;
+      $addJourney(t('tickets_journey_closed'), $actorDetail, $eventDate, 'bi-lock-fill', 'done');
+    } elseif ($newStatusKey === 'Open' && in_array($oldStatusKey, ['Resolved', 'Closed', 'Escalated', 'In Progress'], true)) {
+      $addJourney(t('tickets_journey_reopened'), $actorDetail, $eventDate, 'bi-arrow-counterclockwise', 'current');
+    } elseif ($oldStatusKey !== '') {
+      [, $fromLbl] = ticketStatusUi($oldStatusKey);
+      [, $toLbl] = ticketStatusUi($newStatusKey);
+      $addJourney(
+        t('tickets_journey_status_changed', ['from' => $fromLbl, 'to' => $toLbl]),
+        $actorDetail,
+        $eventDate,
+        'bi-activity',
+        'current'
+      );
+    }
+  }
+}
+
+// تعيين أول ما انكتب له تحديث (انعيّن وقت فتح البلاغ)
+if ($assigneeId > 0 && !$hasAssignmentEvent) {
+  $addJourney(
+    t('tickets_journey_assigned', ['name' => $assignee]),
+    '',
+    $createdAt,
+    'bi-person-check',
+    'done'
+  );
+}
+// حالة حالية بدون انتقال مسجل (بيانات قديمة)
+$currentStatusKey = ticketStatusKey($status);
+if ($currentStatusKey === 'In Progress' && !$hasProgressEvent) {
+  $addJourney(t('tickets_journey_in_progress'), '', $ticket->updated_at ?? $createdAt, 'bi-arrow-repeat', 'current');
+}
+if (in_array($currentStatusKey, ['Resolved', 'Closed'], true) && !$hasCloseEvent) {
+  $addJourney(
+    t($currentStatusKey === 'Resolved' ? 'tickets_journey_resolved' : 'tickets_journey_closed'),
+    '',
+    $closedAt ?: ($ticket->updated_at ?? $createdAt),
+    $currentStatusKey === 'Resolved' ? 'bi-check2-circle' : 'bi-lock-fill',
+    'done'
+  );
+}
+
+usort($journey, static function (array $a, array $b): int {
+  if ($a['ts'] !== $b['ts']) return $a['ts'] <=> $b['ts'];
+  return $a['seq'] <=> $b['seq'];
+});
+
+// المرحلة الجاية لسا ما صارت
+if (!in_array($currentStatusKey, ['Resolved', 'Closed'], true)) {
+  if ($assigneeId <= 0) {
+    $addJourney(t('tickets_journey_waiting_assignment'), t('tickets_journey_not_yet'), null, 'bi-person-plus', 'pending');
+  } elseif ($currentStatusKey === 'Open') {
+    $addJourney(t('tickets_journey_waiting_progress'), t('tickets_journey_not_yet'), null, 'bi-hourglass-split', 'pending');
+  } else {
+    $addJourney(t('tickets_journey_waiting_close'), t('tickets_journey_not_yet'), null, 'bi-lock', 'pending');
+  }
+}
+
+// ===== مجرى واحد: التحديثات والمرفقات بترتيب زمني =====
+$stream = [];
+foreach ($updates as $u) {
+  $ts = !empty($u->created_at) ? strtotime((string)$u->created_at) : false;
+  $stream[] = ['type' => 'update', 'item' => $u, 'ts' => $ts === false ? 0 : $ts, 'id' => (int)($u->id ?? 0)];
+}
+foreach ($attachments as $a) {
+  $path = (string)($a->file_path ?? '');
+  $attId = (int)($a->id ?? 0);
+  if ($path === '' && $attId <= 0) continue;
+  $ts = !empty($a->created_at) ? strtotime((string)$a->created_at) : false;
+  $stream[] = ['type' => 'attachment', 'item' => $a, 'ts' => $ts === false ? 0 : $ts, 'id' => $attId];
+}
+usort($stream, static function (array $a, array $b): int {
+  if ($a['ts'] !== $b['ts']) return $b['ts'] <=> $a['ts'];
+  if ($a['type'] !== $b['type']) return $a['type'] === 'attachment' ? -1 : 1;
+  return $b['id'] <=> $a['id'];
+});
+$contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact : '—';
 ?>
 
 <div class="page-wrap">
@@ -196,33 +368,71 @@ $reporterWaUrl = $reporterWa !== ''
 
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
+  <!-- ملخص البلاغ -->
+  <div class="cardx ticket-show-hero mb-3">
+    <div class="cardx-body">
+      <div class="d-flex align-items-start justify-content-between flex-wrap gap-2">
+        <h2 class="ticket-show-hero-subject mb-0"><?= h($subject) ?></h2>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span class="badgex <?= h($stCls) ?>">
+            <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
+          </span>
+          <span class="badgex <?= h($prCls) ?>">
+            <i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?>
+          </span>
+          <span class="badgex info">
+            <i class="bi bi-diagram-3"></i> <?= h(ticketTeamLabel($team)) ?>
+          </span>
+        </div>
+      </div>
+      <div class="ticket-show-meta mt-2">
+        <span dir="ltr"><i class="bi bi-hash"></i><?= h($ticketNo) ?></span>
+        <span><i class="bi bi-person-circle"></i><?= h($requester) ?></span>
+        <span><i class="bi bi-clock-history"></i><span dir="ltr"><?= h(fmt_dt($createdAt)) ?></span></span>
+        <span><i class="bi bi-person-check"></i><?= h($assignee) ?></span>
+      </div>
+    </div>
+  </div>
+
   <div class="ticket-grid">
 
     <!-- العمود الرئيسي -->
     <div>
 
-      <!-- بيانات التذكرة -->
+      <!-- رحلة البلاغ -->
       <div class="cardx mb-3">
-        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <div class="d-flex align-items-center gap-2">
-            <i class="bi bi-info-circle text-primary"></i>
-            <span><?= t('tickets_data_label') ?></span>
-          </div>
-
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span class="badgex <?= h($stCls) ?>">
-              <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
-            </span>
-            <span class="badgex <?= h($prCls) ?>">
-              <i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?>
-            </span>
-          </div>
+        <div class="card-header d-flex align-items-center gap-2">
+          <i class="bi bi-signpost-split text-primary"></i>
+          <span><?= t('tickets_journey_title') ?></span>
         </div>
-
         <div class="cardx-body">
-          <h2 class="h5 fw-bold mb-3"><?= h($subject) ?></h2>
+          <ol class="ticket-journey">
+            <?php foreach ($journey as $event): ?>
+              <li class="ticket-journey-item is-<?= h($event['state']) ?>">
+                <span class="ticket-journey-dot" aria-hidden="true"><i class="bi <?= h($event['icon']) ?>"></i></span>
+                <div class="ticket-journey-body">
+                  <div class="ticket-journey-title"><?= h($event['title']) ?></div>
+                  <?php if ($event['detail'] !== ''): ?>
+                    <div class="ticket-journey-detail"><?= h($event['detail']) ?></div>
+                  <?php endif; ?>
+                  <?php if (!empty($event['date'])): ?>
+                    <div class="ticket-journey-date" dir="ltr"><?= h(fmt_dt($event['date'])) ?></div>
+                  <?php endif; ?>
+                </div>
+              </li>
+            <?php endforeach; ?>
+          </ol>
+        </div>
+      </div>
 
-          <div>
+      <!-- الأشخاص والمكان -->
+      <div class="ticket-overview-grid mb-3">
+        <div class="cardx">
+          <div class="card-header d-flex align-items-center gap-2">
+            <i class="bi bi-people text-primary"></i>
+            <span><?= t('tickets_people_title') ?></span>
+          </div>
+          <div class="cardx-body">
             <div class="kv">
               <div class="k"><?= t('tickets_col_requester') ?></div>
               <div class="v"><?= h($requester) ?></div>
@@ -236,24 +446,38 @@ $reporterWaUrl = $reporterWa !== ''
               <div class="v"><?= h($assignee) ?></div>
             </div>
             <div class="kv">
+              <div class="k"><?= t('tickets_contact_label') ?></div>
+              <div class="v" dir="ltr"><?= h($contactDisplay) ?></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cardx">
+          <div class="card-header d-flex align-items-center gap-2">
+            <i class="bi bi-geo-alt text-primary"></i>
+            <span><?= t('tickets_places_title') ?></span>
+          </div>
+          <div class="cardx-body">
+            <div class="kv">
               <div class="k"><?= t('tickets_col_team') ?></div>
               <div class="v"><?= h(ticketTeamLabel($team)) ?></div>
             </div>
             <div class="kv">
-              <div class="k"><?= t('tickets_created_at') ?></div>
-              <div class="v" dir="ltr" style="text-align:right;"><?= h(fmt_dt($createdAt)) ?></div>
-            </div>
-            <div class="kv">
-              <div class="k"><?= t('tickets_closed_at') ?></div>
-              <div class="v" dir="ltr" style="text-align:right;"><?= h($closedAt ? fmt_dt($closedAt) : '—') ?></div>
-            </div>
-            <div class="kv">
-              <div class="k"><?= t('tickets_contact_label') ?></div>
-              <div class="v" dir="ltr" style="text-align:right;"><?= h($contact) ?></div>
+              <div class="k"><?= t('tickets_places_title') ?></div>
+              <div class="v">
+                <?php if ($placesTotal > 0): ?>
+                  <?= h(implode('، ', array_filter(array_map(
+                    static fn($p) => trim((string)($p->label ?? '')),
+                    $ticketPlaces
+                  )))) ?>
+                <?php else: ?>
+                  <?= t('tickets_place_general') ?>
+                <?php endif; ?>
+              </div>
             </div>
             <div class="kv">
               <div class="k"><?= t('tickets_related_asset') ?></div>
-              <div class="v" dir="ltr" style="text-align:right;">
+              <div class="v" dir="ltr">
                 <?php if (!empty($ticket->asset_id)): ?>
                   <a href="<?= h(url('assets/show', ['id' => (int)$ticket->asset_id])) ?>" class="text-decoration-none">
                     <?= h($assetTag) ?> <i class="bi bi-box-arrow-up-left small"></i>
@@ -263,14 +487,26 @@ $reporterWaUrl = $reporterWa !== ''
                 <?php endif; ?>
               </div>
             </div>
-          </div>
-
-          <div class="mt-3 pt-3 border-top">
-            <div class="td-muted small fw-bold mb-2"><?= t('tickets_description_label') ?></div>
-            <div class="stat-tile" style="white-space: pre-wrap; line-height: 1.8;">
-              <?= h($desc) ?>
+            <div class="kv">
+              <div class="k"><?= t('tickets_created_at') ?></div>
+              <div class="v" dir="ltr"><?= h(fmt_dt($createdAt)) ?></div>
+            </div>
+            <div class="kv">
+              <div class="k"><?= t('tickets_closed_at') ?></div>
+              <div class="v" dir="ltr"><?= h($closedAt ? fmt_dt($closedAt) : '—') ?></div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- وصف المشكلة -->
+      <div class="cardx mb-3">
+        <div class="card-header d-flex align-items-center gap-2">
+          <i class="bi bi-info-circle text-primary"></i>
+          <span><?= t('tickets_description_label') ?></span>
+        </div>
+        <div class="cardx-body">
+          <div class="stat-tile ticket-desc"><?= h($desc) ?></div>
         </div>
       </div>
 
@@ -334,109 +570,107 @@ $reporterWaUrl = $reporterWa !== ''
       </div>
       <?php endif; ?>
 
-      <!-- سجل التحديثات -->
-      <div class="cardx mb-3">
-        <div class="card-header d-flex align-items-center justify-content-between">
+      <!-- التحديثات والمرفقات بمجرى واحد -->
+      <div class="cardx">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-chat-dots text-primary"></i>
-            <span><?= t('tickets_updates_log') ?></span>
+            <span><?= t('tickets_stream_title') ?></span>
           </div>
-          <span class="badgex muted"><?= t('tickets_updates_count', ['count' => count($updates)]) ?></span>
+          <span class="badgex muted"><?= t('tickets_stream_count', ['updates' => count($updates), 'files' => count($attachments)]) ?></span>
         </div>
 
         <div class="cardx-body">
-          <?php if (empty($updates)): ?>
+          <?php if ($stream === []): ?>
             <div class="text-center td-muted py-3">
               <i class="bi bi-chat-square-text fs-3 d-block mb-1 opacity-50"></i>
-              <?= t('tickets_no_updates') ?>
+              <?= t('tickets_stream_empty') ?>
             </div>
           <?php else: ?>
-            <div class="d-flex flex-column gap-2">
-              <?php foreach ($updates as $u): ?>
-                <?php
-                  $us  = (string)($u->status ?? ($u->new_status ?? ''));
-                  [$usCls, $usLbl, $usIcon] = ticketStatusUi($us);
-                  $who = (string)($u->user_name ?? '—');
-                  $cm  = (string)($u->comment ?? '');
-                  $dt  = $u->created_at ?? null;
-                ?>
-                <div class="timeline-item">
-                  <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                      <span class="badgex <?= h($usCls) ?>">
-                        <i class="bi <?= h($usIcon) ?>"></i> <?= h($usLbl) ?>
-                      </span>
-                      <span class="td-muted small fw-bold">
-                        <i class="bi bi-person-circle ms-1"></i><?= h($who) ?>
-                      </span>
-                    </div>
-                    <span class="td-muted small fw-semibold" dir="ltr"><?= h(fmt_dt($dt)) ?></span>
-                  </div>
-
-                  <?php if (trim($cm) !== ''): ?>
-                    <div class="mt-2 pt-2 border-top" style="white-space: pre-wrap; line-height: 1.7;">
-                      <?= h($cm) ?>
-                    </div>
-                  <?php endif; ?>
-                </div>
-              <?php endforeach; ?>
-            </div>
-          <?php endif; ?>
-        </div>
-      </div>
-
-      <!-- المرفقات -->
-      <div class="cardx">
-        <div class="card-header d-flex align-items-center justify-content-between">
-          <div class="d-flex align-items-center gap-2">
-            <i class="bi bi-paperclip text-primary"></i>
-            <span><?= t('tickets_attachments') ?></span>
-          </div>
-          <span class="badgex muted"><?= t('tickets_files_count', ['count' => count($attachments)]) ?></span>
-        </div>
-
-        <div class="cardx-body">
-          <?php if (empty($attachments)): ?>
-            <div class="text-center td-muted py-3">
-              <i class="bi bi-folder2-open fs-3 d-block mb-1 opacity-50"></i>
-              <?= t('tickets_no_attachments') ?>
-            </div>
-          <?php else: ?>
-            <div class="attach-grid">
-              <?php foreach ($attachments as $a): ?>
-                <?php
-                  $path = (string)($a->file_path ?? '');
-                  $attId = (int)($a->id ?? 0);
-                  if ($path === '' && $attId <= 0) continue;
-                  $name  = (string)($a->original_name ?? basename($path));
-                  $ext   = strtolower(pathinfo($path !== '' ? $path : $name, PATHINFO_EXTENSION));
-                  $isImg = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
-                  // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول
-                  $url   = $attId > 0
-                    ? url('tickets/attachment', ['id' => $attId])
-                    : ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
-                ?>
-                <div class="attach-card">
-                  <div class="attach-thumb">
-                    <?php if ($isImg): ?>
-                      <img src="<?= h($url) ?>" alt="<?= h($name) ?>" style="max-width: 100%; max-height: 100%; object-fit: contain;">
-                    <?php else: ?>
-                      <div class="d-flex flex-column align-items-center justify-content-center td-muted">
-                        <i class="bi bi-file-earmark-text fs-1"></i>
-                        <div class="small fw-bold mt-1" dir="ltr"><?= h(strtoupper($ext ?: 'FILE')) ?></div>
+            <div class="ticket-stream">
+              <?php foreach ($stream as $entry): ?>
+                <?php if ($entry['type'] === 'update'): ?>
+                  <?php
+                    $u = $entry['item'];
+                    $us  = (string)($u->status ?? ($u->new_status ?? ''));
+                    [$usCls, $usLbl, $usIcon] = ticketStatusUi($us);
+                    $who = (string)($u->user_name ?? '—');
+                    $cm  = (string)($u->comment ?? '');
+                    $dt  = $u->created_at ?? null;
+                    $oldA = (int)($u->old_assignee_id ?? 0);
+                    $newA = (int)($u->new_assignee_id ?? 0);
+                    $assignNote = '';
+                    if ($oldA !== $newA && $newA > 0) {
+                      $newName = trim((string)($u->new_assignee_name ?? ''));
+                      if ($newName === '') $newName = $userNameById[$newA] ?? ('#' . $newA);
+                      $assignNote = t($oldA > 0 ? 'tickets_journey_reassigned' : 'tickets_journey_assigned', ['name' => $newName]);
+                    } elseif ($oldA !== $newA) {
+                      $oldName = trim((string)($u->old_assignee_name ?? ''));
+                      if ($oldName === '') $oldName = $userNameById[$oldA] ?? ('#' . $oldA);
+                      $assignNote = t('tickets_journey_unassigned', ['name' => $oldName]);
+                    }
+                  ?>
+                  <div class="ticket-stream-item">
+                    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                      <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <?php if (trim($us) !== ''): ?>
+                          <span class="badgex <?= h($usCls) ?>">
+                            <i class="bi <?= h($usIcon) ?>"></i> <?= h($usLbl) ?>
+                          </span>
+                        <?php endif; ?>
+                        <span class="td-muted small fw-bold">
+                          <i class="bi bi-person-circle ms-1"></i><?= h($who) ?>
+                        </span>
                       </div>
+                      <span class="td-muted small fw-semibold" dir="ltr"><?= h(fmt_dt($dt)) ?></span>
+                    </div>
+                    <?php if ($assignNote !== ''): ?>
+                      <div class="mt-2 small fw-bold"><i class="bi bi-person-check ms-1"></i><?= h($assignNote) ?></div>
+                    <?php endif; ?>
+                    <?php if (trim($cm) !== ''): ?>
+                      <div class="ticket-stream-comment mt-2 pt-2 border-top"><?= h($cm) ?></div>
                     <?php endif; ?>
                   </div>
-                  <div class="attach-meta">
-                    <div style="min-width: 0;">
-                      <div class="attach-name" title="<?= h($name) ?>"><?= h($name) ?></div>
-                      <div class="td-muted small text-truncate" dir="ltr" style="font-size: 11px;"><?= h(strtoupper($ext ?: 'FILE')) ?></div>
+                <?php else: ?>
+                  <?php
+                    $a = $entry['item'];
+                    $path = (string)($a->file_path ?? '');
+                    $attId = (int)($a->id ?? 0);
+                    $name  = (string)($a->original_name ?? basename($path));
+                    $ext   = strtolower(pathinfo($path !== '' ? $path : $name, PATHINFO_EXTENSION));
+                    $isImg = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
+                    // المرفقات خاصة: تُقدَّم عبر المتحكم بعد التحقق من الوصول
+                    $url   = $attId > 0
+                      ? url('tickets/attachment', ['id' => $attId])
+                      : ($prefix !== '' ? $prefix . '/' . ltrim($path, '/') : $path);
+                    $uploader = trim((string)($a->uploaded_by_name ?? ''));
+                  ?>
+                  <div class="ticket-stream-item is-attachment">
+                    <div class="ticket-stream-thumb">
+                      <?php if ($isImg): ?>
+                        <img src="<?= h($url) ?>" alt="<?= h($name) ?>" loading="lazy">
+                      <?php else: ?>
+                        <div class="d-flex flex-column align-items-center justify-content-center">
+                          <i class="bi bi-file-earmark-text fs-3"></i>
+                          <div class="small fw-bold mt-1" dir="ltr"><?= h(strtoupper($ext ?: 'FILE')) ?></div>
+                        </div>
+                      <?php endif; ?>
+                    </div>
+                    <div class="ticket-stream-main">
+                      <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                        <span class="badgex muted"><i class="bi bi-paperclip"></i> <?= t('tickets_attachment_added') ?></span>
+                        <span class="td-muted small fw-semibold" dir="ltr"><?= h(fmt_dt($a->created_at ?? null)) ?></span>
+                      </div>
+                      <div class="fw-bold mt-1" title="<?= h($name) ?>" style="overflow-wrap:anywhere;"><?= h($name) ?></div>
+                      <?php if ($uploader !== ''): ?>
+                        <div class="td-muted small fw-semibold"><?= h(t('tickets_uploaded_by', ['name' => $uploader])) ?></div>
+                      <?php endif; ?>
                     </div>
                     <a class="btn btn-light border btn-soft btn-sm text-nowrap" href="<?= h($url) ?>" target="_blank" rel="noopener">
                       <i class="bi bi-box-arrow-up-left"></i> <?= t('tickets_open_file') ?>
                     </a>
                   </div>
-                </div>
+                <?php endif; ?>
               <?php endforeach; ?>
             </div>
           <?php endif; ?>
@@ -445,180 +679,174 @@ $reporterWaUrl = $reporterWa !== ''
 
     </div>
 
-    <!-- الشريط الجانبي للإجراءات -->
+    <!-- إجراءات البلاغ -->
     <div class="no-print">
-
-      <!-- ملخص الحالة -->
-      <div class="cardx mb-3">
+      <div class="cardx ticket-actions-card">
         <div class="card-header d-flex align-items-center gap-2">
-          <i class="bi bi-activity text-primary"></i>
-          <span><?= t('tickets_status_summary') ?></span>
+          <i class="bi bi-ui-checks text-primary"></i>
+          <span><?= t('tickets_actions_title') ?></span>
         </div>
 
-        <div class="cardx-body d-flex flex-column gap-3">
-          <div class="d-flex align-items-center justify-content-between">
-            <span class="td-muted small fw-bold"><?= t('tickets_current_status') ?></span>
-            <span class="badgex <?= h($stCls) ?>">
-              <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
-            </span>
-          </div>
+        <div class="cardx-body">
 
-          <div class="d-flex align-items-center justify-content-between">
-            <span class="td-muted small fw-bold"><?= t('tickets_col_priority') ?></span>
-            <span class="badgex <?= h($prCls) ?>">
-              <i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?>
-            </span>
-          </div>
-
-          <div class="d-flex align-items-center justify-content-between">
-            <span class="td-muted small fw-bold"><?= t('tickets_col_assignee') ?></span>
-            <span class="fw-bold"><?= h($assignee) ?></span>
-          </div>
-        </div>
-      </div>
-
-      <!-- تواصل واتساب -->
-      <?php if ($reporterWaUrl !== '' || ($waStaff && ($assigneeWaUrl !== '' || $assigneeId <= 0 || ($assigneeWa === '' && $assigneeId !== $meId)))): ?>
-      <div class="cardx mb-3">
-        <div class="card-header d-flex align-items-center gap-2">
-          <i class="bi bi-whatsapp text-success"></i>
-          <span><?= t('tickets_whatsapp_title') ?></span>
-        </div>
-
-        <div class="cardx-body d-flex flex-column gap-2">
-          <?php if ($assigneeWaUrl !== ''): ?>
-            <a class="btn btn-success btn-soft w-100" href="<?= h($assigneeWaUrl) ?>" target="_blank" rel="noopener">
-              <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_assignee') ?>
+          <!-- ملخص الحالة -->
+          <div class="ticket-actions-section d-flex flex-column gap-3">
+            <div class="d-flex align-items-center justify-content-between">
+              <span class="td-muted small fw-bold"><?= t('tickets_current_status') ?></span>
+              <span class="badgex <?= h($stCls) ?>">
+                <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
+              </span>
+            </div>
+            <div class="d-flex align-items-center justify-content-between">
+              <span class="td-muted small fw-bold"><?= t('tickets_col_priority') ?></span>
+              <span class="badgex <?= h($prCls) ?>">
+                <i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?>
+              </span>
+            </div>
+            <div class="d-flex align-items-center justify-content-between gap-2">
+              <span class="td-muted small fw-bold"><?= t('tickets_col_assignee') ?></span>
+              <span class="fw-bold text-end"><?= h($assignee) ?></span>
+            </div>
+            <a class="btn btn-light border btn-soft w-100" target="_blank" rel="noopener"
+               href="<?= h(url('tickets/print', ['id' => $ticketId])) ?>">
+              <i class="bi bi-printer ms-1"></i> <?= t('tickets_print_paper') ?>
             </a>
-          <?php elseif ($waStaff && $assigneeId <= 0): ?>
-            <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_assignee') ?></div>
-          <?php elseif ($waStaff && $assigneeWa === '' && $assigneeId !== $meId): ?>
-            <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_phone') ?></div>
+          </div>
+
+          <!-- تواصل واتساب -->
+          <?php if ($reporterWaUrl !== '' || ($waStaff && ($assigneeWaUrl !== '' || $assigneeId <= 0 || ($assigneeWa === '' && $assigneeId !== $meId)))): ?>
+          <div class="ticket-actions-section">
+            <div class="ticket-actions-heading">
+              <i class="bi bi-whatsapp text-success"></i>
+              <span><?= t('tickets_whatsapp_title') ?></span>
+            </div>
+            <div class="d-flex flex-column gap-2">
+              <?php if ($assigneeWaUrl !== ''): ?>
+                <a class="btn btn-success btn-soft w-100" href="<?= h($assigneeWaUrl) ?>" target="_blank" rel="noopener">
+                  <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_assignee') ?>
+                </a>
+              <?php elseif ($waStaff && $assigneeId <= 0): ?>
+                <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_assignee') ?></div>
+              <?php elseif ($waStaff && $assigneeWa === '' && $assigneeId !== $meId): ?>
+                <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_phone') ?></div>
+              <?php endif; ?>
+
+              <?php if ($reporterWaUrl !== ''): ?>
+                <a class="btn btn-outline-success btn-soft w-100" href="<?= h($reporterWaUrl) ?>" target="_blank" rel="noopener">
+                  <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_reporter') ?>
+                </a>
+              <?php endif; ?>
+            </div>
+          </div>
           <?php endif; ?>
 
-          <?php if ($reporterWaUrl !== ''): ?>
-            <a class="btn btn-outline-success btn-soft w-100" href="<?= h($reporterWaUrl) ?>" target="_blank" rel="noopener">
-              <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_reporter') ?>
-            </a>
-          <?php endif; ?>
+          <!-- تحديث التذكرة -->
+          <div class="ticket-actions-section">
+            <div class="ticket-actions-heading">
+              <i class="bi bi-pencil-square text-primary"></i>
+              <span><?= t('tickets_update_ticket') ?></span>
+            </div>
+            <form method="post" action="<?= h($updateUrl) ?>">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+
+              <div class="mb-2">
+                <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
+                <select class="form-select select-soft" name="assigned_to">
+                  <option value=""><?= t('tickets_unassigned_opt') ?></option>
+                  <?php foreach ($users as $u): ?>
+                    <?php
+                      $uid = (int)($u->id ?? 0);
+                      $nm  = (string)($u->name ?? ('ID ' . $uid));
+                      $sel = ((int)($ticket->assigned_to ?? 0) === $uid) ? 'selected' : '';
+                    ?>
+                    <option value="<?= $uid ?>" <?= $sel ?>><?= h($nm) ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+
+              <div class="mb-2">
+                <label class="form-label fw-bold small"><?= t('tickets_change_status') ?></label>
+                <select class="form-select select-soft" name="status" required>
+                  <?php foreach ($statusOptions as $val => $lbl): ?>
+                    <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
+                      <?= h($lbl) ?>
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-bold small"><?= t('tickets_comment_optional') ?></label>
+                <textarea class="form-control input-soft" name="comment" rows="3"
+                          placeholder="<?= t('tickets_comment_placeholder') ?>"></textarea>
+              </div>
+
+              <button class="btn btn-primary btn-soft w-100" type="submit">
+                <i class="bi bi-check2-circle ms-1"></i> <?= t('tickets_save_changes') ?>
+              </button>
+            </form>
+          </div>
+
+          <!-- تصعيد التذكرة -->
+          <div class="ticket-actions-section">
+            <div class="ticket-actions-heading">
+              <i class="bi bi-arrow-up-right-circle text-warning"></i>
+              <span><?= t('tickets_escalate_title') ?></span>
+            </div>
+            <form method="post" action="<?= h($escUrl) ?>">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+
+              <div class="mb-2">
+                <label class="form-label fw-bold small"><?= t('tickets_escalate_to_team') ?></label>
+                <select class="form-select select-soft" name="team" required>
+                  <option value=""><?= t('tickets_choose_team') ?></option>
+                  <?php foreach ((function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : []) as $deptCode => $deptLabel): ?>
+                    <option value="<?= h($deptCode) ?>" <?= mb_strtolower($team) === mb_strtolower((string)$deptCode) ? 'selected' : '' ?>><?= h($deptLabel) ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-bold small"><?= t('tickets_escalate_reason') ?></label>
+                <textarea class="form-control input-soft" name="comment" rows="3"
+                          placeholder="<?= t('tickets_escalate_placeholder') ?>"></textarea>
+              </div>
+
+              <button class="btn btn-light border btn-soft w-100" type="submit">
+                <i class="bi bi-arrow-up-right-circle ms-1"></i> <?= t('tickets_escalate_submit') ?>
+              </button>
+            </form>
+          </div>
+
+          <!-- رفع مرفقات -->
+          <div class="ticket-actions-section">
+            <div class="ticket-actions-heading">
+              <i class="bi bi-upload text-primary"></i>
+              <span><?= t('tickets_upload_attachments') ?></span>
+            </div>
+            <form method="post" action="<?= h($uploadUrl) ?>" enctype="multipart/form-data">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+
+              <div class="mb-2">
+                <label class="form-label fw-bold small"><?= t('tickets_choose_files') ?></label>
+                <input class="form-control input-soft" type="file" name="files[]" multiple required>
+              </div>
+
+              <div class="help mb-3">
+                <?= t('tickets_upload_allowed') ?>
+              </div>
+
+              <button class="btn btn-light border btn-soft w-100" type="submit">
+                <i class="bi bi-cloud-arrow-up ms-1"></i> <?= t('tickets_upload_submit') ?>
+              </button>
+            </form>
+          </div>
+
         </div>
       </div>
-      <?php endif; ?>
-
-      <!-- تحديث التذكرة -->
-      <div class="cardx mb-3">
-        <div class="card-header d-flex align-items-center gap-2">
-          <i class="bi bi-pencil-square text-primary"></i>
-          <span><?= t('tickets_update_ticket') ?></span>
-        </div>
-
-        <div class="cardx-body">
-          <form method="post" action="<?= h($updateUrl) ?>">
-            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-            <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
-
-            <div class="mb-2">
-              <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
-              <select class="form-select select-soft" name="assigned_to">
-                <option value=""><?= t('tickets_unassigned_opt') ?></option>
-                <?php foreach ($users as $u): ?>
-                  <?php
-                    $uid = (int)($u->id ?? 0);
-                    $nm  = (string)($u->name ?? ('ID ' . $uid));
-                    $sel = ((int)($ticket->assigned_to ?? 0) === $uid) ? 'selected' : '';
-                  ?>
-                  <option value="<?= $uid ?>" <?= $sel ?>><?= h($nm) ?></option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-
-            <div class="mb-2">
-              <label class="form-label fw-bold small"><?= t('tickets_change_status') ?></label>
-              <select class="form-select select-soft" name="status" required>
-                <?php foreach ($statusOptions as $val => $lbl): ?>
-                  <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
-                    <?= h($lbl) ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label fw-bold small"><?= t('tickets_comment_optional') ?></label>
-              <textarea class="form-control input-soft" name="comment" rows="3"
-                        placeholder="<?= t('tickets_comment_placeholder') ?>"></textarea>
-            </div>
-
-            <button class="btn btn-primary btn-soft w-100" type="submit">
-              <i class="bi bi-check2-circle ms-1"></i> <?= t('tickets_save_changes') ?>
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <!-- تصعيد التذكرة -->
-      <div class="cardx mb-3">
-        <div class="card-header d-flex align-items-center gap-2">
-          <i class="bi bi-arrow-up-right-circle text-warning"></i>
-          <span><?= t('tickets_escalate_title') ?></span>
-        </div>
-
-        <div class="cardx-body">
-          <form method="post" action="<?= h($escUrl) ?>">
-            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-            <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
-
-            <div class="mb-2">
-              <label class="form-label fw-bold small"><?= t('tickets_escalate_to_team') ?></label>
-              <select class="form-select select-soft" name="team" required>
-                <option value=""><?= t('tickets_choose_team') ?></option>
-                <?php foreach ((function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : []) as $deptCode => $deptLabel): ?>
-                  <option value="<?= h($deptCode) ?>" <?= mb_strtolower($team) === mb_strtolower((string)$deptCode) ? 'selected' : '' ?>><?= h($deptLabel) ?></option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label fw-bold small"><?= t('tickets_escalate_reason') ?></label>
-              <textarea class="form-control input-soft" name="comment" rows="3"
-                        placeholder="<?= t('tickets_escalate_placeholder') ?>"></textarea>
-            </div>
-
-            <button class="btn btn-light border btn-soft w-100" type="submit">
-              <i class="bi bi-arrow-up-right-circle ms-1"></i> <?= t('tickets_escalate_submit') ?>
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <!-- رفع مرفقات -->
-      <div class="cardx">
-        <div class="card-header d-flex align-items-center gap-2">
-          <i class="bi bi-upload text-primary"></i>
-          <span><?= t('tickets_upload_attachments') ?></span>
-        </div>
-
-        <div class="cardx-body">
-          <form method="post" action="<?= h($uploadUrl) ?>" enctype="multipart/form-data">
-            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-            <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
-
-            <div class="mb-2">
-              <label class="form-label fw-bold small"><?= t('tickets_choose_files') ?></label>
-              <input class="form-control input-soft" type="file" name="files[]" multiple required>
-            </div>
-
-            <div class="help mb-3">
-              <?= t('tickets_upload_allowed') ?>
-            </div>
-
-            <button class="btn btn-light border btn-soft w-100" type="submit">
-              <i class="bi bi-cloud-arrow-up ms-1"></i> <?= t('tickets_upload_submit') ?>
-            </button>
-          </form>
-        </div>
-      </div>
-
     </div>
 
   </div>
