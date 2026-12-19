@@ -132,6 +132,38 @@ $statusOptions = [
   'Resolved'    => t('tickets_status_resolved_opt'),
   'Closed'      => t('tickets_status_closed_opt'),
 ];
+
+// ===== واتساب: محادثة جاهزة برسالة معبأة (بدون API) =====
+if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/models/QrReporter.php')) {
+  require_once APPROOT . '/models/QrReporter.php';
+}
+$waDigits = static function ($raw): string {
+  $raw = trim((string)$raw);
+  if ($raw === '' || !class_exists('QrReporter')) return '';
+  return ltrim(QrReporter::normalizeWhatsapp($raw), '+');
+};
+$waPlaces = [];
+foreach ($ticketPlaces as $place) {
+  $label = trim((string)($place->label ?? ''));
+  if ($label !== '') $waPlaces[] = $label;
+}
+$waPlaceText = $waPlaces !== [] ? implode('، ', $waPlaces) : ($assetTag !== '—' ? $assetTag : ticketTeamLabel($team));
+$waLink = function_exists('absoluteUrl') ? absoluteUrl('tickets/show', ['id' => $ticketId]) : url('tickets/show', ['id' => $ticketId]);
+$waParams = [
+  'no' => $ticketNo, 'subject' => $subject, 'place' => $waPlaceText,
+  'priority' => $prLbl, 'status' => $stLbl, 'link' => $waLink,
+];
+$assigneeId = (int)($ticket->assigned_to ?? 0);
+$assigneeWa = $waDigits($data['assignee_phone'] ?? '');
+$assigneeWaUrl = ($assigneeWa !== '' && $assigneeId !== (int)($_SESSION['user_id'] ?? 0))
+  ? 'https://wa.me/' . $assigneeWa . '?text=' . rawurlencode(t('tickets_whatsapp_msg_assignee', $waParams + ['name' => $assignee]))
+  : '';
+$reporterPhoneRaw = trim((string)($ticket->reporter_phone ?? ''));
+if ($reporterPhoneRaw === '') $reporterPhoneRaw = trim((string)($ticket->contact_info ?? ''));
+$reporterWa = $waDigits($reporterPhoneRaw);
+$reporterWaUrl = $reporterWa !== ''
+  ? 'https://wa.me/' . $reporterWa . '?text=' . rawurlencode(t('tickets_whatsapp_msg_reporter', $waParams + ['name' => $requester]))
+  : '';
 ?>
 
 <div class="page-wrap">
@@ -439,6 +471,34 @@ $statusOptions = [
           </div>
         </div>
       </div>
+
+      <!-- تواصل واتساب -->
+      <?php if ($assigneeWaUrl !== '' || $reporterWaUrl !== '' || $assigneeId <= 0 || $assigneeWa === ''): ?>
+      <div class="cardx mb-3">
+        <div class="card-header d-flex align-items-center gap-2">
+          <i class="bi bi-whatsapp text-success"></i>
+          <span><?= t('tickets_whatsapp_title') ?></span>
+        </div>
+
+        <div class="cardx-body d-flex flex-column gap-2">
+          <?php if ($assigneeWaUrl !== ''): ?>
+            <a class="btn btn-success btn-soft w-100" href="<?= h($assigneeWaUrl) ?>" target="_blank" rel="noopener">
+              <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_assignee') ?>
+            </a>
+          <?php elseif ($assigneeId <= 0): ?>
+            <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_assignee') ?></div>
+          <?php elseif ($assigneeWa === ''): ?>
+            <div class="td-muted small fw-semibold"><?= t('tickets_whatsapp_hint_no_phone') ?></div>
+          <?php endif; ?>
+
+          <?php if ($reporterWaUrl !== ''): ?>
+            <a class="btn btn-outline-success btn-soft w-100" href="<?= h($reporterWaUrl) ?>" target="_blank" rel="noopener">
+              <i class="bi bi-whatsapp ms-1"></i> <?= t('tickets_whatsapp_reporter') ?>
+            </a>
+          <?php endif; ?>
+        </div>
+      </div>
+      <?php endif; ?>
 
       <!-- تحديث التذكرة -->
       <div class="cardx mb-3">

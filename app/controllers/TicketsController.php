@@ -840,6 +840,17 @@ class TicketsController extends Controller
             $this->ticketModel->attachPlaces([$ticket]);
         }
 
+        // رقم جوال المسؤول لزر واتساب بصفحة البلاغ
+        $assigneePhone = '';
+        if (!empty($ticket->assigned_to)) {
+            try {
+                $assigneeUser = $this->userModel->getUserById((int)$ticket->assigned_to);
+                $assigneePhone = (string)($assigneeUser->phone ?? '');
+            } catch (Throwable $e) {
+                $assigneePhone = '';
+            }
+        }
+
         $this->view('tickets/show', [
             'ticket'      => $ticket,
             'places'      => $ticket->places ?? [],
@@ -847,6 +858,7 @@ class TicketsController extends Controller
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
+            'assignee_phone' => $assigneePhone,
         ]);
     }
 
