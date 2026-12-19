@@ -85,6 +85,19 @@ if (!function_exists('teamLabel')) {
   }
 }
 
+if (!function_exists('ticketPerfDuration')) {
+  function ticketPerfDuration($hours): string {
+    if ($hours === null) return '—';
+    $hours = max(0.0, (float)$hours);
+    if ($hours < 48) {
+      $value = rtrim(rtrim(number_format($hours, 1), '0'), '.');
+      return t('tickets_perf_hours', ['count' => $value === '' ? '0' : $value]);
+    }
+    $value = rtrim(rtrim(number_format($hours / 24, 1), '0'), '.');
+    return t('tickets_perf_days_value', ['count' => $value]);
+  }
+}
+
 // ===== Data =====
 $tickets = $data['tickets'] ?? [];
 if (!is_array($tickets)) $tickets = [];
@@ -104,6 +117,8 @@ $followupCount = (int)($data['followup_count'] ?? 0);
 $urgentF = (string)($filters['urgent'] ?? '');
 $urgentCounts = is_array($data['urgent_counts'] ?? null) ? $data['urgent_counts'] : [];
 $previewUrl = url('tickets/preview');
+$performance = is_array($data['performance'] ?? null) ? $data['performance'] : null;
+$perfDays = (int)($performance['days'] ?? 30) === 7 ? 7 : 30;
 $labsList = is_array($data['labs'] ?? null) ? $data['labs'] : [];
 $roomsList = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
 
@@ -169,6 +184,8 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
     </div>
   </div>
 
+  <?php require __DIR__ . '/_focus_shortcuts.php'; ?>
+
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
   <!-- مركز العاجلة: أعداد ضمن نطاقك، والضغط يفلتر القائمة -->
@@ -191,7 +208,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
          'followup' => '', 'status' => '', 'assigned_to' => '', 'p' => 1])],
     ];
   ?>
-  <div class="tickets-urgent no-print" role="group" aria-label="<?= h(t('tickets_urgent_title')) ?>">
+  <div class="tickets-urgent no-print" data-focus-secondary role="group" aria-label="<?= h(t('tickets_urgent_title')) ?>">
     <span class="tickets-urgent-title"><i class="bi bi-lightning-charge-fill"></i> <?= t('tickets_urgent_title') ?></span>
     <?php foreach ($urgentChips as $chip): ?>
       <a class="tickets-urgent-chip<?= $chip['active'] ? ' is-active' : '' ?><?= $chip['count'] > 0 ? ' has-count' : '' ?>"
@@ -202,8 +219,82 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
     <?php endforeach; ?>
   </div>
 
+  <!-- مقارنة الأداء: الفترة الحالية مقابل اللي قبلها، ضمن نطاقك -->
+  <?php if ($performance !== null): ?>
+    <?php
+      $perfCur = is_array($performance['current'] ?? null) ? $performance['current'] : [];
+      $perfPrev = is_array($performance['previous'] ?? null) ? $performance['previous'] : [];
+      $perfMetrics = [
+        ['label' => t('tickets_perf_opened'), 'icon' => 'bi-plus-circle',
+         'cur' => (int)($perfCur['opened'] ?? 0), 'prev' => (int)($perfPrev['opened'] ?? 0),
+         'curText' => (string)(int)($perfCur['opened'] ?? 0),
+         'prevText' => (string)(int)($perfPrev['opened'] ?? 0), 'good' => 'neutral'],
+        ['label' => t('tickets_perf_closed'), 'icon' => 'bi-check2-circle',
+         'cur' => (int)($perfCur['closed'] ?? 0), 'prev' => (int)($perfPrev['closed'] ?? 0),
+         'curText' => (string)(int)($perfCur['closed'] ?? 0),
+         'prevText' => (string)(int)($perfPrev['closed'] ?? 0), 'good' => 'up'],
+        ['label' => t('tickets_perf_avg'), 'icon' => 'bi-stopwatch',
+         'cur' => $perfCur['avg_hours'] ?? null, 'prev' => $perfPrev['avg_hours'] ?? null,
+         'curText' => ticketPerfDuration($perfCur['avg_hours'] ?? null),
+         'prevText' => ticketPerfDuration($perfPrev['avg_hours'] ?? null), 'good' => 'down'],
+        ['label' => t('tickets_perf_breach'), 'icon' => 'bi-alarm',
+         'cur' => (int)($perfCur['sla_breach'] ?? 0), 'prev' => (int)($perfPrev['sla_breach'] ?? 0),
+         'curText' => (string)(int)($perfCur['sla_breach'] ?? 0),
+         'prevText' => (string)(int)($perfPrev['sla_breach'] ?? 0), 'good' => 'down'],
+      ];
+    ?>
+    <div class="cardx mb-3 no-print tickets-perf" data-focus-secondary>
+      <div class="cardx-body">
+        <div class="tickets-perf-head">
+          <div>
+            <div class="cardx-title mb-0">
+              <i class="bi bi-graph-up-arrow text-primary ms-1"></i> <?= t('tickets_perf_title') ?>
+            </div>
+            <div class="td-muted small"><?= h(t('tickets_perf_subtitle', ['days' => $perfDays])) ?></div>
+          </div>
+          <div class="btn-group" role="group" aria-label="<?= h(t('tickets_perf_title')) ?>">
+            <?php foreach ([7, 30] as $daysOption): ?>
+              <a class="btn btn-sm btn-soft <?= $perfDays === $daysOption ? 'btn-primary' : 'btn-light border' ?>"
+                 href="<?= h(buildTicketsUrl(['perf' => $daysOption])) ?>"
+                 aria-pressed="<?= $perfDays === $daysOption ? 'true' : 'false' ?>">
+                <?= h(t('tickets_perf_days', ['days' => $daysOption])) ?>
+              </a>
+            <?php endforeach; ?>
+          </div>
+        </div>
+        <div class="tickets-perf-grid">
+          <?php foreach ($perfMetrics as $metric): ?>
+            <?php
+              $curVal = $metric['cur']; $prevVal = $metric['prev'];
+              $deltaClass = 'is-neutral'; $deltaText = t('tickets_perf_no_data');
+              if ($curVal !== null && $prevVal !== null) {
+                $diff = (float)$curVal - (float)$prevVal;
+                if (abs($diff) < 0.0001) {
+                  $deltaText = '→ ' . t('tickets_perf_same');
+                } else {
+                  $arrow = $diff > 0 ? '↑' : '↓';
+                  $deltaText = $arrow . ' ' . ((float)$prevVal != 0.0
+                    ? number_format(abs($diff) / abs((float)$prevVal) * 100) . '%'
+                    : '+' . rtrim(rtrim(number_format(abs($diff), 1), '0'), '.'));
+                  if ($metric['good'] === 'up') $deltaClass = $diff > 0 ? 'is-good' : 'is-bad';
+                  if ($metric['good'] === 'down') $deltaClass = $diff < 0 ? 'is-good' : 'is-bad';
+                }
+              }
+            ?>
+            <div class="tickets-perf-item">
+              <div class="tickets-perf-label"><i class="bi <?= h($metric['icon']) ?>"></i> <?= h($metric['label']) ?></div>
+              <div class="tickets-perf-value"><?= h($metric['curText']) ?></div>
+              <div class="tickets-perf-delta <?= h($deltaClass) ?>" dir="auto"><?= h($deltaText) ?></div>
+              <div class="td-muted small"><?= h(t('tickets_perf_previous', ['value' => $metric['prevText']])) ?></div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
+
   <!-- بحث وفلترة -->
-  <div class="cardx mb-3 no-print" data-tour="tickets-filters">
+  <div class="cardx mb-3 no-print" data-tour="tickets-filters" data-focus-secondary>
     <div class="cardx-body">
       <div class="cardx-title">
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('tickets_search_filter') ?>
@@ -212,6 +303,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
       <form method="get" class="filters" data-tickets-filter-form>
         <input type="hidden" name="page" value="tickets/index">
         <input type="hidden" name="p" value="1">
+        <input type="hidden" name="perf" value="<?= $perfDays ?>">
         <?php if ($followupF): ?>
           <input type="hidden" name="followup" value="1">
         <?php endif; ?>
@@ -219,7 +311,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           <input type="hidden" name="urgent" value="<?= h($urgentF) ?>">
         <?php endif; ?>
 
-        <input class="form-control input-soft" name="q" value="<?= h($q) ?>"
+        <input class="form-control input-soft" id="ticketsSearchInput" name="q" value="<?= h($q) ?>"
                placeholder="<?= t('tickets_search_placeholder') ?>">
 
         <select class="form-select select-soft" name="status">

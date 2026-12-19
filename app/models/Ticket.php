@@ -996,6 +996,82 @@ class Ticket
     }
 
     /**
+     * مقارنة أداء البلاغات: الفترة الحالية (آخر 7 أو 30 يوم) مقابل
+     * الفترة اللي قبلها بنفس الطول. تمر بنفس نطاق القائمة بالضبط
+     * (buildRbacScopeSql: مواقع/شخصي + عزل القسم)، فالمحاضر يشوف
+     * بلاغاته بس ومسؤول القسم يشوف قسمه بس.
+     * «انقفل» = محلول أو مغلق بتاريخ إقفاله، ومتوسط المعالجة من
+     * الإنشاء للإقفال، وتجاوز SLA = انقفل بعد ساعات أولويته.
+     */
+    public function performanceComparison(int $days = 30): array
+    {
+        $days = $days === 7 ? 7 : 30;
+        $empty = ['opened' => 0, 'closed' => 0, 'avg_hours' => null, 'sla_breach' => 0];
+        $out = ['days' => $days, 'current' => $empty, 'previous' => $empty];
+        $binds = [];
+        $scope = $this->buildRbacScopeSql($binds, 'rb_perf');
+        $closedStatus = "LOWER(COALESCE(t.status, '')) IN ('closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول')";
+        $closedAt = "COALESCE(t.closed_at, t.updated_at, t.created_at)";
+        // $days من قائمة بيضاء (7/30) وساعات SLA أعداد صحيحة مقيدة،
+        // فتضمينها بالنص آمن ويتفادى تكرار أسماء الربط بالتجميعات.
+        $hours = function (string $priority, int $fallback): int {
+            return function_exists('slaHoursForPriority')
+                ? max(1, min(2160, slaHoursForPriority($priority))) : $fallback;
+        };
+        $slaHours = "(CASE"
+            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة') THEN " . $hours('Critical', 4)
+            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('high', 'عالية') THEN " . $hours('High', 24)
+            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('medium', 'normal', 'متوسطة') THEN " . $hours('Medium', 72)
+            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('low', 'منخفضة', 'منخفض') THEN " . $hours('Low', 168)
+            . " ELSE " . $hours('', 72) . " END)";
+        $period = function (string $column, int $fromDays, int $toDays): string {
+            // [الآن-fromDays ، الآن-toDays)
+            $upper = $toDays > 0
+                ? " AND {$column} < DATE_SUB(NOW(), INTERVAL {$toDays} DAY)" : '';
+            return "({$column} >= DATE_SUB(NOW(), INTERVAL {$fromDays} DAY){$upper})";
+        };
+        $curOpened = $period('t.created_at', $days, 0);
+        $prevOpened = $period('t.created_at', $days * 2, $days);
+        $curClosed = "({$closedStatus} AND " . $period($closedAt, $days, 0) . ')';
+        $prevClosed = "({$closedStatus} AND " . $period($closedAt, $days * 2, $days) . ')';
+        $breach = "(TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) > ({$slaHours}) * 3600)";
+        try {
+            $this->db->query("SELECT"
+                . " SUM(CASE WHEN {$curOpened} THEN 1 ELSE 0 END) AS cur_opened,"
+                . " SUM(CASE WHEN {$prevOpened} THEN 1 ELSE 0 END) AS prev_opened,"
+                . " SUM(CASE WHEN {$curClosed} THEN 1 ELSE 0 END) AS cur_closed,"
+                . " SUM(CASE WHEN {$prevClosed} THEN 1 ELSE 0 END) AS prev_closed,"
+                . " AVG(CASE WHEN {$curClosed} THEN TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) / 3600 END) AS cur_avg_hours,"
+                . " AVG(CASE WHEN {$prevClosed} THEN TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) / 3600 END) AS prev_avg_hours,"
+                . " SUM(CASE WHEN {$curClosed} AND {$breach} THEN 1 ELSE 0 END) AS cur_breach,"
+                . " SUM(CASE WHEN {$prevClosed} AND {$breach} THEN 1 ELSE 0 END) AS prev_breach"
+                . " FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id"
+                . " WHERE 1=1 {$scope}");
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $row = $this->db->single();
+            if ($row) {
+                $out['current'] = [
+                    'opened' => (int)($row->cur_opened ?? 0),
+                    'closed' => (int)($row->cur_closed ?? 0),
+                    'avg_hours' => isset($row->cur_avg_hours) && $row->cur_avg_hours !== null
+                        ? max(0.0, (float)$row->cur_avg_hours) : null,
+                    'sla_breach' => (int)($row->cur_breach ?? 0),
+                ];
+                $out['previous'] = [
+                    'opened' => (int)($row->prev_opened ?? 0),
+                    'closed' => (int)($row->prev_closed ?? 0),
+                    'avg_hours' => isset($row->prev_avg_hours) && $row->prev_avg_hours !== null
+                        ? max(0.0, (float)$row->prev_avg_hours) : null,
+                    'sla_breach' => (int)($row->prev_breach ?? 0),
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::performanceComparison] ' . $e->getMessage());
+        }
+        return $out;
+    }
+
+    /**
      * مؤشر اكتمال البلاغ: وش ناقصه من مسؤول/مكان/وصف/صورة.
      * الصورة تُحسب من المرفقات الظاهرة (attachments_count يستثني
      * الداخلية)، فما يتسرب وجود مرفق داخلي لغير الطاقم.
