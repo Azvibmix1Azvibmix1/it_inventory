@@ -13,6 +13,9 @@ $places      = is_array($data['places'] ?? null) ? $data['places'] : [];
 $updates     = is_array($data['updates'] ?? null) ? $data['updates'] : [];
 $attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [];
 $reporterName = trim((string)($data['reporter_name'] ?? ''));
+// جوال/بريد/تواصل المبلّغ للطاقم بس؛ الكنترولر يحجبها أصلاً
+// عن غيرهم، وهذي بوابة عرض ثانية بالورقة نفسها
+$canSeeReporterContact = !empty($data['can_see_reporter_contact']);
 
 $lang = function_exists('currentLang') ? currentLang() : 'ar';
 $dir  = function_exists('langDir') ? langDir() : 'rtl';
@@ -34,6 +37,16 @@ $priorityLabels = [
     'Low'      => t('tickets_priority_low'),
 ];
 $statusRaw   = trim((string)($ticket->status ?? ''));
+$statusLegacyMap = [
+    'مفتوح' => 'Open', 'مفتوحة' => 'Open', 'جديدة' => 'Open',
+    'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
+    'جاري الشغل عليها' => 'In Progress', 'جاري العمل' => 'In Progress',
+    'تم الحل' => 'Resolved', 'انحل' => 'Resolved', 'محلولة' => 'Resolved',
+    'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
+    'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+    'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+];
+$statusRaw = $statusLegacyMap[mb_strtolower($statusRaw)] ?? $statusRaw;
 $priorityRaw = trim((string)($ticket->priority ?? ''));
 $statusLabel   = $statusLabels[$statusRaw] ?? ($statusRaw !== '' ? $statusRaw : '—');
 $priorityLabel = $priorityLabels[$priorityRaw] ?? ($priorityRaw !== '' ? $priorityRaw : '—');
@@ -51,11 +64,17 @@ $fmtDt = function ($v): string {
 
 // المُبلّغ: الاسم من المستفيدين (بلاغات الباركود) أو صاحب الحساب،
 // والجوال/الواتساب والبريد من حقول التذكرة نفسها
-$reporterEmail = trim((string)($ticket->reporter_email ?? ''));
-$reporterPhone = trim((string)($ticket->reporter_phone ?? ''));
-$contactInfo   = trim((string)($ticket->contact_info ?? ''));
-if ($reporterName === '' && $reporterEmail === '') {
-    $reporterName = trim((string)($ticket->user_name ?? ''));
+$reporterEmail = $canSeeReporterContact ? trim((string)($ticket->reporter_email ?? '')) : '';
+$reporterPhone = $canSeeReporterContact ? trim((string)($ticket->reporter_phone ?? '')) : '';
+$contactInfo   = $canSeeReporterContact ? trim((string)($ticket->contact_info ?? '')) : '';
+if ($reporterName === '') {
+    $candidateName = trim((string)($ticket->user_name ?? ''));
+    // الاسم ما يكون بريداً/جوالاً لغير الطاقم أبداً
+    $reporterName = ($candidateName !== '' && !str_contains($candidateName, '@')
+        && preg_match('/^[+0-9][0-9\s\-()]{6,}$/', $candidateName) !== 1)
+        ? $candidateName
+        : ($canSeeReporterContact && $candidateName !== ''
+            ? $candidateName : t('tickets_activity_reporter'));
 }
 $requestedFor = trim((string)($ticket->requested_for_name ?? ''));
 $assignee = trim((string)($ticket->assigned_to_name ?? ''));
@@ -263,9 +282,9 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
         <th><?= h(t('tickets_reporter')) ?></th>
         <td><?= h($reporterName !== '' ? $reporterName : '—') ?></td>
         <th><?= h(t('tickets_reporter_phone')) ?></th>
-        <td><?php if ($reporterPhone !== ''): ?><span dir="ltr"><?= h($reporterPhone) ?></span><?php else: ?>—<?php endif; ?></td>
+        <td><?php if ($canSeeReporterContact && $reporterPhone !== ''): ?><span dir="ltr"><?= h($reporterPhone) ?></span><?php else: ?>—<?php endif; ?></td>
       </tr>
-      <?php if ($reporterEmail !== '' || ($contactInfo !== '' && $contactInfo !== $reporterPhone && $contactInfo !== $reporterEmail)): ?>
+      <?php if ($canSeeReporterContact && ($reporterEmail !== '' || ($contactInfo !== '' && $contactInfo !== $reporterPhone && $contactInfo !== $reporterEmail))): ?>
       <tr>
         <th><?= h(t('tickets_reporter_email')) ?></th>
         <td><?php if ($reporterEmail !== ''): ?><span dir="ltr"><?= h($reporterEmail) ?></span><?php else: ?>—<?php endif; ?></td>
@@ -327,6 +346,7 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
       <?php foreach ($latestUpdates as $u): ?>
         <?php
           $uStatusRaw = trim((string)($u->new_status ?? ($u->status ?? '')));
+          $uStatusRaw = $statusLegacyMap[mb_strtolower($uStatusRaw)] ?? $uStatusRaw;
           $uStatus = $statusLabels[$uStatusRaw] ?? $uStatusRaw;
           $uWho = trim((string)($u->user_name ?? ''));
           $uComment = trim((string)($u->comment ?? ''));

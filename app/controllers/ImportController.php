@@ -13,6 +13,8 @@ class ImportController extends Controller
     private $assetModel;
     private $locationModel;
     private $parseError = '';
+    /** أوراق مخفية تخطاها القارئ بآخر ملف (لا تُستورد) */
+    private $hiddenSheetsSkipped = 0;
     /** بنية أوراق الملف الأخير المقروء: [['name'=>..., 'headers'=>[...]], ...] لكشف ملفات المعامل */
     private $sheetMeta = [];
 
@@ -263,9 +265,12 @@ class ImportController extends Controller
         }
 
         $rawRows = $this->parseSpreadsheetFile($tmpPath, $ext);
-        if (count($rawRows) < 2) {
+        if ($this->parseError === 'truncated' || count($rawRows) < 2) {
             $msgKey = 'msg_import_empty_file';
-            if ($this->parseError === 'xls_needs_vendor') {
+            if ($this->parseError === 'truncated') {
+                // ملف أكبر من حدود القراءة: رفض واضح بدل استيراد جزئي صامت
+                $msgKey = 'msg_xlsx_truncated';
+            } elseif ($this->parseError === 'xls_needs_vendor') {
                 $msgKey = 'msg_import_xls_needs_vendor';
             } elseif ($this->parseError === 'needs_zip') {
                 $msgKey = 'msg_xlsx_needs_zip';
@@ -295,6 +300,10 @@ class ImportController extends Controller
             array_values((array)$r)
         ), $rawRows);
 
+        if ($this->hiddenSheetsSkipped > 0) {
+            flash('import_msg', t('msg_xlsx_hidden_sheets_skipped',
+                ['count' => $this->hiddenSheetsSkipped]), 'alert alert-warning');
+        }
         $headersRaw = array_map(fn($h) => trim((string)$h), (array)$rawRows[0]);
         $labDetect  = $this->detectLabFile($headersRaw);
         $signature  = $this->headerSignature($headersRaw);
@@ -361,13 +370,20 @@ class ImportController extends Controller
         $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
         $locById      = [];
         $locByName    = [];
+        $locNameAmbiguous = [];
         foreach ($locationsAll as $l) {
             $lid = (int)$l->id;
             $ar  = mb_strtolower(trim((string)($l->name_ar ?? '')));
             $en  = mb_strtolower(trim((string)($l->name_en ?? ($l->name ?? ''))));
             $locById[$lid] = (string)($l->name_ar ?? $l->name_en ?? "موقع #{$lid}");
-            if ($ar !== '') $locByName[$ar] = $lid;
-            if ($en !== '') $locByName[$en] = $lid;
+            foreach (array_unique(array_filter([$ar, $en])) as $nameKey) {
+                // اسم موقع مكرر لأكثر من موقع: لا نخمن أيهم المقصود
+                if (isset($locByName[$nameKey]) && $locByName[$nameKey] !== $lid) {
+                    $locNameAmbiguous[$nameKey] = true;
+                } else {
+                    $locByName[$nameKey] = $lid;
+                }
+            }
         }
 
         // جلب الأرقام التسلسلية والماك الموجودة مسبقاً في قاعدة البيانات
@@ -432,17 +448,20 @@ class ImportController extends Controller
 
             $mac = strtoupper(str_replace([' ', ':'], ['', '-'], $rawMac));
 
-            // تحديد الموقع
+            // تحديد الموقع: موقع مكتوب بالملف ومو موجود/ملتبس = خطأ صف،
+            // ولا يُستبدل بالموقع الافتراضي بصمت (الافتراضي للفارغ بس)
             $resolvedLocId = 0;
+            $locUnknown = false;
             if ($locInput !== '') {
                 if (ctype_digit($locInput) && isset($locById[(int)$locInput])) {
                     $resolvedLocId = (int)$locInput;
-                } else {
+                } elseif (!isset($locNameAmbiguous[mb_strtolower($locInput)])) {
                     $resolvedLocId = $locByName[mb_strtolower($locInput)] ?? 0;
                 }
+                $locUnknown = $resolvedLocId <= 0;
             }
             $locFromFile = $resolvedLocId > 0;
-            if ($resolvedLocId <= 0 && $defaultLoc > 0) {
+            if (!$locUnknown && $resolvedLocId <= 0 && $defaultLoc > 0) {
                 $resolvedLocId = $defaultLoc;
             }
             $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'مو محدد';
@@ -452,7 +471,9 @@ class ImportController extends Controller
             if ($type === '') {
                 $issues[] = t('msg_import_issue_type_required');
             }
-            if ($resolvedLocId <= 0) {
+            if ($locUnknown) {
+                $issues[] = t('msg_import_issue_location_unknown', ['location' => $locInput]);
+            } elseif ($resolvedLocId <= 0) {
                 $issues[] = t('msg_import_issue_location_missing');
             } elseif (is_array($cleanAllowedLocs) && !in_array($resolvedLocId, $cleanAllowedLocs, true)) {
                 $issues[] = t('msg_import_issue_location_scope');
@@ -499,6 +520,8 @@ class ImportController extends Controller
                 'location_id'     => $resolvedLocId,
                 'location_name'   => $resolvedLocName,
                 'location_from_file'    => $locFromFile,
+                'location_unknown'      => $locUnknown,
+                'location_input'        => $locInput,
                 'location_from_default' => !$locFromFile && $resolvedLocId > 0,
                 'status'          => $status,
                 'purchase_date'   => $pDate,
@@ -561,15 +584,92 @@ class ImportController extends Controller
         $inserted = 0;
         $specCache = [];
 
+        // إعادة فحص وقت الاعتماد: المعاينة قد تكون قديمة، فجهاز أُدخل
+        // بعدها بنفس السيريال/الماك أو موقع حُذف لا يدخل مكرراً بصمت.
+        // Asset::add يفتح معاملة لكل صف على نفس الاتصال، فلا معاملة
+        // شاملة هنا؛ البديل تقرير صف-بصف: الفاشل يبقى بالمعاينة بسبب
+        // واضح والرسالة تقول كم دخل وكم ما دخل، مو «نجاح» جزئي صامت.
+        $existingSerials = [];
+        $existingMacs = [];
+        try {
+            $this->db->query("SELECT serial_no, mac_address FROM assets");
+            foreach ($this->db->resultSet() ?: [] as $ex) {
+                $sv = mb_strtolower(trim((string)($ex->serial_no ?? '')));
+                $mv = strtoupper(str_replace([' ', ':'], ['', '-'],
+                    trim((string)($ex->mac_address ?? ''))));
+                if ($sv !== '') $existingSerials[$sv] = true;
+                if ($mv !== '') $existingMacs[$mv] = true;
+            }
+        } catch (Throwable $e) {
+            flash('import_msg', t('msg_import_commit_recheck_failed'), 'alert alert-danger');
+            redirect(url('import/assets'));
+            return;
+        }
+        $knownLocIds = [];
+        foreach ((method_exists($this->locationModel, 'getAll')
+            ? ($this->locationModel->getAll() ?: []) : []) as $l) {
+            $knownLocIds[(int)($l->id ?? 0)] = true;
+        }
+
+        $remaining = [];   // صفوف ما دخلت: تبقى بالمعاينة بأسبابها
+        $failed = 0;       // كانت صالحة بالمعاينة وما دخلت وقت الاعتماد
+        $skippedInvalid = 0;
+        $seenSerials = [];
+        $seenMacs = [];
+
         foreach ($preview['rows'] as $row) {
             if (empty($row['is_valid'])) {
+                $skippedInvalid++;
+                $remaining[] = $row;
                 continue;
             }
 
-            $locId = (int)$row['location_id'];
-            if (is_array($cleanAllowedLocs) && !in_array($locId, $cleanAllowedLocs, true)) {
+            $fail = static function (string $issue) use (&$row, &$remaining, &$failed): void {
+                $row['is_valid'] = false;
+                $row['issues'] = array_values(array_unique(array_merge(
+                    (array)($row['issues'] ?? []), [$issue])));
+                $remaining[] = $row;
+                $failed++;
+            };
+
+            $locId = (int)($row['location_id'] ?? 0);
+            if (!empty($row['location_unknown']) || $locId <= 0 || !isset($knownLocIds[$locId])) {
+                $fail(t('msg_import_issue_location_missing'));
                 continue;
             }
+            if (is_array($cleanAllowedLocs) && !in_array($locId, $cleanAllowedLocs, true)) {
+                $fail(t('msg_import_issue_location_scope'));
+                continue;
+            }
+            if (trim((string)($row['type'] ?? '')) === '') {
+                $fail(t('msg_import_issue_type_required'));
+                continue;
+            }
+            $serialKey = mb_strtolower(trim((string)($row['serial_no'] ?? '')));
+            if ($serialKey !== '' && isset($existingSerials[$serialKey])) {
+                $fail(t('msg_import_issue_serial_exists'));
+                continue;
+            }
+            if ($serialKey !== '' && isset($seenSerials[$serialKey])) {
+                $fail(t('msg_import_issue_serial_duplicate_file'));
+                continue;
+            }
+            $macKey = strtoupper(str_replace([' ', ':'], ['', '-'],
+                trim((string)($row['mac_address'] ?? ''))));
+            if ($macKey !== '' && !preg_match('/^([0-9A-F]{2}-){5}[0-9A-F]{2}$/', $macKey)) {
+                $fail(t('msg_import_issue_mac_format'));
+                continue;
+            }
+            if ($macKey !== '' && isset($existingMacs[$macKey])) {
+                $fail(t('msg_import_issue_mac_exists'));
+                continue;
+            }
+            if ($macKey !== '' && isset($seenMacs[$macKey])) {
+                $fail(t('msg_import_issue_mac_duplicate_file'));
+                continue;
+            }
+            if ($serialKey !== '') $seenSerials[$serialKey] = true;
+            if ($macKey !== '') $seenMacs[$macKey] = true;
 
             // كتالوج المواصفات من الماركة/الموديل/النوع + مواصفات الصف (محمي بالكامل)
             $specVals = [];
@@ -628,16 +728,20 @@ class ImportController extends Controller
                 $newId = $this->assetModel->add($payload);
                 if ($newId) {
                     $inserted++;
+                    if ($serialKey !== '') $existingSerials[$serialKey] = true;
+                    if ($macKey !== '') $existingMacs[$macKey] = true;
                     if (!is_bool($newId) && is_numeric($newId)) {
                         $this->applyAssetSpecs((int)$newId, $payload);
                     }
+                } else {
+                    $fail(t('msg_import_issue_insert_failed'));
                 }
             } catch (Throwable $e) {
-                // تخطي أي صف تعذر إدخاله والاستمرار
+                error_log('[ImportController::commit] row '
+                    . (int)($row['row_num'] ?? 0) . ': ' . $e->getMessage());
+                $fail(t('msg_import_issue_insert_failed'));
             }
         }
-
-        unset($_SESSION['import_assets_preview']);
 
         if ($inserted > 0 && class_exists('ActionLog')) {
             ActionLog::record([
@@ -645,12 +749,31 @@ class ImportController extends Controller
                 'action_type' => 'create',
                 'item_id'     => 0,
                 'item_name'   => 'استيراد أجهزة من Excel',
-                'note'        => "استوردنا ({$inserted}) جهاز دفعة وحدة من الملف: " . ($preview['file_name'] ?? ''),
+                'note'        => "استوردنا ({$inserted}) جهاز دفعة وحدة من الملف: " . ($preview['file_name'] ?? '')
+                    . ($failed > 0 ? " — وما دخل {$failed} صف وقت الاعتماد" : '')
+                    . ($skippedInvalid > 0 ? " — وتخطينا {$skippedInvalid} صف فيه أخطاء بالمعاينة" : ''),
             ]);
         }
 
-        flash('import_msg', t('msg_import_done', ['count' => $inserted]), 'alert alert-success');
-        redirect(url('assets/index'));
+        if ($remaining === []) {
+            unset($_SESSION['import_assets_preview']);
+            flash('import_msg', t('msg_import_done', ['count' => $inserted]), 'alert alert-success');
+            redirect(url('assets/index'));
+            return;
+        }
+
+        // ما دخل الكل: الصفوف الباقية تبقى بالمعاينة بأسبابها، والرسالة
+        // بالأعداد كاملة بدل نجاح جزئي يبان كأنه نجاح تام
+        $preview['rows'] = $remaining;
+        $preview['valid_count'] = 0;
+        $preview['error_count'] = count($remaining);
+        $_SESSION['import_assets_preview'] = $preview;
+        flash('import_msg', t('msg_import_done_partial', [
+            'count'   => $inserted,
+            'failed'  => $failed,
+            'skipped' => $skippedInvalid,
+        ]), $inserted > 0 ? 'alert alert-warning' : 'alert alert-danger');
+        redirect(url('import/assets'));
     }
 
     /**
@@ -701,7 +824,8 @@ class ImportController extends Controller
             $fromFile = array_key_exists('location_from_file', $row)
                 ? !empty($row['location_from_file'])
                 : (int)($row['location_id'] ?? 0) > 0;
-            if (!$fromFile) {
+            // موقع مكتوب ومو معروف: الافتراضي ما يصلحه ولا يخفي الخطأ
+            if (!$fromFile && empty($row['location_unknown'])) {
                 $issues = array_values(array_diff((array)($row['issues'] ?? []), $locIssues));
                 if ($locId > 0) {
                     $row['location_id'] = $locId;
@@ -1035,6 +1159,7 @@ class ImportController extends Controller
     {
         $this->parseError = '';
         $this->sheetMeta  = [];
+        $this->hiddenSheetsSkipped = 0;
 
         if (in_array($ext, ['xlsx', 'xls'], true)) {
             // استخدام PhpSpreadsheet إن وجدت لملفات xlsx / xls
@@ -1044,9 +1169,27 @@ class ImportController extends Controller
                 if (class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
                     try {
                         $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
-                        $sheet       = $spreadsheet->getActiveSheet();
-                        // بنية كل الأوراق لكشف ملفات المعامل متعددة الأوراق
+                        // الأوراق المخفية لا تُستورد: النشطة إن ظهرت، وإلا أول ظاهرة
+                        $sheet = $spreadsheet->getActiveSheet();
+                        if ($sheet->getSheetState() !== \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet::SHEETSTATE_VISIBLE) {
+                            $sheet = null;
+                            foreach ($spreadsheet->getAllSheets() as $candidate) {
+                                if ($candidate->getSheetState() === \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet::SHEETSTATE_VISIBLE) {
+                                    $sheet = $candidate;
+                                    break;
+                                }
+                            }
+                            if ($sheet === null) {
+                                $this->parseError = 'unreadable';
+                                return [];
+                            }
+                        }
+                        // بنية كل الأوراق الظاهرة لكشف ملفات المعامل متعددة الأوراق
                         foreach ($spreadsheet->getAllSheets() as $sh) {
+                            if ($sh->getSheetState() !== \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet::SHEETSTATE_VISIBLE) {
+                                $this->hiddenSheetsSkipped++;
+                                continue;
+                            }
                             $head = [];
                             foreach ((array)$sh->rangeToArray('A1:AD5', null, true, false) as $r) {
                                 if (count(array_filter((array)$r, fn($v) => trim((string)$v) !== '')) > 0) {
@@ -1154,6 +1297,14 @@ class ImportController extends Controller
         }
         if (method_exists('XlsxReader', 'readWorkbook')) {
             $wb = XlsxReader::readWorkbook($path);
+            if (method_exists('XlsxReader', 'hiddenSheetsSkipped')) {
+                $this->hiddenSheetsSkipped = XlsxReader::hiddenSheetsSkipped();
+            }
+            if (method_exists('XlsxReader', 'lastError')
+                && XlsxReader::lastError() === 'truncated') {
+                $this->parseError = 'truncated';
+                return [];
+            }
             if (($wb['sheets'] ?? []) === [] && method_exists('XlsxReader', 'lastError')
                 && in_array(XlsxReader::lastError(), ['needs_zip', 'no_simplexml'], true)) {
                 $this->parseError = 'needs_zip';

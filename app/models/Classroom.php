@@ -727,6 +727,28 @@ class Classroom
             if (!empty($d['spec_unlinked'])) {
                 return ['spec_id' => null, 'spec_unlinked' => 1];
             }
+            // اسم نوع صريح من عمود التصدير: مطابقة تامة فريدة بالاسم،
+            // فالربط يرجع حتى لو الماركة/الموديل مختلف عن اسم النوع.
+            // اسم غير موجود أو مكرر بالكتالوج: بلا ربط جديد (والموجود
+            // على العنصر يبقى عند التحديث)، ولا نخمن.
+            $specName = trim((string)($d['spec_name'] ?? ''));
+            if ($specName !== '') {
+                $normName = static function ($v): string {
+                    $v = mb_strtolower(trim((string)$v));
+                    $v = preg_replace('/\s+/u', ' ', $v) ?? $v;
+                    return trim($v, " \t\n\r\0\x0B-_/.,;|");
+                };
+                $key = $normName($specName);
+                if ($key !== '') {
+                    $this->db->query("SELECT id, name FROM device_specs");
+                    $matches = [];
+                    foreach ($this->db->resultSet() ?: [] as $sp) {
+                        if ($normName($sp->name ?? '') === $key) $matches[] = (int)$sp->id;
+                    }
+                    return ['spec_id' => count($matches) === 1 ? $matches[0] : null,
+                            'spec_unlinked' => 0];
+                }
+            }
             $brand = trim((string)($d['brand_model'] ?? ''));
             if ($brand === '') return ['spec_id' => null, 'spec_unlinked' => 0];
             $norm = static function ($v): string {
@@ -947,10 +969,14 @@ class Classroom
             return [];
         }
         try {
+            // ملاحظات القاعة نفسها (c.notes) واسم النوع المرتبط: بدونهما
+            // التصدير يفقد ملاحظات القاعة وربط العنصر بنوعه عند إعادة الاستيراد
             $sql = "SELECT c.id AS classroom_id, c.campus, c.building, c.name AS classroom_name,
-                           c.capacity, c.location_id, i.*
+                           c.capacity, c.location_id, c.notes AS classroom_notes,
+                           ds.name AS spec_name, i.*
                     FROM classrooms c
-                    LEFT JOIN classroom_items i ON i.classroom_id = c.id";
+                    LEFT JOIN classroom_items i ON i.classroom_id = c.id
+                    LEFT JOIN device_specs ds ON ds.id = i.spec_id";
             $params = [];
             if ($allowedLocs !== null) {
                 $placeholders = [];
@@ -961,11 +987,25 @@ class Classroom
                 $sql .= " WHERE c.location_id IN (" . implode(',', $placeholders) . ")";
             }
             $sql .= " ORDER BY c.campus ASC, c.building ASC, c.name ASC, i.id ASC";
-            $this->db->query($sql);
-            foreach ($params as $k => $v) {
-                $this->db->bind($k, $v);
+            try {
+                $this->db->query($sql);
+                foreach ($params as $k => $v) {
+                    $this->db->bind($k, $v);
+                }
+                return $this->db->resultSet() ?: [];
+            } catch (Throwable $e) {
+                // كتالوج الأنواع غير موجود بهذه النسخة: نفس الصفوف بدون اسم النوع
+                $fallback = str_replace(
+                    ['ds.name AS spec_name, ', "LEFT JOIN device_specs ds ON ds.id = i.spec_id"],
+                    ['NULL AS spec_name, ', ''],
+                    $sql
+                );
+                $this->db->query($fallback);
+                foreach ($params as $k => $v) {
+                    $this->db->bind($k, $v);
+                }
+                return $this->db->resultSet() ?: [];
             }
-            return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[Classroom::getAllItemsWithClassroom] ' . $e->getMessage());
             return [];

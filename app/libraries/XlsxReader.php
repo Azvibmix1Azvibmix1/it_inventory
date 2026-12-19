@@ -10,12 +10,53 @@
  */
 class XlsxReader
 {
-    /** آخر سبب فشل: '' أو corrupt أو needs_zip أو no_simplexml */
+    /** آخر سبب فشل: '' أو corrupt أو needs_zip أو no_simplexml أو truncated */
     private static string $lastError = '';
+
+    /**
+     * تحذيرات آخر قراءة (أكواد): truncated_rows / truncated_columns /
+     * truncated_shared_strings / part_too_large / hidden_sheets_skipped.
+     * أي قطع (truncation) يعني lastError='truncated' ولا تُرجع أوراق
+     * جزئية أبداً، حتى لا يستورد المستدعي نصف ملف بصمت.
+     * @var array<int,string>
+     */
+    private static array $lastWarnings = [];
+
+    /** عدد الأوراق المخفية المتخطاة بآخر قراءة */
+    private static int $hiddenSkipped = 0;
+
+    // حدود أمان مرفوعة عن السابق (5100 صف / 40 عمود / 100 ألف نص):
+    // ملف الرفع نفسه محدود بـ10MB عند المستوردين، وجزء XML بـ20MB،
+    // فهذه الحدود ضد ملفات مصممة للإنهاك لا ضد ملفات حصر حقيقية.
+    private const MAX_ROWS = 20000;
+    private const MAX_COL = 127; // العمود رقم 128 (index صفري)
+    private const MAX_SHARED_STRINGS = 500000;
+    private const MAX_PART_BYTES = 20 * 1024 * 1024;
 
     public static function lastError(): string
     {
         return self::$lastError;
+    }
+
+    /** @return array<int,string> أكواد تحذيرات آخر قراءة */
+    public static function lastWarnings(): array
+    {
+        return self::$lastWarnings;
+    }
+
+    public static function hiddenSheetsSkipped(): int
+    {
+        return self::$hiddenSkipped;
+    }
+
+    private static function warn(string $code): void
+    {
+        if (!in_array($code, self::$lastWarnings, true)) {
+            self::$lastWarnings[] = $code;
+        }
+        if (str_starts_with($code, 'truncated_') || $code === 'part_too_large') {
+            self::$lastError = 'truncated';
+        }
     }
 
     /** @return array<string,array<int,array<int,string>>> اسم الورقة => صفوفها */
@@ -47,6 +88,8 @@ class XlsxReader
     private static function read(string $path, bool $all): array
     {
         self::$lastError = '';
+        self::$lastWarnings = [];
+        self::$hiddenSkipped = 0;
         $empty = ['sheets' => [], 'active_index' => 0, 'active_name' => ''];
         if (!class_exists('SimpleXMLElement')) {
             self::$lastError = 'no_simplexml';
@@ -74,8 +117,31 @@ class XlsxReader
             $sheetEls = self::xlsxQuery($workbook, '//m:sheets/m:sheet');
             if ($sheetEls === []) return $empty;
             $activeTab = min($activeTab, count($sheetEls) - 1);
+            // الأوراق المخفية (hidden/veryHidden) لا تُستورد أبداً:
+            // غالباً قوائم/حسابات داخلية، واستيرادها يزرع بيانات وهمية.
+            $visible = [];
+            foreach ($sheetEls as $i => $el) {
+                $state = strtolower(trim((string)($el['state'] ?? 'visible')));
+                if ($state === 'hidden' || $state === 'veryhidden') {
+                    self::$hiddenSkipped++;
+                    continue;
+                }
+                $visible[$i] = $el;
+            }
+            if (self::$hiddenSkipped > 0) {
+                self::warn('hidden_sheets_skipped');
+            }
+            if ($visible === []) {
+                self::$lastError = 'corrupt';
+                return $empty;
+            }
             if (!$all) {
-                $sheetEls = [$sheetEls[$activeTab]];
+                // الورقة النشطة إن كانت ظاهرة، وإلا أول ورقة ظاهرة
+                $pick = isset($visible[$activeTab]) ? $activeTab : array_key_first($visible);
+                $sheetEls = [$pick => $visible[$pick]];
+                $activeTab = $pick;
+            } else {
+                $sheetEls = $visible;
             }
             $relsMap = [];
             $rels = self::xlsxXml($pkg, 'xl/_rels/workbook.xml.rels');
@@ -91,10 +157,15 @@ class XlsxReader
             $sharedXml = self::xlsxXml($pkg, 'xl/sharedStrings.xml');
             if ($sharedXml !== null) {
                 foreach (self::xlsxQuery($sharedXml, '//m:si') as $si) {
+                    if (count($shared) >= self::MAX_SHARED_STRINGS) {
+                        self::warn('truncated_shared_strings');
+                        break;
+                    }
                     $shared[] = self::xlsxText($si);
-                    if (count($shared) >= 100000) break;
                 }
             }
+            // نصوص مشتركة أضخم من الحد: خلاياها كانت ستفرغ بصمت
+            if (self::$lastError === 'truncated') return $empty;
             $dateStyles = self::xlsxDateStyles($pkg);
             $out = [];
             $activeName = '';
@@ -121,11 +192,20 @@ class XlsxReader
                 foreach (self::xlsxQuery($sheet, '//m:sheetData/m:row') as $rowEl) {
                     $rowNum = (int)($rowEl['r'] ?? (count($rows) + 1));
                     if ($rowNum < 1) continue;
-                    if ($rowNum > 5100) break;
+                    if ($rowNum > self::MAX_ROWS) {
+                        // لا break صامت: صفوف لاحقة قد تكون أبكر ترتيباً،
+                        // والقطع خطأ صريح يوقف الاستيراد كله تحت
+                        self::warn('truncated_rows');
+                        continue;
+                    }
                     $cells = [];
                     foreach (self::xlsxQuery($rowEl, 'm:c') as $c) {
                         $col = self::xlsxColIndex((string)($c['r'] ?? ''));
-                        if ($col < 0 || $col > 40) continue;
+                        if ($col > self::MAX_COL) {
+                            self::warn('truncated_columns');
+                            continue;
+                        }
+                        if ($col < 0) continue;
                         $cells[$col] = self::xlsxCellValue($c, $shared, $dateStyles, $date1904);
                     }
                     if ($cells === []) { $rows[$rowNum] = []; continue; }
@@ -143,8 +223,16 @@ class XlsxReader
                 $out[$key] = $rows;
                 if (($all && $idx === $activeTab) || (!$all && $activeName === '')) $activeName = $key;
             }
+            if (self::$lastError === 'truncated') {
+                // لا أوراق جزئية: المستدعي يرى خطأ واضحاً بدل نصف ملف
+                return $empty;
+            }
             if ($out !== []) {
                 self::$lastError = '';
+                if ($activeName === '') {
+                    // النشطة كانت مخفية: أول ورقة ظاهرة هي الفعالة
+                    $activeName = (string)array_key_first($out);
+                }
             } elseif (self::$lastError === '') {
                 self::$lastError = 'corrupt';
             }
@@ -213,7 +301,12 @@ class XlsxReader
                 return null;
             }
             $stat = $pkg['zip']->statIndex($idx);
-            if ($stat === false || (int)($stat['size'] ?? 0) > 20 * 1024 * 1024) {
+            if ($stat === false) {
+                return null;
+            }
+            if ((int)($stat['size'] ?? 0) > self::MAX_PART_BYTES) {
+                // جزء ضخم (ورقة/نصوص مشتركة) لا يُتخطى بصمت فيفرغ خلايا
+                self::warn('part_too_large');
                 return null;
             }
             $data = $pkg['zip']->getFromIndex($idx);
@@ -228,7 +321,8 @@ class XlsxReader
         if ($meta === null || !is_string($pkg['bytes'] ?? null)) {
             return null;
         }
-        if ((int)$meta['uncomp'] > 20 * 1024 * 1024) {
+        if ((int)$meta['uncomp'] > self::MAX_PART_BYTES) {
+            self::warn('part_too_large');
             return null;
         }
         return self::extractEntry($pkg['bytes'], $meta);
@@ -639,7 +733,12 @@ class XlsxReader
 
         switch ($type) {
             case 's':
-                return $shared[(int)$v] ?? '';
+                if (!isset($shared[(int)$v])) {
+                    // مرجع لنص مشترك غير موجود/مقطوع: لا نفرغ الخلية بصمت
+                    self::warn('truncated_shared_strings');
+                    return '';
+                }
+                return $shared[(int)$v];
             case 'str':
                 return $v;
             case 'b':

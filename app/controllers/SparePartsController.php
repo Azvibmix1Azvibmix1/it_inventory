@@ -153,9 +153,49 @@ class SparePartsController extends Controller
         'name' => $name, 'part_number' => $partNumber, 'description' => $description,
       ]);
     }
-    $specs = class_exists('SparePart')
-      ? SparePart::cleanSpecs($category, $_POST['specs'] ?? []) : [];
-    return [$category, $specs];
+    // حقول التصنيف الحالي المرسلة بس، مع بقاء الفاضي منها: الفاضي
+    // يعني المستخدم مسح القيمة عمداً، واللي ما انرسل (تصنيف سابق)
+    // يبقى محفوظ عند الدمج بالموديل بدل ما ينمسح بتغيير التصنيف.
+    $specs = [];
+    $rawSpecs = is_array($_POST['specs'] ?? null) ? $_POST['specs'] : [];
+    $fields = class_exists('SparePart')
+      ? array_keys(SparePart::SPEC_FIELDS[$category] ?? []) : [];
+    foreach ($fields as $field) {
+      if (array_key_exists($field, $rawSpecs)) {
+        $specs[$field] = is_scalar($rawSpecs[$field])
+          ? trim((string)$rawSpecs[$field]) : '';
+      }
+    }
+    // مواصفات تصنيف سابق حفظها النموذج قبل تبديل الحقول
+    $preserved = [];
+    $rawPreserved = $_POST['specs_preserved'] ?? '';
+    if (is_string($rawPreserved) && strlen($rawPreserved) <= 4000
+        && class_exists('SparePart')) {
+      $preserved = SparePart::knownSpecs($rawPreserved);
+    }
+    return [$category, $specs, $preserved];
+  }
+
+  /**
+   * كمية من النموذج: عدد صحيح صفر أو أكثر بس (أرقام عربية تنقبل).
+   * يرجع [القيمة كعدد أو null لو مو صالحة, النص الخام للعرض].
+   */
+  private function quantityFromPost(string $key, bool $emptyAsZero = false): array
+  {
+    $raw = $_POST[$key] ?? '';
+    $raw = is_scalar($raw) ? trim((string)$raw) : '';
+    $normalized = strtr($raw, [
+      '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+      '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+    ]);
+    if ($normalized === '' && $emptyAsZero) {
+      return [0, $raw];
+    }
+    if (preg_match('/^\d{1,10}$/', $normalized) !== 1
+        || (int)$normalized > 2000000000) {
+      return [null, $raw];
+    }
+    return [(int)$normalized, $raw];
   }
 
   private function buildPartsData(bool $allRows = false): array
@@ -551,17 +591,21 @@ class SparePartsController extends Controller
         verify_csrf(url('spareparts/index'));
       }
 
+      [$quantity, $quantityRaw] = $this->quantityFromPost('quantity');
+      [$minQuantity, $minRaw] = $this->quantityFromPost('min_quantity', true);
       $data = [
         'name'         => trim((string)($_POST['name'] ?? '')),
         'part_number'  => trim((string)($_POST['part_number'] ?? '')),
-        'quantity'     => (int)($_POST['quantity'] ?? 0),
-        'min_quantity' => (int)($_POST['min_quantity'] ?? 0),
+        'quantity'     => $quantity ?? $quantityRaw,
+        'min_quantity' => $minQuantity ?? $minRaw,
         'location_id'  => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
         'description'  => trim((string)($_POST['description'] ?? '')),
         'locations'    => $locations,
-        'name_err'     => ''
+        'name_err'     => '',
+        'qty_err'      => ($quantity === null || $minQuantity === null)
+          ? t('parts_qty_invalid') : '',
       ];
-      [$data['category'], $data['specs']] = $this->categorySpecsFromPost(
+      [$data['category'], $data['specs'], $data['preserved_specs']] = $this->categorySpecsFromPost(
         $data['name'], $data['part_number'], $data['description']
       );
 
@@ -572,7 +616,7 @@ class SparePartsController extends Controller
         $this->denyOutOfScope();
       }
 
-      if (empty($data['name_err'])) {
+      if (empty($data['name_err']) && empty($data['qty_err'])) {
         if ($this->spareModel->add($data)) {
           if (class_exists('ActionLog')) {
             $initQty   = (int)$data['quantity'];
@@ -651,26 +695,32 @@ class SparePartsController extends Controller
       }
       $oldQty = (int)($oldPart->quantity ?? 0);
 
+      [$quantity, $quantityRaw] = $this->quantityFromPost('quantity');
+      [$minQuantity, $minRaw] = $this->quantityFromPost('min_quantity', true);
       $data = [
         'id'           => $id,
         'name'         => trim((string)($_POST['name'] ?? '')),
         'part_number'  => trim((string)($_POST['part_number'] ?? '')),
-        'quantity'     => (int)($_POST['quantity'] ?? 0),
-        'min_quantity' => (int)($_POST['min_quantity'] ?? 0),
+        'quantity'     => $quantity ?? $quantityRaw,
+        'min_quantity' => $minQuantity ?? $minRaw,
         'location_id'  => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
         'description'  => trim((string)($_POST['description'] ?? '')),
         'locations'    => $locations,
-        'name_err'     => ''
+        'name_err'     => '',
+        'qty_err'      => ($quantity === null || $minQuantity === null)
+          ? t('parts_qty_invalid') : '',
       ];
-      [$data['category'], $data['specs']] = $this->categorySpecsFromPost(
+      [$data['category'], $data['specs'], $data['preserved_specs']] = $this->categorySpecsFromPost(
         $data['name'], $data['part_number'], $data['description']
       );
 
       if (!$this->locationInScope($data['location_id'])) {
         $this->denyOutOfScope();
       }
-      if (empty($data['name'])) {
-        $data['name_err'] = t('msg_part_name_required');
+      if (empty($data['name']) || !empty($data['qty_err'])) {
+        if (empty($data['name'])) {
+          $data['name_err'] = t('msg_part_name_required');
+        }
         $this->view('spare_parts/edit', $data);
         return;
       }
@@ -825,14 +875,41 @@ class SparePartsController extends Controller
     $id = $id ?? ($_POST['id'] ?? 0);
     $id = (int)$id;
 
-    $delta      = (int)($_POST['delta'] ?? 0);
+    // الكمية لازم عدد صحيح موجب بصيغته: «2.5» و«abc» و«-0» تنرفض
+    // بدل ما تتحول بصمت لعدد ثاني. الإشارة بس لاتجاه الحركة.
+    $deltaRaw = is_scalar($_POST['delta'] ?? null)
+      ? trim((string)$_POST['delta']) : '';
+    $deltaRaw = strtr($deltaRaw, [
+      '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+      '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+    ]);
+    $delta = preg_match('/^-?\d{1,10}$/', $deltaRaw) === 1
+      && abs((int)$deltaRaw) <= 2000000000
+      ? (int)$deltaRaw : 0;
     $locationId = (int)($_POST['location_id'] ?? 0);
     $returnTo   = trim((string)($_POST['return_to'] ?? ''));
     $note       = trim((string)($_POST['note'] ?? ''));
 
+    $back = function () use ($returnTo, $locationId): void {
+      if ($returnTo !== '') {
+        $isSafe =
+          (function_exists('isInternalUrl') && isInternalUrl($returnTo)) ||
+          str_starts_with($returnTo, 'index.php');
+        if ($isSafe) {
+          redirect($returnTo);
+          return;
+        }
+      }
+      if ($locationId > 0) {
+        redirect(url('locations/edit', ['id' => $locationId]));
+        return;
+      }
+      redirect(url('spareParts/index'));
+    };
+
     if ($id <= 0 || $delta === 0) {
-      flash('part_message', t('msg_invalid_data'), 'alert alert-danger');
-      redirect($returnTo ?: url('spareParts/index'));
+      flash('part_message', t('parts_qty_invalid'), 'alert alert-danger');
+      $back();
       return;
     }
 
@@ -842,32 +919,37 @@ class SparePartsController extends Controller
 
     if (!$this->partInScope($part) || !$this->locationInScope($locationId ?: null)) {
       flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
-      redirect($returnTo ?: url('spareParts/index'));
+      $back();
       return;
     }
 
     $partLocId = (int)($part->location_id ?? 0);
     $oldQty    = (int)($part->quantity ?? 0);
-    $newQty    = $oldQty + $delta;
+
+    // صرف أكبر من الرصيد ينرفض من هنا برسالة واضحة، والموديل
+    // يعيد الفحص ذرياً تحت القفل لو تغير الرصيد بين القراءة والحفظ.
+    if ($delta < 0 && abs($delta) > $oldQty) {
+      flash('part_message', t('parts_out_exceeds', [
+        'amt' => abs($delta), 'stock' => $oldQty,
+      ]), 'alert alert-danger');
+      $back();
+      return;
+    }
 
     // صلاحية تعديل الموقع
     if ($partLocId > 0 && function_exists('requireLocationPermission')) {
       requireLocationPermission($partLocId, 'edit', $returnTo ?: url('spareParts/index'));
     }
 
-    // نفّذ تعديل الكمية
-    $ok = method_exists($this->spareModel, 'adjustQuantity')
-      ? $this->spareModel->adjustQuantity($id, $delta)
-      : false;
+    $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+    $useLoc    = $partLocId > 0 ? $partLocId : ($locationId > 0 ? $locationId : null);
 
-    if ($ok) {
-      $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-      $useLoc    = $partLocId > 0 ? $partLocId : ($locationId > 0 ? $locationId : null);
+    // تعديل الكمية وتسجيل الحركة بمعاملة وحدة بالموديل
+    $result = method_exists($this->spareModel, 'adjustQuantity')
+      ? $this->spareModel->adjustQuantity($id, $delta, $useLoc, $note, $createdBy)
+      : ['ok' => false, 'error' => 'db', 'before' => $oldQty, 'after' => $oldQty];
 
-      if (method_exists($this->spareModel, 'addMovement')) {
-        $this->spareModel->addMovement($id, $useLoc, $delta, $note, $createdBy);
-      }
-
+    if (!empty($result['ok'])) {
       if (class_exists('ActionLog')) {
         ActionLog::record([
           'module'        => 'spare_parts',
@@ -876,35 +958,23 @@ class SparePartsController extends Controller
           'item_name'     => (string)($part->name ?? "قطعة #{$id}"),
           'location_id'   => $useLoc,
           'location_name' => $this->resolveLocationName($useLoc),
-          'qty_before'    => $oldQty,
+          'qty_before'    => (int)$result['before'],
           'qty_change'    => $delta,
-          'qty_after'     => $newQty,
+          'qty_after'     => (int)$result['after'],
           'note'          => $note !== '' ? $note : ($delta > 0 ? 'توريد كمية للمخزون' : 'صرف كمية من المخزون'),
         ]);
       }
 
       flash('part_message', t('msg_part_qty_updated'));
+    } elseif (($result['error'] ?? '') === 'insufficient') {
+      flash('part_message', t('parts_out_exceeds', [
+        'amt' => abs($delta), 'stock' => (int)($result['before'] ?? $oldQty),
+      ]), 'alert alert-danger');
     } else {
       flash('part_message', t('msg_part_qty_update_failed'), 'alert alert-danger');
     }
 
-    if ($returnTo !== '') {
-      $isSafe =
-        (function_exists('isInternalUrl') && isInternalUrl($returnTo)) ||
-        str_starts_with($returnTo, 'index.php');
-
-      if ($isSafe) {
-        redirect($returnTo);
-        return;
-      }
-    }
-
-    if ($locationId > 0) {
-      redirect(url('locations/edit', ['id' => $locationId]));
-      return;
-    }
-
-    redirect(url('spareParts/index'));
+    $back();
     return;
   }
 
@@ -1129,6 +1199,16 @@ class SparePartsController extends Controller
       : url('spareparts/stocktake');
   }
 
+  /** نسخة الجلسة اللي شافتها الصفحة، أو null لو ما انرسلت/مو صالحة */
+  private function stocktakeVersionFromPost(): ?int
+  {
+    $raw = $_POST['version'] ?? null;
+    if (!is_scalar($raw) || preg_match('/^\d{1,10}$/', trim((string)$raw)) !== 1) {
+      return null;
+    }
+    return (int)trim((string)$raw);
+  }
+
   private function denyStocktake(): void
   {
     flash('part_message', t('parts_stocktake_not_found'), 'alert alert-danger');
@@ -1264,19 +1344,28 @@ class SparePartsController extends Controller
       return;
     }
 
-    $sessionId = method_exists($this->spareModel, 'createStocktakeSession')
+    $created = method_exists($this->spareModel, 'createStocktakeSession')
       ? $this->spareModel->createStocktakeSession($scoped, [
           'category_filter' => $category,
           'location_id' => $locationFilter,
           'scope_ids' => $this->currentScopeIds(),
           'note' => $note,
           'created_by' => isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
-        ]) : 0;
-    if ($sessionId <= 0) {
+        ]) : ['ok' => false, 'error' => 'db'];
+    if (empty($created['ok'])) {
+      if (($created['error'] ?? '') === 'overlap') {
+        flash('part_message', t('parts_stocktake_overlap', [
+          'id' => (int)($created['overlap_session_id'] ?? 0),
+          'count' => (int)($created['overlap_count'] ?? 0),
+        ]), 'alert alert-warning');
+        redirect($this->stocktakeUrl());
+        return;
+      }
       flash('part_message', t('parts_stocktake_failed'), 'alert alert-danger');
       redirect($this->stocktakeUrl());
       return;
     }
+    $sessionId = (int)$created['session_id'];
 
     if (class_exists('ActionLog')) {
       ActionLog::record([
@@ -1380,12 +1469,15 @@ class SparePartsController extends Controller
     $result = method_exists($this->spareModel, 'saveStocktakeCounts')
       ? $this->spareModel->saveStocktakeCounts(
           $sessionId, $counts,
-          isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+          isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+          $this->stocktakeVersionFromPost()
         )
       : ['ok' => false, 'error' => 'db'];
     if (empty($result['ok'])) {
       $message = t(($result['error'] ?? '') === 'closed'
-        ? 'parts_stocktake_closed' : 'parts_stocktake_failed');
+        ? 'parts_stocktake_closed'
+        : (($result['error'] ?? '') === 'stale'
+          ? 'parts_stocktake_stale' : 'parts_stocktake_failed'));
       if ($isAjax) {
         $this->stocktakeJson(['ok' => false, 'message' => $message], 422);
       }
@@ -1399,6 +1491,7 @@ class SparePartsController extends Controller
         'ok' => true,
         'saved' => (int)($result['saved'] ?? 0),
         'summary' => $result['summary'] ?? [],
+        'version' => (int)($result['version'] ?? 0),
         'message' => t('parts_stocktake_saved'),
       ]);
     }
@@ -1429,6 +1522,8 @@ class SparePartsController extends Controller
       return;
     }
 
+    $version = $this->stocktakeVersionFromPost();
+
     // نموذج بلا جافاسكربت يرسل العد مع الإنهاء؛ مع الجافاسكربت انحفظ قبلها
     if (isset($_POST['actual'])) {
       [$counts, $errorKey] = $this->stocktakeCountsFromPost();
@@ -1446,13 +1541,17 @@ class SparePartsController extends Controller
       }
       $saved = $this->spareModel->saveStocktakeCounts(
         $sessionId, $counts,
-        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+        $version
       );
       if (empty($saved['ok'])) {
-        flash('part_message', t('parts_stocktake_failed'), 'alert alert-danger');
+        flash('part_message', t(($saved['error'] ?? '') === 'stale'
+          ? 'parts_stocktake_stale' : 'parts_stocktake_failed'), 'alert alert-danger');
         redirect($this->stocktakeUrl($sessionId));
         return;
       }
+      // الحفظ رفع النسخة، والإنهاء يتحقق من النسخة الجديدة
+      $version = (int)($saved['version'] ?? 0);
     }
 
     if (!$this->stocktakeCountsInScope($sessionId)) {
@@ -1462,14 +1561,25 @@ class SparePartsController extends Controller
     $result = method_exists($this->spareModel, 'finishStocktake')
       ? $this->spareModel->finishStocktake(
           $sessionId,
-          isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+          isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+          $version
         )
       : ['ok' => false, 'error' => 'db'];
     if (empty($result['ok'])) {
+      if (($result['error'] ?? '') === 'negative_final') {
+        $names = array_slice((array)($result['parts'] ?? []), 0, 5);
+        flash('part_message', t('parts_stocktake_negative_final', [
+          'parts' => implode('، ', $names),
+        ]), 'alert alert-danger');
+        redirect($this->stocktakeUrl($sessionId));
+        return;
+      }
       $message = t(($result['error'] ?? '') === 'none_counted'
         ? 'parts_stocktake_none_counted'
         : (($result['error'] ?? '') === 'closed'
-          ? 'parts_stocktake_closed' : 'parts_stocktake_failed'));
+          ? 'parts_stocktake_closed'
+          : (($result['error'] ?? '') === 'stale'
+            ? 'parts_stocktake_stale' : 'parts_stocktake_failed')));
       flash('part_message', $message, 'alert alert-danger');
       redirect($this->stocktakeUrl($sessionId));
       return;
@@ -1517,11 +1627,14 @@ class SparePartsController extends Controller
     $ok = method_exists($this->spareModel, 'cancelStocktake')
       && $this->spareModel->cancelStocktake(
         $sessionId,
-        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+        $this->stocktakeVersionFromPost()
       );
     flash(
       'part_message',
-      $ok ? t('parts_stocktake_cancelled') : t('parts_stocktake_closed'),
+      $ok ? t('parts_stocktake_cancelled')
+        : t((string)($session->status ?? '') === 'open'
+            ? 'parts_stocktake_stale' : 'parts_stocktake_closed'),
       $ok ? 'alert alert-success' : 'alert alert-warning'
     );
     redirect($this->stocktakeUrl());

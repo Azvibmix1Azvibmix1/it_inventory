@@ -590,6 +590,68 @@ class LabsController extends Controller
         return $map[$h] ?? '';
     }
 
+    /** «بدون مقر»/«No campus» اسم ورقة عرضي، مو مقر حقيقي: يرجع فارغاً */
+    private function normalizeImportCampus(string $campus): string
+    {
+        $campus = trim($campus);
+        $sentinels = ['بدون مقر', 'no campus'];
+        if (function_exists('t')) {
+            $sentinels[] = mb_strtolower(trim(t('labs_no_campus')));
+            $sentinels[] = mb_strtolower(trim(t('specs_export_no_campus')));
+        }
+        return in_array(mb_strtolower($campus), array_unique($sentinels), true) ? '' : $campus;
+    }
+
+    /**
+     * اسم ورقة مقصوص لحد Excel (31 حرفاً) أو منظف من رموز ممنوعة:
+     * يطابَق بمقر موجود وحيد ينتج نفس اسم الورقة عند التصدير،
+     * فيرجع الاسم الكامل بدل إنشاء مقر مقصوص مكرر.
+     * @return array{campus:string,ambiguous:bool}
+     */
+    private function resolveSheetCampus(string $sheetName): array
+    {
+        $campus = $this->normalizeImportCampus($sheetName);
+        if ($campus === '') {
+            return ['campus' => '', 'ambiguous' => false];
+        }
+        $existing = [];
+        try {
+            $existing = $this->labModel->getCampuses() ?: [];
+        } catch (Throwable $e) {
+            $existing = [];
+        }
+        if (in_array($campus, $existing, true)) {
+            return ['campus' => $campus, 'ambiguous' => false];
+        }
+        $clean = static function (string $name): string {
+            $name = preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? '';
+            $name = trim(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $name));
+            return mb_substr(trim($name, " \t'"), 0, 31);
+        };
+        $candidates = [];
+        foreach ($existing as $known) {
+            $known = trim((string)$known);
+            if ($known === '' || $known === $campus) continue;
+            if ($clean($known) === $campus) {
+                $candidates[] = $known;
+                continue;
+            }
+            // لاحقة التفريد عند تشابه الأسماء المقصوصة: «... (2)»
+            if (preg_match('/^(.*) \(\d+\)$/u', $campus, $m)
+                && mb_substr($clean($known), 0, mb_strlen($m[1])) === $m[1]
+                && mb_strlen($clean($known)) > mb_strlen($m[1])) {
+                $candidates[] = $known;
+            }
+        }
+        $candidates = array_values(array_unique($candidates));
+        if (count($candidates) === 1) {
+            return ['campus' => $candidates[0], 'ambiguous' => false];
+        }
+        // أكثر من مقر ينتج نفس الورقة: التخمين يزرع المعامل بمقر غلط،
+        // فتُتخطى الورقة وتظهر بعدّاد المتخطى بدل إنشاء مقر مقصوص
+        return ['campus' => $campus, 'ambiguous' => count($candidates) > 1];
+    }
+
     public function importPreview()
     {
         if (function_exists('requireCan')) {
@@ -626,21 +688,36 @@ class LabsController extends Controller
         $sheets = class_exists('XlsxReader')
             ? XlsxReader::readAllSheets((string)$_FILES['labs_file']['tmp_name'])
             : [];
-        if ($sheets === []) {
-            $needsZip = class_exists('XlsxReader') && method_exists('XlsxReader', 'lastError')
-                && in_array(XlsxReader::lastError(), ['needs_zip', 'no_simplexml'], true);
-            flash('labs_msg', t($needsZip ? 'msg_xlsx_needs_zip' : 'msg_labs_import_unreadable'), 'alert alert-danger');
+        $readerError = class_exists('XlsxReader') && method_exists('XlsxReader', 'lastError')
+            ? XlsxReader::lastError() : '';
+        if ($sheets === [] || $readerError === 'truncated') {
+            $msgKey = $readerError === 'truncated'
+                ? 'msg_xlsx_truncated'
+                : (in_array($readerError, ['needs_zip', 'no_simplexml'], true)
+                    ? 'msg_xlsx_needs_zip' : 'msg_labs_import_unreadable');
+            flash('labs_msg', t($msgKey), 'alert alert-danger');
             redirect(url('labs/index'));
             return;
         }
+        $hiddenSkipped = class_exists('XlsxReader') && method_exists('XlsxReader', 'hiddenSheetsSkipped')
+            ? XlsxReader::hiddenSheetsSkipped() : 0;
 
         $parsed  = [];   // campus => labName => [groups]
+        $unusedTypes = []; // أنواع غير مستخدمة بمعمل (صفوف «بدون مقر» بمعمل فارغ)
         $skipped = 0;
         $sheetStats = [];
         foreach ($sheets as $sheetName => $rows) {
-            $campus = trim((string)$sheetName);
+            $resolvedCampus = $this->resolveSheetCampus((string)$sheetName);
+            $campus = $resolvedCampus['campus'];
+            $campusLabel = $campus !== '' ? $campus : t('labs_no_campus');
+            if ($resolvedCampus['ambiguous']) {
+                $sheetStats[] = ['campus' => trim((string)$sheetName), 'labs' => 0, 'groups' => 0,
+                                 'skipped' => count($rows), 'ambiguous_campus' => true];
+                $skipped += count($rows);
+                continue;
+            }
             if (count($rows) < 2) {
-                $sheetStats[] = ['campus' => $campus, 'labs' => 0, 'groups' => 0, 'skipped' => 0];
+                $sheetStats[] = ['campus' => $campusLabel, 'labs' => 0, 'groups' => 0, 'skipped' => 0];
                 continue;
             }
             // صف العناوين: أول صف فيه «معمل» أو «نوع الجهاز»
@@ -661,7 +738,7 @@ class LabsController extends Controller
                 }
             }
             if ($headerIdx < 0) {
-                $sheetStats[] = ['campus' => $campus, 'labs' => 0, 'groups' => 0,
+                $sheetStats[] = ['campus' => $campusLabel, 'labs' => 0, 'groups' => 0,
                                  'skipped' => count($rows), 'no_header' => true];
                 $skipped += count($rows);
                 continue;
@@ -705,6 +782,41 @@ class LabsController extends Controller
                     $labName = $lastLabName;
                 }
                 $deviceType = trim((string)($assoc['device_type'] ?? ''));
+                // نوع غير مستخدم بأي معمل (تصدير الكتالوج): معمل فارغ
+                // وعدّادا الأجهزة والشاشات فارغان بورقة «بدون مقر»، أو
+                // قبل أي معمل بالورقة. لا يُلحق بآخر معمل (خلايا مدمجة)،
+                // بل يحفظ كنوع بالكتالوج عند الاعتماد.
+                if ($rawLab === '' && $deviceType !== ''
+                    && trim((string)($assoc['device_count'] ?? '')) === ''
+                    && trim((string)($assoc['monitor_count'] ?? '')) === ''
+                    && ($campus === '' || $lastLabName === '')) {
+                    $unused = [];
+                    foreach (Lab::GROUP_FIELDS as $f) {
+                        $unused[$f] = ($f === 'device_count' || $f === 'monitor_count')
+                            ? 0
+                            : mb_substr(trim((string)($assoc[$f] ?? '')), 0, $f === 'software' || $f === 'notes' ? 2000 : 190);
+                    }
+                    $unused['device_type'] = $deviceType;
+                    $unused['_campus'] = $campus;
+                    $unusedTypes[] = Lab::normalizeGroup($unused) + ['_campus' => $campus];
+                    continue;
+                }
+                // معمل بلا مجموعات: صف باسم المعمل وبقية الخلايا فارغة.
+                // التصدير يكتبه هيك حتى لا يختفي، والاستيراد كان يتخطاه
+                // فيضيع المعمل الفارغ عند إعادة الاستيراد.
+                if ($rawLab !== '' && $deviceType === '') {
+                    $restEmpty = true;
+                    foreach ($assoc as $field => $value) {
+                        if (in_array($field, ['lab_name', '_building'], true)) continue;
+                        if (trim((string)$value) !== '') { $restEmpty = false; break; }
+                    }
+                    if ($restEmpty) {
+                        if (!isset($parsed[$campus][$labName])) {
+                            $parsed[$campus][$labName] = [];
+                        }
+                        continue;
+                    }
+                }
                 if ($labName === '' || $deviceType === '') {
                     // صف شاشات تكميلي (خلايا مدمجة): يُلحق بآخر مجموعة بنفس المعمل
                     $monCount = $this->parseCount((string)($assoc['monitor_count'] ?? '0'));
@@ -737,7 +849,7 @@ class LabsController extends Controller
                 $gCount += count($gs);
             }
             $sheetStats[] = [
-                'campus'  => $campus,
+                'campus'  => $campusLabel,
                 'labs'    => count($parsed[$campus] ?? []),
                 'groups'  => $gCount,
                 'skipped' => $sheetSkipped,
@@ -756,10 +868,16 @@ class LabsController extends Controller
         if ($scopeSkipped > 0) {
             $skipped += $scopeSkipped;
             $sheetStats = array_values(array_filter($sheetStats,
-                fn($st) => $this->labModel->campusInCurrentScope((string)($st['campus'] ?? ''))));
+                fn($st) => $this->labModel->campusInCurrentScope(
+                    $this->normalizeImportCampus((string)($st['campus'] ?? '')))));
         }
+        // أنواع غير مستخدمة من ورقة برا النطاق لا تدخل الكتالوج بصلاحية مقيدة
+        $unusedBefore = count($unusedTypes);
+        $unusedTypes = array_values(array_filter($unusedTypes,
+            fn($g) => $this->labModel->campusInCurrentScope((string)($g['_campus'] ?? ''))));
+        $skipped += $unusedBefore - count($unusedTypes);
 
-        if ($parsed === []) {
+        if ($parsed === [] && $unusedTypes === []) {
             flash('labs_msg', t('msg_labs_import_empty'), 'alert alert-warning');
             redirect(url('labs/index'));
             return;
@@ -792,6 +910,7 @@ class LabsController extends Controller
         $_SESSION['labs_import_preview'] = [
             'file_name' => $fileName,
             'parsed'    => $parsed,
+            'unused_types' => $unusedTypes,
             'sheets'    => $sheetStats,
             'stats'     => [
                 'new_labs' => $newLabs, 'upd_labs' => $updLabs,
@@ -799,6 +918,10 @@ class LabsController extends Controller
                 'devices' => $devices, 'monitors' => $monitors, 'skipped' => $skipped,
             ],
         ];
+        if ($hiddenSkipped > 0) {
+            flash('labs_msg', t('msg_xlsx_hidden_sheets_skipped', ['count' => $hiddenSkipped]),
+                'alert alert-warning');
+        }
         redirect(url('labs/index') . '#labs-import-preview');
     }
 
@@ -815,14 +938,16 @@ class LabsController extends Controller
             verify_csrf(url('labs/index'));
         }
         $preview = $_SESSION['labs_import_preview'] ?? null;
-        if (!$preview || empty($preview['parsed'])) {
+        if (!$preview || (empty($preview['parsed']) && empty($preview['unused_types']))) {
             flash('labs_msg', t('msg_labs_import_no_preview'), 'alert alert-warning');
             redirect(url('labs/index'));
             return;
         }
         $labsDone = $groupsDone = 0;
         $specCache = [];
-        foreach ($preview['parsed'] as $campus => $labs) {
+        foreach ((array)($preview['parsed'] ?? []) as $campus => $labs) {
+            // جلسات معاينة قديمة قد تحمل «بدون مقر» كمقر: لا نزرعه حقيقياً
+            $campus = $this->normalizeImportCampus((string)$campus);
             if (!$this->labModel->campusInCurrentScope((string)$campus)) {
                 continue;
             }
@@ -856,11 +981,25 @@ class LabsController extends Controller
                 }
             }
         }
+        // أنواع غير مستخدمة: تنحفظ بالكتالوج بس، بدون إلحاقها بمعمل
+        $unusedDone = 0;
+        foreach ((array)($preview['unused_types'] ?? []) as $g) {
+            if (!is_array($g)
+                || !$this->labModel->campusInCurrentScope((string)($g['_campus'] ?? ''))) {
+                continue;
+            }
+            unset($g['_campus']);
+            $resolved = $this->resolveGroupSpec($g);
+            if ((int)($resolved['spec_id'] ?? 0) > 0) {
+                $unusedDone++;
+            }
+        }
         unset($_SESSION['labs_import_preview']);
         // شبكة أمان: أي مجموعة لم تُربط أثناء الاستيراد تُنشأ بطاقتها الآن
         $this->backfillSpecs();
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
-            "استورد معامل من ملف Excel وزامنها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة");
+            "استورد معامل من ملف Excel وزامنها مع المواقع: {$labsDone} معمل، {$groupsDone} مجموعة أجهزة"
+            . ($unusedDone > 0 ? "، {$unusedDone} نوع غير مستخدم بالكتالوج" : ''));
         flash('labs_msg', t('msg_labs_import_done', ['labs' => $labsDone, 'groups' => $groupsDone]));
         redirect(url('labs/index'));
     }

@@ -85,16 +85,19 @@ $selectedLoc = (int)($data['location_id'] ?? 0);
 
           <div class="col-6 col-md-3">
             <label class="form-label fw-bold"><?= t('parts_qty') ?></label>
-            <input class="form-control input-soft ltr-input" name="quantity"
-                   type="number" min="0"
-                   value="<?= (int)($data['quantity'] ?? 0) ?>">
+            <input class="form-control input-soft ltr-input <?= !empty($data['qty_err']) ? 'is-invalid' : '' ?>" name="quantity"
+                   type="number" min="0" step="1"
+                   value="<?= h($data['quantity'] ?? 0) ?>">
+            <?php if (!empty($data['qty_err'])): ?>
+              <div class="invalid-feedback d-block"><?= h($data['qty_err']) ?></div>
+            <?php endif; ?>
           </div>
 
           <div class="col-6 col-md-3">
             <label class="form-label fw-bold"><?= t('parts_min_alert') ?></label>
             <input class="form-control input-soft ltr-input" name="min_quantity"
-                   type="number" min="0"
-                   value="<?= (int)($data['min_quantity'] ?? 0) ?>">
+                   type="number" min="0" step="1"
+                   value="<?= h($data['min_quantity'] ?? 0) ?>">
             <div class="help"><?= t('parts_min_hint_edit') ?></div>
           </div>
 

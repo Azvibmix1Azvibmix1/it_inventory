@@ -14,6 +14,28 @@ if (!function_exists('helpGate')) {
      */
     function helpGate(array $def): bool
     {
+        // بوابة المستفيدين الخاصة: مسؤول قاعات/مدير/مشرف/users.view
+        // بس (الفني عنده tickets.view+classrooms.edit وما يدخلها)
+        if (($def['gate'] ?? '') === 'beneficiaries') {
+            if (function_exists('isLecturer') && isLecturer()) {
+                return false;
+            }
+            if ((function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('isManager') && isManager())
+                || (function_exists('can') && can('users.view'))) {
+                return true;
+            }
+            if (function_exists('departmentScopeSection')
+                && departmentScopeSection() === 'classrooms') {
+                return true;
+            }
+            $role = function_exists('normalizedUserRole')
+                ? normalizedUserRole()
+                : (function_exists('currentRole')
+                    ? currentRole()
+                    : mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))));
+            return mb_strtolower(trim((string)$role)) === 'classrooms_manager';
+        }
         $any = $def['can'] ?? null;
         $all = $def['can_all'] ?? null;
         if (empty($any) && empty($all)) {
@@ -97,7 +119,7 @@ if (!function_exists('helpSectionDefinitions')) {
         return [
             'general'       => ['icon' => 'bi-house', 'route' => 'dashboard/index'],
             'classrooms'    => ['icon' => 'bi-door-open', 'can' => ['classrooms.view'], 'route' => 'classrooms/index'],
-            'beneficiaries' => ['icon' => 'bi-person-heart', 'can' => ['users.view'], 'can_all' => ['tickets.view', 'classrooms.edit'], 'route' => 'beneficiaries/index'],
+            'beneficiaries' => ['icon' => 'bi-person-heart', 'gate' => 'beneficiaries', 'route' => 'beneficiaries/index'],
             'labs'          => ['icon' => 'bi-pc-display', 'can' => ['labs.view'], 'route' => 'labs/index'],
             'device_types'  => ['icon' => 'bi-collection', 'can' => ['device_types.view'], 'route' => 'assets/index', 'params' => ['view' => 'catalog']],
             'inspections'   => ['icon' => 'bi-clipboard2-check', 'can' => ['labs.edit', 'classrooms.edit'], 'route' => 'inspections/index'],

@@ -179,7 +179,7 @@ if (!function_exists('spareActionsHtml')) {
           <input type="hidden" name="delta" value="-1">
           <input type="hidden" name="location_id" value="<?= $locId ?>">
           <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
-          <button type="submit" class="btn btn-sm btn-warning text-dark" title="<?= h(t('parts_out_one')) ?>" aria-label="<?= h(t('parts_out_one')) ?>">
+          <button type="submit" class="btn btn-sm btn-warning text-dark" <?= $qty <= 0 ? 'disabled' : '' ?> title="<?= h(t('parts_out_one')) ?>" aria-label="<?= h(t('parts_out_one')) ?>">
             <i class="bi bi-dash-circle"></i>
           </button>
         </form>
@@ -855,7 +855,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
             </div>
             <div class="col-6">
               <label class="form-label small fw-bold"><?= t('parts_qty') ?></label>
-              <input type="number" id="adjAmount" class="form-control" min="1" value="1" required>
+              <input type="number" id="adjAmount" class="form-control" min="1" step="1" value="1" required>
             </div>
           </div>
 
@@ -915,11 +915,13 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
 
     adjForm.addEventListener('submit', function (e) {
       const op  = document.getElementById('adjOpType').value;
-      const amt = Math.abs(parseInt(document.getElementById('adjAmount').value || '0', 10));
-      if (amt <= 0) {
+      const amtRaw = String(document.getElementById('adjAmount').value || '').trim();
+      if (!/^\d+$/.test(amtRaw) || parseInt(amtRaw, 10) <= 0) {
+        alert(<?= json_encode(t('parts_qty_invalid'), JSON_UNESCAPED_UNICODE) ?>);
         e.preventDefault();
         return;
       }
+      const amt = parseInt(amtRaw, 10);
       if (op === 'out' && amt > currentStock) {
         alert(<?= json_encode(t('parts_out_exceeds'), JSON_UNESCAPED_UNICODE) ?>.replace('{amt}', amt).replace('{stock}', currentStock));
         e.preventDefault();

@@ -7,6 +7,18 @@ $spareCategory = class_exists('SparePart')
   ? SparePart::normalizeCategory($data['category'] ?? '') : '';
 $spareSpecs = class_exists('SparePart')
   ? SparePart::decodeSpecs($data['specs'] ?? []) : [];
+// بعد خطأ تحقق وإعادة عرض: مواصفات التصنيف السابق المحفوظة
+// ترجع لحقولها، وحقل التصنيف الحالي الممسوح عمداً يبقى فاضي.
+if (class_exists('SparePart') && !empty($data['preserved_specs'])) {
+  $spareSpecs = array_merge(
+    SparePart::knownSpecs($data['preserved_specs']), $spareSpecs
+  );
+  foreach ((array)($data['specs'] ?? []) as $field => $value) {
+    if (is_scalar($value) && trim((string)$value) === '') {
+      unset($spareSpecs[$field]);
+    }
+  }
+}
 $spareCategories = class_exists('SparePart') ? SparePart::CATEGORIES : ['other'];
 $spareSpecFields = class_exists('SparePart') ? SparePart::SPEC_FIELDS : [];
 ?>
@@ -25,6 +37,8 @@ $spareSpecFields = class_exists('SparePart') ? SparePart::SPEC_FIELDS : [];
     <?= !empty($data['category_guessed']) ? t('parts_category_guessed_hint') : t('parts_category_hint') ?>
   </div>
 </div>
+
+<input type="hidden" name="specs_preserved" id="spareSpecsPreserved" value="">
 
 <div class="col-12" id="spareSpecsWrap" <?= $spareCategory === '' ? 'hidden' : '' ?>>
   <div class="spare-spec-fields">
@@ -67,13 +81,18 @@ $spareSpecFields = class_exists('SparePart') ? SparePart::SPEC_FIELDS : [];
 <script>
 // تبديل حقول مواصفات قطعة الغيار حسب التصنيف المختار:
 // القسم الظاهر بس هو المفعّل، والباقي معطّل فما ينرسل مع النموذج.
+// مواصفات التصنيف السابق ما تنمسح: تنجمع بحقل مخفي وتندمج
+// بالخادم تحت حقول التصنيف الجديد، مع تنبيه تأكيد قبل التبديل.
 (function () {
   var select = document.getElementById('spareCategory');
   var wrap = document.getElementById('spareSpecsWrap');
+  var preservedInput = document.getElementById('spareSpecsPreserved');
   if (!select || !wrap) { return; }
   var sections = Array.prototype.slice.call(
     wrap.querySelectorAll('[data-spare-spec-section]')
   );
+  var previousCategory = select.value || '';
+
   function apply() {
     var category = select.value || '';
     wrap.hidden = category === '';
@@ -86,7 +105,59 @@ $spareSpecFields = class_exists('SparePart') ? SparePart::SPEC_FIELDS : [];
       );
     });
   }
-  select.addEventListener('change', apply);
+
+  function hasSpecs() {
+    return Array.prototype.some.call(
+      wrap.querySelectorAll('input'),
+      function (input) { return input.value.trim() !== ''; }
+    );
+  }
+
+  // مواصفات الأقسام غير الظاهرة (تصنيف سابق) تنحفظ بالحقل المخفي.
+  // الحقل المشترك بين تصنيفين (مثل السعة) قيمته الظاهرة تنرسل
+  // عادي وتفوز بالخادم على المحفوظة.
+  function syncPreserved() {
+    if (!preservedInput) { return; }
+    var category = select.value || '';
+    var preserved = {};
+    sections.forEach(function (section) {
+      if (section.getAttribute('data-spare-spec-section') === category) { return; }
+      Array.prototype.forEach.call(
+        section.querySelectorAll('input'),
+        function (input) {
+          var match = /^specs\[([a-z][a-z0-9_]*)\]$/.exec(input.name || '');
+          var value = input.value.trim();
+          if (match && value !== '' && !(match[1] in preserved)) {
+            preserved[match[1]] = value;
+          }
+        }
+      );
+    });
+    preservedInput.value = JSON.stringify(preserved);
+  }
+
+  select.addEventListener('change', function () {
+    var category = select.value || '';
+    if (category !== previousCategory && previousCategory !== '' && hasSpecs()) {
+      var ok = window.confirm(
+        <?= json_encode(t('parts_category_change_specs_confirm'), JSON_UNESCAPED_UNICODE) ?>
+      );
+      if (!ok) {
+        select.value = previousCategory;
+        apply();
+        syncPreserved();
+        return;
+      }
+    }
+    previousCategory = category;
+    apply();
+    syncPreserved();
+  });
+  var form = select.closest ? select.closest('form') : null;
+  if (form) {
+    form.addEventListener('submit', syncPreserved);
+  }
   apply();
+  syncPreserved();
 })();
 </script>

@@ -5,6 +5,8 @@ class TicketsController extends Controller
     private $ticketModel;
     private $assetModel;
     private $userModel;
+    private $beneficiaryModelCache = null;
+    private array $beneficiaryNameCache = [];
 
     public function __construct()
     {
@@ -161,17 +163,168 @@ class TicketsController extends Controller
             && (int)($ticket->requested_for_user_id ?? 0) !== $me;
     }
 
-    /** اسم الحالة بلغة الواجهة، والقيم العربية القديمة تمر كما هي */
+    /** حالة رسمية من أي صيغة قديمة، أو null إن ما هي حالة معروفة */
+    private function normalizeTicketStatus($status): ?string
+    {
+        if (class_exists('Ticket') && method_exists('Ticket', 'normalizeStatus')) {
+            return Ticket::normalizeStatus($status);
+        }
+        $map = [
+            'open' => 'Open', 'in progress' => 'In Progress',
+            'resolved' => 'Resolved', 'closed' => 'Closed',
+            'escalated' => 'Escalated',
+            'مفتوح' => 'Open', 'مفتوحة' => 'Open',
+            'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
+            'تم الحل' => 'Resolved', 'مغلق' => 'Closed', 'مغلقة' => 'Closed',
+            'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+        ];
+        return $map[mb_strtolower(trim((string)$status))] ?? null;
+    }
+
+    /**
+     * طاقم البلاغات: تعديل/تعيين أو مدير/مشرف، والمحاضر مستثنى
+     * دائماً. نفس بوابة واتساب الطاقم، وهي بوابة بيانات تواصل
+     * المبلّغ (جوال/بريد/بيانات تواصل) بكل صفحات البلاغ وطبعته.
+     */
+    private function isTicketStaff(): bool
+    {
+        return !(function_exists('isLecturer') && isLecturer())
+            && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('isManager') && isManager())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+    }
+
+    /**
+     * وصف البلاغ لغير الطاقم: أسطر جوال/بريد المبلّغ اللي كانت
+     * تنزرع بالوصف ببلاغات الباركود القديمة تنشال، وقيم التواصل
+     * المعروفة وأي بريد ثاني تنمسح من النص، وباقي الوصف يبقى.
+     */
+    private function redactReporterContactFromDescription(string $description, $ticket): string
+    {
+        $known = [];
+        foreach (['reporter_email', 'reporter_phone', 'contact_info'] as $field) {
+            $value = trim((string)($ticket->$field ?? ''));
+            if ($value !== '') $known[] = $value;
+        }
+        $lines = preg_split('/\R/u', $description) ?: [];
+        $kept = [];
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            // أسطر الباركود المزروعة (عربي/إنجليزي) تنشال كاملة
+            if (preg_match('/^(المبلّغ\s*\(باركود القاعة\)|جوال المبلّغ|واتساب المبلّغ(\s*\(باركود القاعة\))?|Reporter\s*\(classroom QR\)|Reporter mobile|Reporter WhatsApp(\s*\(classroom QR\))?)\s*:/iu', $trimmed)) {
+                continue;
+            }
+            // سطر تواصل صريح فيه بريد/رقم معروف ينشال كاملاً
+            if (preg_match('/^(تواصل|بيانات التواصل|contact( info)?)\s*[:：]/iu', $trimmed)
+                && (str_contains($line, '@')
+                    || preg_match('/(?:\+?966|0)5\d{8}/', $line) === 1)) {
+                continue;
+            }
+            foreach ($known as $value) {
+                $line = str_ireplace($value, '', $line);
+            }
+            // أي بريد/جوال سعودي باقي بالنص ما يطلع لغير الطاقم
+            $line = (string)preg_replace(
+                '/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/iu', '', $line);
+            $line = (string)preg_replace('/(?:\+?966|0)5\d{8}/', '', $line);
+            // سطر صار عنوان تواصل بس بعد المسح ما له معنى
+            if (preg_match('/^[^:：]{0,40}[:：]\s*$/u', trim($line))
+                && preg_match('/(مبلّغ|جوال|واتساب|بريد|تواصل|reporter|mobile|whatsapp|email|phone|contact)/iu', $line)) {
+                continue;
+            }
+            $kept[] = rtrim($line);
+        }
+        return trim((string)preg_replace("/\n{3,}/", "\n\n", implode("\n", $kept)));
+    }
+
+    /** اسم المبلّغ من المستفيدين إن وجد، وإلا '' */
+    private function beneficiaryName($ticket): string
+    {
+        $beneficiaryId = (int)($ticket->beneficiary_id ?? 0);
+        if ($beneficiaryId <= 0) {
+            return '';
+        }
+        if (array_key_exists($beneficiaryId, $this->beneficiaryNameCache)) {
+            return $this->beneficiaryNameCache[$beneficiaryId];
+        }
+        try {
+            if ($this->beneficiaryModelCache === null) {
+                $this->beneficiaryModelCache = $this->model('Beneficiary');
+            }
+            $beneficiary = $this->beneficiaryModelCache->getById($beneficiaryId);
+            $name = trim((string)($beneficiary->name ?? ''));
+        } catch (Throwable $e) {
+            $name = '';
+        }
+        return $this->beneficiaryNameCache[$beneficiaryId] = $name;
+    }
+
+    /**
+     * اسم صاحب البلاغ للعرض: اسم المستفيد إن وجد. لغير الطاقم
+     * ما يطلع بريد/جوال أبداً (user_name ببلاغات الباركود هو
+     * البريد نفسه)، فيرجع الاسم الحقيقي أو «المبلّغ» عاماً.
+     */
+    private function requesterDisplayName($ticket, bool $isStaff, $beneficiaryName = null): string
+    {
+        if ($beneficiaryName === null) {
+            $beneficiaryName = $this->beneficiaryName($ticket);
+        }
+        if ($beneficiaryName !== '') {
+            return $beneficiaryName;
+        }
+        $name = trim((string)($ticket->user_name ?? $ticket->requester_name ?? ''));
+        $looksLikeContact = $name === ''
+            || str_contains($name, '@')
+            || preg_match('/^[+0-9][0-9\s\-()]{6,}$/', $name) === 1
+            || ($name !== '' && in_array($name, [
+                trim((string)($ticket->reporter_email ?? '')),
+                trim((string)($ticket->reporter_phone ?? '')),
+                trim((string)($ticket->contact_info ?? '')),
+            ], true));
+        if ($looksLikeContact) {
+            return $isStaff && $name !== '' ? $name : t('tickets_activity_reporter');
+        }
+        return $name;
+    }
+
+    /**
+     * حجب بيانات تواصل المبلّغ عن غير الطاقم على كائن البلاغ نفسه
+     * قبل ما يوصل أي عرض/JSON/طباعة: الوصف، الاسم، والحقول الخام.
+     * يرجع اسم العرض الآمن.
+     */
+    private function hideReporterContactForNonStaff($ticket, bool $isStaff): string
+    {
+        $beneficiaryName = $this->beneficiaryName($ticket);
+        $displayName = $this->requesterDisplayName($ticket, $isStaff, $beneficiaryName);
+        if ($isStaff) {
+            // الطاقم يشوف الاسم الحقيقي متى ما وجد بدل البريد
+            if ($beneficiaryName !== '') {
+                $ticket->user_name = $displayName;
+            }
+            return $displayName;
+        }
+        $ticket->description = $this->redactReporterContactFromDescription(
+            (string)($ticket->description ?? ''), $ticket);
+        $ticket->user_name = $displayName;
+        $ticket->user_email = '';
+        $ticket->reporter_email = '';
+        $ticket->reporter_phone = '';
+        $ticket->contact_info = '';
+        return $displayName;
+    }
+
+    /** اسم الحالة بلغة الواجهة، والعربية القديمة تُطبَّع أولاً */
     private function ticketStatusLabel(string $status): string
     {
         $labels = [
-            'open' => 'tickets_status_open',
-            'in progress' => 'tickets_status_in_progress',
-            'resolved' => 'tickets_status_resolved',
-            'closed' => 'tickets_status_closed',
-            'escalated' => 'tickets_status_escalated',
+            'Open' => 'tickets_status_open',
+            'In Progress' => 'tickets_status_in_progress',
+            'Resolved' => 'tickets_status_resolved',
+            'Closed' => 'tickets_status_closed',
+            'Escalated' => 'tickets_status_escalated',
         ];
-        $key = $labels[mb_strtolower(trim($status))] ?? null;
+        $canonical = $this->normalizeTicketStatus($status);
+        $key = $canonical !== null ? ($labels[$canonical] ?? null) : null;
         return $key !== null ? t($key) : trim($status);
     }
 
@@ -459,20 +612,20 @@ class TicketsController extends Controller
                         ? 'tickets_activity_reassigned' : 'tickets_activity_assigned', [
                         'actor' => $actor,
                         'name' => $nameForId($newAssigneeId),
-                    ]), $date, $internal);
+                    ]), $date, false);
                 } else {
                     $add('bi-person-slash', t('tickets_activity_unassigned', [
                         'actor' => $actor,
                         'name' => $nameForId($oldAssigneeId),
-                    ]), $date, $internal);
+                    ]), $date, false);
                 }
             }
 
-            $oldStatus = trim((string)($u->old_status ?? ''));
-            $newStatus = trim((string)($u->new_status ?? ($u->status ?? '')));
-            $isEscalation = $newStatus !== ''
-                && mb_strtolower($newStatus) === 'escalated'
-                && mb_strtolower($oldStatus) !== 'escalated';
+            $oldStatus = $this->normalizeTicketStatus($u->old_status ?? '')
+                ?? trim((string)($u->old_status ?? ''));
+            $newStatus = $this->normalizeTicketStatus($u->new_status ?? ($u->status ?? ''))
+                ?? trim((string)($u->new_status ?? ($u->status ?? '')));
+            $isEscalation = $newStatus === 'Escalated' && $oldStatus !== 'Escalated';
             if ($isEscalation) {
                 $deptCode = $escalateDeptByUpdateId[(int)($u->id ?? 0)] ?? '';
                 if ($deptCode === '' && preg_match('/^تصعّد البلاغ إلى:\s*(.+)$/u', $comment, $m)) {
@@ -485,7 +638,7 @@ class TicketsController extends Controller
                             ? ticketDepartmentLabel($deptCode) : $deptCode,
                     ])
                     : t('tickets_activity_escalated', ['actor' => $actor]),
-                    $date, $internal);
+                    $date, false);
             } elseif ($newStatus !== '' && $newStatus !== $oldStatus) {
                 $add('bi-activity', $oldStatus !== ''
                     ? t('tickets_activity_status_changed', [
@@ -496,7 +649,7 @@ class TicketsController extends Controller
                     : t('tickets_activity_status_to', [
                         'actor' => $actor,
                         'status' => $this->ticketStatusLabel($newStatus),
-                    ]), $date, $internal);
+                    ]), $date, false);
             }
 
             if ($comment !== '') {
@@ -533,8 +686,10 @@ class TicketsController extends Controller
             $isInternalAction = str_contains($note, 'تعليق داخلي');
             $isSurvey = str_starts_with($itemName, 'تقييم بلاغ')
                 || str_starts_with($note, 'تقييم الرضا');
-            // الداخلي والتقييم للطاقم بس، مثل التعليقات الداخلية بالضبط
-            if (($isInternalAction || $isSurvey) && !$canInternal) continue;
+            // التقييم للطاقم بس. أما حركة الحالة/المسؤول اللي معها
+            // تعليق داخلي فحدثها ظاهر للمبلّغ، ونصها بس اللي ينحجب
+            // (فروع التعليق/العام تحت تتخطى الداخلي لغير الطاقم)
+            if ($isSurvey && !$canInternal) continue;
 
             if ($isSurvey) {
                 $rating = preg_match('/\((\d+)\/5/u', $note, $m) ? $m[1] : '—';
@@ -550,12 +705,16 @@ class TicketsController extends Controller
             $after = is_array($after) ? $after : [];
             if ($before !== [] || $after !== []) {
                 // فرق قبل/بعد: الحالة والمسؤول، إلا إن التحديث نفسه غطاهما
-                $oldStatus = trim((string)($before['حالة البلاغ'] ?? $before['status'] ?? ''));
-                $newStatus = trim((string)($after['حالة البلاغ'] ?? $after['status'] ?? ''));
+                $oldStatusRaw = trim((string)($before['حالة البلاغ'] ?? $before['status'] ?? ''));
+                $newStatusRaw = trim((string)($after['حالة البلاغ'] ?? $after['status'] ?? ''));
+                $oldStatus = $this->normalizeTicketStatus($oldStatusRaw) ?? $oldStatusRaw;
+                $newStatus = $this->normalizeTicketStatus($newStatusRaw) ?? $newStatusRaw;
                 if ($newStatus !== '' && $newStatus !== $oldStatus) {
+                    $normalizeStatus = fn($v) => $this->normalizeTicketStatus($v)
+                        ?? trim((string)$v);
                     $matched = $findUpdate($action, static fn($u) =>
-                        trim((string)($u->old_status ?? '')) === $oldStatus
-                        && trim((string)($u->new_status ?? '')) === $newStatus);
+                        $normalizeStatus($u->old_status ?? '') === $oldStatus
+                        && $normalizeStatus($u->new_status ?? '') === $newStatus);
                     if ($matched === null) {
                         $add('bi-activity', $oldStatus !== ''
                             ? t('tickets_activity_status_changed', [
@@ -566,7 +725,7 @@ class TicketsController extends Controller
                             : t('tickets_activity_status_to', [
                                 'actor' => $actor,
                                 'status' => $this->ticketStatusLabel($newStatus),
-                            ]), $date, $isInternalAction);
+                            ]), $date, false);
                     }
                 }
                 $oldAssigneeId = (int)($before['رقم المسؤول'] ?? $before['assigned_to'] ?? 0);
@@ -580,11 +739,11 @@ class TicketsController extends Controller
                             $add('bi-person-check', t($oldAssigneeId > 0
                                 ? 'tickets_activity_reassigned' : 'tickets_activity_assigned', [
                                 'actor' => $actor, 'name' => $nameForId($newAssigneeId),
-                            ]), $date, $isInternalAction);
+                            ]), $date, false);
                         } else {
                             $add('bi-person-slash', t('tickets_activity_unassigned', [
                                 'actor' => $actor, 'name' => $nameForId($oldAssigneeId),
-                            ]), $date, $isInternalAction);
+                            ]), $date, false);
                         }
                     }
                 }
@@ -600,7 +759,7 @@ class TicketsController extends Controller
                         'actor' => $actor,
                         'department' => function_exists('ticketDepartmentLabel')
                             ? ticketDepartmentLabel($deptCode) : $deptCode,
-                    ]), $date, $isInternalAction);
+                    ]), $date, false);
                 }
                 continue;
             }
@@ -614,7 +773,7 @@ class TicketsController extends Controller
                     $add($placeDone ? 'bi-geo-alt-fill' : 'bi-geo-alt',
                         t($placeDone ? 'tickets_activity_place_done' : 'tickets_activity_place_pending', [
                             'actor' => $actor, 'place' => trim($m[1]),
-                        ]), $date, $isInternalAction);
+                        ]), $date, false);
                 }
                 continue;
             }
@@ -622,6 +781,8 @@ class TicketsController extends Controller
             if ($isInternalAction
                 || str_starts_with($note, 'تحديث ظاهر للمبلّغ')
                 || str_starts_with($note, 'تحديث البلاغ')) {
+                // نص/وجود التعليق الداخلي للطاقم بس؛ حدثه مرّ فوق
+                if ($isInternalAction && !$canInternal) continue;
                 $matched = $findUpdate($action, static fn($u) =>
                     trim((string)($u->comment ?? '')) !== '');
                 if ($matched === null) {
@@ -633,6 +794,7 @@ class TicketsController extends Controller
                 continue;
             }
 
+            if ($isInternalAction && !$canInternal) continue;
             if (mb_strtolower(trim((string)($action->action_type ?? ''))) === 'create') {
                 continue;
             }
@@ -1007,6 +1169,10 @@ class TicketsController extends Controller
             'urgent'      => in_array(($_GET['urgent'] ?? ''), ['critical', 'overdue', 'unassigned'], true)
                 ? (string)$_GET['urgent'] : '',
         ];
+        // حالة عربية قديمة بالرابط تظهر مختارة بصيغتها الرسمية
+        if ($filters['status'] !== '') {
+            $filters['status'] = $this->normalizeTicketStatus($filters['status']) ?? '';
+        }
 
         $teams = method_exists($this->ticketModel, 'getDistinctTeams')
             ? $this->ticketModel->getDistinctTeams()
@@ -1073,17 +1239,15 @@ class TicketsController extends Controller
         // واتساب سريع بالبطاقات للطاقم بس: أرقام المسؤولين ما توصل
         // أصلًا للمحاضر ولا لمنشئ البلاغ من غير الطاقم.
         $me = (int)($_SESSION['user_id'] ?? 0);
-        $isStaff = !(function_exists('isLecturer') && isLecturer())
-            && ((function_exists('isSuperAdmin') && isSuperAdmin())
-                || (function_exists('isManager') && isManager())
-                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        $isStaff = $this->isTicketStaff();
         $assigneePhones = [];
         if (is_array($tickets)) {
             foreach ($tickets as $t) {
+                // غير الطاقم: لا بريد/جوال بالاسم أو الوصف أو التواصل
+                $this->hideReporterContactForNonStaff($t, $isStaff);
                 $t->reporter_phone = '';
-                if (!$isStaff && (int)($t->created_by ?? 0) !== $me) {
-                    $t->contact_info = '';
-                }
+                $canonicalStatus = $this->normalizeTicketStatus($t->status ?? '');
+                if ($canonicalStatus !== null) $t->status = $canonicalStatus;
                 $assigneeId = (int)($t->assigned_to ?? 0);
                 if ($isStaff && $assigneeId > 0 && $assigneeId !== $me
                     && !array_key_exists($assigneeId, $assigneePhones)) {
@@ -1414,10 +1578,7 @@ class TicketsController extends Controller
         // أزرار واتساب للطاقم بس: رقم الفني ما يوصل أصلًا للمحاضر
         // ولا لمنشئ البلاغ/المطلوب له من غير الطاقم، فما يظهر بالصفحة.
         $me = (int)($_SESSION['user_id'] ?? 0);
-        $isStaff = !(function_exists('isLecturer') && isLecturer())
-            && ((function_exists('isSuperAdmin') && isSuperAdmin())
-                || (function_exists('isManager') && isManager())
-                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        $isStaff = $this->isTicketStaff();
         $assigneeId = (int)($ticket->assigned_to ?? 0);
         // المسؤول نفسه يقدر يتواصل مع المبلّغ، بس ما يحتاج زر لنفسه
         $canWhatsappReporter = $isStaff || ($me > 0 && $assigneeId === $me
@@ -1464,11 +1625,11 @@ class TicketsController extends Controller
             $reporterPhone = '';
         }
         // الرقم الخام ما يبقى على كائن البلاغ الممرر للعرض، وبيانات
-        // التواصل تنحجب عن غير الطاقم إلا منشئ البلاغ نفسه
+        // تواصل المبلّغ ووصفه واسمه تنحجب عن غير الطاقم كاملة
+        $this->hideReporterContactForNonStaff($ticket, $isStaff);
         $ticket->reporter_phone = '';
-        if (!$canWhatsappReporter && (int)($ticket->created_by ?? 0) !== $me) {
-            $ticket->contact_info = '';
-        }
+        $canonicalStatus = $this->normalizeTicketStatus($ticket->status ?? '');
+        if ($canonicalStatus !== null) $ticket->status = $canonicalStatus;
 
         $this->view('tickets/show', [
             'ticket'      => $ticket,
@@ -1530,22 +1691,45 @@ class TicketsController extends Controller
             'Medium' => t('tickets_priority_medium'),
             'Low' => t('tickets_priority_low'),
         ];
-        $status = trim((string)($ticket->status ?? ''));
+        $status = $this->normalizeTicketStatus($ticket->status ?? '')
+            ?? trim((string)($ticket->status ?? ''));
         $priority = trim((string)($ticket->priority ?? ''));
 
-        // آخر التحديثات: الداخلية ما تطلع إلا لمن يقدر يشوفها بالصفحة
+        // آخر التحديثات: نص الداخلية ما يطلع إلا لمن يقدر يشوفها
+        // بالصفحة، وحركة حالتها/مسؤولها تطلع كحدث بدون النص
         $canInternal = $this->canSeeInternalComments($ticket);
         $updates = [];
         $rows = method_exists($this->ticketModel, 'getUpdatesByTicketId')
             ? $this->ticketModel->getUpdatesByTicketId($ticketId, $canInternal) : [];
         foreach (array_slice((array)$rows, 0, 5) as $row) {
             $comment = trim((string)($row->comment ?? ''));
-            $newStatus = trim((string)($row->new_status ?? ''));
-            $text = $comment;
-            if ($text === '' && $newStatus !== '') {
-                $text = t('tickets_preview_status_changed',
-                    ['status' => $statusLabels[$newStatus] ?? $newStatus]);
+            $oldStatus = $this->normalizeTicketStatus($row->old_status ?? '')
+                ?? trim((string)($row->old_status ?? ''));
+            $newStatus = $this->normalizeTicketStatus($row->new_status ?? '')
+                ?? trim((string)($row->new_status ?? ''));
+            $eventParts = [];
+            if ($newStatus !== '' && $newStatus !== $oldStatus) {
+                $eventParts[] = $newStatus === 'Escalated'
+                    ? t('tickets_system_escalated')
+                    : t('tickets_preview_status_changed',
+                        ['status' => $statusLabels[$newStatus] ?? $newStatus]);
             }
+            $oldAssigneeId = (int)($row->old_assignee_id ?? 0);
+            $newAssigneeId = (int)($row->new_assignee_id ?? 0);
+            if ($oldAssigneeId !== $newAssigneeId) {
+                if ($newAssigneeId > 0) {
+                    $assigneeName = trim((string)($row->new_assignee_name ?? '')) !== ''
+                        ? (string)$row->new_assignee_name : ('#' . $newAssigneeId);
+                    $eventParts[] = t($oldAssigneeId > 0
+                        ? 'tickets_journey_reassigned' : 'tickets_journey_assigned',
+                        ['name' => $assigneeName]);
+                } else {
+                    $assigneeName = trim((string)($row->old_assignee_name ?? '')) !== ''
+                        ? (string)$row->old_assignee_name : ('#' . $oldAssigneeId);
+                    $eventParts[] = t('tickets_journey_unassigned', ['name' => $assigneeName]);
+                }
+            }
+            $text = $comment !== '' ? $comment : implode(' — ', $eventParts);
             if ($text === '') continue;
             $updates[] = [
                 'user' => (string)($row->user_name ?? ''),
@@ -1556,10 +1740,7 @@ class TicketsController extends Controller
         }
 
         $me = (int)($_SESSION['user_id'] ?? 0);
-        $isStaff = !(function_exists('isLecturer') && isLecturer())
-            && ((function_exists('isSuperAdmin') && isSuperAdmin())
-                || (function_exists('isManager') && isManager())
-                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        $isStaff = $this->isTicketStaff();
         $assigneeId = (int)($ticket->assigned_to ?? 0);
         $ticketNo = trim((string)($ticket->ticket_no ?? ''));
         if ($ticketNo === '') {
@@ -1605,6 +1786,9 @@ class TicketsController extends Controller
         $missing = method_exists($this->ticketModel, 'healthMissing')
             ? Ticket::healthMissing($ticket) : [];
 
+        // غير الطاقم: الوصف بدون أسطر التواصل، والاسم بدون بريد/جوال
+        $requesterName = $this->hideReporterContactForNonStaff($ticket, $isStaff);
+
         echo json_encode([
             'ok' => true,
             'ticket' => [
@@ -1627,7 +1811,7 @@ class TicketsController extends Controller
                 'department_label' => function_exists('ticketDepartmentLabel')
                     ? ticketDepartmentLabel((string)($ticket->department ?? $ticket->team ?? ''))
                     : (string)($ticket->department ?? $ticket->team ?? ''),
-                'requester' => (string)($ticket->user_name ?? ''),
+                'requester' => $requesterName,
                 'requested_for' => (string)($ticket->requested_for_name ?? ''),
                 'assignee' => (string)($ticket->assigned_to_name ?? t('tickets_unassigned')),
                 'asset_tag' => trim((string)($ticket->asset_tag ?? '')),
@@ -1662,6 +1846,9 @@ class TicketsController extends Controller
             exit;
         }
 
+        // الورقة تنعطى باليد: نص الداخلي ما ينطبع لأحد، بس حركة
+        // حالته/مسؤوله تظهر كحدث (النموذج يمسح النص لغير الطاقم،
+        // وهنا ما نطلب الداخلي أصلاً فما يطلع حتى للطاقم)
         $updates = method_exists($this->ticketModel, 'getUpdatesByTicketId')
             ? $this->ticketModel->getUpdatesByTicketId($ticketId)
             : [];
@@ -1674,16 +1861,13 @@ class TicketsController extends Controller
             $this->ticketModel->attachPlaces([$ticket]);
         }
 
-        // اسم المُبلّغ من الباركود محفوظ بالمستفيدين، مو على التذكرة نفسها
-        $reporterName = '';
-        if (!empty($ticket->beneficiary_id)) {
-            try {
-                $beneficiary = $this->model('Beneficiary')->getById((int)$ticket->beneficiary_id);
-                $reporterName = trim((string)($beneficiary->name ?? ''));
-            } catch (Throwable $e) {
-                $reporterName = '';
-            }
-        }
+        // جوال/بريد/تواصل المبلّغ بالورقة للطاقم بس (نفس بوابة
+        // واتساب الطاقم، والمحاضر مستثنى): غيرهم يشوف الاسم أو
+        // «المبلّغ» ووصفاً بدون أسطر التواصل المزروعة قديماً
+        $isStaff = $this->isTicketStaff();
+        $reporterName = $this->hideReporterContactForNonStaff($ticket, $isStaff);
+        $canonicalStatus = $this->normalizeTicketStatus($ticket->status ?? '');
+        if ($canonicalStatus !== null) $ticket->status = $canonicalStatus;
 
         $this->view('tickets/print', [
             'ticket'        => $ticket,
@@ -1691,6 +1875,7 @@ class TicketsController extends Controller
             'updates'       => $updates,
             'attachments'   => $attachments,
             'reporter_name' => $reporterName,
+            'can_see_reporter_contact' => $isStaff,
         ]);
     }
 
@@ -1706,11 +1891,11 @@ class TicketsController extends Controller
         }
 
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
-        $status   = trim((string)($_POST['status'] ?? ''));
+        $statusRaw = trim((string)($_POST['status'] ?? ''));
         $comment  = trim((string)($_POST['comment'] ?? ''));
         $commentInternal = (($_POST['visibility'] ?? '') === 'internal');
 
-        if ($ticketId <= 0 || $status === '') {
+        if ($ticketId <= 0 || $statusRaw === '') {
             flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
             redirect(url('tickets/index'));
             exit;
@@ -1723,58 +1908,117 @@ class TicketsController extends Controller
             exit;
         }
 
+        // قائمة بيضاء بالخادم: العربية القديمة تُطبَّع لرسميتها،
+        // وأي حالة غريبة تُرفض بدل ما تنحفظ وتكسر الشارات/الفلاتر
+        $status = $this->normalizeTicketStatus($statusRaw);
+        if ($status === null) {
+            flash('ticket_msg', t('msg_ticket_status_invalid'), 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        $oldStatusRaw = trim((string)($ticket->status ?? ''));
+        $oldStatus = $this->normalizeTicketStatus($oldStatusRaw) ?? $oldStatusRaw;
+
         $canEditOrAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')));
 
         // إذا لم يملك المستخدم صلاحية تعديل التذاكر، نسمح له بإضافة تعليق فقط إذا كان طرفاً في التذكرة دون تغيير الحالة
-        if (!$canEditOrAssign && $status !== (string)($ticket->status ?? '')) {
+        // (المقارنة بالصيغة الرسمية، فحالة عربية قديمة ما تنحسب تغييراً)
+        if (!$canEditOrAssign && $status !== $oldStatus) {
             flash('access_denied', t('msg_ticket_no_perm_status_assign'), 'alert alert-danger');
             redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
-        $oldStatus   = (string)($ticket->status ?? '');
         $oldAssignee = !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null;
         $newAssignee = $oldAssignee;
+        $changeAssignee = false;
 
         $canAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && can('tickets.assign'));
 
-        if ($canAssign && !empty($_POST['assigned_to']) && method_exists($this->ticketModel, 'updateAssignedTo')) {
-            $postedAssignee = (int)$_POST['assigned_to'];
-            $ticketSections = function_exists('departmentTicketSections')
-                ? departmentTicketSections($ticket) : [];
-            if ($postedAssignee > 0 && !$this->assigneeCanAccessSections($postedAssignee, $ticketSections)) {
-                flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
+        // حقل المسؤول موجود بالنموذج وفاضي = إلغاء التعيين فعلاً.
+        // غياب الحقل أصلاً (طلب قديم) = ما يتغير المسؤول.
+        if ($canAssign && array_key_exists('assigned_to', $_POST)) {
+            $postedAssigneeRaw = trim((string)$_POST['assigned_to']);
+            if ($postedAssigneeRaw !== '' && !ctype_digit($postedAssigneeRaw)) {
+                flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
                 redirect(url('tickets/show', ['id' => $ticketId]));
                 exit;
             }
-            if ($postedAssignee > 0) {
-                $this->ticketModel->updateAssignedTo($ticketId, $postedAssignee);
-                $newAssignee = $postedAssignee;
+            $postedAssignee = $postedAssigneeRaw === '' ? null : (int)$postedAssigneeRaw;
+            if ($postedAssignee === 0) $postedAssignee = null;
+            if ($postedAssignee !== null && $postedAssignee > 0) {
+                $ticketSections = function_exists('departmentTicketSections')
+                    ? departmentTicketSections($ticket) : [];
+                if (!$this->assigneeCanAccessSections($postedAssignee, $ticketSections)) {
+                    flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
+                    redirect(url('tickets/show', ['id' => $ticketId]));
+                    exit;
+                }
             }
+            $newAssignee = $postedAssignee;
+            $changeAssignee = true;
         }
 
-        $updated = $this->ticketModel->updateStatus($ticketId, $status);
+        // الحالة والمسؤول بضربة وحدة، منها تصفير المسؤول عند الإلغاء
+        $updated = method_exists($this->ticketModel, 'updateStatusAndAssignee')
+            ? $this->ticketModel->updateStatusAndAssignee(
+                $ticketId, $status, $newAssignee, $changeAssignee)
+            : $this->ticketModel->updateStatus($ticketId, $status);
+        if ($updated && $changeAssignee
+            && !method_exists($this->ticketModel, 'updateStatusAndAssignee')
+            && method_exists($this->ticketModel, 'updateAssignedTo')) {
+            $this->ticketModel->updateAssignedTo($ticketId, $newAssignee);
+        }
 
         if ($updated) {
-            // 1) تسجيل التحديث في الخط الزمني للتذكرة
+            // 1) تسجيل التحديث في الخط الزمني للتذكرة. التعليق
+            // الداخلي مع حركة حالة/مسؤول ينفصل سطرين: حدث ظاهر
+            // للمبلّغ بدون نص، ونص داخلي للطاقم بس، فالحركة ما
+            // تختفي عن المبلّغ لأن تعليقها داخلي.
+            $isInternal = $commentInternal && $comment !== ''
+                && $this->canSeeInternalComments($ticket);
+            $hasEvent = $oldStatus !== $status || $oldAssignee !== $newAssignee;
             if (method_exists($this->ticketModel, 'addUpdate')) {
-                $this->ticketModel->addUpdate([
-                    'ticket_id'       => $ticketId,
-                    'user_id'         => (int)($_SESSION['user_id'] ?? 0),
-                    'old_status'      => $oldStatus,
-                    'new_status'      => $status,
-                    'comment'         => $comment,
-                    'old_assignee_id' => $oldAssignee,
-                    'new_assignee_id' => $newAssignee,
-                    // الداخلي للطاقم بس؛ غيرهم ينكتب ظاهر للمبلّغ غصباً عنه
-                    'is_internal'     => ($commentInternal && $this->canSeeInternalComments($ticket)) ? 1 : 0,
-                ]);
+                if ($isInternal && $hasEvent) {
+                    $this->ticketModel->addUpdate([
+                        'ticket_id'       => $ticketId,
+                        'user_id'         => (int)($_SESSION['user_id'] ?? 0),
+                        'old_status'      => $oldStatus,
+                        'new_status'      => $status,
+                        'comment'         => '',
+                        'old_assignee_id' => $oldAssignee,
+                        'new_assignee_id' => $newAssignee,
+                        'is_internal'     => 0,
+                    ]);
+                    $this->ticketModel->addUpdate([
+                        'ticket_id'       => $ticketId,
+                        'user_id'         => (int)($_SESSION['user_id'] ?? 0),
+                        'old_status'      => $status,
+                        'new_status'      => $status,
+                        'comment'         => $comment,
+                        'old_assignee_id' => $newAssignee,
+                        'new_assignee_id' => $newAssignee,
+                        'is_internal'     => 1,
+                    ]);
+                } else {
+                    $this->ticketModel->addUpdate([
+                        'ticket_id'       => $ticketId,
+                        'user_id'         => (int)($_SESSION['user_id'] ?? 0),
+                        'old_status'      => $oldStatus,
+                        'new_status'      => $status,
+                        'comment'         => $comment,
+                        'old_assignee_id' => $oldAssignee,
+                        'new_assignee_id' => $newAssignee,
+                        // الداخلي للطاقم بس؛ غيرهم ينكتب ظاهر للمبلّغ غصباً عنه
+                        'is_internal'     => $isInternal ? 1 : 0,
+                    ]);
+                }
             }
 
             // 2) إرسال استبيان الرضا تلقائياً عند إغلاق التذكرة أو حلها
-            if ($oldStatus !== $status && in_array(mb_strtolower($status), ['closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل'], true)) {
+            if ($oldStatus !== $status && in_array($status, ['Closed', 'Resolved'], true)) {
                 if (defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
                     require_once APPROOT . '/models/TicketSurvey.php';
                     (new TicketSurvey())->triggerForClosedTicket($ticketId);
@@ -1795,7 +2039,7 @@ class TicketsController extends Controller
                         'item_name'   => "بلاغ #{$ticketId}: {$subj}",
                         'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
                         'note'        => $comment === '' ? null
-                            : (($commentInternal && $this->canSeeInternalComments($ticket))
+                            : (!empty($isInternal)
                                 ? 'تحديث البلاغ — تعليق داخلي'
                                 : "تحديث البلاغ — ملاحظة: {$comment}"),
                     ],
@@ -1976,8 +2220,18 @@ class TicketsController extends Controller
             }
         }
 
+        // التصعيد يغيّر القسم وحالة البلاغ نفسها لـ Escalated
+        // بضربة وحدة، مو بس سطر بالخط الزمني وحالته تبقى قديمة
+        $oldStatusRaw = trim((string)($ticket->status ?? ''));
+        $oldStatus = $this->normalizeTicketStatus($oldStatusRaw) ?? $oldStatusRaw;
+        $assigneeId = !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null;
         if (method_exists($this->ticketModel, 'updateTeam')) {
-            $this->ticketModel->updateTeam($ticketId, $team);
+            $escalated = $this->ticketModel->updateTeam($ticketId, $team, 'Escalated');
+            if (!$escalated) {
+                flash('ticket_msg', t('msg_ticket_update_error'), 'alert alert-danger');
+                redirect(url('tickets/show', ['id' => $ticketId]));
+                exit;
+            }
         } else {
             flash('ticket_msg', t('msg_ticket_escalation_disabled'), 'alert alert-warning');
             redirect(url('tickets/show', ['id' => $ticketId]));
@@ -1986,10 +2240,14 @@ class TicketsController extends Controller
 
         if (method_exists($this->ticketModel, 'addUpdate')) {
             $this->ticketModel->addUpdate([
-                'ticket_id' => $ticketId,
-                'user_id'   => (int)($_SESSION['user_id'] ?? 0),
-                'status'    => 'Escalated',
-                'comment'   => ($comment !== '') ? $comment : ('تصعّد البلاغ إلى: ' . $team),
+                'ticket_id'       => $ticketId,
+                'user_id'         => (int)($_SESSION['user_id'] ?? 0),
+                'old_status'      => $oldStatus,
+                'new_status'      => 'Escalated',
+                'comment'         => ($comment !== '') ? $comment : ('تصعّد البلاغ إلى: ' . $team),
+                'old_assignee_id' => $assigneeId,
+                'new_assignee_id' => $assigneeId,
+                'is_internal'     => 0,
             ]);
         }
 

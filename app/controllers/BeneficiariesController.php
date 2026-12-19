@@ -13,12 +13,40 @@ class BeneficiariesController extends Controller
         $this->beneficiaryModel = new Beneficiary();
     }
 
+    /**
+     * أرقام/بريد المستفيدين لجهات محددة بس: مسؤول القاعات
+     * (بلاغات الباركود شغله)، المدير/المشرف، أو من عنده
+     * users.view. الفني عنده tickets.view + classrooms.edit
+     * ونطاقه own، فما يشوف القائمة ولا الأرقام، والمحاضر مستثنى.
+     */
+    private function canViewBeneficiaries(): bool
+    {
+        if (function_exists('isLecturer') && isLecturer()) {
+            return false;
+        }
+        if ((function_exists('isSuperAdmin') && isSuperAdmin())
+            || (function_exists('isManager') && isManager())
+            || (function_exists('can') && can('users.view'))) {
+            return true;
+        }
+        if (function_exists('departmentScopeSection')
+            && departmentScopeSection() === 'classrooms') {
+            return true;
+        }
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : (function_exists('currentRole')
+                ? currentRole()
+                : mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))));
+        return mb_strtolower(trim((string)$role)) === 'classrooms_manager';
+    }
+
     private function requireView(): void
     {
         if (function_exists('requireLogin')) {
             requireLogin();
         }
-        $ok = function_exists('can') && (can('users.view') || (can('tickets.view') && can('classrooms.edit')));
+        $ok = $this->canViewBeneficiaries();
         if (!$ok) {
             if (function_exists('requireCan')) {
                 requireCan('users.view', 'dashboard/index');
