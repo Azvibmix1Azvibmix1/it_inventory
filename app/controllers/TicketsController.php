@@ -140,6 +140,27 @@ class TicketsController extends Controller
     }
 
     /** تطبيع كود القسم مقابل القائمة المهيأة (حفظ صيغة الكود المهيأة) */
+    /**
+     * من يشوف/يكتب التعليقات الداخلية؟ الطاقم (تعديل/تعيين/مدير/مشرف)
+     * أو المسؤول عن البلاغ نفسه. المحاضر ومنشئ البلاغ والمطلوب له من
+     * غير الطاقم ما يشوفونها أبداً، ولو كتبوها بأنفسهم كمنشئين.
+     */
+    private function canSeeInternalComments($ticket): bool
+    {
+        if (!$ticket) return false;
+        if (function_exists('isLecturer') && isLecturer()) return false;
+        if ((function_exists('isSuperAdmin') && isSuperAdmin())
+            || (function_exists('isManager') && isManager())
+            || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))) {
+            return true;
+        }
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        return $me > 0
+            && (int)($ticket->assigned_to ?? 0) === $me
+            && (int)($ticket->created_by ?? 0) !== $me
+            && (int)($ticket->requested_for_user_id ?? 0) !== $me;
+    }
+
     private function normalizeDepartment(string $code): ?string
     {
         $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
@@ -397,7 +418,7 @@ class TicketsController extends Controller
      * حفظ مرفقات تذكرة خارج public (storage/tickets) وتقديمها عبر tickets/attachment.
      * يرجع ['saved' => n, 'failed' => [أسماء الملفات الفاشلة]] — لا فشل صامت.
      */
-    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false): array
+    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false, bool $isInternal = false): array
     {
         $result = ['saved' => 0, 'failed' => []];
         if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return $result;
@@ -464,6 +485,7 @@ class TicketsController extends Controller
                 'file_path' => 'storage/tickets/ticket_' . $ticketId . '/' . $newName,
                 'original_name' => (string)$originalName,
                 'uploaded_by' => (int)($_SESSION['user_id'] ?? 0),
+                'is_internal' => $isInternal ? 1 : 0,
             ]);
             if (!$stored) {
                 @unlink($uploadDir . $newName);
@@ -855,12 +877,14 @@ class TicketsController extends Controller
             exit;
         }
 
+        // التعليقات/المرفقات الداخلية للطاقم بس: تنحجب بالخادم قبل العرض
+        $canInternal = $this->canSeeInternalComments($ticket);
         $updates = method_exists($this->ticketModel, 'getUpdatesByTicketId')
-            ? $this->ticketModel->getUpdatesByTicketId($ticketId)
+            ? $this->ticketModel->getUpdatesByTicketId($ticketId, $canInternal)
             : [];
 
         $attachments = method_exists($this->ticketModel, 'getAttachmentsByTicketId')
-            ? $this->ticketModel->getAttachmentsByTicketId($ticketId)
+            ? $this->ticketModel->getAttachmentsByTicketId($ticketId, $canInternal)
             : [];
 
         $users = $this->getUsersForForm();
@@ -935,6 +959,7 @@ class TicketsController extends Controller
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
+            'can_internal' => $canInternal,
             'whatsapp_staff' => $isStaff,
             'assignee_phone' => $assigneePhone,
             'reporter_phone' => $reporterPhone,
@@ -1004,6 +1029,7 @@ class TicketsController extends Controller
         $ticketId = isset($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : 0;
         $status   = trim((string)($_POST['status'] ?? ''));
         $comment  = trim((string)($_POST['comment'] ?? ''));
+        $commentInternal = (($_POST['visibility'] ?? '') === 'internal');
 
         if ($ticketId <= 0 || $status === '') {
             flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
@@ -1063,6 +1089,8 @@ class TicketsController extends Controller
                     'comment'         => $comment,
                     'old_assignee_id' => $oldAssignee,
                     'new_assignee_id' => $newAssignee,
+                    // الداخلي للطاقم بس؛ غيرهم ينكتب ظاهر للمبلّغ غصباً عنه
+                    'is_internal'     => ($commentInternal && $this->canSeeInternalComments($ticket)) ? 1 : 0,
                 ]);
             }
 
@@ -1087,7 +1115,10 @@ class TicketsController extends Controller
                         'item_id'     => $ticketId,
                         'item_name'   => "بلاغ #{$ticketId}: {$subj}",
                         'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                        'note'        => $comment !== '' ? "تحديث البلاغ — ملاحظة: {$comment}" : null,
+                        'note'        => $comment === '' ? null
+                            : (($commentInternal && $this->canSeeInternalComments($ticket))
+                                ? 'تحديث البلاغ — تعليق داخلي'
+                                : "تحديث البلاغ — ملاحظة: {$comment}"),
                     ],
                     [
                         'status'      => $oldStatus,
@@ -1110,6 +1141,102 @@ class TicketsController extends Controller
         }
 
         redirect(url('tickets/show', ['id' => $ticketId]));
+        exit;
+    }
+
+    /**
+     * خانة المحادثة أسفل صفحة البلاغ: تحديث ظاهر للمبلّغ أو تعليق
+     * داخلي للطاقم، مع صورة اختيارية تنحفظ كمرفق بنفس الظهور.
+     * أي طرف يقدر يفتح البلاغ يقدر يكتب؛ الداخلي للطاقم بس بالخادم.
+     */
+    public function comment()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('tickets/index'));
+            exit;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('tickets/index'));
+        }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        $comment = trim((string)($_POST['comment'] ?? ''));
+        $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
+        if (!$this->canAccessTicket($ticket)) {
+            flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
+            redirect(url('tickets/index'));
+            exit;
+        }
+        $showUrl = url('tickets/show', ['id' => $ticketId]) . '#ticket-conversation';
+        $hasPhoto = !empty($_FILES['files']['name'][0])
+            && (int)($_FILES['files']['error'][0] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($comment === '' && !$hasPhoto) {
+            flash('ticket_msg', t('msg_ticket_comment_empty'), 'alert alert-warning');
+            redirect($showUrl);
+            exit;
+        }
+        if (mb_strlen($comment) > 5000) {
+            $comment = mb_substr($comment, 0, 5000);
+        }
+        $isInternal = (($_POST['visibility'] ?? '') === 'internal')
+            && $this->canSeeInternalComments($ticket);
+
+        $photoResult = ['saved' => 0, 'failed' => []];
+        if ($hasPhoto) {
+            $photoError = $this->validateTicketPhotos();
+            if ($photoError !== '') {
+                flash('ticket_msg', $photoError, 'alert alert-danger');
+                redirect($showUrl);
+                exit;
+            }
+            $photoResult = $this->saveTicketFiles($ticketId, true, $isInternal);
+            if ($photoResult['saved'] === 0 && $comment === '') {
+                flash('ticket_msg', t('msg_ticket_attachments_failed', [
+                    'files' => implode('، ', $photoResult['failed']),
+                ]), 'alert alert-danger');
+                redirect($showUrl);
+                exit;
+            }
+        }
+
+        $saved = true;
+        if ($comment !== '' && method_exists($this->ticketModel, 'addUpdate')) {
+            $saved = $this->ticketModel->addUpdate([
+                'ticket_id'       => $ticketId,
+                'user_id'         => (int)($_SESSION['user_id'] ?? 0),
+                'old_status'      => (string)($ticket->status ?? ''),
+                'new_status'      => (string)($ticket->status ?? ''),
+                'comment'         => $comment,
+                'old_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
+                'new_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
+                'is_internal'     => $isInternal ? 1 : 0,
+            ]);
+        }
+
+        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+            ActionLog::record([
+                'module'      => 'tickets',
+                'action_type' => 'update',
+                'item_id'     => $ticketId,
+                'item_name'   => 'بلاغ #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
+                'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
+                // نص الداخلي ما يدخل سجل الحركات أبداً
+                'note'        => $isInternal ? 'تعليق داخلي على البلاغ' : 'تحديث ظاهر للمبلّغ على البلاغ',
+            ]);
+        }
+
+        if (!$saved) {
+            flash('ticket_msg', t('msg_ticket_update_error'), 'alert alert-danger');
+        } elseif ($photoResult['failed'] !== []) {
+            flash('ticket_msg', t('msg_ticket_attachments_partial_failed', [
+                'files' => implode('، ', $photoResult['failed']),
+            ]), 'alert alert-warning');
+        } else {
+            flash('ticket_msg', t($isInternal ? 'msg_ticket_internal_saved' : 'msg_ticket_comment_saved'));
+        }
+        redirect($showUrl);
         exit;
     }
 
@@ -1276,6 +1403,10 @@ class TicketsController extends Controller
         $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
         if (!$ticket) $deny(404, 'Not found');
         if (!$this->canAccessTicket($ticket)) $deny(403, 'Forbidden');
+        // مرفق داخلي: ما ينفتح لغير الطاقم ولو عرف رابطه
+        if (!empty($field('is_internal')) && !$this->canSeeInternalComments($ticket)) {
+            $deny(404, 'Not found');
+        }
         $full = $this->resolveTicketAttachmentPath((string)$field('file_path'), $ticketId);
         if ($full === null || !is_file($full)) $deny(404, 'Not found');
         $ext = strtolower(pathinfo($full, PATHINFO_EXTENSION));

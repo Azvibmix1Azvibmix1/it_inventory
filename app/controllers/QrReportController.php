@@ -93,6 +93,21 @@ class QrReportController extends Controller
         return $room;
     }
 
+    /** تحديثات بلاغات المبلّغ الظاهرة له بس (الداخلية محجوبة بالنموذج) */
+    private function myTicketsWithUpdates(string $identity): array
+    {
+        $tickets = $this->reporterModel->ticketsForReporter($identity);
+        $updates = [];
+        if ($tickets !== [] && method_exists($this->ticketModel, 'getVisibleUpdatesForTickets')) {
+            $updates = $this->ticketModel->getVisibleUpdatesForTickets(
+                array_map(fn($t) => (int)$t->id, $tickets));
+        }
+        foreach ($tickets as $t) {
+            $t->visible_updates = $updates[(int)$t->id] ?? [];
+        }
+        return $tickets;
+    }
+
     private function pageData($room, string $step, array $extra = []): array
     {
         return array_merge([
@@ -122,7 +137,7 @@ class QrReportController extends Controller
             // مسح قاعة ثانية وهو متحقق: التذكرة الجديدة لهذي القاعة
             $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
             $this->render($this->pageData($room, 'tickets', [
-                'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
             ]));
             return;
         }
@@ -396,7 +411,7 @@ class QrReportController extends Controller
         }
         $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
         $this->render($this->pageData($room, 'tickets', [
-            'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+            'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
             'notice' => trim((string)($_GET['done'] ?? '')) !== ''
                 ? t('qr_msg_ticket_created_no', ['no' => trim((string)$_GET['done'])])
                 : '',
@@ -432,7 +447,7 @@ class QrReportController extends Controller
                 : $byReporter;
             if (!$byIp['allowed']) {
                 $this->render($this->pageData($room, 'tickets', [
-                    'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                    'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
                     'error' => t('qr_msg_rate_limited', [
                         'minutes' => rateLimitRetryMinutes((int)$byIp['retry_after']),
                     ]),
@@ -454,7 +469,7 @@ class QrReportController extends Controller
         $photoError = $this->validatePhoto();
         if ($photoError !== '') {
             $this->render($this->pageData($room, 'tickets', [
-                'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
                 'error' => $photoError,
             ]));
             return;
@@ -510,7 +525,7 @@ class QrReportController extends Controller
         ]);
         if (!is_int($ticketId) || $ticketId <= 0) {
             $this->render($this->pageData($room, 'tickets', [
-                'my_tickets' => $this->reporterModel->ticketsForReporter((string)$reporter['email']),
+                'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
                 'error' => t('qr_msg_ticket_failed'),
             ]));
             return;

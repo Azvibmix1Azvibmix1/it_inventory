@@ -479,6 +479,7 @@ $routes = [
   'tickets/show'          => [TicketsController::class, 'show'],
   'tickets/print'         => [TicketsController::class, 'printTicket'],
   'tickets/update_status' => [TicketsController::class, 'update_status'],
+  'tickets/comment'       => [TicketsController::class, 'comment'],
   'tickets/escalate'      => [TicketsController::class, 'escalate'],
   'tickets/upload'        => [TicketsController::class, 'upload'],
   'tickets/toggle_place'  => [TicketsController::class, 'toggle_place'],

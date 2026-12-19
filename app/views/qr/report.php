@@ -51,6 +51,10 @@ $statusLabel = static function (string $status): string {
   .ticket:first-of-type{border-top:0}
   .small{font-size:13px;color:#66708c}
   .logout{background:none;border:0;color:#66708c;text-decoration:underline;cursor:pointer;font-family:inherit;font-size:14px;padding:0}
+  .updates{margin-top:8px;background:#f6f8ff;border:1px solid #e3e7f2;border-radius:12px;padding:10px 12px}
+  .updates h3{margin:0 0 6px;font-size:13px;color:#4f46e5}
+  .update{font-size:14px;line-height:1.7;padding:4px 0;border-top:1px dashed #e3e7f2;overflow-wrap:anywhere}
+  .update:first-of-type{border-top:0}
 </style>
 </head>
 <body>
@@ -184,6 +188,20 @@ $statusLabel = static function (string $status): string {
                 · <?= htmlspecialchars($statusLabel((string)$mt->status), ENT_QUOTES, 'UTF-8') ?>
                 · <?= htmlspecialchars(substr((string)$mt->created_at, 0, 10), ENT_QUOTES, 'UTF-8') ?>
               </div>
+              <?php if (!empty($mt->visible_updates)): ?>
+                <div class="updates">
+                  <h3><?= htmlspecialchars(t('qr_ticket_updates'), ENT_QUOTES, 'UTF-8') ?></h3>
+                  <?php foreach ($mt->visible_updates as $vu): ?>
+                    <div class="update">
+                      <?php if (trim((string)($vu->user_name ?? '')) !== ''): ?>
+                        <strong><?= htmlspecialchars((string)$vu->user_name, ENT_QUOTES, 'UTF-8') ?>:</strong>
+                      <?php endif; ?>
+                      <?= htmlspecialchars((string)$vu->comment, ENT_QUOTES, 'UTF-8') ?>
+                      <span class="small">· <?= htmlspecialchars(substr((string)$vu->created_at, 0, 16), ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                  <?php endforeach; ?>
+                </div>
+              <?php endif; ?>
             </div>
           <?php endforeach; ?>
         <?php endif; ?>

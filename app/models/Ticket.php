@@ -11,12 +11,66 @@ class Ticket
     private static bool $hasTicketPlacesTable = false;
     private static bool $hasReporterColumns = false;
     private static bool $hasBeneficiaryColumn = false;
+    private static bool $hasUpdateInternalColumn = false;
+    private static bool $hasAttachmentInternalColumn = false;
+    private static bool $conversationSchemaChecked = false;
     private static array $columnExistsCache = [];
 
     public function __construct()
     {
         $this->db = new Database;
         $this->ensurePlaceColumns();
+        $this->ensureConversationSchema();
+    }
+
+    /**
+     * عمود التعليق الداخلي على تحديثات/مرفقات البلاغ (is_internal).
+     * يُضاف تلقائياً مرة، وأعلامه تُستعاد من الجلسة ساعة كاملة مثل بقية
+     * فحوص المخطط، حتى ما يثقل على الاستضافة المشتركة.
+     */
+    public function ensureConversationSchema(): void
+    {
+        if (self::$conversationSchemaChecked) return;
+        self::$conversationSchemaChecked = true;
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $cache = $_SESSION['_ticket_conversation_schema'] ?? null;
+            if (is_array($cache)
+                && (time() - (int)($cache['ts'] ?? 0)) < 3600
+                && isset($cache['flags']) && is_array($cache['flags'])) {
+                self::$hasUpdateInternalColumn = !empty($cache['flags']['updates']);
+                self::$hasAttachmentInternalColumn = !empty($cache['flags']['attachments']);
+                return;
+            }
+        }
+        try {
+            foreach (['ticket_updates' => 'hasUpdateInternalColumn',
+                      'ticket_attachments' => 'hasAttachmentInternalColumn'] as $table => $prop) {
+                $this->db->query("SHOW TABLES LIKE :t");
+                $this->db->bind(':t', $table);
+                if (!$this->db->single()) {
+                    self::$$prop = false;
+                    continue;
+                }
+                $this->db->query("SHOW COLUMNS FROM `{$table}` LIKE 'is_internal'");
+                if (!$this->db->single()) {
+                    $this->db->query("ALTER TABLE `{$table}`
+                        ADD COLUMN `is_internal` TINYINT(1) NOT NULL DEFAULT 0");
+                    $this->db->execute();
+                }
+                self::$$prop = true;
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_ticket_conversation_schema'] = [
+                    'ts' => time(),
+                    'flags' => [
+                        'updates' => self::$hasUpdateInternalColumn,
+                        'attachments' => self::$hasAttachmentInternalColumn,
+                    ],
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::ensureConversationSchema] ' . $e->getMessage());
+        }
     }
 
     /** إضافة lab_id/classroom_id تلقائياً إن نقصت، دون كسر النسخ القديمة */
@@ -811,8 +865,8 @@ class Ticket
               " . $this->placeSelectSql() . "
 
               /* عدّادات السجل/المرفقات */
-              (SELECT COUNT(*) FROM ticket_updates tu WHERE tu.ticket_id = t.id) AS updates_count,
-              (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id) AS attachments_count
+              (SELECT COUNT(*) FROM ticket_updates tu WHERE tu.ticket_id = t.id" . (self::$hasUpdateInternalColumn ? " AND tu.is_internal = 0" : "") . ") AS updates_count,
+              (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id" . (self::$hasAttachmentInternalColumn ? " AND ta.is_internal = 0" : "") . ") AS attachments_count
 
             FROM tickets t
             LEFT JOIN users u ON t.created_by = u.id
@@ -1274,13 +1328,20 @@ class Ticket
 
     // ---------------- Timeline (Updates) ----------------
 
-    public function getUpdatesByTicketId(int $ticketId): array
+    /**
+     * تحديثات البلاغ. الافتراضي الآمن: الظاهرة للمبلّغ بس؛ التعليقات
+     * الداخلية ما تطلع إلا بطلب صريح من كنترولر تحقق من صلاحية الطاقم.
+     */
+    public function getUpdatesByTicketId(int $ticketId, bool $includeInternal = false): array
     {
         try {
+            $internalSql = (!$includeInternal && self::$hasUpdateInternalColumn)
+                ? ' AND tu.is_internal = 0' : '';
             $this->db->query("
                 SELECT
                   tu.*,
                   u.name AS user_name,
+                  u.avatar AS user_avatar,
                   oa.name AS old_assignee_name,
                   na.name AS new_assignee_name,
                   tu.new_status AS status
@@ -1288,11 +1349,52 @@ class Ticket
                 LEFT JOIN users u ON tu.user_id = u.id
                 LEFT JOIN users oa ON tu.old_assignee_id = oa.id
                 LEFT JOIN users na ON tu.new_assignee_id = na.id
-                WHERE tu.ticket_id = :tid
-                ORDER BY tu.created_at DESC
+                WHERE tu.ticket_id = :tid{$internalSql}
+                ORDER BY tu.created_at DESC, tu.id DESC
             ");
             $this->db->bind(':tid', $ticketId);
             return $this->db->resultSet();
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * آخر التحديثات الظاهرة للمبلّغ لعدة بلاغات (صفحة الباركود).
+     * الداخلية مستثناة دائماً هنا، وترجع خريطة ticket_id => تحديثات.
+     */
+    public function getVisibleUpdatesForTickets(array $ticketIds, int $perTicket = 5): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $ticketIds), fn($v) => $v > 0)));
+        if ($ids === []) return [];
+        try {
+            $placeholders = [];
+            $binds = [];
+            foreach (array_slice($ids, 0, 100) as $i => $tid) {
+                $key = ':vu' . $i;
+                $placeholders[] = $key;
+                $binds[$key] = $tid;
+            }
+            $internalSql = self::$hasUpdateInternalColumn ? ' AND tu.is_internal = 0' : '';
+            $this->db->query("
+                SELECT tu.ticket_id, tu.comment, tu.new_status, tu.created_at,
+                       u.name AS user_name
+                FROM ticket_updates tu
+                LEFT JOIN users u ON tu.user_id = u.id
+                WHERE tu.ticket_id IN (" . implode(',', $placeholders) . "){$internalSql}
+                  AND tu.comment IS NOT NULL AND TRIM(tu.comment) <> ''
+                ORDER BY tu.created_at DESC, tu.id DESC
+            ");
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $out = [];
+            foreach (($this->db->resultSet() ?: []) as $row) {
+                $tid = (int)$row->ticket_id;
+                if (count($out[$tid] ?? []) >= max(1, $perTicket)) continue;
+                $out[$tid][] = $row;
+            }
+            foreach ($out as $tid => $rows) $out[$tid] = array_reverse($rows);
+            return $out;
         } catch (Throwable $e) {
             return [];
         }
@@ -1318,12 +1420,23 @@ class Ticket
             if ($oldAssignee !== null && $newAssignee !== null && $oldAssignee !== $newAssignee) $action = 'assign_change';
             if ($comment !== '') $action = ($action === 'update') ? 'comment' : ($action . '+comment');
 
-            $this->db->query("
-                INSERT INTO ticket_updates
-                  (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id)
-                VALUES
-                  (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id)
-            ");
+            $isInternal = !empty($data['is_internal']) ? 1 : 0;
+            if (self::$hasUpdateInternalColumn) {
+                $this->db->query("
+                    INSERT INTO ticket_updates
+                      (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id, is_internal)
+                    VALUES
+                      (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id, :is_internal)
+                ");
+                $this->db->bind(':is_internal', $isInternal);
+            } else {
+                $this->db->query("
+                    INSERT INTO ticket_updates
+                      (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id)
+                    VALUES
+                      (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id)
+                ");
+            }
 
             $this->db->bind(':ticket_id', $ticketId);
             $this->db->bind(':user_id', $userId);
@@ -1350,15 +1463,18 @@ class Ticket
 
     // ---------------- Attachments ----------------
 
-    public function getAttachmentsByTicketId(int $ticketId): array
+    /** مرفقات البلاغ؛ الافتراضي الآمن يستثني الداخلية مثل التحديثات */
+    public function getAttachmentsByTicketId(int $ticketId, bool $includeInternal = false): array
     {
         try {
+            $internalSql = (!$includeInternal && self::$hasAttachmentInternalColumn)
+                ? ' AND ta.is_internal = 0' : '';
             $this->db->query("
-                SELECT ta.*, u.name AS uploaded_by_name
+                SELECT ta.*, u.name AS uploaded_by_name, u.avatar AS uploaded_by_avatar
                 FROM ticket_attachments ta
                 LEFT JOIN users u ON ta.uploaded_by = u.id
-                WHERE ta.ticket_id = :tid
-                ORDER BY ta.created_at DESC
+                WHERE ta.ticket_id = :tid{$internalSql}
+                ORDER BY ta.created_at DESC, ta.id DESC
             ");
             $this->db->bind(':tid', $ticketId);
             return $this->db->resultSet();
@@ -1375,7 +1491,7 @@ class Ticket
         }
         try {
             $this->db->query("
-                SELECT id, ticket_id, file_path, original_name, uploaded_by
+                SELECT id, ticket_id, file_path, original_name, uploaded_by" . (self::$hasAttachmentInternalColumn ? ", is_internal" : ", 0 AS is_internal") . "
                 FROM ticket_attachments
                 WHERE id = :id
                 LIMIT 1
@@ -1391,10 +1507,18 @@ class Ticket
     public function addAttachment(array $data): bool
     {
         try {
-            $this->db->query("
-                INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by)
-                VALUES (:ticket_id, :file_path, :original_name, :uploaded_by)
-            ");
+            if (self::$hasAttachmentInternalColumn) {
+                $this->db->query("
+                    INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by, is_internal)
+                    VALUES (:ticket_id, :file_path, :original_name, :uploaded_by, :is_internal)
+                ");
+                $this->db->bind(':is_internal', !empty($data['is_internal']) ? 1 : 0);
+            } else {
+                $this->db->query("
+                    INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by)
+                    VALUES (:ticket_id, :file_path, :original_name, :uploaded_by)
+                ");
+            }
             $this->db->bind(':ticket_id', (int)($data['ticket_id'] ?? 0));
             $this->db->bind(':file_path', (string)($data['file_path'] ?? ''));
             $this->db->bind(':original_name', (string)($data['original_name'] ?? ''));
