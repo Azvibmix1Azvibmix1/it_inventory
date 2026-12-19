@@ -379,6 +379,74 @@ class SparePartsController extends Controller
     exit;
   }
 
+  public function show($id = null)
+  {
+    $id = (int)($id ?? ($_GET['id'] ?? 0));
+    $part = $id > 0 && method_exists($this->spareModel, 'getPartById')
+      ? $this->spareModel->getPartById($id) : null;
+    if (!$this->partInScope($part)) {
+      $this->denyOutOfScope();
+    }
+
+    $tab = trim((string)($_GET['tab'] ?? 'overview'));
+    if (!in_array($tab, ['overview', 'movements', 'consumption', 'links'], true)) {
+      $tab = 'overview';
+    }
+
+    $movements = [];
+    try {
+      $movements = method_exists($this->spareModel, 'getMovementsByPart')
+        ? ($this->spareModel->getMovementsByPart($id, 200) ?: []) : [];
+    } catch (Throwable $e) {
+      $movements = [];
+    }
+
+    $lastInAt = '';
+    $lastOutAt = '';
+    foreach ($movements as $m) {
+      $delta = (int)($m->delta ?? 0);
+      if ($delta > 0 && $lastInAt === '') {
+        $lastInAt = (string)($m->created_at ?? '');
+      }
+      if ($delta < 0 && $lastOutAt === '') {
+        $lastOutAt = (string)($m->created_at ?? '');
+      }
+      if ($lastInAt !== '' && $lastOutAt !== '') {
+        break;
+      }
+    }
+
+    $stats = method_exists($this->spareModel, 'getMovementStats')
+      ? $this->spareModel->getMovementStats() : [];
+    $part->category_key     = $this->inferCategoryKey($part);
+    $part->location_name    = $this->resolveLocationName((int)($part->location_id ?? 0) ?: null);
+    $part->monthly_out      = (int)($stats[$id]['monthly_out'] ?? 0);
+    $part->last_movement_at = (string)($stats[$id]['last_movement_at'] ?? '');
+    $part->last_delta       = $stats[$id]['last_delta'] ?? null;
+
+    // آخر ٦ شهور كاملة التسلسل حتى لو ما فيها حركة
+    $monthlyRaw = method_exists($this->spareModel, 'getMonthlyConsumption')
+      ? $this->spareModel->getMonthlyConsumption($id, 6) : [];
+    $monthly = [];
+    for ($i = 5; $i >= 0; $i--) {
+      $ym = date('Y-m', strtotime('first day of this month -' . $i . ' months'));
+      $monthly[] = [
+        'ym'  => $ym,
+        'in'  => (int)($monthlyRaw[$ym]['in'] ?? 0),
+        'out' => (int)($monthlyRaw[$ym]['out'] ?? 0),
+      ];
+    }
+
+    $this->view('spare_parts/show', [
+      'part'        => $part,
+      'tab'         => $tab,
+      'movements'   => $movements,
+      'monthly'     => $monthly,
+      'last_in_at'  => $lastInAt,
+      'last_out_at' => $lastOutAt,
+    ]);
+  }
+
   public function add()
   {
     if (function_exists('requireCan')) {

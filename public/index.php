@@ -490,6 +490,8 @@ $routes = [
   // SpareParts
   'spareParts/adjust'    => ['SparePartsController', 'adjust'],
   'spareparts/adjust'    => ['SparePartsController', 'adjust'],
+  'spare_parts/show'     => ['SparePartsController', 'show'],
+  'spareparts/show'      => ['SparePartsController', 'show'],
   'spareParts/transfer'  => ['SparePartsController', 'transfer'],
   'spareparts/transfer'  => ['SparePartsController', 'transfer'],
   'spare_parts/transfer' => ['SparePartsController', 'transfer'],
@@ -811,6 +813,15 @@ try {
   if (in_array($routeKey, ['spareparts/export', 'spare_parts/export'], true)) {
     if (class_exists('SparePartsController')) {
       (new SparePartsController())->exportExcel();
+    } else {
+      (new DashboardController())->index();
+    }
+    exit;
+  }
+
+  if (in_array($routeKey, ['spare_parts/show', 'spareparts/show'], true)) {
+    if (class_exists('SparePartsController')) {
+      (new SparePartsController())->show();
     } else {
       (new DashboardController())->index();
     }

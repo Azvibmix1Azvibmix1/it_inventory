@@ -152,6 +152,10 @@ if (!function_exists('spareActionsHtml')) {
     ob_start();
     ?>
     <div class="spare-actions d-inline-flex gap-1 align-items-center flex-wrap">
+      <a href="<?= url('spareparts/show', ['id' => $pid]) ?>"
+         class="icon-btn text-primary" title="<?= h(t('parts_view_details')) ?>" aria-label="<?= h(t('parts_view_details')) ?>">
+        <i class="bi bi-eye"></i>
+      </a>
       <?php if (!empty($perms['adjust'])): ?>
         <form method="post" action="<?= url('spareparts/adjust') ?>" class="d-inline">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
@@ -347,14 +351,12 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
             <?php
               $aQty = (int)($alertPart->quantity ?? 0);
               $aMin = (int)($alertPart->min_quantity ?? 0);
-              $aSearch = trim((string)($alertPart->part_number ?? '')) !== ''
-                ? (string)$alertPart->part_number : (string)($alertPart->name ?? '');
               $aText = $aQty <= 0
                 ? t('parts_alert_out', ['name' => (string)($alertPart->name ?? '')])
                 : t('parts_alert_low', ['name' => (string)($alertPart->name ?? '')]);
             ?>
             <li>
-              <a href="<?= url('spareparts/index', ['q' => $aSearch]) ?>" class="spare-alert-link">
+              <a href="<?= url('spareparts/show', ['id' => (int)($alertPart->id ?? 0)]) ?>" class="spare-alert-link">
                 <i class="bi <?= $aQty <= 0 ? 'bi-x-octagon text-danger' : 'bi-exclamation-triangle text-warning' ?>"></i>
                 <span><?= h($aText) ?></span>
                 <span class="td-muted small" dir="ltr"><?= $aQty ?> / <?= $aMin ?></span>
@@ -429,7 +431,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                 <div class="spare-card-title">
                   <span class="spare-cat-icon"><i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?>"></i></span>
                   <div class="min-w-0">
-                    <div class="fw-bold text-truncate"><?= h($part->name ?? '—') ?></div>
+                    <div class="fw-bold text-truncate"><a class="text-decoration-none text-reset" href="<?= url('spareparts/show', ['id' => (int)($part->id ?? 0)]) ?>"><?= h($part->name ?? '—') ?></a></div>
                     <div class="td-muted small">
                       <span dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></span>
                       · <?= h(spareCategoryLabel($m['catKey'])) ?>
@@ -530,7 +532,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                 <?php $m = sparePartMeta($part); ?>
                 <tr>
                   <td>
-                    <div class="fw-bold"><?= h($part->name ?? '—') ?></div>
+                    <div class="fw-bold"><a class="text-decoration-none text-reset" href="<?= url('spareparts/show', ['id' => (int)($part->id ?? 0)]) ?>"><?= h($part->name ?? '—') ?></a></div>
                     <div class="td-muted small text-nowrap" dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></div>
                   </td>
                   <td class="text-nowrap">
