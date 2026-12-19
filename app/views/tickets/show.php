@@ -392,6 +392,8 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
     </div>
   </div>
 
+  <?php require __DIR__ . '/_focus_shortcuts.php'; ?>
+
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
 
   <!-- ملخص البلاغ -->
@@ -426,7 +428,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
     <div>
 
       <!-- رحلة البلاغ -->
-      <div class="cardx mb-3">
+      <div class="cardx mb-3" data-focus-secondary>
         <div class="card-header d-flex align-items-center gap-2">
           <i class="bi bi-signpost-split text-primary"></i>
           <span><?= t('tickets_journey_title') ?></span>
@@ -452,7 +454,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
       </div>
 
       <!-- الأشخاص والمكان -->
-      <div class="ticket-overview-grid mb-3">
+      <div class="ticket-overview-grid mb-3" data-focus-secondary>
         <div class="cardx">
           <div class="card-header d-flex align-items-center gap-2">
             <i class="bi bi-people text-primary"></i>
@@ -597,7 +599,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
       <?php endif; ?>
 
       <!-- بلاغات مرتبطة: نفس مكان/جهاز/مبلّغ أو موضوع مشابه -->
-      <div class="cardx mb-3">
+      <div class="cardx mb-3" data-focus-secondary>
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-diagram-2 text-primary"></i>
@@ -815,7 +817,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
       </div>
 
       <!-- سجل نشاط موحد: تحديثات ومرفقات وحركات نظام بجمل واضحة -->
-      <div class="cardx mt-3">
+      <div class="cardx mt-3" data-focus-secondary>
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-list-ul text-primary"></i>

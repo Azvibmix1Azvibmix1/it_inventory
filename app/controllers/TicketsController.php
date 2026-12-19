@@ -1109,6 +1109,10 @@ class TicketsController extends Controller
             'followup_days'  => function_exists('followupAlertDays') ? followupAlertDays() : 3,
             'followup_count' => method_exists($this->ticketModel, 'countFollowupTickets')
                 ? $this->ticketModel->countFollowupTickets() : 0,
+            'performance' => method_exists($this->ticketModel, 'performanceComparison')
+                ? $this->ticketModel->performanceComparison(
+                    (($_GET['perf'] ?? '') === '7') ? 7 : 30)
+                : null,
             'urgent_counts' => method_exists($this->ticketModel, 'urgentCounts')
                 ? $this->ticketModel->urgentCounts()
                 : ['critical' => 0, 'overdue' => 0, 'unassigned' => 0],
