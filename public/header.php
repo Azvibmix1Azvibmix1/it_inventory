@@ -103,11 +103,19 @@ if (isset($_SESSION['user_id'])) {
         <?php if(isset($_SESSION['user_id'])): ?>
             <div class="dropdown">
                 <a href="#" class="d-flex align-items-center text-white text-decoration-none dropdown-toggle" id="dropdownUser1" data-bs-toggle="dropdown" aria-expanded="false">
-                    <?php 
-                        $avatarPath = "../public/uploads/avatars/" . ($_SESSION['user_avatar'] ?? '');
-                        $headerAvatar = (!empty($_SESSION['user_avatar']) && file_exists($avatarPath)) 
-                                        ? $avatarPath 
-                                        : "https://via.placeholder.com/32";
+                    <?php
+                        // avatarUrl يتحقق من الملف ويبني الرابط بـ assetUrl()
+                        $headerAvatar = function_exists('avatarUrl')
+                            ? avatarUrl((string)($_SESSION['user_avatar'] ?? ''))
+                            : null;
+                        if ($headerAvatar === null) {
+                            $headerAvatar = 'data:image/svg+xml;utf8,' . rawurlencode(
+                                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">'
+                                . '<rect width="80" height="80" rx="40" fill="#1E3A5F"/>'
+                                . '<circle cx="40" cy="31" r="13" fill="#FFFFFF"/>'
+                                . '<path d="M18 68c3-14 13-21 22-21s19 7 22 21" fill="#FFFFFF"/></svg>'
+                            );
+                        }
                     ?>
                     <img src="<?= htmlspecialchars((string)$headerAvatar, ENT_QUOTES, 'UTF-8') ?>" alt="" width="35" height="35" class="rounded-circle me-2 border border-2 border-white">
                     <strong><?= htmlspecialchars((string)($_SESSION['user_name'] ?? 'الموظف'), ENT_QUOTES, 'UTF-8') ?></strong>

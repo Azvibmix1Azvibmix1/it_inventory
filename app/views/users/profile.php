@@ -41,8 +41,6 @@ $publicDir = defined('APPROOT')
   : (realpath(__DIR__ . '/../../../public') ?: (__DIR__ . '/../../../public'));
 
 $uploadDir     = rtrim($publicDir, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR;
-$urlRoot       = defined('URLROOT') ? rtrim(URLROOT, '/') : '';
-$avatarUrlBase = ($urlRoot !== '' ? $urlRoot . '/' : '') . 'uploads/avatars/';
 
 $user_id = (int)($_SESSION['user_id'] ?? 1);
 $user    = [];
@@ -228,8 +226,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $p
 }
 
 // ===== 4) تجهيز رابط الصورة للعرض =====
-$avatarFile = basename((string)($user['avatar'] ?? ''));
-$hasAvatar  = ($avatarFile !== '' && $avatarFile !== 'default.png' && is_file($uploadDir . $avatarFile));
+// رابط الصورة عبر avatarUrl()/assetUrl() (مو URLROOT الخام:
+// يضاعف /public أو ينقص مجلد localhost فتنكسر الصورة)
+$resolvedAvatar = function_exists('avatarUrl') ? avatarUrl((string)($user['avatar'] ?? '')) : null;
+$hasAvatar = $resolvedAvatar !== null;
 
 // صورة افتراضية SVG نظيفة بدل default.png المكسورة
 $defaultSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
@@ -240,9 +240,7 @@ $defaultSvg = 'data:image/svg+xml;utf8,' . rawurlencode(
   . '</svg>'
 );
 
-$avatarSrc = $hasAvatar
-  ? ($avatarUrlBase . rawurlencode($avatarFile) . '?t=' . filemtime($uploadDir . $avatarFile))
-  : $defaultSvg;
+$avatarSrc = $hasAvatar ? (string)$resolvedAvatar : $defaultSvg;
 
 $backUrl = url('dashboard/index');
 
@@ -324,6 +322,7 @@ if (defined('APPROOT')) {
             <div class="position-relative mb-3" style="width: 148px; height: 148px;">
               <img src="<?= h($avatarSrc) ?>"
                    alt="<?= t('users_profile_avatar_alt') ?>"
+                   onerror="this.onerror=null;this.src='<?= h($defaultSvg) ?>';"
                    id="previewImg"
                    class="rounded-circle object-fit-cover w-100 h-100"
                    style="border: 4px solid var(--border); box-shadow: var(--shadow2);">

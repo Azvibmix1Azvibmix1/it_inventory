@@ -68,14 +68,10 @@ if ($roleLabel === ($rolePresetKeys[$targetRole] ?? '')) {
   $roleLabel = $targetRole;
 }
 
-// الصورة الشخصية أو الحرف الأول
-$publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
-$avatarFile = basename((string)($u->avatar ?? ''));
-$hasAvatar  = $avatarFile !== '' && $avatarFile !== 'default.png'
-  && $publicDir !== '' && is_file($publicDir . '/uploads/avatars/' . $avatarFile);
-$avatarSrc  = $hasAvatar
-  ? $urlRoot . '/uploads/avatars/' . rawurlencode($avatarFile)
-  : '';
+// الصورة الشخصية أو الحرف الأول (avatarUrl يتحقق من وجود
+// الملف ويبني الرابط بـ assetUrl() بدل URLROOT الخام)
+$avatarSrc  = function_exists('avatarUrl') ? avatarUrl((string)($u->avatar ?? '')) : null;
+$hasAvatar  = $avatarSrc !== null;
 $initial = mb_strtoupper(mb_substr(trim($name), 0, 1, 'UTF-8'), 'UTF-8');
 
 // تسميات الصلاحيات بلغة الواجهة (نفس آلية صفحة الأدوار)
@@ -238,7 +234,7 @@ $actionLabels = [
     <div class="cardx-body">
       <div class="user-identity-top">
         <?php if ($hasAvatar): ?>
-          <img src="<?= h($avatarSrc) ?>" alt="<?= h(t('users_profile_avatar_alt')) ?>"
+          <img src="<?= h((string)$avatarSrc) ?>" alt="<?= h(t('users_profile_avatar_alt')) ?>" onerror="this.style.display='none';"
                class="rounded-circle border" style="width:72px;height:72px;object-fit:cover">
         <?php else: ?>
           <div class="rounded-circle bg-primary-soft text-primary d-flex align-items-center justify-content-center fw-bold"
