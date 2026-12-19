@@ -4265,15 +4265,24 @@ body.tickets-focus-mode main.site-content {
 }
 
 /* =========================================================
-   طباعة القوائم داخل هيكل الموقع (قطع غيار وأي قائمة ثانية):
-   A4 عرضي، بلا شريط أيقونات/قائمة جانبية/شريط علوي/أزرار،
-   جدول بعرض الصفحة بدون قص يمين أو يسار، ورأس جدول يتكرر
-   بكل صفحة. صفحات الطباعة المستقلة (خطاب رسمي، بلاغ ورقي،
-   حصر، جولة...) لها CSS خاص ولا تحمل هذا الملف.
+   طباعة داخل هيكل الموقع: القوائم الواسعة A4 عرضي
+   (body.print-landscape من الهيدر حسب المسار)، وصفحات
+   التفاصيل/السجل الواحد والباقي A4 طولي. بلا شريط
+   أيقونات/قائمة جانبية/شريط علوي/أزرار/نماذج، جدول بعرض
+   الصفحة بدون قص، ورأس جدول يتكرر بكل صفحة. صفحات
+   الطباعة المستقلة (خطاب رسمي، بلاغ ورقي، باركود، حصر،
+   جولة...) لها CSS خاص ولا تحمل هذا الملف.
    ========================================================= */
 @page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+@page list-landscape {
   size: A4 landscape;
   margin: 10mm;
+}
+body.print-landscape {
+  page: list-landscape;
 }
 @media print {
   /* ألوان فاتحة دائماً حتى لو الواجهة بالوضع الليلي */
@@ -4406,4 +4415,31 @@ body.tickets-focus-mode main.site-content {
   #spareTableWrap table { font-size: 9pt !important; }
   .spare-col-stock { min-width: 0 !important; width: 13% !important; }
   .spare-stock-bar { border: 1px solid #D7DDE6; }
+
+  /* النماذج ما تنطبع بصفحات التفاصيل: عناصر التحكم وعناوينها
+     تختفي، بس محتوى النموذج نفسه (جدول صلاحيات/قائمة فحص جولة)
+     يبقى — عشان كذا ما نخفي form كامل. */
+  input, select, textarea,
+  form label, form .form-label, form .form-text,
+  form .form-check, form .invalid-feedback, form .help,
+  .ticket-actions-card, .ticket-composer,
+  .insp-actions, .expand-actions {
+    display: none !important;
+  }
+  /* البلاغات: الجدول بالطباعة بدل البطاقات (زر الطباعة يجيب الكل) */
+  #ticketsCardsWrap, .tickets-view-toggle { display: none !important; }
+  body #ticketsTableWrap, body #ticketsTableWrap[hidden] { display: block !important; }
+  /* مربعات اختيار داخل جدول هي بيانات (مصفوفة صلاحيات) فتبقى */
+  td input[type="checkbox"], th input[type="checkbox"] {
+    display: inline-block !important;
+  }
+  /* حالة بند الجولة المختارة تبقى ظاهرة كنص مؤطر */
+  .btn-check:checked + label.btn {
+    display: inline-block !important;
+    border: 1px solid #111827 !important;
+    color: #111827 !important;
+    background: #EEF2F7 !important;
+    padding: 2px 10px !important;
+    font-weight: 800 !important;
+  }
 }

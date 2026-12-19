@@ -87,6 +87,32 @@ class BookingsController extends Controller
         return in_array((string)$role, ['manager', 'superadmin'], true);
     }
 
+    /**
+     * نفس قاعدة صفحة المستفيدين (BeneficiariesController): مسؤول
+     * القاعات، المدير/المشرف، أو users.view — والمحاضر مستثنى.
+     * مسؤول المعامل ما يشوف المستفيدين، فما تنحل له أسماؤهم هنا بعد.
+     */
+    private function canViewBeneficiaries(): bool
+    {
+        if ($this->isLecturer()) {
+            return false;
+        }
+        if ($this->isManagerOrSuper()
+            || (function_exists('can') && can('users.view'))) {
+            return true;
+        }
+        if (function_exists('departmentScopeSection')
+            && departmentScopeSection() === 'classrooms') {
+            return true;
+        }
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : (function_exists('currentRole')
+                ? currentRole()
+                : mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))));
+        return mb_strtolower(trim((string)$role)) === 'classrooms_manager';
+    }
+
     private function currentUserId(): int
     {
         return (int)($_SESSION['user_id'] ?? 0);
@@ -337,7 +363,7 @@ class BookingsController extends Controller
      * يقرأ نموذج الحجز ويتحقق منه. يرجع [data, errorKey]،
      * وdata جاهزة للحفظ لو errorKey فاضية.
      */
-    private function readBookingInput(): array
+    private function readBookingInput($existingBooking = null): array
     {
         $placeValue = trim((string)($_POST['place'] ?? ''));
         $type = '';
@@ -390,15 +416,35 @@ class BookingsController extends Controller
             }
         } elseif (preg_match('/^beneficiary:(\d+)$/', $forValue, $m)) {
             $beneficiaryId = (int)$m[1];
-            try {
-                $beneficiary = class_exists('Beneficiary')
-                    ? (new Beneficiary())->getById($beneficiaryId) : null;
-                if (!$beneficiary) {
+            // حلّ اسم المستفيد من رقمه لمن يقدر يشوف المستفيدين بس،
+            // وإلا صار تخمين الأرقام طريقة لاستخراج أسمائهم (مسؤول
+            // المعامل مثلاً). الرفض قبل البحث، وبنفس رسالة الخطأ
+            // العامة، فما يبين هل الرقم موجود أصلاً أو لا.
+            // استثناء واحد: تعديل حجز قائم أقدر أديره ومربوط بنفس
+            // المستفيد — يبقى الاسم المحفوظ بالحجز مثل ما هو،
+            // بدون إعادة حلّه من جدول المستفيدين.
+            $sameExistingBeneficiary = $existingBooking
+                && (int)($existingBooking->beneficiary_id ?? 0) === $beneficiaryId
+                && $this->canManage($existingBooking);
+            if (!$this->canViewBeneficiaries()) {
+                if (!$sameExistingBeneficiary) {
                     return [null, 'bookings_err_booked_for'];
                 }
-                $bookedByName = trim((string)($beneficiary->name ?? ''));
-            } catch (Throwable $e) {
-                return [null, 'bookings_err_booked_for'];
+                $bookedByName = trim((string)($existingBooking->booked_by_name ?? ''));
+                if ($bookedByName === '') {
+                    return [null, 'bookings_err_booked_for'];
+                }
+            } else {
+                try {
+                    $beneficiary = class_exists('Beneficiary')
+                        ? (new Beneficiary())->getById($beneficiaryId) : null;
+                    if (!$beneficiary) {
+                        return [null, 'bookings_err_booked_for'];
+                    }
+                    $bookedByName = trim((string)($beneficiary->name ?? ''));
+                } catch (Throwable $e) {
+                    return [null, 'bookings_err_booked_for'];
+                }
             }
         }
         if ($bookedByName === '') {
@@ -456,8 +502,7 @@ class BookingsController extends Controller
         $beneficiaries = [];
         try {
             // المستفيدون يظهرون بس لمن يقدر يشوف صفحتهم
-            $canBeneficiaries = function_exists('can')
-                && (can('users.view') || (can('tickets.view') && can('classrooms.view')));
+            $canBeneficiaries = $this->canViewBeneficiaries();
             if ($canBeneficiaries && class_exists('Beneficiary')) {
                 foreach ((new Beneficiary())->getAll() as $beneficiary) {
                     $name = trim((string)($beneficiary->name ?? ''));
@@ -637,7 +682,7 @@ class BookingsController extends Controller
             redirect(url('bookings/index'));
             return;
         }
-        [$data, $errorKey] = $this->readBookingInput();
+        [$data, $errorKey] = $this->readBookingInput($booking);
         if ($errorKey !== '') {
             flash('bookings_msg', t($errorKey), 'alert alert-danger');
             redirect(url('bookings/index', ['edit' => $id]));

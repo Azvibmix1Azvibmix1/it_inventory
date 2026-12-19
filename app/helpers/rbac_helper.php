@@ -1,14 +1,38 @@
 <?php
 
-if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
-    require_once APPROOT . '/models/RolePermission.php';
+/**
+ * تحميل RolePermission عند الحاجة. كل دالة بهالملف معرّفة بحارسها الخاص
+ * على المستوى الأعلى، فتعريف أي دالة من قبل (مثل isSuperAdmin من
+ * session_helper) ما يمنع تعريف الباقي. ولو الكلاس مو موجود أصلاً،
+ * الدوال تقفل على نفسها (منع/تقييد) بدل ما تفتح أو تنهار.
+ */
+if (!function_exists('rbacRolePermissionAvailable')) {
+    function rbacRolePermissionAvailable(): bool
+    {
+        if (!class_exists('RolePermission') && defined('APPROOT')
+            && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
+        }
+        return class_exists('RolePermission');
+    }
 }
+
+rbacRolePermissionAvailable();
 
 if (!function_exists('normalizedUserRole')) {
     function normalizedUserRole(): string
     {
         $raw = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-        return RolePermission::normalizeRoleSlug($raw);
+        if (rbacRolePermissionAvailable()) {
+            return RolePermission::normalizeRoleSlug($raw);
+        }
+        // بدون الكلاس: نفس توحيد normalizeRoleSlug، عشان عزل الأقسام
+        // والمحاضر يظل شايف الدور الحقيقي وما ينفتح على قسم ثاني
+        $role = mb_strtolower(trim((string)$raw));
+        if ($role === 'super_admin' || $role === 'superadmin') {
+            return 'superadmin';
+        }
+        return $role !== '' ? $role : 'user';
     }
 }
 
@@ -34,6 +58,9 @@ if (!function_exists('can')) {
     function can(string $permKey): bool
     {
         if (empty($_SESSION['user_id'])) {
+            return false;
+        }
+        if (!rbacRolePermissionAvailable()) {
             return false;
         }
         if (isSuperAdmin()) {
@@ -77,6 +104,9 @@ if (!function_exists('requireCan')) {
 if (!function_exists('getAllowedLocationIds')) {
     function getAllowedLocationIds(): ?array
     {
+        if (!rbacRolePermissionAvailable()) {
+            return [];
+        }
         if (isSuperAdmin()) {
             return null;
         }
@@ -99,29 +129,6 @@ if (!function_exists('canAccessLocation')) {
             return false;
         }
         return in_array((int)$locationId, $allowed, true);
-    }
-    if (!function_exists('getAllowedLocationIds')) {
-    /**
-     * ترجع:
-     * null  => كل المواقع (all أو superadmin)
-     * []    => أصوله وتذاكره الشخصية فقط (own)
-     * [1,2] => المواقع المحددة وفروعها (locations)
-     */
-    function getAllowedLocationIds(): ?array
-    {
-        if (function_exists('isSuperAdmin') && isSuperAdmin()) {
-            return null;
-        }
-        if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
-            require_once APPROOT . '/models/RolePermission.php';
-        }
-        if (!class_exists('RolePermission')) {
-            return null;
-        }
-
-        $role = function_exists('currentRole') ? currentRole() : ($_SESSION['user_role'] ?? 'user');
-        $rp   = new RolePermission();
-        return $rp->getExpandedLocationIdsForRole((string)$role);
     }
 }
 
@@ -288,5 +295,4 @@ if (!function_exists('canAccessTicketRow')) {
         }
         return false;
     }
-}
 }

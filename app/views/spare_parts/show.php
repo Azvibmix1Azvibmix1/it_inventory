@@ -463,6 +463,9 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
         $total = (int)($labs ?? 0) + (int)($rooms ?? 0) + (int)($assets ?? 0);
         return [$total, $labs, $rooms, $assets];
       };
+      // العدد جزئي لو نطاق المواقع/صلاحيات الأقسام تحجب جزءاً منه
+      $compatPartial = !empty($compat['partial']);
+      $compatDevicesLabel = t($compatPartial ? 'parts_compat_devices_in_scope' : 'parts_compat_devices');
       $compatSpecLine = function ($row): string {
         $bits = [];
         foreach (['brand', 'ram', 'storage', 'psu', 'network'] as $f) {
@@ -479,6 +482,9 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
           <span class="badgex muted"><?= count($compatLinked) ?></span>
         </div>
         <p class="td-muted small"><?= t('parts_compat_sub') ?></p>
+        <?php if ($compatPartial && !empty($compat['can_types'])): ?>
+          <p class="td-muted small"><i class="bi bi-info-circle ms-1"></i><?= t('parts_compat_partial_total') ?></p>
+        <?php endif; ?>
 
         <?php if (empty($compat['can_types'])): ?>
           <div class="text-center py-4 td-muted">
@@ -514,7 +520,7 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
                   </div>
                 </div>
                 <div class="compat-side">
-                  <span class="badgex ok"><strong><?= $cTotal ?></strong> <?= t('parts_compat_devices') ?></span>
+                  <span class="badgex ok"><strong><?= $cTotal ?></strong> <?= h($compatDevicesLabel) ?></span>
                   <?php if ($canEditParts): ?>
                     <form method="post" action="<?= url('spareparts/compat_remove') ?>" class="d-inline no-print"
                           onsubmit="return confirm(<?= h(json_encode(t('parts_compat_remove_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
@@ -560,7 +566,7 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
                         <?= h(t('parts_compat_reason_' . (string)($reason['key'] ?? ''), ['value' => (string)($reason['value'] ?? '')])) ?>
                       </span>
                     <?php endforeach; ?>
-                    <span class="badgex muted"><strong><?= $cTotal ?></strong> <?= t('parts_compat_devices') ?></span>
+                    <span class="badgex muted"><strong><?= $cTotal ?></strong> <?= h($compatDevicesLabel) ?></span>
                   </div>
                 </div>
                 <?php if ($canEditParts): ?>
@@ -602,7 +608,7 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
                   <?php [$oTotal] = $compatCounts($opt); ?>
                   <option value="<?= (int)$opt->spec_id ?>"
                           data-search="<?= h(mb_strtolower((string)($opt->name ?? '') . ' ' . $compatSpecLine($opt))) ?>">
-                    <?= h((string)($opt->name ?? '—')) ?> (<?= $oTotal ?> <?= t('parts_compat_devices') ?>)
+                    <?= h((string)($opt->name ?? '—')) ?> (<?= $oTotal ?> <?= h($compatDevicesLabel) ?>)
                   </option>
                 <?php endforeach; ?>
               </select>

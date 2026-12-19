@@ -26,6 +26,34 @@ class TicketsController extends Controller
 
     // ---------------- Helpers ----------------
 
+    /**
+     * هل يقدر المستخدم الحالي يربط هالأصل ببلاغ؟ لازم يوجد، وعنده
+     * assets.view، وداخل نطاق مواقعه/عهدته (canAccessAssetRow — نفس
+     * نطاق منتقي الأصول). غير الموجود وخارج النطاق وبدون صلاحية
+     * كلها false بنفس الشكل، فما يتسرب وجود الأصل ولا بياناته.
+     */
+    private function assetLinkableByCurrentUser(int $assetId): bool
+    {
+        if ($assetId <= 0) {
+            return false;
+        }
+        if (function_exists('can') && !can('assets.view')) {
+            return false;
+        }
+        try {
+            $asset = method_exists($this->assetModel, 'getAssetById')
+                ? $this->assetModel->getAssetById($assetId) : null;
+        } catch (Throwable $e) {
+            return false;
+        }
+        if (!$asset) {
+            return false;
+        }
+        return function_exists('canAccessAssetRow')
+            ? (bool)canAccessAssetRow($asset)
+            : false;
+    }
+
     private function getAssetsForCurrentUser(): array
     {
         // بدون صلاحية عرض الأصول لا تظهر أصول بمنتقي التذكرة
@@ -1154,7 +1182,8 @@ class TicketsController extends Controller
 
     // ---------------- Actions ----------------
 
-    public function index()
+    /** فلاتر قائمة البلاغات من GET — نفسها للقائمة وطباعة الكل */
+    private function ticketListFilters(): array
     {
         $filters = [
             'q'           => trim((string)($_GET['q'] ?? '')),
@@ -1168,11 +1197,47 @@ class TicketsController extends Controller
             'followup'    => (($_GET['followup'] ?? '') === '1') ? 1 : 0,
             'urgent'      => in_array(($_GET['urgent'] ?? ''), ['critical', 'overdue', 'unassigned'], true)
                 ? (string)$_GET['urgent'] : '',
+            'source'      => (($_GET['source'] ?? '') === 'qr') ? 'qr' : '',
         ];
         // حالة عربية قديمة بالرابط تظهر مختارة بصيغتها الرسمية
         if ($filters['status'] !== '') {
             $filters['status'] = $this->normalizeTicketStatus($filters['status']) ?? '';
         }
+        return $filters;
+    }
+
+    /**
+     * تجهيز صفوف القائمة للعرض/الطباعة: رقم البلاغ، الأماكن،
+     * إخفاء تواصل المبلّغ عن غير الطاقم، وتوحيد الحالة.
+     */
+    private function decorateTicketListRows(array $tickets): array
+    {
+        foreach ($tickets as $t) {
+            if (!isset($t->ticket_no) || $t->ticket_no === null || $t->ticket_no === '') {
+                $id = isset($t->id) ? (int)$t->id : 0;
+                $t->ticket_no = $id > 0 ? ('TCK-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT)) : '-';
+            }
+            if (!isset($t->updated_at) || $t->updated_at === null || $t->updated_at === '') {
+                $t->updated_at = $t->created_at ?? '';
+            }
+        }
+        if (method_exists($this->ticketModel, 'attachPlaces')) {
+            $tickets = $this->ticketModel->attachPlaces($tickets);
+        }
+        $isStaff = $this->isTicketStaff();
+        foreach ($tickets as $t) {
+            // غير الطاقم: لا بريد/جوال بالاسم أو الوصف أو التواصل
+            $this->hideReporterContactForNonStaff($t, $isStaff);
+            $t->reporter_phone = '';
+            $canonicalStatus = $this->normalizeTicketStatus($t->status ?? '');
+            if ($canonicalStatus !== null) $t->status = $canonicalStatus;
+        }
+        return $tickets;
+    }
+
+    public function index()
+    {
+        $filters = $this->ticketListFilters();
 
         $teams = method_exists($this->ticketModel, 'getDistinctTeams')
             ? $this->ticketModel->getDistinctTeams()
@@ -1216,22 +1281,9 @@ class TicketsController extends Controller
             $total = count($tickets);
         }
 
-        // تعبئة القيم الافتراضية لرقم التذكرة وتاريخ التحديث إن نقصت
+        // رقم البلاغ/الأماكن/إخفاء تواصل المبلّغ/توحيد الحالة
         if (is_array($tickets)) {
-            foreach ($tickets as $t) {
-                if (!isset($t->ticket_no) || $t->ticket_no === null || $t->ticket_no === '') {
-                    $id = isset($t->id) ? (int)$t->id : 0;
-                    $t->ticket_no = $id > 0 ? ('TCK-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT)) : '-';
-                }
-                if (!isset($t->updated_at) || $t->updated_at === null || $t->updated_at === '') {
-                    $t->updated_at = $t->created_at ?? '';
-                }
-            }
-        }
-
-        // ملخص أماكن كل تذكرة للقائمة (أول مكان + العدد + التقدم)
-        if (is_array($tickets) && method_exists($this->ticketModel, 'attachPlaces')) {
-            $tickets = $this->ticketModel->attachPlaces($tickets);
+            $tickets = $this->decorateTicketListRows($tickets);
         }
 
         $pages = max(1, (int)ceil($total / $perPage));
@@ -1243,11 +1295,6 @@ class TicketsController extends Controller
         $assigneePhones = [];
         if (is_array($tickets)) {
             foreach ($tickets as $t) {
-                // غير الطاقم: لا بريد/جوال بالاسم أو الوصف أو التواصل
-                $this->hideReporterContactForNonStaff($t, $isStaff);
-                $t->reporter_phone = '';
-                $canonicalStatus = $this->normalizeTicketStatus($t->status ?? '');
-                if ($canonicalStatus !== null) $t->status = $canonicalStatus;
                 $assigneeId = (int)($t->assigned_to ?? 0);
                 if ($isStaff && $assigneeId > 0 && $assigneeId !== $me
                     && !array_key_exists($assigneeId, $assigneePhones)) {
@@ -1272,13 +1319,13 @@ class TicketsController extends Controller
             'filters'    => $filters,
             'followup_days'  => function_exists('followupAlertDays') ? followupAlertDays() : 3,
             'followup_count' => method_exists($this->ticketModel, 'countFollowupTickets')
-                ? $this->ticketModel->countFollowupTickets() : 0,
+                ? $this->ticketModel->countFollowupTickets($filters) : 0,
             'performance' => method_exists($this->ticketModel, 'performanceComparison')
                 ? $this->ticketModel->performanceComparison(
                     (($_GET['perf'] ?? '') === '7') ? 7 : 30)
                 : null,
             'urgent_counts' => method_exists($this->ticketModel, 'urgentCounts')
-                ? $this->ticketModel->urgentCounts()
+                ? $this->ticketModel->urgentCounts($filters)
                 : ['critical' => 0, 'overdue' => 0, 'unassigned' => 0],
             'teams'      => $teams,
             'users'      => $usersForFilter,
@@ -1290,6 +1337,32 @@ class TicketsController extends Controller
                 'total'   => $total,
                 'pages'   => $pages,
             ],
+        ]);
+    }
+
+    /**
+     * طباعة كشف البلاغات: كل الصفوف المطابقة لفلاتر القائمة الحالية
+     * (مو صفحة الـ15 الحالية)، بنفس نطاق الصلاحيات/الأقسام اللي
+     * يطبّقه موديل Ticket على القائمة، وبدون أرقام تواصل.
+     * طباعة بلاغ واحد الورقية تبقى tickets/print.
+     */
+    public function printList()
+    {
+        $filters = $this->ticketListFilters();
+        $total = method_exists($this->ticketModel, 'countSearchAll')
+            ? $this->ticketModel->countSearchAll($filters)
+            : 0;
+        $tickets = method_exists($this->ticketModel, 'searchAllPaged')
+            ? $this->ticketModel->searchAllPaged($filters, max(1, $total), 0)
+            : $this->ticketModel->getAll();
+        if (!is_array($tickets)) {
+            $tickets = [];
+        }
+        $tickets = $this->decorateTicketListRows($tickets);
+        $this->view('tickets/print_list', [
+            'tickets' => $tickets,
+            'filters' => $filters,
+            'total'   => count($tickets),
         ]);
     }
 
@@ -1416,6 +1489,16 @@ class TicketsController extends Controller
             if ($data['places'] !== []) $data['asset_id'] = null;
             // مسؤول القاعات لا يربط أصلاً من طلب معدل يدوياً.
             if (!function_exists('can') || !can('assets.view')) $data['asset_id'] = null;
+            // أصل مرسل يدوياً خارج المنتقي: لازم يوجد وداخل نطاق
+            // مواقع/عهدة المستخدم، وإلا يُرفض البلاغ كله برسالة عامة
+            // وحدة (ما تفرّق بين غير موجود وخارج النطاق).
+            if (!empty($data['asset_id'])
+                && !$this->assetLinkableByCurrentUser((int)$data['asset_id'])) {
+                $data['asset_id'] = null;
+                if ($data['place_err'] === '') {
+                    $data['place_err'] = t('msg_ticket_asset_out_of_scope');
+                }
+            }
             $ticketSections = function_exists('departmentTicketSections')
                 ? departmentTicketSections((object)[
                     'places' => $data['places'],
@@ -1505,7 +1588,9 @@ class TicketsController extends Controller
             'classrooms'            => $places['classrooms'],
             'team'                  => $this->firstDepartmentCode(),
             'priority'              => in_array(($_GET['priority'] ?? ''), ['Low','Medium','High','Critical'], true) ? (string)$_GET['priority'] : 'Medium',
-            'asset_id'              => (int)($_GET['asset_id'] ?? 0),
+            // تعبئة مسبقة بأصل خارج النطاق/غير موجود تُتجاهل بصمت
+            'asset_id'              => $this->assetLinkableByCurrentUser((int)($_GET['asset_id'] ?? 0))
+                ? (int)$_GET['asset_id'] : 0,
             'place_type'            => $placeType,
             'lab_id'                => $labId,
             'classroom_id'          => $classroomId,

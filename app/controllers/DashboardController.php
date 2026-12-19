@@ -183,6 +183,7 @@ class DashboardController extends Controller
       'all' => [], 'open' => 0, 'overdue' => 0, 'unassigned' => 0,
       'my_open' => 0, 'my_overdue' => 0, 'my_closed' => 0,
       'qr_open' => 0, 'qr_unassigned' => 0,
+      'overdue_classroom' => 0, 'overdue_lab' => 0,
       'classroom_open' => 0, 'lab_open' => 0, 'high_open' => 0,
       'followup' => 0,
       'followup_days' => function_exists('followupAlertDays') ? followupAlertDays() : 3,
@@ -206,12 +207,13 @@ class DashboardController extends Controller
       return $stats;
     }
 
-    $openStatuses = ['open', 'new', 'pending', 'in_progress', 'in progress',
-      'processing', 'مفتوحة', 'جديدة', 'قيد المعالجة', 'جاري العمل'];
+    // «مفتوح» بنفس تعريف مركز العاجلة وفلتر القائمة: مو مغلق ولا
+    // محلول (يشمل المصعّد)، مو قائمة حالات مفتوحة منفصلة.
+    $closedStatuses = ['closed', 'resolved', 'مغلقة', 'مغلق', 'تم الحل', 'محلولة', 'محلول'];
     $now = time();
     foreach ($tickets as $ticket) {
       $status = mb_strtolower(trim((string)($ticket->status ?? '')));
-      $isOpen = in_array($status, $openStatuses, true);
+      $isOpen = !in_array($status, $closedStatuses, true);
       $assignedTo = (int)($ticket->assigned_to ?? 0);
       $mine = $assignedTo > 0 && $assignedTo === $this->uid;
       $createdByMe = (int)($ticket->created_by ?? 0) === $this->uid
@@ -237,7 +239,8 @@ class DashboardController extends Controller
       if ($created !== false) {
         $sla = function_exists('slaHoursForPriority')
           ? slaHoursForPriority((string)($ticket->priority ?? '')) : 72;
-        $ticket->dash_overdue = ($now - $created) >= $sla * 3600;
+        // نفس حد فلتر «متأخرة» وشارة القائمة: تجاوز SLA، مو بلوغه
+        $ticket->dash_overdue = ($now - $created) > $sla * 3600;
       }
       $stats['open']++;
       if ($ticket->dash_overdue) {
@@ -277,6 +280,28 @@ class DashboardController extends Controller
       }
     }
     $stats['all'] = $tickets;
+    // عدّادات العاجلة/المتابعة من نفس استعلام القائمة المفلترة
+    // وبفلاتر رابط الضغط نفسه، فالرقم يطابق نتيجة الضغط بالضبط
+    // (النطاق والعزل والحالات وSLA كلها من مصدر واحد).
+    if (method_exists($model, 'countSearchAll')) {
+      try {
+        $stats['overdue'] = $model->countSearchAll(['urgent' => 'overdue']);
+        $stats['unassigned'] = $model->countSearchAll(['urgent' => 'unassigned']);
+        $stats['my_overdue'] = $model->countSearchAll(
+          ['urgent' => 'overdue', 'assigned_to' => $this->uid]);
+        $stats['overdue_classroom'] = $model->countSearchAll(
+          ['urgent' => 'overdue', 'place_type' => 'classroom']);
+        $stats['overdue_lab'] = $model->countSearchAll(
+          ['urgent' => 'overdue', 'place_type' => 'lab']);
+        $stats['qr_unassigned'] = $model->countSearchAll(
+          ['urgent' => 'unassigned', 'source' => 'qr']);
+        if (method_exists($model, 'countFollowupTickets')) {
+          $stats['followup'] = $model->countFollowupTickets([]);
+        }
+      } catch (Throwable $e) {
+        error_log('[DashboardController::ticketStats counters] ' . $e->getMessage());
+      }
+    }
     return $stats;
   }
 
@@ -772,10 +797,10 @@ class DashboardController extends Controller
         $kpis[] = $this->kpi('dash_registered_employees', $users, 'bi-people', 'success',
           $u('users/index'));
       }
-      $overdueAlert($tickets['overdue'], $u('tickets/index'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index', ['urgent' => 'overdue']));
       if ($tickets['unassigned'] > 0 && $this->can('tickets.assign')) {
         $alerts[] = $this->alert('warning', 'bi-person-exclamation', 'dash_alert_unassigned',
-          ['count' => $tickets['unassigned']], $u('tickets/index'));
+          ['count' => $tickets['unassigned']], $u('tickets/index', ['urgent' => 'unassigned']));
       }
       if ($rooms !== null && $rooms['attention'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
@@ -839,9 +864,9 @@ class DashboardController extends Controller
       }
       if ($tickets['qr_unassigned'] > 0) {
         $alerts[] = $this->alert('danger', 'bi-qr-code-scan', 'dash_alert_qr_unassigned',
-          ['count' => $tickets['qr_unassigned']], $u('tickets/index', ['place_type' => 'classroom']));
+          ['count' => $tickets['qr_unassigned']], $u('tickets/index', ['urgent' => 'unassigned', 'source' => 'qr']));
       }
-      $overdueAlert($tickets['overdue'], $u('tickets/index', ['place_type' => 'classroom']));
+      $overdueAlert($tickets['overdue_classroom'], $u('tickets/index', ['urgent' => 'overdue', 'place_type' => 'classroom']));
       if ($rooms !== null && $rooms['attention'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
           ['count' => $rooms['attention']], $u('classrooms/index', ['readiness' => 'attention']));
@@ -876,9 +901,9 @@ class DashboardController extends Controller
       if ($this->can('tickets.view')) {
         $kpis[] = $this->kpi('dash_kpi_lab_tickets', $tickets['lab_open'],
           'bi-ticket-perforated', 'danger', $u('tickets/index', ['place_type' => 'lab']),
-          'dash_sub_overdue', ['count' => $tickets['overdue']]);
+          'dash_sub_overdue', ['count' => $tickets['overdue_lab']]);
       }
-      $overdueAlert($tickets['overdue'], $u('tickets/index', ['place_type' => 'lab']));
+      $overdueAlert($tickets['overdue_lab'], $u('tickets/index', ['urgent' => 'overdue', 'place_type' => 'lab']));
       if ($labs !== null && $labs['old_devices'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-hourglass-split', 'dash_alert_old_devices',
           ['count' => $labs['old_devices'], 'percent' => $labs['old_share']],
@@ -908,9 +933,10 @@ class DashboardController extends Controller
         'dash_sub_high_priority', ['count' => $tickets['high_open']]);
       $kpis[] = $this->kpi('dash_kpi_my_overdue', $tickets['my_overdue'], 'bi-alarm',
         $tickets['my_overdue'] > 0 ? 'danger' : 'success',
-        $u('tickets/index', ['assigned_to' => $this->uid]));
+        $u('tickets/index', ['urgent' => 'overdue', 'assigned_to' => $this->uid]));
       $kpis[] = $this->kpi('dash_kpi_unassigned', $tickets['unassigned'], 'bi-person-exclamation',
-        $tickets['unassigned'] > 0 ? 'warning' : 'success', $u('tickets/index'));
+        $tickets['unassigned'] > 0 ? 'warning' : 'success',
+        $u('tickets/index', ['urgent' => 'unassigned']));
       if ($tours !== null) {
         $kpis[] = $this->kpi('dash_kpi_my_tours', $tours['my_in_progress'],
           'bi-clipboard2-check', 'primary', $u('inspections/index', ['status' => 'in_progress']));
@@ -921,11 +947,11 @@ class DashboardController extends Controller
       if ($tickets['my_overdue'] > 0) {
         $alerts[] = $this->alert('danger', 'bi-alarm', 'dash_alert_my_overdue',
           ['count' => $tickets['my_overdue']],
-          $u('tickets/index', ['assigned_to' => $this->uid]));
+          $u('tickets/index', ['urgent' => 'overdue', 'assigned_to' => $this->uid]));
       }
       if ($tickets['qr_unassigned'] > 0) {
         $alerts[] = $this->alert('warning', 'bi-qr-code-scan', 'dash_alert_qr_unassigned',
-          ['count' => $tickets['qr_unassigned']], $u('tickets/index', ['place_type' => 'classroom']));
+          ['count' => $tickets['qr_unassigned']], $u('tickets/index', ['urgent' => 'unassigned', 'source' => 'qr']));
       }
       $tourAlerts(false);
       if ($this->can('tickets.create')) {
@@ -984,7 +1010,7 @@ class DashboardController extends Controller
         'bi-calendar-week', 'success', $u('bookings/index', ['mine' => '1']));
       $kpis[] = $this->kpi('dash_kpi_my_closed_tickets', $tickets['my_closed'],
         'bi-check2-circle', 'success', $u('tickets/index'));
-      $overdueAlert($tickets['overdue'], $u('tickets/index'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index', ['urgent' => 'overdue']));
       $actions[] = $this->action('dash_action_book', 'bi-calendar-plus', $u('bookings/index'), true);
       if ($this->can('tickets.create')) {
         $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'));
@@ -1000,7 +1026,7 @@ class DashboardController extends Controller
       }
       $kpis[] = $this->kpi('dash_kpi_my_closed_tickets', $tickets['my_closed'],
         'bi-check2-circle', 'success', $u('tickets/index'));
-      $overdueAlert($tickets['overdue'], $u('tickets/index'));
+      $overdueAlert($tickets['overdue'], $u('tickets/index', ['urgent' => 'overdue']));
       if ($this->can('tickets.create')) {
         $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'), true);
       }

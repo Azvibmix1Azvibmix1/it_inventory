@@ -232,6 +232,25 @@ $adminMenuActive = $showAdminMenu && (
   || isActive('actions')
 );
 $adminMenuBadge = $canRequests ? (int)$navPending : 0;
+
+// اتجاه الطباعة: القوائم الواسعة عرضي، والتفاصيل/الباقي طولي (app.css)
+$printRouteKey = strtolower(trim(str_replace('\\', '/', (string)($_GET['page'] ?? 'dashboard/index')), '/'));
+$printLandscapeRoutes = [
+  'assets', 'assets/index', 'assets/my', 'assets/my_assets',
+  'tickets', 'tickets/index',
+  'spare_parts', 'spareparts', 'spare_parts/index', 'spareparts/index',
+  'spare_parts/print', 'spareparts/print',
+  'labs', 'labs/index', 'classrooms', 'classrooms/index',
+  'users', 'users/index', 'users/requests',
+  'locations', 'locations/index', 'actions', 'actions/index',
+  'beneficiaries', 'beneficiaries/index',
+  'bookings', 'bookings/index', 'inspections', 'inspections/index',
+  'licenses', 'licenses/index', 'archive', 'archive/index',
+  'reports', 'reports/index', 'roles', 'roles/index',
+  'stocktake', 'stocktake/index',
+  'spare_parts/stocktake', 'spareparts/stocktake',
+];
+$printLandscape = in_array($printRouteKey, $printLandscapeRoutes, true);
 ?>
 <!doctype html>
 <html lang="<?= currentLang() ?>" dir="<?= langDir() ?>">
@@ -261,7 +280,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </script>
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=48') : 'css/app.css?V=48', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=49') : 'css/app.css?V=49', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -383,7 +402,7 @@ $adminMenuBadge = $canRequests ? (int)$navPending : 0;
   </style>
 </head>
 
-<body<?= $authStandalone ? ' class="auth-page"' : '' ?>>
+<body<?= $authStandalone ? ' class="auth-page"' : ($printLandscape ? ' class="print-landscape"' : '') ?>>
 <?php if ($authStandalone) { ?>
   <div class="auth-standalone-bar no-print">
     <a class="auth-standalone-btn" href="<?= htmlspecialchars(langSwitchUrl(), ENT_QUOTES, 'UTF-8') ?>">

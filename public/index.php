@@ -385,9 +385,10 @@ function normalize_route(string $route): string {
   // Collapse multiple slashes
   $route = preg_replace('#/+#', '/', $route) ?? $route;
 
-  // Block traversal
+  // Block traversal: مسار فيه .. مو مسار معروف، يطلع 404 تحت
+  // (مو لوحة المتابعة، عشان ما يختفي الرابط الغلط بصمت)
   if (str_contains($route, '..')) {
-    return 'dashboard/index';
+    return '';
   }
 
   return $route === '' ? 'dashboard/index' : $route;
@@ -401,6 +402,41 @@ function safe_call(object $controller, string $method, string $fallbackRoute, st
 
   flash('app_msg', $missingMessage, 'alert alert-warning');
   redirect(url($fallbackRoute));
+}
+
+/**
+ * مسار مو معروف: 404 حقيقي بدل فتح لوحة المتابعة بصمت.
+ * طلبات JSON/API تاخذ JSON، والباقي صفحة مستقلة بسيطة.
+ * التحويلات القديمة (301) والوحدات المعطّلة وQR تُعالج قبل هنا.
+ */
+function render_not_found(string $routeKey): void {
+  $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+      && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+    || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')
+    || preg_match('#^(api|search|notifications|session)/#', $routeKey);
+  $title = function_exists('t') ? t('error_404_title') : 'error_404_title';
+  if ($title === 'error_404_title') {
+    $title = 'الصفحة مو موجودة';
+  }
+  if ($isAjax) {
+    header('Content-Type: application/json; charset=utf-8', true, 404);
+    echo json_encode(['ok' => false, 'message' => $title], JSON_UNESCAPED_UNICODE);
+    return;
+  }
+  http_response_code(404);
+  header('X-Robots-Tag: noindex');
+  $view = APPROOT . '/views/errors/404.php';
+  if (is_file($view)) {
+    require $view;
+    return;
+  }
+  echo '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>404 — '
+    . htmlspecialchars($title, ENT_QUOTES, 'UTF-8')
+    . '</title><body style="font-family:sans-serif;text-align:center;padding:60px 20px;">'
+    . '<h1>404</h1><p>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</p>'
+    . '<p><a href="' . htmlspecialchars(function_exists('url') ? url('dashboard/index') : '/', ENT_QUOTES, 'UTF-8') . '">'
+    . htmlspecialchars(function_exists('t') ? t('nav.back_dashboard') : 'رجوع للوحة المتابعة', ENT_QUOTES, 'UTF-8')
+    . '</a></p></body></html>';
 }
 
 // -------------------------
@@ -481,6 +517,7 @@ $routes = [
   'tickets/show'          => [TicketsController::class, 'show'],
   'tickets/preview'       => [TicketsController::class, 'preview'],
   'tickets/print'         => [TicketsController::class, 'printTicket'],
+  'tickets/print_list'    => [TicketsController::class, 'printList'],
   'tickets/update_status' => [TicketsController::class, 'update_status'],
   'tickets/comment'       => [TicketsController::class, 'comment'],
   'tickets/escalate'      => [TicketsController::class, 'escalate'],
@@ -489,8 +526,8 @@ $routes = [
   'tickets/duplicates'    => [TicketsController::class, 'duplicates'],
   'tickets/attachment'    => [TicketsController::class, 'attachment'],
 
-  // SpareParts
-  'spareParts/adjust'    => ['SparePartsController', 'adjust'],
+  // SpareParts (المفاتيح كلها بحروف صغيرة: $routeKey مخفّض،
+  // فأي مفتاح بحرف كبير ما يوصل له أبداً وكان مكرراً ميتاً)
   'spareparts/adjust'    => ['SparePartsController', 'adjust'],
   'spare_parts/show'     => ['SparePartsController', 'show'],
   'spareparts/show'      => ['SparePartsController', 'show'],
@@ -498,7 +535,6 @@ $routes = [
   'spare_parts/compat_add'   => ['SparePartsController', 'compatAdd'],
   'spareparts/compat_remove' => ['SparePartsController', 'compatRemove'],
   'spare_parts/compat_remove' => ['SparePartsController', 'compatRemove'],
-  'spareParts/transfer'  => ['SparePartsController', 'transfer'],
   'spareparts/transfer'  => ['SparePartsController', 'transfer'],
   'spare_parts/transfer' => ['SparePartsController', 'transfer'],
 
@@ -592,6 +628,7 @@ $routes = [
   'labs/group_save'    => [LabsController::class, 'groupSave'],
   'labs/group_delete'  => [LabsController::class, 'groupDelete'],
   'labs/group_adjust'  => [LabsController::class, 'groupAdjust'],
+  'labs/print'         => [LabsController::class, 'printList'],
   'labs/export_csv'    => [LabsController::class, 'exportCsv'],
   'labs/export_excel'  => [LabsController::class, 'exportExcel'],
   'labs/import_preview'=> [LabsController::class, 'importPreview'],
@@ -809,16 +846,8 @@ try {
     exit;
   }
 
-  // Tickets / Spare Parts (optional controllers)
-  if (in_array($routeKey, ['tickets', 'tickets/index'], true)) {
-    if (class_exists('TicketsController')) {
-      (new TicketsController())->index();
-    } else {
-      (new DashboardController())->index();
-    }
-    exit;
-  }
-
+  // مسارات قطع الغيار اللي مو بالجدول فوق (index/print/export/add/edit/delete):
+  // show/movements/adjust/transfer بالجدول، فما تتكرر هنا.
   if (in_array($routeKey, ['spare_parts', 'spareparts', 'spare_parts/index', 'spareparts/index'], true)) {
     if (class_exists('SparePartsController')) {
       (new SparePartsController())->index();
@@ -842,15 +871,6 @@ try {
   if (in_array($routeKey, ['spareparts/export', 'spare_parts/export'], true)) {
     if (class_exists('SparePartsController')) {
       (new SparePartsController())->exportExcel();
-    } else {
-      (new DashboardController())->index();
-    }
-    exit;
-  }
-
-  if (in_array($routeKey, ['spare_parts/show', 'spareparts/show'], true)) {
-    if (class_exists('SparePartsController')) {
-      (new SparePartsController())->show();
     } else {
       (new DashboardController())->index();
     }
@@ -884,26 +904,6 @@ try {
     exit;
   }
 
-  // Movements JSON (AJAX)
-  if (in_array($routeKey, ['spareparts/movements', 'spare_parts/movements'], true)) {
-    if (class_exists('SparePartsController')) {
-      (new SparePartsController())->movements();
-    } else {
-      header('Content-Type: application/json; charset=utf-8');
-      echo json_encode(['ok' => false, 'message' => 'SparePartsController مو موجود'], JSON_UNESCAPED_UNICODE);
-    }
-    exit;
-  }
-
-  if (in_array($routeKey, ['spare_parts/adjust', 'spareparts/adjust'], true)) {
-    if (class_exists('SparePartsController')) {
-      (new SparePartsController())->adjust();
-    } else {
-      (new DashboardController())->index();
-    }
-    exit;
-  }
-
   // Normal routes
   if (isset($routes[$routeKey])) {
     [$class, $method] = $routes[$routeKey];
@@ -917,31 +917,10 @@ try {
       throw new RuntimeException("Method not found: {$class}::{$method}()");
     }
 
-    // keep existing transfer behavior
-    if (in_array($routeKey, ['spare_parts/transfer', 'spareparts/transfer'], true)) {
-      if (class_exists('SparePartsController')) {
-        (new SparePartsController())->transfer();
-      } else {
-        (new DashboardController())->index();
-      }
-      exit;
-    }
-
-    if ($routeKey === 'assets/export') {
-      $c = new AssetsController();
-      safe_call(
-        $c,
-        'exportCsv',
-        'assets/index',
-        'ميزة التصدير مو موجودة داخل AssetsController (exportCsv).'
-      );
-      exit;
-    }
-
     $controller->$method();
   } else {
-    // Default fallback
-    (new DashboardController())->index();
+    // مسار مو معروف (يشمل ..): 404، مو لوحة متابعة بصمت
+    render_not_found($routeKey);
   }
 } catch (Throwable $e) {
   error_log('[dispatch] ' . get_class($e) . ': ' . $e->getMessage()

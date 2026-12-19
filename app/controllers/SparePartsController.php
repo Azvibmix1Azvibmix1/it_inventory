@@ -536,12 +536,18 @@ class SparePartsController extends Controller
 
     // الارتباطات: أنواع الأجهزة المتوافقة المؤكدة + اقتراحات للتأكيد.
     // أسماء الأنواع وأعدادها ما تطلع إلا بصلاحية أنواع الأجهزة،
-    // وتفصيل الأعداد مقيد بصلاحية كل قسم.
+    // وتفصيل الأعداد مقيد بصلاحية كل قسم وبنطاق مواقع المستخدم
+    // (نفس نطاق العدّ بالموديل)، وpartial يعني العدد مو إجمالي الكل.
+    // النطاق ينحسب بتبويب الارتباطات بس (باقي التبويبات ما تعرضه)
+    $compatScope = ($tab === 'links' && method_exists($this->spareModel, 'compatCountScope'))
+      ? $this->spareModel->compatCountScope()
+      : ['can_labs' => true, 'can_classrooms' => true, 'can_assets' => true, 'partial' => false];
     $compat = [
       'can_types'      => !function_exists('can') || can('device_types.view'),
-      'can_labs'       => !function_exists('can') || can('labs.view'),
-      'can_classrooms' => !function_exists('can') || can('classrooms.view'),
-      'can_assets'     => !function_exists('can') || can('assets.view'),
+      'can_labs'       => !empty($compatScope['can_labs']),
+      'can_classrooms' => !empty($compatScope['can_classrooms']),
+      'can_assets'     => !empty($compatScope['can_assets']),
+      'partial'        => !empty($compatScope['partial']),
       'linked'         => [],
       'suggestions'    => [],
       'options'        => [],

@@ -1027,31 +1027,25 @@ class Ticket
     }
 
     /**
-     * عدّادات مركز العاجلة ضمن ما يشوفه المستخدم أصلاً بالقائمة
-     * (نطاق المواقع/الشخصي + عزل القسم)، عشان الرقم يطابق الفلتر.
-     * المتابعة عددها من countFollowupTickets (لها قاعدة صلة خاصة).
+     * عدّادات مركز العاجلة = عدد القائمة بعد ضغط الشريحة بالضبط:
+     * نفس استعلام القائمة المفلترة (countSearchAll: نطاق المواقع/
+     * الشخصي + عزل القسم + كل فلاتر الواجهة الحالية)، وبنفس تعديلات
+     * رابط الشريحة (تفعيل urgent، إلغاء followup والحالة، وإلغاء
+     * الأولوية لشريحة الحرجة والمسؤول لشريحة بدون مسؤول). كذا الرقم
+     * يطابق نتيجة الضغط ولو فيه بحث/قسم/مكان/مسؤول مفلتر.
      */
-    public function urgentCounts(): array
+    public function urgentCounts(array $filters = []): array
     {
         $out = ['critical' => 0, 'overdue' => 0, 'unassigned' => 0];
-        $binds = [];
-        $scope = $this->buildRbacScopeSql($binds, 'rb_urg');
-        $critical = $this->urgentConditionSql('critical', $binds, 'urg_c');
-        $overdue = $this->urgentConditionSql('overdue', $binds, 'urg_o');
-        $unassigned = $this->urgentConditionSql('unassigned', $binds, 'urg_u');
         try {
-            $this->db->query("SELECT"
-                . " SUM(CASE WHEN {$critical} THEN 1 ELSE 0 END) AS critical_count,"
-                . " SUM(CASE WHEN {$overdue} THEN 1 ELSE 0 END) AS overdue_count,"
-                . " SUM(CASE WHEN {$unassigned} THEN 1 ELSE 0 END) AS unassigned_count"
-                . " FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id"
-                . " WHERE 1=1 {$scope}");
-            foreach ($binds as $k => $v) $this->db->bind($k, $v);
-            $row = $this->db->single();
-            if ($row) {
-                $out['critical'] = (int)($row->critical_count ?? 0);
-                $out['overdue'] = (int)($row->overdue_count ?? 0);
-                $out['unassigned'] = (int)($row->unassigned_count ?? 0);
+            foreach (array_keys($out) as $kind) {
+                $chipFilters = $filters;
+                $chipFilters['urgent'] = $kind;
+                $chipFilters['followup'] = 0;
+                $chipFilters['status'] = '';
+                if ($kind === 'critical') $chipFilters['priority'] = '';
+                if ($kind === 'unassigned') $chipFilters['assigned_to'] = 0;
+                $out[$kind] = $this->countSearchAll($chipFilters);
             }
         } catch (Throwable $e) {
             error_log('[Ticket::urgentCounts] ' . $e->getMessage());
@@ -1065,7 +1059,12 @@ class Ticket
      * (buildRbacScopeSql: مواقع/شخصي + عزل القسم)، فالمحاضر يشوف
      * بلاغاته بس ومسؤول القسم يشوف قسمه بس.
      * «انقفل» = محلول أو مغلق بتاريخ إقفاله، ومتوسط المعالجة من
-     * الإنشاء للإقفال، وتجاوز SLA = انقفل بعد ساعات أولويته.
+     * الإنشاء للإقفال. تجاوز SLA يشمل المنقفل بعد ساعات أولويته
+     * والمفتوح حالياً وعدّى وقته (نفس تعريف فلتر «متأخرة»)، فما
+     * يختفي الراكد المتجاوز من الأداء لمجرد إنه ما انقفل بعد.
+     * الحالية: كل المفتوح المتجاوز الآن مهما كان عمره. السابقة:
+     * المفتوح للآن وكان موعد تجاوزه داخلها (أقرب ما يمكن إعادة
+     * بنائه؛ المنقفل متأخراً يُنسب لفترة إقفاله مثل قبل).
      */
     public function performanceComparison(int $days = 30): array
     {
@@ -1099,6 +1098,18 @@ class Ticket
         $curClosed = "({$closedStatus} AND " . $period($closedAt, $days, 0) . ')';
         $prevClosed = "({$closedStatus} AND " . $period($closedAt, $days * 2, $days) . ')';
         $breach = "(TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) > ({$slaHours}) * 3600)";
+        $openStatus = "(NOT {$closedStatus})";
+        // مفتوح وعدّى موعد SLA الآن (يطابق urgentConditionSql overdue:
+        // عمره أكبر من ساعات أولويته). موعد التجاوز = الإنشاء + SLA،
+        // ووقوعه بالفترة السابقة يُعبَّر عنه بفروق زمنية بدون INTERVAL
+        // بتعبير مركّب: تجاوز قبل بداية الحالية، ولسا ما تجاوز عند
+        // بداية السابقة.
+        $slaSeconds = "({$slaHours}) * 3600";
+        $curOpenBreach = "({$openStatus} AND t.created_at IS NOT NULL"
+            . " AND TIMESTAMPDIFF(SECOND, t.created_at, NOW()) > {$slaSeconds})";
+        $prevOpenBreach = "({$openStatus} AND t.created_at IS NOT NULL"
+            . " AND TIMESTAMPDIFF(SECOND, t.created_at, DATE_SUB(NOW(), INTERVAL {$days} DAY)) > {$slaSeconds}"
+            . " AND TIMESTAMPDIFF(SECOND, t.created_at, DATE_SUB(NOW(), INTERVAL " . ($days * 2) . " DAY)) <= {$slaSeconds})";
         try {
             $this->db->query("SELECT"
                 . " SUM(CASE WHEN {$curOpened} THEN 1 ELSE 0 END) AS cur_opened,"
@@ -1107,8 +1118,8 @@ class Ticket
                 . " SUM(CASE WHEN {$prevClosed} THEN 1 ELSE 0 END) AS prev_closed,"
                 . " AVG(CASE WHEN {$curClosed} THEN TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) / 3600 END) AS cur_avg_hours,"
                 . " AVG(CASE WHEN {$prevClosed} THEN TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) / 3600 END) AS prev_avg_hours,"
-                . " SUM(CASE WHEN {$curClosed} AND {$breach} THEN 1 ELSE 0 END) AS cur_breach,"
-                . " SUM(CASE WHEN {$prevClosed} AND {$breach} THEN 1 ELSE 0 END) AS prev_breach"
+                . " SUM(CASE WHEN ({$curClosed} AND {$breach}) OR {$curOpenBreach} THEN 1 ELSE 0 END) AS cur_breach,"
+                . " SUM(CASE WHEN ({$prevClosed} AND {$breach}) OR {$prevOpenBreach} THEN 1 ELSE 0 END) AS prev_breach"
                 . " FROM tickets t LEFT JOIN assets a ON t.asset_id = a.id"
                 . " WHERE 1=1 {$scope}");
             foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -1137,8 +1148,10 @@ class Ticket
 
     /**
      * مؤشر اكتمال البلاغ: وش ناقصه من مسؤول/مكان/وصف/صورة.
-     * الصورة تُحسب من المرفقات الظاهرة (attachments_count يستثني
-     * الداخلية)، فما يتسرب وجود مرفق داخلي لغير الطاقم.
+     * «صورة» تعني صورة فعلاً (visible_photo_count: مرفق صورة ظاهر
+     * لهالمستخدم)، مو أي مرفق — ملف PDF ما يكفي. والداخلية ما
+     * تنحسب إلا لمن يقدر يشوفها بصفحة البلاغ، فما يتسرب وجودها
+     * لغير الطاقم ولا تظهر ناقصة عند الطاقم وهي موجودة داخلياً.
      * المكان = مكان مرتبط أو معمل/قاعة أو جهاز؛ القسم وحده مو مكان.
      */
     public static function healthMissing($ticket): array
@@ -1153,7 +1166,10 @@ class Ticket
             || (int)($ticket->asset_id ?? 0) > 0;
         if (!$hasPlace) $missing[] = 'place';
         if (trim((string)($ticket->description ?? '')) === '') $missing[] = 'description';
-        if ((int)($ticket->attachments_count ?? 0) <= 0) $missing[] = 'photo';
+        $photoCount = isset($ticket->visible_photo_count)
+            ? (int)$ticket->visible_photo_count
+            : (int)($ticket->attachments_count ?? 0);
+        if ($photoCount <= 0) $missing[] = 'photo';
         return $missing;
     }
 
@@ -1186,20 +1202,19 @@ class Ticket
         }
     }
 
-    /** عدد بلاغات المتابعة اللي تخص المستخدم الحالي (نفس شروط القائمة) */
-    public function countFollowupTickets(): int
+    /**
+     * عدد بلاغات المتابعة = عدد القائمة بعد ضغط شريحتها بالضبط:
+     * نفس countSearchAll بفلاتر الواجهة الحالية مع تفعيل followup
+     * وإلغاء urgent (نفس تعديلات رابط الشريحة). بدون فلاتر يرجع
+     * العدد العام ضمن نطاق المستخدم مثل قبل.
+     */
+    public function countFollowupTickets(array $filters = []): int
     {
-        $binds = [];
-        $scope = $this->buildRbacScopeSql($binds, 'rb_fuc');
-        $stale = $this->followupStaleSql($binds, 'fuc');
-        $relevance = $this->followupRelevanceSql($binds, 'fuc');
         try {
-            $this->db->query("SELECT COUNT(DISTINCT t.id) AS cnt FROM tickets t"
-                . " LEFT JOIN assets a ON t.asset_id = a.id"
-                . " WHERE 1=1 {$scope} {$stale} {$relevance}");
-            foreach ($binds as $k => $v) $this->db->bind($k, $v);
-            $row = $this->db->single();
-            return (int)($row->cnt ?? 0);
+            $chipFilters = $filters;
+            $chipFilters['followup'] = 1;
+            $chipFilters['urgent'] = '';
+            return $this->countSearchAll($chipFilters);
         } catch (Throwable $e) {
             error_log('[Ticket::countFollowupTickets] ' . $e->getMessage());
             return 0;
@@ -1244,11 +1259,42 @@ class Ticket
     }
 
     /**
+     * شرط المرفقات الظاهرة للمستخدم الحالي (alias ta داخل استعلام
+     * بلاغ t) — نفس قاعدة canSeeInternalComments بالكنترولر:
+     * الطاقم (مشرف/مدير/تعديل/تعيين، مو محاضر) يشوف الداخلية،
+     * والمسؤول عن البلاغ نفسه إن ما كان منشئه/المطلوب له، وغيرهم
+     * الظاهرة بس. كذا عدّاد القائمة ومؤشر الاكتمال يطابقان صفحة
+     * البلاغ لكل مشاهد.
+     */
+    private function visibleAttachmentSql(): string
+    {
+        if (!self::$hasAttachmentInternalColumn) {
+            return '';
+        }
+        $isLecturer = function_exists('isLecturer') && isLecturer();
+        $isStaff = !$isLecturer
+            && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('isManager') && isManager())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+        if ($isStaff) {
+            return '';
+        }
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($isLecturer || $uid <= 0) {
+            return ' AND ta.is_internal = 0';
+        }
+        return ' AND (ta.is_internal = 0 OR (t.assigned_to = ' . $uid
+            . ' AND t.created_by <> ' . $uid
+            . ' AND COALESCE(t.requested_for_user_id, 0) <> ' . $uid . '))';
+    }
+
+    /**
      * استعلام موحد لكل القوائم والتفاصيل
      * يرجع: اسم المنشئ، اسم المطلوب له، اسم المسؤول، ومعلومات الأصل وموقعه
      */
     private function baseSelectSql(): string
     {
+        $visibleAttachments = $this->visibleAttachmentSql();
         return "
             SELECT
               t.*,
@@ -1262,9 +1308,12 @@ class Ticket
               a.location_id AS asset_location_id,
               " . $this->placeSelectSql() . "
 
-              /* عدّادات السجل/المرفقات */
+              /* عدّادات السجل/المرفقات: المرفقات الظاهرة لهالمستخدم بس،
+                 والصور الظاهرة لمؤشر الاكتمال (صورة فعلاً مو أي ملف) */
               (SELECT COUNT(*) FROM ticket_updates tu WHERE tu.ticket_id = t.id" . (self::$hasUpdateInternalColumn ? " AND tu.is_internal = 0" : "") . ") AS updates_count,
-              (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id" . (self::$hasAttachmentInternalColumn ? " AND ta.is_internal = 0" : "") . ") AS attachments_count
+              (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id{$visibleAttachments}) AS attachments_count,
+              (SELECT COUNT(*) FROM ticket_attachments ta WHERE ta.ticket_id = t.id{$visibleAttachments}
+                 AND LOWER(COALESCE(ta.file_path, '')) REGEXP '[.](jpg|jpeg|png|webp)$') AS visible_photo_count
 
             FROM tickets t
             LEFT JOIN users u ON t.created_by = u.id
@@ -1382,6 +1431,12 @@ class Ticket
             $where[] = '(' . preg_replace('/^AND\s+/i', '', $cond) . ')';
         }
 
+        // فلتر مصدر الباركود (تنبيه اللوحة): بلاغات QR القاعات بس
+        if (($filters['source'] ?? '') === 'qr') {
+            $where[] = $this->columnExists('tickets', 'source')
+                ? "LOWER(COALESCE(t.source, '')) LIKE 'qr\\_%'" : '1=0';
+        }
+
         // فلتر مركز العاجلة: حرجة / متأخرة عن SLA / بدون مسؤول (مفتوحة بس)
         if (!empty($filters['urgent'])
             && in_array($filters['urgent'], ['critical', 'overdue', 'unassigned'], true)) {
@@ -1472,6 +1527,37 @@ class Ticket
                 trim((string)($data['team'] ?? '')) !== '' ? (string)$data['team'] : 'IT',
                 $placeSections
             );
+        }
+
+        // ربط أصل: لازم يوجد، ولو فيه مستخدم مسجل لازم عنده
+        // assets.view والأصل داخل نطاق مواقعه/عهدته — نفس فحص
+        // الكنترولر، عشان أي مسار إنشاء ثاني ما يتجاوزه. الرفض
+        // واحد لغير الموجود وخارج النطاق فما يتسرب وجوده.
+        if (!empty($data['asset_id'])) {
+            $assetId = (int)$data['asset_id'];
+            $asset = null;
+            try {
+                if ($assetId > 0 && $this->columnExists('assets', 'id')) {
+                    $locCol = $this->columnExists('assets', 'location_id') ? 'location_id' : 'NULL AS location_id';
+                    $asgCol = $this->columnExists('assets', 'assigned_to') ? 'assigned_to' : 'NULL AS assigned_to';
+                    $this->db->query("SELECT id, {$locCol}, {$asgCol} FROM assets WHERE id = :aid LIMIT 1");
+                    $this->db->bind(':aid', $assetId);
+                    $asset = $this->db->single() ?: null;
+                }
+            } catch (Throwable $e) {
+                $asset = null;
+            }
+            if (!$asset) {
+                return false;
+            }
+            if ((int)($_SESSION['user_id'] ?? 0) > 0) {
+                if (function_exists('can') && !can('assets.view')) {
+                    return false;
+                }
+                if (!function_exists('canAccessAssetRow') || !canAccessAssetRow($asset)) {
+                    return false;
+                }
+            }
         }
 
         $cols = ['created_by','requested_for_user_id','assigned_to','asset_id'];
