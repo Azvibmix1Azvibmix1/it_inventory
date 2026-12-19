@@ -233,7 +233,8 @@ if (!empty($_SESSION['qr_reporter']) && is_array($_SESSION['qr_reporter']) && em
   $qrRoute = preg_replace('#/+#', '/', $qrRoute) ?? $qrRoute;
   if ((int)($_SESSION['qr_reporter']['expires_at'] ?? 0) < time()) {
     unset($_SESSION['qr_reporter']);
-  } elseif (!str_starts_with($qrRoute, 'qr/') && $qrRoute !== 'qr') {
+  } elseif (!str_starts_with($qrRoute, 'qr/') && $qrRoute !== 'qr'
+      && !str_starts_with($qrRoute, 'mgmt/') && $qrRoute !== 'mgmt') {
     redirect(url('qr/tickets'));
     exit;
   }
@@ -312,6 +313,7 @@ try {
   // 4) وضع الصيانة: الجميع ما عدا المشرف العام، وصفحة الدخول/الخروج متاحة دائماً
   if (function_exists('suiteSetting') && suiteSetting('maintenance_enabled', '0') === '1'
       && !str_starts_with($suiteRoute, 'qr/')
+      && !str_starts_with($suiteRoute, 'mgmt/') && $suiteRoute !== 'mgmt'
       && !in_array($suiteRoute, ['login', 'auth/login', 'users/login', 'logout', 'auth/logout', 'users/logout'], true)
       && !(function_exists('isSuperAdminSession') && isSuperAdminSession())) {
     $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
@@ -554,6 +556,10 @@ $routes = [
   'settings/identity_delete_logo'=> [SettingsController::class, 'identityDeleteLogo'],
   'settings/suite_save'          => [SettingsController::class, 'suiteSave'],
   'settings/departments_save'    => [SettingsController::class, 'departmentsSave'],
+  'settings/mgmt_link'           => [SettingsController::class, 'mgmtLink'],
+
+  // لوحة إدارة برابط سري بدون دخول (الرمز بالمسار mgmt/<token> أو ?k=)
+  'mgmt'                         => [MgmtController::class, 'index'],
   'session/ping'                 => [AuthController::class, 'ping'],
 
   // Global Search
@@ -773,6 +779,13 @@ if (function_exists('rateLimitHit')) {
 }
 
 try {
+  // لوحة الإدارة: الرمز جزء من المسار وحساس لحالة الأحرف،
+  // فناخذه من $route الأصلي مو من $routeKey المخفّض
+  if (str_starts_with($routeKey, 'mgmt/')) {
+    (new MgmtController())->index(substr($route, strlen('mgmt/')));
+    exit;
+  }
+
   // Special routes that need method_exists protection (print/labels)
   if ($routeKey === 'assets/print') {
     $c = new AssetsController();
