@@ -613,6 +613,7 @@ $routes = [
   'import/assets'   => [ImportController::class, 'assets'],
   'import/template' => [ImportController::class, 'template'],
   'import/preview'  => [ImportController::class, 'preview'],
+  'import/sheet'    => [ImportController::class, 'sheet'],
   'import/commit'   => [ImportController::class, 'commit'],
   'import/clear'    => [ImportController::class, 'clear'],
   'import/mapping'  => [ImportController::class, 'mapping'],

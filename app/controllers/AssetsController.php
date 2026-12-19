@@ -3426,33 +3426,69 @@ class AssetsController extends Controller
       }));
     }
 
+    // تصدير شامل يقبل إعادة الاستيراد (roundtrip): كل حقول الجهاز،
+    // وعمودا ID والأيام المتبقية للعرض فقط ويتجاهلهما الاستيراد.
+    $fmtDate = function ($v) {
+      $d = substr(trim((string)($v ?? '')), 0, 10);
+      return ($d === '' || $d === '0000-00-00') ? '' : $d;
+    };
+    // مواصفة الجهاز نفسه أولاً، وإلا مواصفة نوع الجهاز المرتبط (spec_*)
+    $specVal = function ($a, $field) {
+      $own = trim((string)($a->$field ?? ''));
+      return $own !== '' ? $own : trim((string)($a->{'spec_' . $field} ?? ''));
+    };
+
     $rows = [[
       t('assets_export_id'), t('assets_export_tag'), t('assets_col_type'),
+      t('assets_export_spec_name'),
       t('assets_export_brand'), t('assets_export_model'), t('assets_export_serial'),
+      t('assets_export_mac'), t('assets_export_host'),
       t('assets_col_status'), t('assets_col_location'),
-      t('assets_export_warranty_end'), t('assets_export_days_left'),
+      t('assets_export_custody'),
+      t('assets_export_purchase'), t('assets_export_warranty_end'),
+      t('assets_export_days_left'),
+      t('assets_export_cpu'), t('assets_export_gpu'), t('assets_export_ram'),
+      t('assets_export_storage'), t('assets_export_psu'), t('assets_export_os'),
+      t('assets_export_network'),
       t('assets_export_notes'),
     ]];
     foreach ($assets as $a) {
       $days = $calcDays($a->warranty_expiry ?? null);
+      // العهدة: الإيميل أولاً (يطابقه الاستيراد بدقة)، وإلا الاسم
+      $custody = trim((string)($a->assigned_email ?? ''));
+      if ($custody === '') {
+        $custody = trim((string)($a->assigned_name ?? ''));
+      }
       $rows[] = [
         (int)($a->id ?? 0),
         (string)($a->asset_tag ?? ''),
         (string)($a->type ?? ''),
+        (string)($a->spec_name ?? ''),
         (string)($a->brand ?? ''),
         (string)($a->model ?? ''),
         (string)($a->serial_no ?? ''),
+        (string)($a->mac_address ?? ''),
+        (string)($a->host_name ?? ''),
         (string)($a->status ?? ''),
         (string)($a->location_name ?? ''),
-        (string)($a->warranty_expiry ?? ''),
+        $custody,
+        $fmtDate($a->purchase_date ?? null),
+        $fmtDate($a->warranty_expiry ?? null),
         $days === null ? '' : $days,
+        $specVal($a, 'cpu'),
+        $specVal($a, 'gpu'),
+        $specVal($a, 'ram'),
+        $specVal($a, 'storage'),
+        $specVal($a, 'psu'),
+        $specVal($a, 'os'),
+        $specVal($a, 'network'),
         (string)($a->notes ?? ''),
       ];
     }
     $sheets = [[
       'name'   => t('assets_export_sheet'),
       'rows'   => $rows,
-      'widths' => [8, 16, 14, 16, 20, 20, 14, 28, 16, 14, 34],
+      'widths' => [8, 16, 14, 28, 16, 20, 20, 19, 20, 14, 28, 30, 14, 16, 12, 24, 24, 14, 20, 16, 20, 20, 34],
     ]];
     $rtl  = !function_exists('currentLang') || currentLang() === 'ar';
     $xlsx = ExcelExport::build($sheets, $rtl);
