@@ -4179,3 +4179,87 @@ body.tickets-focus-mode main.site-content {
   .compat-side { justify-content: flex-start; }
   .compat-side .btn { flex: 1 1 auto; }
 }
+
+/* جرد مخزون قطع الغيار */
+.stocktake-start-form {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+  align-items: end;
+}
+.stocktake-start-form .form-select, .stocktake-start-form .form-control,
+.stocktake-start-btn, .stocktake-touch-btn, .stocktake-open-btn { min-height: 48px; }
+.stocktake-start-note { grid-column: 1 / -1; }
+.stocktake-start-btn { justify-self: start; padding-inline: 22px; }
+.stocktake-history { display: flex; flex-direction: column; }
+.stocktake-history-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 14px 4px; border-top: 1px solid var(--border);
+}
+.stocktake-history-row:first-child { border-top: 0; }
+.stocktake-history-summary {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px;
+}
+.stocktake-open-btn { flex: 0 0 auto; display: inline-flex; align-items: center; }
+.stocktake-summary {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px;
+  text-align: center;
+}
+.stocktake-summary > div {
+  border: 1px solid var(--border); border-radius: var(--radius, 14px);
+  padding: 12px 6px; background: var(--surface-sub, rgba(148, 163, 184, .08));
+}
+.stocktake-summary strong { display: block; font-size: 1.45rem; line-height: 1.25; }
+.stocktake-summary span { color: var(--muted); font-size: .85rem; font-weight: 700; }
+.stocktake-tools {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.stocktake-tools .form-control { flex: 1 1 260px; min-height: 48px; }
+.stocktake-filter-group .btn { min-height: 48px; }
+.stocktake-filter-group .btn.active {
+  background: var(--bs-primary, #0d6efd); color: #fff; border-color: transparent;
+}
+.stocktake-items { padding-block: 4px; }
+.stocktake-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 90px 150px 130px;
+  align-items: center; gap: 16px; padding: 14px 4px;
+  border-top: 1px solid var(--border); border-inline-start: 5px solid transparent;
+  padding-inline-start: 12px;
+}
+.stocktake-row:first-child { border-top: 0; }
+.stocktake-row[hidden] { display: none !important; }
+.stocktake-row.is-matched { border-inline-start-color: #22C55E; }
+.stocktake-row.is-short { border-inline-start-color: #DC2626; }
+.stocktake-row.is-over { border-inline-start-color: #F59E0B; }
+.stocktake-recorded, .stocktake-actual, .stocktake-diff {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+}
+.stocktake-recorded strong { font-size: 1.35rem; line-height: 1.2; }
+.stocktake-actual-input {
+  min-height: 58px; font-size: 1.35rem; font-weight: 900; text-align: center;
+}
+.stocktake-action-bar {
+  position: sticky; bottom: 12px; z-index: 20; margin-top: 14px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
+  padding: 12px; border: 1px solid var(--border); border-radius: var(--radius, 14px);
+  background: var(--card); box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+}
+.stocktake-action-bar #stocktakeSaveStatus { margin-inline-end: auto; }
+@media (max-width: 767px) {
+  .stocktake-start-form { grid-template-columns: minmax(0, 1fr); }
+  .stocktake-start-btn { width: 100%; }
+  .stocktake-history-row { align-items: stretch; flex-direction: column; }
+  .stocktake-open-btn { justify-content: center; }
+  .stocktake-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stocktake-tools { align-items: stretch; flex-direction: column; }
+  .stocktake-filter-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stocktake-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px;
+  }
+  .stocktake-part { grid-column: 1 / -1; }
+  .stocktake-actual-input { min-height: 64px; font-size: 1.5rem; }
+  .stocktake-action-bar { bottom: 8px; }
+  .stocktake-action-bar .btn { flex: 1 1 150px; }
+  .stocktake-action-bar #stocktakeSaveStatus { flex-basis: 100%; }
+}
+@media print {
+  .stocktake-action-bar, .stocktake-tools { display: none !important; }
+}

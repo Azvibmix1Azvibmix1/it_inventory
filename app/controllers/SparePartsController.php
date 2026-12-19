@@ -1047,6 +1047,472 @@ class SparePartsController extends Controller
     redirect($back);
   }
 
+
+  /* =========================
+     جرد مخزون قطع الغيار
+     العرض والسجل بصلاحية spare_parts.view (من المنشئ)،
+     والبدء والعد والتطبيق بصلاحية spare_parts.adjust.
+  ========================= */
+
+  /** نطاق المواقع الحالي: null = بلا قصر (نفس سلوك قائمة القطع) */
+  private function currentScopeIds(): ?array
+  {
+    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if (!is_array($allowed) || $allowed === []) {
+      return null;
+    }
+    return array_values(array_unique(array_map('intval', $allowed)));
+  }
+
+  /**
+   * هل الجلسة ضمن نطاق مواقع المستخدم؟
+   * جلسة موقع محدد تكفيها صلاحية هالموقع، وجلسة كل المواقع
+   * ما يشوفها مقيّد إلا لو نطاقها المحفوظ داخل نطاقه.
+   */
+  private function stocktakeSessionAccessible($session): bool
+  {
+    if (!$session) {
+      return false;
+    }
+    $locationFilter = (int)($session->location_id ?? 0);
+    if ($locationFilter > 0) {
+      return $this->locationInScope($locationFilter);
+    }
+    if ($locationFilter < 0) {
+      return true; // قطع بلا موقع تظهر بكل النطاقات مثل القائمة
+    }
+    $current = $this->currentScopeIds();
+    if ($current === null) {
+      return true;
+    }
+    $rawScope = $session->scope_json ?? null;
+    if ($rawScope === null || $rawScope === '') {
+      return false; // انبدأت بدون قصر، فيها مواقع برا نطاقه
+    }
+    $sessionScope = json_decode((string)$rawScope, true);
+    if (!is_array($sessionScope)) {
+      return false;
+    }
+    foreach ($sessionScope as $locId) {
+      if (!in_array((int)$locId, $current, true)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private function requireStocktakeAdjust(): void
+  {
+    if (function_exists('requireCan')) {
+      requireCan('spare_parts.adjust', 'spareparts/stocktake');
+    }
+  }
+
+  private function stocktakeUrl(int $sessionId = 0): string
+  {
+    return $sessionId > 0
+      ? url('spareparts/stocktake', ['id' => $sessionId])
+      : url('spareparts/stocktake');
+  }
+
+  private function denyStocktake(): void
+  {
+    flash('part_message', t('parts_stocktake_not_found'), 'alert alert-danger');
+    redirect($this->stocktakeUrl());
+    exit;
+  }
+
+
+  /**
+   * بنود العد المرسلة/المعدودة لازم تبقى ضمن نطاق المواقع الحالي،
+   * حتى لو انتقلت قطعة لموقع ثاني بعد بدء الجلسة.
+   */
+  private function stocktakeCountsInScope(int $sessionId, ?array $onlyPartIds = null): bool
+  {
+    $items = method_exists($this->spareModel, 'getStocktakeItems')
+      ? $this->spareModel->getStocktakeItems($sessionId) : [];
+    foreach ($items as $item) {
+      $partId = (int)($item->part_id ?? 0);
+      if ($onlyPartIds !== null && !in_array($partId, $onlyPartIds, true)) {
+        continue;
+      }
+      if ($onlyPartIds === null && ($item->actual_qty ?? null) === null) {
+        continue; // الإنهاء يطبق المعدود بس
+      }
+      $snapshotLoc = (int)($item->location_id ?? 0) ?: null;
+      $currentLoc = ($item->current_part_id ?? null) !== null
+        ? ((int)($item->current_location_id ?? 0) ?: null) : $snapshotLoc;
+      if (!$this->locationInScope($snapshotLoc) || !$this->locationInScope($currentLoc)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** صفحة الجرد: بدء جلسة وسجل الجلسات، أو جلسة محددة بـ id */
+  public function stocktake()
+  {
+    $sessionId = (int)($_GET['id'] ?? 0);
+    $canAdjust = !function_exists('can') || can('spare_parts.adjust');
+
+    if ($sessionId > 0) {
+      $session = method_exists($this->spareModel, 'getStocktakeSession')
+        ? $this->spareModel->getStocktakeSession($sessionId) : null;
+      if (!$this->stocktakeSessionAccessible($session)) {
+        $this->denyStocktake();
+      }
+      $items = method_exists($this->spareModel, 'getStocktakeItems')
+        ? $this->spareModel->getStocktakeItems($sessionId) : [];
+      // بنود برا النطاق الحالي ما تطلع أبداً (دفاع ثاني فوق فحص الجلسة)
+      $items = array_values(array_filter($items, function ($i) {
+        $snapshotLoc = (int)($i->location_id ?? 0) ?: null;
+        $currentLoc = ($i->current_part_id ?? null) !== null
+          ? ((int)($i->current_location_id ?? 0) ?: null) : $snapshotLoc;
+        return $this->locationInScope($snapshotLoc) && $this->locationInScope($currentLoc);
+      }));
+      foreach ($items as $item) {
+        $item->category_key = class_exists('SparePart')
+          ? (SparePart::normalizeCategory($item->category ?? '') ?: 'other') : 'other';
+      }
+      $this->view('spare_parts/stocktake', [
+        'session' => $session,
+        'items' => $items,
+        'sessions' => [],
+        'locations' => $this->getScopedLocations(),
+        'categories' => class_exists('SparePart') ? SparePart::CATEGORIES : [],
+        'can_adjust' => $canAdjust,
+      ]);
+      return;
+    }
+
+    $sessions = method_exists($this->spareModel, 'getStocktakeSessions')
+      ? $this->spareModel->getStocktakeSessions(100) : [];
+    $sessions = array_values(array_filter(
+      $sessions, fn($s) => $this->stocktakeSessionAccessible($s)
+    ));
+    $this->view('spare_parts/stocktake', [
+      'session' => null,
+      'items' => [],
+      'sessions' => $sessions,
+      'locations' => $this->getScopedLocations(),
+      'categories' => class_exists('SparePart') ? SparePart::CATEGORIES : [],
+      'can_adjust' => $canAdjust,
+    ]);
+  }
+
+  /** بدء جلسة: لقطة القطع بعد فلتر التصنيف والموقع ونطاق المواقع */
+  public function stocktakeStart()
+  {
+    $this->requireStocktakeAdjust();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect($this->stocktakeUrl());
+      return;
+    }
+    if (function_exists('verify_csrf')) {
+      verify_csrf($this->stocktakeUrl());
+    }
+
+    $category = class_exists('SparePart')
+      ? SparePart::normalizeCategory($_POST['category'] ?? '') : '';
+    $locationFilter = (int)($_POST['location_id'] ?? 0); // 0 الكل، -1 بلا موقع
+    if ($locationFilter > 0 && !$this->locationInScope($locationFilter)) {
+      $this->denyStocktake();
+    }
+    $note = trim((string)($_POST['note'] ?? ''));
+
+    $parts = method_exists($this->spareModel, 'getParts')
+      ? ($this->spareModel->getParts() ?: []) : [];
+    $scoped = [];
+    foreach ($parts as $part) {
+      if (!$this->partInScope($part)) {
+        continue;
+      }
+      $this->enrichPartSpecs($part);
+      if ($category !== '' && (string)$part->category_key !== $category) {
+        continue;
+      }
+      $partLoc = (int)($part->location_id ?? 0);
+      if ($locationFilter > 0 && $partLoc !== $locationFilter) {
+        continue;
+      }
+      if ($locationFilter < 0 && $partLoc !== 0) {
+        continue;
+      }
+      $scoped[] = $part;
+    }
+    usort($scoped, fn($a, $b) =>
+      strcmp((string)$a->category_key, (string)$b->category_key)
+        ?: strnatcasecmp((string)($a->name ?? ''), (string)($b->name ?? '')));
+
+    if ($scoped === []) {
+      flash('part_message', t('parts_stocktake_no_parts'), 'alert alert-warning');
+      redirect($this->stocktakeUrl());
+      return;
+    }
+
+    $sessionId = method_exists($this->spareModel, 'createStocktakeSession')
+      ? $this->spareModel->createStocktakeSession($scoped, [
+          'category_filter' => $category,
+          'location_id' => $locationFilter,
+          'scope_ids' => $this->currentScopeIds(),
+          'note' => $note,
+          'created_by' => isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+        ]) : 0;
+    if ($sessionId <= 0) {
+      flash('part_message', t('parts_stocktake_failed'), 'alert alert-danger');
+      redirect($this->stocktakeUrl());
+      return;
+    }
+
+    if (class_exists('ActionLog')) {
+      ActionLog::record([
+        'module' => 'spare_parts',
+        'action_type' => 'create',
+        'item_id' => $sessionId,
+        'item_name' => 'جرد مخزون قطع الغيار #' . $sessionId,
+        'location_id' => $locationFilter > 0 ? $locationFilter : null,
+        'location_name' => $locationFilter > 0 ? $this->resolveLocationName($locationFilter) : null,
+        'note' => 'انبدأ جرد فيه (' . count($scoped) . ') قطعة'
+          . ($note !== '' ? ' — ' . $note : ''),
+      ]);
+    }
+    flash('part_message', t('parts_stocktake_started', ['count' => count($scoped)]));
+    redirect($this->stocktakeUrl($sessionId));
+  }
+
+  /**
+   * كميات فعلية من النموذج: actual[part_id]، فاضي = ما انعدت.
+   * يرجع [counts, errorKey] — أي قيمة مو عدد صحيح موجب أو صفر خطأ.
+   */
+  private function stocktakeCountsFromPost(): array
+  {
+    $raw = $_POST['actual'] ?? [];
+    if (!is_array($raw)) {
+      return [[], 'parts_stocktake_invalid_qty'];
+    }
+    $counts = [];
+    foreach ($raw as $partId => $value) {
+      $partId = (int)$partId;
+      if ($partId <= 0) {
+        continue;
+      }
+      $value = strtr(trim((string)$value), [
+        '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+        '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+      ]);
+      if ($value === '') {
+        $counts[$partId] = null;
+        continue;
+      }
+      if (!preg_match('/^\d{1,7}$/', $value)) {
+        return [[], 'parts_stocktake_invalid_qty'];
+      }
+      $counts[$partId] = (int)$value;
+    }
+    return [$counts, ''];
+  }
+
+  private function stocktakeJson(array $payload, int $status = 200): void
+  {
+    if (ob_get_level() > 0) {
+      ob_end_clean();
+    }
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+    exit;
+  }
+
+  /** حفظ تقدم العد (دفعات AJAX أو نموذج كامل) بدون تعديل المخزون */
+  public function stocktakeSave()
+  {
+    $this->requireStocktakeAdjust();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect($this->stocktakeUrl());
+      return;
+    }
+    $sessionId = (int)($_POST['session_id'] ?? 0);
+    $isAjax = (string)($_POST['ajax'] ?? '') === '1';
+    if (function_exists('verify_csrf')) {
+      verify_csrf($this->stocktakeUrl($sessionId));
+    }
+    $session = $sessionId > 0 && method_exists($this->spareModel, 'getStocktakeSession')
+      ? $this->spareModel->getStocktakeSession($sessionId) : null;
+    if (!$this->stocktakeSessionAccessible($session)) {
+      if ($isAjax) {
+        $this->stocktakeJson(['ok' => false, 'message' => t('parts_stocktake_not_found')], 404);
+      }
+      $this->denyStocktake();
+    }
+
+    [$counts, $errorKey] = $this->stocktakeCountsFromPost();
+    $expected = isset($_POST['expected_items']) ? (int)$_POST['expected_items'] : null;
+    if ($errorKey === '' && $expected !== null && $expected !== count($counts)) {
+      // وصلت بنود أقل من المرسلة: الخادم قصّ الطلب (max_input_vars)
+      $errorKey = 'parts_stocktake_truncated';
+    }
+    if ($errorKey === '' && !$this->stocktakeCountsInScope($sessionId, array_keys($counts))) {
+      $errorKey = 'parts_stocktake_not_found';
+    }
+    if ($errorKey !== '') {
+      if ($isAjax) {
+        $this->stocktakeJson(['ok' => false, 'message' => t($errorKey)], 422);
+      }
+      flash('part_message', t($errorKey), 'alert alert-danger');
+      redirect($this->stocktakeUrl($sessionId));
+      return;
+    }
+
+    $result = method_exists($this->spareModel, 'saveStocktakeCounts')
+      ? $this->spareModel->saveStocktakeCounts(
+          $sessionId, $counts,
+          isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+        )
+      : ['ok' => false, 'error' => 'db'];
+    if (empty($result['ok'])) {
+      $message = t(($result['error'] ?? '') === 'closed'
+        ? 'parts_stocktake_closed' : 'parts_stocktake_failed');
+      if ($isAjax) {
+        $this->stocktakeJson(['ok' => false, 'message' => $message], 422);
+      }
+      flash('part_message', $message, 'alert alert-danger');
+      redirect($this->stocktakeUrl($sessionId));
+      return;
+    }
+
+    if ($isAjax) {
+      $this->stocktakeJson([
+        'ok' => true,
+        'saved' => (int)($result['saved'] ?? 0),
+        'summary' => $result['summary'] ?? [],
+        'message' => t('parts_stocktake_saved'),
+      ]);
+    }
+    flash('part_message', t('parts_stocktake_saved'));
+    redirect($this->stocktakeUrl($sessionId));
+  }
+
+  /** إنهاء الجرد: يحفظ أي عد مرسل مع الطلب ثم يطبق التسويات */
+  public function stocktakeFinish()
+  {
+    $this->requireStocktakeAdjust();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect($this->stocktakeUrl());
+      return;
+    }
+    $sessionId = (int)($_POST['session_id'] ?? 0);
+    if (function_exists('verify_csrf')) {
+      verify_csrf($this->stocktakeUrl($sessionId));
+    }
+    $session = $sessionId > 0 && method_exists($this->spareModel, 'getStocktakeSession')
+      ? $this->spareModel->getStocktakeSession($sessionId) : null;
+    if (!$this->stocktakeSessionAccessible($session)) {
+      $this->denyStocktake();
+    }
+    if ((string)($session->status ?? '') !== 'open') {
+      flash('part_message', t('parts_stocktake_closed'), 'alert alert-warning');
+      redirect($this->stocktakeUrl($sessionId));
+      return;
+    }
+
+    // نموذج بلا جافاسكربت يرسل العد مع الإنهاء؛ مع الجافاسكربت انحفظ قبلها
+    if (isset($_POST['actual'])) {
+      [$counts, $errorKey] = $this->stocktakeCountsFromPost();
+      $expected = isset($_POST['expected_items']) ? (int)$_POST['expected_items'] : null;
+      if ($errorKey === '' && $expected !== null && $expected !== count($counts)) {
+        $errorKey = 'parts_stocktake_truncated';
+      }
+      if ($errorKey === '' && !$this->stocktakeCountsInScope($sessionId, array_keys($counts))) {
+        $errorKey = 'parts_stocktake_not_found';
+      }
+      if ($errorKey !== '') {
+        flash('part_message', t($errorKey), 'alert alert-danger');
+        redirect($this->stocktakeUrl($sessionId));
+        return;
+      }
+      $saved = $this->spareModel->saveStocktakeCounts(
+        $sessionId, $counts,
+        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+      );
+      if (empty($saved['ok'])) {
+        flash('part_message', t('parts_stocktake_failed'), 'alert alert-danger');
+        redirect($this->stocktakeUrl($sessionId));
+        return;
+      }
+    }
+
+    if (!$this->stocktakeCountsInScope($sessionId)) {
+      $this->denyStocktake();
+    }
+
+    $result = method_exists($this->spareModel, 'finishStocktake')
+      ? $this->spareModel->finishStocktake(
+          $sessionId,
+          isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+        )
+      : ['ok' => false, 'error' => 'db'];
+    if (empty($result['ok'])) {
+      $message = t(($result['error'] ?? '') === 'none_counted'
+        ? 'parts_stocktake_none_counted'
+        : (($result['error'] ?? '') === 'closed'
+          ? 'parts_stocktake_closed' : 'parts_stocktake_failed'));
+      flash('part_message', $message, 'alert alert-danger');
+      redirect($this->stocktakeUrl($sessionId));
+      return;
+    }
+
+    $summary = $result['summary'] ?? [];
+    if (class_exists('ActionLog')) {
+      ActionLog::record([
+        'module' => 'spare_parts',
+        'action_type' => 'update',
+        'item_id' => $sessionId,
+        'item_name' => 'جرد مخزون قطع الغيار #' . $sessionId,
+        'location_id' => (int)($session->location_id ?? 0) > 0 ? (int)$session->location_id : null,
+        'note' => 'انتهى الجرد واتطبقت التسويات: مطابق (' . (int)($summary['matched'] ?? 0)
+          . ')، ناقص (' . (int)($summary['short'] ?? 0)
+          . ')، زائد (' . (int)($summary['over'] ?? 0)
+          . ')، ما انعد (' . (int)($summary['uncounted'] ?? 0) . ')',
+      ]);
+    }
+    flash('part_message', t('parts_stocktake_finished', [
+      'matched' => (int)($summary['matched'] ?? 0),
+      'short' => (int)($summary['short'] ?? 0),
+      'over' => (int)($summary['over'] ?? 0),
+    ]));
+    redirect($this->stocktakeUrl($sessionId));
+  }
+
+  /** إلغاء جلسة مفتوحة بدون أي تعديل على المخزون */
+  public function stocktakeCancel()
+  {
+    $this->requireStocktakeAdjust();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect($this->stocktakeUrl());
+      return;
+    }
+    $sessionId = (int)($_POST['session_id'] ?? 0);
+    if (function_exists('verify_csrf')) {
+      verify_csrf($this->stocktakeUrl($sessionId));
+    }
+    $session = $sessionId > 0 && method_exists($this->spareModel, 'getStocktakeSession')
+      ? $this->spareModel->getStocktakeSession($sessionId) : null;
+    if (!$this->stocktakeSessionAccessible($session)) {
+      $this->denyStocktake();
+    }
+    $ok = method_exists($this->spareModel, 'cancelStocktake')
+      && $this->spareModel->cancelStocktake(
+        $sessionId,
+        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+      );
+    flash(
+      'part_message',
+      $ok ? t('parts_stocktake_cancelled') : t('parts_stocktake_closed'),
+      $ok ? 'alert alert-success' : 'alert alert-warning'
+    );
+    redirect($this->stocktakeUrl());
+  }
+
   /**
    * جلب سجل حركة قطعة غيار بصيغة JSON لنافذة المودال
    */

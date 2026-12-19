@@ -500,6 +500,18 @@ $routes = [
   'spareparts/transfer'  => ['SparePartsController', 'transfer'],
   'spare_parts/transfer' => ['SparePartsController', 'transfer'],
 
+  // SpareParts Stocktake (جرد مخزون قطع الغيار)
+  'spareparts/stocktake'         => ['SparePartsController', 'stocktake'],
+  'spare_parts/stocktake'        => ['SparePartsController', 'stocktake'],
+  'spareparts/stocktake_start'   => ['SparePartsController', 'stocktakeStart'],
+  'spare_parts/stocktake_start'  => ['SparePartsController', 'stocktakeStart'],
+  'spareparts/stocktake_save'    => ['SparePartsController', 'stocktakeSave'],
+  'spare_parts/stocktake_save'   => ['SparePartsController', 'stocktakeSave'],
+  'spareparts/stocktake_finish'  => ['SparePartsController', 'stocktakeFinish'],
+  'spare_parts/stocktake_finish' => ['SparePartsController', 'stocktakeFinish'],
+  'spareparts/stocktake_cancel'  => ['SparePartsController', 'stocktakeCancel'],
+  'spare_parts/stocktake_cancel' => ['SparePartsController', 'stocktakeCancel'],
+
   // SpareParts Movements (JSON)
   'spareparts/movements'  => ['SparePartsController', 'movements'],
   'spare_parts/movements' => ['SparePartsController', 'movements'],

@@ -8,6 +8,8 @@ class SparePart
   private static bool $schemaReady = false;
   private static bool $compatSchemaChecked = false;
   private static bool $compatSchemaReady = false;
+  private static bool $stocktakeSchemaChecked = false;
+  private static bool $stocktakeSchemaReady = false;
 
   /** تصنيفات القطعة: اختيار التصنيف يحدد حقول المواصفات اللي تظهر بالنموذج */
   public const CATEGORIES = [
@@ -1051,6 +1053,514 @@ public function getMovementsDetailed(int $sparePartId): array
       ?: (($b['devices'] <=> $a['devices'])
       ?: strnatcasecmp((string)($a['spec']->name ?? ''), (string)($b['spec']->name ?? ''))));
     return array_slice($out, 0, 12);
+  }
+
+
+  /* =========================
+     جرد مخزون قطع الغيار
+     جلسة جرد + بنودها: الكمية المسجلة لقطة عند البدء، والفعلي
+     ينحفظ تقدماً، وما تتعدل الكميات إلا عند إنهاء الجلسة.
+  ========================= */
+
+  public function ensureStocktakeSchema(): bool
+  {
+    if (self::$stocktakeSchemaChecked) {
+      return self::$stocktakeSchemaReady;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE
+        && (time() - (int)($_SESSION['_spare_stocktake_schema_checked'] ?? 0)) < 3600) {
+      self::$stocktakeSchemaChecked = true;
+      self::$stocktakeSchemaReady = true;
+      return true;
+    }
+    try {
+      if (!$this->tableExists('spare_parts')) {
+        return false;
+      }
+      $this->db->query("CREATE TABLE IF NOT EXISTS `spare_movements` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `spare_part_id` INT UNSIGNED NOT NULL,
+        `location_id` INT UNSIGNED NULL,
+        `delta` INT NOT NULL DEFAULT 0,
+        `note` VARCHAR(255) NOT NULL DEFAULT '',
+        `created_by` INT UNSIGNED NULL,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY `idx_spare_movements_part` (`spare_part_id`),
+        KEY `idx_spare_movements_created` (`created_at`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+      $this->db->execute();
+
+      $this->db->query("CREATE TABLE IF NOT EXISTS `spare_stocktake_sessions` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'open',
+        `category_filter` VARCHAR(30) NOT NULL DEFAULT '',
+        `location_id` INT NULL,
+        `scope_json` TEXT NULL,
+        `note` VARCHAR(255) NOT NULL DEFAULT '',
+        `total_items` INT UNSIGNED NOT NULL DEFAULT 0,
+        `counted_items` INT UNSIGNED NOT NULL DEFAULT 0,
+        `matched_items` INT UNSIGNED NOT NULL DEFAULT 0,
+        `short_items` INT UNSIGNED NOT NULL DEFAULT 0,
+        `over_items` INT UNSIGNED NOT NULL DEFAULT 0,
+        `short_qty` INT UNSIGNED NOT NULL DEFAULT 0,
+        `over_qty` INT UNSIGNED NOT NULL DEFAULT 0,
+        `created_by` INT UNSIGNED NULL,
+        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        `completed_by` INT UNSIGNED NULL,
+        `completed_at` TIMESTAMP NULL DEFAULT NULL,
+        KEY `idx_spare_stocktake_status` (`status`),
+        KEY `idx_spare_stocktake_created` (`created_at`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+      $this->db->execute();
+
+      $this->db->query("CREATE TABLE IF NOT EXISTS `spare_stocktake_items` (
+        `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `session_id` INT UNSIGNED NOT NULL,
+        `part_id` INT UNSIGNED NOT NULL,
+        `part_name` VARCHAR(255) NOT NULL DEFAULT '',
+        `part_number` VARCHAR(100) NOT NULL DEFAULT '',
+        `category` VARCHAR(30) NOT NULL DEFAULT 'other',
+        `location_id` INT UNSIGNED NULL,
+        `location_name` VARCHAR(255) NOT NULL DEFAULT '',
+        `expected_qty` INT NOT NULL DEFAULT 0,
+        `actual_qty` INT NULL,
+        `difference` INT NULL,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+        `applied_delta` INT NOT NULL DEFAULT 0,
+        `movement_id` INT UNSIGNED NULL,
+        `counted_by` INT UNSIGNED NULL,
+        `counted_at` TIMESTAMP NULL DEFAULT NULL,
+        UNIQUE KEY `uq_spare_stocktake_session_part` (`session_id`, `part_id`),
+        KEY `idx_spare_stocktake_items_session` (`session_id`),
+        KEY `idx_spare_stocktake_items_part` (`part_id`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+      $ok = (bool)$this->db->execute()
+        && $this->tableExists('spare_stocktake_sessions')
+        && $this->tableExists('spare_stocktake_items');
+      self::$stocktakeSchemaChecked = true;
+      self::$stocktakeSchemaReady = $ok;
+      if ($ok && session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['_spare_stocktake_schema_checked'] = time();
+      }
+      return $ok;
+    } catch (Throwable $e) {
+      error_log('[SparePart::ensureStocktakeSchema] ' . $e->getMessage());
+      return false;
+    }
+  }
+
+  /** ملخص بنود جلسة: مطابق/ناقص/زائد من المعدود بس */
+  private function stocktakeSummaryFromItems(array $items): array
+  {
+    $summary = [
+      'total' => count($items), 'counted' => 0, 'uncounted' => 0,
+      'matched' => 0, 'short' => 0, 'over' => 0,
+      'short_qty' => 0, 'over_qty' => 0,
+    ];
+    foreach ($items as $item) {
+      if (($item->actual_qty ?? null) === null) {
+        $summary['uncounted']++;
+        continue;
+      }
+      $diff = (int)($item->difference ?? ((int)$item->actual_qty - (int)($item->expected_qty ?? 0)));
+      $summary['counted']++;
+      if ($diff === 0) {
+        $summary['matched']++;
+      } elseif ($diff < 0) {
+        $summary['short']++;
+        $summary['short_qty'] += abs($diff);
+      } else {
+        $summary['over']++;
+        $summary['over_qty'] += $diff;
+      }
+    }
+    return $summary;
+  }
+
+  private function updateStocktakeSummary(int $sessionId, array $summary): void
+  {
+    $this->db->query("UPDATE spare_stocktake_sessions
+      SET total_items = :total, counted_items = :counted,
+          matched_items = :matched, short_items = :short,
+          over_items = :over, short_qty = :short_qty, over_qty = :over_qty
+      WHERE id = :id LIMIT 1");
+    $this->db->bind(':total', (int)$summary['total']);
+    $this->db->bind(':counted', (int)$summary['counted']);
+    $this->db->bind(':matched', (int)$summary['matched']);
+    $this->db->bind(':short', (int)$summary['short']);
+    $this->db->bind(':over', (int)$summary['over']);
+    $this->db->bind(':short_qty', (int)$summary['short_qty']);
+    $this->db->bind(':over_qty', (int)$summary['over_qty']);
+    $this->db->bind(':id', $sessionId);
+    $this->db->execute();
+  }
+
+  /**
+   * بدء جلسة جرد بلقطة القطع الممررة (مفلترة ومقيدة بالنطاق بالكنترولر).
+   * $meta: category_filter, location_id (0=الكل، -1=بلا موقع), scope_ids (?array), note, created_by
+   */
+  public function createStocktakeSession(array $parts, array $meta): int
+  {
+    if ($parts === [] || !$this->ensureStocktakeSchema()) {
+      return 0;
+    }
+    try {
+      $scopeIds = $meta['scope_ids'] ?? null;
+      $scopeJson = is_array($scopeIds)
+        ? json_encode(array_values(array_unique(array_map('intval', $scopeIds))))
+        : null;
+      $this->db->beginTransaction();
+      $this->db->query("INSERT INTO spare_stocktake_sessions
+        (status, category_filter, location_id, scope_json, note, total_items, created_by)
+        VALUES ('open', :category, :location_id, :scope_json, :note, :total, :created_by)");
+      $this->db->bind(':category', self::normalizeCategory($meta['category_filter'] ?? ''));
+      $locationFilter = (int)($meta['location_id'] ?? 0);
+      $this->db->bind(':location_id', $locationFilter !== 0 ? $locationFilter : null);
+      $this->db->bind(':scope_json', $scopeJson);
+      $this->db->bind(':note', mb_substr(trim((string)($meta['note'] ?? '')), 0, 255));
+      $this->db->bind(':total', count($parts));
+      $createdBy = (int)($meta['created_by'] ?? 0);
+      $this->db->bind(':created_by', $createdBy > 0 ? $createdBy : null);
+      $this->db->execute();
+      $sessionId = (int)$this->db->lastInsertId();
+      if ($sessionId <= 0) {
+        throw new RuntimeException('stocktake session insert failed');
+      }
+
+      foreach ($parts as $part) {
+        $locName = trim((string)($part->location_name_ar ?? ''));
+        if ($locName === '') {
+          $locName = trim((string)($part->location_name_en ?? ''));
+        }
+        $this->db->query("INSERT INTO spare_stocktake_items
+          (session_id, part_id, part_name, part_number, category,
+           location_id, location_name, expected_qty)
+          VALUES (:session_id, :part_id, :part_name, :part_number, :category,
+                  :location_id, :location_name, :expected_qty)");
+        $this->db->bind(':session_id', $sessionId);
+        $this->db->bind(':part_id', (int)($part->id ?? 0));
+        $this->db->bind(':part_name', mb_substr((string)($part->name ?? ''), 0, 255));
+        $this->db->bind(':part_number', mb_substr((string)($part->part_number ?? ''), 0, 100));
+        $category = self::normalizeCategory($part->category_key ?? ($part->category ?? ''));
+        $this->db->bind(':category', $category !== '' ? $category : 'other');
+        $partLoc = (int)($part->location_id ?? 0);
+        $this->db->bind(':location_id', $partLoc > 0 ? $partLoc : null);
+        $this->db->bind(':location_name', mb_substr($locName, 0, 255));
+        $this->db->bind(':expected_qty', (int)($part->quantity ?? 0));
+        $this->db->execute();
+      }
+      $this->db->commit();
+      return $sessionId;
+    } catch (Throwable $e) {
+      try { $this->db->rollBack(); } catch (Throwable $t) {}
+      error_log('[SparePart::createStocktakeSession] ' . $e->getMessage());
+      return 0;
+    }
+  }
+
+  public function getStocktakeSessions(int $limit = 100): array
+  {
+    if (!$this->ensureStocktakeSchema()) {
+      return [];
+    }
+    $limit = max(1, min(500, $limit));
+    try {
+      $this->db->query("
+        SELECT s.*,
+               COALESCE(NULLIF(cu.name,''), NULLIF(cu.username,''), '') AS creator_name,
+               COALESCE(NULLIF(fu.name,''), NULLIF(fu.username,''), '') AS completer_name,
+               COALESCE(NULLIF(l.name_ar,''), NULLIF(l.name_en,''), '') AS filter_location_name
+        FROM spare_stocktake_sessions s
+        LEFT JOIN users cu ON cu.id = s.created_by
+        LEFT JOIN users fu ON fu.id = s.completed_by
+        LEFT JOIN locations l ON l.id = s.location_id
+        ORDER BY s.id DESC
+        LIMIT :limit
+      ");
+      $this->db->bind(':limit', $limit);
+      return $this->db->resultSet() ?: [];
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  public function getStocktakeSession(int $sessionId)
+  {
+    if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
+      return null;
+    }
+    try {
+      $this->db->query("
+        SELECT s.*,
+               COALESCE(NULLIF(cu.name,''), NULLIF(cu.username,''), '') AS creator_name,
+               COALESCE(NULLIF(fu.name,''), NULLIF(fu.username,''), '') AS completer_name,
+               COALESCE(NULLIF(l.name_ar,''), NULLIF(l.name_en,''), '') AS filter_location_name
+        FROM spare_stocktake_sessions s
+        LEFT JOIN users cu ON cu.id = s.created_by
+        LEFT JOIN users fu ON fu.id = s.completed_by
+        LEFT JOIN locations l ON l.id = s.location_id
+        WHERE s.id = :id
+        LIMIT 1
+      ");
+      $this->db->bind(':id', $sessionId);
+      return $this->db->single() ?: null;
+    } catch (Throwable $e) {
+      return null;
+    }
+  }
+
+  public function getStocktakeItems(int $sessionId): array
+  {
+    if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
+      return [];
+    }
+    try {
+      $this->db->query("
+        SELECT i.*,
+               sp.id AS current_part_id,
+               sp.quantity AS current_qty,
+               sp.location_id AS current_location_id,
+               COALESCE(NULLIF(cl.name_ar,''), NULLIF(cl.name_en,''), '') AS current_location_name,
+               COALESCE(NULLIF(u.name,''), NULLIF(u.username,''), '') AS counted_by_name
+        FROM spare_stocktake_items i
+        LEFT JOIN spare_parts sp ON sp.id = i.part_id
+        LEFT JOIN locations cl ON cl.id = sp.location_id
+        LEFT JOIN users u ON u.id = i.counted_by
+        WHERE i.session_id = :session_id
+        ORDER BY i.category ASC, i.part_name ASC, i.id ASC
+      ");
+      $this->db->bind(':session_id', $sessionId);
+      return $this->db->resultSet() ?: [];
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
+  /**
+   * حفظ تقدم العد: $counts[part_id] = كمية فعلية أو null (ما انعدت).
+   * الفرق ينحسب مقابل كمية القطعة الحالية وقت الحفظ.
+   */
+  public function saveStocktakeCounts(int $sessionId, array $counts, ?int $userId): array
+  {
+    if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
+      return ['ok' => false, 'error' => 'schema'];
+    }
+    try {
+      $this->db->beginTransaction();
+      $this->db->query("SELECT * FROM spare_stocktake_sessions WHERE id = :id LIMIT 1 FOR UPDATE");
+      $this->db->bind(':id', $sessionId);
+      $session = $this->db->single();
+      if (!$session) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'not_found'];
+      }
+      if ((string)$session->status !== 'open') {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'closed'];
+      }
+
+      $saved = 0;
+      foreach ($counts as $partId => $actual) {
+        $partId = (int)$partId;
+        if ($partId <= 0) {
+          continue;
+        }
+        $this->db->query("
+          SELECT i.id, i.expected_qty, sp.quantity AS current_qty
+          FROM spare_stocktake_items i
+          LEFT JOIN spare_parts sp ON sp.id = i.part_id
+          WHERE i.session_id = :session_id AND i.part_id = :part_id
+          LIMIT 1 FOR UPDATE
+        ");
+        $this->db->bind(':session_id', $sessionId);
+        $this->db->bind(':part_id', $partId);
+        $item = $this->db->single();
+        if (!$item) {
+          continue;
+        }
+        $expected = $item->current_qty !== null
+          ? (int)$item->current_qty : (int)$item->expected_qty;
+        if ($actual === null) {
+          $difference = null;
+          $status = 'pending';
+        } else {
+          $actual = max(0, (int)$actual);
+          $difference = $actual - $expected;
+          $status = $difference === 0 ? 'matched' : ($difference < 0 ? 'short' : 'over');
+        }
+        $this->db->query("UPDATE spare_stocktake_items
+          SET expected_qty = :expected, actual_qty = :actual,
+              difference = :difference, status = :status,
+              counted_by = :counted_by,
+              counted_at = " . ($actual === null ? 'NULL' : 'NOW()') . "
+          WHERE id = :id LIMIT 1");
+        $this->db->bind(':expected', $expected);
+        $this->db->bind(':actual', $actual);
+        $this->db->bind(':difference', $difference);
+        $this->db->bind(':status', $status);
+        $this->db->bind(':counted_by', $actual !== null && $userId !== null && $userId > 0 ? $userId : null);
+        $this->db->bind(':id', (int)$item->id);
+        $this->db->execute();
+        $saved++;
+      }
+
+      $this->db->query("SELECT actual_qty, expected_qty, difference
+                        FROM spare_stocktake_items WHERE session_id = :session_id");
+      $this->db->bind(':session_id', $sessionId);
+      $summary = $this->stocktakeSummaryFromItems($this->db->resultSet() ?: []);
+      $this->updateStocktakeSummary($sessionId, $summary);
+      $this->db->commit();
+      return ['ok' => true, 'saved' => $saved, 'summary' => $summary];
+    } catch (Throwable $e) {
+      try { $this->db->rollBack(); } catch (Throwable $t) {}
+      error_log('[SparePart::saveStocktakeCounts] ' . $e->getMessage());
+      return ['ok' => false, 'error' => 'db'];
+    }
+  }
+
+  /**
+   * إنهاء الجرد وتطبيق التسويات: كمية كل قطعة معدودة تصير الفعلية،
+   * وكل فرق ينسجل حركة مخزون بملاحظة «جرد مخزون #رقم الجلسة».
+   * اللي ما انعد يبقى مثل ما هو.
+   */
+  public function finishStocktake(int $sessionId, ?int $userId): array
+  {
+    if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
+      return ['ok' => false, 'error' => 'schema'];
+    }
+    try {
+      $this->db->beginTransaction();
+      $this->db->query("SELECT * FROM spare_stocktake_sessions WHERE id = :id LIMIT 1 FOR UPDATE");
+      $this->db->bind(':id', $sessionId);
+      $session = $this->db->single();
+      if (!$session) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'not_found'];
+      }
+      if ((string)$session->status !== 'open') {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'closed'];
+      }
+
+      $this->db->query("
+        SELECT i.*, sp.id AS current_part_id, sp.quantity AS current_qty,
+               sp.location_id AS current_location_id
+        FROM spare_stocktake_items i
+        LEFT JOIN spare_parts sp ON sp.id = i.part_id
+        WHERE i.session_id = :session_id
+        ORDER BY i.id ASC
+        FOR UPDATE
+      ");
+      $this->db->bind(':session_id', $sessionId);
+      $items = $this->db->resultSet() ?: [];
+      $counted = array_filter($items, fn($i) => ($i->actual_qty ?? null) !== null);
+      if ($counted === []) {
+        $this->db->rollBack();
+        return ['ok' => false, 'error' => 'none_counted'];
+      }
+
+      $adjustments = [];
+      $skippedDeleted = 0;
+      foreach ($items as $item) {
+        if (($item->actual_qty ?? null) === null) {
+          continue;
+        }
+        if (($item->current_part_id ?? null) === null) {
+          // القطعة انحذفت أثناء الجرد: ما فيه كمية نعدلها
+          $skippedDeleted++;
+          $this->db->query("UPDATE spare_stocktake_items
+            SET status = 'skipped', applied_delta = 0 WHERE id = :id LIMIT 1");
+          $this->db->bind(':id', (int)$item->id);
+          $this->db->execute();
+          $item->status = 'skipped';
+          continue;
+        }
+        $before = (int)$item->current_qty;
+        $actual = max(0, (int)$item->actual_qty);
+        $delta = $actual - $before;
+        $movementId = null;
+        if ($delta !== 0) {
+          $this->db->query("UPDATE spare_parts SET quantity = :qty WHERE id = :id LIMIT 1");
+          $this->db->bind(':qty', $actual);
+          $this->db->bind(':id', (int)$item->part_id);
+          $this->db->execute();
+
+          $locId = (int)($item->current_location_id ?? 0);
+          $this->db->query("INSERT INTO spare_movements
+            (spare_part_id, location_id, delta, note, created_by, created_at)
+            VALUES (:pid, :loc, :delta, :note, :uid, NOW())");
+          $this->db->bind(':pid', (int)$item->part_id);
+          $this->db->bind(':loc', $locId > 0 ? $locId : null);
+          $this->db->bind(':delta', $delta);
+          $this->db->bind(':note', 'جرد مخزون #' . $sessionId);
+          $this->db->bind(':uid', $userId !== null && $userId > 0 ? $userId : null);
+          $this->db->execute();
+          $movementId = (int)$this->db->lastInsertId();
+          $adjustments[] = [
+            'part_id' => (int)$item->part_id,
+            'part_name' => (string)$item->part_name,
+            'location_id' => $locId > 0 ? $locId : null,
+            'before' => $before, 'delta' => $delta, 'after' => $actual,
+          ];
+        }
+        $status = $delta === 0 ? 'matched' : ($delta < 0 ? 'short' : 'over');
+        $this->db->query("UPDATE spare_stocktake_items
+          SET expected_qty = :expected, difference = :difference, status = :status,
+              applied_delta = :applied, movement_id = :movement_id
+          WHERE id = :id LIMIT 1");
+        $this->db->bind(':expected', $before);
+        $this->db->bind(':difference', $delta);
+        $this->db->bind(':status', $status);
+        $this->db->bind(':applied', $delta);
+        $this->db->bind(':movement_id', $movementId);
+        $this->db->bind(':id', (int)$item->id);
+        $this->db->execute();
+        $item->expected_qty = $before;
+        $item->difference = $delta;
+        $item->status = $status;
+      }
+
+      $summaryItems = array_values(array_filter(
+        $items, fn($i) => (string)($i->status ?? '') !== 'skipped'
+      ));
+      $summary = $this->stocktakeSummaryFromItems($summaryItems);
+      $summary['total'] = count($items);
+      $summary['skipped_deleted'] = $skippedDeleted;
+      $this->updateStocktakeSummary($sessionId, $summary);
+      $this->db->query("UPDATE spare_stocktake_sessions
+        SET status = 'completed', completed_by = :uid, completed_at = NOW()
+        WHERE id = :id LIMIT 1");
+      $this->db->bind(':uid', $userId !== null && $userId > 0 ? $userId : null);
+      $this->db->bind(':id', $sessionId);
+      $this->db->execute();
+      $this->db->commit();
+      return [
+        'ok' => true, 'summary' => $summary, 'adjustments' => $adjustments,
+      ];
+    } catch (Throwable $e) {
+      try { $this->db->rollBack(); } catch (Throwable $t) {}
+      error_log('[SparePart::finishStocktake] ' . $e->getMessage());
+      return ['ok' => false, 'error' => 'db'];
+    }
+  }
+
+  public function cancelStocktake(int $sessionId, ?int $userId): bool
+  {
+    if ($sessionId <= 0 || !$this->ensureStocktakeSchema()) {
+      return false;
+    }
+    try {
+      $this->db->query("UPDATE spare_stocktake_sessions
+        SET status = 'cancelled', completed_by = :uid, completed_at = NOW()
+        WHERE id = :id AND status = 'open' LIMIT 1");
+      $this->db->bind(':uid', $userId !== null && $userId > 0 ? $userId : null);
+      $this->db->bind(':id', $sessionId);
+      $this->db->execute();
+      return $this->db->rowCount() > 0;
+    } catch (Throwable $e) {
+      return false;
+    }
   }
 
   public static function countLowStock(): int
