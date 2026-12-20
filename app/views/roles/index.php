@@ -99,7 +99,7 @@ $roleDisplayName = function ($role) use ($roleNamesMap): string {
         $v = t($presetKeys[$slug]);
         if ($v !== $presetKeys[$slug]) return $v;
     }
-    return roleDisplayName($slug, is_object($role) ? (string)($role->name_ar ?? '') : ($roleNamesMap[$slug] ?? null));
+    return is_object($role) ? roleDisplayName($role) : ($roleNamesMap[$slug] ?? roleDisplayName($slug));
 };
 $moduleHint = function (string $modKey, array $def): string {
     $v = t('roles_hint_' . $modKey);

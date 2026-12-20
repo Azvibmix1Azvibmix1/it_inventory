@@ -207,7 +207,7 @@ class RolesController extends Controller
             ]);
         }
 
-        flash('roles_msg', t('msg_role_matrix_saved', ['role' => $role->name_ar]));
+        flash('roles_msg', t('msg_role_matrix_saved', ['role' => roleDisplayName($role)]));
         redirect(url('roles/index', ['role' => $slug, 'tab' => 'matrix']));
     }
 
@@ -274,7 +274,7 @@ class RolesController extends Controller
             ]);
         }
 
-        flash('roles_msg', t('msg_role_defaults_restored', ['role' => $role->name_ar, 'count' => count($newPerms)]));
+        flash('roles_msg', t('msg_role_defaults_restored', ['role' => roleDisplayName($role), 'count' => count($newPerms)]));
         redirect(url('roles/index', ['role' => $slug, 'tab' => 'matrix']));
     }
 

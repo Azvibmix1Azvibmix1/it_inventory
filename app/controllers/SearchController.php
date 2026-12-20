@@ -815,20 +815,6 @@ class SearchController extends Controller
     {
         $items = [];
         try {
-            $roleLabels = [
-                'super_admin'   => 'مشرف عام',
-                'superadmin'    => 'مشرف عام',
-                'manager'       => 'مدير تقنية',
-                'labs_manager'       => 'مسؤول معامل',
-                'classrooms_manager' => 'مسؤول قاعات',
-                'warehouses_offices_manager' => 'مسؤول مستودعات ومكاتب',
-                'lecturer'       => 'محاضر / دكتور',
-                'technician'    => 'فني دعم',
-                'storekeeper'   => 'أمين مخزن',
-                'stock_auditor' => 'مسؤول جرد',
-                'auditor'       => 'مدقق',
-                'user'          => 'موظف مستفيد',
-            ];
 
             // نفس رؤية قائمة المستخدمين: المشرف العام الكل، والمدير فريقه
             // المباشر بس، وغيرهم (حتى لو عنده users.view) ما تظهر له حسابات.
@@ -861,7 +847,7 @@ class SearchController extends Controller
                 $items[] = [
                     'title'    => (string)($u->name ?? 'موظف'),
                     'subtitle' => (string)($u->email ?? ''),
-                    'badge'    => $roleLabels[$rawRole] ?? roleDisplayName($rawRole),
+                    'badge'    => roleDisplayName($rawRole),
                     'url'      => $canEditUser
                         ? url('users/edit', ['id' => '']) . (int)$u->id
                         : url('users/index'),
