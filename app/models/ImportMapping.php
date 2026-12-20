@@ -18,7 +18,9 @@ class ImportMapping
     public function __construct()
     {
         $this->db = new Database();
-        $this->ensureTables();
+        // بلا DDL عند القراءة: CREATE TABLE بكل معاينة قد ينتظر
+        // قفل بيانات وصفية ويعلّق التحميل. الجدول ينشأ عند أول
+        // حفظ ربط بس، والقراءة قبلها ترجع فارغة بهدوء.
     }
 
     public function ensureTables(): void
@@ -153,6 +155,7 @@ class ImportMapping
         }
         $defaultAction = in_array($defaultAction, self::ACTIONS, true)
             ? $defaultAction : '';
+        $this->ensureTables();
         try {
             $this->db->query(
                 'INSERT INTO import_mappings
@@ -183,6 +186,7 @@ class ImportMapping
         if ($patterns === []) {
             return 0;
         }
+        $this->ensureTables();
         try {
             $placeholders = [];
             foreach ($patterns as $i => $pattern) {

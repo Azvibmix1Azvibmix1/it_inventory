@@ -10,6 +10,7 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
 class ClassroomsController extends Controller
 {
     private $roomModel;
+    private $locationModel = null;
     private $allowedLocsCache = false; // false = لم يُحسب بعد
 
     /**
@@ -253,7 +254,12 @@ class ClassroomsController extends Controller
             return [];
         }
         try {
-            $matches = (new Location())->findLabsMatchingPlace($campus, $building, $name);
+            // نموذج واحد لكل الطلب: كاش هويات المعامل يعيش عليه،
+            // ففحص 87 قاعة ما يعيد جلب المعامل والمواقع 87 مرة
+            if ($this->locationModel === null) {
+                $this->locationModel = new Location();
+            }
+            $matches = $this->locationModel->findLabsMatchingPlace($campus, $building, $name);
             return is_array($matches) ? array_values($matches) : [];
         } catch (Throwable $e) {
             return [];
@@ -391,6 +397,10 @@ class ClassroomsController extends Controller
             ]);
             $labModel->syncLocation($labId,
                 class_exists('Location') && Location::canMaintainBuildingTree());
+            if ($this->locationModel !== null
+                && method_exists($this->locationModel, 'clearDuplicateLabCache')) {
+                $this->locationModel->clearDuplicateLabCache();
+            }
             return ['created', $labId];
         } catch (Throwable $e) {
             // سباق/تكرار اسم: لو ظهر المعمل فهو ارتباط لا إنشاء ثانٍ
@@ -437,6 +447,65 @@ class ClassroomsController extends Controller
         $norm = static fn(string $v): string =>
             mb_strtolower(trim(preg_replace('/\s+/u', ' ', $v) ?? $v));
         return $norm($beforeName) === $norm($newName);
+    }
+
+    /**
+     * فهرس الأماكن القائمة لمعاينة الاستيراد: استعلام واحد وخريطة
+     * هوية (مقر+مفتاح مبنى+اسم نظيف)، بدل استعلام لكل صف.
+     */
+    private function importExistingPlacesIndex(): array
+    {
+        $index = [];
+        if (!method_exists($this->roomModel, 'getAllPlacesForImport')) {
+            return $index;
+        }
+        foreach ($this->roomModel->getAllPlacesForImport() as $row) {
+            [$rowBuilding, $rowName] = Classroom::normalizeIdentity(
+                (string)($row->building ?? ''), (string)($row->name ?? ''));
+            $buildingKey = class_exists('Location')
+                ? Location::buildingKey($rowBuilding)
+                : mb_strtolower(trim($rowBuilding));
+            $key = mb_strtolower(trim((string)($row->campus ?? '')))
+                . "\0" . $buildingKey . "\0" . $rowName;
+            $index[$key][] = $row;
+        }
+        return $index;
+    }
+
+    /** مكان قائم من فهرس المعاينة، بنفس تفضيل findByCampusBuildingName */
+    private function importExistingPlace(
+        array $index, string $campus, string $building, string $name, array $placeTypes
+    ) {
+        [$normalizedBuilding, $normalizedName] =
+            Classroom::normalizeIdentity($building, $name);
+        $buildingKey = class_exists('Location')
+            ? Location::buildingKey($normalizedBuilding)
+            : mb_strtolower(trim($normalizedBuilding));
+        $key = mb_strtolower(trim($campus)) . "\0" . $buildingKey
+            . "\0" . $normalizedName;
+        $matches = [];
+        foreach ((array)($index[$key] ?? []) as $row) {
+            if (in_array(Classroom::normalizePlaceType(
+                (string)($row->place_type ?? 'classroom')), $placeTypes, true)) {
+                $matches[] = $row;
+            }
+        }
+        if ($matches === []) {
+            return null;
+        }
+        usort($matches, static function ($a, $b) use ($normalizedBuilding, $normalizedName) {
+            $score = static function ($r) use ($normalizedBuilding, $normalizedName) {
+                [$rowBuilding, $rowName] = Classroom::normalizeIdentity(
+                    (string)($r->building ?? ''), (string)($r->name ?? ''));
+                return [
+                    $rowBuilding === $normalizedBuilding
+                        && $rowName === trim((string)($r->name ?? '')) ? 0 : 1,
+                    (int)$r->id,
+                ];
+            };
+            return $score($a) <=> $score($b);
+        });
+        return $matches[0];
     }
 
     /**
@@ -2145,7 +2214,32 @@ class ClassroomsController extends Controller
         return count($candidates) === 1 ? $candidates[0] : $campus;
     }
 
+    /** تحويل معاينة الاستيراد: fetch ياخذ الرابط JSON بلا تحميل الصفحة مرتين */
+    private function importPreviewRedirect(string $target): void
+    {
+        if (($_SERVER['HTTP_X_IMPORT_PREVIEW'] ?? '') === 'fetch') {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['redirect' => $target], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        redirect($target);
+    }
+
     public function importPreview()
+    {
+        // أي خطأ غير متوقع يوقف التحميل برسالة واضحة، ما يعلّق
+        // المتصفح على معاينة ما تفتح ولا تقول وش صار
+        try {
+            $this->importPreviewInternal();
+        } catch (Throwable $e) {
+            error_log('[ClassroomsController::importPreview] ' . $e->getMessage());
+            flash('classrooms_msg', t('msg_classrooms_import_failed'),
+                'alert alert-danger');
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
+        }
+    }
+
+    private function importPreviewInternal()
     {
         if (function_exists('requireCan')) {
             requireCan($this->perm('create'), $this->routeBase() . '/index');
@@ -2156,20 +2250,20 @@ class ClassroomsController extends Controller
         if (empty($_FILES['classrooms_file']['tmp_name'])
             || !is_uploaded_file($_FILES['classrooms_file']['tmp_name'])) {
             flash('classrooms_msg', t('msg_classrooms_import_choose'), 'alert alert-danger');
-            redirect(url($this->routeBase() . '/index'));
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
             return;
         }
         if ((int)($_FILES['classrooms_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
             || (int)($_FILES['classrooms_file']['size'] ?? 0) > 10 * 1024 * 1024) {
             flash('classrooms_msg', t('msg_classrooms_import_unreadable'), 'alert alert-danger');
-            redirect(url($this->routeBase() . '/index'));
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
             return;
         }
         $fileName = (string)($_FILES['classrooms_file']['name'] ?? '');
         $ext      = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if ($ext !== 'xlsx') {
             flash('classrooms_msg', t('msg_classrooms_import_xlsx_only'), 'alert alert-danger');
-            redirect(url($this->routeBase() . '/index'));
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
             return;
         }
         if (!class_exists('XlsxReader') && defined('APPROOT')
@@ -2187,7 +2281,7 @@ class ClassroomsController extends Controller
                 : (in_array($readerError, ['needs_zip', 'no_simplexml'], true)
                     ? 'msg_xlsx_needs_zip' : 'msg_classrooms_import_unreadable');
             flash('classrooms_msg', t($msgKey), 'alert alert-danger');
-            redirect(url($this->routeBase() . '/index'));
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
             return;
         }
         $hiddenSkipped = class_exists('XlsxReader') && method_exists('XlsxReader', 'hiddenSheetsSkipped')
@@ -2453,7 +2547,7 @@ class ClassroomsController extends Controller
 
         if ($parsed === []) {
             flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_import_empty' : 'msg_classrooms_import_empty'), 'alert alert-warning');
-            redirect(url($this->routeBase() . '/index'));
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
             return;
         }
 
@@ -2500,6 +2594,8 @@ class ClassroomsController extends Controller
             : [];
         [$parsedList, $importGroups] = $this->buildImportGroups(
             $parsedList, $mappingPatterns);
+        // الأماكن القائمة مرة وحدة للمعاينة كلها (مو لكل صف)
+        $existingPlacesIndex = $this->importExistingPlacesIndex();
         foreach ($parsedList as $importIndex => &$roomData) {
             $parsedType = Classroom::normalizePlaceType(
                 (string)($roomData['place_type'] ?? 'classroom'));
@@ -2539,8 +2635,8 @@ class ClassroomsController extends Controller
             // تصنيفها، ونوع غامض افتراضيه التخطي فلا تتكرر الهوية
             $roomData['existing_other_type'] = null;
             if (in_array($defaultAction, Classroom::PLACE_TYPES, true)) {
-                $existingAny = $this->roomModel->findByCampusBuildingName(
-                    $effectiveCampus, $effectiveBuilding,
+                $existingAny = $this->importExistingPlace(
+                    $existingPlacesIndex, $effectiveCampus, $effectiveBuilding,
                     (string)($roomData['name'] ?? ''), Classroom::PLACE_TYPES);
                 if ($existingAny) {
                     $existingType = Classroom::normalizePlaceType(
@@ -2571,7 +2667,42 @@ class ClassroomsController extends Controller
         $duplicateLabRooms = $duplicateSkippedItems = 0;
         $otherTypeRooms = $otherTypeSkippedRooms = 0;
         $roomsByType = ['classroom' => 0, 'warehouse' => 0, 'office' => 0];
-        foreach ($parsed as $roomData) {
+        // حسم المكان القائم لكل صف من الفهرس، وعناصر القائمين
+        // باستعلام واحد، بدل استعلامين/ثلاثة لكل قاعة بالمعاينة
+        $existingByParsedIndex = [];
+        $existingIdsForItems = [];
+        foreach ($parsed as $parsedIndex => $roomData) {
+            $parsedType0 = (string)($roomData['parsed_place_type'] ?? 'classroom');
+            $defaultAction0 = (string)($roomData['default_action'] ?? $parsedType0);
+            if ($defaultAction0 === 'skip') {
+                continue;
+            }
+            $roomPlaceType0 = Classroom::normalizePlaceType($defaultAction0);
+            $existing0 = $this->importExistingPlace(
+                $existingPlacesIndex,
+                (string)($roomData['effective_campus'] ?? $roomData['campus']),
+                (string)($roomData['effective_building'] ?? $roomData['building']),
+                (string)$roomData['name'], [$roomPlaceType0]);
+            $reclassified0 = false;
+            if (!$existing0 && (!empty($roomData['place_type_explicit'])
+                || $defaultAction0 !== $parsedType0)) {
+                $existing0 = $this->importExistingPlace(
+                    $existingPlacesIndex,
+                    (string)($roomData['effective_campus'] ?? $roomData['campus']),
+                    (string)($roomData['effective_building'] ?? $roomData['building']),
+                    (string)$roomData['name'], Classroom::PLACE_TYPES);
+                $reclassified0 = $existing0 !== null;
+            }
+            $existingByParsedIndex[$parsedIndex] = [$existing0, $reclassified0];
+            if ($existing0) {
+                $existingIdsForItems[] = (int)$existing0->id;
+            }
+        }
+        $existingItemsByRoom = $existingIdsForItems !== []
+            && method_exists($this->roomModel, 'getItemsForClassrooms')
+            ? $this->roomModel->getItemsForClassrooms($existingIdsForItems)
+            : [];
+        foreach ($parsed as $parsedIndex => $roomData) {
             $parsedType = (string)($roomData['parsed_place_type'] ?? 'classroom');
             $defaultAction = (string)($roomData['default_action'] ?? $parsedType);
             if (!empty($roomData['duplicate_labs'])) {
@@ -2594,27 +2725,14 @@ class ClassroomsController extends Controller
             }
             $roomPlaceType = Classroom::normalizePlaceType($defaultAction);
             $roomsByType[$roomPlaceType]++;
-            $existing = $this->roomModel->findByCampusBuildingName(
-                (string)($roomData['effective_campus'] ?? $roomData['campus']),
-                (string)($roomData['effective_building'] ?? $roomData['building']),
-                $roomData['name'], [$roomPlaceType]
-            );
-            if (!$existing && (!empty($roomData['place_type_explicit'])
-                || $defaultAction !== $parsedType)) {
-                // نفس الهوية بنوع ثاني ونوع الاستيراد صريح:
-                // بيعاد تصنيفه بمكانه بدل إنشاء نسخة ثانية
-                $existing = $this->roomModel->findByCampusBuildingName(
-                    (string)($roomData['effective_campus'] ?? $roomData['campus']),
-                    (string)($roomData['effective_building'] ?? $roomData['building']),
-                    $roomData['name'], Classroom::PLACE_TYPES
-                );
-                if ($existing) {
-                    $reclassifiedRooms++;
-                }
+            [$existing, $wasReclassified] =
+                $existingByParsedIndex[$parsedIndex] ?? [null, false];
+            if ($wasReclassified) {
+                $reclassifiedRooms++;
             }
             if ($existing) {
                 $updRooms++;
-                $existingItems = $this->roomModel->getItems((int)$existing->id);
+                $existingItems = $existingItemsByRoom[(int)$existing->id] ?? [];
             } else {
                 $newRooms++;
                 $existingItems = [];
@@ -2654,7 +2772,7 @@ class ClassroomsController extends Controller
             flash('classrooms_msg', t('msg_xlsx_hidden_sheets_skipped', ['count' => $hiddenSkipped]),
                 'alert alert-warning');
         }
-        redirect(url($this->routeBase() . '/index') . '#classrooms-import-preview');
+        $this->importPreviewRedirect(url($this->routeBase() . '/index') . '#classrooms-import-preview');
     }
 
     public function importCommit()

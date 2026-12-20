@@ -934,7 +934,7 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
 <?php if ($canCreate): ?>
 <div class="modal fade" id="classroomsImportModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="<?= url($base . '/import_preview') ?>" enctype="multipart/form-data" class="modal-content">
+    <form method="POST" action="<?= url($base . '/import_preview') ?>" enctype="multipart/form-data" class="modal-content" id="classroomsImportForm">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
         <h5 class="modal-title"><?= t($isPlaces ? 'places_import_title' : 'classrooms_import_title') ?></h5>
@@ -943,14 +943,81 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
       <div class="modal-body">
         <p class="small text-muted"><?= t($isPlaces ? 'places_import_desc' : 'classrooms_import_desc') ?></p>
         <input type="file" name="classrooms_file" class="form-control" accept=".xlsx" required>
+        <div id="classroomsImportStatus" class="alert alert-info small mt-3 mb-0" role="status" hidden></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('classrooms_cancel') ?></button>
-        <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> <?= t('classrooms_import_preview_btn') ?></button>
+        <button type="submit" class="btn btn-primary" id="classroomsImportSubmit"><i class="bi bi-search"></i> <?= t('classrooms_import_preview_btn') ?></button>
       </div>
     </form>
   </div>
 </div>
+<script>
+// معاينة الاستيراد بمهلة واضحة: التحميل يوقف برسالة بدل ما
+// يعلّق المتصفح للأبد لو السيرفر تأخر أو انقطع الاتصال
+(function () {
+  var form = document.getElementById('classroomsImportForm');
+  if (!form || !window.fetch || !window.AbortController || !window.FormData) return;
+  var button = document.getElementById('classroomsImportSubmit');
+  var status = document.getElementById('classroomsImportStatus');
+  var originalButton = button ? button.innerHTML : '';
+  var messages = {
+    loading: <?= json_encode(t('classrooms_import_loading'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>,
+    timeout: <?= json_encode(t('classrooms_import_timeout'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>,
+    error: <?= json_encode(t('classrooms_import_network_error'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>
+  };
+  function showStatus(text, isError) {
+    if (!status) return;
+    status.hidden = false;
+    status.className = 'alert small mt-3 mb-0 ' + (isError ? 'alert-danger' : 'alert-info');
+    status.textContent = text;
+  }
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (button && button.disabled) return;
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> ' + messages.loading;
+    }
+    showStatus(messages.loading, false);
+    var controller = new AbortController();
+    var timedOut = false;
+    var timer = window.setTimeout(function () {
+      timedOut = true;
+      controller.abort();
+    }, 60000);
+    fetch(form.action, {
+      method: 'POST',
+      body: new FormData(form),
+      credentials: 'same-origin',
+      headers: { 'X-Import-Preview': 'fetch' },
+      signal: controller.signal
+    }).then(function (response) {
+      window.clearTimeout(timer);
+      if (!response.ok) throw new Error('http_' + response.status);
+      var contentType = response.headers.get('content-type') || '';
+      if (contentType.indexOf('application/json') !== -1) {
+        return response.json().then(function (data) {
+          if (!data || !data.redirect) throw new Error('bad_redirect');
+          window.location.assign(data.redirect);
+        });
+      }
+      var target = response.url || form.action;
+      if (target.indexOf('#') === -1 && target.indexOf('import_preview') === -1) {
+        target += '#classrooms-import-preview';
+      }
+      window.location.assign(target);
+    }).catch(function () {
+      window.clearTimeout(timer);
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = originalButton;
+      }
+      showStatus(timedOut ? messages.timeout : messages.error, true);
+    });
+  });
+})();
+</script>
 <?php endif; ?>
 
 

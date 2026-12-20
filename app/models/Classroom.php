@@ -585,6 +585,23 @@ class Classroom
         return $matches[0];
     }
 
+    /**
+     * كل الأماكن القائمة بأعمدة الهوية بس، لمعاينة الاستيراد:
+     * استعلام واحد بدل findByCampusBuildingName لكل صف (87 قاعة
+     * كانت تعني مئات الاستعلامات وتعليق المعاينة).
+     */
+    public function getAllPlacesForImport(): array
+    {
+        try {
+            $this->db->query("SELECT id, name, campus, building, place_type, location_id
+                              FROM classrooms ORDER BY id ASC");
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Classroom::getAllPlacesForImport] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function create(array $data): int
     {
         $this->db->query("INSERT INTO classrooms (name, campus, building, capacity, place_type, location_id, notes)
