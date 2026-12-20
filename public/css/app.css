@@ -4401,6 +4401,88 @@ body.tickets-focus-mode main.site-content {
   display: inline-flex; align-items: center; justify-content: center;
 }
 #spareCardsWrap[hidden], #spareTableWrap[hidden] { display: none !important; }
+
+/* جدول قطع الغيار الاحترافي: تسعة أعمدة واضحة بلا دمج أرقام */
+.spare-parts-table { min-width: 1120px; }
+.spare-parts-table thead th { vertical-align: middle; }
+.spare-parts-table tbody tr { border-inline-start: 4px solid transparent; }
+.spare-parts-table tbody tr.is-warn { border-inline-start-color: #F59E0B; }
+.spare-parts-table tbody tr.is-warn td:first-child { border-inline-start: 4px solid #F59E0B; }
+.spare-parts-table tbody tr.is-danger { border-inline-start-color: #DC2626; }
+.spare-parts-table tbody tr.is-danger td:first-child { border-inline-start: 4px solid #DC2626; }
+.spare-parts-table tbody td { vertical-align: middle; }
+.spare-table-name { min-width: 190px; overflow-wrap: anywhere; }
+.spare-table-code {
+  min-width: 140px; color: var(--muted); font-weight: 800;
+  overflow-wrap: anywhere; unicode-bidi: isolate;
+}
+.spare-table-category {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface-sub, rgba(148, 163, 184, .14)); color: var(--text);
+  font-weight: 800; font-size: .86rem;
+}
+.spare-table-category .bi { color: var(--bs-primary, #0d6efd); }
+.spare-table-number { min-width: 86px; font-weight: 800; }
+.spare-qty-value {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 34px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(34, 197, 94, .14); color: #15803D; font-size: 1.05rem;
+}
+.spare-qty-value.is-warn { background: rgba(245, 158, 11, .16); color: #B45309; }
+.spare-qty-value.is-danger { background: rgba(220, 38, 38, .13); color: #B91C1C; }
+[data-theme="dark"] .spare-qty-value,
+body.theme-dark .spare-qty-value { color: #86EFAC; }
+[data-theme="dark"] .spare-qty-value.is-warn,
+body.theme-dark .spare-qty-value.is-warn { color: #FCD34D; }
+[data-theme="dark"] .spare-qty-value.is-danger,
+body.theme-dark .spare-qty-value.is-danger { color: #FCA5A5; }
+.spare-table-location { min-width: 220px; color: var(--muted); overflow-wrap: anywhere; }
+.spare-table-location .bi { color: var(--bs-primary, #0d6efd); }
+.spare-status-badge { justify-content: center; min-width: 92px; }
+.spare-table-actions { min-width: 220px; }
+.spare-table-actions .spare-actions { justify-content: center; }
+
+/* الجوال: كل صف يتحول لبطاقة بعناوين الأعمدة، بدون تمرير أفقي */
+@media screen and (max-width: 767px) {
+  .spare-table-responsive { overflow: visible; }
+  .spare-parts-table { min-width: 0; display: block; }
+  .spare-parts-table thead { display: none; }
+  .spare-parts-table tbody { display: grid; gap: 12px; padding: 12px; }
+  .spare-parts-table tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 14px; padding: 8px 12px;
+    border: 1px solid var(--border); border-inline-start-width: 5px;
+    border-radius: var(--radius, 14px); background: var(--card);
+  }
+  .spare-parts-table tbody td {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; min-width: 0; padding: 9px 0 !important;
+    border-bottom: 1px solid var(--border) !important; text-align: end;
+    overflow-wrap: anywhere;
+  }
+  .spare-parts-table tbody td::before {
+    content: attr(data-label); flex: 0 0 auto; color: var(--muted);
+    font-size: .78rem; font-weight: 800; text-align: start;
+  }
+  .spare-parts-table tbody td.spare-table-name,
+  .spare-parts-table tbody td.spare-table-location,
+  .spare-parts-table tbody td.spare-table-actions {
+    grid-column: 1 / -1;
+  }
+  .spare-parts-table tbody td.spare-table-name {
+    align-items: flex-start; font-size: 1rem;
+  }
+  .spare-parts-table tbody td.spare-table-actions {
+    justify-content: space-between; border-bottom: 0 !important;
+  }
+  .spare-parts-table tbody td[colspan] {
+    grid-column: 1 / -1; justify-content: center; text-align: center;
+  }
+  .spare-parts-table tbody td[colspan]::before { content: none; }
+  .spare-table-actions { min-width: 0; }
+  .spare-table-actions .spare-actions { justify-content: flex-end; }
+}
 @media (max-width: 575px) {
   .spare-cards-grid { grid-template-columns: minmax(0, 1fr); }
   .spare-view-toggle { width: 100%; }
@@ -4722,6 +4804,12 @@ body.print-landscape {
   .classroom-cards, .classroom-card-actions { display: none !important; }
   #spareTableWrap table { font-size: 9pt !important; }
   .spare-col-stock { min-width: 0 !important; width: 13% !important; }
+  .spare-parts-table { min-width: 0 !important; }
+  .spare-table-name, .spare-table-code, .spare-table-location,
+  .spare-table-number, .spare-table-actions { min-width: 0 !important; }
+  .spare-table-category, .spare-qty-value, .spare-status-badge {
+    border: 1px solid #D7DDE6; background: #F3F6FA !important; color: #111827 !important;
+  }
   .spare-stock-bar { border: 1px solid #D7DDE6; }
 
   /* النماذج ما تنطبع بصفحات التفاصيل: عناصر التحكم وعناوينها

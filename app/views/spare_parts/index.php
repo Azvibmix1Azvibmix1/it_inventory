@@ -141,8 +141,21 @@ if (!function_exists('sparePartMeta')) {
       $lastText = t('parts_no_movement');
     }
 
+    // آخر تحديث للجدول: أحدث وقت بين تعديل السجل وآخر حركة وإضافته
+    $updatedTs = 0;
+    foreach ([$part->updated_at ?? '', $lastAt, $part->created_at ?? ''] as $candidate) {
+      $candidateTs = is_numeric($candidate) ? (int)$candidate : strtotime((string)$candidate);
+      if ($candidateTs && $candidateTs > $updatedTs) $updatedTs = $candidateTs;
+    }
+    $tableStatusLbl = $qty <= 0
+      ? t('parts_table_status_out')
+      : ($qty <= $min ? t('parts_table_status_low') : t('parts_table_status_available'));
+
     return [
       'qty' => $qty, 'min' => $min, 'monthly' => $monthly, 'locName' => $locName,
+      'tableStatusLbl' => $tableStatusLbl,
+      'updatedText' => $updatedTs > 0 ? spareRelativeLabel($updatedTs) : '—',
+      'updatedTitle' => $updatedTs > 0 ? date('Y-m-d H:i', $updatedTs) : '',
       'stCls' => $stCls, 'stLbl' => $stLbl, 'stIcon' => $stIcon,
       'reCls' => $reCls, 'reLbl' => $reLbl,
       'barPct' => $barPct, 'minPct' => $minPct, 'levelLbl' => $levelLbl,
@@ -242,9 +255,10 @@ $currSort    = (string)($f['sort'] ?? 'name');
 $currDir     = (string)($f['dir'] ?? 'asc');
 $meId        = (int)($_SESSION['user_id'] ?? 0);
 // مثل البلاغات: العرض المحفوظ من الخادم قبل أول رسم، بدون وميض
+$spareSavedView = function_exists('preferenceCookieValue')
+  ? preferenceCookieValue('rafd_spare_view_' . $meId) : null;
 $spareInitialView = $printMode ? 'table'
-  : (function_exists('preferenceCookieValue')
-      ? (preferenceCookieValue('rafd_spare_view_' . $meId) ?? 'cards') : 'cards');
+  : ($spareSavedView === 'cards' ? 'cards' : 'table');
 
 $paramsBase = [
   'q' => $q, 'location_id' => $selectedLoc, 'status' => $status,
@@ -510,89 +524,102 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
       <?php endif; ?>
     </div>
 
-    <!-- وضع الجدول -->
+    <!-- وضع الجدول: الافتراضي، وبنفس أعمدة قائمة القطع المطلوبة -->
     <div id="spareTableWrap" class="cardx-body p-0" <?= $spareInitialView === 'table' ? '' : 'hidden' ?>>
-      <div class="table-responsive">
-        <table class="table table-hover tablex mb-0">
+      <div class="table-responsive spare-table-responsive">
+        <table class="table table-hover tablex spare-parts-table mb-0">
           <thead>
             <tr>
-              <th>
+              <th scope="col">
                 <a href="<?= h(spareSortUrl('name', $f)) ?>" class="text-decoration-none text-reset">
                   <?= t('parts_name') ?> <?= spareSortIcon('name', $currSort, $currDir) ?>
                 </a>
               </th>
-              <th><?= t('parts_category') ?></th>
-              <th>
+              <th scope="col">
+                <a href="<?= h(spareSortUrl('code', $f)) ?>" class="text-decoration-none text-reset">
+                  <?= t('parts_table_code') ?> <?= spareSortIcon('code', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th scope="col">
+                <a href="<?= h(spareSortUrl('category', $f)) ?>" class="text-decoration-none text-reset">
+                  <?= t('parts_table_category') ?> <?= spareSortIcon('category', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th scope="col" class="text-center">
                 <a href="<?= h(spareSortUrl('qty', $f)) ?>" class="text-decoration-none text-reset">
-                  <?= t('parts_qty') ?> / <?= t('parts_min_level') ?> <?= spareSortIcon('qty', $currSort, $currDir) ?>
+                  <?= t('parts_table_qty') ?> <?= spareSortIcon('qty', $currSort, $currDir) ?>
                 </a>
               </th>
-              <th class="spare-col-stock"><?= t('parts_stock_level') ?></th>
-              <th><?= t('parts_last_movement') ?></th>
-              <th><?= t('parts_monthly_use') ?></th>
-              <th><?= t('parts_reorder') ?></th>
-              <th>
+              <th scope="col" class="text-center">
+                <a href="<?= h(spareSortUrl('min', $f)) ?>" class="text-decoration-none text-reset">
+                  <?= t('parts_min_level') ?> <?= spareSortIcon('min', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th scope="col">
                 <a href="<?= h(spareSortUrl('location', $f)) ?>" class="text-decoration-none text-reset">
-                  <?= t('parts_location') ?> <?= spareSortIcon('location', $currSort, $currDir) ?>
+                  <?= t('parts_table_location') ?> <?= spareSortIcon('location', $currSort, $currDir) ?>
                 </a>
               </th>
-              <th>
+              <th scope="col" class="text-center">
                 <a href="<?= h(spareSortUrl('status', $f)) ?>" class="text-decoration-none text-reset">
                   <?= t('parts_status') ?> <?= spareSortIcon('status', $currSort, $currDir) ?>
                 </a>
               </th>
-              <th class="text-center no-print"><?= t('parts_quick_actions') ?></th>
+              <th scope="col">
+                <a href="<?= h(spareSortUrl('updated', $f)) ?>" class="text-decoration-none text-reset">
+                  <?= t('parts_table_updated') ?> <?= spareSortIcon('updated', $currSort, $currDir) ?>
+                </a>
+              </th>
+              <th scope="col" class="text-center no-print"><?= t('parts_table_actions') ?></th>
             </tr>
           </thead>
           <tbody>
             <?php if (!empty($parts)): ?>
               <?php foreach ($parts as $part): ?>
                 <?php $m = sparePartMeta($part); ?>
-                <tr>
-                  <td>
-                    <div class="fw-bold"><a class="text-decoration-none text-reset" href="<?= url('spareparts/show', ['id' => (int)($part->id ?? 0)]) ?>"><?= h($part->name ?? '—') ?></a></div>
-                    <div class="td-muted small text-nowrap" dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></div>
-                  </td>
-                  <td>
-                    <div class="text-nowrap">
-                      <i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?> text-primary"></i>
-                      <?= h(spareCategoryLabel($m['catKey'])) ?>
-                    </div>
-                    <?php if ($m['specsSummary'] !== ''): ?>
-                      <div class="td-muted small spare-spec-summary" dir="auto"><?= h($m['specsSummary']) ?></div>
-                    <?php endif; ?>
-                  </td>
-                  <td class="text-nowrap" dir="ltr">
-                    <span class="fw-bold"><?= $m['qty'] ?></span>
-                    <span class="td-muted">/ <?= $m['min'] ?></span>
-                  </td>
-                  <td class="spare-col-stock">
-                    <div class="spare-stock-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-                         aria-valuenow="<?= $m['barPct'] ?>" aria-label="<?= h(t('parts_stock_level')) ?>">
-                      <span class="spare-stock-fill is-<?= h($m['stCls']) ?>" style="width: <?= $m['barPct'] ?>%"></span>
-                      <?php if ($m['min'] > 0): ?>
-                        <span class="spare-stock-min" style="inset-inline-start: <?= $m['minPct'] ?>%"></span>
+                <tr class="is-<?= h($m['stCls']) ?>">
+                  <td data-label="<?= h(t('parts_name')) ?>" class="spare-table-name">
+                    <div class="spare-table-name-main">
+                      <a class="fw-bold text-decoration-none text-reset" href="<?= url('spareparts/show', ['id' => (int)($part->id ?? 0)]) ?>"><?= h($part->name ?? '—') ?></a>
+                      <?php if ($m['specsSummary'] !== ''): ?>
+                        <div class="td-muted small spare-spec-summary" dir="auto"><?= h($m['specsSummary']) ?></div>
                       <?php endif; ?>
                     </div>
-                    <div class="small td-muted mt-1"><?= h($m['levelLbl']) ?></div>
                   </td>
-                  <td class="td-muted text-nowrap small"><?= h($m['lastText']) ?></td>
-                  <td class="text-nowrap"><?= h(t('parts_monthly_value', ['count' => $m['monthly']])) ?></td>
-                  <td><span class="badgex <?= h($m['reCls']) ?>"><?= h($m['reLbl']) ?></span></td>
-                  <td class="td-muted text-nowrap"><?= h($m['locName'] !== '' ? $m['locName'] : t('parts_unspecified')) ?></td>
-                  <td>
-                    <span class="badgex <?= h($m['stCls']) ?>">
-                      <i class="bi <?= h($m['stIcon']) ?>"></i> <?= h($m['stLbl']) ?>
+                  <td data-label="<?= h(t('parts_table_code')) ?>" class="spare-table-code">
+                    <span dir="ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></span>
+                  </td>
+                  <td data-label="<?= h(t('parts_table_category')) ?>">
+                    <span class="spare-table-category">
+                      <i class="bi <?= h(spareCategoryIcon($m['catKey'])) ?>" aria-hidden="true"></i>
+                      <?= h(spareCategoryLabel($m['catKey'])) ?>
                     </span>
                   </td>
-                  <td class="text-center text-nowrap no-print">
+                  <td data-label="<?= h(t('parts_table_qty')) ?>" class="text-center spare-table-number">
+                    <span class="spare-qty-value is-<?= h($m['stCls']) ?>" dir="ltr"><?= $m['qty'] ?></span>
+                  </td>
+                  <td data-label="<?= h(t('parts_min_level')) ?>" class="text-center spare-table-number" dir="ltr"><?= $m['min'] ?></td>
+                  <td data-label="<?= h(t('parts_table_location')) ?>" class="spare-table-location">
+                    <i class="bi bi-geo-alt" aria-hidden="true"></i>
+                    <?= h($m['locName'] !== '' ? $m['locName'] : t('parts_unspecified')) ?>
+                  </td>
+                  <td data-label="<?= h(t('parts_status')) ?>" class="text-center">
+                    <span class="badgex spare-status-badge <?= h($m['stCls']) ?>">
+                      <i class="bi <?= h($m['stIcon']) ?>" aria-hidden="true"></i> <?= h($m['tableStatusLbl']) ?>
+                    </span>
+                  </td>
+                  <td data-label="<?= h(t('parts_table_updated')) ?>" class="td-muted text-nowrap small"
+                      <?php if ($m['updatedTitle'] !== ''): ?>title="<?= h($m['updatedTitle']) ?>"<?php endif; ?>>
+                    <?= h($m['updatedText']) ?>
+                  </td>
+                  <td data-label="<?= h(t('parts_table_actions')) ?>" class="text-center text-nowrap no-print spare-table-actions">
                     <?= spareActionsHtml($part, $sparePerms, $returnTo) ?>
                   </td>
                 </tr>
               <?php endforeach; ?>
             <?php else: ?>
               <tr>
-                <td colspan="10" class="text-center py-5 td-muted">
+                <td colspan="9" class="text-center py-5 td-muted">
                   <i class="bi bi-box-seam fs-1 d-block mb-2 opacity-50"></i>
                   <?= t('parts_empty') ?>
                 </td>
@@ -656,7 +683,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
 </div>
 
 <script>
-// وضع عرض قطع الغيار: بطاقات (افتراضي) أو جدول، محفوظ لكل مستخدم
+// وضع عرض قطع الغيار: جدول (افتراضي) أو بطاقات، محفوظ لكل مستخدم
 (function () {
   var key = 'rafd_spare_view_<?= $meId ?>';
   var cards = document.getElementById('spareCardsWrap');
@@ -664,7 +691,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
   var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-spare-view]'));
   var printMode = <?= $printMode ? 'true' : 'false' ?>;
   function apply(mode, save) {
-    if (mode !== 'table') { mode = 'cards'; }
+    if (mode !== 'cards') { mode = 'table'; }
     if (cards) { cards.hidden = mode !== 'cards'; }
     if (table) { table.hidden = mode !== 'table'; }
     buttons.forEach(function (btn) {
@@ -690,9 +717,9 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     window.addEventListener('afterprint', function () {
       if (beforePrintMode) { apply(beforePrintMode, false); beforePrintMode = null; }
     });
-    var saved = 'cards';
+    var saved = 'table';
     try {
-      saved = (window.RafdPrefs ? window.RafdPrefs.migrate(key) : localStorage.getItem(key)) || 'cards';
+      saved = (window.RafdPrefs ? window.RafdPrefs.migrate(key) : localStorage.getItem(key)) || 'table';
     } catch (e) {}
     apply(saved, false);
     buttons.forEach(function (btn) {
