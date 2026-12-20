@@ -207,6 +207,15 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             'scope_skipped' => (int)($st['scope_skipped'] ?? 0),
         ]) ?>
       </p>
+      <?php if (!empty($preview['asfan'])): $asfan = $preview['asfan']; ?>
+        <p class="small mb-3">
+          <i class="bi bi-building text-success"></i>
+          <?= t('classrooms_import_asfan_desc', [
+              'campus' => htmlspecialchars((string)($asfan['campus'] ?? ''), ENT_QUOTES, 'UTF-8'),
+              'buildings' => htmlspecialchars(implode('، ', (array)($asfan['buildings'] ?? [])), ENT_QUOTES, 'UTF-8'),
+          ]) ?>
+        </p>
+      <?php endif; ?>
       <?php if (!empty($preview['tour'])): $tour = $preview['tour']; ?>
         <p class="small mb-3">
           <i class="bi bi-clipboard-check text-success"></i>

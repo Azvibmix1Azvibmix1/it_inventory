@@ -850,11 +850,16 @@ class ClassroomsController extends Controller
             'teacher_computer' => ['teacher_computer', 'كمبيوتر معلم', 'كمبيوتر المعلم', 'حاسب معلم',
                 'حاسب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
                 'teacher pc', 'computer', 'pc'],
-            'board' => ['board', 'سبورة', 'السبورة', 'سبوره', 'whiteboard', 'blackboard'],
+            'board' => ['board', 'سبورة', 'السبورة', 'سبوره', 'سبورة ثابتة', 'سبورة ذكية',
+                'whiteboard', 'blackboard', 'smart board'],
             'projection_screen' => ['projection_screen', 'ستارة عرض', 'ستارة العرض', 'ستاره عرض',
-                'شاشة ستارة', 'projection screen', 'screen curtain', 'curtain'],
-            'projector' => ['projector', 'بروجكتر', 'البروجكتر', 'بروجيكتر', 'البروجيكتر', 'جهاز عرض', 'عارض'],
+                'شاشة ستارة', 'شاشة عرض بروجكتر كهربائية رول', 'شاشة عرض بروجكتر',
+                'projection screen', 'screen curtain', 'curtain'],
+            'projector' => ['projector', 'بروجكتر', 'البروجكتر', 'بروجيكتر', 'البروجيكتر',
+                'بروجكتور', 'البروجكتور', 'جهاز عرض', 'عارض'],
+            'podium' => ['podium', 'بوديوم', 'المنصة', 'منصة'],
             'student_chairs' => ['student_chairs', 'كراسي طلاب', 'كراسي الطلاب', 'كرسي طالب',
+                'كرسي فصل دراسي مع لوح الكتابة', 'كرسي فصل دراسي',
                 'طاولات وكراسي الطلاب', 'طاولات وكراسي', 'مقاعد طلاب', 'مقاعد الطلاب', 'كراسي',
                 'student chairs', 'student chair', 'student tables and chairs', 'chairs'],
             'teacher_chair' => ['teacher_chair', 'كرسي معلم', 'كرسي المعلم', 'teacher chair'],
@@ -918,6 +923,191 @@ class ClassroomsController extends Controller
             }
         }
         return 'working';
+    }
+
+    /** قيمة وهمية بملفات الحصر («-» و«--» وN/A...) ترجع فارغة */
+    private function cleanImportPlaceholder(string $value): string
+    {
+        $value = preg_replace('/\s+/u', ' ', trim($value)) ?? trim($value);
+        $placeholders = ['-', '--', '---', 'none', 'n/a', 'na', 'null',
+            'لا يوجد', 'غير متوفر', 'غير متاح'];
+        return in_array(mb_strtolower($value), $placeholders, true) ? '' : $value;
+    }
+
+    /**
+     * مبنى ورقة عسفان: اسم الورقة هو المبنى («مبنى 3»، «مباني A2-11»).
+     * ورقة باسم عام (Department3 بملفات المبنى الواحد) يرجع مبناها من
+     * اسم الملف (ASFAN_BLD6 / ASFAN_BLDA2-11) أو من بادئة كود العنصر.
+     */
+    private function asfanBuilding(string $sheetName, string $fileName, array $rows, ?int $codeCol): string
+    {
+        $sheet = trim($sheetName);
+        $generic = $sheet === ''
+            || preg_match('/^(department|sheet|worksheet)\s*\d*$/iu', $sheet)
+            || preg_match('/^ورقة\s*\d*$/u', $sheet);
+        if (!$generic) {
+            return mb_substr($sheet, 0, 190);
+        }
+        if (preg_match('/BLD\s*(A)?(\d+(?:-\d+)?)/iu', $fileName, $m)) {
+            return !empty($m[1]) ? 'مباني A' . $m[2] : 'مبنى ' . $m[2];
+        }
+        if ($codeCol !== null) {
+            foreach ($rows as $row) {
+                $code = trim((string)(((array)$row)[$codeCol] ?? ''));
+                if (preg_match('/^A(\d+)-/i', $code, $m)) {
+                    return $m[1] === '211' ? 'مباني A2-11' : 'مبنى ' . $m[1];
+                }
+            }
+        }
+        return $sheet;
+    }
+
+    /**
+     * قراءة ورقة حصر عسفان: أعمدة mach_name و(floor) وvul وtype وx2
+     * وS N وModel وManufac وremark وcode. صف فيه mach_name هو القاعة
+     * (vul سعتها)، والصفوف اللي تحته عناصرها لين القاعة اللي بعدها.
+     * كل ورقة مبنى بمقر عسفان. تعيد null إذا الورقة مو بهالصيغة.
+     */
+    private function parseAsfanSheet(string $sheetName, array $rows, string $fileName): ?array
+    {
+        $headerIdx = -1;
+        $col = [];
+        foreach (array_slice($rows, 0, 5, true) as $i => $row) {
+            $map = [];
+            foreach ((array)$row as $ci => $h) {
+                $raw = mb_strtolower(trim((string)$h));
+                // «S N» هو الرقم التسلسلي و«SN» رقم الصف، لا يختلطان
+                $name = $raw === 's n' ? 'serial'
+                    : (preg_replace('/[^a-z0-9]+/', '', $raw) ?? '');
+                if ($name !== '' && $name !== 'sn' && !isset($map[$name])) {
+                    $map[$name] = $ci;
+                }
+            }
+            if (isset($map['machname'], $map['remark'], $map['code'])
+                && (isset($map['vul']) || isset($map['x2']))) {
+                $headerIdx = $i;
+                $col = $map;
+                break;
+            }
+        }
+        if ($headerIdx < 0) {
+            return null;
+        }
+        $cell = static function (array $row, array $col, string $field): string {
+            return isset($col[$field]) ? trim((string)($row[$col[$field]] ?? '')) : '';
+        };
+        $campus = 'عسفان';
+        $building = $this->asfanBuilding(
+            $sheetName, $fileName, $rows, $col['code'] ?? null
+        );
+        $rooms = [];
+        $skipped = 0;
+        $currentKey = null;
+        for ($i = $headerIdx + 1; $i < count($rows); $i++) {
+            $row = (array)$rows[$i];
+            if (count(array_filter($row, fn($v) => trim((string)$v) !== '')) === 0) {
+                continue;
+            }
+            $roomRaw = $cell($row, $col, 'machname');
+            if ($roomRaw !== '') {
+                // «قاعة(301)» و«قاعة رقم 1» تصير «قاعة 301» و«قاعة 1»
+                $roomName = preg_replace('/\s+/u', ' ', $roomRaw) ?? $roomRaw;
+                if (preg_match('/^قاعة\s*\(?\s*(\d+)\s*\)?$/u', $roomName, $m)
+                    || preg_match('/^قاعة\s+رقم\s+(\d+)$/u', $roomName, $m)) {
+                    $roomName = 'قاعة ' . $m[1];
+                }
+                $noteParts = [];
+                $floor = $this->cleanImportPlaceholder($cell($row, $col, 'floor'));
+                if ($floor !== '') {
+                    $noteParts[] = $floor;
+                }
+                $roomType = $this->cleanImportPlaceholder($cell($row, $col, 'type'));
+                if ($roomType !== '' && $roomType !== 'قاعة') {
+                    $noteParts[] = $roomType;
+                }
+                $currentKey = $campus . '|' . $building . '|' . $roomName;
+                if (!isset($rooms[$currentKey])) {
+                    $rooms[$currentKey] = [
+                        'campus' => $campus,
+                        'building' => $building,
+                        'name' => mb_substr($roomName, 0, 190),
+                        'capacity' => $this->parseCount($cell($row, $col, 'vul')),
+                        'notes' => implode(' — ', $noteParts),
+                        'items' => [],
+                    ];
+                } else {
+                    // نفس القاعة مكررة بالورقة: السعة والملاحظة الأحدث تغلب
+                    $capacity = $this->parseCount($cell($row, $col, 'vul'));
+                    if ($capacity > 0) {
+                        $rooms[$currentKey]['capacity'] = $capacity;
+                    }
+                    if ($noteParts !== []) {
+                        $rooms[$currentKey]['notes'] = implode(' — ', $noteParts);
+                    }
+                }
+                continue;
+            }
+            $remark = $this->cleanImportPlaceholder($cell($row, $col, 'remark'));
+            if ($currentKey === null || $remark === '') {
+                $skipped++;
+                continue;
+            }
+            $brand = $this->cleanImportPlaceholder($cell($row, $col, 'manufac'));
+            // أخطاء إملائية متكررة بالملف توحّد حتى تطابق أنواع الأجهزة
+            $brand = ['EBSON' => 'EPSON', 'بيت الريض' => 'بيت الرياض'][$brand] ?? $brand;
+            $model = $this->cleanImportPlaceholder($cell($row, $col, 'model'));
+            $brandModel = trim($brand . ' ' . $model);
+            $code = $this->cleanImportPlaceholder($cell($row, $col, 'code'));
+            $itemType = $this->normalizeItemType($remark);
+            $noteParts = [];
+            if ($itemType !== $remark
+                && !in_array($remark, ['بروجكتور', 'كرسي المعلم', 'بوديوم'], true)) {
+                // الاسم الأصلي يبقى ظاهراً لو النوع الجاهز أعم منه
+                // (سبورة ذكية/ثابتة، شاشة رول، كرسي فصل بلوح كتابة)
+                $noteParts[] = $remark;
+            }
+            if ($code !== '') {
+                $noteParts[] = 'الكود: ' . $code;
+            }
+            $qty = $this->parseCount($cell($row, $col, 'x2'));
+            $item = [
+                'item_type' => $itemType,
+                'quantity' => $qty > 0 ? $qty : 1,
+                'status' => 'working',
+                'brand_model' => mb_substr($brandModel, 0, 190),
+                'serial' => mb_substr(
+                    $this->cleanImportPlaceholder($cell($row, $col, 'serial')), 0, 190
+                ),
+                'notes' => mb_substr(implode(' — ', $noteParts), 0, 2000),
+                // ملف الحصر ما فيه حالة، فإعادة رفعه ما تمسح حالة
+                // صيانة/تلف مسجلة على العنصر من قبل
+                'preserve_status' => true,
+            ];
+            // نفس النوع والسيريال داخل القاعة (سبورة ذكية+ثابتة، دفعتا
+            // كراسي): يندمجان بعدد مجموع، فلا يدهس واحد الثاني بالحفظ
+            $itemKey = $item['item_type'] . '|' . $item['serial'];
+            if (isset($rooms[$currentKey]['items'][$itemKey])) {
+                $old = $rooms[$currentKey]['items'][$itemKey];
+                $item['quantity'] += (int)$old['quantity'];
+                if ($item['brand_model'] === '') {
+                    $item['brand_model'] = (string)$old['brand_model'];
+                }
+                $notes = array_values(array_unique(array_filter(
+                    [(string)$old['notes'], (string)$item['notes']]
+                )));
+                $item['notes'] = mb_substr(implode(' — ', $notes), 0, 2000);
+            }
+            $rooms[$currentKey]['items'][$itemKey] = $item;
+        }
+        foreach ($rooms as $key => $roomData) {
+            $rooms[$key]['items'] = array_values($roomData['items']);
+        }
+        return [
+            'campus' => $campus,
+            'building' => $building,
+            'rooms' => $rooms,
+            'skipped' => $skipped,
+        ];
     }
 
     /**
@@ -1269,35 +1459,47 @@ class ClassroomsController extends Controller
         $scopeSkipped = 0;
         $sheetStats = [];
         $tourInfo = null;
+        $asfanInfo = null;
         foreach ($sheets as $sheetName => $rows) {
             $sheetCampus = $this->resolveSheetCampus((string)$sheetName);
             // ورقة القوائم المنسدلة بملف الجولة ليست قاعات
             if (mb_strtolower($sheetCampus) === 'lists') {
                 continue;
             }
-            $tour = $this->parseTourSheet(trim((string)$sheetName), (array)$rows);
+            // حصر عسفان أولاً (أعمدته مميزة)، ثم الجولة، ثم الصيغة العادية
+            $asfan = $this->parseAsfanSheet(trim((string)$sheetName), (array)$rows, $fileName);
+            $tour = $asfan ?? $this->parseTourSheet(trim((string)$sheetName), (array)$rows);
             if ($tour !== null) {
-                if ($tourInfo === null) {
-                    $tourInfo = [
-                        'campus' => $tour['campus'],
-                        'campuses' => [],
-                        'buildings' => [],
-                        'supervisor' => $tour['supervisor'],
-                        'date' => $tour['date'],
-                    ];
-                }
-                if (!in_array($tour['campus'], $tourInfo['campuses'], true)) {
-                    $tourInfo['campuses'][] = $tour['campus'];
-                    $tourInfo['campus'] = implode('، ', $tourInfo['campuses']);
-                }
-                if (!in_array($tour['building'], $tourInfo['buildings'], true)) {
-                    $tourInfo['buildings'][] = $tour['building'];
-                }
-                if ($tourInfo['supervisor'] === '') {
-                    $tourInfo['supervisor'] = $tour['supervisor'];
-                }
-                if ($tourInfo['date'] === '') {
-                    $tourInfo['date'] = $tour['date'];
+                if ($asfan !== null) {
+                    if ($asfanInfo === null) {
+                        $asfanInfo = ['campus' => $tour['campus'], 'buildings' => []];
+                    }
+                    if (!in_array($tour['building'], $asfanInfo['buildings'], true)) {
+                        $asfanInfo['buildings'][] = $tour['building'];
+                    }
+                } else {
+                    if ($tourInfo === null) {
+                        $tourInfo = [
+                            'campus' => $tour['campus'],
+                            'campuses' => [],
+                            'buildings' => [],
+                            'supervisor' => $tour['supervisor'],
+                            'date' => $tour['date'],
+                        ];
+                    }
+                    if (!in_array($tour['campus'], $tourInfo['campuses'], true)) {
+                        $tourInfo['campuses'][] = $tour['campus'];
+                        $tourInfo['campus'] = implode('، ', $tourInfo['campuses']);
+                    }
+                    if (!in_array($tour['building'], $tourInfo['buildings'], true)) {
+                        $tourInfo['buildings'][] = $tour['building'];
+                    }
+                    if ($tourInfo['supervisor'] === '') {
+                        $tourInfo['supervisor'] = $tour['supervisor'];
+                    }
+                    if ($tourInfo['date'] === '') {
+                        $tourInfo['date'] = $tour['date'];
+                    }
                 }
                 $sheetSkipped = (int)$tour['skipped'];
                 $sheetRooms = [];
@@ -1316,6 +1518,9 @@ class ClassroomsController extends Controller
                                 $merged[$item['item_type'] . '|' . ($item['serial'] ?? '')] = $item;
                             }
                             $parsed[$key]['items'] = array_values($merged);
+                            if ((int)($roomData['capacity'] ?? 0) > 0) {
+                                $parsed[$key]['capacity'] = (int)$roomData['capacity'];
+                            }
                             if (trim((string)$roomData['notes']) !== '') {
                                 $parsed[$key]['notes'] = $roomData['notes'];
                             }
@@ -1485,6 +1690,7 @@ class ClassroomsController extends Controller
             'parsed'    => array_values($parsed),
             'sheets'    => $sheetStats,
             'tour'      => $tourInfo,
+            'asfan'     => $asfanInfo,
             'stats'     => [
                 'new_rooms' => $newRooms, 'upd_rooms' => $updRooms,
                 'new_items' => $newItems, 'upd_items' => $updItems,
@@ -1554,17 +1760,23 @@ class ClassroomsController extends Controller
             $existingItems = $existing ? $this->roomModel->getItems($roomId) : [];
             foreach (($roomData['items'] ?? []) as $item) {
                 $item = is_array($item) ? $item : [];
-                if (!empty($item['preserve_quantity']) && $existing) {
+                if ((!empty($item['preserve_quantity']) || !empty($item['preserve_status']))
+                    && $existing) {
                     $oldItem = $this->importExistingItemMatch($existingItems, $item);
                     if ($oldItem) {
-                        // تحديث نفس العنصر برقمه التسلسلي وعدده المعروف
-                        $item['serial'] = (string)($oldItem->serial ?? '');
-                        if ((int)($oldItem->quantity ?? 0) > 0) {
-                            $item['quantity'] = (int)$oldItem->quantity;
+                        if (!empty($item['preserve_quantity'])) {
+                            // تحديث نفس العنصر برقمه التسلسلي وعدده المعروف
+                            $item['serial'] = (string)($oldItem->serial ?? '');
+                            if ((int)($oldItem->quantity ?? 0) > 0) {
+                                $item['quantity'] = (int)$oldItem->quantity;
+                            }
+                        }
+                        if (!empty($item['preserve_status'])) {
+                            $item['status'] = (string)($oldItem->status ?? 'working');
                         }
                     }
                 }
-                unset($item['preserve_quantity']);
+                unset($item['preserve_quantity'], $item['preserve_status']);
                 $this->roomModel->addItem($roomId, $item);
                 $itemsDone++;
             }
