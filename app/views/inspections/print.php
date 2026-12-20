@@ -77,7 +77,6 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   .entry-qr .qr { width: 92px; height: 92px; flex: 0 0 auto; }
   .entry-qr .qr svg { width: 92px; height: 92px; display: block; }
   .entry-qr .entry-title { font-weight: 800; font-size: 12pt; }
-  .entry-qr .entry-link { direction: ltr; text-align: start; font-size: 9.5pt; word-break: break-all; }
   .tour-meta strong { font-weight: 800; }
   table { width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 10px; }
   thead { display: table-header-group; }
@@ -145,7 +144,6 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
     <div>
       <div class="entry-title">بعد ما تخلّص الجولة: امسح الباركود وادخل النتائج بالموقع</div>
       <div>بيفتح لك نفس الجولة للإدخال السريع بعد تسجيل الدخول.</div>
-      <div class="entry-link"><?= $h($entryUrl) ?></div>
     </div>
   </div>
 
