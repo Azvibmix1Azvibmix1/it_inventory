@@ -216,6 +216,19 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           ]) ?>
         </p>
       <?php endif; ?>
+      <?php if (!empty($preview['asfan']['duplicate_serials'])): ?>
+        <div class="alert alert-warning small mb-3" role="alert">
+          <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> <?= t('classrooms_import_duplicate_serial_title') ?></div>
+          <ul class="mb-0">
+            <?php foreach ((array)$preview['asfan']['duplicate_serials'] as $dup): ?>
+              <li><?= t('classrooms_import_duplicate_serial_line', [
+                  'serial' => htmlspecialchars((string)($dup['serial'] ?? ''), ENT_QUOTES, 'UTF-8'),
+                  'rooms' => htmlspecialchars(implode('، ', (array)($dup['rooms'] ?? [])), ENT_QUOTES, 'UTF-8'),
+              ]) ?></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+      <?php endif; ?>
       <?php if (!empty($preview['tour'])): $tour = $preview['tour']; ?>
         <p class="small mb-3">
           <i class="bi bi-clipboard-check text-success"></i>

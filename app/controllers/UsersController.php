@@ -323,7 +323,7 @@ class UsersController extends Controller
             $lastLogins = [];
             try {
                 if (class_exists('UsageStat')) {
-                    (new UsageStat())->ensureSchema();
+                    (new UsageStat())->ensureLastLoginColumn();
                 }
                 $binds = [];
                 $inList = $makeIn($ids, 'uid_', $binds);

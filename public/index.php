@@ -229,13 +229,21 @@ if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
 // -------------------------
 // جلسة مبلّغ الباركود: صفحة التذاكر فقط، بدون بقية الموقع
 // -------------------------
-if (!empty($_SESSION['qr_reporter']) && is_array($_SESSION['qr_reporter']) && empty($_SESSION['user_id'])) {
+if ((!empty($_SESSION['qr_reporter']) && is_array($_SESSION['qr_reporter']))
+    || !empty($_SESSION['qr_pending'])) {
   $qrRoute = strtolower(trim(str_replace('\\', '/', urldecode((string)($_GET['page'] ?? ''))), "/ \t\n\r\0\x0B"));
   $qrRoute = preg_replace('#/+#', '/', $qrRoute) ?? $qrRoute;
-  if ((int)($_SESSION['qr_reporter']['expires_at'] ?? 0) < time()) {
-    unset($_SESSION['qr_reporter']);
-  } elseif (!str_starts_with($qrRoute, 'qr/') && $qrRoute !== 'qr'
-      && !str_starts_with($qrRoute, 'mgmt/') && $qrRoute !== 'mgmt') {
+  $isQrRoute = str_starts_with($qrRoute, 'qr/') || $qrRoute === 'qr'
+    || str_starts_with($qrRoute, 'mgmt/') || $qrRoute === 'mgmt';
+  if (!empty($_SESSION['qr_reporter'])
+      && (int)($_SESSION['qr_reporter']['expires_at'] ?? 0) < time()) {
+    unset($_SESSION['qr_reporter'], $_SESSION['qr_pending']);
+  } elseif (!empty($_SESSION['user_id']) && !$isQrRoute) {
+    // موظف جرّب مسح باركود وهو مسجل دخوله: أول ما يطلع من صفحات
+    // الباركود تنتهي جلسة المبلّغ، فما تلتصق بجلسته وتوقف عدّ
+    // زياراته أو تلوّث بقية تصفحه لين يسجل خروج كامل.
+    unset($_SESSION['qr_reporter'], $_SESSION['qr_pending']);
+  } elseif (empty($_SESSION['user_id']) && !empty($_SESSION['qr_reporter']) && !$isQrRoute) {
     redirect(url('qr/tickets'));
     exit;
   }
@@ -316,6 +324,10 @@ try {
       && !str_starts_with($suiteRoute, 'qr/')
       && !str_starts_with($suiteRoute, 'mgmt/') && $suiteRoute !== 'mgmt'
       && !in_array($suiteRoute, ['login', 'auth/login', 'users/login', 'logout', 'auth/logout', 'users/logout'], true)
+      // إنهاء المعاينة يبقى متاحاً وقت الصيانة حتى لو المشرف الأصلي
+      // مو مشرفاً عاماً، وإلا علقت جلسته بصفحة الصيانة بدون مخرج
+      && !(in_array($suiteRoute, ['roles/stop_preview', 'roles/stoppreview'], true)
+           && !empty($_SESSION['impersonator']))
       && !(function_exists('isSuperAdminSession') && isSuperAdminSession())) {
     $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
               || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')
@@ -821,12 +833,45 @@ if (function_exists('rateLimitHit')) {
   }
 }
 
-// عدّاد زيارات الأقسام (إحصائيات داخلية مجمعة): GET لموظف مسجل
-// على مسار معروف بس، وفشله صامت داخل الموديل فما يبطئ/يكسر صفحة.
-if ((isset($routes[$routeKey])
-    || in_array($routeKey, ['spare_parts', 'spareparts', 'spare_parts/index', 'spareparts/index'], true))
-    && class_exists('UsageStat')) {
-  UsageStat::recordVisit($routeKey, (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+// عدّاد زيارات الأقسام (إحصائيات داخلية مجمعة): ينعدّ بعد ما
+// تخلص الصفحة بنجاح، مو قبل فحص الصلاحية، فالرفض (تحويل/403)
+// والـ404 والصيانة ما تضخم قسماً ما انفتح فعلياً. المسارات الخاصة
+// بقطع الغيار (add/edit/delete/print/export) مو بجدول المسارات،
+// فتنذكر هنا صراحة حتى ما تنقص زيارات صفحاتها من العدّ.
+$usageKnownRoute = isset($routes[$routeKey]) || in_array($routeKey, [
+  'spare_parts', 'spareparts', 'spare_parts/index', 'spareparts/index',
+  'spare_parts/add', 'spareparts/add', 'spare_parts/edit', 'spareparts/edit',
+  'spare_parts/delete', 'spareparts/delete',
+  'spare_parts/print', 'spareparts/print',
+  'spare_parts/export', 'spareparts/export',
+  'assets/print', 'assets/labels',
+], true);
+if ($usageKnownRoute && class_exists('UsageStat')) {
+  $usageRouteKey = $routeKey;
+  $usageMethod = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
+  register_shutdown_function(static function () use ($usageRouteKey, $usageMethod): void {
+    $status = http_response_code();
+    if ($status !== false && ($status < 200 || $status >= 300)) {
+      return;
+    }
+    $err = error_get_last();
+    if ($err && in_array((int)$err['type'],
+        [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+      return;
+    }
+    foreach (headers_list() as $header) {
+      $lower = strtolower($header);
+      if (str_starts_with($lower, 'location:')
+          || str_starts_with($lower, 'content-disposition:')) {
+        return;
+      }
+      if (str_starts_with($lower, 'content-type:')
+          && !str_contains($lower, 'text/html')) {
+        return;
+      }
+    }
+    UsageStat::recordVisit($usageRouteKey, $usageMethod);
+  });
 }
 
 try {

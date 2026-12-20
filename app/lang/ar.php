@@ -2900,6 +2900,8 @@ return [
     'classrooms_import_preview_title' => 'معاينة الاستيراد — شيّك قبل الحفظ',
     'classrooms_import_tour_desc' => 'هذا ملف جولة ميدانية: المقر {campus}، المباني {buildings}، المشرف {supervisor}، التاريخ {date}. بنحدّث حالة النظافة والتكييف والإضاءة وطاولات وكراسي الطلاب والبروجيكتر والسبورة، وملاحظة ستارة العرض المقطوعة بتنحفظ على ستارة العرض نفسها.',
     'classrooms_import_asfan_desc' => 'هذا ملف حصر عسفان: المقر {campus}، المباني {buildings}. كل ورقة مبنى، وصف القاعة سعتها والصفوف اللي تحته عناصرها بعددها وسيريالها وكودها. شيّك الأعداد تحت قبل الحفظ.',
+    'classrooms_import_duplicate_serial_title' => 'تنبيه: سيريال مكرر بين قاعات',
+    'classrooms_import_duplicate_serial_line' => 'السيريال {serial} موجود بـ{rooms}. لو هو نفس الجهاز، صحّح الملف أو احذف التكرار بعد الحفظ؛ الاستيراد ما بيوقف.',
     'classrooms_import_preview_desc' => 'الملف: {file} — قاعات جديدة: {new_rooms}، قاعات بتتحدّث: {upd_rooms}، عناصر جديدة: {new_items}، عناصر بتتحدّث: {upd_items}، صفوف تخطيناها: {skipped} (منها {scope_skipped} بمواقع ما عندك صلاحية تشوفها).',
     'classrooms_import_commit' => 'احفظ الاستيراد',
     'classrooms_skipped' => 'صفوف تخطيناها',

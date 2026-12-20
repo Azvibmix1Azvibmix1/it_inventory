@@ -238,6 +238,10 @@ $status      = (string)($f['status'] ?? '');
 $currSort    = (string)($f['sort'] ?? 'name');
 $currDir     = (string)($f['dir'] ?? 'asc');
 $meId        = (int)($_SESSION['user_id'] ?? 0);
+// مثل البلاغات: العرض المحفوظ من الخادم قبل أول رسم، بدون وميض
+$spareInitialView = $printMode ? 'table'
+  : (function_exists('preferenceCookieValue')
+      ? (preferenceCookieValue('rafd_spare_view_' . $meId) ?? 'cards') : 'cards');
 
 $paramsBase = [
   'q' => $q, 'location_id' => $selectedLoc, 'status' => $status,
@@ -279,10 +283,10 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     <div class="page-actions no-print">
       <?php if (!$printMode): ?>
         <div class="btn-group spare-view-toggle" role="group" aria-label="<?= h(t('parts_view_mode')) ?>">
-          <button type="button" class="btn btn-light border btn-soft active" data-spare-view="cards" aria-pressed="true">
+          <button type="button" class="btn btn-light border btn-soft<?= $spareInitialView === 'cards' ? ' active' : '' ?>" data-spare-view="cards" aria-pressed="<?= $spareInitialView === 'cards' ? 'true' : 'false' ?>">
             <i class="bi bi-grid-1x2 ms-1"></i> <?= t('parts_view_cards') ?>
           </button>
-          <button type="button" class="btn btn-light border btn-soft" data-spare-view="table" aria-pressed="false">
+          <button type="button" class="btn btn-light border btn-soft<?= $spareInitialView === 'table' ? ' active' : '' ?>" data-spare-view="table" aria-pressed="<?= $spareInitialView === 'table' ? 'true' : 'false' ?>">
             <i class="bi bi-table ms-1"></i> <?= t('parts_view_table') ?>
           </button>
         </div>
@@ -432,7 +436,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     </div>
 
     <!-- وضع البطاقات -->
-    <div id="spareCardsWrap" class="cardx-body" <?= $printMode ? 'hidden' : '' ?>>
+    <div id="spareCardsWrap" class="cardx-body" <?= $spareInitialView === 'table' ? 'hidden' : '' ?>>
       <?php if (!empty($parts)): ?>
         <div class="spare-cards-grid">
           <?php foreach ($parts as $part): ?>
@@ -507,7 +511,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     </div>
 
     <!-- وضع الجدول -->
-    <div id="spareTableWrap" class="cardx-body p-0" <?= $printMode ? '' : 'hidden' ?>>
+    <div id="spareTableWrap" class="cardx-body p-0" <?= $spareInitialView === 'table' ? '' : 'hidden' ?>>
       <div class="table-responsive">
         <table class="table table-hover tablex mb-0">
           <thead>

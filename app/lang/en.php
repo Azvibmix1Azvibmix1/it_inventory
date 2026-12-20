@@ -2900,6 +2900,8 @@ return [
     'classrooms_import_preview_title' => 'Import preview',
     'classrooms_import_tour_desc' => 'This is a field-tour file: campus {campus}, buildings {buildings}, supervisor {supervisor}, date {date}. We will update cleanliness, air conditioning, lighting, student tables and chairs, projector and board, and a torn projection-screen note will be saved on the projection screen.',
     'classrooms_import_asfan_desc' => 'This is the Asfan census file: campus {campus}, buildings {buildings}. Each sheet is a building; a classroom row carries its capacity and the rows below it are its items with quantity, serial and code. Check the counts below before saving.',
+    'classrooms_import_duplicate_serial_title' => 'Warning: serial duplicated across classrooms',
+    'classrooms_import_duplicate_serial_line' => 'Serial {serial} appears in {rooms}. If it is the same device, fix the file or remove the duplicate after saving; the import will not be blocked.',
     'classrooms_import_preview_desc' => 'File: {file} — new classrooms: {new_rooms}, classrooms to update: {upd_rooms}, new items: {new_items}, items to update: {upd_items}, skipped rows: {skipped} ({scope_skipped} in places you cannot see).',
     'classrooms_import_commit' => 'Save import',
     'classrooms_skipped' => 'Skipped rows',
