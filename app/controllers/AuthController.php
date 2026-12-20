@@ -265,7 +265,7 @@ class AuthController extends Controller
     $maintenanceOn = function_exists('suiteSetting') && suiteSetting('maintenance_enabled', '0') === '1';
     $isSuper = function_exists('isSuperAdminSession') && isSuperAdminSession();
     if ($maintenanceOn && !$isSuper && function_exists('isLoggedIn') && isLoggedIn()) {
-      unset($_SESSION['user_id'], $_SESSION['user_email'], $_SESSION['user_name'], $_SESSION['user_role'], $_SESSION['last_activity']);
+      unset($_SESSION['user_id'], $_SESSION['user_email'], $_SESSION['user_name'], $_SESSION['user_role'], $_SESSION['last_activity'], $_SESSION['impersonator'], $_SESSION['qr_reporter'], $_SESSION['qr_pending']);
     } elseif (function_exists('isLoggedIn') && isLoggedIn()) {
       redirect(url('dashboard/index'));
     }
@@ -499,6 +499,8 @@ class AuthController extends Controller
     $_SESSION['user_name']  = $user->username ?? ($user->name ?? '');
     $_SESSION['user_role']  = $normalizedRole;
     $_SESSION['last_activity'] = time();
+    // هوية جديدة: أي معاينة/جلسة باركود عالقة من قبل ما ترثها
+    unset($_SESSION['impersonator'], $_SESSION['qr_reporter'], $_SESSION['qr_pending']);
 
     // آخر دخول + عدّاد دخول اليوم (إحصائية مجمعة، فشلها صامت)
     if (class_exists('UsageStat')) {

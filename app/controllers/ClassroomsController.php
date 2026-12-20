@@ -1069,7 +1069,15 @@ class ClassroomsController extends Controller
             if ($code !== '') {
                 $noteParts[] = 'الكود: ' . $code;
             }
-            $qty = $this->parseCount($cell($row, $col, 'x2'));
+            $qtyRaw = $cell($row, $col, 'x2');
+            $qty = $this->parseCount($qtyRaw);
+            if ($qty <= 0 && preg_match('/[0-9\x{0660}-\x{0669}]/u', $qtyRaw)) {
+                // كمية صفر صريحة بالحصر تعني العنصر مو موجود،
+                // فيُتخطى بدل ما يتحول لواحد شغال بالحفظ.
+                // الفراغ وحده يبقى واحداً مثل قبل.
+                $skipped++;
+                continue;
+            }
             $item = [
                 'item_type' => $itemType,
                 'quantity' => $qty > 0 ? $qty : 1,
@@ -1662,6 +1670,39 @@ class ClassroomsController extends Controller
             flash('classrooms_msg', t('msg_classrooms_import_empty'), 'alert alert-warning');
             redirect(url('classrooms/index'));
             return;
+        }
+
+        // سيريال واحد بقاعتين مختلفتين بالحصر: نفس الجهاز بينحسب
+        // مرتين. تنبيه بالمعاينة يسمي السيريال وقاعاته، بدون ما
+        // يوقف الاستيراد (القرار للمستخدم قبل الحفظ).
+        $duplicateSerials = [];
+        if ($asfanInfo !== null) {
+            $serialRooms = [];
+            foreach ($parsed as $roomData) {
+                $roomLabel = trim((string)($roomData['building'] ?? '')
+                    . ' — ' . (string)($roomData['name'] ?? ''), ' —');
+                foreach ((array)($roomData['items'] ?? []) as $item) {
+                    $serial = trim((string)($item['serial'] ?? ''));
+                    if ($serial === '') {
+                        continue;
+                    }
+                    $serialKey = mb_strtoupper(preg_replace('/\s+/u', '', $serial) ?? $serial);
+                    if (!isset($serialRooms[$serialKey])) {
+                        $serialRooms[$serialKey] = ['serial' => $serial, 'rooms' => []];
+                    }
+                    if (!in_array($roomLabel, $serialRooms[$serialKey]['rooms'], true)) {
+                        $serialRooms[$serialKey]['rooms'][] = $roomLabel;
+                    }
+                }
+            }
+            foreach ($serialRooms as $entry) {
+                if (count($entry['rooms']) > 1) {
+                    $duplicateSerials[] = $entry;
+                }
+            }
+            if ($duplicateSerials !== []) {
+                $asfanInfo['duplicate_serials'] = $duplicateSerials;
+            }
         }
 
         $newRooms = $updRooms = $newItems = $updItems = 0;

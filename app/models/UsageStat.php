@@ -14,7 +14,8 @@
 class UsageStat
 {
     private $db;
-    private static bool $schemaChecked = false;
+    private static bool $statsSchemaChecked = false;
+    private static ?bool $lastLoginColumnReady = null;
 
     /** أقسام تنعدّ زياراتها: أول جزء من المسار => مفتاح القسم */
     private const SECTIONS = [
@@ -65,18 +66,29 @@ class UsageStat
     }
 
     /**
-     * إنشاء الجدول وعمود آخر دخول عند الحاجة (ترحيل آمن، يشتغل
-     * على الاستضافة بدون SQL يدوي). الفحص مختوم بالجلسة ساعة
-     * عشان ما يكلّف كل صفحة، والفشل ما ينحفظ نجاحاً.
+     * إنشاء جدول العدّادات وعمود آخر دخول عند الحاجة (ترحيل آمن،
+     * يشتغل على الاستضافة بدون SQL يدوي). الاثنان مستقلان عمداً:
+     * فشل إنشاء عمود last_login (صلاحيات ALTER بالاستضافة مثلاً)
+     * ما يعطّل عدّاد الدخول، وفشل الجدول ما يمنع كتابة آخر دخول.
+     * ترجع true بس إذا الاثنان جاهزان؛ من يحتاج واحداً منهما
+     * ينادي دالته مباشرة.
      */
     public function ensureSchema(): bool
     {
-        if (self::$schemaChecked) {
+        $statsReady = $this->ensureStatsTable();
+        $lastLoginReady = $this->ensureLastLoginColumn();
+        return $statsReady && $lastLoginReady;
+    }
+
+    /** جدول العدّادات اليومية بس، بفحص مختوم بالجلسة ساعة. */
+    public function ensureStatsTable(): bool
+    {
+        if (self::$statsSchemaChecked) {
             return true;
         }
         if (session_status() === PHP_SESSION_ACTIVE
             && (time() - (int)($_SESSION['_usage_stats_schema_checked'] ?? 0)) < 3600) {
-            self::$schemaChecked = true;
+            self::$statsSchemaChecked = true;
             return true;
         }
         try {
@@ -88,40 +100,63 @@ class UsageStat
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
 
-            $this->ensureLastLoginColumn();
-
             // تنظيف قديم: عدّادات أقدم من 400 يوم ما لها لزوم
             $cutoff = self::riyadhNow()->modify('-400 days')->format('Y-m-d');
             $this->db->query("DELETE FROM `usage_daily_stats` WHERE `stat_date` < :cutoff");
             $this->db->bind(':cutoff', $cutoff);
             $this->db->execute();
 
-            self::$schemaChecked = true;
+            self::$statsSchemaChecked = true;
             if (session_status() === PHP_SESSION_ACTIVE) {
                 $_SESSION['_usage_stats_schema_checked'] = time();
             }
             return true;
         } catch (Throwable $e) {
-            error_log('[UsageStat::ensureSchema] ' . $e->getMessage());
+            error_log('[UsageStat::ensureStatsTable] ' . $e->getMessage());
             return false;
         }
     }
 
-    /** عمود users.last_login إن ما كان موجوداً (سباق إنشاء مزدوج يُبتلع) */
+    /**
+     * عمود users.last_login إن ما كان موجوداً (سباق إنشاء مزدوج
+     * يُبتلع). النجاح مختوم بالجلسة، والفشل يُعاد بعد خمس دقائق
+     * بدل محاولة ALTER بكل صفحة، وبدون ما ينحفظ نجاحاً وهمياً.
+     */
     public function ensureLastLoginColumn(): bool
     {
+        if (self::$lastLoginColumnReady !== null) {
+            return self::$lastLoginColumnReady;
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            if ((time() - (int)($_SESSION['_usage_last_login_checked'] ?? 0)) < 3600) {
+                self::$lastLoginColumnReady = true;
+                return true;
+            }
+            if ((time() - (int)($_SESSION['_usage_last_login_failed'] ?? 0)) < 300) {
+                self::$lastLoginColumnReady = false;
+                return false;
+            }
+        }
         try {
             $this->db->query("SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
                               WHERE TABLE_SCHEMA = DATABASE()
                                 AND TABLE_NAME = 'users' AND COLUMN_NAME = 'last_login'");
-            if ((int)($this->db->single()->cnt ?? 0) > 0) {
-                return true;
+            if ((int)($this->db->single()->cnt ?? 0) <= 0) {
+                $this->db->query("ALTER TABLE `users` ADD COLUMN `last_login` DATETIME NULL");
+                $this->db->execute();
             }
-            $this->db->query("ALTER TABLE `users` ADD COLUMN `last_login` DATETIME NULL");
-            $this->db->execute();
+            self::$lastLoginColumnReady = true;
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_usage_last_login_checked'] = time();
+                unset($_SESSION['_usage_last_login_failed']);
+            }
             return true;
         } catch (Throwable $e) {
             error_log('[UsageStat::ensureLastLoginColumn] ' . $e->getMessage());
+            self::$lastLoginColumnReady = false;
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['_usage_last_login_failed'] = time();
+            }
             return false;
         }
     }
@@ -129,7 +164,7 @@ class UsageStat
     /** زيادة عدّاد اليوم لقسم واحد: استعلام upsert واحد رخيص */
     private function bump(string $section): void
     {
-        if (!$this->ensureSchema()) {
+        if (!$this->ensureStatsTable()) {
             return;
         }
         $this->db->query("INSERT INTO `usage_daily_stats` (`stat_date`, `section`, `hits`)
@@ -142,6 +177,8 @@ class UsageStat
 
     /**
      * نجاح تسجيل دخول: آخر دخول للموظف + عدّاد دخول اليوم.
+     * كل واحد بمساره المستقل: فشل عمود last_login أو تحديثه
+     * ما يوقف عدّاد الدخول، والعكس صحيح.
      * ما تنادى وقت المعاينة «الدخول كـ» لأنها ما تمر من هنا أصلاً.
      */
     public static function recordLogin(int $userId): void
@@ -151,15 +188,24 @@ class UsageStat
         }
         try {
             $stat = new self();
-            if ($stat->ensureSchema()) {
+        } catch (Throwable $e) {
+            error_log('[UsageStat::recordLogin] ' . $e->getMessage());
+            return;
+        }
+        try {
+            $stat->bump('login');
+        } catch (Throwable $e) {
+            error_log('[UsageStat::recordLogin counter] ' . $e->getMessage());
+        }
+        try {
+            if ($stat->ensureLastLoginColumn()) {
                 $stat->db->query("UPDATE `users` SET `last_login` = :now WHERE `id` = :id");
                 $stat->db->bind(':now', self::riyadhNow()->format('Y-m-d H:i:s'));
                 $stat->db->bind(':id', $userId);
                 $stat->db->execute();
             }
-            $stat->bump('login');
         } catch (Throwable $e) {
-            error_log('[UsageStat::recordLogin] ' . $e->getMessage());
+            error_log('[UsageStat::recordLogin last_login] ' . $e->getMessage());
         }
     }
 
@@ -174,8 +220,9 @@ class UsageStat
             if (strtoupper($method) !== 'GET') {
                 return;
             }
-            if (empty($_SESSION['user_id']) || !empty($_SESSION['impersonator'])
-                || !empty($_SESSION['qr_reporter'])) {
+            // جلسة باركود لاصقة بجلسة موظف ما توقف عدّه؛ مبلّغ
+            // الباركود وحده ما عنده user_id أصلاً فيُستبعد من هنا.
+            if (empty($_SESSION['user_id']) || !empty($_SESSION['impersonator'])) {
                 return;
             }
             $parts = explode('/', strtolower(trim($routeKey, '/')));
@@ -221,7 +268,7 @@ class UsageStat
             $out['daily'][$d] = ['date' => $d, 'logins' => 0, 'visits' => 0];
         }
         try {
-            if (!$this->ensureSchema()) {
+            if (!$this->ensureStatsTable()) {
                 return $out;
             }
             $this->db->query("SELECT `stat_date`, `section`, `hits`
@@ -258,7 +305,7 @@ class UsageStat
     public function loggedInTodayCount(): int
     {
         try {
-            if (!$this->ensureSchema()) {
+            if (!$this->ensureLastLoginColumn()) {
                 return 0;
             }
             $this->db->query("SELECT COUNT(*) AS cnt FROM `users`

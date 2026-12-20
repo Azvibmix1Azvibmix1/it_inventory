@@ -165,6 +165,11 @@ $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
 $waStaff = !empty($data['whatsapp_staff']);
 $assigneePhones = is_array($data['assignee_phones'] ?? null) ? $data['assignee_phones'] : [];
 $meId = (int)($_SESSION['user_id'] ?? 0);
+// العرض المحفوظ ينطبق من الخادم قبل أول رسم، فما تومض البطاقات
+// لحظة ثم يبدلها السكربت لجدول. localStorage القديم يرحّله
+// السكربت لكوكي بأول زيارة، وبعدها الخادم يعرفه مباشرة.
+$ticketsInitialView = function_exists('preferenceCookieValue')
+  ? (preferenceCookieValue('rafd_tickets_view_' . $meId) ?? 'cards') : 'cards';
 if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/models/QrReporter.php')) {
   require_once APPROOT . '/models/QrReporter.php';
 }
@@ -183,10 +188,10 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
     <div class="page-actions no-print">
       <?= function_exists('guidedTourHtml') ? guidedTourHtml('tickets') : '' ?>
       <div class="btn-group tickets-view-toggle" role="group" aria-label="<?= h(t('tickets_view_mode')) ?>">
-        <button type="button" class="btn btn-light border btn-soft active" data-tickets-view="cards" aria-pressed="true">
+        <button type="button" class="btn btn-light border btn-soft<?= $ticketsInitialView === 'cards' ? ' active' : '' ?>" data-tickets-view="cards" aria-pressed="<?= $ticketsInitialView === 'cards' ? 'true' : 'false' ?>">
           <i class="bi bi-grid-1x2 ms-1"></i> <?= t('tickets_view_cards') ?>
         </button>
-        <button type="button" class="btn btn-light border btn-soft" data-tickets-view="table" aria-pressed="false">
+        <button type="button" class="btn btn-light border btn-soft<?= $ticketsInitialView === 'table' ? ' active' : '' ?>" data-tickets-view="table" aria-pressed="<?= $ticketsInitialView === 'table' ? 'true' : 'false' ?>">
           <i class="bi bi-table ms-1"></i> <?= t('tickets_view_table') ?>
         </button>
       </div>
@@ -438,7 +443,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
     <?php endif; ?>
 
     <!-- بطاقات البلاغات (الافتراضي) -->
-    <div class="cardx-body" id="ticketsCardsWrap">
+    <div class="cardx-body" id="ticketsCardsWrap"<?= $ticketsInitialView === 'table' ? ' hidden' : '' ?>>
       <?php if (empty($tickets)): ?>
         <div class="text-center td-muted py-5">
           <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
@@ -565,7 +570,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         </div>
       <?php endif; ?>
     </div>
-    <div class="cardx-body p-0" id="ticketsTableWrap" hidden>
+    <div class="cardx-body p-0" id="ticketsTableWrap"<?= $ticketsInitialView === 'table' ? '' : ' hidden' ?>>
       <div class="table-responsive">
         <table class="table table-hover tablex mb-0">
           <thead>

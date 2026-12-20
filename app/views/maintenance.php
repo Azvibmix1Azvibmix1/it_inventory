@@ -15,6 +15,9 @@ $mntOtherLabel = $mntLang === 'en' ? 'عربي' : 'EN';
 // صفحة الصيانة على رابط عميق مثل /settings/index
 $mntLoginUrl = function_exists('url') ? url('login') : '/login';
 $mntLangUrl  = function_exists('url') ? url('dashboard/index', ['lang' => $mntOther]) : '/?lang=' . $mntOther;
+$mntPreview = (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator']))
+  ? $_SESSION['impersonator'] : null;
+$mntStopPreviewUrl = function_exists('url') ? url('roles/stop_preview') : '/roles/stop_preview';
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars($mntLang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= htmlspecialchars($mntDir, ENT_QUOTES, 'UTF-8') ?>">
@@ -50,6 +53,11 @@ $mntLangUrl  = function_exists('url') ? url('dashboard/index', ['lang' => $mntOt
       background: #4f46e5; color: #fff;
     }
     a.btn.secondary { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+    form { margin: 0; }
+    button.btn {
+      display: inline-block; padding: 10px 22px; border-radius: 12px; border: 0;
+      font: inherit; font-weight: 700; background: #b45309; color: #fff; cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -66,6 +74,12 @@ $mntLangUrl  = function_exists('url') ? url('dashboard/index', ['lang' => $mntOt
     <h1><?= htmlspecialchars($mntTitle, ENT_QUOTES, 'UTF-8') ?></h1>
     <p><?= htmlspecialchars($mntMsg, ENT_QUOTES, 'UTF-8') ?></p>
     <div class="actions">
+      <?php if ($mntPreview !== null) { ?>
+        <form method="POST" action="<?= htmlspecialchars($mntStopPreviewUrl, ENT_QUOTES, 'UTF-8') ?>">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <button type="submit" class="btn"><?= htmlspecialchars(function_exists('t') ? t('header_end_preview', ['name' => (string)($mntPreview['user_name'] ?? '')]) : 'End preview', ENT_QUOTES, 'UTF-8') ?></button>
+        </form>
+      <?php } ?>
       <a class="btn" href="<?= htmlspecialchars($mntLoginUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($mntLogin, ENT_QUOTES, 'UTF-8') ?></a>
       <a class="btn secondary" href="<?= htmlspecialchars($mntLangUrl, ENT_QUOTES, 'UTF-8') ?>"><?= $mntOtherLabel ?></a>
     </div>
