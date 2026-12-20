@@ -155,6 +155,31 @@ if (!function_exists('ticketDepartments')) {
     }
 }
 
+if (!function_exists('renamedTicketDepartmentLabel')) {
+    /**
+     * إعادة تسمية للعرض بس: «قسم القاعات» صارت «فريق القاعات» و«قسم
+     * المعامل» صارت «فريق المعامل». الكود والقيمة المخزنة (team)
+     * والعزل ما يتغيرون، والإعداد المخصص ما يُعاد كتابته: التبديل
+     * يصير بس لو الاسم العربي هو الافتراضي القديم حرفياً، فأي اسم
+     * مخصص ثاني يبقى مثل ما كتبه المستخدم.
+     */
+    function renamedTicketDepartmentLabel(string $code, string $label, string $lang = 'ar'): string
+    {
+        if ($lang === 'en') {
+            return $label;
+        }
+        $renames = [
+            'classrooms' => ['قسم القاعات', 'فريق القاعات'],
+            'labs'       => ['قسم المعامل', 'فريق المعامل'],
+        ];
+        $rename = $renames[mb_strtolower(trim($code))] ?? null;
+        if ($rename !== null && trim($label) === $rename[0]) {
+            return $rename[1];
+        }
+        return $label;
+    }
+}
+
 if (!function_exists('ticketDepartmentLabel')) {
     /** اسم القسم بلغة الواجهة، مع تسميات الأكواد القديمة كاحتياط */
     function ticketDepartmentLabel(string $code): string
@@ -166,7 +191,9 @@ if (!function_exists('ticketDepartmentLabel')) {
         $lang = function_exists('currentLang') ? currentLang() : 'ar';
         foreach (ticketDepartments() as $dept) {
             if (mb_strtolower($dept['code']) === mb_strtolower($code)) {
-                return $lang === 'en' ? $dept['en'] : $dept['ar'];
+                return renamedTicketDepartmentLabel(
+                    $code, $lang === 'en' ? $dept['en'] : $dept['ar'], $lang
+                );
             }
         }
         // أكواد قديمة غير موجودة بالقائمة الحالية (تذاكر سابقة)
@@ -186,7 +213,7 @@ if (!function_exists('ticketDepartmentLabel')) {
         ];
         $key = $legacy[mb_strtolower($code)] ?? null;
         if ($key !== null && function_exists('t')) {
-            return t($key);
+            return renamedTicketDepartmentLabel($code, t($key), $lang);
         }
         return $code;
     }
@@ -199,7 +226,9 @@ if (!function_exists('ticketDepartmentOptions')) {
         $lang = function_exists('currentLang') ? currentLang() : 'ar';
         $options = [];
         foreach (ticketDepartments() as $dept) {
-            $options[$dept['code']] = $lang === 'en' ? $dept['en'] : $dept['ar'];
+            $options[$dept['code']] = renamedTicketDepartmentLabel(
+                (string)$dept['code'], $lang === 'en' ? $dept['en'] : $dept['ar'], $lang
+            );
         }
         return $options;
     }

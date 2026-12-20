@@ -70,19 +70,64 @@ class ReportsController extends Controller
      * القاعدة نفسها على العرض والطباعة والتصدير. $scopedLocations
      * يبقى بالواجهة للتوافق مع المستدعين، ولا يُستخدم للمطابقة.
      */
-    private function applyScopeToReportData(array $reportData, array $scopedLocations): array
+    /**
+     * اسم المسؤول يطلع للطاقم (تعديل/تعيين أو مدير/مشرف، والمحاضر
+     * مستثنى) ولمن عنده users.view وللمسؤول نفسه بس — نفس قاعدة
+     * TicketsController::canSeeAssigneeName.
+     */
+    private function canSeeAssigneeNames(): bool
+    {
+        if (function_exists('isLecturer') && isLecturer()) {
+            return false;
+        }
+        if ((function_exists('isSuperAdmin') && isSuperAdmin())
+            || (function_exists('isManager') && isManager())) {
+            return true;
+        }
+        return function_exists('can')
+            && (can('tickets.edit') || can('tickets.assign') || can('users.view'));
+    }
+
+    /** حجب اسم/معرّف مسؤول غيرك عن غير المخولين بالصفوف المعروضة */
+    private function maskReportAssignees(array $rows): array
+    {
+        if ($this->canSeeAssigneeNames()) {
+            return $rows;
+        }
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        foreach ($rows as &$row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $assigneeId = (int)($row['assignee_id'] ?? ($row['assigned_to'] ?? 0));
+            if ($me > 0 && $assigneeId === $me) {
+                continue;
+            }
+            $row['assignee'] = $assigneeId > 0
+                ? t('tickets_assignee_generic')
+                : t('tickets_unassigned');
+            $row['assignee_id'] = 0;
+            $row['assigned_to'] = null;
+        }
+        unset($row);
+        return $rows;
+    }
+
+    private function applyScopeToReportData(array $reportData, array $scopedLocations, bool $maskAssignees = true): array
     {
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-        if ($allowedLocs === null) {
-            return $reportData;
-        }
 
         $uid = (int)($_SESSION['user_id'] ?? 0);
 
-        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
+        $cleanIds = is_array($allowedLocs)
+            ? array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)))
+            : [];
 
         $rawRows      = is_array($reportData['rows'] ?? null) ? $reportData['rows'] : [];
-        $filteredRows = array_values(array_filter($rawRows, function ($row) use ($cleanIds, $uid) {
+        // بدون قيد مواقع يبقى الكل، لكن الملخص والحجب يمران دائماً
+        // عشان الملخص يطابق الصفوف النهائية بعد التحديد والفلاتر
+        $filteredRows = $allowedLocs === null ? array_values($rawRows)
+            : array_values(array_filter($rawRows, function ($row) use ($cleanIds, $uid) {
             $isOwn = false;
             if ($uid > 0) {
                 foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id'] as $ownerKey) {
@@ -114,6 +159,10 @@ class ReportsController extends Controller
 
             return $inLocation || $isOwn;
         }));
+
+        if ($maskAssignees) {
+            $filteredRows = $this->maskReportAssignees($filteredRows);
+        }
 
         // إعادة احتساب الإحصائيات بما يتطابق مع الصفوف المصفّاة،
         // بالتعريف الموحّد ومن الحالة الخام قبل الترجمة:
@@ -190,11 +239,22 @@ class ReportsController extends Controller
     }
 
     /**
-     * تجهيز الفلاتر مع التحقق من عدم تجاوز الموقع المحدد لنطاق الدور
+     * تجهيز فلاتر التقرير من GET أو POST (تحويل رسمي) مع التحقق من
+     * عدم تجاوز الموقع المحدد لنطاق الدور. مفاتيح الواجهة:
+     * location_id, status, priority, department, assigned_to,
+     * date_from, date_to, q, selected_ids (CSV، حد 500).
+     * assigned_to: '' الكل | 'unassigned'/'0' بدون مسؤول | رقم مسؤول.
+     * غير المخول يشوف أسماء المسؤولين ما يقدر يفلتر إلا بنفسه/بدون.
      */
-    private function buildScopedFilters(): array
+    private function buildScopedFilters(?array $source = null): array
     {
-        $locFilter   = trim((string)($_GET['location_id'] ?? ''));
+        $source = $source ?? $_GET;
+        $scalar = function (string $key) use ($source): string {
+            $value = $source[$key] ?? '';
+            return is_scalar($value) ? trim((string)$value) : '';
+        };
+
+        $locFilter   = $scalar('location_id');
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
 
         if (is_array($allowedLocs) && $locFilter !== '') {
@@ -204,29 +264,150 @@ class ReportsController extends Controller
             }
         }
 
+        $assignedTo = $scalar('assigned_to');
+        if ($assignedTo !== '' && $assignedTo !== 'unassigned'
+            && $assignedTo !== '0' && (int)$assignedTo <= 0) {
+            $assignedTo = '';
+        }
+        if (!$this->canSeeAssigneeNames() && $assignedTo !== ''
+            && $assignedTo !== 'unassigned' && $assignedTo !== '0'
+            && (int)$assignedTo !== (int)($_SESSION['user_id'] ?? 0)) {
+            // لا تسريب لمعرّفات/أسماء مسؤولين آخرين عبر الفلتر
+            $assignedTo = '';
+        }
+
+        $selectedIds = $this->parseReportSelectedIds($source['selected_ids'] ?? '');
+
         return [
             'location_id'          => $locFilter,
-            'status'               => trim((string)($_GET['status'] ?? '')),
-            'priority'             => trim((string)($_GET['priority'] ?? '')),
-            'date_from'            => trim((string)($_GET['date_from'] ?? '')),
-            'date_to'              => trim((string)($_GET['date_to'] ?? '')),
-            'q'                    => trim((string)($_GET['q'] ?? '')),
+            'status'               => mb_substr($scalar('status'), 0, 60),
+            'priority'             => mb_substr($scalar('priority'), 0, 60),
+            'department'           => mb_substr($scalar('department'), 0, 100),
+            'assigned_to'          => $assignedTo,
+            'date_from'            => $this->officialValidDate($scalar('date_from')) ?? '',
+            'date_to'              => $this->officialValidDate($scalar('date_to')) ?? '',
+            'q'                    => mb_substr($scalar('q'), 0, 200),
+            'selected_ids'         => implode(',', $selectedIds),
+            // داخلي للنموذج/النطاق، يُحذف قبل تمرير الفلاتر للواجهة
             'allowed_location_ids' => $allowedLocs,
+            'can_see_assignee'     => $this->canSeeAssigneeNames(),
         ];
+    }
+
+    /** أرقام محددة نظيفة (CSV/مصفوفة) بحد أقصى 500 */
+    private function parseReportSelectedIds($raw, int $cap = 500): array
+    {
+        if (is_string($raw)) {
+            $raw = preg_split('/[^0-9]+/', $raw) ?: [];
+        }
+        if (!is_array($raw)) {
+            return [];
+        }
+        $ids = [];
+        foreach ($raw as $value) {
+            $id = is_scalar($value) ? (int)$value : 0;
+            if ($id > 0 && !isset($ids[$id])) {
+                $ids[$id] = $id;
+            }
+            if (count($ids) >= $cap) {
+                break;
+            }
+        }
+        return array_values($ids);
+    }
+
+    /** فلاتر الواجهة/الروابط بس، بدون مفاتيح داخلية أو قيم فاضية */
+    private function publicReportFilters(array $filters, bool $dropEmpty = false): array
+    {
+        $public = [];
+        foreach (['location_id', 'status', 'priority', 'department', 'assigned_to',
+                  'date_from', 'date_to', 'q', 'selected_ids'] as $key) {
+            $value = (string)($filters[$key] ?? '');
+            if ($dropEmpty && $value === '') {
+                continue;
+            }
+            $public[$key] = $value;
+        }
+        return $public;
+    }
+
+    /** جلب التقرير وتطبيق نطاق المواقع والحجب وإعادة حساب الملخص */
+    private function prepareReportData(array $filters, array $locations, bool $maskAssignees = true): array
+    {
+        $reportData = $this->reportModel->getTicketsReport($filters);
+        return $this->applyScopeToReportData($reportData, $locations, $maskAssignees);
+    }
+
+    /**
+     * خيارات المسؤولين والأقسام من صفوف ضمن النطاق (بدون فلتر
+     * القسم/المسؤول/البحث/التحديد حتى ما تنكمش القوائم على نفسها).
+     * غير المخول: نفسه و«بدون مسؤول» بس، بدون أسماء/معرّفات غيره.
+     */
+    private function reportFilterOptions(array $filters, array $locations): array
+    {
+        $optionFilters = $filters;
+        $optionFilters['department'] = '';
+        $optionFilters['assigned_to'] = '';
+        $optionFilters['q'] = '';
+        $optionFilters['selected_ids'] = '';
+        $rows = $this->prepareReportData($optionFilters, $locations, false)['rows'] ?? [];
+
+        $canSee = $this->canSeeAssigneeNames();
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $assignees = [];
+        $hasUnassigned = false;
+        $departments = [];
+        foreach ($rows as $row) {
+            $assigneeId = (int)($row['assignee_id'] ?? 0);
+            if ($assigneeId <= 0) {
+                $hasUnassigned = true;
+            } elseif ($canSee || $assigneeId === $me) {
+                $name = trim((string)($row['assignee'] ?? ''));
+                if ($name !== '' && !isset($assignees[$assigneeId])) {
+                    $assignees[$assigneeId] = ['id' => $assigneeId, 'name' => $name];
+                }
+            }
+            $code = trim((string)($row['department'] ?? ''));
+            if ($code !== '' && !isset($departments[mb_strtolower($code)])) {
+                $departments[mb_strtolower($code)] = [
+                    'code' => $code,
+                    'label' => (string)($row['department_label'] ?? $code),
+                ];
+            }
+        }
+        $assignees = array_values($assignees);
+        usort($assignees, fn($a, $b) => strcmp($a['name'], $b['name']));
+        if ($hasUnassigned) {
+            $assignees[] = ['id' => 0, 'name' => t('tickets_unassigned')];
+        }
+        $departments = array_values($departments);
+        usort($departments, fn($a, $b) => strcmp($a['label'], $b['label']));
+
+        return ['assignees' => $assignees, 'departments' => $departments];
+    }
+
+    private function canExportReports(): bool
+    {
+        return !function_exists('can') || can('reports.export');
     }
 
     public function index()
     {
         $filters    = $this->buildScopedFilters();
         $locations  = $this->getScopedLocationsList();
-        $reportData = $this->reportModel->getTicketsReport($filters);
-        $reportData = $this->applyScopeToReportData($reportData, $locations);
+        $reportData = $this->prepareReportData($filters, $locations);
+        $options    = $this->reportFilterOptions($filters, $locations);
 
         $this->view('reports/index', [
-            'filters'   => $filters,
+            'filters'   => $this->publicReportFilters($filters),
             'summary'   => $reportData['summary'],
             'rows'      => $reportData['rows'],
             'locations' => $locations,
+            'assignees' => $options['assignees'],
+            'departments' => $options['departments'],
+            'canCreateOfficial' => $this->canCreateOfficial(),
+            'canExport' => $this->canExportReports(),
+            'selectedIds' => $this->parseReportSelectedIds($filters['selected_ids']),
         ]);
     }
 
@@ -240,11 +421,11 @@ class ReportsController extends Controller
         }
         $filters    = $this->buildScopedFilters();
         $locations  = $this->getScopedLocationsList();
-        $reportData = $this->reportModel->getTicketsReport($filters);
-        $reportData = $this->applyScopeToReportData($reportData, $locations);
+        // نفس فلاتر الصفحة وتحديدها بالضبط، وملخص من الصفوف النهائية
+        $reportData = $this->prepareReportData($filters, $locations);
 
         $this->view('reports/print', [
-            'filters' => $filters,
+            'filters' => $this->publicReportFilters($filters),
             'summary' => $reportData['summary'],
             'rows'    => $reportData['rows'],
         ]);
@@ -260,8 +441,8 @@ class ReportsController extends Controller
 
         $filters    = $this->buildScopedFilters();
         $locations  = $this->getScopedLocationsList();
-        $reportData = $this->reportModel->getTicketsReport($filters);
-        $reportData = $this->applyScopeToReportData($reportData, $locations);
+        // نفس فلاتر الصفحة وتحديدها بالضبط
+        $reportData = $this->prepareReportData($filters, $locations);
 
         $rows = [
             [t('reports_university') . ' — ' . t('reports_title')],
@@ -272,8 +453,8 @@ class ReportsController extends Controller
             [],
             [
                 t('reports_ticket_no'), t('reports_subject'), t('reports_location'),
-                t('reports_creator'), t('reports_priority'), t('reports_status'),
-                t('reports_ticket_date'),
+                t('reports_creator'), t('tickets_col_assignee'), t('tickets_col_team'),
+                t('reports_priority'), t('reports_status'), t('reports_ticket_date'),
             ],
         ];
         foreach (($reportData['rows'] ?? []) as $row) {
@@ -282,6 +463,9 @@ class ReportsController extends Controller
                 (string)($row['subject'] ?? ''),
                 (string)($row['location'] ?? ''),
                 (string)($row['creator'] ?? ''),
+                trim((string)($row['assignee'] ?? '')) !== ''
+                    ? (string)$row['assignee'] : t('tickets_unassigned'),
+                (string)($row['department_label'] ?? ($row['department'] ?? '')),
                 (string)($row['priority'] ?? ''),
                 (string)($row['status'] ?? ''),
                 (string)($row['date'] ?? ''),
@@ -290,7 +474,7 @@ class ReportsController extends Controller
         $sheets = [[
             'name'       => t('reports_export_sheet'),
             'rows'       => $rows,
-            'widths'     => [14, 44, 28, 22, 14, 16, 18],
+            'widths'     => [14, 44, 28, 22, 22, 20, 14, 16, 18],
             'header_row' => 4,
         ]];
         $rtl  = !function_exists('currentLang') || currentLang() === 'ar';
@@ -749,7 +933,7 @@ class ReportsController extends Controller
     }
 
     /** أرقام تذاكر نظيفة من نص CSV أو مصفوفة (تحويل من قائمة التذاكر أو النموذج) */
-    private function officialParseTicketIds($raw): array
+    private function officialParseTicketIds($raw, int $cap = 500): array
     {
         if (is_string($raw)) {
             $raw = preg_split('/[^0-9]+/', $raw) ?: [];
@@ -763,7 +947,7 @@ class ReportsController extends Controller
             if ($id > 0 && !in_array($id, $ids, true)) {
                 $ids[] = $id;
             }
-            if (count($ids) >= 200) {
+            if (count($ids) >= $cap) {
                 break;
             }
         }
@@ -786,25 +970,58 @@ class ReportsController extends Controller
             if (!empty($places)) {
                 $line .= ' (' . implode('، ', $places) . ')';
             }
-            if (!empty($ticket['closed_at'])) {
-                $line .= ' — ' . $ticket['closed_at'];
+            $statusRaw = trim((string)($ticket['status'] ?? ''));
+            $canonical = class_exists('Ticket')
+                ? Ticket::normalizeStatus($statusRaw) : null;
+            if ($statusRaw !== '' && !in_array($canonical, ['Resolved', 'Closed'], true)) {
+                $statusLabels = [
+                    'Open' => 'مفتوحة', 'In Progress' => 'جاري الشغل عليها',
+                    'Escalated' => 'مصعّد لقسم ثاني',
+                ];
+                $line .= ' — الحالة: ' . ($statusLabels[$canonical] ?? $statusRaw);
+            }
+            $lineDate = !empty($ticket['closed_at'])
+                ? (string)$ticket['closed_at']
+                : substr((string)($ticket['created_at'] ?? ''), 0, 10);
+            if ($lineDate !== '') {
+                $line .= ' — ' . $lineDate;
             }
             $lines[] = $line;
         }
         return $lines;
     }
 
+    /** عنوان التقرير من حالة البلاغات وفترة الفلتر (عربي كقالب الخطاب) */
+    private function officialTitleFromTickets(bool $allClosed, string $dateFrom, string $dateTo): string
+    {
+        $period = '';
+        if ($dateFrom !== '' && $dateTo !== '') {
+            $period = 'الفترة من ' . $dateFrom . ' إلى ' . $dateTo;
+        } elseif ($dateFrom !== '') {
+            $period = 'الفترة من ' . $dateFrom;
+        } elseif ($dateTo !== '') {
+            $period = 'الفترة حتى ' . $dateTo;
+        }
+        if ($allClosed) {
+            return $period !== ''
+                ? 'أعمال منجزة من بلاغات ' . $period
+                : 'أعمال منجزة من التذاكر';
+        }
+        return $period !== '' ? 'تقرير بلاغات ' . $period : 'تقرير بلاغات';
+    }
+
     /**
-     * تعبئة مسبقة لمعالج التقرير من تذاكر محددة بقائمة التذاكر
-     * (?from_tickets=1,2,3): تُتحقق الأرقام هنا بالنطاق والحالة المنجزة،
-     * فلا تتسرب تذكرة لا يراها المستخدم أو غير مغلقة.
+     * تعبئة مسبقة لمعالج التقرير من تذاكر محددة (قائمة البلاغات أو
+     * صفحة التقارير): أي حالة، مفتوحة أو منجزة، وتُتحقق الأرقام
+     * هنا بالنطاق وعزل القسم فلا تتسرب تذكرة لا يراها المستخدم.
+     * $meta اختياري: title/date_from/date_to من فلاتر صفحة التقارير.
      */
-    private function officialPrefillFromTickets(array $ticketIds): array
+    private function officialPrefillFromTickets(array $ticketIds, array $meta = []): array
     {
         if (empty($ticketIds)) {
             return [];
         }
-        $tickets = $this->officialModel()->getCompletedTickets($ticketIds);
+        $tickets = $this->officialModel()->getTicketsForOfficialReport($ticketIds, 500);
         if (empty($tickets)) {
             return [];
         }
@@ -814,10 +1031,20 @@ class ReportsController extends Controller
         $placeIds = [];
         $campuses = [];
         $team = [];
+        $allClosed = true;
+        $canSeeAssignee = $this->canSeeAssigneeNames();
+        $me = (int)($_SESSION['user_id'] ?? 0);
         foreach ($tickets as $ticket) {
-            $date = (string)($ticket['closed_at'] ?? '');
+            $isClosed = class_exists('Ticket')
+                ? Ticket::isClosedStatus($ticket['status'] ?? '')
+                : in_array(trim((string)($ticket['status'] ?? '')),
+                    OfficialReport::COMPLETED_TICKET_STATUSES, true);
+            if (!$isClosed) {
+                $allClosed = false;
+            }
+            $date = substr((string)($ticket['created_at'] ?? ''), 0, 10);
             if ($date === '') {
-                $date = substr((string)($ticket['created_at'] ?? ''), 0, 10);
+                $date = (string)($ticket['closed_at'] ?? '');
             }
             if ($date !== '') {
                 $dates[] = $date;
@@ -836,17 +1063,34 @@ class ReportsController extends Controller
                     $campuses[] = trim((string)$place['campus']);
                 }
             }
-            if (trim((string)($ticket['assignee'] ?? '')) !== '') {
+            // فريق العمل من المسؤولين، بدون تسريب اسم مسؤول غيرك
+            // لمن ما يقدر يشوف أسماء المسؤولين أصلاً
+            if (trim((string)($ticket['assignee'] ?? '')) !== ''
+                && ($canSeeAssignee || (int)($ticket['assignee_id'] ?? 0) === $me)) {
                 $team[] = trim((string)$ticket['assignee']);
             }
         }
         sort($dates);
+        $filterFrom = $this->officialValidDate((string)($meta['date_from'] ?? '')) ?? '';
+        $filterTo = $this->officialValidDate((string)($meta['date_to'] ?? '')) ?? '';
+        $dateFrom = $filterFrom !== '' ? $filterFrom : ($dates[0] ?? '');
+        $dateTo = $filterTo !== '' ? $filterTo : ($dates ? $dates[count($dates) - 1] : '');
+        if ($dateFrom !== '' && $dateTo !== '' && $dateTo < $dateFrom) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+        $title = mb_substr(trim((string)($meta['title'] ?? '')), 0, 255);
+        if ($title === '') {
+            $title = $this->officialTitleFromTickets($allClosed, $filterFrom, $filterTo);
+        }
         return [
             'ticket_ids' => array_map(fn($ticket) => (int)$ticket['id'], $tickets),
+            // صفوف البلاغات نفسها لدمجها بقائمة النموذج (المفتوحة
+            // ما تظهر بقائمة المنجزة، فلازم تطلع محددة هنا)
+            'tickets' => $tickets,
             // موضوع الخطاب عربي دائماً كقالب الخطاب وصفحة الطباعة
-            'subject' => 'أعمال منجزة من التذاكر',
-            'date_from' => $dates[0] ?? '',
-            'date_to' => $dates ? $dates[count($dates) - 1] : '',
+            'subject' => $title,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
             'lab_ids' => array_values(array_unique($labIds)),
             'classroom_ids' => array_values(array_unique($classroomIds)),
             'warehouse_office_ids' => array_values(array_unique($placeIds)),
@@ -883,6 +1127,102 @@ class ReportsController extends Controller
     private function officialResolveTicketAttachmentPath(string $path, int $ticketId): ?string
     {
         return OfficialReport::resolveTicketAttachmentPath($path, $ticketId);
+    }
+
+    /**
+     * تحويل بضغطة من صفحة التقارير لتقرير رسمي معبّى: يقبل
+     * selected_ticket_ids[] وحقول فلاتر الصفحة؛ بدون تحديد يستخدم
+     * كل البلاغات المطابقة للفلاتر ضمن النطاق. الحد 500: التجاوز
+     * أو الفراغ يرجع لصفحة التقارير بنفس الفلاتر ورسالة واضحة.
+     * النجاح يحفظ التعبئة بالجلسة ويحوّل لنموذج التقرير الرسمي.
+     */
+    public function officialFromTickets()
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            redirect(url('reports/index'));
+            return;
+        }
+
+        $filters = $this->buildScopedFilters($_POST);
+        $backUrl = url('reports/index', $this->publicReportFilters($filters, true));
+        if (function_exists('verify_csrf')) {
+            verify_csrf($backUrl);
+        }
+        if (function_exists('requireCan')) {
+            requireCan('reports.create', 'reports/index', $this->publicReportFilters($filters, true));
+        } elseif (!$this->canCreateOfficial()) {
+            flash('reports_msg', 'عذراً، ما عندك صلاحية إنشاء تقرير رسمي.', 'alert alert-danger');
+            redirect($backUrl);
+            return;
+        }
+
+        // 501 عشان نكشف التجاوز بدل ما نقصّه بصمت
+        $selectedIds = $this->parseReportSelectedIds(
+            $_POST['selected_ticket_ids'] ?? [], 501
+        );
+        if ($selectedIds === [] && isset($_POST['selected_ids'])) {
+            $selectedIds = $this->parseReportSelectedIds($_POST['selected_ids'], 501);
+        }
+        if (count($selectedIds) > 500) {
+            flash('reports_msg', 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ قلّل التحديد وحاول مرة ثانية.', 'alert alert-danger');
+            redirect($backUrl);
+            return;
+        }
+
+        $locations = $this->getScopedLocationsList();
+        if ($selectedIds !== []) {
+            // تحقق بالنطاق وعزل القسم وأي حالة قبل التعبئة
+            $tickets = $this->officialModel()->getTicketsForOfficialReport($selectedIds, 500);
+            $ids = array_map(fn($ticket) => (int)$ticket['id'], $tickets);
+            $allClosed = $tickets !== [];
+            foreach ($tickets as $ticket) {
+                $isClosed = class_exists('Ticket')
+                    ? Ticket::isClosedStatus($ticket['status'] ?? '')
+                    : in_array(trim((string)($ticket['status'] ?? '')),
+                        OfficialReport::COMPLETED_TICKET_STATUSES, true);
+                if (!$isClosed) {
+                    $allClosed = false;
+                    break;
+                }
+            }
+        } else {
+            $reportData = $this->prepareReportData($filters, $locations);
+            $rows = $reportData['rows'] ?? [];
+            if (count($rows) > 500) {
+                flash('reports_msg', 'البلاغات المطابقة للفلاتر أكثر من 500، وهو الحد الأقصى للتقرير الرسمي الواحد؛ ضيّق الفلاتر وحاول مرة ثانية.', 'alert alert-danger');
+                redirect($backUrl);
+                return;
+            }
+            $ids = array_map(fn($row) => (int)($row['ticket_id'] ?? 0), $rows);
+            $ids = array_values(array_filter($ids, fn($v) => $v > 0));
+            $allClosed = $rows !== [];
+            foreach ($rows as $row) {
+                $bucket = class_exists('Ticket')
+                    ? Ticket::statusBucket($row['status_raw'] ?? '')
+                    : 'open';
+                if ($bucket !== 'closed') {
+                    $allClosed = false;
+                    break;
+                }
+            }
+        }
+
+        if ($ids === []) {
+            flash('reports_msg', 'ما فيه بلاغات محددة أو مطابقة للفلاتر عشان تتحول لتقرير رسمي.', 'alert alert-danger');
+            redirect($backUrl);
+            return;
+        }
+
+        $_SESSION['official_report_prefill'] = [
+            'ids' => $ids,
+            'title' => $this->officialTitleFromTickets(
+                $allClosed, (string)$filters['date_from'], (string)$filters['date_to']
+            ),
+            'date_from' => (string)$filters['date_from'],
+            'date_to' => (string)$filters['date_to'],
+            'created_at' => time(),
+        ];
+        redirect(url('reports/official_form'));
     }
 
     public function officialIndex()
@@ -1009,13 +1349,60 @@ class ReportsController extends Controller
         unset($_SESSION['official_report_clear_draft']);
 
         // تذاكر منجزة قابلة للسحب (بنطاق رؤية المستخدم) + تعبئة التحويل
-        // من قائمة التذاكر لتقرير جديد فقط
+        // من قائمة التذاكر أو صفحة التقارير لتقرير جديد فقط، بأي حالة
         $completedTickets = $model->getCompletedTickets([], 200);
         $prefill = [];
+        // تعبئة صفحة التقارير بالجلسة تُستهلك مرة وحدة؛ رابط
+        // from_tickets الصريح يغلبها لو اجتمعا
+        $sessionPrefill = null;
+        if ($id <= 0 && isset($_SESSION['official_report_prefill'])) {
+            $sessionPrefill = $_SESSION['official_report_prefill'];
+            unset($_SESSION['official_report_prefill']);
+            if (!is_array($sessionPrefill)
+                || time() - (int)($sessionPrefill['created_at'] ?? 0) > 1800) {
+                $sessionPrefill = null;
+            }
+        }
         if ($id <= 0 && empty($oldInput) && isset($_GET['from_tickets'])) {
             $prefill = $this->officialPrefillFromTickets(
                 $this->officialParseTicketIds((string)$_GET['from_tickets'])
             );
+        } elseif ($id <= 0 && empty($oldInput) && is_array($sessionPrefill)) {
+            $prefill = $this->officialPrefillFromTickets(
+                $this->officialParseTicketIds($sessionPrefill['ids'] ?? []),
+                [
+                    'title' => (string)($sessionPrefill['title'] ?? ''),
+                    'date_from' => (string)($sessionPrefill['date_from'] ?? ''),
+                    'date_to' => (string)($sessionPrefill['date_to'] ?? ''),
+                ]
+            );
+        }
+        // بلاغات التعبئة (وفيها مفتوحة) لازم تظهر محددة بالنموذج:
+        // تندمج أول القائمة وبدون تكرار مع المنجزة
+        if (!empty($prefill['tickets']) && is_array($prefill['tickets'])) {
+            $prefillIds = array_map(
+                fn($ticket) => (int)$ticket['id'], $prefill['tickets']
+            );
+            $completedTickets = array_merge(
+                $prefill['tickets'],
+                array_values(array_filter(
+                    $completedTickets,
+                    fn($ticket) => !in_array((int)($ticket['id'] ?? 0), $prefillIds, true)
+                ))
+            );
+        }
+        // حجب اسم مسؤول غيرك عن غير المخولين بقائمة النموذج بعد
+        if (!$this->canSeeAssigneeNames()) {
+            $me = (int)($_SESSION['user_id'] ?? 0);
+            foreach ($completedTickets as &$ticketRow) {
+                if ((int)($ticketRow['assignee_id'] ?? 0) !== $me) {
+                    $ticketRow['assignee'] = (int)($ticketRow['assignee_id'] ?? 0) > 0
+                        ? t('tickets_assignee_generic')
+                        : t('tickets_unassigned');
+                    $ticketRow['assignee_id'] = 0;
+                }
+            }
+            unset($ticketRow);
         }
 
         $this->view('reports/official_form', [
@@ -1115,7 +1502,8 @@ class ReportsController extends Controller
 
         $semester = mb_substr(trim((string)($_POST['semester'] ?? '')), 0, 100);
         // تفاصيل العمل نص حر مستقل عن اختيار المعامل (labs للتوافق مع النماذج القديمة)
-        $workDetails = mb_substr(trim((string)($_POST['work_details'] ?? $_POST['labs'] ?? '')), 0, 2000);
+        // حد واسع: تفاصيل عمل 500 بلاغ ما تنقص بصمت عند الحفظ
+        $workDetails = mb_substr(trim((string)($_POST['work_details'] ?? $_POST['labs'] ?? '')), 0, 30000);
 
         // المعامل المختارة من المسجلة: لقطة (id/الاسم/المقر/الأجهزة) وقت الحفظ
         $selectedLabIds = [];
@@ -1246,14 +1634,14 @@ class ReportsController extends Controller
         $teamExtra = preg_split('/\r\n|\r|\n/', (string)($_POST['team_extra'] ?? '')) ?: [];
         $team = $this->officialDedupeList(array_merge($team, $teamExtra));
 
-        // ---- التذاكر المنجزة المختارة: تحقق بالنطاق والحالة + لقطة ----
-        // ما لا يراه المستخدم أو لم يعد منجزاً يُسقط، إلا إن كان بلقطة
-        // التقرير المحفوظة وبقي محدداً بالنموذج (تذكرة حُذفت/أُعيد فتحها):
-        // تبقى لقطته حتى لا تضيع الطباعة، ويقدر يلغي تحديده لحذفها.
+        // ---- التذاكر المختارة بأي حالة: تحقق بالنطاق + لقطة حديثة ----
+        // ما لا يراه المستخدم يُسقط، إلا إن كان بلقطة التقرير
+        // المحفوظة وبقي محدداً بالنموذج (تذكرة حُذفت مثلاً): تبقى
+        // لقطته حتى لا تضيع الطباعة، ويقدر يلغي تحديده لحذفها.
         $postedTicketIds = $this->officialParseTicketIds($_POST['selected_ticket_ids'] ?? []);
         $freshTickets = [];
         if (!empty($postedTicketIds)) {
-            foreach ($model->getCompletedTickets($postedTicketIds) as $ticket) {
+            foreach ($model->getTicketsForOfficialReport($postedTicketIds, 500) as $ticket) {
                 $freshTickets[(int)$ticket['id']] = $ticket;
             }
         }
@@ -1277,7 +1665,7 @@ class ReportsController extends Controller
             $workDetails = mb_substr(
                 implode("\n", $this->officialTicketWorkLines($selectedTickets)),
                 0,
-                10000
+                30000
             );
         }
 

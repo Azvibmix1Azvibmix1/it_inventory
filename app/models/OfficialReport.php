@@ -33,13 +33,13 @@ class OfficialReport
                 `date_from` DATE NULL,
                 `date_to` DATE NULL,
                 `campuses` TEXT NULL,
-                `labs` TEXT NULL,
+                `labs` MEDIUMTEXT NULL,
                 `selected_labs` TEXT NULL,
                 `selected_classrooms` TEXT NULL,
                 `selected_warehouses_offices` TEXT NULL,
-                `selected_tickets` TEXT NULL,
+                `selected_tickets` MEDIUMTEXT NULL,
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
-                `body` TEXT NULL,
+                `body` MEDIUMTEXT NULL,
                 `team` TEXT NULL,
                 `created_by` INT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -70,9 +70,25 @@ class OfficialReport
                 ['official_reports', 'selected_labs', "ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`"],
                 ['official_reports', 'selected_classrooms', "ALTER TABLE `official_reports` ADD COLUMN `selected_classrooms` TEXT NULL AFTER `selected_labs`"],
                 ['official_reports', 'selected_warehouses_offices', "ALTER TABLE `official_reports` ADD COLUMN `selected_warehouses_offices` TEXT NULL AFTER `selected_classrooms`"],
-                ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` TEXT NULL AFTER `selected_labs`"],
+                ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` MEDIUMTEXT NULL AFTER `selected_labs`"],
                 ['official_report_photos', 'source_ticket_attachment_id', "ALTER TABLE `official_report_photos` ADD COLUMN `source_ticket_attachment_id` INT UNSIGNED NULL AFTER `sort_order`"],
             ];
+            // لقطة 500 بلاغ وتفاصيل عملها تتجاوز TEXT (64KB)؛ وسّع
+            // الأعمدة النصية الطويلة مرة وحدة للجداول القائمة
+            foreach (['labs', 'selected_tickets', 'body'] as $wideColumn) {
+                $this->db->query("SELECT COLUMN_TYPE AS column_type FROM INFORMATION_SCHEMA.COLUMNS
+                                  WHERE TABLE_SCHEMA = DATABASE()
+                                    AND TABLE_NAME = 'official_reports'
+                                    AND COLUMN_NAME = :column LIMIT 1");
+                $this->db->bind(':column', $wideColumn);
+                $wideRow = $this->db->single();
+                $wideType = mb_strtolower((string)($wideRow->column_type ?? ''));
+                if ($wideType !== '' && strpos($wideType, 'mediumtext') === false
+                    && strpos($wideType, 'longtext') === false) {
+                    $this->db->query("ALTER TABLE `official_reports` MODIFY `{$wideColumn}` MEDIUMTEXT NULL");
+                    $this->db->execute();
+                }
+            }
             foreach ($laterColumns as [$table, $column, $alterSql]) {
                 $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
                                   WHERE TABLE_SCHEMA = DATABASE()
@@ -824,7 +840,9 @@ class OfficialReport
 
     /**
      * لقطة التذاكر المنجزة المختارة:
-     * [{id, ticket_no, subject, closed_at, places:[{type,id,name,campus}], assignee}, ...]
+     * [{id, ticket_no, subject, status, priority, created_at, closed_at,
+     *   department, department_label, places:[{type,id,name,campus}], assignee}, ...]
+     * أي حالة (مفتوحة أو منجزة)؛ closed_at فاضي لغير المنجزة.
      * تُحفظ كما كانت وقت الحفظ حتى تبقى الطباعة سليمة لو حُذفت التذكرة لاحقاً.
      */
     public static function normalizeSelectedTickets($value): array
@@ -879,15 +897,34 @@ class OfficialReport
                              'building' => mb_substr(trim((string)($place['building'] ?? '')), 0, 190)];
             }
             $closedAt = trim((string)($item['closed_at'] ?? ''));
+            $createdAt = trim((string)($item['created_at'] ?? ''));
+            $department = mb_substr(trim((string)($item['department'] ?? '')), 0, 100);
+            $departmentLabel = mb_substr(trim((string)($item['department_label'] ?? '')), 0, 190);
+            if ($departmentLabel === '' && $department !== ''
+                && function_exists('ticketDepartmentLabel')) {
+                $departmentLabel = ticketDepartmentLabel($department);
+            }
+            // لقطة قديمة باسم «قسم القاعات/المعامل» الافتراضي تنعرض
+            // وتُحفظ بالاسم الجديد، بدون لمس اسم مخصص ثاني
+            if ($department !== '' && function_exists('renamedTicketDepartmentLabel')) {
+                $departmentLabel = renamedTicketDepartmentLabel(
+                    $department, $departmentLabel, 'ar'
+                );
+            }
             $out[] = [
                 'id' => $id,
                 'ticket_no' => mb_substr(trim((string)($item['ticket_no'] ?? '')), 0, 40),
                 'subject' => $subject,
+                'status' => mb_substr(trim((string)($item['status'] ?? '')), 0, 60),
+                'priority' => mb_substr(trim((string)($item['priority'] ?? '')), 0, 60),
+                'created_at' => preg_match('/^\d{4}-\d{2}-\d{2}/', $createdAt) ? substr($createdAt, 0, 10) : '',
                 'closed_at' => preg_match('/^\d{4}-\d{2}-\d{2}/', $closedAt) ? substr($closedAt, 0, 10) : '',
+                'department' => $department,
+                'department_label' => $departmentLabel,
                 'places' => $places,
                 'assignee' => mb_substr(trim((string)($item['assignee'] ?? '')), 0, 190),
             ];
-            if (count($out) >= 200) {
+            if (count($out) >= 500) {
                 break;
             }
         }
@@ -1135,6 +1172,31 @@ class OfficialReport
      */
     public function getCompletedTickets(array $onlyIds = [], int $limit = 200): array
     {
+        return $this->fetchTicketsForOfficialReport($onlyIds, $limit, true);
+    }
+
+    /**
+     * تذاكر بأي حالة (مفتوحة/قيد المعالجة/منجزة) للتقرير الرسمي،
+     * بنفس نطاق الرؤية وعزل القسم حق المنجزة حرفياً. الأرقام مطلوبة:
+     * قائمة فاضية ترجع فاضية ولا تجيب كل التذاكر. الترتيب يتبع
+     * ترتيب الأرقام الممررة، والحد الأقصى 500.
+     */
+    public function getTicketsForOfficialReport(array $ids, int $limit = 500): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $ids), fn($v) => $v > 0
+        )));
+        if ($ids === []) {
+            return [];
+        }
+        return $this->fetchTicketsForOfficialReport(
+            $ids, max(1, min(500, $limit)), false
+        );
+    }
+
+    /** جلب مشترك: $completedOnly يقيد الحالة للمنجزة، وغيره أي حالة */
+    private function fetchTicketsForOfficialReport(array $onlyIds, int $limit, bool $completedOnly): array
+    {
         if (!$this->tableExists('tickets')) {
             return [];
         }
@@ -1147,17 +1209,20 @@ class OfficialReport
                 : ($this->columnExists('tickets', 'updated_at') ? 'COALESCE(t.updated_at, t.created_at)' : 't.created_at');
 
             $binds = [];
-            $statusPlaceholders = [];
-            foreach (self::COMPLETED_TICKET_STATUSES as $i => $status) {
-                $key = ':st' . $i;
-                $statusPlaceholders[] = $key;
-                $binds[$key] = $status;
+            $where = '1=1';
+            if ($completedOnly) {
+                $statusPlaceholders = [];
+                foreach (self::COMPLETED_TICKET_STATUSES as $i => $status) {
+                    $key = ':st' . $i;
+                    $statusPlaceholders[] = $key;
+                    $binds[$key] = $status;
+                }
+                $where = 't.status IN (' . implode(',', $statusPlaceholders) . ')';
             }
-            $where = 't.status IN (' . implode(',', $statusPlaceholders) . ')';
             $onlyIds = array_values(array_unique(array_filter(array_map('intval', $onlyIds), fn($v) => $v > 0)));
             if (!empty($onlyIds)) {
                 $idPlaceholders = [];
-                foreach (array_slice($onlyIds, 0, 200) as $i => $tid) {
+                foreach (array_slice($onlyIds, 0, 500) as $i => $tid) {
                     $key = ':tid' . $i;
                     $idPlaceholders[] = $key;
                     $binds[$key] = $tid;
@@ -1168,6 +1233,8 @@ class OfficialReport
             $binds[':lim'] = max(1, min(500, $limit));
 
             $sql = 'SELECT t.id, t.subject, t.status, t.created_at, '
+                . ($this->columnExists('tickets', 'priority') ? 't.priority,' : "'' AS priority,")
+                . ($this->columnExists('tickets', 'team') ? 't.team,' : "'' AS team,")
                 . ($this->columnExists('tickets', 'ticket_no') ? 't.ticket_no,' : "NULL AS ticket_no,")
                 . " {$closedExpr} AS closed_at,"
                 . ($this->columnExists('tickets', 'assigned_to') ? ' t.assigned_to,' : ' NULL AS assigned_to,')
@@ -1187,7 +1254,7 @@ class OfficialReport
             }
             $rows = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
-            error_log('[OfficialReport::getCompletedTickets] ' . $e->getMessage());
+            error_log('[OfficialReport::fetchTicketsForOfficialReport] ' . $e->getMessage());
             return [];
         }
 
@@ -1205,6 +1272,11 @@ class OfficialReport
                              'name' => $building !== '' ? $building . ' - ' . $roomName : $roomName,
                              'campus' => trim((string)($row->classroom_campus ?? ''))];
             }
+            $isClosed = class_exists('Ticket')
+                ? Ticket::isClosedStatus($row->status ?? '')
+                : in_array(trim((string)($row->status ?? '')),
+                    self::COMPLETED_TICKET_STATUSES, true);
+            $department = trim((string)($row->team ?? ''));
             $tickets[(int)$row->id] = [
                 'id' => (int)$row->id,
                 'ticket_no' => trim((string)($row->ticket_no ?? '')) !== ''
@@ -1212,8 +1284,16 @@ class OfficialReport
                     : 'TCK-' . str_pad((string)(int)$row->id, 6, '0', STR_PAD_LEFT),
                 'subject' => trim((string)($row->subject ?? '')),
                 'status' => trim((string)($row->status ?? '')),
+                'priority' => trim((string)($row->priority ?? '')),
+                'department' => $department,
+                'department_label' => $department !== ''
+                    && function_exists('ticketDepartmentLabel')
+                    ? ticketDepartmentLabel($department) : $department,
                 'created_at' => (string)($row->created_at ?? ''),
-                'closed_at' => substr((string)($row->closed_at ?? ''), 0, 10),
+                // تاريخ الإغلاق للمنجزة بس؛ المفتوحة ما لها closed_at
+                // مضلل من updated_at/created_at
+                'closed_at' => $isClosed
+                    ? substr((string)($row->closed_at ?? ''), 0, 10) : '',
                 'places' => $places,
                 'assignee' => trim((string)($row->assignee_name ?? '')),
                 'assignee_id' => (int)($row->assigned_to ?? 0),
@@ -1285,7 +1365,7 @@ class OfficialReport
                     }
                 }
             } catch (Throwable $e) {
-                error_log('[OfficialReport::getCompletedTickets places] ' . $e->getMessage());
+                error_log('[OfficialReport::fetchTicketsForOfficialReport places] ' . $e->getMessage());
             }
         }
 
@@ -1313,10 +1393,19 @@ class OfficialReport
                     }
                 }
             } catch (Throwable $e) {
-                error_log('[OfficialReport::getCompletedTickets attachments] ' . $e->getMessage());
+                error_log('[OfficialReport::fetchTicketsForOfficialReport attachments] ' . $e->getMessage());
             }
         }
 
+        if (!$completedOnly && $onlyIds !== []) {
+            $ordered = [];
+            foreach ($onlyIds as $tid) {
+                if (isset($tickets[$tid])) {
+                    $ordered[] = $tickets[$tid];
+                }
+            }
+            return $ordered;
+        }
         return array_values($tickets);
     }
 
@@ -1366,7 +1455,7 @@ class OfficialReport
         try {
             $placeholders = [];
             $binds = [];
-            foreach (array_slice($ticketIds, 0, 200) as $i => $tid) {
+            foreach (array_slice($ticketIds, 0, 500) as $i => $tid) {
                 $key = ':at' . $i;
                 $placeholders[] = $key;
                 $binds[$key] = $tid;

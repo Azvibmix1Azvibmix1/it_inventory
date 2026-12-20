@@ -252,8 +252,15 @@ $oldExistingCaptions = $hasOldInput ? (array)($oldInput['caption'] ?? []) : [];
 $oldExistingOrders = $hasOldInput ? (array)($oldInput['photo_order'] ?? []) : [];
 $oldDeletePhotoIds = $hasOldInput ? array_map('intval', (array)($oldInput['delete_photo'] ?? [])) : [];
 
-// التذاكر المنجزة القابلة للسحب + تعبئة التحويل من قائمة التذاكر
+// البلاغات القابلة للسحب (اللي خلصت) + اللي حدّدها من صفحة التقارير
+// (ممكن تكون لسه مفتوحة) + تعبئة التحويل من قائمة البلاغات
 $completedTickets = is_array($data['completedTickets'] ?? null) ? $data['completedTickets'] : [];
+$extraSelectedTickets = [];
+foreach (['selectedTickets', 'prefillTickets', 'ticketRows'] as $extraKey) {
+    if (is_array($data[$extraKey] ?? null)) {
+        $extraSelectedTickets = array_merge($extraSelectedTickets, $data[$extraKey]);
+    }
+}
 $prefill = (!$isEdit && !$hasOldInput && is_array($data['prefill'] ?? null)) ? $data['prefill'] : [];
 $hasPrefill = !empty($prefill);
 $savedTickets = $field('selected_tickets_list', []);
@@ -299,8 +306,20 @@ if ($hasPrefill) {
     )));
     $extraTeam = array_values(array_diff($teamList, $userNames));
 }
-// صفوف عرض التذاكر: المنجزة الحالية + لقطة محفوظة لم تعد بالقائمة
+// صفوف عرض البلاغات: اللي خلصت + المحددة من التقارير + لقطة محفوظة لم تعد بالقائمة
 $ticketRows = [];
+$ticketStatusLabel = function (string $status, string $closedAt): string {
+    $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_status_new', 'قيد المعالجة' => 'reports_status_progress', 'جاري الشغل عليها' => 'reports_status_progress', 'تم الحل' => 'reports_status_resolved', 'انحلّت' => 'reports_status_resolved', 'مغلقة' => 'reports_status_closed', 'مقفلة' => 'reports_status_closed', 'open' => 'reports_status_open', 'new' => 'reports_status_new', 'in progress' => 'reports_status_progress', 'in_progress' => 'reports_status_progress', 'resolved' => 'reports_status_resolved', 'closed' => 'reports_status_closed', 'escalated' => 'tickets_status_escalated', 'مصعّدة' => 'tickets_status_escalated', 'مصعّد لقسم ثاني' => 'tickets_status_escalated', 'مصعدة' => 'tickets_status_escalated'];
+    $key = $statMap[mb_strtolower(trim($status))] ?? null;
+    if ($key !== null) {
+        return t($key);
+    }
+    if (trim($status) !== '') {
+        return trim($status);
+    }
+    // قائمة اللي خلصت القديمة ما فيها حالة: تاريخ الإغلاق يكفي
+    return $closedAt !== '' ? t('reports_status_closed_filter') : '';
+};
 $knownTicketIds = [];
 $formatTicketPlaces = function ($places): string {
     $labels = [];
@@ -314,19 +333,27 @@ $formatTicketPlaces = function ($places): string {
     }
     return implode('، ', $labels);
 };
-foreach ($completedTickets as $ticketRow) {
+foreach (array_merge($completedTickets, $extraSelectedTickets) as $ticketRow) {
     $ticketRow = (array)$ticketRow;
-    $ticketId = (int)($ticketRow['id'] ?? 0);
-    if ($ticketId <= 0 || trim((string)($ticketRow['subject'] ?? '')) === '') {
+    $ticketId = (int)($ticketRow['ticket_id'] ?? $ticketRow['id'] ?? 0);
+    if ($ticketId <= 0 || in_array($ticketId, $knownTicketIds, true)
+        || trim((string)($ticketRow['subject'] ?? '')) === '') {
         continue;
     }
     $knownTicketIds[] = $ticketId;
+    $closedAt = (string)($ticketRow['closed_at'] ?? '');
+    $statusRaw = (string)($ticketRow['status_raw'] ?? $ticketRow['status'] ?? '');
     $ticketRows[] = [
         'id' => $ticketId,
         'ticket_no' => (string)($ticketRow['ticket_no'] ?? ''),
         'subject' => (string)$ticketRow['subject'],
-        'closed_at' => (string)($ticketRow['closed_at'] ?? ''),
-        'places_text' => $formatTicketPlaces($ticketRow['places'] ?? []),
+        'status' => $statusRaw,
+        'status_label' => $ticketStatusLabel($statusRaw, $closedAt),
+        'created_at' => (string)($ticketRow['created_at'] ?? $ticketRow['date'] ?? ''),
+        'closed_at' => $closedAt,
+        'places_text' => trim((string)($ticketRow['places_text'] ?? '')) !== ''
+            ? (string)$ticketRow['places_text']
+            : $formatTicketPlaces($ticketRow['places'] ?? []),
         'assignee' => (string)($ticketRow['assignee'] ?? ''),
         'attachment_count' => (int)($ticketRow['attachment_count'] ?? 0),
         'snapshot' => false,
@@ -339,12 +366,19 @@ foreach ($savedTickets as $savedTicket) {
         || trim((string)($savedTicket['subject'] ?? '')) === '') {
         continue;
     }
+    $savedClosedAt = (string)($savedTicket['closed_at'] ?? '');
+    $savedStatusRaw = (string)($savedTicket['status_raw'] ?? $savedTicket['status'] ?? '');
     $ticketRows[] = [
         'id' => $ticketId,
         'ticket_no' => (string)($savedTicket['ticket_no'] ?? ''),
         'subject' => (string)$savedTicket['subject'],
-        'closed_at' => (string)($savedTicket['closed_at'] ?? ''),
-        'places_text' => $formatTicketPlaces($savedTicket['places'] ?? []),
+        'status' => $savedStatusRaw,
+        'status_label' => $ticketStatusLabel($savedStatusRaw, $savedClosedAt),
+        'created_at' => (string)($savedTicket['created_at'] ?? $savedTicket['date'] ?? ''),
+        'closed_at' => $savedClosedAt,
+        'places_text' => trim((string)($savedTicket['places_text'] ?? '')) !== ''
+            ? (string)$savedTicket['places_text']
+            : $formatTicketPlaces($savedTicket['places'] ?? []),
         'assignee' => (string)($savedTicket['assignee'] ?? ''),
         'attachment_count' => 0,
         'snapshot' => true,
@@ -789,7 +823,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 
   <div class="official-wizard-panel" data-wizard-panel="3" hidden>
 
-  <!-- التذاكر المنجزة المسحوبة للتقرير -->
+  <!-- البلاغات المسحوبة للتقرير -->
   <div class="cardx p-4 mb-3">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
       <h5 class="fw-bold mb-0"><i class="bi bi-ticket-detailed text-primary ms-1"></i> <?= t('official_tickets_title') ?></h5>
@@ -830,9 +864,16 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <?php foreach ($ticketRows as $ticketRow): ?>
           <?php
             $ticketChecked = in_array((int)$ticketRow['id'], $selectedTicketIds, true);
+            $ticketDate = $ticketRow['closed_at'] !== '' ? $ticketRow['closed_at'] : $ticketRow['created_at'];
+            $ticketDateLabel = $ticketRow['closed_at'] !== ''
+                ? t('official_tickets_closed_at', ['date' => $ticketRow['closed_at']])
+                : ($ticketRow['created_at'] !== ''
+                    ? t('official_tickets_created_at', ['date' => $ticketRow['created_at']]) : '');
             $ticketSearch = mb_strtolower(trim(
                 $ticketRow['ticket_no'] . ' ' . $ticketRow['subject'] . ' '
-                . $ticketRow['places_text'] . ' ' . $ticketRow['assignee']
+                . $ticketRow['places_text'] . ' ' . $ticketRow['assignee'] . ' '
+                . $ticketRow['status'] . ' ' . $ticketRow['status_label'] . ' '
+                . $ticketRow['created_at'] . ' ' . $ticketRow['closed_at']
             ));
           ?>
           <label class="d-flex gap-2 align-items-start border rounded-3 p-2 mb-2 official-ticket-item"
@@ -841,14 +882,17 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
                    name="selected_ticket_ids[]" value="<?= (int)$ticketRow['id'] ?>"
                    data-subject="<?= h($ticketRow['subject']) ?>"
                    data-places="<?= h($ticketRow['places_text']) ?>"
-                   data-closed="<?= h($ticketRow['closed_at']) ?>"
+                   data-closed="<?= h($ticketDate) ?>"
+                   data-status-label="<?= h($ticketRow['status_label']) ?>"
+                   data-date-label="<?= h($ticketDateLabel) ?>"
                    data-assignee="<?= h($ticketRow['assignee']) ?>"
                    <?= $ticketChecked ? 'checked' : '' ?>>
             <span class="flex-grow-1" style="min-width: 0;">
               <span class="fw-bold d-block"><?= h($ticketRow['subject']) ?></span>
               <span class="small text-muted d-block">
                 <?php if ($ticketRow['ticket_no'] !== ''): ?><span dir="ltr"><?= h($ticketRow['ticket_no']) ?></span> · <?php endif; ?>
-                <?php if ($ticketRow['closed_at'] !== ''): ?><?= h($ticketRow['closed_at']) ?> · <?php endif; ?>
+                <?php if ($ticketRow['status_label'] !== ''): ?><span class="badge bg-secondary-subtle text-secondary-emphasis"><?= h($ticketRow['status_label']) ?></span> · <?php endif; ?>
+                <?php if ($ticketDateLabel !== ''): ?><?= h($ticketDateLabel) ?> · <?php endif; ?>
                 <?php if ($ticketRow['places_text'] !== ''): ?><?= h($ticketRow['places_text']) ?> · <?php endif; ?>
                 <?= h($ticketRow['assignee'] !== '' ? $ticketRow['assignee'] : t('official_tickets_unassigned')) ?>
                 <?php if ((int)$ticketRow['attachment_count'] > 0): ?>
@@ -1712,7 +1756,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   refreshClassroomsPicker();
   refreshPlacesPicker();
 
-  // ---- منتقي التذاكر المنجزة: بحث + فترة + عدّاد + تعبئة تفاصيل العمل ----
+  // ---- منتقي البلاغات: بحث + فترة + عدّاد + تعبئة تفاصيل العمل ----
   var ticketsCountLabel = <?= json_encode(t('official_tickets_selected'), JSON_UNESCAPED_UNICODE) ?>;
 
   function selectedTicketBoxes() {
@@ -1729,9 +1773,11 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   function ticketWorkLine(box) {
     var line = '- ' + (box.getAttribute('data-subject') || '');
     var places = (box.getAttribute('data-places') || '').trim();
-    var closed = (box.getAttribute('data-closed') || '').trim();
+    var statusLabel = (box.getAttribute('data-status-label') || '').trim();
+    var dateLabel = (box.getAttribute('data-date-label') || '').trim();
     if (places) { line += ' (' + places + ')'; }
-    if (closed) { line += ' — ' + closed; }
+    if (statusLabel) { line += ' — ' + statusLabel; }
+    if (dateLabel) { line += ' — ' + dateLabel; }
     return line;
   }
 
@@ -1827,7 +1873,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     });
     var ticketBoxes = selectedTicketBoxes();
     if (ticketBoxes.length) {
-      template += '\n\nوقد شملت الأعمال المنجزة من التذاكر ما يلي:\n'
+      template += '\n\nوقد شملت البلاغات المختارة ما يلي:\n'
         + ticketBoxes.map(ticketWorkLine).join('\n');
     }
     return template;
