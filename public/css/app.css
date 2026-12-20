@@ -2231,6 +2231,16 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
    ========================================================= */
 /* بطاقات القاعات: للجوال فقط، والجدول للشاشات الكبيرة */
 .classroom-cards { display: none; }
+
+/* شجرة القاعات: مقر ← مبنى قابل للطي ← قاعاته */
+.classroom-building-group + .classroom-building-group { border-top: 1px solid var(--border, #e5e7eb); }
+.classroom-building-head { padding: 12px 16px; background: var(--surface-sub, rgba(127,127,127,.06)); }
+.classroom-group-toggle { min-height: 40px; text-align: start; overflow-wrap: anywhere; }
+.classroom-group-chevron { display: inline-block; transition: transform .18s ease; }
+.classroom-group-toggle[aria-expanded="false"] .classroom-group-chevron { transform: rotate(-90deg); }
+@media print {
+  .classroom-group-body { display: block !important; height: auto !important; }
+}
 @media print {
   .classroom-cards { display: none !important; }
   .classroom-table-wrap { display: block !important; }
