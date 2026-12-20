@@ -180,17 +180,35 @@ class Booking
     }
 
 
-    /** قفل صف المكان داخل المعاملة: حجزين بنفس اللحظة ما يتجاوزون الفحص */
-    private function lockPlace(string $placeType, int $placeId): void
+    /**
+     * قفل صف المكان داخل المعاملة مع إعادة التحقق بعد القفل:
+     * حجزين بنفس اللحظة ما يتجاوزون الفحص، وحذف/تبديل نوع المكان
+     * بنفس اللحظة (يحمل نفس قفل الصف) ما يترك حجزاً لمكان انحذف
+     * أو صار نوعه ثانياً — القفل ينتظر، وبعده الصف إما موجود
+     * بنفس النوع أو الحجز يوقف.
+     */
+    private function lockPlace(string $placeType, int $placeId): bool
     {
-        $table = self::normalizePlaceType($placeType) === 'lab' ? 'labs' : 'classrooms';
+        $type = self::normalizePlaceType($placeType);
+        $table = $type === 'lab' ? 'labs' : 'classrooms';
         try {
-            $this->db->query("SELECT id FROM `{$table}` WHERE id = :id FOR UPDATE");
+            $cols = $table === 'classrooms' ? 'id, place_type' : 'id';
+            $this->db->query("SELECT {$cols} FROM `{$table}` WHERE id = :id LIMIT 1 FOR UPDATE");
             $this->db->bind(':id', $placeId);
-            $this->db->single();
+            $row = $this->db->single();
+            if (!$row) return false;
+            if ($table === 'classrooms' && isset($row->place_type)) {
+                $actual = mb_strtolower(trim((string)$row->place_type));
+                if (!in_array($actual, ['classroom', 'warehouse', 'office'], true)) {
+                    $actual = 'classroom';
+                }
+                if ($actual !== $type) return false;
+            }
+            return true;
         } catch (Throwable $e) {
-            // جدول المكان غير موجود بنسخة قديمة: الفحص العادي يكفي
+            // جدول/عمود مكان غير موجود بنسخة قديمة: لا نوقف الحجز
             error_log('[Booking::lockPlace] ' . $e->getMessage());
+            return true;
         }
     }
 
@@ -254,7 +272,13 @@ class Booking
             if ($ownTx) {
                 $this->db->beginTransaction();
             }
-            $this->lockPlace((string)$data['place_type'], (int)$data['place_id']);
+            if (!$this->lockPlace((string)$data['place_type'], (int)$data['place_id'])) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => null, 'date' => '',
+                        'ids' => [], 'error' => true, 'place_gone' => true];
+            }
             foreach ($dates as $date) {
                 $conflict = $this->findConflict(
                     (string)$data['place_type'],
@@ -299,7 +323,13 @@ class Booking
         $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
         if ($ownTx) {
             $this->db->beginTransaction();
-            $this->lockPlace((string)$data['place_type'], (int)$data['place_id']);
+        }
+        if (!$this->lockPlace((string)$data['place_type'], (int)$data['place_id'])) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $this->db->rollBack();
+            }
+            return ['ok' => false, 'conflict' => null, 'error' => true,
+                    'place_gone' => true];
         }
         if (self::normalizeStatus((string)($data['status'] ?? 'confirmed')) === 'confirmed') {
             $conflict = $this->findConflict(

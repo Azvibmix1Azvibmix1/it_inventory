@@ -308,10 +308,11 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         ];
         $importGroups = array_values((array)($preview['groups'] ?? []));
         $otherTypeRows = array_filter($previewRows,
-            fn($row) => !empty($row['existing_other_type']));
+            fn($row) => !empty($row['existing_other_type'])
+                || !empty($row['existing_other_type_hidden']));
         $unknownCensusCampus = false;
         foreach ($previewRows as $row) {
-            if (!empty($row['census'])
+            if ((!empty($row['census']) || !empty($row['campus_unknown']))
                 && trim((string)($row['effective_campus'] ?? $row['campus'] ?? '')) === '') {
                 $unknownCensusCampus = true;
                 break;
@@ -325,8 +326,9 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             }
         }
       ?>
-      <form method="POST" action="<?= url($base . '/import_commit') ?>">
+      <form method="POST" action="<?= url($base . '/import_commit') ?>" id="classroomsImportCommitForm">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="import_preview_token" value="<?= htmlspecialchars((string)($preview['preview_token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
         <?php if ($unknownCensusCampus): ?>
           <div class="alert alert-danger small mb-3" role="alert">
             <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> <?= t('classrooms_import_campus_unknown_title') ?></div>
@@ -402,6 +404,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                 </div>
               </div>
             <?php endforeach; ?>
+            <?php if ($canEdit): ?>
             <div class="form-check mt-3">
               <input class="form-check-input" type="checkbox" name="import_mapping_remember" value="1"
                      id="importMappingRemember"<?= $hasSavedMapping ? ' checked' : '' ?>>
@@ -413,6 +416,9 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <label class="form-check-label small" for="importMappingClear"><?= t('classrooms_import_mapping_clear') ?></label>
             </div>
             <?php endif; ?>
+            <?php else: ?>
+            <p class="small text-muted mt-3 mb-0"><?= t('classrooms_import_mapping_edit_required') ?></p>
+            <?php endif; ?>
           </fieldset>
         <?php endif; ?>
         <?php if ($otherTypeRows !== []): ?>
@@ -420,6 +426,14 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> <?= t('classrooms_import_other_type_title') ?></div>
             <ul class="mb-0">
               <?php foreach ($otherTypeRows as $row): ?>
+                <?php if (!empty($row['existing_other_type_hidden'])): ?>
+                <li><?= t('classrooms_import_other_type_hidden_line', [
+                    'room' => htmlspecialchars(trim(
+                        (string)($row['effective_campus'] ?? $row['campus'] ?? '') . ' — '
+                        . (string)($row['effective_building'] ?? $row['building'] ?? '') . ' — '
+                        . (string)($row['name'] ?? ''), ' —'), ENT_QUOTES, 'UTF-8'),
+                ]) ?></li>
+                <?php continue; endif; ?>
                 <?php $existingOther = (array)$row['existing_other_type']; ?>
                 <li><?= t('classrooms_import_other_type_line', [
                     'room' => htmlspecialchars(trim(
@@ -444,6 +458,14 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <p class="mb-2"><?= t('classrooms_import_duplicate_lab_desc') ?></p>
             <ul class="mb-2">
               <?php foreach ($duplicateRows as $row): ?>
+                <?php if (!empty($row['duplicate_lab_hidden'])): ?>
+                <li><?= t('classrooms_import_duplicate_lab_hidden_line', [
+                    'room' => htmlspecialchars(trim(
+                        (string)($row['campus'] ?? '') . ' — '
+                        . (string)($row['building'] ?? '') . ' — '
+                        . (string)($row['name'] ?? ''), ' —'), ENT_QUOTES, 'UTF-8'),
+                ]) ?></li>
+                <?php continue; endif; ?>
                 <?php $labLabels = array_map(static fn($lab) => trim(
                     (string)($lab['campus'] ?? '') . ' — '
                     . (string)($lab['building'] ?? '') . ' — '
@@ -518,6 +540,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                       <td>
                         <select name="import_action[<?= $rowIndex ?>]"
                                 class="form-select form-select-sm import-action-select"
+                                data-default="<?= htmlspecialchars($rowDefault, ENT_QUOTES, 'UTF-8') ?>"
                                 data-duplicate="<?= $matchedLabs !== [] ? '1' : '0' ?>"
                                 aria-label="<?= htmlspecialchars(t('classrooms_import_row_action') . ': ' . $rowLabel, ENT_QUOTES, 'UTF-8') ?>">
                           <?php foreach ($importActionOptions as $actionValue => $actionKey): ?>
@@ -600,10 +623,23 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             select.value = value;
           });
         });
+        // قرارات الصفوف اللي ما تغيرت عن افتراضي المعاينة ما
+        // تنرسل: نموذج مئات الصفوف كان يصطدم بـmax_input_vars
+        // وتنقص آخر الحقول بصمت. الحقل الأخير import_form_end
+        // شاهد وصول النموذج كاملاً، وغيابه يوقف الحفظ بالخادم.
+        document.getElementById('classroomsImportCommitForm')?.addEventListener('submit', function () {
+          this.querySelectorAll('.import-action-select').forEach(function (select) {
+            if (select.value === select.getAttribute('data-default')) {
+              select.removeAttribute('name');
+            }
+          });
+        });
         </script>
+        <input type="hidden" name="import_form_end" value="1">
       </form>
       <form method="POST" action="<?= url($base . '/import_clear') ?>" class="mt-2">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="import_preview_token" value="<?= htmlspecialchars((string)($preview['preview_token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
         <button type="submit" class="btn btn-light border"><?= t('classrooms_cancel') ?></button>
       </form>
     </div>

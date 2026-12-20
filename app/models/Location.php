@@ -57,26 +57,72 @@ class Location
     return $this->db->execute();
   }
 
-  // حذف موقع
-// حذف موقع بأمان (يعيد false إذا كان مرتبطاً بعناصر أخرى)
+  // حذف موقع بأمان: يعيد true بس لو انحذف صف فعلاً، وfalse لو
+  // العقدة مربوطة بأي مرجع (أبناء، أجهزة، قطع غيار وحركاتها
+  // وجردها، معامل/قاعات، بلاغات، نطاقات) بدل ترك مراجع يتيمة.
   public function delete($id)
   {
     $id = (int)$id;
-
-    // منع الحذف إذا كان له مواقع فرعية
-    $this->db->query("SELECT 1 FROM locations WHERE parent_id = :id LIMIT 1");
-    $this->db->bind(':id', $id);
-    if ($this->db->single()) {
-      return false;
-    }
-
+    if ($id <= 0) return false;
+    $pdo = $this->db->getConnection();
+    $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
     try {
-      $this->db->query("DELETE FROM locations WHERE id = :id");
+      if ($ownTx) $this->db->beginTransaction();
+      $this->db->query("SELECT id FROM locations WHERE id = :id LIMIT 1 FOR UPDATE");
       $this->db->bind(':id', $id);
-      return $this->db->execute();
-    } catch (PDOException $e) {
+      if (!$this->db->single()) {
+        if ($ownTx) $this->db->rollBack();
+        return false;
+      }
+      if ($this->locationDeleteBlocked($id)) {
+        if ($ownTx) $this->db->rollBack();
+        return false;
+      }
+      // صلاحيات/سجل العقدة نفسها يروح معها (مو مرجع خارجي يمنع)
+      foreach (['locations_permissions', 'locations_audit'] as $tbl) {
+        if ($this->mergeTableExists($tbl)) {
+          $this->mergeExec("DELETE FROM " . $this->mergeIdent($tbl)
+            . " WHERE location_id = :id", [':id' => $id]);
+        }
+      }
+      $deleted = $this->mergeExec("DELETE FROM locations WHERE id = :id", [':id' => $id]);
+      if ($ownTx) $this->db->commit();
+      return $deleted > 0;
+    } catch (Throwable $e) {
+      if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+        try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+      }
+      error_log('[Location::delete] ' . $e->getMessage());
       return false;
     }
+  }
+
+  /** أي مرجع يمنع حذف عقدة الموقع؟ يشمل نطاق جرد قطع الغيار JSON */
+  private function locationDeleteBlocked(int $id): bool
+  {
+    if ($this->mergeCount("SELECT COUNT(*) AS cnt FROM locations WHERE parent_id = {$id}") > 0) {
+      return true;
+    }
+    foreach ($this->mergeReferenceColumns() as $ref) {
+      if (in_array($ref['table'], ['locations', 'locations_permissions', 'locations_audit', 'system_actions'], true)) {
+        continue;
+      }
+      $count = $this->mergeCount("SELECT COUNT(*) AS cnt FROM "
+        . $this->mergeIdent($ref['table']) . " WHERE "
+        . $this->mergeIdent($ref['column']) . " = {$id}");
+      if ($count > 0) return true;
+    }
+    if ($this->mergeTableExists('spare_stocktake_sessions')
+        && $this->mergeColumnExists('spare_stocktake_sessions', 'scope_json')) {
+      foreach ($this->mergeRows("SELECT scope_json FROM spare_stocktake_sessions
+                                  WHERE scope_json IS NOT NULL AND scope_json <> ''") as $row) {
+        $decoded = json_decode((string)$row->scope_json, true);
+        if (is_array($decoded) && in_array($id, array_map('intval', $decoded), true)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -775,13 +821,32 @@ public function getSpareStocksByLocation($locationId)
     return array_map(fn($r) => (int)$r->id, $rows);
   }
 
-  public function mergePreview(int $sourceId, int $targetId): array
+  public function mergePreview(int $sourceId, int $targetId, ?array $tree = null): array
   {
-    $plan = $this->buildMergePlan($sourceId, $targetId);
+    $plan = $this->buildMergePlan($sourceId, $targetId, $tree);
     $ids = $plan['source_subtree'];
     $idList = $this->mergeIdList($ids);
     $labIds = $this->mergeEntityIds('labs', $ids);
     $roomIds = $this->mergeEntityIds('classrooms', $ids);
+    // التنفيذ يوحّد أيضاً كيانات مقر المصدر اللي موقعها خارج الشجرة
+    // أو بلا موقع: تدخل المعاينة والبصمة، فما يندمج شي برا المعاينة
+    if ((int)($plan['source']->parent_id ?? 0) === 0) {
+      $sourceCampus = trim((string)($plan['source']->name_ar ?? ''));
+      if ($sourceCampus !== '') {
+        foreach (['labs' => &$labIds, 'classrooms' => &$roomIds] as $tbl => &$entityIds) {
+          if (!$this->mergeTableExists($tbl) || !$this->mergeColumnExists($tbl, 'campus')) continue;
+          foreach ($this->mergeRows("SELECT id FROM " . $this->mergeIdent($tbl)
+              . " WHERE campus = :campus", [':campus' => $sourceCampus]) as $row) {
+            $entityIds[] = (int)$row->id;
+          }
+        }
+        unset($entityIds);
+      }
+    }
+    $labIds = array_values(array_unique(array_map('intval', $labIds)));
+    $roomIds = array_values(array_unique(array_map('intval', $roomIds)));
+    sort($labIds);
+    sort($roomIds);
     $countTable = function (string $table, string $column = 'location_id') use ($idList): int {
       if (!$this->mergeTableExists($table) || !$this->mergeColumnExists($table, $column)) return 0;
       return $this->mergeCount("SELECT COUNT(*) AS cnt FROM " . $this->mergeIdent($table)
@@ -865,6 +930,8 @@ public function getSpareStocksByLocation($locationId)
 
     $duplicateLabs = $this->mergeDuplicateEntityPreview('labs', $plan, $labIds);
     $duplicateRooms = $this->mergeDuplicateEntityPreview('classrooms', $plan, $roomIds);
+    $importPlan = $this->mergeImportMappingPlan($plan);
+    $scopeWidening = $this->mergeScopeWidening($plan);
     $counts = [
       'direct_children' => count($plan['tree']['children'][$sourceId] ?? []),
       'subtree_locations' => count($ids),
@@ -884,12 +951,21 @@ public function getSpareStocksByLocation($locationId)
       'duplicate_labs' => $duplicateLabs['count'],
       'duplicate_classrooms' => $duplicateRooms['count'],
       'booking_conflicts' => $duplicateLabs['booking_conflicts'] + $duplicateRooms['booking_conflicts'],
+      'import_mappings' => count($importPlan),
+      'scope_widening_users' => $scopeWidening['users'],
+      'scope_widening_roles' => $scopeWidening['roles'],
     ];
     $treeFingerprint = [];
     foreach ($plan['tree']['by_id'] as $id => $row) {
       $treeFingerprint[] = [$id, (int)($row->parent_id ?? 0), (string)($row->name_ar ?? ''), (string)($row->type ?? '')];
     }
-    $fingerprint = hash('sha256', json_encode([$sourceId, $targetId, $treeFingerprint, $counts], JSON_UNESCAPED_UNICODE));
+    // البصمة على الهويات نفسها مو الأعداد بس: تبديل كيان/نطاق/ربط
+    // استيراد بآخر بنفس العدد بعد المعاينة يوقف الدمج ويطلب معاينة جديدة
+    $fingerprint = hash('sha256', json_encode([
+      $sourceId, $targetId, $treeFingerprint, $counts, $plan['mapping'],
+      $labIds, $roomIds, $duplicateLabs['pairs'], $duplicateRooms['pairs'],
+      $scopeWidening['identities'], $importPlan,
+    ], JSON_UNESCAPED_UNICODE));
     return [
       'source' => $plan['source'],
       'target' => $plan['target'],
@@ -899,50 +975,83 @@ public function getSpareStocksByLocation($locationId)
         'target' => $plan['tree']['by_id'][$plan['mapping'][$id]],
       ], $plan['deduped_ids']),
       'fingerprint' => $fingerprint,
+      'affected_lab_ids' => $labIds,
+      'affected_room_ids' => $roomIds,
+      'duplicate_pairs' => [
+        'labs' => $duplicateLabs['pairs'],
+        'classrooms' => $duplicateRooms['pairs'],
+      ],
+      'import_mappings' => $importPlan,
+      'scope_widening' => $scopeWidening,
     ];
   }
 
+  /**
+   * أزواج الكيانات المكررة اللي التنفيذ بيندمجها فعلاً، بنفس منطق
+   * alignMergedEntities حرفياً: هوية المقر/المبنى/الاسم/النوع بعد
+   * النقل، أو نفس موقع الهدف النهائي. التنفيذ ما يدمج إلا هالأزواج.
+   */
   private function mergeDuplicateEntityPreview(string $table, array $plan, array $sourceEntityIds): array
   {
-    if (!$this->mergeTableExists($table)) return ['count' => 0, 'booking_conflicts' => 0];
+    if (!$this->mergeTableExists($table)) {
+      return ['count' => 0, 'booking_conflicts' => 0, 'pairs' => []];
+    }
     $type = $table === 'labs' ? 'lab' : 'classroom';
-    $targetEntityIds = $this->mergeEntityIds($table, $plan['target_subtree']);
     $pairs = [];
-    // نفس موقع الهدف بعد دمج ابن مكرر
-    foreach ($plan['pairs'] as $pair) {
-      $src = $this->mergeEntityIds($table, [(int)$pair['source_id']]);
-      $dst = $this->mergeEntityIds($table, [(int)$pair['target_id']]);
-      foreach ($src as $srcId) foreach ($dst as $dstId) if ($srcId !== $dstId) $pairs[$srcId . ':' . $dstId] = [$srcId, $dstId];
-    }
-    // أو نفس هوية المقر/المبنى/الاسم بعد نقل المقر
-    $sourceRoot = trim((string)($plan['source']->name_ar ?? ''));
-    $targetRoot = trim((string)($plan['target']->name_ar ?? ''));
-    if ((int)($plan['source']->parent_id ?? 0) === 0 && $sourceRoot !== '' && $targetRoot !== '') {
-      $srcRows = $this->mergeRows("SELECT * FROM " . $this->mergeIdent($table) . " WHERE campus = :campus", [':campus' => $sourceRoot]);
-      foreach ($srcRows as $srcRow) {
-        $sql = "SELECT id FROM " . $this->mergeIdent($table) . " WHERE campus = :campus AND name = :name";
-        $binds = [':campus' => $targetRoot, ':name' => (string)$srcRow->name];
-        if ($table === 'classrooms') {
-          $sql .= " AND building = :building";
-          $binds[':building'] = (string)($srcRow->building ?? '');
-        }
-        foreach ($this->mergeRows($sql, $binds) as $dstRow) {
-          if ((int)$srcRow->id !== (int)$dstRow->id) {
-            $pairs[(int)$srcRow->id . ':' . (int)$dstRow->id] = [(int)$srcRow->id, (int)$dstRow->id];
-          }
-        }
+    $buildingMerge = (string)($plan['source']->type ?? '') === 'Building'
+      && (string)($plan['target']->type ?? '') === 'Building';
+    $normType = fn($r) => in_array((string)($r->place_type ?? ''), ['warehouse', 'office'], true)
+      ? (string)$r->place_type : 'classroom';
+    foreach ($sourceEntityIds as $entityId) {
+      $entity = $this->mergeRows("SELECT * FROM " . $this->mergeIdent($table)
+        . " WHERE id = :id LIMIT 1", [':id' => (int)$entityId])[0] ?? null;
+      if (!$entity) continue;
+      $desiredCampus = !empty($entity->location_id)
+        ? $this->mergeFinalRootName($plan, (int)$entity->location_id)
+        : trim((string)($plan['target']->name_ar ?? ''));
+      if ($desiredCampus === '') continue;
+      $sql = "SELECT * FROM " . $this->mergeIdent($table)
+        . " WHERE campus = :campus AND name = :name AND id <> :id";
+      $binds = [':campus' => $desiredCampus, ':name' => (string)$entity->name,
+                ':id' => (int)$entityId];
+      if ($table === 'classrooms') {
+        $desiredBuilding = $buildingMerge && in_array((int)$entityId, $sourceEntityIds, true)
+          ? trim((string)($plan['target']->name_ar ?? ''))
+          : (string)($entity->building ?? '');
+        $sql .= " AND building = :building";
+        $binds[':building'] = $desiredBuilding;
+      }
+      foreach ($this->mergeRows($sql . " ORDER BY id ASC", $binds) as $dstRow) {
+        if ($table === 'classrooms' && $normType($entity) !== $normType($dstRow)) continue;
+        $pairs[(int)$entityId . ':' . (int)$dstRow->id] = [(int)$entityId, (int)$dstRow->id];
+        break; // التنفيذ يدمج بأول مكرر بس
       }
     }
-    // قاعة ما تندمج مع مستودع/مكتب ولو تشابه الاسم والمبنى
-    if ($table === 'classrooms' && $pairs) {
-      $types = [];
-      foreach ($this->mergeRows("SELECT id, place_type FROM classrooms") as $r) {
-        $types[(int)$r->id] = in_array((string)($r->place_type ?? ''), ['warehouse', 'office'], true)
-          ? (string)$r->place_type : 'classroom';
-      }
-      $pairs = array_filter($pairs, fn($pair) =>
-        ($types[$pair[0]] ?? 'classroom') === ($types[$pair[1]] ?? 'classroom'));
+    // نفس موقع الهدف النهائي بعد دمج ابن مكرر: المتأثر يندمج بالباقي،
+    // وكيانات الهدف القائمة أصلاً ما تندمج ببعضها برا المعاينة
+    $finalLocIds = array_values(array_unique(array_map(
+      fn($id) => (int)($plan['mapping'][$id] ?? $id), $plan['source_subtree']
+    )));
+    $groups = [];
+    foreach ($this->mergeRows("SELECT * FROM " . $this->mergeIdent($table)
+        . " WHERE location_id IN (" . $this->mergeIdList($finalLocIds) . ") ORDER BY id ASC") as $row) {
+      $key = (int)$row->location_id . ($table === 'classrooms' ? ':' . $normType($row) : '');
+      $groups[$key][] = $row;
     }
+    foreach ($groups as $rows) {
+      if (count($rows) < 2) continue;
+      $keeper = $rows[0];
+      foreach ($rows as $row) {
+        if (!in_array((int)$row->id, $sourceEntityIds, true)) { $keeper = $row; break; }
+      }
+      foreach ($rows as $row) {
+        if ((int)$row->id === (int)$keeper->id) continue;
+        if (!in_array((int)$row->id, $sourceEntityIds, true)) continue;
+        $pairs[(int)$row->id . ':' . (int)$keeper->id] = [(int)$row->id, (int)$keeper->id];
+      }
+    }
+    $pairs = array_values($pairs);
+    usort($pairs, fn($a, $b) => $a <=> $b);
     $conflicts = 0;
     if ($pairs && $this->mergeTableExists('bookings')) {
       foreach ($pairs as [$srcId, $dstId]) {
@@ -950,8 +1059,7 @@ public function getSpareStocksByLocation($locationId)
         if ($table === 'classrooms') {
           $row = $this->mergeRows("SELECT place_type FROM classrooms WHERE id = :id LIMIT 1",
             [':id' => $srcId])[0] ?? null;
-          $pairType = in_array((string)($row->place_type ?? ''), ['warehouse', 'office'], true)
-            ? (string)$row->place_type : 'classroom';
+          $pairType = $row ? $normType($row) : 'classroom';
         }
         $conflicts += $this->mergeCount("SELECT COUNT(*) AS cnt FROM bookings a
           JOIN bookings b ON b.place_type = a.place_type AND b.booking_date = a.booking_date
@@ -960,9 +1068,162 @@ public function getSpareStocksByLocation($locationId)
           WHERE a.place_type = '{$pairType}' AND a.place_id = {$srcId} AND b.place_id = {$dstId}");
       }
     }
-    return ['count' => count($pairs), 'booking_conflicts' => $conflicts];
+    return ['count' => count($pairs), 'booking_conflicts' => $conflicts, 'pairs' => $pairs];
   }
 
+  /** اسم مقر عقدة بالشجرة الأصلية قبل الدمج */
+  private function mergeOriginalRootName(array $plan, int $locationId): string
+  {
+    $byId = $plan['tree']['by_id'];
+    $current = $locationId;
+    $guard = 0;
+    while ($guard++ < 100 && isset($byId[$current])) {
+      $parent = (int)($byId[$current]->parent_id ?? 0);
+      if ($parent <= 0) return trim((string)($byId[$current]->name_ar ?? ''));
+      $current = $parent;
+    }
+    return '';
+  }
+
+  /**
+   * روابط استيراد محفوظة وجهتها مقر/مبنى بيندمج: خطتها بالمعاينة
+   * (قديم ← جديد) وتنفيذها بنفس المعاملة، حتى ملف بنفس النمط ما
+   * يرجع ينشئ المقر/المبنى المحذوف. مفتاح المجموعة (هوية الملف
+   * الأصلية) ما يتغير.
+   */
+  private function mergeImportMappingPlan(array $plan): array
+  {
+    if (!$this->mergeTableExists('import_mappings')) return [];
+    $sourceIsRoot = (int)($plan['source']->parent_id ?? 0) === 0;
+    $sourceCampus = trim((string)($plan['source']->name_ar ?? ''));
+    $finalCampus = $this->mergeFinalRootName($plan, (int)$plan['target']->id);
+    $buildingRenames = [];
+    foreach ($plan['pairs'] as $pair) {
+      $src = $plan['tree']['by_id'][(int)$pair['source_id']] ?? null;
+      $dst = $plan['tree']['by_id'][(int)$pair['target_id']] ?? null;
+      if (!$src || !$dst || (string)($src->type ?? '') !== 'Building') continue;
+      $buildingRenames[] = [
+        'from_key' => self::buildingKey((string)($src->name_ar ?? '')),
+        'from_campus' => $this->mergeOriginalRootName($plan, (int)$pair['source_id']),
+        'to_building' => trim((string)($dst->name_ar ?? '')),
+        'to_campus' => $this->mergeFinalRootName($plan, (int)$pair['target_id']),
+      ];
+    }
+    if (!$sourceIsRoot && $buildingRenames === []) return [];
+    $out = [];
+    foreach ($this->mergeRows("SELECT * FROM import_mappings ORDER BY id ASC") as $row) {
+      $campus = trim((string)($row->campus ?? ''));
+      $building = trim((string)($row->building ?? ''));
+      $newCampus = $campus;
+      $newBuilding = $building;
+      if ($sourceIsRoot && $campus === $sourceCampus && $finalCampus !== '') {
+        $newCampus = $finalCampus;
+      }
+      foreach ($buildingRenames as $rename) {
+        if ($building === '' || $rename['from_key'] === ''
+            || self::buildingKey($building) !== $rename['from_key']) continue;
+        // يطابق بس لو مقر الربط هو مقر المبنى المصدر، أو تغيّر له
+        // بقاعدة دمج المقر فوق — مبنى بنفس الاسم بمقر ثانٍ ما ينلمس
+        $campusMatches = $campus === $rename['from_campus']
+          || ($sourceIsRoot && $campus === $sourceCampus && $newCampus === $rename['to_campus']);
+        if (!$campusMatches) continue;
+        $newBuilding = $rename['to_building'];
+        if ($rename['to_campus'] !== '') $newCampus = $rename['to_campus'];
+      }
+      if ($newCampus === $campus && $newBuilding === $building) continue;
+      $out[] = [
+        'id' => (int)$row->id,
+        'pattern_key' => (string)($row->pattern_key ?? ''),
+        'group_key' => (string)($row->group_key ?? ''),
+        'campus' => $campus,
+        'building' => $building,
+        'default_action' => (string)($row->default_action ?? ''),
+        'new_campus' => $newCampus,
+        'new_building' => $newBuilding,
+      ];
+    }
+    return $out;
+  }
+
+  /**
+   * توسيع نطاق صامت ما يمشي: نطاق على شجرة المصدر ينتقل لعقدة
+   * الهدف، فيشمل فروع الهدف القائمة أصلاً. نعدّ الهويات المتأثرة
+   * للمعاينة والبصمة، والتأكيد يطلب إقراراً صريحاً بالمتحكم.
+   */
+  private function mergeScopeWidening(array $plan): array
+  {
+    $identities = [];
+    $users = [];
+    $roles = [];
+    $idList = $this->mergeIdList($plan['source_subtree']);
+    if ($this->mergeTableExists('role_location_scopes')) {
+      foreach ($this->mergeRows("SELECT role_slug, location_id FROM role_location_scopes
+                                  WHERE location_id IN ({$idList}) ORDER BY role_slug, location_id") as $row) {
+        $slug = trim((string)($row->role_slug ?? ''));
+        if ($slug === '') continue;
+        $identities[] = ['role_scope', $slug, (int)$row->location_id,
+                         (int)($plan['mapping'][(int)$row->location_id] ?? 0)];
+        $roles[$slug] = true;
+      }
+    }
+    if ($this->mergeTableExists('locations_permissions')) {
+      foreach ($this->mergeRows("SELECT * FROM locations_permissions
+                                  WHERE location_id IN ({$idList}) ORDER BY id ASC") as $row) {
+        $userId = (int)($row->user_id ?? 0);
+        $role = trim((string)($row->role ?? ''));
+        if ($userId <= 0 && $role === '') continue;
+        $identities[] = ['location_perm', $userId, $role, (int)$row->location_id,
+                         (int)($plan['mapping'][(int)$row->location_id] ?? 0),
+                         (int)($row->can_manage ?? 0), (int)($row->can_add_children ?? 0),
+                         (int)($row->can_edit ?? 0), (int)($row->can_delete ?? 0)];
+        if ($userId > 0) $users[$userId] = true;
+        if ($role !== '') $roles[$role] = true;
+      }
+    }
+    // التوسيع فعلي بس لو الهدف عنده فروع قائمة برا شجرة المصدر
+    $targetHasOwn = array_diff($plan['target_subtree'], $plan['source_subtree']) !== [];
+    if (!$targetHasOwn) {
+      return ['users' => 0, 'roles' => 0, 'identities' => $identities];
+    }
+    return ['users' => count($users), 'roles' => count($roles), 'identities' => $identities];
+  }
+
+  /** هل الدمج يمس مستودعات/مكاتب؟ لفرض صلاحيتها فوق صلاحية المواقع */
+  public function mergeInvolvesWarehousesOffices(int $sourceId, int $targetId): bool
+  {
+    try {
+      $plan = $this->buildMergePlan($sourceId, $targetId);
+    } catch (Throwable $e) {
+      return false;
+    }
+    $subtreeIds = array_merge($plan['source_subtree'], $plan['target_subtree']);
+    foreach ($subtreeIds as $locId) {
+      $type = trim((string)($plan['tree']['by_id'][$locId]->type ?? ''));
+      if (in_array($type, ['Warehouse', 'Office'], true)) return true;
+    }
+    if (!$this->mergeTableExists('classrooms')
+        || !$this->mergeColumnExists('classrooms', 'place_type')) {
+      return false;
+    }
+    $count = $this->mergeCount("SELECT COUNT(*) AS cnt FROM classrooms
+      WHERE place_type IN ('warehouse', 'office')
+        AND location_id IN (" . $this->mergeIdList($subtreeIds) . ")");
+    if ($count > 0) return true;
+    // كيانات مقر المصدر/الهدف برا الشجرة تندمج بالهوية أيضاً
+    $campuses = array_values(array_unique(array_filter([
+      trim((string)($plan['source']->name_ar ?? '')),
+      trim((string)($plan['target']->name_ar ?? '')),
+    ])));
+    if ($campuses && $this->mergeColumnExists('classrooms', 'campus')) {
+      foreach ($campuses as $campus) {
+        $rows = $this->mergeRows("SELECT COUNT(*) AS cnt FROM classrooms
+          WHERE place_type IN ('warehouse', 'office') AND campus = :campus",
+          [':campus' => $campus]);
+        if ((int)($rows[0]->cnt ?? 0) > 0) return true;
+      }
+    }
+    return false;
+  }
 
   private function mergeLocationPermissions(int $sourceId, int $targetId): void
   {
@@ -1354,7 +1615,9 @@ public function getSpareStocksByLocation($locationId)
     return trim((string)($plan['target']->name_ar ?? ''));
   }
 
-  private function alignMergedEntities(array $plan, array $affectedLabIds, array $affectedRoomIds): array
+  private function alignMergedEntities(
+    array $plan, array $affectedLabIds, array $affectedRoomIds, array $allowedPairs = []
+  ): array
   {
     $stats = ['merged_labs' => 0, 'merged_classrooms' => 0];
     $source = $plan['source'];
@@ -1363,6 +1626,15 @@ public function getSpareStocksByLocation($locationId)
     $sourceName = trim((string)($source->name_ar ?? ''));
     $buildingMerge = (string)($source->type ?? '') === 'Building'
       && (string)($target->type ?? '') === 'Building';
+    // ما يندمج إلا زوج ظهر بالمعاينة وبصمتها، مهما ظهر مكرر جديد
+    $allowed = ['labs' => [], 'classrooms' => []];
+    foreach ($allowed as $tbl => $_) {
+      foreach (($allowedPairs[$tbl] ?? []) as $pair) {
+        $allowed[$tbl][(int)$pair[0] . ':' . (int)$pair[1]] = true;
+      }
+    }
+    $pairAllowed = fn(string $tbl, int $src, int $dst): bool =>
+      isset($allowed[$tbl][$src . ':' . $dst]);
 
     if ($this->mergeTableExists('labs')) {
       $ids = $affectedLabIds;
@@ -1378,11 +1650,13 @@ public function getSpareStocksByLocation($locationId)
           ? $this->mergeFinalRootName($plan, (int)$lab->location_id)
           : trim((string)($target->name_ar ?? ''));
         if ($desiredCampus === '') continue;
-        $duplicate = $this->mergeRows("SELECT * FROM labs WHERE campus = :campus AND name = :name AND id <> :id LIMIT 1",
+        $duplicate = $this->mergeRows("SELECT * FROM labs WHERE campus = :campus AND name = :name AND id <> :id ORDER BY id ASC LIMIT 1",
           [':campus' => $desiredCampus, ':name' => (string)$lab->name, ':id' => $labId])[0] ?? null;
-        if ($duplicate) {
+        if ($duplicate && $pairAllowed('labs', (int)$labId, (int)$duplicate->id)) {
           $this->mergeLabEntity($labId, (int)$duplicate->id);
           $stats['merged_labs']++;
+        } elseif ($duplicate) {
+          throw new InvalidArgumentException('stale_preview');
         } elseif ((string)$lab->campus !== $desiredCampus) {
           $this->mergeExec("UPDATE labs SET campus = :campus WHERE id = :id",
             [':campus' => $desiredCampus, ':id' => $labId]);
@@ -1406,6 +1680,10 @@ public function getSpareStocksByLocation($locationId)
         }
         foreach ($labs as $lab) {
           if ((int)$lab->id === (int)$keeper->id) continue;
+          if (!$pairAllowed('labs', (int)$lab->id, (int)$keeper->id)) continue;
+          $exists = $this->mergeRows("SELECT id FROM labs WHERE id = :id LIMIT 1",
+            [':id' => (int)$lab->id]);
+          if (!$exists) continue;
           $this->mergeLabEntity((int)$lab->id, (int)$keeper->id);
           $stats['merged_labs']++;
         }
@@ -1437,11 +1715,14 @@ public function getSpareStocksByLocation($locationId)
             ? (string)$room->place_type : 'classroom';
         }
         $duplicate = $this->mergeRows("SELECT * FROM classrooms
-          WHERE campus = :campus AND building = :building AND name = :name AND id <> :id{$typeCond} LIMIT 1",
+          WHERE campus = :campus AND building = :building AND name = :name AND id <> :id{$typeCond}
+          ORDER BY id ASC LIMIT 1",
           $dupBinds)[0] ?? null;
-        if ($duplicate) {
+        if ($duplicate && $pairAllowed('classrooms', (int)$roomId, (int)$duplicate->id)) {
           $this->mergeClassroomEntity($roomId, (int)$duplicate->id);
           $stats['merged_classrooms']++;
+        } elseif ($duplicate) {
+          throw new InvalidArgumentException('stale_preview');
         } elseif ((string)$room->campus !== $desiredCampus || (string)($room->building ?? '') !== $desiredBuilding) {
           $this->mergeExec("UPDATE classrooms SET campus = :campus, building = :building WHERE id = :id",
             [':campus' => $desiredCampus, ':building' => $desiredBuilding, ':id' => $roomId]);
@@ -1466,6 +1747,10 @@ public function getSpareStocksByLocation($locationId)
         }
         foreach ($rooms as $room) {
           if ((int)$room->id === (int)$keeper->id) continue;
+          if (!$pairAllowed('classrooms', (int)$room->id, (int)$keeper->id)) continue;
+          $exists = $this->mergeRows("SELECT id FROM classrooms WHERE id = :id LIMIT 1",
+            [':id' => (int)$room->id]);
+          if (!$exists) continue;
           $this->mergeClassroomEntity((int)$room->id, (int)$keeper->id);
           $stats['merged_classrooms']++;
         }
@@ -1513,29 +1798,39 @@ public function getSpareStocksByLocation($locationId)
 
   public function mergeLocations(int $sourceId, int $targetId, ?int $userId = null, string $expectedFingerprint = ''): array
   {
-    $preview = $this->mergePreview($sourceId, $targetId);
-    if ($expectedFingerprint !== '' && !hash_equals($preview['fingerprint'], $expectedFingerprint)) {
+    // بلا بصمة معاينة ما فيه دمج: تأكيد مباشر كان يتجاوز المعاينة كلها
+    if (trim($expectedFingerprint) === '') {
       throw new InvalidArgumentException('stale_preview');
     }
     $this->db->beginTransaction();
     try {
       $tree = $this->mergeTree(true);
-      $plan = $this->buildMergePlan($sourceId, $targetId, $tree);
-      // بصمة الشجرة داخل القفل: لو تغيّرت بعد المعاينة وقّف
-      $lockedPreviewCounts = $preview['counts'];
-      $treeFingerprint = [];
-      foreach ($tree['by_id'] as $id => $row) {
-        $treeFingerprint[] = [$id, (int)($row->parent_id ?? 0), (string)($row->name_ar ?? ''), (string)($row->type ?? '')];
-      }
-      $lockedFingerprint = hash('sha256', json_encode(
-        [$sourceId, $targetId, $treeFingerprint, $lockedPreviewCounts], JSON_UNESCAPED_UNICODE
-      ));
-      if ($expectedFingerprint !== '' && !hash_equals($lockedFingerprint, $expectedFingerprint)) {
+      // إعادة حساب المعاينة كاملة داخل القفل وبنفس الشجرة المقفلة:
+      // أي تغيير بالكيانات/الأزواج/النطاقات/روابط الاستيراد بعد
+      // المعاينة يغيّر البصمة ويوقف الدمج بدل ما يندمج برا المعاينة
+      $preview = $this->mergePreview($sourceId, $targetId, $tree);
+      if (!hash_equals($preview['fingerprint'], $expectedFingerprint)) {
         throw new InvalidArgumentException('stale_preview');
       }
-
-      $affectedLabIds = $this->mergeEntityIds('labs', $plan['source_subtree']);
-      $affectedRoomIds = $this->mergeEntityIds('classrooms', $plan['source_subtree']);
+      $plan = $this->buildMergePlan($sourceId, $targetId, $tree);
+      $affectedLabIds = $preview['affected_lab_ids'];
+      $affectedRoomIds = $preview['affected_room_ids'];
+      // قفل صفوف الكيانات المتأثرة والمكررة الهدف بترتيب ثابت:
+      // حجز/حذف/تبديل نوع بنفس اللحظة ينتظر، فما يبقى رابط يتيم
+      foreach (['labs' => $affectedLabIds, 'classrooms' => $affectedRoomIds] as $tbl => $entityIds) {
+        if (!$this->mergeTableExists($tbl)) continue;
+        $lockIds = $entityIds;
+        foreach (($preview['duplicate_pairs'][$tbl] ?? []) as $pair) {
+          $lockIds[] = (int)$pair[0];
+          $lockIds[] = (int)$pair[1];
+        }
+        $lockIds = array_values(array_unique(array_map('intval', $lockIds)));
+        sort($lockIds);
+        if ($lockIds) {
+          $this->mergeRows("SELECT id FROM " . $this->mergeIdent($tbl)
+            . " WHERE id IN (" . $this->mergeIdList($lockIds) . ") ORDER BY id ASC FOR UPDATE");
+        }
+      }
 
       // 1) صلاحيات ونطاقات، ثم كل مراجع location_id بالمخطط الفعلي
       foreach ($plan['pairs'] as $pair) {
@@ -1574,7 +1869,15 @@ public function getSpareStocksByLocation($locationId)
       }
 
       // 3) وحّد هوية المعامل/القاعات حتى المزامنة ما ترجع تنشئ المصدر
-      $entityStats = $this->alignMergedEntities($plan, $affectedLabIds, $affectedRoomIds);
+      $entityStats = $this->alignMergedEntities(
+        $plan, $affectedLabIds, $affectedRoomIds, $preview['duplicate_pairs']);
+      foreach ($preview['import_mappings'] as $mapping) {
+        $this->mergeExec("UPDATE import_mappings SET campus = :campus, building = :building
+                          WHERE id = :id AND campus = :old_campus AND building = :old_building",
+          [':campus' => $mapping['new_campus'], ':building' => $mapping['new_building'],
+           ':id' => (int)$mapping['id'], ':old_campus' => $mapping['campus'],
+           ':old_building' => $mapping['building']]);
+      }
 
       // 4) احذف عقد المصدر المكررة من الأعمق للأعلى
       $deletePairs = $plan['pairs'];

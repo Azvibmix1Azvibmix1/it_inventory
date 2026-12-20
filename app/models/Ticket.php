@@ -396,6 +396,70 @@ class Ticket
     }
 
     /**
+     * تطبيع نوع مكان مخزّن/مرسل لصيغته الرسمية. القاعات والمستودعات
+     * والمكاتب صفوف بنفس جدول classrooms، فإعادة تصنيف مكان (قاعة 9
+     * صارت مستودعاً مثلاً) قد تترك صف الربط بالنوع القديم؛ النوع
+     * الفعلي يؤخذ من صف المكان نفسه، وصف الربط يتصلّح عند التعليم.
+     * 'warehouses_offices' ترجع كما هي: عائلة بلا نوع محدد بعد.
+     */
+    private static function normalizeTicketPlaceType($type): ?string
+    {
+        $key = strtolower(trim((string)$type));
+        $map = [
+            'lab' => 'lab', 'labs' => 'lab',
+            'classroom' => 'classroom', 'classrooms' => 'classroom',
+            'room' => 'classroom',
+            'warehouse' => 'warehouse', 'warehouses' => 'warehouse',
+            'office' => 'office', 'offices' => 'office',
+            'warehouses_offices' => 'warehouses_offices',
+            'warehouse_office' => 'warehouses_offices',
+        ];
+        return $map[$key] ?? null;
+    }
+
+    /** نوع صف classrooms الفعلي الحالي، أو null إن غاب الصف/العمود */
+    private function actualClassroomPlaceType(int $placeId): ?string
+    {
+        if ($placeId <= 0 || !self::$hasClassroomsTable
+            || !$this->columnExists('classrooms', 'place_type')) {
+            return null;
+        }
+        try {
+            $this->db->query("SELECT place_type FROM classrooms WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', $placeId);
+            $row = $this->db->single();
+            $type = self::normalizeTicketPlaceType($row->place_type ?? '');
+            return in_array($type, ['classroom', 'warehouse', 'office'], true) ? $type : null;
+        } catch (Throwable $e) {
+            error_log('[Ticket::actualClassroomPlaceType] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * جدول الربط جاهز؟ علم الجلسة المخزّن قد يقول «لا» من فحص قديم
+     * قبل إنشاء الجدول، فالزر كان يفشل بصمت رغم عرض المكان من
+     * العمود القديم. نعيد محاولة الإنشاء مرة عند التعليم نفسه.
+     */
+    private function ensureTicketPlacesAvailable(): bool
+    {
+        if (self::$hasTicketPlacesTable) return true;
+        try {
+            $this->ensureTicketPlacesTable();
+        } catch (Throwable $e) {
+            error_log('[Ticket::ensureTicketPlacesAvailable] ' . $e->getMessage());
+            return false;
+        }
+        if (self::$hasTicketPlacesTable
+            && session_status() === PHP_SESSION_ACTIVE
+            && isset($_SESSION['_ticket_place_schema_v2']['flags'])
+            && is_array($_SESSION['_ticket_place_schema_v2']['flags'])) {
+            $_SESSION['_ticket_place_schema_v2']['flags']['places'] = true;
+        }
+        return self::$hasTicketPlacesTable;
+    }
+
+    /**
      * أماكن مجموعة تذاكر دفعة واحدة: [ticket_id => [place,...]]
      * كل مكان: junction_id, place_type, place_id, status, name, campus, building, location_id, label
      */
@@ -409,24 +473,27 @@ class Ticket
             $placeholders[] = ':tp_tid' . $i;
             $binds[':tp_tid' . $i] = $id;
         }
-        $labJoin = self::$hasLabsTable ? " LEFT JOIN labs lb ON tp.place_type = 'lab' AND lb.id = tp.place_id" : '';
-        // القاعات والمستودعات والمكاتب بنفس الجدول، وكل نوع باسمه المستعار
-        // مع مطابقة نوع الصف نفسه حتى لا يُعرض مستودع كقاعة لو تغيّر نوعه
+        $labJoin = self::$hasLabsTable
+            ? " LEFT JOIN labs lb ON tp.place_type IN ('lab', 'labs') AND lb.id = tp.place_id" : '';
+        // القاعات والمستودعات والمكاتب بنفس الجدول وبنفس فضاء
+        // المعرفات: الربط بالمعرف فقط بدون شرط نوع الصف، لأن مكاناً
+        // أعيد تصنيفه (قاعة ← مستودع/مكتب) قد يبقى صف ربطه بالنوع
+        // القديم، وشرط النوع كان يخفي اسمه ويكسر زر «علّمه إنه خلص».
+        // النوع المعروض/المرسل هو نوع الصف الفعلي الحالي تحت.
         $hasPlaceTypeCol = self::$hasClassroomsTable && $this->columnExists('classrooms', 'place_type');
-        $roomJoin = self::$hasClassroomsTable ? " LEFT JOIN classrooms cr ON tp.place_type = 'classroom' AND cr.id = tp.place_id"
-            . ($hasPlaceTypeCol ? " AND cr.place_type = 'classroom'" : '') : '';
-        $woJoin = self::$hasClassroomsTable ? " LEFT JOIN classrooms wo ON tp.place_type IN ('warehouse', 'office') AND wo.id = tp.place_id"
-            . ($hasPlaceTypeCol ? " AND wo.place_type = tp.place_type" : '') : '';
+        $roomJoin = self::$hasClassroomsTable
+            ? " LEFT JOIN classrooms cr ON tp.place_type NOT IN ('lab', 'labs') AND cr.id = tp.place_id" : '';
         $labLoc = (self::$hasLabsTable && $this->columnExists('labs', 'location_id')) ? "lb.location_id AS lab_location_id," : "NULL AS lab_location_id,";
         $roomLoc = (self::$hasClassroomsTable && $this->columnExists('classrooms', 'location_id')) ? "cr.location_id AS classroom_location_id," : "NULL AS classroom_location_id,";
-        $woLoc = (self::$hasClassroomsTable && $this->columnExists('classrooms', 'location_id')) ? "wo.location_id AS wo_location_id" : "NULL AS wo_location_id";
         $labCols = self::$hasLabsTable ? "lb.name AS lab_name, lb.campus AS lab_campus, {$labLoc}" : "NULL AS lab_name, NULL AS lab_campus, NULL AS lab_location_id,";
-        $roomCols = self::$hasClassroomsTable ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc}" : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id,";
-        $woCols = self::$hasClassroomsTable ? "wo.name AS wo_name, wo.campus AS wo_campus, wo.building AS wo_building, {$woLoc}" : "NULL AS wo_name, NULL AS wo_campus, NULL AS wo_building, NULL AS wo_location_id";
+        $roomTypeCol = $hasPlaceTypeCol ? "cr.place_type AS classroom_actual_type" : "NULL AS classroom_actual_type";
+        $roomCols = self::$hasClassroomsTable
+            ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc} {$roomTypeCol}"
+            : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id, NULL AS classroom_actual_type";
         try {
             $this->db->query("SELECT tp.id AS junction_id, tp.ticket_id, tp.place_type, tp.place_id, tp.status,
-                                     {$labCols} {$roomCols} {$woCols}
-                              FROM ticket_places tp {$labJoin} {$roomJoin} {$woJoin}
+                                     {$labCols} {$roomCols}
+                              FROM ticket_places tp {$labJoin} {$roomJoin}
                               WHERE tp.ticket_id IN (" . implode(',', $placeholders) . ")
                               ORDER BY tp.ticket_id ASC, (tp.place_type = 'classroom') ASC, tp.id ASC");
             foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -436,21 +503,29 @@ class Ticket
             return [];
         }
         $map = [];
+        $seenAt = [];
         foreach ($rows as $r) {
-            $isLab = ($r->place_type ?? '') === 'lab';
-            $isWo = in_array(($r->place_type ?? ''), ['warehouse', 'office'], true);
-            $name = $isLab ? (string)($r->lab_name ?? '') : ($isWo ? (string)($r->wo_name ?? '') : (string)($r->classroom_name ?? ''));
-            $campus = $isLab ? (string)($r->lab_campus ?? '') : ($isWo ? (string)($r->wo_campus ?? '') : (string)($r->classroom_campus ?? ''));
-            $building = $isLab ? '' : ($isWo ? (string)($r->wo_building ?? '') : (string)($r->classroom_building ?? ''));
+            $storedType = self::normalizeTicketPlaceType($r->place_type ?? '');
+            $isLab = $storedType === 'lab';
+            // النوع الفعلي من صف المكان يغلب نوع الربط القديم، فمكان
+            // أعيد تصنيفه يطلع بمجموعته الصحيحة وبزر يطابق الخادم
+            $actualType = self::normalizeTicketPlaceType($r->classroom_actual_type ?? '');
+            $placeType = $isLab ? 'lab'
+                : (in_array($actualType, ['classroom', 'warehouse', 'office'], true) ? $actualType
+                    : (in_array($storedType, ['classroom', 'warehouse', 'office'], true) ? $storedType
+                        : 'classroom'));
+            $name = $isLab ? (string)($r->lab_name ?? '') : (string)($r->classroom_name ?? '');
+            $campus = $isLab ? (string)($r->lab_campus ?? '') : (string)($r->classroom_campus ?? '');
+            $building = $isLab ? '' : (string)($r->classroom_building ?? '');
             if ($name === '') $name = '#' . (int)$r->place_id;
             $label = trim($campus) !== '' ? trim($campus) . ' - ' : '';
             if (trim($building) !== '') $label .= trim($building) . ' - ';
             $label .= trim($name);
-            $locRaw = $isLab ? ($r->lab_location_id ?? null) : ($isWo ? ($r->wo_location_id ?? null) : ($r->classroom_location_id ?? null));
-            $map[(int)$r->ticket_id][] = (object)[
+            $locRaw = $isLab ? ($r->lab_location_id ?? null) : ($r->classroom_location_id ?? null);
+            $place = (object)[
                 'junction_id' => (int)$r->junction_id,
                 'ticket_id' => (int)$r->ticket_id,
-                'place_type' => (string)$r->place_type,
+                'place_type' => $placeType,
                 'place_id' => (int)$r->place_id,
                 'status' => (($r->status ?? '') === 'done') ? 'done' : 'pending',
                 'name' => $name,
@@ -459,6 +534,21 @@ class Ticket
                 'location_id' => ($locRaw !== null && (int)$locRaw > 0) ? (int)$locRaw : null,
                 'label' => $label,
             ];
+            // نفس المكان الفيزيائي قد له صفا ربط بنوعين (قبل/بعد إعادة
+            // التصنيف): يطلع مرة وحدة، و«خلص» بأي صف تعني خلص،
+            // والتعليم تحت يوحّد الصفوف بصف واحد بالنوع الفعلي
+            $dedupeKey = (int)$r->ticket_id . ':' . ($isLab ? 'lab' : 'room')
+                . ':' . (int)$r->place_id;
+            if (isset($seenAt[$dedupeKey])) {
+                $kept = $map[(int)$r->ticket_id][$seenAt[$dedupeKey]];
+                if ($place->status === 'done') $kept->status = 'done';
+                if ($storedType === $placeType && $kept->junction_id !== $place->junction_id) {
+                    $kept->junction_id = $place->junction_id;
+                }
+                continue;
+            }
+            $seenAt[$dedupeKey] = count($map[(int)$r->ticket_id] ?? []);
+            $map[(int)$r->ticket_id][] = $place;
         }
         return $map;
     }
@@ -483,7 +573,13 @@ class Ticket
                     $label = trim((string)($t->classroom_campus ?? '')) !== '' ? trim((string)$t->classroom_campus) . ' - ' : '';
                     if (trim((string)($t->classroom_building ?? '')) !== '') $label .= trim((string)$t->classroom_building) . ' - ';
                     $label .= trim((string)($t->classroom_name ?? ('#' . (int)$t->classroom_id)));
-                    $places[] = (object)['junction_id' => null, 'ticket_id' => (int)$t->id, 'place_type' => 'classroom',
+                    // العمود القديم قد يشير لمكان أعيد تصنيفه مستودعاً/مكتباً:
+                    // نوعه الفعلي هو المعروض والمرسل، لا «قاعة» ثابتة
+                    $legacyType = self::normalizeTicketPlaceType($t->classroom_place_type ?? '');
+                    if (!in_array($legacyType, ['classroom', 'warehouse', 'office'], true)) {
+                        $legacyType = 'classroom';
+                    }
+                    $places[] = (object)['junction_id' => null, 'ticket_id' => (int)$t->id, 'place_type' => $legacyType,
                         'place_id' => (int)$t->classroom_id, 'status' => 'pending', 'name' => (string)($t->classroom_name ?? ''),
                         'campus' => (string)($t->classroom_campus ?? ''), 'building' => (string)($t->classroom_building ?? ''),
                         'location_id' => !empty($t->classroom_location_id) ? (int)$t->classroom_location_id : null, 'label' => $label];
@@ -503,44 +599,200 @@ class Ticket
     }
 
     /**
-     * تعليم مكان في تذكرة كمنجز/قيد الانتظار. يرجع صف المكان بعد التحديث أو null
-     * إن لم يكن المكان مرتبطاً بالتذكرة أصلاً (ربط أو عمود قديم).
+     * تعليم مكان في تذكرة كمنجز/قيد الانتظار (والتراجع نفس الطريق
+     * بحالة pending). يرجع صف المكان بعد التحديث أو null إن لم يكن
+     * المكان مرتبطاً بالتذكرة أصلاً (ربط أو عمود قديم).
+     *
+     * المطابقة لا تعتمد على تطابق النوع المرسل مع نوع صف الربط:
+     * مكان أعيد تصنيفه (قاعة 9 بمبنى 8 صارت مستودعاً/مكتباً/معملاً
+     * بمسار ما نقل الروابط) قد يبقى ربطه بالنوع القديم، فالتحديث
+     * بشرط النوع كان يطابق صفر صف ويرجع «مو مربوط» والزر ما يشتغل.
+     * هنا نطابق بمعرّف صف الربط إن وصل، أو بأي نوع من عائلة المكان
+     * نفسها (قاعة/مستودع/مكتب بجدول واحد)، ثم نوحّد الصفوف بصف
+     * واحد بالنوع الفعلي الحالي والحالة المطلوبة.
      */
-    public function setPlaceStatus(int $ticketId, string $placeType, int $placeId, string $status)
+    public function setPlaceStatus(int $ticketId, string $placeType, int $placeId, string $status, int $junctionId = 0)
     {
-        if (!self::$hasTicketPlacesTable || $ticketId <= 0 || $placeId <= 0) return null;
-        if (!in_array($placeType, ['lab', 'classroom', 'warehouse', 'office'], true)) return null;
+        if ($ticketId <= 0 || ($placeId <= 0 && $junctionId <= 0)) return null;
+        $postedType = self::normalizeTicketPlaceType($placeType);
+        if ($postedType === null && $junctionId <= 0) return null;
         $status = $status === 'done' ? 'done' : 'pending';
+        if (!$this->ensureTicketPlacesAvailable()) return null;
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
         try {
-            // إن كان الارتباط بالعمود القديم فقط (ترحيل لم يصل)، أنشئ صف الربط أولاً
-            // المستودع/المكتب بلا عمود قديم: classroom_id يبقى NULL لهما
-            $legacyCol = $placeType === 'lab' ? 'lab_id' : 'classroom_id';
-            $hasLegacy = $placeType === 'lab' ? self::$hasLabColumn
-                : ($placeType === 'classroom' ? self::$hasClassroomColumn : false);
-            if ($hasLegacy) {
-                $this->db->query("INSERT IGNORE INTO `ticket_places` (ticket_id, place_type, place_id, status)
-                                  SELECT id, :ptype, :pid, 'pending' FROM `tickets` WHERE id = :tid AND `{$legacyCol}` = :pid2");
-                $this->db->bind(':ptype', $placeType);
-                $this->db->bind(':pid', $placeId);
+            // صفوف الربط المرشحة: بمعرّف الربط نفسه، أو بنفس المعرف
+            // وأي نوع من عائلة المكان المرسلة
+            $familyTypes = $postedType === 'lab'
+                ? ['lab', 'labs']
+                : ['classroom', 'classrooms', 'room', 'warehouse', 'warehouses',
+                   'office', 'offices', 'warehouses_offices', 'warehouse_office'];
+            $conds = [];
+            $binds = [':tid' => $ticketId];
+            if ($junctionId > 0) {
+                $conds[] = 'id = :jid';
+                $binds[':jid'] = $junctionId;
+            }
+            if ($placeId > 0 && $postedType !== null) {
+                $placeholders = [];
+                foreach ($familyTypes as $i => $familyType) {
+                    $placeholders[] = ':ft' . $i;
+                    $binds[':ft' . $i] = $familyType;
+                }
+                $conds[] = '(place_id = :pid AND LOWER(TRIM(place_type)) IN ('
+                    . implode(',', $placeholders) . '))';
+                $binds[':pid'] = $placeId;
+            }
+            if ($conds === []) return null;
+            $this->db->query("SELECT id, place_type, place_id, status FROM `ticket_places`
+                              WHERE ticket_id = :tid AND (" . implode(' OR ', $conds) . ")
+                              ORDER BY id ASC");
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $rows = $this->db->resultSet() ?: [];
+
+            // صف الربط المرسل معرّفه هو المرجع لو اختلف المعرف/النوع
+            // المرسل عنه (نموذج قديم قبل إعادة التصنيف مثلاً)
+            $junctionRow = null;
+            foreach ($rows as $row) {
+                if ((int)$row->id === $junctionId) { $junctionRow = $row; break; }
+            }
+            if ($junctionRow !== null) {
+                $placeId = (int)$junctionRow->place_id;
+                if ($postedType === null) {
+                    $postedType = self::normalizeTicketPlaceType($junctionRow->place_type ?? '');
+                }
+            }
+            if ($placeId <= 0) return null;
+            $isLab = $postedType === 'lab'
+                || ($junctionRow !== null
+                    && self::normalizeTicketPlaceType($junctionRow->place_type ?? '') === 'lab');
+
+            // صفوف نفس المكان الفيزيائي بس: المعمل بجدوله، وبقية
+            // الأنواع بجدول classrooms وبنفس فضاء المعرفات
+            $placeRows = [];
+            foreach ($rows as $row) {
+                if ((int)$row->place_id !== $placeId) continue;
+                $rowIsLab = self::normalizeTicketPlaceType($row->place_type ?? '') === 'lab';
+                if ($rowIsLab === $isLab) $placeRows[] = $row;
+            }
+
+            // النوع الفعلي الحالي يغلب المرسل والمخزّن معاً
+            $effectiveType = $isLab ? 'lab' : $this->actualClassroomPlaceType($placeId);
+            if ($effectiveType === null) {
+                $effectiveType = in_array($postedType, ['classroom', 'warehouse', 'office'], true)
+                    ? $postedType : null;
+            }
+            if ($effectiveType === null && $placeRows !== []) {
+                foreach ($placeRows as $row) {
+                    $rowType = self::normalizeTicketPlaceType($row->place_type ?? '');
+                    if (in_array($rowType, ['classroom', 'warehouse', 'office'], true)) {
+                        $effectiveType = $rowType;
+                        break;
+                    }
+                }
+            }
+            if ($effectiveType === null) $effectiveType = 'classroom';
+
+            if ($ownTx) $this->db->beginTransaction();
+            if ($placeRows === []) {
+                // لا صف ربط: الارتباط بالعمود القديم فقط (ترحيل لم
+                // يصل، أو مستودع/مكتب ما انمسح classroom_id عنه).
+                // بلا دليل ارتباط ما ننشئ ربطاً من طلب مرسل وحده.
+                $legacyCol = $isLab ? 'lab_id' : 'classroom_id';
+                $hasLegacy = $isLab ? self::$hasLabColumn : self::$hasClassroomColumn;
+                $linked = false;
+                if ($hasLegacy) {
+                    $this->db->query("SELECT `{$legacyCol}` AS legacy_id FROM tickets WHERE id = :tid LIMIT 1");
+                    $this->db->bind(':tid', $ticketId);
+                    $ticketRow = $this->db->single();
+                    $linked = $ticketRow && (int)($ticketRow->legacy_id ?? 0) === $placeId;
+                }
+                if (!$linked) {
+                    if ($ownTx) $this->db->rollBack();
+                    return null;
+                }
+                $this->db->query("INSERT INTO `ticket_places` (ticket_id, place_type, place_id, status)
+                                  VALUES (:tid, :ptype, :pid, :status)
+                                  ON DUPLICATE KEY UPDATE status = VALUES(status)");
                 $this->db->bind(':tid', $ticketId);
-                $this->db->bind(':pid2', $placeId);
+                $this->db->bind(':ptype', $effectiveType);
+                $this->db->bind(':pid', $placeId);
+                $this->db->bind(':status', $status);
+                $this->db->execute();
+            } else {
+                // صف باقٍ واحد: المطابق للنوع الفعلي أولاً، ثم المرسل
+                // معرّفه، ثم الأقدم. البقية مكررات لنفس المكان بنوع
+                // قديم تنحذف قبل التحديث حتى ما يصطدم المفتاح الفريد.
+                $keeper = null;
+                foreach ($placeRows as $row) {
+                    if (self::normalizeTicketPlaceType($row->place_type ?? '') === $effectiveType) {
+                        $keeper = $row;
+                        break;
+                    }
+                }
+                if ($keeper === null) {
+                    $keeper = $placeRows[0];
+                    foreach ($placeRows as $row) {
+                        if ($junctionRow !== null && (int)$row->id === (int)$junctionRow->id) {
+                            $keeper = $row;
+                            break;
+                        }
+                    }
+                }
+                foreach ($placeRows as $row) {
+                    if ((int)$row->id === (int)$keeper->id) continue;
+                    $this->db->query("DELETE FROM `ticket_places` WHERE id = :id AND ticket_id = :tid");
+                    $this->db->bind(':id', (int)$row->id);
+                    $this->db->bind(':tid', $ticketId);
+                    $this->db->execute();
+                }
+                $this->db->query("UPDATE `ticket_places`
+                                  SET place_type = :ptype, place_id = :pid, status = :status
+                                  WHERE id = :id AND ticket_id = :tid");
+                $this->db->bind(':ptype', $effectiveType);
+                $this->db->bind(':pid', $placeId);
+                $this->db->bind(':status', $status);
+                $this->db->bind(':id', (int)$keeper->id);
+                $this->db->bind(':tid', $ticketId);
                 $this->db->execute();
             }
-            $this->db->query("UPDATE `ticket_places` SET status = :status WHERE ticket_id = :tid AND place_type = :ptype AND place_id = :pid");
-            $this->db->bind(':status', $status);
-            $this->db->bind(':tid', $ticketId);
-            $this->db->bind(':ptype', $placeType);
-            $this->db->bind(':pid', $placeId);
+            // مستودع/مكتب بلا عمود قديم: مؤشر القاعة القديم عنه ينمسح
+            if (in_array($effectiveType, ['warehouse', 'office'], true)
+                && self::$hasClassroomColumn) {
+                $this->db->query("UPDATE tickets SET classroom_id = NULL
+                                  WHERE id = :tid AND classroom_id = :pid");
+                $this->db->bind(':tid', $ticketId);
+                $this->db->bind(':pid', $placeId);
+                $this->db->execute();
+            }
+            $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
+            $this->db->bind(':id', $ticketId);
             $this->db->execute();
+            if ($ownTx) $this->db->commit();
+
             foreach ($this->getPlacesForTicket($ticketId) as $p) {
-                if ($p->place_type === $placeType && $p->place_id === $placeId) {
-                    $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
-                    $this->db->bind(':id', $ticketId);
-                    $this->db->execute();
+                if ($p->place_type === $effectiveType && $p->place_id === $placeId) {
                     return $p;
                 }
             }
+            // الحفظ تم والقراءة الراجعة ما لقت الصف (جدول أماكن ناقص
+            // مثلاً): نجاح التعليم ما ينقلب «مو مربوط» بالعرض
+            return (object)[
+                'junction_id' => $junctionId > 0 ? $junctionId : null,
+                'ticket_id' => $ticketId,
+                'place_type' => $effectiveType,
+                'place_id' => $placeId,
+                'status' => $status,
+                'name' => '#' . $placeId,
+                'campus' => '',
+                'building' => '',
+                'location_id' => null,
+                'label' => '#' . $placeId,
+            ];
         } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
             error_log('[Ticket::setPlaceStatus] ' . $e->getMessage());
         }
         return null;
@@ -782,9 +1034,13 @@ class Ticket
         $lab = (self::$hasLabColumn && self::$hasLabsTable)
             ? "lb.name AS lab_name, lb.campus AS lab_campus, {$labLoc}"
             : "NULL AS lab_name, NULL AS lab_campus, NULL AS lab_location_id,";
+        $roomType = (self::$hasClassroomColumn && self::$hasClassroomsTable
+                && $this->columnExists('classrooms', 'place_type'))
+            ? "cr.place_type AS classroom_place_type,"
+            : "NULL AS classroom_place_type,";
         $room = (self::$hasClassroomColumn && self::$hasClassroomsTable)
-            ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc}"
-            : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id,";
+            ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc} {$roomType}"
+            : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id, NULL AS classroom_place_type,";
         $counts = self::$hasTicketPlacesTable
             ? "(SELECT COUNT(*) FROM ticket_places tp WHERE tp.ticket_id = t.id) AS places_total,"
               . " (SELECT COUNT(*) FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.status = 'done') AS places_done,"
@@ -1904,8 +2160,13 @@ class Ticket
     /**
      * تصعيد البلاغات المتأخرة للمدير المباشر للمسؤول.
      * متأخر = مفتوح وتجاوز SLA أولويته، أو ما تحدّث من أيام المتابعة.
-     * مرة وحدة لكل مسؤول: التحديث مشروط بفراغ manager_escalated_to،
-     * وتغيير المسؤول/الإغلاق يصفّره. يرجع عدد المصعّدة بهذا المسح.
+     * مرة وحدة لكل مسؤول ومدير: تغيير المسؤول/الإغلاق يصفّر التصعيد،
+     * وتغيير المدير ينقله للمدير الجديد (القديم ما يبقى عالقاً)،
+     * ولو صار المدير غير صالح (محذوف/موقف/محاضر/بدون مدير) يُصفَّر.
+     * شرط التأخر الدقيق داخل SQL نفسه: قبل كذا كان الفلتر تقريبياً
+     * (أصغر SLA) ثم يُرفض بالـPHP، فأقدم 50 بلاغاً غير مستحق تحجز
+     * المسح كل مرة وتمنع الأحدث المستحق من الوصول أبداً.
+     * يرجع عدد المصعّدة/المنقولة بهذا المسح.
      */
     public function escalateDelayedToManagers(int $limit = 50): int
     {
@@ -1915,10 +2176,35 @@ class Ticket
         $done = 0;
         try {
             $followDays = $this->followupDays();
-            $minSla = min(array_map(
-                fn($pr) => function_exists('slaHoursForPriority')
-                    ? max(1, slaHoursForPriority($pr)) : 24,
-                ['Critical', 'High', 'Medium', 'Low']));
+
+            // تصعيد عالق لمدير ما عاد صالحاً: صفّره عشان ما يبقى
+            // عند مدير قديم/محاضر/موقف، والمسح تحت يعيد تصعيده
+            // للمدير الحالي إن كان صالحاً والبلاغ لسه متأخراً.
+            $this->db->query(
+                "UPDATE tickets t
+                 LEFT JOIN users au ON au.id = t.assigned_to
+                 LEFT JOIN users mu ON mu.id = au.manager_id
+                 SET t.manager_escalated_to = NULL, t.manager_escalated_at = NULL
+                 WHERE t.manager_escalated_to IS NOT NULL
+                   AND (au.id IS NULL
+                        OR au.manager_id IS NULL
+                        OR au.manager_id = t.assigned_to
+                        OR mu.id IS NULL
+                        OR COALESCE(mu.is_active, 1) <> 1
+                        OR LOWER(TRIM(COALESCE(mu.role, ''))) = 'lecturer')");
+            $this->db->execute();
+
+            $hours = function (string $priority, int $fallback): int {
+                return function_exists('slaHoursForPriority')
+                    ? max(1, slaHoursForPriority($priority)) : $fallback;
+            };
+            $prio = "LOWER(TRIM(COALESCE(t.priority, '')))";
+            $slaCase = "CASE"
+                . " WHEN {$prio} IN ('critical', 'urgent', 'حرجة', 'عاجلة') THEN :sla_critical"
+                . " WHEN {$prio} IN ('high', 'عالية') THEN :sla_high"
+                . " WHEN {$prio} IN ('medium', 'normal', 'متوسطة') THEN :sla_medium"
+                . " WHEN {$prio} IN ('low', 'منخفضة', 'منخفض') THEN :sla_low"
+                . " ELSE :sla_default END";
             $this->db->query(
                 "SELECT t.id, t.subject, t.status, t.priority, t.assigned_to,
                         TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours,
@@ -1929,14 +2215,20 @@ class Ticket
                  JOIN users au ON au.id = t.assigned_to
                  JOIN users mu ON mu.id = au.manager_id
                  WHERE " . self::openStatusSql() . "
-                   AND t.manager_escalated_to IS NULL
+                   AND (t.manager_escalated_to IS NULL
+                        OR t.manager_escalated_to <> au.manager_id)
                    AND au.manager_id IS NOT NULL AND au.manager_id <> t.assigned_to
                    AND COALESCE(mu.is_active, 1) = 1
-                   AND (TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :min_sla
+                   AND LOWER(TRIM(COALESCE(mu.role, ''))) <> 'lecturer'
+                   AND (TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= {$slaCase}
                         OR TIMESTAMPDIFF(DAY, {$this->followupLastActivitySql()}, NOW()) >= :follow_days)
                  ORDER BY t.created_at ASC
                  LIMIT " . max(1, min(200, $limit)));
-            $this->db->bind(':min_sla', $minSla);
+            $this->db->bind(':sla_critical', $hours('Critical', 4));
+            $this->db->bind(':sla_high', $hours('High', 24));
+            $this->db->bind(':sla_medium', $hours('Medium', 72));
+            $this->db->bind(':sla_low', $hours('Low', 168));
+            $this->db->bind(':sla_default', $hours('', 72));
             $this->db->bind(':follow_days', $followDays);
             $rows = $this->db->resultSet() ?: [];
 
@@ -1950,12 +2242,21 @@ class Ticket
                 }
                 $ticketId = (int)$t->id;
                 $managerId = (int)$t->manager_id;
-                // ذري: لو مسح ثاني سبقنا ما ينكتب ولا ينرسل شي مرتين
+                // ذري: لو مسح ثاني سبقنا ما ينكتب ولا ينرسل شي مرتين،
+                // ولو تغيّر المسؤول أو مديره بين القراءة والكتابة ما نكتب
+                // تصعيداً لمدير ما عاد مديره. النقل من مدير قديم مسموح.
                 $this->db->query("UPDATE tickets
                                   SET manager_escalated_to = :mid, manager_escalated_at = NOW()
-                                  WHERE id = :id AND manager_escalated_to IS NULL
-                                    AND assigned_to = :assignee");
+                                  WHERE id = :id
+                                    AND (manager_escalated_to IS NULL
+                                         OR manager_escalated_to <> :mid2)
+                                    AND assigned_to = :assignee
+                                    AND EXISTS (SELECT 1 FROM users au2
+                                                WHERE au2.id = tickets.assigned_to
+                                                  AND au2.manager_id = :mid3)");
                 $this->db->bind(':mid', $managerId);
+                $this->db->bind(':mid2', $managerId);
+                $this->db->bind(':mid3', $managerId);
                 $this->db->bind(':id', $ticketId);
                 $this->db->bind(':assignee', (int)$t->assigned_to);
                 if (!$this->db->execute() || $this->db->rowCount() < 1) {

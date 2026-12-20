@@ -3,10 +3,11 @@
 /**
  * ربط استيراد محفوظ: ملف حصر/قاعات بنفس النمط يرجع لمقره ومبناه
  * ونوعه الافتراضي بدون ما نخمّن كل مرة. المفتاح نمط اسم ملف
- * (ASFAN_BLD*.XLSX) أو بادئة أكواد غالبة (code:F17)، وداخله
- * مجموعة لكل مبنى أصلي بالملف، فملف مبانٍ كثيرة ما يخلط مبانيه.
- * الربط عام، بس استخدامه بالمعاينة/الحفظ يمر بصلاحية إنشاء
- * الاستيراد ونطاق مواقع المستخدم عند المتحكم.
+ * محدد (ASFAN_BLD*.XLSX) أو بادئة أكواد غالبة جداً (code:F17)،
+ * وداخله مجموعة لكل مبنى أصلي بالملف، فملف مبانٍ كثيرة ما يخلط
+ * مبانيه. الربط خاص بصاحبه (created_by): ما ينطبق على استيراد
+ * مستخدم ثانٍ ولا يقدر يمسحه أو يدهسه، واستخدامه بالمعاينة/الحفظ
+ * يمر بعدها بصلاحيات الاستيراد ونطاق مواقع المستخدم عند المتحكم.
  */
 class ImportMapping
 {
@@ -37,31 +38,66 @@ class ImportMapping
                 `campus` VARCHAR(190) NOT NULL DEFAULT '',
                 `building` VARCHAR(190) NOT NULL DEFAULT '',
                 `default_action` VARCHAR(20) NOT NULL DEFAULT '',
-                `created_by` INT NULL,
+                `created_by` INT NOT NULL DEFAULT 0,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                UNIQUE KEY `uq_import_mapping_pattern_group` (`pattern_key`, `group_key`)
+                UNIQUE KEY `uq_import_mapping_pattern_group` (`pattern_key`, `group_key`, `created_by`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            // جدول قديم بمفتاح فريد عام (نمط+مجموعة): نوسّعه بصاحب
+            // الربط حتى يقدر كل مستخدم يحفظ ربطه بدون ما يدهس ربط
+            // غيره. الصفوف القديمة تبقى لصاحبها المسجل فيها.
+            $this->db->query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.STATISTICS
+                              WHERE TABLE_SCHEMA = DATABASE()
+                                AND TABLE_NAME = 'import_mappings'
+                                AND INDEX_NAME = 'uq_import_mapping_pattern_group'");
+            $indexCols = array_map(
+                static fn($r) => (string)$r->COLUMN_NAME,
+                $this->db->resultSet() ?: []);
+            if ($indexCols !== [] && !in_array('created_by', $indexCols, true)) {
+                $this->db->query("ALTER TABLE `import_mappings`
+                                  DROP INDEX `uq_import_mapping_pattern_group`,
+                                  ADD UNIQUE KEY `uq_import_mapping_pattern_group`
+                                      (`pattern_key`, `group_key`, `created_by`)");
+                $this->db->execute();
+            }
         } catch (Throwable $e) {
             error_log('[ImportMapping::ensureTables] ' . $e->getMessage());
         }
     }
 
-    /** نمط اسم ملف: الأرقام تصير * فـASFAN_BLD8 وBLD6 نفس النمط */
-    public static function filenamePattern(string $fileName): string
+    /**
+     * نمط اسم ملف: الأرقام تصير * فـASFAN_BLD8 وBLD6 نفس النمط.
+     * اسم عام (rooms.xlsx / sheet1.xlsx / 1.xlsx) ما يصير نمطاً:
+     * كان بيربط أي ملف بنفس الاسم العام بربط ملف ثانٍ تماماً.
+     * يرجع null لو الاسم مو محدد كفاية.
+     */
+    public static function filenamePattern(string $fileName): ?string
     {
         $base = trim(str_replace('\\', '/', $fileName));
         $base = basename($base);
-        $base = preg_replace('/\s+/u', ' ', $base) ?? $base;
-        $base = preg_replace('/\d+/u', '*', $base) ?? $base;
-        return 'file:' . mb_substr(mb_strtoupper(trim($base)), 0, 180);
+        $stem = preg_replace('/\.[^.]+$/u', '', $base) ?? $base;
+        $stem = preg_replace('/\s+/u', ' ', trim($stem)) ?? $stem;
+        $stem = preg_replace('/\d+/u', '*', $stem) ?? $stem;
+        $stemUpper = mb_strtoupper(trim($stem));
+        // جوهر الاسم بلا أرقام/فواصل: به نقيس هل هو عام
+        $core = preg_replace('/[\*\s\-_\.]+/u', '', $stemUpper) ?? '';
+        $generic = ['SHEET', 'WORKSHEET', 'WORKBOOK', 'FILE', 'IMPORT',
+            'DATA', 'ROOM', 'ROOMS', 'CLASSROOM', 'CLASSROOMS', 'PLACE',
+            'PLACES', 'CENSUS', 'EXPORT', 'TEMPLATE', 'قاعات', 'قاعة',
+            'حصر', 'استيراد', 'ملف', 'ورقة', 'بيانات', 'نموذج', 'أماكن'];
+        if (mb_strlen($core) < 4 || in_array($core, $generic, true)
+            || preg_match('/\p{L}/u', $core) !== 1) {
+            return null;
+        }
+        return 'file:' . mb_substr($stemUpper, 0, 180);
     }
 
     /**
      * بادئة أكواد غالبة بصيغة F17-1059: ترجع code:F17 بس لو
-     * بادئة وحدة غالبة فعلاً، فملف مبانٍ كثيرة أكواده A3/A6/A8
-     * ما ينربط كله ببادئة مبنى واحد.
+     * بادئة وحدة مهيمنة فعلاً (80% على الأقل وخمسة أكواد)، فملف
+     * مبانٍ كثيرة أكواده A3/A6/A8 ما ينربط كله ببادئة مبنى واحد،
+     * وكم كود عابر ما يصنع نمطاً يعم على ملفات ثانية.
      */
     public static function codePrefixPattern(array $sheets): ?string
     {
@@ -82,26 +118,36 @@ class ImportMapping
         arsort($counts);
         $top = (string)array_key_first($counts);
         $total = array_sum($counts);
-        return $counts[$top] >= 3 && $counts[$top] * 2 >= $total
+        return $counts[$top] >= 5 && $counts[$top] * 5 >= $total * 4
             ? 'code:' . $top : null;
     }
 
     /**
-     * مفاتيح بحث الربط مرتبة بالأولوية: بادئة الأكواد، ثم نمط
-     * اسم الملف، ثم بصمة صيغة الحصر العامة آخر احتياط للقراءة
-     * بس (ما نحفظ تحتها حتى ما يعم ربط ملف على كل ملفات الحصر).
+     * مفاتيح بحث الربط مرتبة بالأولوية: نمط اسم الملف المحدد أولاً،
+     * ثم بادئة الأكواد. ما فيه بصمة صيغة حصر عامة: ربط ملف واحد
+     * ما يعم على كل ملفات الحصر. الحفظ يكون تحت أول نمط بس،
+     * فما يتضاعف الربط على مفاتيح أوسع من ملفه.
      */
     public static function patternCandidates(
         string $fileName, array $sheets, bool $isCensus
     ): array {
         $patterns = [];
+        $file = self::filenamePattern($fileName);
+        if ($file !== null) {
+            $patterns[] = $file;
+        }
         $code = self::codePrefixPattern($sheets);
         if ($code !== null) {
             $patterns[] = $code;
         }
-        $patterns[] = self::filenamePattern($fileName);
-        if ($isCensus) {
-            $patterns[] = 'census:mach_name-code';
+        if ($file !== null) {
+            // نمط قديم كان يشمل الامتداد: للقراءة والمسح بس حتى
+            // ما تضيع روابط محفوظة، والحفظ الجديد على النمط الأخص
+            $legacyBase = basename(trim(str_replace('\\', '/', $fileName)));
+            $legacyBase = preg_replace('/\s+/u', ' ', $legacyBase) ?? $legacyBase;
+            $legacyBase = preg_replace('/\d+/u', '*', $legacyBase) ?? $legacyBase;
+            $patterns[] = 'file:'
+                . mb_substr(mb_strtoupper(trim($legacyBase)), 0, 180);
         }
         return array_values(array_unique($patterns));
     }
@@ -113,12 +159,12 @@ class ImportMapping
         return mb_substr($key === '|' ? '' : $key, 0, 190);
     }
 
-    /** كل روابط أنماط مرشحة، مرتبة بأولوية النمط الممررة */
-    public function findForPatterns(array $patterns): array
+    /** روابط أنماط مرشحة لصاحبها بس، مرتبة بأولوية النمط الممررة */
+    public function findForPatterns(array $patterns, ?int $ownerId = null): array
     {
         $patterns = array_values(array_filter(array_map(
             static fn($p) => mb_substr(trim((string)$p), 0, 190), $patterns)));
-        if ($patterns === []) {
+        if ($patterns === [] || $ownerId === null || $ownerId <= 0) {
             return [];
         }
         try {
@@ -126,8 +172,10 @@ class ImportMapping
             foreach ($patterns as $i => $pattern) {
                 $placeholders[] = ':p' . $i;
             }
-            $this->db->query('SELECT * FROM import_mappings WHERE pattern_key IN ('
+            $this->db->query('SELECT * FROM import_mappings
+                              WHERE created_by = :uid AND pattern_key IN ('
                 . implode(',', $placeholders) . ') ORDER BY id ASC');
+            $this->db->bind(':uid', $ownerId);
             foreach ($patterns as $i => $pattern) {
                 $this->db->bind(':p' . $i, $pattern);
             }
@@ -144,13 +192,20 @@ class ImportMapping
         return $rows;
     }
 
-    /** حفظ/تحديث ربط مجموعة وحدة تحت نمط واحد */
+    /**
+     * حفظ/تحديث ربط مجموعة وحدة تحت نمط واحد لصاحبه. مجموعة بلا
+     * هوية أصلية (مفتاح فارغ أو *) ما تنحفظ: كانت بتصير ربطاً
+     * عاماً ينطبق على كل مجموعة بالملف.
+     */
     public function saveMapping(
         string $patternKey, string $groupKey, string $campus,
         string $building, string $defaultAction, ?int $userId = null
     ): bool {
         $patternKey = mb_substr(trim($patternKey), 0, 190);
-        if ($patternKey === '' || $patternKey === 'census:mach_name-code') {
+        $groupKey = mb_substr(trim($groupKey), 0, 190);
+        if ($patternKey === '' || $patternKey === 'census:mach_name-code'
+            || $groupKey === '' || $groupKey === '*'
+            || $userId === null || $userId <= 0) {
             return false;
         }
         $defaultAction = in_array($defaultAction, self::ACTIONS, true)
@@ -163,14 +218,13 @@ class ImportMapping
                  VALUES (:pattern, :grp, :campus, :building, :action, :uid)
                  ON DUPLICATE KEY UPDATE campus = VALUES(campus),
                     building = VALUES(building),
-                    default_action = VALUES(default_action),
-                    created_by = VALUES(created_by)');
+                    default_action = VALUES(default_action)');
             $this->db->bind(':pattern', $patternKey);
-            $this->db->bind(':grp', mb_substr(trim($groupKey), 0, 190));
+            $this->db->bind(':grp', $groupKey);
             $this->db->bind(':campus', mb_substr(trim($campus), 0, 190));
             $this->db->bind(':building', mb_substr(trim($building), 0, 190));
             $this->db->bind(':action', $defaultAction);
-            $this->db->bind(':uid', $userId !== null && $userId > 0 ? $userId : null);
+            $this->db->bind(':uid', $userId);
             return (bool)$this->db->execute();
         } catch (Throwable $e) {
             error_log('[ImportMapping::saveMapping] ' . $e->getMessage());
@@ -178,12 +232,16 @@ class ImportMapping
         }
     }
 
-    /** حذف روابط أنماط ملف (زر مسح الربط المحفوظ بالمعاينة) */
-    public function deleteForPatterns(array $patterns): int
+    /**
+     * حذف روابط صاحبها لأنماط ملف (زر مسح الربط المحفوظ بالمعاينة).
+     * يرجع عدد المحذوف، أو -1 عند فشل الحذف حتى يفرّق المتحكم
+     * بين «ما فيه ربط» و«فشل» ويرجع بالمعاملة كلها.
+     */
+    public function deleteForPatterns(array $patterns, ?int $ownerId = null): int
     {
         $patterns = array_values(array_filter(array_map(
             static fn($p) => mb_substr(trim((string)$p), 0, 190), $patterns)));
-        if ($patterns === []) {
+        if ($patterns === [] || $ownerId === null || $ownerId <= 0) {
             return 0;
         }
         $this->ensureTables();
@@ -192,8 +250,10 @@ class ImportMapping
             foreach ($patterns as $i => $pattern) {
                 $placeholders[] = ':p' . $i;
             }
-            $this->db->query('DELETE FROM import_mappings WHERE pattern_key IN ('
+            $this->db->query('DELETE FROM import_mappings
+                              WHERE created_by = :uid AND pattern_key IN ('
                 . implode(',', $placeholders) . ')');
+            $this->db->bind(':uid', $ownerId);
             foreach ($patterns as $i => $pattern) {
                 $this->db->bind(':p' . $i, $pattern);
             }
@@ -201,7 +261,7 @@ class ImportMapping
             return (int)$this->db->rowCount();
         } catch (Throwable $e) {
             error_log('[ImportMapping::deleteForPatterns] ' . $e->getMessage());
-            return 0;
+            return -1;
         }
     }
 }

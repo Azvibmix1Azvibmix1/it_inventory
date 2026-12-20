@@ -15,10 +15,14 @@ class BeneficiariesController extends Controller
 
     /**
      * أرقام/بريد المستفيدين لجهات محددة بس: مسؤول القاعات
-     * (بلاغات الباركود شغله)، المدير/المشرف، أو من عنده
-     * users.edit (قدرة إدارية). users.view وحدها ما تكفي
-     * (المدقق يشوف الحسابات، مو أرقام المستفيدين)، والفني
-     * نطاقه own فما يشوف القائمة ولا الأرقام، والمحاضر مستثنى.
+     * (بلاغات الباركود شغله)، مسؤول المستودعات والمكاتب،
+     * المدير/المشرف، أو من عنده users.edit (قدرة إدارية).
+     * مسؤول القسم معزول بقسمه داخل النموذج: ما يشوف إلا
+     * مستفيدين لهم بلاغ بقسمه، وعدّهم وبلاغاتهم من قسمه بس
+     * (مستفيدو باركود القاعات ما يظهرون لمسؤول المستودعات).
+     * users.view وحدها ما تكفي (المدقق يشوف الحسابات، مو أرقام
+     * المستفيدين)، والفني نطاقه own فما يشوف القائمة ولا
+     * الأرقام، والمحاضر مستثنى.
      */
     private function canViewBeneficiaries(): bool
     {
@@ -62,6 +66,9 @@ class BeneficiariesController extends Controller
         return function_exists('can') && can('users.edit');
     }
 
+    // إجراءات الإدارة تحت تتحقق بـgetWithStats المعزولة بقسم
+    // مسؤول القسم، مو getById الخام، عشان ما يعدّل/يحظر/يحذف
+    // مستفيد قسم ثاني بتخمين رقمه لو عنده users.edit.
     /** $backUrl رابط جاهز من url()، مو اسم مسار */
     private function requireManage(string $backUrl): void
     {
@@ -112,7 +119,7 @@ class BeneficiariesController extends Controller
         }
         verify_csrf($back);
         $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
-        if ($id <= 0 || !$this->beneficiaryModel->getById($id)) {
+        if ($id <= 0 || !$this->beneficiaryModel->getWithStats($id)) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
             redirect(url('beneficiaries/index'));
             return;
@@ -135,7 +142,7 @@ class BeneficiariesController extends Controller
             return;
         }
         verify_csrf($back);
-        $beneficiary = $id > 0 ? $this->beneficiaryModel->getById($id) : null;
+        $beneficiary = $id > 0 ? $this->beneficiaryModel->getWithStats($id) : null;
         if (!$beneficiary) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
             redirect(url('beneficiaries/index'));
@@ -157,7 +164,7 @@ class BeneficiariesController extends Controller
         }
         verify_csrf(url('beneficiaries/index'));
         $id = (int)($_POST['id'] ?? 0);
-        if ($id <= 0 || !$this->beneficiaryModel->getById($id)) {
+        if ($id <= 0 || !$this->beneficiaryModel->getWithStats($id)) {
             flash('beneficiaries_msg', t('beneficiaries_not_found'), 'alert alert-warning');
             redirect(url('beneficiaries/index'));
             return;

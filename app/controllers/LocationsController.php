@@ -630,6 +630,15 @@ class LocationsController extends Controller
       redirect(url('locations/index'));
       return false;
     }
+    // دمج يمس مستودعات/مكاتب (نقل/دمج/حذف سجلاتها) يحتاج صلاحيتها
+    // فوق صلاحية المواقع، فدور مخصص بالمواقع بس ما يدمجها من وراها
+    if ($this->locationModel->mergeInvolvesWarehousesOffices($sourceId, $targetId)
+        && (!function_exists('can') || !can('warehouses_offices.edit')
+            || !can('warehouses_offices.delete'))) {
+      flash('access_denied', t('locations_merge_no_wo_permission'), 'alert alert-danger');
+      redirect(url('locations/index'));
+      return false;
+    }
     return true;
   }
 
@@ -679,6 +688,16 @@ class LocationsController extends Controller
     $targetId = (int)($_POST['target_id'] ?? 0);
     if (!$this->guardMergePair($sourceId, $targetId)) return;
     try {
+      // توسيع النطاق ما يمر بصمت: لو المعاينة فيها نطاقات بتنتقل
+      // لشجرة الهدف القائمة، التأكيد يحتاج إقراراً صريحاً منها
+      $preview = $this->locationModel->mergePreview($sourceId, $targetId);
+      $widening = $preview['scope_widening'] ?? [];
+      if (((int)($widening['users'] ?? 0) > 0 || (int)($widening['roles'] ?? 0) > 0)
+          && empty($_POST['scope_widening_ack'])) {
+        flash('access_denied', t('locations_merge_scope_ack_required'), 'alert alert-danger');
+        redirect(url('locations/index') . '#mergeLocations');
+        return;
+      }
       $stats = $this->locationModel->mergeLocations(
         $sourceId,
         $targetId,

@@ -18,7 +18,7 @@ $countKeys = [
   'direct_children', 'subtree_locations', 'deduped_locations', 'moved_locations',
   'assets', 'labs', 'classrooms', 'tickets', 'spare_parts', 'bookings',
   'tours', 'reports', 'scope_users', 'scope_roles', 'other_refs',
-  'duplicate_labs', 'duplicate_classrooms', 'booking_conflicts',
+  'duplicate_labs', 'duplicate_classrooms', 'booking_conflicts', 'import_mappings',
 ];
 ?>
 <div class="page-wrap">
@@ -71,6 +71,17 @@ $countKeys = [
           ]) ?>
         </div>
       <?php endif; ?>
+      <?php $widening = $preview['scope_widening'] ?? []; ?>
+      <?php if ((int)($widening['users'] ?? 0) > 0 || (int)($widening['roles'] ?? 0) > 0): ?>
+        <div class="alert alert-danger small mt-3 mb-0" role="alert">
+          <i class="bi bi-shield-exclamation"></i>
+          <?= t('locations_merge_warning_scope', [
+            'users' => (int)($widening['users'] ?? 0),
+            'roles' => (int)($widening['roles'] ?? 0),
+            'target' => h($targetName),
+          ]) ?>
+        </div>
+      <?php endif; ?>
       <?php if ((int)($counts['booking_conflicts'] ?? 0) > 0): ?>
         <div class="alert alert-warning small mt-3 mb-0" role="alert">
           <i class="bi bi-calendar-x"></i>
@@ -87,6 +98,12 @@ $countKeys = [
       <input type="hidden" name="source_id" value="<?= (int)($data['source_id'] ?? 0) ?>">
       <input type="hidden" name="target_id" value="<?= (int)($data['target_id'] ?? 0) ?>">
       <input type="hidden" name="fingerprint" value="<?= h($preview['fingerprint'] ?? '') ?>">
+      <?php if ((int)($widening['users'] ?? 0) > 0 || (int)($widening['roles'] ?? 0) > 0): ?>
+        <label class="form-check-label small d-flex align-items-center gap-2">
+          <input type="checkbox" class="form-check-input" name="scope_widening_ack" value="1" required>
+          <?= t('locations_merge_scope_ack') ?>
+        </label>
+      <?php endif; ?>
       <button type="submit" class="btn btn-warning">
         <i class="bi bi-intersect"></i> <?= t('locations_merge_confirm_btn') ?>
       </button>

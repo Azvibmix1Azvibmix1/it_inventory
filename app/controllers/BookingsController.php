@@ -695,7 +695,8 @@ class BookingsController extends Controller
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $result['date']),
                     'alert alert-danger');
             } else {
-                flash('bookings_msg', t('bookings_err_save'), 'alert alert-danger');
+                flash('bookings_msg', t(!empty($result['place_gone'])
+                    ? 'bookings_err_place_gone' : 'bookings_err_save'), 'alert alert-danger');
             }
             redirect(url('bookings/index', ['week' => $data['booking_date']]));
             return;
@@ -735,7 +736,8 @@ class BookingsController extends Controller
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $data['booking_date']),
                     'alert alert-danger');
             } else {
-                flash('bookings_msg', t('bookings_err_save'), 'alert alert-danger');
+                flash('bookings_msg', t(!empty($result['place_gone'])
+                    ? 'bookings_err_place_gone' : 'bookings_err_save'), 'alert alert-danger');
             }
             redirect(url('bookings/index', ['edit' => $id]));
             return;

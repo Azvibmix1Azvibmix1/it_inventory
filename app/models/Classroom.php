@@ -602,6 +602,40 @@ class Classroom
         }
     }
 
+    /**
+     * معاملة حفظ استيراد كاملة: الاتصال مشترك بين كل النماذج
+     * بالطلب، فبدء المعاملة هنا يشمل القاعات وعناصرها والمعامل
+     * والمواقع وربط الاستيراد. أي DDL (ensureTables) لازم يسبق
+     * البدء، لأن MySQL يثبّت المعاملة ضمنياً عند أي DDL.
+     */
+    public function beginImportTransaction(): bool
+    {
+        if ($this->db->getConnection()->inTransaction()) {
+            return false;
+        }
+        return (bool)$this->db->beginTransaction();
+    }
+
+    public function importTransactionActive(): bool
+    {
+        return $this->db->getConnection()->inTransaction();
+    }
+
+    public function commitImportTransaction(): void
+    {
+        if (!$this->importTransactionActive()) {
+            throw new RuntimeException('Import transaction lost before commit');
+        }
+        $this->db->commit();
+    }
+
+    public function rollBackImportTransaction(): void
+    {
+        if ($this->importTransactionActive()) {
+            $this->db->rollBack();
+        }
+    }
+
     public function create(array $data): int
     {
         $this->db->query("INSERT INTO classrooms (name, campus, building, capacity, place_type, location_id, notes)
@@ -614,15 +648,233 @@ class Classroom
     public function update(int $id, array $data): bool
     {
         // place_type يتحدّث بس إذا مرّ صراحة، فتحديث قديم بلا نوع
-        // ما يرجّع مستودعاً أو مكتباً لقاعة بالغلط
-        $typeSet = array_key_exists('place_type', $data) ? ', place_type = :place_type' : '';
-        $this->db->query("UPDATE classrooms SET name = :name, campus = :campus,
-                                 building = :building, capacity = :capacity{$typeSet},
-                                 location_id = :loc, notes = :notes
-                          WHERE id = :id");
-        $this->bindClassroom($data, array_key_exists('place_type', $data));
+        // ما يرجّع مستودعاً أو مكتباً لقاعة بالغلط.
+        // تغيير النوع (مكتب ← مستودع مثلاً) عملية روابط كاملة بمعاملة
+        // وحدة وقفل صف المكان: الحجز المستقبلي المؤكد يمنع التبديل
+        // (المستودع ما ينحجز، وتبديل النوع كان يخفي الحجز عن فحص
+        // الحذف فينحذف المكان وحجزه قائم)، وبقية الروابط تنتقل
+        // للنوع الجديد بدل ما تصير يتيمة بنوع قديم.
+        $hasType = array_key_exists('place_type', $data);
+        $newType = $hasType
+            ? self::normalizePlaceType((string)($data['place_type'] ?? 'classroom')) : null;
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) $this->db->beginTransaction();
+            $oldType = null;
+            if ($hasType) {
+                $this->db->query("SELECT place_type FROM classrooms WHERE id = :id LIMIT 1 FOR UPDATE");
+                $this->db->bind(':id', $id);
+                $row = $this->db->single();
+                if (!$row) {
+                    if ($ownTx) $this->db->rollBack();
+                    return false;
+                }
+                $oldType = self::normalizePlaceType((string)($row->place_type ?? 'classroom'));
+                if ($oldType !== $newType) {
+                    $this->assertNoFutureBookingsForTypeChange($id, $oldType);
+                }
+            }
+            $typeSet = $hasType ? ', place_type = :place_type' : '';
+            $this->db->query("UPDATE classrooms SET name = :name, campus = :campus,
+                                     building = :building, capacity = :capacity{$typeSet},
+                                     location_id = :loc, notes = :notes
+                              WHERE id = :id");
+            $this->bindClassroom($data, $hasType);
+            $this->db->bind(':id', $id);
+            $ok = (bool)$this->db->execute();
+            if ($ok && $hasType && $oldType !== null && $oldType !== $newType) {
+                $this->migratePlaceTypeLinks($id, $oldType, (string)$newType);
+            }
+            if ($ownTx) $this->db->commit();
+            return $ok;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
+            throw $e;
+        }
+    }
+
+    /** تبديل النوع مع حجز مستقبلي مؤكد ممنوع حتى يُلغى الحجز */
+    private function assertNoFutureBookingsForTypeChange(int $id, string $oldType): void
+    {
+        if (!$this->deleteTableExists('bookings')) return;
+        $this->db->query("SELECT COUNT(*) AS cnt FROM bookings
+                          WHERE place_type = :type AND place_id = :id
+                            AND status = 'confirmed'
+                            AND (booking_date > CURDATE()
+                                 OR (booking_date = CURDATE() AND end_time > CURTIME()))");
+        $this->db->bind(':type', $oldType);
         $this->db->bind(':id', $id);
-        return (bool)$this->db->execute();
+        $future = (int)($this->db->single()->cnt ?? 0);
+        if ($future > 0) {
+            throw new DomainException('future_bookings:' . $future);
+        }
+    }
+
+    /** نقل روابط المكان من نوعه القديم للجديد داخل معاملة update */
+    private function migratePlaceTypeLinks(int $id, string $oldType, string $newType): void
+    {
+        $binds = [':old' => $oldType, ':new' => $newType, ':id' => $id];
+        // حجوزات ماضية/ملغاة بس (المستقبلية المؤكدة منعت التبديل):
+        // تنتقل حتى ما تبقى يتيمة، ولقطة الاسم/المقر فيها محفوظة
+        if ($this->deleteTableExists('bookings')) {
+            $this->deleteExec(
+                "UPDATE bookings SET place_type = :new WHERE place_type = :old AND place_id = :id",
+                $binds);
+        }
+        foreach (['ticket_places', 'inspection_items'] as $table) {
+            if (!$this->deleteTableExists($table)) continue;
+            // UPDATE IGNORE + حذف الباقي: رابط بنفس النوع الجديد
+            // موجود أصلاً لنفس البلاغ/الجولة ما يوقف التبديل بمفتاح مكرر
+            $this->deleteExec(
+                "UPDATE IGNORE {$table} SET place_type = :new WHERE place_type = :old AND place_id = :id",
+                $binds);
+            $this->deleteExec(
+                "DELETE FROM {$table} WHERE place_type = :old AND place_id = :id",
+                [':old' => $oldType, ':id' => $id]);
+        }
+        if ($this->deleteTableExists('archive_items')) {
+            $this->deleteExec(
+                "UPDATE archive_items SET entity_type = :new WHERE entity_type = :old AND entity_id = :id",
+                $binds);
+        }
+        if ($this->deleteTableExists('system_actions')) {
+            $oldModule = $oldType === 'classroom' ? 'classrooms' : 'places';
+            $newModule = $newType === 'classroom' ? 'classrooms' : 'places';
+            if ($oldModule !== $newModule) {
+                $this->deleteExec(
+                    "UPDATE system_actions SET module = :new WHERE module = :old AND item_id = :id",
+                    [':old' => $oldModule, ':new' => $newModule, ':id' => $id]);
+            }
+        }
+        if ($newType !== 'classroom') {
+            // مؤشرات حالية لا تاريخ: عمود القاعة القديم للبلاغات
+            // المفتوحة، وآخر قاعة للمستفيد، وأكواد QR القاعة
+            if ($this->deleteColumnExists('tickets', 'classroom_id')) {
+                $this->deleteExec(
+                    "UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :id"
+                    . $this->openTicketSqlSuffix(),
+                    [':id' => $id]);
+            }
+            if ($this->deleteColumnExists('beneficiaries', 'last_classroom_id')) {
+                $this->deleteExec(
+                    "UPDATE beneficiaries SET last_classroom_id = NULL WHERE last_classroom_id = :id",
+                    [':id' => $id]);
+            }
+            if ($this->deleteColumnExists('qr_verification_codes', 'classroom_id')) {
+                $this->deleteExec(
+                    "UPDATE qr_verification_codes SET classroom_id = 0 WHERE classroom_id = :id",
+                    [':id' => $id]);
+            }
+        }
+        $this->migrateOfficialSnapshotType($id, $oldType, $newType);
+    }
+
+    /** لقطات التقارير الرسمية تتبع النوع الجديد حتى ما تنفصل عن المكان */
+    private function migrateOfficialSnapshotType(int $id, string $oldType, string $newType): void
+    {
+        if (!$this->deleteTableExists('official_reports')) return;
+        $oldField = $oldType === 'classroom' ? 'selected_classrooms' : 'selected_warehouses_offices';
+        $newField = $newType === 'classroom' ? 'selected_classrooms' : 'selected_warehouses_offices';
+        if ($this->deleteColumnExists('official_reports', $oldField)
+            && $this->deleteColumnExists('official_reports', $newField)) {
+            $this->db->query("SELECT id, {$oldField} AS old_sel, {$newField} AS new_sel
+                              FROM official_reports WHERE {$oldField} LIKE :needle");
+            $this->db->bind(':needle', '%' . $id . '%');
+            foreach ($this->db->resultSet() ?: [] as $report) {
+                $oldSel = json_decode((string)($report->old_sel ?? ''), true);
+                if (!is_array($oldSel)) continue;
+                $moved = [];
+                $kept = [];
+                foreach ($oldSel as $entry) {
+                    $entryId = is_array($entry)
+                        ? (int)($entry['id'] ?? $entry['place_id'] ?? 0) : (int)$entry;
+                    $entryType = is_array($entry)
+                        ? (string)($entry['type'] ?? $entry['place_type'] ?? '') : '';
+                    if ($entryId === $id && ($entryType === '' || $entryType === $oldType)) {
+                        if (is_array($entry)) {
+                            if (isset($entry['place_type'])) $entry['place_type'] = $newType;
+                            if (isset($entry['type'])) $entry['type'] = $newType;
+                            if ($newField === 'selected_warehouses_offices'
+                                && !isset($entry['place_type']) && !isset($entry['type'])) {
+                                $entry['place_type'] = $newType;
+                            }
+                        }
+                        $moved[] = $entry;
+                    } else {
+                        $kept[] = $entry;
+                    }
+                }
+                if ($moved === []) continue;
+                if ($oldField === $newField) {
+                    $next = array_merge($kept, $moved);
+                    $this->deleteExec(
+                        "UPDATE official_reports SET {$newField} = :sel WHERE id = :rid",
+                        [':sel' => json_encode($next, JSON_UNESCAPED_UNICODE) ?: '[]',
+                         ':rid' => (int)$report->id]);
+                } else {
+                    $newSel = json_decode((string)($report->new_sel ?? ''), true);
+                    $newSel = is_array($newSel) ? $newSel : [];
+                    $seen = [];
+                    foreach ($newSel as $entry) {
+                        $seen[is_array($entry) ? (int)($entry['id'] ?? 0) : (int)$entry] = true;
+                    }
+                    foreach ($moved as $entry) {
+                        $entryId = is_array($entry) ? (int)($entry['id'] ?? 0) : (int)$entry;
+                        if (!isset($seen[$entryId])) $newSel[] = $entry;
+                    }
+                    $this->deleteExec(
+                        "UPDATE official_reports SET {$oldField} = :old_sel, {$newField} = :new_sel
+                         WHERE id = :rid",
+                        [':old_sel' => json_encode($kept, JSON_UNESCAPED_UNICODE) ?: '[]',
+                         ':new_sel' => json_encode($newSel, JSON_UNESCAPED_UNICODE) ?: '[]',
+                         ':rid' => (int)$report->id]);
+                }
+            }
+        }
+        if ($this->deleteColumnExists('official_reports', 'selected_tickets')) {
+            $this->db->query("SELECT id, selected_tickets FROM official_reports
+                              WHERE selected_tickets LIKE :needle");
+            $this->db->bind(':needle', '%' . $id . '%');
+            foreach ($this->db->resultSet() ?: [] as $report) {
+                $decoded = json_decode((string)($report->selected_tickets ?? ''), true);
+                if (!is_array($decoded)) continue;
+                $changed = false;
+                foreach ($decoded as &$ticket) {
+                    if (!is_array($ticket) || !is_array($ticket['places'] ?? null)) continue;
+                    foreach ($ticket['places'] as &$place) {
+                        if (is_array($place) && (string)($place['type'] ?? '') === $oldType
+                            && (int)($place['id'] ?? 0) === $id) {
+                            $place['type'] = $newType;
+                            $changed = true;
+                        }
+                    }
+                    unset($place);
+                }
+                unset($ticket);
+                if ($changed) {
+                    $this->deleteExec(
+                        "UPDATE official_reports SET selected_tickets = :sel WHERE id = :rid",
+                        [':sel' => json_encode($decoded, JSON_UNESCAPED_UNICODE) ?: '[]',
+                         ':rid' => (int)$report->id]);
+                }
+            }
+        }
+    }
+
+    /** شرط SQL: البلاغ مو مقفل/محلول بأي صيغة مخزنة (للحفاظ على التاريخ) */
+    private function openTicketSqlSuffix(string $alias = ''): string
+    {
+        if (!$this->deleteColumnExists('tickets', 'status')) return '';
+        $col = ($alias !== '' ? $alias . '.' : '') . 'status';
+        $closed = ['resolved', 'closed', 'تم الحل', 'انحل', 'انحلّت', 'انحلت',
+                   'محلول', 'محلولة', 'انحل (resolved)', 'مغلق', 'مغلقة',
+                   'مقفل', 'مقفلة', 'مقفل (closed)'];
+        $list = implode(',', array_map(
+            fn($v) => "'" . str_replace("'", "''", $v) . "'", $closed));
+        return " AND LOWER(TRIM(COALESCE({$col}, ''))) NOT IN ({$list})";
     }
 
     private function bindClassroom(array $data, bool $bindPlaceType = true): void
@@ -685,8 +937,9 @@ class Classroom
 
     /**
      * حذف قاعة/مستودع/مكتب بمعاملة واحدة مع روابطه.
-     * العناصر تنحذف، وروابط البلاغات الحالية تنفك، وسجلات الحجوزات
-     * والجولات والتقارير التاريخية تبقى بلقطة الاسم. الحجز المستقبلي
+     * العناصر تنحذف، وروابط البلاغات المفتوحة بس تنفك، أما تاريخ
+     * البلاغات المقفلة/المنجزة ولقطات التقارير الرسمية والأرشيف
+     * فيبقى مثل ما هو (لقطة، ما تنمسح بأثر رجعي). الحجز المستقبلي
      * المؤكد يمنع الحذف حتى يُلغى، بدل حذفه بصمت.
      * $expectedTypes يمنع حذف نوع من مسار نوع ثانٍ.
      */
@@ -732,13 +985,27 @@ class Classroom
             }
 
             if ($this->deleteTableExists('ticket_places')) {
-                $counts['ticket_places'] = $this->deleteExec(
-                    "DELETE FROM ticket_places WHERE place_type = :type AND place_id = :id",
-                    [':type' => $type, ':id' => $id]);
+                // تاريخ البلاغ يبقى: رابط «خلص» أو بلاغ مقفل/محلول
+                // ما ينحذف، ينفك بس رابط لسه معلّق على بلاغ مفتوح
+                if ($this->deleteTableExists('tickets')) {
+                    $counts['ticket_places'] = $this->deleteExec(
+                        "DELETE tp FROM ticket_places tp
+                         JOIN tickets t ON t.id = tp.ticket_id
+                         WHERE tp.place_type = :type AND tp.place_id = :id
+                           AND tp.status <> 'done'"
+                        . $this->openTicketSqlSuffix('t'),
+                        [':type' => $type, ':id' => $id]);
+                } else {
+                    $counts['ticket_places'] = $this->deleteExec(
+                        "DELETE FROM ticket_places
+                         WHERE place_type = :type AND place_id = :id AND status <> 'done'",
+                        [':type' => $type, ':id' => $id]);
+                }
             }
             if ($type === 'classroom' && $this->deleteColumnExists('tickets', 'classroom_id')) {
                 $counts['tickets'] = $this->deleteExec(
-                    "UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :id",
+                    "UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :id"
+                    . $this->openTicketSqlSuffix(),
                     [':id' => $id]);
             }
             if ($this->deleteTableExists('inspection_items')) {
@@ -748,12 +1015,8 @@ class Classroom
                      WHERE place_type = :type AND place_id = :id AND status = 'pending'",
                     [':type' => $type, ':id' => $id]);
             }
-            if ($this->deleteTableExists('archive_items')) {
-                $counts['archive_items'] = $this->deleteExec(
-                    "UPDATE archive_items SET entity_id = NULL
-                     WHERE entity_type = :type AND entity_id = :id",
-                    [':type' => $type, ':id' => $id]);
-            }
+            // archive_items ولقطات official_reports تاريخ بلقطة اسم:
+            // تبقى مثل ما هي، ما تنفك ولا تنشال منها اختيارات بأثر رجعي
             if ($this->deleteColumnExists('beneficiaries', 'last_classroom_id')) {
                 $counts['beneficiaries'] = $this->deleteExec(
                     "UPDATE beneficiaries SET last_classroom_id = NULL WHERE last_classroom_id = :id",
@@ -764,33 +1027,6 @@ class Classroom
                     "UPDATE qr_verification_codes SET classroom_id = 0 WHERE classroom_id = :id",
                     [':id' => $id]);
             }
-            $reportField = $type === 'classroom' ? 'selected_classrooms' : 'selected_warehouses_offices';
-            if ($this->deleteColumnExists('official_reports', $reportField)) {
-                $this->db->query("SELECT id, {$reportField} AS selected FROM official_reports
-                                  WHERE {$reportField} LIKE :needle");
-                $this->db->bind(':needle', '%' . $id . '%');
-                $reports = $this->db->resultSet() ?: [];
-                $changed = 0;
-                foreach ($reports as $report) {
-                    $selected = json_decode((string)($report->selected ?? ''), true);
-                    if (!is_array($selected)) continue;
-                    $kept = array_values(array_filter($selected, function ($entry) use ($id, $type) {
-                        if (is_array($entry)) {
-                            $entryId = (int)($entry['id'] ?? $entry['place_id'] ?? 0);
-                            $entryType = (string)($entry['type'] ?? $entry['place_type'] ?? '');
-                            return !($entryId === $id && ($entryType === '' || $entryType === $type));
-                        }
-                        return (int)$entry !== $id;
-                    }));
-                    if ($kept === $selected) continue;
-                    $changed += $this->deleteExec(
-                        "UPDATE official_reports SET {$reportField} = :selected WHERE id = :rid",
-                        [':selected' => json_encode($kept, JSON_UNESCAPED_UNICODE) ?: '[]',
-                         ':rid' => (int)$report->id]);
-                }
-                $counts['official_reports'] = $changed;
-            }
-
             $counts['items'] = $this->deleteExec(
                 "DELETE FROM classroom_items WHERE classroom_id = :id", [':id' => $id]);
             $deleted = $this->deleteExec(
@@ -1075,6 +1311,9 @@ class Classroom
             "SELECT 1 FROM stocktake_sessions WHERE location_id = :id LIMIT 1",
             "SELECT 1 FROM role_location_scopes WHERE location_id = :id LIMIT 1",
             "SELECT 1 FROM spare_movements WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM spare_stocktake_sessions WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM spare_stocktake_items WHERE location_id = :id LIMIT 1",
+            "SELECT 1 FROM tickets WHERE location_id = :id LIMIT 1",
         ] as $sql) {
             try {
                 $this->db->query($sql);
@@ -1084,6 +1323,20 @@ class Classroom
                 // جدول غير موجود بهذه النسخة: تجاهل
             }
         }
+        // نطاق جرد قطع الغيار محفوظ JSON بلا عمود location_id وحده
+        if ($this->deleteColumnExists('spare_stocktake_sessions', 'scope_json')) {
+            try {
+                $this->db->query("SELECT scope_json FROM spare_stocktake_sessions
+                                  WHERE scope_json IS NOT NULL AND scope_json <> ''");
+                foreach ($this->db->resultSet() ?: [] as $row) {
+                    $decoded = json_decode((string)$row->scope_json, true);
+                    if (is_array($decoded)
+                        && in_array($locId, array_map('intval', $decoded), true)) {
+                        return true;
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
         return false;
     }
 
@@ -1092,6 +1345,12 @@ class Classroom
     {
         if (!$locId || $locId <= 0 || $this->locationInUse($locId)) return false;
         try {
+            // عقدة هيكلية ما تنحذف هنا، وصلاحياتها ما تنمسح معها بالغلط
+            $node = $this->locationRow($locId);
+            if (!$node || !in_array(trim((string)($node->type ?? '')),
+                    ['Classroom', 'Warehouse', 'Office'], true)) {
+                return false;
+            }
             foreach (['locations_permissions', 'locations_audit'] as $tbl) {
                 try {
                     $this->db->query("DELETE FROM {$tbl} WHERE location_id = :id");
@@ -1101,7 +1360,9 @@ class Classroom
             }
             $this->db->query("DELETE FROM locations WHERE id = :id AND type IN ('Classroom', 'Warehouse', 'Office')");
             $this->db->bind(':id', $locId);
-            return (bool)$this->db->execute();
+            $this->db->execute();
+            // execute تنجح حتى لو ما انحذف صف: النجاح بعدد الصفوف بس
+            return $this->db->rowCount() > 0;
         } catch (Throwable $e) {
             error_log('[Classroom::deleteSyncedLocation] ' . $e->getMessage());
             return false;
@@ -1502,8 +1763,8 @@ class Classroom
                             (classroom_id, item_type, quantity, status, brand_model, spec_id, spec_unlinked, serial, notes)
                           VALUES (:cid, :item_type, :quantity, :status, :brand_model, :spec_id, :spec_unlinked, :serial, :notes)
                           ON DUPLICATE KEY UPDATE
-                            quantity = VALUES(quantity),
-                            status = VALUES(status),
+                            quantity = IF(:quantity_blank = 1, quantity, VALUES(quantity)),
+                            status = IF(:status_blank = 1, status, VALUES(status)),
                             brand_model = IF(VALUES(brand_model) = '', brand_model, VALUES(brand_model)),
                             spec_id = IF(spec_unlinked = 1 OR VALUES(spec_unlinked) = 1, NULL,
                                          IF(VALUES(spec_id) IS NULL, spec_id, VALUES(spec_id))),
@@ -1512,6 +1773,10 @@ class Classroom
                             id = LAST_INSERT_ID(id)");
         $this->db->bind(':cid', $classroomId);
         $this->bindItem($d);
+        // كمية/حالة فارغة بالملف (quantity_blank/status_blank) ما
+        // تدهس قيمة مسجلة عند إعادة الرفع؛ الصريحة بس تحدّث.
+        $this->db->bind(':quantity_blank', !empty($d['quantity_blank']) ? 1 : 0);
+        $this->db->bind(':status_blank', !empty($d['status_blank']) ? 1 : 0);
         $this->db->execute();
         return (int)$this->db->lastInsertId();
     }

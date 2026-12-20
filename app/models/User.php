@@ -36,6 +36,13 @@ class User
 
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
 
+        // حد النموذج: مدير غير صالح (محاضر/موقف/غير موجود) ما ينحفظ
+        // حتى لو وصل من مسار ما تحقق بنفسه؛ يصير بدون مدير.
+        if (!empty($data['manager_id'])
+            && !$this->isValidDirectManager(0, (int)$data['manager_id'])) {
+            $data['manager_id'] = null;
+        }
+
         $this->db->query('
             INSERT INTO users (username, name, email, password, role, manager_id, is_active)
             VALUES (:username, :name, :email, :password, :role, :manager_id, :is_active)
@@ -139,7 +146,11 @@ class User
         ');
         $this->db->bind(':role', $role);
         $this->db->bind(':id', $id);
-        return $this->db->execute();
+        $ok = (bool)$this->db->execute();
+        if ($ok && $role === 'lecturer') {
+            $this->detachLecturerAsManager($id);
+        }
+        return $ok;
     }
 
     // رفض طلب التسجيل (حذف الطلب المعلق)
@@ -177,12 +188,13 @@ class User
         return $row->role ?? 'user';
     }
 
-    /** مرشحو المدير المباشر: حسابات نشطة، بدون الموظف نفسه */
+    /** مرشحو المدير المباشر: حسابات نشطة ومو محاضرين، بدون الموظف نفسه */
     public function getManagerOptions(int $excludeId = 0): array
     {
         try {
             $this->db->query("SELECT id, name, username, role FROM users
                               WHERE COALESCE(is_active, 1) = 1 AND id <> :exclude
+                                AND LOWER(TRIM(COALESCE(role, ''))) <> 'lecturer'
                               ORDER BY name ASC, id ASC");
             $this->db->bind(':exclude', $excludeId);
             return $this->db->resultSet() ?: [];
@@ -192,9 +204,10 @@ class User
     }
 
     /**
-     * فحص المدير المباشر: موجود ونشط، مو الموظف نفسه، وما يصنع
-     * دورة (المدير ما يكون تابعاً للموظف بأي مستوى). null = بدون مدير.
-     * $userId صفر عند الإنشاء (ما فيه دورة ممكنة بعد).
+     * فحص المدير المباشر: موجود ونشط ومو محاضر (المحاضر بلاغاته
+     * وحجوزاته لنفسه بس، فما يتصعّد له بلاغ موظف ثاني)، مو الموظف
+     * نفسه، وما يصنع دورة (المدير ما يكون تابعاً للموظف بأي مستوى).
+     * null = بدون مدير. $userId صفر عند الإنشاء (ما فيه دورة ممكنة بعد).
      */
     public function isValidDirectManager(int $userId, ?int $managerId): bool
     {
@@ -215,13 +228,15 @@ class User
                 if ($userId > 0 && $cur === $userId) {
                     return false;
                 }
-                $this->db->query('SELECT manager_id, is_active FROM users WHERE id = :id LIMIT 1');
+                $this->db->query('SELECT manager_id, is_active, role FROM users WHERE id = :id LIMIT 1');
                 $this->db->bind(':id', $cur);
                 $row = $this->db->single();
                 if (!$row) {
                     return false;
                 }
-                if ($cur === $managerId && (int)($row->is_active ?? 1) !== 1) {
+                if ($cur === $managerId
+                    && ((int)($row->is_active ?? 1) !== 1
+                        || mb_strtolower(trim((string)($row->role ?? ''))) === 'lecturer')) {
                     return false;
                 }
                 $cur = (int)($row->manager_id ?? 0);
@@ -232,8 +247,82 @@ class User
         }
     }
 
+    /** أعمدة تصعيد المدير موجودة بجدول البلاغات؟ (تنشأ من نموذج البلاغات) */
+    private function ticketsHaveManagerEscalation(): bool
+    {
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets`");
+            $cols = array_map(
+                fn($c) => is_object($c) ? (string)$c->Field : (string)($c['Field'] ?? ''),
+                $this->db->resultSet() ?: []);
+            return in_array('manager_escalated_to', $cols, true)
+                && in_array('manager_escalated_at', $cols, true);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * تصعيدات بلاغات هذا الموظف لمدير ما عاد مديره: صفّرها عشان
+     * المدير القديم يفقدها على طول، ومسح التصعيد يعيدها للجديد
+     * إن البلاغ لسه متأخراً. تصعيد للمدير الحالي نفسه يبقى.
+     */
+    private function clearStaleManagerEscalations(int $assigneeId, ?int $keepManagerId): void
+    {
+        if ($assigneeId <= 0 || !$this->ticketsHaveManagerEscalation()) {
+            return;
+        }
+        try {
+            $keepSql = $keepManagerId !== null && $keepManagerId > 0
+                ? ' AND manager_escalated_to <> :keep' : '';
+            $this->db->query("UPDATE tickets
+                              SET manager_escalated_to = NULL, manager_escalated_at = NULL
+                              WHERE assigned_to = :uid
+                                AND manager_escalated_to IS NOT NULL{$keepSql}");
+            $this->db->bind(':uid', $assigneeId);
+            if ($keepSql !== '') {
+                $this->db->bind(':keep', $keepManagerId);
+            }
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[User::clearStaleManagerEscalations] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * صار محاضراً: المحاضر ما يكون مديراً مباشراً لأحد، ففكّ
+     * تابعيه عنه وصفّر أي تصعيد واصل له، بدل ما يبقى عالقاً عنده.
+     */
+    private function detachLecturerAsManager(int $userId): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        try {
+            $this->db->query('UPDATE users SET manager_id = NULL WHERE manager_id = :id');
+            $this->db->bind(':id', $userId);
+            $this->db->execute();
+            if ($this->ticketsHaveManagerEscalation()) {
+                $this->db->query("UPDATE tickets
+                                  SET manager_escalated_to = NULL, manager_escalated_at = NULL
+                                  WHERE manager_escalated_to = :id");
+                $this->db->bind(':id', $userId);
+                $this->db->execute();
+            }
+        } catch (Throwable $e) {
+            error_log('[User::detachLecturerAsManager] ' . $e->getMessage());
+        }
+    }
+
     public function update($data)
     {
+        $userId = (int)($data['id'] ?? 0);
+        $old = $userId > 0 ? $this->getUserById($userId) : null;
+        // حد النموذج مثل الإنشاء: مدير غير صالح ما ينحفظ من أي مسار
+        if (array_key_exists('manager_id', $data) && !empty($data['manager_id'])
+            && !$this->isValidDirectManager($userId, (int)$data['manager_id'])) {
+            $data['manager_id'] = null;
+        }
         $managerSql = array_key_exists('manager_id', $data) ? ', manager_id = :manager_id' : '';
         if (!empty($data['password'])) {
             $this->db->query("
@@ -259,7 +348,22 @@ class User
         $this->db->bind(':email', $data['email']);
         $this->db->bind(':role', $data['role']);
 
-        return $this->db->execute();
+        $ok = (bool)$this->db->execute();
+        if ($ok && $userId > 0) {
+            // تغيّر مديره: تصعيداته عند المدير القديم تنفك على طول
+            if (array_key_exists('manager_id', $data)) {
+                $newManagerId = !empty($data['manager_id']) ? (int)$data['manager_id'] : null;
+                $oldManagerId = !empty($old->manager_id) ? (int)$old->manager_id : null;
+                if ($newManagerId !== $oldManagerId) {
+                    $this->clearStaleManagerEscalations($userId, $newManagerId);
+                }
+            }
+            // صار (أو لسه) محاضراً وله تابعون قدامى: فكّهم عنه
+            if (mb_strtolower(trim((string)($data['role'] ?? ''))) === 'lecturer') {
+                $this->detachLecturerAsManager($userId);
+            }
+        }
+        return $ok;
     }
 
     public function setActive($id, $active)
@@ -286,7 +390,11 @@ class User
         $this->db->query('UPDATE users SET role = :role WHERE id = :id');
         $this->db->bind(':role', $role);
         $this->db->bind(':id', (int)$id);
-        return (bool)$this->db->execute();
+        $ok = (bool)$this->db->execute();
+        if ($ok && mb_strtolower(trim($role)) === 'lecturer') {
+            $this->detachLecturerAsManager((int)$id);
+        }
+        return $ok;
     }
 
     public function delete($id)
