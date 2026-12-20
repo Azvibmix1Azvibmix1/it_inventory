@@ -58,6 +58,11 @@ class Database {
         return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value) . '%';
     }
 
+    /** نمط LIKE «يبدأ بـ» مع نفس تهريب wildcards */
+    public static function likeStartsWith(string $value): string {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value) . '%';
+    }
+
     public function getConnection() {
         return $this->dbh;
     }

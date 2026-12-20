@@ -233,7 +233,11 @@ class InspectionsController extends Controller
         }
         $scope = $this->roleScope();
         $matched = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
-        return $matched === [] && trim((string)($room->building ?? '')) === '';
+        [$roomBuilding] = Classroom::normalizeIdentity(
+            (string)($room->building ?? ''),
+            (string)($room->name ?? '')
+        );
+        return $matched === [] && $roomBuilding === '';
     }
 
     private function campusInScope(string $campus): bool
@@ -483,15 +487,26 @@ class InspectionsController extends Controller
                 if (!$this->roomInScope($room)) {
                     continue;
                 }
-                $building = trim((string)($room->building ?? ''));
+                [$building] = Classroom::normalizeIdentity(
+                    (string)($room->building ?? ''),
+                    (string)($room->name ?? '')
+                );
                 if ($building !== '') {
                     $buildings[$building] = true;
                 }
             }
         }
         if ($this->canEditType('lab')) {
-            foreach ($this->labModel->getCampuses($this->labModel->allowedLocationIdsForCurrentUser()) as $campus) {
+            $labAllowed = $this->labModel->allowedLocationIdsForCurrentUser();
+            foreach ($this->labModel->getCampuses($labAllowed) as $campus) {
                 $startCampuses[$campus] = true;
+            }
+            // مبنى المعمل من بادئة اسمه («G - F1-8» = مبنى G)
+            foreach ($this->labModel->getAll('', '', $labAllowed) as $lab) {
+                [$building] = Lab::normalizeIdentity((string)($lab->name ?? ''));
+                if ($building !== '') {
+                    $buildings[$building] = true;
+                }
             }
         }
         $startCampuses = array_keys($startCampuses);
@@ -529,6 +544,9 @@ class InspectionsController extends Controller
         $placeType = InspectionTour::normalizePlaceType((string)($_POST['place_type'] ?? 'classroom'));
         $campus = trim((string)($_POST['campus'] ?? ''));
         $building = trim((string)($_POST['building'] ?? ''));
+        if ($building !== '' && class_exists('Location')) {
+            $building = Location::normalizeBuildingName($building);
+        }
         $tourDate = trim((string)($_POST['tour_date'] ?? ''));
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tourDate) || !strtotime($tourDate)) {
             $tourDate = date('Y-m-d');
@@ -557,7 +575,10 @@ class InspectionsController extends Controller
                 if (!$this->roomInScope($room)) {
                     continue;
                 }
-                $roomBuilding = trim((string)($room->building ?? ''));
+                [$roomBuilding, $roomName] = Classroom::normalizeIdentity(
+                    (string)($room->building ?? ''),
+                    (string)($room->name ?? '')
+                );
                 if ($building !== ''
                     && (!class_exists('Location')
                         || !Location::buildingNamesMatch($roomBuilding, $building))) {
@@ -569,7 +590,7 @@ class InspectionsController extends Controller
                 $places[] = [
                     'place_type' => 'classroom',
                     'place_id'   => (int)$room->id,
-                    'place_name' => (string)$room->name,
+                    'place_name' => $roomName,
                     'campus'     => (string)$room->campus,
                     'building'   => $roomBuilding,
                 ];

@@ -212,10 +212,15 @@ class ClassroomsController extends Controller
         $byCampus = [];
         foreach ($rooms as $room) {
             $c = trim((string)($room->campus ?? '')) !== '' ? trim((string)$room->campus) : t('classrooms_no_campus');
-            $rawBuilding = trim((string)($room->building ?? ''));
-            $b = $rawBuilding !== ''
-                ? (class_exists('Location') ? Location::normalizeBuildingName($rawBuilding) : $rawBuilding)
-                : t('classrooms_no_building');
+            // قاعة قديمة مبناها فارغ واسمها «G - قاعة 1» تدخل مبنى G،
+            // واسمها المعروض يصير نظيفاً بدون تكرار بادئة المبنى.
+            [$identityBuilding, $identityName] = Classroom::normalizeIdentity(
+                (string)($room->building ?? ''),
+                (string)($room->name ?? '')
+            );
+            $room->building = $identityBuilding;
+            $room->name = $identityName;
+            $b = $identityBuilding !== '' ? $identityBuilding : t('classrooms_no_building');
             $items = (int)$room->items_total;
             $readyItems = Classroom::roomReadinessTotal($room);
             $working = (int)($room->readiness_working ?? $room->working_items);
@@ -278,6 +283,10 @@ class ClassroomsController extends Controller
             return;
         }
         $room->readiness = Classroom::roomReadiness($room);
+        [$room->building, $room->name] = Classroom::normalizeIdentity(
+            (string)($room->building ?? ''),
+            (string)($room->name ?? '')
+        );
         $this->view('classrooms/show', [
             'room'  => $room,
             'items' => $this->roomModel->getItems($id),
@@ -303,6 +312,11 @@ class ClassroomsController extends Controller
             'location_id' => 0,
             'notes'       => trim((string)($_POST['notes'] ?? '')),
         ];
+        // «G» بحقل المبنى أو «G - قاعة 1» بالاسم: مبنى G + قاعة 1
+        [$data['building'], $data['name']] = Classroom::normalizeIdentity(
+            $data['building'],
+            $data['name']
+        );
         if ($data['name'] === '') {
             flash('classrooms_msg', t('msg_classrooms_name_required'), 'alert alert-danger');
             redirect(url('classrooms/index'));
@@ -572,9 +586,13 @@ class ClassroomsController extends Controller
         if (!$room) {
             return;
         }
+        [$roomBuilding, $roomName] = Classroom::normalizeIdentity(
+            (string)($room->building ?? ''),
+            (string)($room->name ?? '')
+        );
         $place = trim((string)$room->campus)
-            . (trim((string)$room->building) !== '' ? ' - ' . trim((string)$room->building) : '')
-            . ' - ' . trim((string)$room->name);
+            . ($roomBuilding !== '' ? ' - ' . $roomBuilding : '')
+            . ' - ' . $roomName;
         if ($item) {
             $subject = t('classrooms_ticket_subject_item', [
                 'item' => Classroom::itemTypeLabel((string)$item->item_type),
@@ -650,10 +668,14 @@ class ClassroomsController extends Controller
 
     private function exportRow($r): array
     {
+        [$building, $roomName] = Classroom::normalizeIdentity(
+            (string)($r->building ?? ''),
+            (string)($r->classroom_name ?? '')
+        );
         return [
             (string)($r->campus ?? ''),
-            (string)($r->building ?? ''),
-            (string)($r->classroom_name ?? ''),
+            $building,
+            $roomName,
             (int)($r->capacity ?? 0),
             !empty($r->id) ? Classroom::itemTypeLabel((string)$r->item_type) : '',
             !empty($r->id) ? (int)$r->quantity : '',
@@ -751,6 +773,10 @@ class ClassroomsController extends Controller
         }
         // رابط مطلق نظيف يفتحه جوال المعلم: من URLROOT (بدون /public)
         foreach ($rooms as $room) {
+            [$room->building, $room->name] = Classroom::normalizeIdentity(
+                (string)($room->building ?? ''),
+                (string)($room->name ?? '')
+            );
             $room->qr_url = function_exists('absoluteUrl')
                 ? absoluteUrl('qr/classroom', ['id' => (int)$room->id])
                 : absoluteUrl('qr/classroom', ['id' => (int)$room->id]);
@@ -768,9 +794,13 @@ class ClassroomsController extends Controller
             $c = trim((string)($r->campus ?? '')) !== '' ? (string)$r->campus : t('classrooms_no_campus');
             $roomKey = (int)$r->classroom_id;
             if (!isset($byCampus[$c]['rooms'][$roomKey])) {
+                [$roomBuilding, $roomName] = Classroom::normalizeIdentity(
+                    (string)($r->building ?? ''),
+                    (string)($r->classroom_name ?? '')
+                );
                 $byCampus[$c]['rooms'][$roomKey] = [
-                    'name' => (string)$r->classroom_name,
-                    'building' => (string)($r->building ?? ''),
+                    'name' => $roomName,
+                    'building' => $roomBuilding,
                     'capacity' => (int)($r->capacity ?? 0),
                     'readiness' => (int)($r->readiness ?? 0),
                     'items' => [],

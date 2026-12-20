@@ -272,7 +272,7 @@ public function getSpareStocksByLocation($locationId)
 
   // ============================================================
   // شجرة المباني: مقر ← مبنى ← قاعة/معمل
-  // اسم المبنى يجي بصيغ مختلفة (BLD-19 / مبنى 19 / 19 / مباني A2-11)
+  // اسم المبنى يجي بصيغ مختلفة (BLD-19 / مبنى 19 / 19 / مباني A2-11 / G)
   // فنوحّده هنا مرة وحدة، والقاعات والمعامل والمواقع كلها تستخدمه.
   // ============================================================
 
@@ -286,17 +286,34 @@ public function getSpareStocksByLocation($locationId)
       return 'مبنى ' . strtoupper($m[1]);
     }
     if (preg_match('/^مبان[يى]\s+(.+)$/u', $b, $m)) {
-      return 'مبنى ' . trim($m[1]);
+      $suffix = trim($m[1]);
+      if (preg_match('/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/', $suffix)) {
+        $suffix = strtoupper($suffix);
+      }
+      return 'مبنى ' . $suffix;
     }
     if (preg_match('/^مبن[يى]\s*[-]?\s*(.+)$/u', $b, $m)) {
       $suffix = trim($m[1]);
       if (preg_match('/^(\d+)\.0+$/', $suffix, $num)) {
         $suffix = (string)(int)$num[1];
+      } elseif (preg_match('/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/', $suffix)) {
+        $suffix = strtoupper($suffix);
       }
       return 'مبنى ' . $suffix;
     }
     if (preg_match('/^\d+(?:\.0+)?$/', $b)) {
       return 'مبنى ' . (int)$b;
+    }
+    // مبنى بحرف واحد (G / أ) أو كود مبنى مجرد (A2-11): الحقل نفسه
+    // مخصص للمبنى، فالعرض الموحد يسبقه بـ«مبنى» مثل بقية الصيغ.
+    if (preg_match('/^[A-Za-z]$/', $b)) {
+      return 'مبنى ' . strtoupper($b);
+    }
+    if (preg_match('/^[\x{0621}-\x{063A}\x{0641}-\x{064A}]$/u', $b)) {
+      return 'مبنى ' . $b;
+    }
+    if (preg_match('/^[A-Za-z]\d+(?:-\d+)*$/', $b)) {
+      return 'مبنى ' . strtoupper($b);
     }
     return $b;
   }
@@ -315,6 +332,31 @@ public function getSpareStocksByLocation($locationId)
   {
     $keyA = self::buildingKey($a);
     return $keyA !== '' && $keyA === self::buildingKey($b);
+  }
+
+  /**
+   * صيغ بادئة مبنى للبحث: بحث «مبنى G» يلقى معملاً محفوظاً
+   * «G - F1-8»، وبحث «BLD-19» يلقى «مبنى 19 - ...» والعكس.
+   * ترجع [] إذا نص البحث مو اسم مبنى بصيغة معروفة.
+   */
+  public static function buildingSearchPrefixes(string $query): array
+  {
+    $q = trim(preg_replace('/\s+/u', ' ', $query) ?? $query);
+    if ($q === '') return [];
+    $buildingLike = preg_match('/^(?:مبان[يى]|مبن[يى]|bld|building|bldg)(?:\s|[-_0-9A-Za-z\x{0621}-\x{063A}\x{0641}-\x{064A}]|$)/iu', $q)
+      || preg_match('/^[A-Za-z]$/', $q)
+      || preg_match('/^[\x{0621}-\x{063A}\x{0641}-\x{064A}]$/u', $q)
+      || preg_match('/^[A-Za-z]\d+(?:-\d+)*$/', $q)
+      || preg_match('/^\d+(?:\.0+)?$/', $q);
+    if (!$buildingLike) return [];
+    $normalized = self::normalizeBuildingName($q);
+    $suffix = trim(preg_replace('/^مبن[يى]\s+/u', '', $normalized) ?? $normalized);
+    $prefixes = [$normalized, $suffix, 'مباني ' . $suffix];
+    if (preg_match('/^\d+$/', $suffix)) {
+      $prefixes[] = 'BLD-' . $suffix;
+      $prefixes[] = 'BLD' . $suffix;
+    }
+    return array_values(array_unique(array_filter($prefixes, fn($p) => trim((string)$p) !== '')));
   }
 
   /**
@@ -341,8 +383,9 @@ public function getSpareStocksByLocation($locationId)
 
   /**
    * فصل بادئة المبنى من اسم معمل/قاعة: «مبنى 3 - معمل 101» و
-   * «BLD-19 - قاعة 1» و«مباني A2-11 - قاعة 001».
-   * ترجع [اسم المبنى الموحد، بقية الاسم] أو ['', الاسم كما هو].
+   * «BLD-19 - قاعة 1» و«مباني A2-11 - قاعة 001» و«G - F1-8»
+   * و«أ - معمل 101». ترجع [اسم المبنى الموحد، بقية الاسم]
+   * أو ['', الاسم كما هو].
    */
   public static function parseBuildingPrefix(string $name): array
   {
@@ -355,6 +398,12 @@ public function getSpareStocksByLocation($locationId)
       // مبنى باسم عربي: «مبنى التصاميم والفنون - معمل 1» (فاصل بمسافات)
       '/^(مبان[يى]\s+.+?)\s+[-–—]\s+(.+)$/u',
       '/^(مبن[يى]\s+.+?)\s+[-–—]\s+(.+)$/u',
+      // كود مبنى مجرد بصيغة A2-11 قبل فاصل بمسافات. الجزء الثاني
+      // برقمين على الأقل حتى لا نلتهم كود معمل مثل F1-8 لو تبعه وصف.
+      '/^([A-Za-z]\d+-\d{2,})\s+[-–—]\s+(.+)$/u',
+      // مبنى بحرف واحد: «G - F1-8» و«أ - معمل 101». نشترط مسافات
+      // حول الشرطة حتى لا نفصل أكواداً ملتصقة مثل G-F1-8 أو F1-8.
+      '/^([A-Za-z]|[\x{0621}-\x{063A}\x{0641}-\x{064A}])\s+[-–—]\s+(.+)$/u',
     ];
     foreach ($patterns as $pattern) {
       if (preg_match($pattern, $name, $m)) {

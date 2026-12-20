@@ -116,10 +116,19 @@ class Lab
         $where = [];
         $params = [];
         if ($q !== '') {
-            $where[] = "(l.name LIKE :q OR l.campus LIKE :q OR EXISTS (
+            $search = "(l.name LIKE :q OR l.campus LIKE :q OR EXISTS (
                 SELECT 1 FROM lab_device_groups g2 WHERE g2.lab_id = l.id
                 AND (g2.device_type LIKE :q OR g2.cpu LIKE :q)))";
             $params[':q'] = Database::likeContains($q);
+            // بحث «مبنى G» يلقى الاسم المحفوظ «G - F1-8» والعكس
+            if (class_exists('Location')) {
+                foreach (Location::buildingSearchPrefixes($q) as $i => $prefix) {
+                    $key = ':building_q_' . $i;
+                    $search .= " OR l.name LIKE {$key} ESCAPE '\\\\'";
+                    $params[$key] = Database::likeStartsWith($prefix . ' - ');
+                }
+            }
+            $where[] = '(' . $search . ')';
         }
         if ($campus !== '') {
             $where[] = "l.campus = :campus";
@@ -216,12 +225,116 @@ class Lab
         }
     }
 
+    /**
+     * هوية اسم معمل: [المبنى الموحد، الاسم النظيف]. «G - F1-8»
+     * و«مبنى G - F1-8» و«g - f1-8» كلها مبنى G + F1-8،
+     * و«أ - معمل 101» مبنى أ + معمل 101.
+     */
+    public static function normalizeIdentity(string $name): array
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+        if ($name === '' || !class_exists('Location')) {
+            return ['', $name];
+        }
+        return Location::parseBuildingPrefix($name);
+    }
+
+    /**
+     * الاسم المحفوظ الموحد لمعمل، مع مبنى من عمود استيراد عند وجوده.
+     * مبنى الحرف الواحد يبقى بصيغته الأصلية المختصرة داخل اسم المعمل
+     * («G - F1-8» و«أ - معمل 101») بينما عرضه بالشجرة «مبنى G/أ»،
+     * فلا تتكرر المعامل القائمة عند إعادة الاستيراد بصيغة «مبنى G».
+     */
+    public static function canonicalName(string $name, string $building = ''): string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+        $building = trim(preg_replace('/\s+/u', ' ', $building) ?? $building);
+        if ($name === '') {
+            return '';
+        }
+        [$prefixBuilding, $cleanName] = self::normalizeIdentity($name);
+        if ($building !== '') {
+            $normalizedBuilding = class_exists('Location')
+                ? Location::normalizeBuildingName($building)
+                : $building;
+            if ($prefixBuilding !== ''
+                && class_exists('Location')
+                && Location::buildingNamesMatch($prefixBuilding, $normalizedBuilding)) {
+                return self::canonicalName($name);
+            }
+            // لا بادئة بالاسم، أو بادئة متعارضة مع عمود المبنى: نسبق
+            // عمود المبنى مثل الصيغة القديمة بدل حذف أيٍّ منهما تخميناً.
+            $displayBuilding = self::buildingDisplayPrefix($building, $normalizedBuilding);
+            return $displayBuilding . ' - ' . $name;
+        }
+        if ($prefixBuilding !== ''
+            && preg_match('/^مبن[يى]\s+([A-Za-z]|[\x{0621}-\x{063A}\x{0641}-\x{064A}])$/u', $prefixBuilding, $m)) {
+            $letter = preg_match('/^[A-Za-z]$/', $m[1]) ? strtoupper($m[1]) : $m[1];
+            return $letter . ' - ' . $cleanName;
+        }
+        return $name;
+    }
+
+    /** بادئة المبنى كما تُكتب داخل اسم المعمل المحفوظ */
+    private static function buildingDisplayPrefix(string $rawBuilding, string $normalizedBuilding): string
+    {
+        if (preg_match('/^مبن[يى]\s+([A-Za-z]|[\x{0621}-\x{063A}\x{0641}-\x{064A}])$/u', $normalizedBuilding, $m)) {
+            return preg_match('/^[A-Za-z]$/', $m[1]) ? strtoupper($m[1]) : $m[1];
+        }
+        if (preg_match('/^\d+(?:\.0+)?$/', trim($rawBuilding))) {
+            return $normalizedBuilding;
+        }
+        return trim($rawBuilding);
+    }
+
+    /** مفتاح مطابقة هوية معمل بدون حساسية لصيغة المبنى أو حالة الأحرف */
+    private static function identityKey(string $name): string
+    {
+        [$building, $cleanName] = self::normalizeIdentity($name);
+        $buildingKey = ($building !== '' && class_exists('Location'))
+            ? Location::buildingKey($building)
+            : mb_strtolower(trim($building));
+        $cleanKey = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $cleanName) ?? $cleanName));
+        return $buildingKey . '|' . $cleanKey;
+    }
+
     public function findByCampusName(string $campus, string $name)
     {
-        $this->db->query("SELECT * FROM labs WHERE campus = :c AND name = :n LIMIT 1");
-        $this->db->bind(':c', trim($campus));
-        $this->db->bind(':n', trim($name));
-        return $this->db->single();
+        $campus = trim($campus);
+        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+        [, $cleanName] = self::normalizeIdentity($name);
+        $suffix = class_exists('Database')
+            ? Database::likeContains($cleanName)
+            : '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $cleanName) . '%';
+        $this->db->query("SELECT * FROM labs
+                          WHERE campus = :c
+                            AND (name = :n OR name LIKE :suffix ESCAPE '\\\\')
+                          ORDER BY id ASC");
+        $this->db->bind(':c', $campus);
+        $this->db->bind(':n', $name);
+        $this->db->bind(':suffix', $suffix);
+        $targetKey = self::identityKey($name);
+        $matches = [];
+        foreach ($this->db->resultSet() ?: [] as $row) {
+            if (self::identityKey((string)($row->name ?? '')) === $targetKey) {
+                $matches[] = $row;
+            }
+        }
+        if ($matches === []) {
+            return null;
+        }
+        $canonical = self::canonicalName($name);
+        usort($matches, function ($a, $b) use ($name, $canonical) {
+            $score = function ($r) use ($name, $canonical) {
+                $rowName = trim((string)($r->name ?? ''));
+                return [
+                    $rowName === $canonical ? 0 : ($rowName === $name ? 1 : 2),
+                    (int)$r->id,
+                ];
+            };
+            return $score($a) <=> $score($b);
+        });
+        return $matches[0];
     }
 
     public function create(array $data): int
