@@ -15,7 +15,7 @@ class Classroom
      * النوع المخصص يُحفظ بنصه كما كُتب.
      */
     public const ITEM_TYPES = [
-        'teacher_computer', 'board', 'projection_screen', 'projector',
+        'teacher_computer', 'board', 'projection_screen', 'projector', 'podium',
         'student_chairs', 'teacher_chair', 'teacher_desk', 'speakers',
         'microphone', 'display_screen', 'cleanliness', 'air_conditioning',
         'lighting',
