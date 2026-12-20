@@ -154,7 +154,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
 
   <?php $groupFilterActive = $q !== '' || $campus !== ''; ?>
   <?php if (!empty($byCampus)): ?>
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 no-print">
+    <div class="tree-toolbar no-print">
       <span class="small text-muted"><i class="bi bi-diagram-3"></i> <?= t('labs_group_hint') ?></span>
       <span class="d-flex gap-2">
         <button class="btn btn-sm btn-light border" type="button" data-lab-groups="open">
@@ -174,45 +174,43 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
   <?php else: ?>
     <?php $campusIndex = 0; ?>
     <?php foreach ($byCampus as $campusName => $block): $campusIndex++; $campusId = 'labCampus' . $campusIndex; ?>
-      <section class="cardx mb-4 classroom-campus-group">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+      <section class="cardx mb-4 classroom-campus-group tree-campus">
+        <div class="tree-campus-head">
+          <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
                   data-bs-toggle="collapse" data-bs-target="#<?= $campusId ?>"
                   aria-expanded="true" aria-controls="<?= $campusId ?>"
                   title="<?= t('labs_toggle_campus') ?>">
-            <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
-            <i class="bi bi-bank text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?>
+            <i class="bi bi-chevron-down classroom-group-chevron tree-chevron" aria-hidden="true"></i>
+            <span class="tree-icon-box"><i class="bi bi-bank text-primary"></i></span>
+            <span class="tree-name"><?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></span>
           </button>
-          <span class="small text-muted">
-            <?= t('labs_campus_totals', [
-                'labs' => count($block['labs']),
-                'devices' => (int)($block['devices'] ?? 0),
-                'monitors' => (int)($block['monitors'] ?? 0),
-            ]) ?>
+          <span class="tree-badges">
+            <span class="badgex info"><i class="bi bi-pc-display"></i> <?= t('locations_labs_count', ['count' => count($block['labs'])]) ?></span>
+            <span class="badgex ok"><i class="bi bi-hdd-stack"></i> <?= t('tree_devices_count', ['count' => (int)($block['devices'] ?? 0)]) ?></span>
+            <span class="badgex muted"><i class="bi bi-display"></i> <?= t('tree_monitors_count', ['count' => (int)($block['monitors'] ?? 0)]) ?></span>
           </span>
         </div>
-        <div id="<?= $campusId ?>" class="collapse show classroom-group-body">
+        <div id="<?= $campusId ?>" class="collapse show classroom-group-body tree-body">
           <?php $buildingIndex = 0; ?>
           <?php foreach (($block['buildings'] ?? []) as $buildingName => $buildingBlock): $buildingIndex++; $buildingId = $campusId . 'Building' . $buildingIndex; $buildingOpen = $groupFilterActive || count($block['buildings'] ?? []) === 1; ?>
-            <div class="classroom-building-group">
-              <div class="classroom-building-head d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+            <div class="classroom-building-group tree-building">
+              <div class="classroom-building-head tree-building-head">
+                <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
                         data-bs-toggle="collapse" data-bs-target="#<?= $buildingId ?>"
                         aria-expanded="<?= $buildingOpen ? 'true' : 'false' ?>" aria-controls="<?= $buildingId ?>"
                         title="<?= t('labs_toggle_building') ?>">
-                  <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
-                  <i class="bi bi-buildings text-primary"></i> <?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?>
+                  <i class="bi bi-chevron-down classroom-group-chevron tree-chevron" aria-hidden="true"></i>
+                  <span class="tree-icon-box tree-icon-box-sm"><i class="bi bi-buildings text-primary"></i></span>
+                  <span class="tree-name"><?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
-                <span class="small text-muted">
-                  <?= t('labs_campus_totals', [
-                      'labs' => count($buildingBlock['labs']),
-                      'devices' => (int)($buildingBlock['devices'] ?? 0),
-                      'monitors' => (int)($buildingBlock['monitors'] ?? 0),
-                  ]) ?>
+                <span class="tree-badges">
+                  <span class="badgex info"><i class="bi bi-pc-display"></i> <?= t('locations_labs_count', ['count' => count($buildingBlock['labs'])]) ?></span>
+                  <span class="badgex ok"><i class="bi bi-hdd-stack"></i> <?= t('tree_devices_count', ['count' => (int)($buildingBlock['devices'] ?? 0)]) ?></span>
+                  <span class="badgex muted"><i class="bi bi-display"></i> <?= t('tree_monitors_count', ['count' => (int)($buildingBlock['monitors'] ?? 0)]) ?></span>
                 </span>
               </div>
-              <div id="<?= $buildingId ?>" class="collapse<?= $buildingOpen ? ' show' : '' ?> classroom-group-body">
-        <div class="table-responsive">
+              <div id="<?= $buildingId ?>" class="collapse<?= $buildingOpen ? ' show' : '' ?> classroom-group-body tree-building-body">
+        <div class="table-responsive tree-child-wrap">
           <table class="table table-hover align-middle mb-0">
             <thead><tr>
               <th><?= t('labs_col_lab') ?></th>
@@ -225,16 +223,16 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
               <?php foreach ($buildingBlock['labs'] as $lab): ?>
                 <tr>
                   <td>
-                    <a class="fw-bold text-decoration-none" href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>">
-                      <?= htmlspecialchars((string)($lab->display_name ?? $lab->name), ENT_QUOTES, 'UTF-8') ?>
+                    <a class="fw-bold text-decoration-none tree-child-name" href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>">
+                      <i class="bi bi-pc-display text-primary"></i> <?= htmlspecialchars((string)($lab->display_name ?? $lab->name), ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php if (!empty($lab->building_name)): ?>
                       <div class="small text-muted"><i class="bi bi-buildings"></i> <?= htmlspecialchars((string)$lab->building_name, ENT_QUOTES, 'UTF-8') ?></div>
                     <?php endif; ?>
                   </td>
                   <td><?= (int)$lab->groups_count ?></td>
-                  <td><span class="badge bg-success-subtle text-success border"><?= (int)$lab->devices_total ?></span></td>
-                  <td><span class="badge bg-info-subtle text-info border"><?= (int)$lab->monitors_total ?></span></td>
+                  <td><span class="badgex ok"><?= (int)$lab->devices_total ?></span></td>
+                  <td><span class="badgex info"><?= (int)$lab->monitors_total ?></span></td>
                   <td class="text-center text-nowrap no-print">
                     <?= $expandToggleHtml('lab-detail-' . (int)$lab->id) ?>
                     <a href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>" class="btn btn-sm btn-outline-primary" data-tour="labs-open">
@@ -357,10 +355,15 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       btn.addEventListener('click', function () {
         var open = btn.getAttribute('data-lab-groups') === 'open';
         document.querySelectorAll('.classroom-campus-group .classroom-group-body').forEach(function (el) {
-          if (window.bootstrap) {
-            var c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
-            if (open) { c.show(); } else { c.hide(); }
+          if (!window.bootstrap || !bootstrap.Collapse) {
+            el.classList.toggle('show', open);
+            return;
           }
+          var c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
+          if (open) { c.show(); } else { c.hide(); }
+        });
+        document.querySelectorAll('.classroom-campus-group .classroom-group-toggle').forEach(function (toggle) {
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         });
       });
     });

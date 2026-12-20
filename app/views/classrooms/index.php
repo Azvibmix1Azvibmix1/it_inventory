@@ -34,12 +34,11 @@ $exportParams = array_filter(
 );
 $readinessBadge = function (int $pct, int $itemsTotal): string {
     if ($itemsTotal === 0) {
-        return '<span class="badge bg-secondary-subtle text-secondary border">'
+        return '<span class="badgex muted">'
             . htmlspecialchars(t('classrooms_readiness_empty'), ENT_QUOTES, 'UTF-8') . '</span>';
     }
-    $cls = $pct >= 90 ? 'bg-success-subtle text-success'
-        : ($pct >= 60 ? 'bg-warning-subtle text-warning-emphasis' : 'bg-danger-subtle text-danger');
-    return '<span class="badge ' . $cls . ' border" dir="ltr">' . $pct . '%</span>';
+    $cls = $pct >= 90 ? 'ok' : ($pct >= 60 ? 'warn' : 'danger');
+    return '<span class="badgex ' . $cls . '" dir="ltr">' . $pct . '%</span>';
 };
 $roomIssuesHtml = function ($room): string {
     $issues = [];
@@ -337,7 +336,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       <?= t('classrooms_empty') ?>
     </div>
   <?php else: ?>
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 no-print">
+    <div class="tree-toolbar no-print">
       <span class="small text-muted"><i class="bi bi-diagram-3"></i> <?= t('classrooms_group_hint') ?></span>
       <span class="d-flex gap-2">
         <button class="btn btn-sm btn-light border" type="button" data-classroom-groups="open">
@@ -350,45 +349,43 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
     </div>
     <?php $campusIndex = 0; ?>
     <?php foreach ($byCampus as $campusName => $block): $campusIndex++; $campusId = 'classroomCampus' . $campusIndex; ?>
-      <section class="cardx mb-4 classroom-campus-group">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+      <section class="cardx mb-4 classroom-campus-group tree-campus">
+        <div class="tree-campus-head">
+          <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
                   data-bs-toggle="collapse" data-bs-target="#<?= $campusId ?>"
                   aria-expanded="true" aria-controls="<?= $campusId ?>"
                   title="<?= t('classrooms_toggle_campus') ?>">
-            <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
-            <i class="bi bi-bank text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?>
+            <i class="bi bi-chevron-down classroom-group-chevron tree-chevron" aria-hidden="true"></i>
+            <span class="tree-icon-box"><i class="bi bi-bank text-primary"></i></span>
+            <span class="tree-name"><?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></span>
           </button>
-          <span class="small text-muted d-flex align-items-center gap-2 flex-wrap">
-            <?= t('classrooms_campus_totals', [
-                'rooms' => count($block['rooms']),
-                'items' => (int)($block['items'] ?? 0),
-            ]) ?>
+          <span class="tree-badges">
+            <span class="badgex ok"><i class="bi bi-door-open"></i> <?= t('locations_classrooms_count', ['count' => count($block['rooms'])]) ?></span>
+            <span class="badgex muted"><i class="bi bi-box-seam"></i> <?= t('tree_items_count', ['count' => (int)($block['items'] ?? 0)]) ?></span>
             <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['readiness_items'] ?? $block['items'] ?? 0)) ?>
           </span>
         </div>
-        <div id="<?= $campusId ?>" class="collapse show classroom-group-body">
+        <div id="<?= $campusId ?>" class="collapse show classroom-group-body tree-body">
           <?php $buildingIndex = 0; ?>
           <?php foreach (($block['buildings'] ?? []) as $buildingName => $buildingBlock): $buildingIndex++; $buildingId = $campusId . 'Building' . $buildingIndex; $buildingOpen = $groupFilterActive || count($block['buildings'] ?? []) === 1; ?>
-            <div class="classroom-building-group">
-              <div class="classroom-building-head d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+            <div class="classroom-building-group tree-building">
+              <div class="classroom-building-head tree-building-head">
+                <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
                         data-bs-toggle="collapse" data-bs-target="#<?= $buildingId ?>"
                         aria-expanded="<?= $buildingOpen ? 'true' : 'false' ?>" aria-controls="<?= $buildingId ?>"
                         title="<?= t('classrooms_toggle_building') ?>">
-                  <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
-                  <i class="bi bi-buildings text-primary"></i> <?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?>
+                  <i class="bi bi-chevron-down classroom-group-chevron tree-chevron" aria-hidden="true"></i>
+                  <span class="tree-icon-box tree-icon-box-sm"><i class="bi bi-buildings text-primary"></i></span>
+                  <span class="tree-name"><?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
-                <span class="small text-muted d-flex align-items-center gap-2 flex-wrap">
-                  <?= t('classrooms_campus_totals', [
-                      'rooms' => count($buildingBlock['rooms']),
-                      'items' => (int)($buildingBlock['items'] ?? 0),
-                  ]) ?>
+                <span class="tree-badges">
+                  <span class="badgex ok"><i class="bi bi-door-open"></i> <?= t('locations_classrooms_count', ['count' => count($buildingBlock['rooms'])]) ?></span>
+                  <span class="badgex muted"><i class="bi bi-box-seam"></i> <?= t('tree_items_count', ['count' => (int)($buildingBlock['items'] ?? 0)]) ?></span>
                   <?= $readinessBadge((int)($buildingBlock['readiness'] ?? 0), (int)($buildingBlock['readiness_items'] ?? $buildingBlock['items'] ?? 0)) ?>
                 </span>
               </div>
-              <div id="<?= $buildingId ?>" class="collapse<?= $buildingOpen ? ' show' : '' ?> classroom-group-body">
-        <div class="table-responsive classroom-table-wrap">
+              <div id="<?= $buildingId ?>" class="collapse<?= $buildingOpen ? ' show' : '' ?> classroom-group-body tree-building-body">
+        <div class="table-responsive classroom-table-wrap tree-child-wrap">
           <table class="table table-hover align-middle mb-0">
             <thead><tr>
               <th><?= t('classrooms_col_room') ?></th>
@@ -403,8 +400,8 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <?php foreach ($buildingBlock['rooms'] as $room): ?>
                 <tr>
                   <td>
-                    <a class="fw-bold text-decoration-none" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
-                      <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
+                    <a class="fw-bold text-decoration-none tree-child-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
+                      <i class="bi bi-door-open text-primary"></i> <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
                     </a>
                     <?php if (!empty($room->notes)): ?>
                       <div class="small text-muted"><?= htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8') ?></div>
@@ -412,7 +409,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                   </td>
                   <td><?= htmlspecialchars((string)(($room->building ?? '') !== '' && class_exists('Location') ? Location::normalizeBuildingName((string)$room->building) : ($room->building ?: '-')), ENT_QUOTES, 'UTF-8') ?></td>
                   <td class="text-center"><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></td>
-                  <td class="text-center"><span class="badge bg-info-subtle text-info border"><?= Classroom::roomReadinessTotal($room) ?></span></td>
+                  <td class="text-center"><span class="badgex info"><?= Classroom::roomReadinessTotal($room) ?></span></td>
                   <td class="text-center" style="min-width:130px">
                     <?= $readinessBadge((int)$room->readiness, Classroom::roomReadinessTotal($room)) ?>
                     <?php if (Classroom::roomReadinessTotal($room) > 0): ?>
@@ -433,12 +430,12 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             </tbody>
           </table>
         </div>
-        <div class="classroom-cards">
+        <div class="classroom-cards tree-child-cards">
           <?php foreach ($buildingBlock['rooms'] as $room): $readyTotal = Classroom::roomReadinessTotal($room); ?>
             <article class="classroom-card">
               <div class="d-flex justify-content-between align-items-start gap-2">
-                <a class="fw-bold text-decoration-none classroom-card-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
-                  <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
+                <a class="fw-bold text-decoration-none classroom-card-name tree-child-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
+                  <i class="bi bi-door-open text-primary"></i> <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
                 </a>
                 <?= $readinessBadge((int)$room->readiness, $readyTotal) ?>
               </div>

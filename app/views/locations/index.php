@@ -160,15 +160,15 @@ $renderNode = function (int $id, int $depth = 0) use (
   $counts = $countSub($id);
   $searchText = mb_strtolower($name . ' ' . $typeLabel . ' ' . $id);
   ?>
-  <div class="loc-node loc-node-<?= h(mb_strtolower($type)) ?>" data-loc-search="<?= h($searchText) ?>">
-    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+  <div class="loc-node tree-node tree-level-<?= (int)$depth ?> loc-node-<?= h(mb_strtolower($type)) ?>" data-loc-search="<?= h($searchText) ?>">
+    <div class="tree-node-head">
       <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 0;">
         <?php if ($pad > 0): ?>
           <div style="width: <?= (int)$pad ?>px; flex: 0 0 auto;"></div>
         <?php endif; ?>
 
         <button
-          class="icon-btn loc-toggle-btn <?= $hasKids ? '' : 'opacity-0' ?>"
+          class="icon-btn loc-toggle-btn tree-toggle <?= $hasKids ? '' : 'opacity-0' ?>"
           type="button"
           data-bs-toggle="collapse"
           data-bs-target="#<?= h($collapseId) ?>"
@@ -180,15 +180,15 @@ $renderNode = function (int $id, int $depth = 0) use (
           <i class="bi bi-chevron-down"></i>
         </button>
 
-        <div class="loc-icon-box">
+        <div class="loc-icon-box tree-icon-box">
           <i class="bi <?= h($icon) ?> text-primary"></i>
         </div>
 
         <div style="min-width: 0;">
-          <div class="fw-bold text-truncate" style="max-width: 520px;">
+          <div class="tree-name text-truncate" style="max-width: 520px;">
             <?= h($name) ?>
           </div>
-          <div class="d-flex align-items-center gap-2 flex-wrap mt-1">
+          <div class="tree-badges mt-1">
             <span class="td-muted small" dir="ltr">ID: <?= (int)$id ?></span>
             <span class="badgex <?= h($badgeCls) ?>"><?= h($typeLabel) ?></span>
             <?php if ($hasKids): ?>
@@ -221,7 +221,7 @@ $renderNode = function (int $id, int $depth = 0) use (
         </div>
       </div>
 
-      <div class="d-flex align-items-center gap-1 no-print">
+      <div class="tree-actions no-print">
         <?php if ($canAdd): ?>
           <button
             class="icon-btn text-success"
@@ -253,7 +253,7 @@ $renderNode = function (int $id, int $depth = 0) use (
 
     <?php if ($hasKids): ?>
       <div id="<?= h($collapseId) ?>" class="collapse<?= $depth === 0 ? ' show' : '' ?>">
-        <div class="loc-node-children">
+        <div class="loc-node-children tree-children">
           <?php foreach ($childIds as $cid) $renderNode((int)$cid, $depth + 1); ?>
         </div>
       </div>
@@ -493,6 +493,9 @@ $renderNode = function (int $id, int $depth = 0) use (
       const c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
       c.show();
     });
+    document.querySelectorAll('#locationsTree .tree-toggle').forEach(function (t) {
+      if (t.getAttribute('aria-hidden') !== 'true') t.setAttribute('aria-expanded', 'true');
+    });
   }
 
   // بحث الشجرة: يظهر المطابق وأباؤه ويفتحهم، ويخفي بقية الفروع
@@ -532,6 +535,9 @@ $renderNode = function (int $id, int $depth = 0) use (
     document.querySelectorAll('#locationsTree .collapse.show').forEach(function (el) {
       const c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
       c.hide();
+    });
+    document.querySelectorAll('#locationsTree .tree-toggle').forEach(function (t) {
+      if (t.getAttribute('aria-hidden') !== 'true') t.setAttribute('aria-expanded', 'false');
     });
   }
 
