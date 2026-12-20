@@ -1157,10 +1157,9 @@ class InspectionsController extends Controller
 
     public function printTour()
     {
-        // طباعة الجولة تعرض نفس بيانات تصديرها: صلاحية التصدير نفسها
-        if (function_exists('requireCan')) {
-            requireCan('reports.export', 'inspections/index');
-        }
+        // طباعة الجولة شغل ميداني: تكفي صلاحية عرض الجولة نفسها
+        // (المُنشئ يفحص عرض المعامل/القاعات، وguardTour وvisibleItems
+        // يطبقان النطاق والعزل)، وتصدير Excel يبقى بصلاحية التصدير.
         $tour = $this->guardTour((int)($_GET['id'] ?? 0));
         if (!$tour) {
             return;
