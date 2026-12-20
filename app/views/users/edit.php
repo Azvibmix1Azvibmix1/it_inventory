@@ -141,84 +141,53 @@ if ($roleVal === 'superadmin') $roleVal = 'super_admin';
 
           <!-- الدور -->
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold"><?= t('users_role_label_edit') ?> <span class="text-danger">*</span></label>
+            <label for="role" class="form-label fw-bold"><?= t('users_role_label_edit') ?> <span class="text-danger">*</span></label>
             <?php
+              if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
+                  require_once APPROOT . '/models/RolePermission.php';
+              }
               $rolesList = $data['roles_list'] ?? (class_exists('RolePermission') ? (new RolePermission())->getRoles() : []);
-              $curRoleNorm = class_exists('RolePermission')
-                  ? RolePermission::normalizeRoleSlug($roleVal ?? 'user')
-                  : ($roleVal ?? 'user');
+              $currentRoleVal = strtolower(trim((string)($data['role'] ?? 'user')));
+              if ($currentRoleVal === 'superadmin') {
+                  $currentRoleVal = 'super_admin';
+              }
               $canAssignSuper = function_exists('isSuperAdmin') && isSuperAdmin();
             ?>
-            <?php
-if (!class_exists('RolePermission') && defined('APPROOT') && is_file(APPROOT . '/models/RolePermission.php')) {
-    require_once APPROOT . '/models/RolePermission.php';
-}
-$dynamicRoles = $data['roles_list'] ?? (class_exists('RolePermission') ? (new RolePermission())->getRoles() : []);
-$currentRoleVal = (string)($data['role'] ?? 'user');
-if ($currentRoleVal === 'superadmin') {
-    $currentRoleVal = 'super_admin';
-}
-?>
-<select name="role" id="role" class="form-select" required>
-  <?php if (!empty($dynamicRoles)): ?>
-    <?php foreach ($dynamicRoles as $rObj): ?>
-      <?php
-        $optSlug = ($rObj->slug === 'superadmin') ? 'super_admin' : (string)$rObj->slug;
-        if ($optSlug === 'super_admin' && (!function_exists('isSuperAdmin') || !isSuperAdmin())) {
-            continue;
-        }
-        $isSelected = ($currentRoleVal === $optSlug || ($currentRoleVal === 'super_admin' && $rObj->slug === 'superadmin'));
-      ?>
-      <option value="<?= htmlspecialchars($optSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $isSelected ? 'selected' : '' ?>>
-        <?= htmlspecialchars(roleDisplayName($rObj), ENT_QUOTES, 'UTF-8') ?>
-      </option>
-    <?php endforeach; ?>
-  <?php else: ?>
-    <option value="user" <?= $currentRoleVal === 'user' ? 'selected' : '' ?>><?= t('users_role_user_fallback') ?></option>
-    <option value="labs_manager" <?= $currentRoleVal === 'labs_manager' ? 'selected' : '' ?>><?= t('users_role_labs_manager') ?></option>
-    <option value="classrooms_manager" <?= $currentRoleVal === 'classrooms_manager' ? 'selected' : '' ?>><?= t('users_role_classrooms_manager') ?></option>
-    <option value="warehouses_offices_manager" <?= $currentRoleVal === 'warehouses_offices_manager' ? 'selected' : '' ?>><?= t('users_role_warehouses_offices_manager') ?></option>
-    <option value="lecturer" <?= $currentRoleVal === 'lecturer' ? 'selected' : '' ?>><?= t('users_role_lecturer') ?></option>
-    <option value="technician" <?= $currentRoleVal === 'technician' ? 'selected' : '' ?>><?= t('users_role_technician') ?></option>
-    <option value="storekeeper" <?= $currentRoleVal === 'storekeeper' ? 'selected' : '' ?>><?= t('users_role_storekeeper') ?></option>
-    <option value="stock_auditor" <?= $currentRoleVal === 'stock_auditor' ? 'selected' : '' ?>><?= t('users_role_stock_auditor') ?></option>
-    <option value="auditor" <?= $currentRoleVal === 'auditor' ? 'selected' : '' ?>><?= t('users_role_auditor') ?></option>
-    <option value="manager" <?= $currentRoleVal === 'manager' ? 'selected' : '' ?>><?= t('users_role_manager_it') ?></option>
-    <?php if (function_exists('isSuperAdmin') && isSuperAdmin()): ?>
-      <option value="super_admin" <?= $currentRoleVal === 'super_admin' ? 'selected' : '' ?>><?= t('users_role_super_general') ?></option>
-    <?php endif; ?>
-  <?php endif; ?>
-</select>
+            <select name="role" id="role" class="form-select select-soft" required <?= !empty($isSelf) ? 'disabled' : '' ?>>
               <?php if (!empty($rolesList)): ?>
-                <?php foreach ($rolesList as $r): ?>
+                <?php foreach ($rolesList as $rObj): ?>
                   <?php
-                    $rSlug = (string)$r->slug;
-                    if ($rSlug === 'superadmin' && !$canAssignSuper && $curRoleNorm !== 'superadmin') {
+                    $optSlug = ($rObj->slug === 'superadmin') ? 'super_admin' : (string)$rObj->slug;
+                    if ($optSlug === 'super_admin' && !$canAssignSuper && $currentRoleVal !== 'super_admin') {
                         continue;
                     }
+                    $isSelected = ($currentRoleVal === $optSlug || ($currentRoleVal === 'super_admin' && $rObj->slug === 'superadmin'));
                   ?>
-                  <option value="<?= htmlspecialchars($rSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $curRoleNorm === $rSlug ? 'selected' : '' ?>>
-                    <?= htmlspecialchars(roleDisplayName($r), ENT_QUOTES, 'UTF-8') ?>
+                  <option value="<?= htmlspecialchars($optSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $isSelected ? 'selected' : '' ?>>
+                    <?= htmlspecialchars(roleDisplayName($rObj), ENT_QUOTES, 'UTF-8') ?>
                   </option>
                 <?php endforeach; ?>
               <?php else: ?>
-                <option value="user"        <?= ($roleVal ?? '') === 'user'        ? 'selected' : '' ?>><?= t('users_role_user_paren') ?></option>
-                <option value="manager"     <?= ($roleVal ?? '') === 'manager'     ? 'selected' : '' ?>><?= t('users_role_manager_paren') ?></option>
-                <?php if ($canAssignSuper || $curRoleNorm === 'superadmin'): ?>
-                  <option value="super_admin" <?= $curRoleNorm === 'superadmin' ? 'selected' : '' ?>><?= t('users_role_super_paren') ?></option>
+                <option value="user" <?= $currentRoleVal === 'user' ? 'selected' : '' ?>><?= t('users_role_user_fallback') ?></option>
+                <option value="labs_manager" <?= $currentRoleVal === 'labs_manager' ? 'selected' : '' ?>><?= t('users_role_labs_manager') ?></option>
+                <option value="classrooms_manager" <?= $currentRoleVal === 'classrooms_manager' ? 'selected' : '' ?>><?= t('users_role_classrooms_manager') ?></option>
+                <option value="warehouses_offices_manager" <?= $currentRoleVal === 'warehouses_offices_manager' ? 'selected' : '' ?>><?= t('users_role_warehouses_offices_manager') ?></option>
+                <option value="lecturer" <?= $currentRoleVal === 'lecturer' ? 'selected' : '' ?>><?= t('users_role_lecturer') ?></option>
+                <option value="technician" <?= $currentRoleVal === 'technician' ? 'selected' : '' ?>><?= t('users_role_technician') ?></option>
+                <option value="storekeeper" <?= $currentRoleVal === 'storekeeper' ? 'selected' : '' ?>><?= t('users_role_storekeeper') ?></option>
+                <option value="stock_auditor" <?= $currentRoleVal === 'stock_auditor' ? 'selected' : '' ?>><?= t('users_role_stock_auditor') ?></option>
+                <option value="auditor" <?= $currentRoleVal === 'auditor' ? 'selected' : '' ?>><?= t('users_role_auditor') ?></option>
+                <option value="manager" <?= $currentRoleVal === 'manager' ? 'selected' : '' ?>><?= t('users_role_manager_it') ?></option>
+                <?php if ($canAssignSuper || $currentRoleVal === 'super_admin'): ?>
+                  <option value="super_admin" <?= $currentRoleVal === 'super_admin' ? 'selected' : '' ?>><?= t('users_role_super_general') ?></option>
                 <?php endif; ?>
               <?php endif; ?>
             </select>
             <?php if (!empty($isSelf)): ?>
-              <input type="hidden" name="role" value="<?= htmlspecialchars((string)($roleVal ?? 'user'), ENT_QUOTES, 'UTF-8') ?>">
-            <?php endif; ?>
-          </div>
-
-            <?php if ($isSelf): ?>
+              <input type="hidden" name="role" value="<?= h($roleVal) ?>">
               <div class="help text-warning">
                 <i class="bi bi-exclamation-triangle ms-1"></i> <?= t('users_cannot_change_own_role') ?>
               </div>
-              <input type="hidden" name="role" value="<?= h($roleVal) ?>">
             <?php endif; ?>
           </div>
 
