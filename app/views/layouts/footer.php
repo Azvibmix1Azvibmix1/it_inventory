@@ -237,7 +237,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
       popperConfig: {
         strategy: 'fixed',
         modifiers: [
-          { name: 'offset', options: { offset: [0, 4] } },
+          { name: 'offset', options: { offset: [0, 10] } },
           {
             name: 'flip',
             options: {
