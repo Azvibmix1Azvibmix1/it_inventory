@@ -151,8 +151,7 @@ class LabsController extends Controller
     public function index()
     {
         $this->backfillSpecs();
-        if (empty($_SESSION['impersonator'])
-            && (!function_exists('can') || can('labs.create') || can('labs.edit'))) {
+        if (class_exists('Location') && Location::canMaintainBuildingTree()) {
             $this->labModel->syncAllLocations();
         }
         $q      = trim((string)($_GET['q'] ?? ''));
@@ -322,7 +321,7 @@ class LabsController extends Controller
                 }
                 $data['location_id'] = (int)($before->location_id ?? 0);
                 $this->labModel->update($id, $data);
-                $locId = $this->labModel->syncLocation($id);
+                $locId = $this->labModel->syncLocation($id, class_exists('Location') && Location::canMaintainBuildingTree());
                 $this->log('update', $id, $data['name'],
                     'زامن موقع المعمل بصفحة المواقع' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('update', $id, $data['name'], 'عدّل بيانات المعمل (' . $data['campus'] . ')');
@@ -330,7 +329,7 @@ class LabsController extends Controller
                 redirect(url('labs/show', ['id' => $id]));
             } else {
                 $newId = $this->labModel->create($data);
-                $locId = $this->labModel->syncLocation($newId);
+                $locId = $this->labModel->syncLocation($newId, class_exists('Location') && Location::canMaintainBuildingTree());
                 $this->log('create', $newId, $data['name'],
                     'أضاف موقع المعمل بصفحة المواقع تحت مقره' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('create', $newId, $data['name'], 'أضاف معمل جديد (' . $data['campus'] . ')');
@@ -1037,7 +1036,7 @@ class LabsController extends Controller
                 $labId = $existing
                     ? (int)$existing->id
                     : $this->labModel->create(['name' => $labName, 'campus' => $campus]);
-                $this->labModel->syncLocation($labId);
+                $this->labModel->syncLocation($labId, class_exists('Location') && Location::canMaintainBuildingTree());
                 $labsDone++;
                 foreach ($groups as $g) {
                     // كتالوج المواصفات: إيجاد/إنشاء مدخل من نوع الجهاز ومواصفات الصف
