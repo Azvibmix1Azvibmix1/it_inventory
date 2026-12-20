@@ -516,16 +516,16 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                               aria-label="<?= t('users_col_actions') ?>">
                         <i class="bi bi-three-dots-vertical"></i>
                       </button>
-                      <ul class="dropdown-menu dropdown-menu-end shadow users-actions-menu">
+                      <ul class="dropdown-menu dropdown-menu-end action-menu users-actions-menu">
                         <li>
                           <a class="dropdown-item" href="<?= h(url('users/show', ['id' => $uid])) ?>">
-                            <i class="bi bi-eye ms-1"></i> <?= t('users_card_view') ?>
+                            <span class="action-menu-icon"><i class="bi bi-eye"></i></span><span><?= t('users_card_view') ?></span>
                           </a>
                         </li>
                         <?php if ($canRowEdit): ?>
                           <li>
                             <a class="dropdown-item" href="<?= h(url('users/edit', ['id' => $uid])) ?>">
-                              <i class="bi bi-pencil ms-1"></i> <?= t('users_edit_user_title') ?>
+                              <span class="action-menu-icon"><i class="bi bi-pencil"></i></span><span><?= t('users_edit_user_title') ?></span>
                             </a>
                           </li>
                         <?php endif; ?>
@@ -536,7 +536,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                                     data-quick-reset-password
                                     data-user-id="<?= $uid ?>"
                                     data-user-name="<?= h($name) ?>">
-                              <i class="bi bi-key ms-1"></i> <?= t('users_card_reset_password') ?>
+                              <span class="action-menu-icon"><i class="bi bi-key"></i></span><span><?= t('users_card_reset_password') ?></span>
                             </button>
                           </li>
                           <li>
@@ -547,7 +547,7 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                                     data-user-name="<?= h($name) ?>"
                                     data-current-role="<?= h($r) ?>"
                                     data-current-role-label="<?= h($roleTxt) ?>">
-                              <i class="bi bi-person-badge ms-1"></i> <?= t('users_quick_change_role') ?>
+                              <span class="action-menu-icon"><i class="bi bi-person-gear"></i></span><span><?= t('users_quick_change_role') ?></span>
                             </button>
                           </li>
                         <?php endif; ?>
@@ -560,10 +560,10 @@ $publicDir = defined('APPROOT') ? dirname(APPROOT) . '/public' : '';
                               <input type="hidden" name="return_to" value="index">
                               <input type="hidden" name="return_query" value="<?= h($returnQuery) ?>">
                               <button type="submit"
-                                      class="dropdown-item <?= $active === 1 ? 'text-danger' : 'text-success' ?>"
+                                      class="dropdown-item <?= $active === 1 ? 'action-menu-danger text-danger' : 'action-menu-success text-success' ?>"
                                       onclick="return confirm(<?= h(json_encode($active === 1 ? t('users_disable_confirm') : t('users_enable_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
-                                <i class="bi <?= $active === 1 ? 'bi-slash-circle' : 'bi-check-circle' ?> ms-1"></i>
-                                <?= $active === 1 ? t('users_card_disable') : t('users_card_enable') ?>
+                                <span class="action-menu-icon"><i class="bi <?= $active === 1 ? 'bi-slash-circle' : 'bi-check-circle' ?>"></i></span>
+                                <span><?= $active === 1 ? t('users_card_disable') : t('users_card_enable') ?></span>
                               </button>
                             </form>
                           </li>

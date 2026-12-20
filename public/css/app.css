@@ -893,15 +893,215 @@ body.theme-dark .modal-content {
   color: var(--text);
 }
 
+/* قائمة إجراءات قابلة لإعادة الاستخدام: بطاقة مستديرة بسهم، وأيقونة
+   داخل مربع ناعم بجهة بداية السطر (يمين بالعربي ويسار بالإنجليزي). */
+.action-menu {
+  --action-menu-bg: #FFFFFF;
+  --action-menu-text: #17233B;
+  --action-menu-icon-bg: #EEF2F7;
+  --action-menu-icon: #1E293B;
+  --action-menu-hover: #EAF0F8;
+  --action-menu-hover-icon: #DFE9F5;
+  --action-menu-border: rgba(15, 42, 67, 0.08);
+  --action-menu-divider: #E7ECF2;
+  width: min(272px, calc(100vw - 16px));
+  min-width: min(272px, calc(100vw - 16px));
+  padding: 8px 0;
+  border: 1px solid var(--action-menu-border);
+  border-radius: 18px;
+  background: var(--action-menu-bg);
+  color: var(--action-menu-text);
+  box-shadow: 0 18px 42px rgba(15, 42, 67, 0.16), 0 3px 10px rgba(15, 42, 67, 0.08);
+}
+
+.action-menu::before {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-top: 1px solid var(--action-menu-border);
+  border-left: 1px solid var(--action-menu-border);
+  background: var(--action-menu-bg);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.action-menu[data-popper-placement^="bottom"]::before {
+  top: -7px;
+}
+
+.action-menu[data-popper-placement^="top"]::before {
+  bottom: -7px;
+  transform: rotate(225deg);
+}
+
+.action-menu[data-popper-placement$="-end"]::before {
+  right: 21px;
+}
+
+.action-menu[data-popper-placement$="-start"]::before {
+  left: 21px;
+}
+
+.action-menu .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% - 16px);
+  min-height: 50px;
+  margin: 2px 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  color: var(--action-menu-text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: start;
+  white-space: normal;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.action-menu .dropdown-item:hover,
+.action-menu .dropdown-item:focus,
+.action-menu .dropdown-item:focus-visible,
+.action-menu .dropdown-item.active,
+.action-menu .dropdown-item:active {
+  background: var(--action-menu-hover);
+  color: var(--action-menu-text);
+}
+
+.action-menu .dropdown-item:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, 0.45);
+  outline-offset: -2px;
+}
+
+.action-menu-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--action-menu-icon-bg);
+  color: var(--action-menu-icon);
+  font-size: 18px;
+  line-height: 1;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.action-menu .dropdown-item:hover .action-menu-icon,
+.action-menu .dropdown-item:focus .action-menu-icon,
+.action-menu .dropdown-item:focus-visible .action-menu-icon {
+  background: var(--action-menu-hover-icon);
+}
+
+.action-menu .dropdown-divider {
+  margin: 8px 0;
+  border-top-color: var(--action-menu-divider);
+  opacity: 1;
+}
+
+.action-menu .action-menu-danger {
+  color: #E11D48 !important;
+}
+
+.action-menu .action-menu-danger .action-menu-icon {
+  background: #FFF1F2;
+  color: #E11D48;
+}
+
+.action-menu .action-menu-danger:hover,
+.action-menu .action-menu-danger:focus,
+.action-menu .action-menu-danger:focus-visible {
+  background: #FFF1F2;
+  color: #BE123C !important;
+}
+
+.action-menu .action-menu-danger:hover .action-menu-icon,
+.action-menu .action-menu-danger:focus .action-menu-icon {
+  background: #FFE4E6;
+}
+
+.action-menu .action-menu-success {
+  color: #047857 !important;
+}
+
+.action-menu .action-menu-success .action-menu-icon {
+  background: #ECFDF5;
+  color: #047857;
+}
+
+.action-menu .action-menu-success:hover,
+.action-menu .action-menu-success:focus,
+.action-menu .action-menu-success:focus-visible {
+  background: #ECFDF5;
+  color: #065F46 !important;
+}
+
+[data-theme="dark"] .action-menu,
+body.theme-dark .action-menu {
+  --action-menu-bg: #111827;
+  --action-menu-text: #F8FAFC;
+  --action-menu-icon-bg: #243044;
+  --action-menu-icon: #E2E8F0;
+  --action-menu-hover: #273449;
+  --action-menu-hover-icon: #31415C;
+  --action-menu-border: rgba(255, 255, 255, 0.09);
+  --action-menu-divider: rgba(255, 255, 255, 0.10);
+  background: var(--action-menu-bg);
+  border-color: var(--action-menu-border);
+  color: var(--action-menu-text);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.48), 0 3px 12px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="dark"] .action-menu .action-menu-danger,
+body.theme-dark .action-menu .action-menu-danger {
+  color: #FB7185 !important;
+}
+
+[data-theme="dark"] .action-menu .action-menu-danger .action-menu-icon,
+body.theme-dark .action-menu .action-menu-danger .action-menu-icon {
+  background: rgba(244, 63, 94, 0.14);
+  color: #FB7185;
+}
+
+[data-theme="dark"] .action-menu .action-menu-danger:hover,
+[data-theme="dark"] .action-menu .action-menu-danger:focus,
+[data-theme="dark"] .action-menu .action-menu-danger:focus-visible,
+body.theme-dark .action-menu .action-menu-danger:hover,
+body.theme-dark .action-menu .action-menu-danger:focus,
+body.theme-dark .action-menu .action-menu-danger:focus-visible {
+  background: rgba(244, 63, 94, 0.14);
+  color: #FDA4AF !important;
+}
+
+[data-theme="dark"] .action-menu .action-menu-success,
+body.theme-dark .action-menu .action-menu-success {
+  color: #34D399 !important;
+}
+
+[data-theme="dark"] .action-menu .action-menu-success .action-menu-icon,
+body.theme-dark .action-menu .action-menu-success .action-menu-icon {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34D399;
+}
+
+[data-theme="dark"] .action-menu .action-menu-success:hover,
+[data-theme="dark"] .action-menu .action-menu-success:focus,
+[data-theme="dark"] .action-menu .action-menu-success:focus-visible,
+body.theme-dark .action-menu .action-menu-success:hover,
+body.theme-dark .action-menu .action-menu-success:focus,
+body.theme-dark .action-menu .action-menu-success:focus-visible {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6EE7B7 !important;
+}
+
 /* قائمة إجراءات صف المستخدم: فوق الأعمدة الثابتة والقائمة الجانبية،
    وتحت المودالات. الموضع نفسه يضبطه Popper باستراتيجية fixed (انظر الفوتر)
    حتى لا يقصّها overflow الخاص بتمرير الجدول أفقيًا. */
 .users-actions-menu {
   z-index: 1045;
-  min-width: 220px;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
-  overflow-y: auto;
 }
 
 /* ===== Unified Status & Priority Badges (Light & Dark) ===== */
@@ -2647,6 +2847,13 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
     max-width: calc(100vw - 20px);
     max-height: calc(100dvh - 90px);
     overflow-y: auto;
+  }
+  .action-menu {
+    width: min(272px, calc(100vw - 16px));
+    min-width: min(272px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    max-height: none;
+    overflow: visible;
   }
   .dropdown-item { min-height: 42px; display: flex; align-items: center; }
   .loc-modal { padding: 10px; }
