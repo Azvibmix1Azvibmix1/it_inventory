@@ -12,13 +12,13 @@ if ($nfTitle === 'error_404_title') {
 }
 $nfMsg = function_exists('t') ? t('error_404_message') : 'error_404_message';
 if ($nfMsg === 'error_404_message') {
-    $nfMsg = 'الرابط اللي فتحته مو موجود أو تغيّر. تأكد من الرابط، أو ارجع للوحة المتابعة.';
+    $nfMsg = 'الرابط اللي فتحته مو موجود أو تغيّر. شيّك على الرابط، أو ارجع للوحة المتابعة.';
 }
 $nfLogged = function_exists('isLoggedIn') ? isLoggedIn() : !empty($_SESSION['user_id']);
 $nfHomeUrl  = function_exists('url') ? url($nfLogged ? 'dashboard/index' : 'login') : '/';
 $nfHomeText = function_exists('t')
     ? t($nfLogged ? 'nav.back_dashboard' : 'nav.login')
-    : ($nfLogged ? 'رجوع للوحة المتابعة' : 'تسجيل الدخول');
+    : ($nfLogged ? 'رجوع للوحة المتابعة' : 'سجّل دخولك');
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars($nfLang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= htmlspecialchars($nfDir, ENT_QUOTES, 'UTF-8') ?>">

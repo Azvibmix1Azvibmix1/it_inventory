@@ -103,7 +103,7 @@ class SurveysController extends Controller
                 'invalid' => !$survey,
                 'survey'  => $survey,
                 'token'   => $token,
-                'error'   => 'اختر تقييم من 1 إلى 5 نجوم.',
+                'error'   => 'اختار تقييم من 1 إلى 5 نجوم.',
             ]);
             return;
         }
