@@ -153,7 +153,9 @@ if ($ticketPlaces === [] && (!empty($ticket->lab_id) || !empty($ticket->classroo
       'label' => trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)($ticket->lab_name ?? ('#' . (int)$ticket->lab_id)))];
   }
   if (!empty($ticket->classroom_id)) {
-    $ticketPlaces[] = (object)['place_type' => 'classroom', 'place_id' => (int)$ticket->classroom_id, 'status' => 'pending',
+    $legacyPlaceType = in_array(($ticket->classroom_place_type ?? ''), ['classroom', 'warehouse', 'office'], true)
+      ? (string)$ticket->classroom_place_type : 'classroom';
+    $ticketPlaces[] = (object)['place_type' => $legacyPlaceType, 'place_id' => (int)$ticket->classroom_id, 'status' => 'pending',
       'label' => trim((string)($ticket->classroom_campus ?? ''))
         . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '')
         . ' - ' . trim((string)($ticket->classroom_name ?? ('#' . (int)$ticket->classroom_id)))];
@@ -615,8 +617,11 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                       <form method="post" action="<?= h($togglePlaceUrl) ?>" class="no-print">
                         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                         <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
-                        <input type="hidden" name="place_type" value="<?= h($groupType) ?>">
+                        <input type="hidden" name="place_type" value="<?= h($place->place_type ?? $groupType) ?>">
                         <input type="hidden" name="place_id" value="<?= (int)$place->place_id ?>">
+                        <?php if (!empty($place->junction_id)): ?>
+                          <input type="hidden" name="junction_id" value="<?= (int)$place->junction_id ?>">
+                        <?php endif; ?>
                         <input type="hidden" name="status" value="<?= $isDone ? 'pending' : 'done' ?>">
                         <button type="submit" class="btn btn-sm <?= $isDone ? 'btn-outline-secondary' : 'btn-outline-success' ?>">
                           <i class="bi <?= $isDone ? 'bi-arrow-counterclockwise' : 'bi-check2' ?>"></i>

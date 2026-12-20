@@ -1010,7 +1010,14 @@ class UsersController extends Controller
             }
 
             if (!$this->userModel->isValidDirectManager($id, $data['manager_id'])) {
-                $data['manager_err'] = t('users_manager_invalid');
+                if (!$actorIsSuper) {
+                    // غير المشرف ما اختار المدير أصلاً (يبقى الحالي):
+                    // مدير قديم صار غير صالح (محاضر/موقف) ما يعلّق
+                    // تعديله، ينفك ويصير بدون مدير لين يعيّن المشرف.
+                    $data['manager_id'] = null;
+                } else {
+                    $data['manager_err'] = t('users_manager_invalid');
+                }
             }
 
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '' && $data['manager_err'] === '') {

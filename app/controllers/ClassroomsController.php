@@ -246,6 +246,35 @@ class ClassroomsController extends Controller
         return $types;
     }
 
+    /** وحدة صلاحيات نوع مكان: قاعة قسم، ومستودع/مكتب قسم ثانٍ */
+    private function placeTypeModule(string $placeType): string
+    {
+        return Classroom::normalizePlaceType($placeType) === 'classroom'
+            ? 'classrooms' : 'warehouses_offices';
+    }
+
+    /**
+     * تعديل مكان قائم بالاستيراد (تحديث أو إعادة تصنيف) يحتاج
+     * صلاحية تعديل قسمه، مو إنشاء بس: الإنشاء وحده ما يفتح
+     * تعديل أماكن قسم ثانٍ ولا دهس بيانات قائمة بإعادة الرفع.
+     */
+    private function canEditPlaceType(string $placeType): bool
+    {
+        return !function_exists('can')
+            || can($this->placeTypeModule($placeType) . '.edit');
+    }
+
+    private function canViewPlaceType(string $placeType): bool
+    {
+        return !function_exists('can')
+            || can($this->placeTypeModule($placeType) . '.view');
+    }
+
+    private function importUserId(): int
+    {
+        return (int)($_SESSION['user_id'] ?? 0);
+    }
+
     /** معامل قائمة تطابق هوية مكان (مقر+مبنى+رقم)، وإلا قائمة فارغة */
     private function duplicateLabsFor(string $campus, string $building, string $name): array
     {
@@ -521,7 +550,8 @@ class ClassroomsController extends Controller
         $mappings = [];
         if ($patterns !== [] && class_exists('ImportMapping')) {
             try {
-                $mappings = (new ImportMapping())->findForPatterns($patterns);
+                $mappings = (new ImportMapping())->findForPatterns(
+                    $patterns, $this->importUserId());
             } catch (Throwable $e) {
                 $mappings = [];
             }
@@ -560,18 +590,17 @@ class ClassroomsController extends Controller
         }
         unset($roomData);
         foreach ($groups as $gid => $group) {
-            $exact = null;
-            $generic = null;
-            foreach ($mappings as $mapping) {
-                $mappingGroup = trim((string)($mapping->group_key ?? ''));
-                if ($mappingGroup === $group['group_key'] && $exact === null) {
-                    $exact = $mapping;
-                } elseif (($mappingGroup === '' || $mappingGroup === '*')
-                    && $generic === null) {
-                    $generic = $mapping;
+            // مطابقة مجموعة بعينها بس: ربط عام (مفتاح فارغ/*) ما
+            // ينطبق على كل مجموعة بالملف
+            $mapping = null;
+            foreach ($mappings as $candidate) {
+                if (trim((string)($candidate->group_key ?? ''))
+                        === $group['group_key']
+                    && $group['group_key'] !== '') {
+                    $mapping = $candidate;
+                    break;
                 }
             }
-            $mapping = $exact ?? $generic;
             if (!$mapping) {
                 continue;
             }
@@ -620,9 +649,8 @@ class ClassroomsController extends Controller
             ? ImportMapping::groupKey($campus, $building)
             : $campus . '|' . $building;
         foreach ($mappings as $mapping) {
-            $mappingGroup = trim((string)($mapping->group_key ?? ''));
-            if ($mappingGroup !== $groupKey
-                && $mappingGroup !== '' && $mappingGroup !== '*') {
+            if ($groupKey === ''
+                || trim((string)($mapping->group_key ?? '')) !== $groupKey) {
                 continue;
             }
             $mappedCampus = trim((string)($mapping->campus ?? ''));
@@ -775,6 +803,15 @@ class ClassroomsController extends Controller
             array_map(fn($room) => (int)$room->id, $rooms)
         );
 
+        // معاينة الاستيراد مربوطة بصاحبها: معاينة مستخدم ثانٍ
+        // بنفس الجلسة (تبديل حساب/معاينة كـ) ما تظهر ولا تنحفظ
+        $importPreview = $_SESSION[$this->importPreviewKey()] ?? null;
+        if (is_array($importPreview)
+            && (int)($importPreview['owner_id'] ?? 0) !== $this->importUserId()) {
+            unset($_SESSION[$this->importPreviewKey()]);
+            $importPreview = null;
+        }
+
         $this->view('classrooms/index', array_merge($this->modeViewData(), [
             'by_campus' => $byCampus,
             'items_by_room' => $itemsByRoom,
@@ -783,7 +820,7 @@ class ClassroomsController extends Controller
             'campus'    => $campus,
             'readiness' => $readiness,
             'totals'    => $totals,
-            'preview'   => $_SESSION[$this->importPreviewKey()] ?? null,
+            'preview'   => $importPreview,
         ]));
     }
 
@@ -913,6 +950,13 @@ class ClassroomsController extends Controller
                 redirect(url($this->routeBase() . '/show', ['id' => $newId]));
             }
         } catch (Throwable $e) {
+            if (str_starts_with($e->getMessage(), 'future_bookings:')) {
+                flash('classrooms_msg', t('msg_places_type_future_bookings', [
+                    'count' => (int)substr($e->getMessage(), strlen('future_bookings:')),
+                ]), 'alert alert-danger');
+                redirect(url($this->routeBase() . '/show', ['id' => $id]));
+                return;
+            }
             flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_duplicate' : 'msg_classrooms_duplicate'), 'alert alert-danger');
             redirect(url($this->routeBase() . '/index'));
         }
@@ -1600,7 +1644,20 @@ class ClassroomsController extends Controller
 
     private function normalizeStatusText(string $status): string
     {
+        return $this->normalizeStatusTextOrNull($status) ?? 'working';
+    }
+
+    /**
+     * حالة معروفة من نص الملف، أو null لو فارغة/غير مفهومة:
+     * إعادة الرفع بحالة فارغة ما ترجع عنصراً تالفاً «شغال» من
+     * عندها، تبقى حالته المسجلة والجديد يبدأ شغالاً.
+     */
+    private function normalizeStatusTextOrNull(string $status): ?string
+    {
         $s = $this->normalizeArabicForMatch($status);
+        if ($s === '' || in_array($s, ['-', '--', 'none', 'n/a', 'na'], true)) {
+            return null;
+        }
         $map = [
             'working' => ['working', 'شغال', 'يعمل', 'تعمل', 'نظيف', 'نظيفة', 'جيدة', 'جيد',
                 'سليم', 'جاهز', 'ok', 'good'],
@@ -1635,7 +1692,7 @@ class ClassroomsController extends Controller
                 return 'needs_maintenance';
             }
         }
-        return 'working';
+        return null;
     }
 
     /** قيمة وهمية بملفات الحصر («-» و«--» وN/A...) ترجع فارغة */
@@ -1690,7 +1747,9 @@ class ClassroomsController extends Controller
                 }
             }
         }
-        return $this->normalizeImportBuilding($sheet);
+        // اسم ورقة عام بلا دليل مبنى: مبنى فارغ يعبّيه المستخدم
+        // بالمعاينة، مو مبنى وهمي باسم Department3 أو Sheet1
+        return '';
     }
 
     /**
@@ -1721,37 +1780,57 @@ class ClassroomsController extends Controller
         $isFaysalyah = preg_match('/FAY?SALYAH|FAISALIYAH|FYSALYAH/u', $upperName) === 1
             || str_contains($fileName, 'فيصلية') || str_contains($fileName, 'الفيصليه')
             || str_contains($fileName, 'الفيصلية');
+        // علامتان متعارضتان باسم الملف (عسفان وفيصلية معاً): ما
+        // نخمّن أيهما المقر، يختاره المستخدم من المعاينة
+        if ($isAsfan && $isFaysalyah) {
+            return ['', false];
+        }
         // علامة فيصلية صريحة بالملف تنحسم قبل مطابقة اسم مقر حرفي،
         // فلا يلتقط مقر «…الفيصلية» بدل مقر الطالبات الرئيسي
-        if ($isFaysalyah && !$isAsfan) {
+        if ($isFaysalyah) {
             return [$this->resolveFaysalyahCampus(), false];
         }
-        // اسم ملف فيه اسم مقر موجود حرفياً يغلب أي استنتاج ثانٍ
+        // اسم ملف فيه اسم مقر موجود حرفياً يغلب أي استنتاج ثانٍ،
+        // بشرط الاسم مو قصيراً لدرجة يظهر صدفة داخل كلمة ثانية
         try {
             foreach ($this->roomModel->getCampuses(null, Classroom::PLACE_TYPES) ?: [] as $known) {
                 $known = trim((string)$known);
-                if ($known !== '' && mb_stripos($fileName, $known) !== false) {
+                if (mb_strlen($known) >= 3
+                    && mb_stripos($fileName, $known) !== false) {
                     return [$known, mb_stripos($known, 'عسفان') !== false];
                 }
             }
         } catch (Throwable $e) {}
-        if (!$isAsfan && !$isFaysalyah) {
-            // بادئة أكواد العناصر: F17-1059 فيصلية، A6-.. عسفان
+        if (!$isAsfan) {
+            // بادئة أكواد العناصر احتياط أخير وبشرط هيمنة واضحة:
+            // F17-1059 فيصلية وA6-.. عسفان، بس كم كود عابر أو
+            // أكواد مختلطة ما تصنع مقراً من عندها
             $prefixCounts = [];
+            $f17Count = 0;
             foreach ($sheets as $rows) {
                 foreach ((array)$rows as $row) {
                     foreach ((array)$row as $cellValue) {
-                        if (preg_match('/^([A-Za-z])\d+-/', trim((string)$cellValue), $m)) {
+                        if (preg_match('/^([A-Za-z])(\d+)-/', trim((string)$cellValue), $m)) {
                             $letter = strtoupper($m[1]);
                             $prefixCounts[$letter] = ($prefixCounts[$letter] ?? 0) + 1;
+                            if ($letter === 'F' && $m[2] === '17') {
+                                $f17Count++;
+                            }
                         }
                     }
                 }
             }
-            arsort($prefixCounts);
-            $top = array_key_first($prefixCounts);
-            $isFaysalyah = $top === 'F';
-            $isAsfan = $top === 'A';
+            $total = array_sum($prefixCounts);
+            if ($total >= 5) {
+                arsort($prefixCounts);
+                $top = (string)array_key_first($prefixCounts);
+                if ($prefixCounts[$top] * 5 >= $total * 4) {
+                    // فيصلية مبناها 17 بعينه: أكواد F ثانية ما تكفي
+                    $isFaysalyah = $top === 'F'
+                        && $f17Count * 5 >= $prefixCounts['F'] * 4;
+                    $isAsfan = $top === 'A';
+                }
+            }
         }
         if ($isAsfan) {
             return [$this->roomModel->resolveCampusContaining('عسفان', 'عسفان'), true];
@@ -1841,6 +1920,7 @@ class ClassroomsController extends Controller
                         'place_type' => $placeType,
                         'place_type_explicit' => $placeTypeExplicit,
                         'census' => true,
+                        'campus_unknown' => $campus === '',
                         'capacity' => $this->parseCount($cell($row, $col, 'vul')),
                         'notes' => implode(' — ', $noteParts),
                         'items' => [],
@@ -1892,6 +1972,10 @@ class ClassroomsController extends Controller
             $item = [
                 'item_type' => $itemType,
                 'quantity' => $qty > 0 ? $qty : 1,
+                // كمية فارغة بالحصر ما تدهس عدداً مسجلاً عند إعادة
+                // الرفع (كراسي 40 ما ترجع واحداً)؛ الجديد يبدأ بواحد
+                'quantity_blank' => preg_match(
+                    '/[0-9\x{0660}-\x{0669}]/u', $qtyRaw) === 1 ? 0 : 1,
                 'status' => 'working',
                 'brand_model' => mb_substr($brandModel, 0, 190),
                 'serial' => mb_substr(
@@ -1907,7 +1991,15 @@ class ClassroomsController extends Controller
             $itemKey = $item['item_type'] . '|' . $item['serial'];
             if (isset($rooms[$currentKey]['items'][$itemKey])) {
                 $old = $rooms[$currentKey]['items'][$itemKey];
-                $item['quantity'] += (int)$old['quantity'];
+                if (!empty($item['quantity_blank'])
+                    && !empty($old['quantity_blank'])) {
+                    // صفان بلا كمية: العدد المسجل يبقى، ما نجمع
+                    // واحدين مفترضين ونكتبهم فوقه
+                    $item['quantity'] = 1;
+                } else {
+                    $item['quantity'] += (int)$old['quantity'];
+                    $item['quantity_blank'] = 0;
+                }
                 if ($item['brand_model'] === '') {
                     $item['brand_model'] = (string)$old['brand_model'];
                 }
@@ -2005,9 +2097,14 @@ class ClassroomsController extends Controller
             }
         }
 
+        // مقر الجولة من بياناتها بس: غيابه ما يعني «الرئيسي»،
+        // يختاره المستخدم من مجموعات المعاينة قبل الحفظ
         $campus = $meta['campus'] !== ''
-            ? $this->normalizeImportCampus($meta['campus']) : 'الرئيسي';
-        $buildingRaw = $meta['building'] !== '' ? $meta['building'] : trim($sheetName);
+            ? $this->normalizeImportCampus($meta['campus']) : '';
+        $buildingRaw = $meta['building'] !== '' ? $meta['building']
+            : (preg_match('/^(sheet|worksheet|department|lists?)\s*\d*$/iu', trim($sheetName))
+                || preg_match('/^ورقة\s*\d*$/u', trim($sheetName))
+                ? '' : trim($sheetName));
         $building = $this->normalizeImportBuilding($buildingRaw);
         $date = trim($meta['date']);
         if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $date, $m)) {
@@ -2123,6 +2220,7 @@ class ClassroomsController extends Controller
                     'name' => $roomName,
                     'place_type' => 'classroom',
                     'place_type_explicit' => true,
+                    'campus_unknown' => $campus === '',
                     'capacity' => 0,
                     'notes' => implode(' — ', $roomNoteParts),
                     'items' => $items,
@@ -2190,6 +2288,15 @@ class ClassroomsController extends Controller
         if ($campus === '') {
             return '';
         }
+        // اسم ورقة عام أو اسم مبنى مو مقر: Sheet1/Department3 ما
+        // تصير مقراً جديداً، و«مبنى 3» مبنى لا مقر. المقر يجي من
+        // عمود المقر أو اختيار المستخدم بمجموعات المعاينة.
+        if (preg_match('/^(sheet|worksheet|workbook|department|lists?|data|import|export)\s*\d*$/iu', $campus)
+            || preg_match('/^(ورقة|بيانات|استيراد)\s*\d*$/u', $campus)
+            || preg_match('/^(مبن[يى]|مباني|building|bld)\s*\S*$/iu', $campus)
+            || preg_match('/^\d+$/', $campus)) {
+            return '';
+        }
         // ورقة «التخصصات الإنسانية الفيصلية» مو مقر: مكانها المقر
         // الرئيسي طالبات، وما تصير مقراً جديداً باسم الورقة
         if ((str_contains($campus, 'فيصلية') || str_contains($campus, 'الفيصليه'))
@@ -2235,6 +2342,10 @@ class ClassroomsController extends Controller
     private function importPreviewRedirect(string $target): void
     {
         $preview = $_SESSION[$this->importPreviewKey()] ?? null;
+        if (is_array($preview)
+            && (int)($preview['owner_id'] ?? 0) !== $this->importUserId()) {
+            $preview = null;
+        }
         $token = is_array($preview)
             ? trim((string)($preview['preview_token'] ?? '')) : '';
         if ($token === '') {
@@ -2295,7 +2406,8 @@ class ClassroomsController extends Controller
     public function importPreviewStatus()
     {
         $preview = $_SESSION[$this->importPreviewKey()] ?? null;
-        $ready = is_array($preview) && !empty($preview['parsed']);
+        $ready = is_array($preview) && !empty($preview['parsed'])
+            && (int)($preview['owner_id'] ?? 0) === $this->importUserId();
         $token = $ready
             ? trim((string)($preview['preview_token'] ?? '')) : '';
         $target = url($this->routeBase() . '/index')
@@ -2340,6 +2452,8 @@ class ClassroomsController extends Controller
             $this->importPreviewInternal();
         } catch (Throwable $e) {
             error_log('[ClassroomsController::importPreview] ' . $e->getMessage());
+            // فشل الرفع ما يبقي معاينة قديمة تظهر كأنها للملف الجديد
+            unset($_SESSION[$this->importPreviewKey()]);
             flash('classrooms_msg', t('msg_classrooms_import_failed'),
                 'alert alert-danger');
             $this->importPreviewRedirect(url($this->routeBase() . '/index'));
@@ -2354,6 +2468,9 @@ class ClassroomsController extends Controller
         if (!$this->requirePostCsrf()) {
             return;
         }
+        // رفع جديد يلغي المعاينة السابقة من أوله: لو فشل الملف
+        // الجديد ما تبقى القديمة معروضة وقابلة للحفظ بالغلط
+        unset($_SESSION[$this->importPreviewKey()]);
         if (empty($_FILES['classrooms_file']['tmp_name'])
             || !is_uploaded_file($_FILES['classrooms_file']['tmp_name'])) {
             flash('classrooms_msg', t('msg_classrooms_import_choose'), 'alert alert-danger');
@@ -2393,6 +2510,18 @@ class ClassroomsController extends Controller
         }
         $hiddenSkipped = class_exists('XlsxReader') && method_exists('XlsxReader', 'hiddenSheetsSkipped')
             ? XlsxReader::hiddenSheetsSkipped() : 0;
+        // حدود صريحة لعدد الأوراق والصفوف: ملف ضخم ما يعلّق
+        // المعاينة ولا يبني معاينة جلسة عملاقة ما تنحفظ أصلاً
+        $totalRows = 0;
+        foreach ($sheets as $sheetRows) {
+            $totalRows += count((array)$sheetRows);
+        }
+        if (count($sheets) > 64 || $totalRows > 60000) {
+            flash('classrooms_msg', t('msg_classrooms_import_too_large'),
+                'alert alert-danger');
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
+            return;
+        }
 
         $parsed  = [];   // "campus|building|name|place_type" => room data + items
         $skipped = 0;
@@ -2411,7 +2540,8 @@ class ClassroomsController extends Controller
         if (class_exists('ImportMapping')) {
             try {
                 $preMappings = (new ImportMapping())->findForPatterns(
-                    ImportMapping::patternCandidates($fileName, $sheets, false));
+                    ImportMapping::patternCandidates($fileName, $sheets, false),
+                    $this->importUserId());
             } catch (Throwable $e) {
                 $preMappings = [];
             }
@@ -2419,7 +2549,7 @@ class ClassroomsController extends Controller
         foreach ($sheets as $sheetName => $rows) {
             $sheetCampus = $this->resolveSheetCampus((string)$sheetName);
             // ورقة القوائم المنسدلة بملف الجولة ليست قاعات
-            if (mb_strtolower($sheetCampus) === 'lists') {
+            if (mb_strtolower(trim((string)$sheetName)) === 'lists') {
                 continue;
             }
             // حصر عسفان أولاً (أعمدته مميزة)، ثم الجولة، ثم الصيغة العادية
@@ -2624,14 +2754,22 @@ class ClassroomsController extends Controller
                     continue; // صف قاعة فقط بدون عنصر
                 }
                 $qtyRaw = trim((string)($assoc['quantity'] ?? ''));
+                $qtyHasDigits = preg_match(
+                    '/[0-9\x{0660}-\x{0669}]/u', $qtyRaw) === 1;
+                $statusNorm = $this->normalizeStatusTextOrNull(
+                    (string)($assoc['status'] ?? ''));
                 $specName = mb_substr(trim((string)($assoc['spec_name'] ?? '')), 0, 190);
                 $specUnlinked = in_array(mb_strtolower($specName),
                     ['مو مربوط بنوع', 'not linked to a type',
                      mb_strtolower(trim(t('classrooms_device_type_none')))], true);
                 $parsed[$key]['items'][] = [
                     'item_type'   => $this->normalizeItemType($itemType, $placeType),
-                    'quantity'    => $qtyRaw === '' ? 1 : $this->parseCount($qtyRaw),
-                    'status'      => $this->normalizeStatusText((string)($assoc['status'] ?? '')),
+                    // كمية/حالة فارغة أو غير مفهومة: الجديد يبدأ
+                    // بواحد/شغال، والقائم تبقى قيمته المسجلة
+                    'quantity'    => $qtyHasDigits ? $this->parseCount($qtyRaw) : 1,
+                    'quantity_blank' => $qtyHasDigits ? 0 : 1,
+                    'status'      => $statusNorm ?? 'working',
+                    'status_blank' => $statusNorm === null ? 1 : 0,
                     'brand_model' => mb_substr(trim((string)($assoc['brand_model'] ?? '')), 0, 190),
                     'serial'      => mb_substr(trim((string)($assoc['serial'] ?? '')), 0, 190),
                     'notes'       => mb_substr(trim((string)($assoc['notes'] ?? '')), 0, 2000),
@@ -2654,6 +2792,16 @@ class ClassroomsController extends Controller
 
         if ($parsed === []) {
             flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_import_empty' : 'msg_classrooms_import_empty'), 'alert alert-warning');
+            $this->importPreviewRedirect(url($this->routeBase() . '/index'));
+            return;
+        }
+        $totalItems = 0;
+        foreach ($parsed as $parsedRoom) {
+            $totalItems += count((array)($parsedRoom['items'] ?? []));
+        }
+        if (count($parsed) > 3000 || $totalItems > 20000) {
+            flash('classrooms_msg', t('msg_classrooms_import_too_large'),
+                'alert alert-danger');
             $this->importPreviewRedirect(url($this->routeBase() . '/index'));
             return;
         }
@@ -2719,21 +2867,40 @@ class ClassroomsController extends Controller
                 . (string)($roomData['building'] ?? '') . '|'
                 . (string)($roomData['name'] ?? '') . '|' . $parsedType;
             $roomData['parsed_place_type'] = $parsedType;
-            $roomData['duplicate_labs'] = array_map(static fn(array $lab): array => [
-                'id' => (int)($lab['id'] ?? 0),
-                'name' => (string)($lab['name'] ?? ''),
-                'clean_name' => (string)($lab['clean_name'] ?? ''),
-                'campus' => (string)($lab['campus'] ?? ''),
-                'building' => (string)($lab['building'] ?? ''),
-                'number' => isset($lab['number']) ? (int)$lab['number'] : null,
-                'location_id' => (int)($lab['location_id'] ?? 0),
-            ], $duplicateLabs);
+            // تفاصيل معمل قسم ثانٍ ما تظهر لمن ما عنده عرض معامل:
+            // يبقى التخطي الآمن وتحذير عام بلا اسم/مقر المعمل
+            $canSeeLabs = !function_exists('can') || can('labs.view');
+            $roomData['duplicate_lab_hidden'] = $duplicateLabs !== []
+                && !$canSeeLabs;
+            $roomData['duplicate_labs'] = $canSeeLabs
+                ? array_map(static fn(array $lab): array => [
+                    'id' => (int)($lab['id'] ?? 0),
+                    'name' => (string)($lab['name'] ?? ''),
+                    'clean_name' => (string)($lab['clean_name'] ?? ''),
+                    'campus' => (string)($lab['campus'] ?? ''),
+                    'building' => (string)($lab['building'] ?? ''),
+                    'number' => isset($lab['number']) ? (int)$lab['number'] : null,
+                    'location_id' => (int)($lab['location_id'] ?? 0),
+                ], $duplicateLabs)
+                : array_map(static fn(array $lab): array => [
+                    'id' => 0, 'name' => '', 'clean_name' => '',
+                    'campus' => '', 'building' => '', 'number' => null,
+                    'location_id' => 0,
+                ], $duplicateLabs);
             $defaultAction = $this->importDefaultAction(
                 $roomData, $duplicateLabs);
             // نوع افتراضي محفوظ للمجموعة يعبّي القرار، بس تخطي
             // مكرر المعمل يبقى آمناً فوقه لين يختار المستخدم
             $mappedAction = (string)($importGroups[
                 (int)($roomData['import_group'] ?? -1)]['mapped_action'] ?? '');
+            // ربط محفوظ لنوع ما عند المستخدم صلاحية إنشائه الحين
+            // ما يعبّي قراراً بينرفض بالحفظ؛ التخطي المحفوظ يبقى
+            if ($mappedAction !== '' && $mappedAction !== 'skip'
+                && !(in_array($mappedAction, $importableTypes, true)
+                    || ($mappedAction === 'lab'
+                        && (!function_exists('can') || can('labs.create'))))) {
+                $mappedAction = '';
+            }
             if ($mappedAction !== '' && $defaultAction !== 'skip') {
                 $defaultAction = $mappedAction;
             }
@@ -2741,6 +2908,7 @@ class ClassroomsController extends Controller
             // تحذير بالمعاينة. نوع صريح/مستنتج (STORE) يعيد
             // تصنيفها، ونوع غامض افتراضيه التخطي فلا تتكرر الهوية
             $roomData['existing_other_type'] = null;
+            $roomData['existing_other_type_hidden'] = false;
             if (in_array($defaultAction, Classroom::PLACE_TYPES, true)) {
                 $existingAny = $this->importExistingPlace(
                     $existingPlacesIndex, $effectiveCampus, $effectiveBuilding,
@@ -2749,13 +2917,19 @@ class ClassroomsController extends Controller
                     $existingType = Classroom::normalizePlaceType(
                         (string)($existingAny->place_type ?? 'classroom'));
                     if ($existingType !== $defaultAction) {
-                        $roomData['existing_other_type'] = [
-                            'id' => (int)$existingAny->id,
-                            'place_type' => $existingType,
-                            'name' => (string)($existingAny->name ?? ''),
-                            'campus' => (string)($existingAny->campus ?? ''),
-                            'building' => (string)($existingAny->building ?? ''),
-                        ];
+                        // مكان قسم ثانٍ: تفاصيله لمن عنده عرض قسمه
+                        // بس، وغيره يشوف تحذيراً عاماً والتخطي الآمن
+                        if ($this->canViewPlaceType($existingType)) {
+                            $roomData['existing_other_type'] = [
+                                'id' => (int)$existingAny->id,
+                                'place_type' => $existingType,
+                                'name' => (string)($existingAny->name ?? ''),
+                                'campus' => (string)($existingAny->campus ?? ''),
+                                'building' => (string)($existingAny->building ?? ''),
+                            ];
+                        } else {
+                            $roomData['existing_other_type_hidden'] = true;
+                        }
                         if (empty($roomData['place_type_explicit'])
                             && $mappedAction === ''
                             && $defaultAction === $parsedType) {
@@ -2815,7 +2989,8 @@ class ClassroomsController extends Controller
             if (!empty($roomData['duplicate_labs'])) {
                 $duplicateLabRooms++;
             }
-            if (!empty($roomData['existing_other_type'])) {
+            if (!empty($roomData['existing_other_type'])
+                || !empty($roomData['existing_other_type_hidden'])) {
                 $otherTypeRooms++;
             }
             if ($defaultAction === 'skip') {
@@ -2824,7 +2999,8 @@ class ClassroomsController extends Controller
                 if (!empty($roomData['duplicate_labs'])) {
                     $duplicateSkippedItems += count((array)($roomData['items'] ?? []));
                 }
-                if (!empty($roomData['existing_other_type'])
+                if ((!empty($roomData['existing_other_type'])
+                        || !empty($roomData['existing_other_type_hidden']))
                     && empty($roomData['duplicate_labs'])) {
                     $otherTypeSkippedRooms++;
                 }
@@ -2854,7 +3030,9 @@ class ClassroomsController extends Controller
         }
 
         $_SESSION[$this->importPreviewKey()] = [
-            'preview_token' => bin2hex(random_bytes(8)),
+            'preview_token' => bin2hex(random_bytes(16)),
+            'owner_id' => $this->importUserId(),
+            'mode' => $this->isPlaces() ? 'places' : 'classrooms',
             'built_at' => time(),
             'file_name' => $fileName,
             'parsed'    => $parsed,
@@ -2898,10 +3076,36 @@ class ClassroomsController extends Controller
             redirect(url($this->routeBase() . '/index'));
             return;
         }
+        // حقل أخير بنموذج المعاينة: غيابه يعني PHP قصّ النموذج
+        // عند max_input_vars، فقرارات صفوف أخيرة ضاعت بصمت.
+        // نوقف الحفظ كله والمعاينة تبقى، ما نحفظ نصف قرارات.
+        if (empty($_POST['import_form_end'])) {
+            flash('classrooms_msg', t('msg_classrooms_import_form_truncated'),
+                'alert alert-danger');
+            redirect(url($this->routeBase() . '/index')
+                . '#classrooms-import-preview');
+            return;
+        }
+        // الحفظ مربوط برمز المعاينة وصاحبها ووضعها: تبويب قديم
+        // ما يحفظ معاينة ملف ثانٍ انرفع بعده بنفس الجلسة
+        $submittedToken = trim((string)($_POST['import_preview_token'] ?? ''));
+        if ((int)($preview['owner_id'] ?? 0) !== $this->importUserId()
+            || (string)($preview['mode'] ?? '')
+                !== ($this->isPlaces() ? 'places' : 'classrooms')
+            || $submittedToken === ''
+            || !hash_equals(
+                (string)($preview['preview_token'] ?? ''), $submittedToken)) {
+            flash('classrooms_msg', t('msg_classrooms_import_stale_preview'),
+                'alert alert-danger');
+            redirect(url($this->routeBase() . '/index')
+                . '#classrooms-import-preview');
+            return;
+        }
         $roomsDone = $itemsDone = $scopeSkipped = $typeSkipped = $reclassified = 0;
         $duplicateSkipped = $labLinked = $labCreated = $labSkipped = 0;
-        $typeOverridden = $userSkipped = $otherTypeSkipped = 0;
-        $mappingSaved = $mappingCleared = 0;
+        $typeOverridden = $userSkipped = $otherTypeSkipped = $editSkipped = 0;
+        $mappingSaved = $mappingCleared = $mappingSkipped = 0;
+        $mappingNoPattern = false;
         $importableTypes = $this->importablePlaceTypes();
         $actionOverrides = isset($_POST['import_action'])
             && is_array($_POST['import_action']) ? $_POST['import_action'] : [];
@@ -2996,7 +3200,9 @@ class ClassroomsController extends Controller
                 'group' => $gid,
                 'group_action' => $groupAction,
             ];
-            if (!empty($roomData['census']) && $campus === '') {
+            if ((!empty($roomData['census'])
+                    || !empty($roomData['campus_unknown']))
+                && $campus === '') {
                 $unknownCensusCampus = true;
             }
         }
@@ -3010,7 +3216,38 @@ class ClassroomsController extends Controller
                 . '#classrooms-import-preview');
             return;
         }
+        // حفظ الاستيراد كله معاملة وحدة: أماكن وعناصر ومعامل
+        // ومواقع وربط محفوظ، يا تنحفظ كلها يا ولا شيء والمعاينة
+        // تبقى لإعادة المحاولة. أي DDL (ensureTables) يسبق البدء
+        // لأن MySQL يثبّت المعاملة ضمنياً عند DDL.
+        if (class_exists('Lab')) {
+            new Lab();
+        }
+        if (class_exists('ImportMapping')
+            && (!empty($_POST['import_mapping_clear'])
+                || !empty($_POST['import_mapping_remember']))) {
+            (new ImportMapping())->ensureTables();
+        }
+        try {
+            if (!$this->roomModel->beginImportTransaction()) {
+                throw new RuntimeException(
+                    'Import transaction already active');
+            }
+        } catch (Throwable $e) {
+            error_log('[Classrooms import commit] ' . $e->getMessage());
+            flash('classrooms_msg', t('msg_classrooms_import_commit_failed'),
+                'alert alert-danger');
+            redirect(url($this->routeBase() . '/index')
+                . '#classrooms-import-preview');
+            return;
+        }
+        try {
         foreach ($preview['parsed'] as $parsedPos => $roomData) {
+            // معاملة انقطعت من تحتنا (deadlock): نوقف قبل أي
+            // كتابة ثانية برا المعاملة
+            if (!$this->roomModel->importTransactionActive()) {
+                throw new RuntimeException('Import transaction lost');
+            }
             $roomData['campus'] = $finalPlaces[$parsedPos]['campus'];
             $roomData['building'] = $finalPlaces[$parsedPos]['building'];
             [$roomData['building'], $roomData['name']] = Classroom::normalizeIdentity((string)($roomData['building'] ?? ''), (string)($roomData['name'] ?? ''));
@@ -3068,13 +3305,11 @@ class ClassroomsController extends Controller
                 // يتجاوز التحذير.
                 $action = 'skip';
             } else {
-                $action = $storedDefault === 'skip' && empty($roomData['duplicate_labs'])
-                    ? $parsedType : $storedDefault;
-                // افتراضي تخطٍّ لمكرر اختفى بتغيير المقر يبقى تخطياً
-                // آمناً لين يختار المستخدم نوعاً بنفسه
-                if ($storedDefault === 'skip' && !empty($roomData['duplicate_labs'])) {
-                    $action = 'skip';
-                }
+                // افتراضي التخطي يبقى تخطياً مهما كان سببه: مكرر
+                // معمل، هوية قائمة بنوع ثانٍ، أو ربط محفوظ اختار
+                // التخطي لهالمجموعة. ما يرجع لنوع الملف من عنده؛
+                // اختيار نوع صريح بالصف/المجموعة وحده يتجاوزه.
+                $action = $storedDefault;
             }
             if ($action === 'skip') {
                 if ($duplicateLabs !== []) {
@@ -3085,6 +3320,22 @@ class ClassroomsController extends Controller
                 continue;
             }
             if ($action === 'lab') {
+                // إنشاء معمل فوق هوية مكان قائم بقسم ثانٍ إعادة
+                // تصنيف مقنّعة: يحتاج تعديل قسم المكان القائم،
+                // والارتباط بمعمل قائم وحده ما يغيّر شيئاً فيمر
+                if ($duplicateLabs === []) {
+                    $existingPlace = $this->roomModel
+                        ->findByCampusBuildingName(
+                            (string)$roomData['campus'],
+                            (string)$roomData['building'],
+                            (string)$roomData['name'],
+                            Classroom::PLACE_TYPES);
+                    if ($existingPlace && !$this->canEditPlaceType(
+                        (string)($existingPlace->place_type ?? 'classroom'))) {
+                        $editSkipped++;
+                        continue;
+                    }
+                }
                 [$labStatus] = $this->createLabFromImport($roomData);
                 if ($labStatus === 'linked') {
                     $labLinked++;
@@ -3123,13 +3374,26 @@ class ClassroomsController extends Controller
                         $otherTypeSkipped++;
                         continue;
                     }
-                    $reclassified++;
                 }
             }
             if (!$this->destinationInScope(
                 (string)$roomData['campus'], (string)$roomData['building'], $existing)) {
                 $scopeSkipped++;
                 continue;
+            }
+            if ($existing) {
+                // مكان قائم: تحديثه أو إعادة تصنيفه تعديل، فيحتاج
+                // صلاحية تعديل قسمه الحالي، وإعادة التصنيف تحتاج
+                // تعديل القسم الهدف بعد فوق إنشائه. إنشاء وحده
+                // ما يعدّل قائماً ولا ينقله بين الأقسام.
+                $existingType = Classroom::normalizePlaceType(
+                    (string)($existing->place_type ?? 'classroom'));
+                if (!$this->canEditPlaceType($existingType)
+                    || ($existingType !== $roomPlaceType
+                        && !$this->canEditPlaceType($roomPlaceType))) {
+                    $editSkipped++;
+                    continue;
+                }
             }
             if ($existing) {
                 $roomId = (int)$existing->id;
@@ -3142,15 +3406,31 @@ class ClassroomsController extends Controller
                     || trim((string)($existing->building ?? '')) !== (string)$roomData['building']
                     || trim((string)($existing->name ?? '')) !== (string)$roomData['name']
                     || Classroom::normalizePlaceType((string)($existing->place_type ?? 'classroom')) !== $roomPlaceType) {
-                    $this->roomModel->update($roomId, [
-                        'name' => (string)$roomData['name'],
-                        'campus' => (string)$existing->campus,
-                        'building' => (string)$roomData['building'],
-                        'capacity' => $capacity,
-                        'place_type' => $roomPlaceType,
-                        'location_id' => (int)($existing->location_id ?? 0),
-                        'notes' => $notes,
-                    ]);
+                    try {
+                        $this->roomModel->update($roomId, [
+                            'name' => (string)$roomData['name'],
+                            'campus' => (string)$existing->campus,
+                            'building' => (string)$roomData['building'],
+                            'capacity' => $capacity,
+                            'place_type' => $roomPlaceType,
+                            'location_id' => (int)($existing->location_id ?? 0),
+                            'notes' => $notes,
+                        ]);
+                    } catch (Throwable $e) {
+                        // إعادة تصنيف ممنوعة لحجز مستقبلي مؤكد:
+                        // يتخطى هالصف وحده، ما يرجع الاستيراد كله
+                        if (str_starts_with(
+                            $e->getMessage(), 'future_bookings:')) {
+                            $editSkipped++;
+                            continue;
+                        }
+                        throw $e;
+                    }
+                    if (Classroom::normalizePlaceType(
+                        (string)($existing->place_type ?? 'classroom'))
+                            !== $roomPlaceType) {
+                        $reclassified++;
+                    }
                 }
             } else {
                 $roomId = $this->roomModel->create([
@@ -3167,8 +3447,10 @@ class ClassroomsController extends Controller
             $existingItems = $existing ? $this->roomModel->getItems($roomId) : [];
             foreach (($roomData['items'] ?? []) as $item) {
                 $item = is_array($item) ? $item : [];
-                if ((!empty($item['preserve_quantity']) || !empty($item['preserve_status']))
-                    && $existing) {
+                if (!empty($item['preserve_quantity'])
+                    || !empty($item['preserve_status'])
+                    || !empty($item['quantity_blank'])
+                    || !empty($item['status_blank'])) {
                     $oldItem = $this->importExistingItemMatch($existingItems, $item);
                     if ($oldItem) {
                         if (!empty($item['preserve_quantity'])) {
@@ -3178,7 +3460,13 @@ class ClassroomsController extends Controller
                                 $item['quantity'] = (int)$oldItem->quantity;
                             }
                         }
-                        if (!empty($item['preserve_status'])) {
+                        // كمية/حالة فارغة بالملف تبقي المسجلة،
+                        // والصريحة بس تحدّثها
+                        if (!empty($item['quantity_blank'])) {
+                            $item['quantity'] = (int)($oldItem->quantity ?? 0);
+                        }
+                        if (!empty($item['preserve_status'])
+                            || !empty($item['status_blank'])) {
                             $item['status'] = (string)($oldItem->status ?? 'working');
                         }
                     }
@@ -3186,22 +3474,51 @@ class ClassroomsController extends Controller
                 unset($item['preserve_quantity'], $item['preserve_status']);
                 $this->roomModel->addItem($roomId, $item);
                 $itemsDone++;
+                // عنصر انضاف بنفس الاستيراد يدخل قائمة القائمين،
+                // فصف مكرر بعده بكمية/حالة فارغة ما يدهسه
+                $existingItems[] = (object)[
+                    'item_type' => (string)($item['item_type'] ?? ''),
+                    'serial' => (string)($item['serial'] ?? ''),
+                    'quantity' => (int)($item['quantity'] ?? 0),
+                    'status' => (string)($item['status'] ?? 'working'),
+                ];
             }
         }
-        // ربط محفوظ: مسح يغلب الحفظ، والحفظ بس بتأكيد المستخدم
-        // وبصلاحية إنشاء الاستيراد اللي دخل بها أصلاً. الربط
-        // منفصل عن حفظ الأماكن، ففشله ما يرجع الاستيراد.
+        // ربط محفوظ: مسح يغلب الحفظ، وبس بتأكيد المستخدم
+        // وبصلاحية تعديل هالقسم فوق إنشاء الاستيراد، ولربطه هو
+        // بس. داخل نفس معاملة الحفظ: فشله يرجع بالاستيراد كله
+        // والمعاينة تبقى، ما ينحفظ نصف ونصف.
         $mappingPatterns = array_values((array)($preview['mapping_patterns'] ?? []));
-        if ($mappingPatterns !== [] && class_exists('ImportMapping')) {
-            try {
+        $wantMappingClear = !empty($_POST['import_mapping_clear']);
+        $wantMappingRemember = !empty($_POST['import_mapping_remember']);
+        if (($wantMappingClear || $wantMappingRemember)
+            && class_exists('ImportMapping')) {
+            $canManageMapping = !function_exists('can')
+                || can($this->perm('edit'));
+            if (!$canManageMapping) {
+                $mappingSkipped = 1;
+            } elseif ($mappingPatterns === []) {
+                // اسم ملف عام وبلا أكواد غالبة: ما فيه نمط محدد
+                // ينحفظ عليه الربط بدون ما يعم على ملفات ثانية
+                $mappingNoPattern = $wantMappingRemember;
+            } else {
                 $mappingModel = new ImportMapping();
-                if (!empty($_POST['import_mapping_clear'])) {
+                if ($wantMappingClear) {
                     $mappingCleared = $mappingModel->deleteForPatterns(
-                        $mappingPatterns);
-                } elseif (!empty($_POST['import_mapping_remember'])) {
-                    $userId = (int)($_SESSION['user_id'] ?? 0);
+                        $mappingPatterns, $this->importUserId());
+                    if ($mappingCleared < 0) {
+                        throw new RuntimeException(
+                            'Import mapping clear failed');
+                    }
+                } else {
+                    // الحفظ تحت النمط الأخص بس (اسم الملف المحدد
+                    // أو بادئة الأكواد)، ما يتضاعف على كل نمط
+                    $savePattern = (string)$mappingPatterns[0];
                     foreach ($importGroups as $group) {
                         $gid = (int)$group['id'];
+                        if (trim((string)($group['group_key'] ?? '')) === '') {
+                            continue;
+                        }
                         $groupFinal = null;
                         foreach ($finalPlaces as $finalPlace) {
                             if ((int)$finalPlace['group'] === $gid) {
@@ -3220,26 +3537,30 @@ class ClassroomsController extends Controller
                             true)) {
                             $saveAction = (string)($group['mapped_action'] ?? '');
                         }
-                        $savedGroup = false;
-                        foreach ($mappingPatterns as $pattern) {
-                            if ($mappingModel->saveMapping(
-                                (string)$pattern,
-                                (string)($group['group_key'] ?? ''),
-                                (string)$groupFinal['campus'],
-                                (string)$groupFinal['building'],
-                                $saveAction,
-                                $userId > 0 ? $userId : null)) {
-                                $savedGroup = true;
-                            }
+                        if (!$mappingModel->saveMapping(
+                            $savePattern,
+                            (string)($group['group_key'] ?? ''),
+                            (string)$groupFinal['campus'],
+                            (string)$groupFinal['building'],
+                            $saveAction,
+                            $this->importUserId())) {
+                            throw new RuntimeException(
+                                'Import mapping save failed');
                         }
-                        if ($savedGroup) {
-                            $mappingSaved++;
-                        }
+                        $mappingSaved++;
                     }
                 }
-            } catch (Throwable $e) {
-                error_log('[Classrooms import mapping] ' . $e->getMessage());
             }
+        }
+        $this->roomModel->commitImportTransaction();
+        } catch (Throwable $e) {
+            $this->roomModel->rollBackImportTransaction();
+            error_log('[Classrooms import commit] ' . $e->getMessage());
+            flash('classrooms_msg', t('msg_classrooms_import_commit_failed'),
+                'alert alert-danger');
+            redirect(url($this->routeBase() . '/index')
+                . '#classrooms-import-preview');
+            return;
         }
         unset($_SESSION[$this->importPreviewKey()]);
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
@@ -3256,6 +3577,8 @@ class ClassroomsController extends Controller
             . ($mappingSaved > 0 ? " — حفظنا ربط الاستيراد ({$mappingSaved}) للمرة الجاية" : '')
             . ($mappingCleared > 0 ? " — مسحنا ربط الاستيراد المحفوظ ({$mappingCleared})" : '')
             . ($scopeSkipped > 0 ? " — تخطينا {$scopeSkipped} مكان برا نطاق صلاحياته" : '')
+            . ($editSkipped > 0 ? " — تخطينا {$editSkipped} مكان قائم بلا صلاحية تعديل قسمه" : '')
+            . ($mappingSkipped > 0 ? " — ما حفظنا/مسحنا ربط الاستيراد بلا صلاحية تعديل" : '')
             . ($typeSkipped > 0 ? " — تخطينا {$typeSkipped} مكان بلا صلاحية إنشاء لنوعه" : ''));
         $doneMessage = t($this->isPlaces() ? 'msg_places_import_done' : 'msg_classrooms_import_done', [
             'rooms' => $roomsDone, 'items' => $itemsDone,
@@ -3271,6 +3594,9 @@ class ClassroomsController extends Controller
             'classrooms_import_done_other_type_skipped' => $otherTypeSkipped,
             'classrooms_import_done_mapping_saved' => $mappingSaved,
             'classrooms_import_done_mapping_cleared' => $mappingCleared,
+            'classrooms_import_done_edit_skipped' => $editSkipped,
+            'classrooms_import_done_mapping_skipped' => $mappingSkipped,
+            'classrooms_import_done_mapping_no_pattern' => $mappingNoPattern ? 1 : 0,
         ] as $doneKey => $doneCount) {
             if ($doneCount > 0) {
                 $doneParts[] = t($doneKey, ['count' => $doneCount]);
@@ -3291,6 +3617,25 @@ class ClassroomsController extends Controller
         }
         if (function_exists('verify_csrf')) {
             verify_csrf(url($this->routeBase() . '/index'));
+        }
+        // إلغاء مربوط برمز المعاينة وصاحبها: تبويب قديم ما يمسح
+        // معاينة ملف انرفع بعده
+        $preview = $_SESSION[$this->importPreviewKey()] ?? null;
+        if (is_array($preview) && !empty($preview['parsed'])) {
+            $submittedToken = trim(
+                (string)($_POST['import_preview_token'] ?? ''));
+            if ((int)($preview['owner_id'] ?? 0) !== $this->importUserId()
+                || $submittedToken === ''
+                || !hash_equals(
+                    (string)($preview['preview_token'] ?? ''),
+                    $submittedToken)) {
+                flash('classrooms_msg',
+                    t('msg_classrooms_import_stale_preview'),
+                    'alert alert-warning');
+                redirect(url($this->routeBase() . '/index')
+                    . '#classrooms-import-preview');
+                return;
+            }
         }
         unset($_SESSION[$this->importPreviewKey()]);
         redirect(url($this->routeBase() . '/index'));

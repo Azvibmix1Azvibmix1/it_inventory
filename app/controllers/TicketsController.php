@@ -2667,57 +2667,81 @@ class TicketsController extends Controller
             redirect(url('tickets/index'));
             exit;
         }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        // فشل CSRF يرجع لصفحة البلاغ نفسها برسالة واضحة يقدر يعيد
+        // المحاولة منها، مو لقائمة البلاغات كأن الزر طرده برا
         if (function_exists('verify_csrf')) {
-            verify_csrf(url('tickets/index'));
+            verify_csrf($ticketId > 0
+                ? url('tickets/show', ['id' => $ticketId])
+                : url('tickets/index'));
         }
 
-        $ticketId = (int)($_POST['ticket_id'] ?? 0);
-        $placeType = in_array(($_POST['place_type'] ?? ''), ['lab', 'classroom', 'warehouse', 'office'], true) ? (string)$_POST['place_type'] : '';
+        // النوع المرسل تلميح بس: الموديل يحسم النوع الفعلي من صف
+        // المكان، فمكان أعيد تصنيفه ما يكسر الزر بنوع قديم، ومعرّف
+        // صف الربط (junction_id) يطابق الصف نفسه لو وصل
+        $placeType = in_array(($_POST['place_type'] ?? ''),
+            ['lab', 'classroom', 'warehouse', 'office', 'warehouses_offices'], true)
+            ? (string)$_POST['place_type'] : '';
         $placeId = (int)($_POST['place_id'] ?? 0);
-        $status = (($_POST['status'] ?? '') === 'done') ? 'done' : 'pending';
+        $junctionId = (int)($_POST['junction_id'] ?? 0);
+        $status = in_array(($_POST['status'] ?? ''), ['done', 'pending'], true)
+            ? (string)$_POST['status'] : '';
 
         $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
-        if (!$this->canAccessTicket($ticket) || !$this->canToggleTicketPlace($ticket)) {
+        if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
             redirect(url('tickets/index'));
             exit;
         }
-        if ($placeType === '' || $placeId <= 0 || !method_exists($this->ticketModel, 'setPlaceStatus')) {
+        if (!$this->canToggleTicketPlace($ticket)) {
+            flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        if ($status === '' || ($placeId <= 0 && $junctionId <= 0)
+            || ($placeType === '' && $junctionId <= 0)
+            || !method_exists($this->ticketModel, 'setPlaceStatus')) {
             flash('ticket_msg', t('msg_ticket_place_not_found'), 'alert alert-danger');
             redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
-        $place = $this->ticketModel->setPlaceStatus($ticketId, $placeType, $placeId, $status);
+        $place = $this->ticketModel->setPlaceStatus(
+            $ticketId, $placeType, $placeId, $status, $junctionId);
         if (!$place) {
             flash('ticket_msg', t('msg_ticket_place_not_found'), 'alert alert-danger');
             redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
-        $placeLabel = (string)($place->label ?? ('#' . $placeId));
+        $placeLabel = (string)($place->label ?? ('#' . (int)($place->place_id ?? $placeId)));
         $note = ($status === 'done' ? 'خلص المكان: ' : 'رجع المكان للي لسا ما خلص: ') . $placeLabel;
-        if (method_exists($this->ticketModel, 'addUpdate')) {
-            $this->ticketModel->addUpdate([
-                'ticket_id'  => $ticketId,
-                'user_id'    => (int)($_SESSION['user_id'] ?? 0),
-                'old_status' => (string)($ticket->status ?? ''),
-                'new_status' => (string)($ticket->status ?? ''),
-                'comment'    => $note,
-            ]);
-        }
-        if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
-            require_once APPROOT . '/models/ActionLog.php';
-        }
-        if (class_exists('ActionLog')) {
-            ActionLog::record([
-                'module'      => 'tickets',
-                'action_type' => 'update',
-                'item_id'     => $ticketId,
-                'item_name'   => 'بلاغ #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
-                'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                'note'        => $note,
-            ]);
+        // التعليم انحفظ خلاص: فشل سجل النشاط ما يقلبه خطأ بالعرض
+        try {
+            if (method_exists($this->ticketModel, 'addUpdate')) {
+                $this->ticketModel->addUpdate([
+                    'ticket_id'  => $ticketId,
+                    'user_id'    => (int)($_SESSION['user_id'] ?? 0),
+                    'old_status' => (string)($ticket->status ?? ''),
+                    'new_status' => (string)($ticket->status ?? ''),
+                    'comment'    => $note,
+                ]);
+            }
+            if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
+                require_once APPROOT . '/models/ActionLog.php';
+            }
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module'      => 'tickets',
+                    'action_type' => 'update',
+                    'item_id'     => $ticketId,
+                    'item_name'   => 'بلاغ #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
+                    'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
+                    'note'        => $note,
+                ]);
+            }
+        } catch (Throwable $e) {
+            error_log('[Tickets toggle_place activity] ' . $e->getMessage());
         }
 
         flash('ticket_msg', t('msg_ticket_place_updated'));

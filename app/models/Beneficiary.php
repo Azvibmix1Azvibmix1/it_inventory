@@ -259,29 +259,124 @@ class Beneficiary
         }
     }
 
-    /** القائمة مع عدد البلاغات وآخر بلاغ وآخر قاعة */
+    /**
+     * قسم العزل الحالي إن كان مسؤول قسم (قاعات/معامل/مستودعات
+     * ومكاتب)، وإلا null. العزل يطبق على مسؤول القسم دايماً،
+     * حتى لو عنده users.edit باستثناء فردي، مثل عزل البلاغات.
+     */
+    private function scopeSection(): ?string
+    {
+        $section = function_exists('departmentScopeSection')
+            ? departmentScopeSection() : null;
+        if ($section === null) {
+            $role = mb_strtolower(trim((string)($_SESSION['user_role'] ?? '')));
+            $section = [
+                'classrooms_manager' => 'classrooms',
+                'labs_manager' => 'labs',
+                'warehouses_offices_manager' => 'warehouses_offices',
+            ][$role] ?? null;
+        }
+        return in_array($section, ['classrooms', 'labs', 'warehouses_offices'], true)
+            ? $section : null;
+    }
+
+    /**
+     * شرط عزل بلاغات المستفيد لقسم مسؤول القسم الحالي (alias t)،
+     * بنفس قاعدة عزل البلاغات: المكان هو المرجع، وبلاغ المستفيد
+     * بلا مكان/قسم صريح يخص القاعات (باركود قاعة). null = بدون
+     * عزل (مدير/مشرف/users.edit من غير مسؤولي الأقسام، أو ضيف
+     * الباركود). لو تعذّر بناء الشرط نقفل (1=0) ما نفتح.
+     */
+    private function ticketScopeSql(array &$binds, string $prefix): ?string
+    {
+        if ($this->scopeSection() === null) {
+            return null;
+        }
+        if (!function_exists('departmentTicketScopeSql')) {
+            return ' AND 1=0 ';
+        }
+        static $schema = null;
+        if ($schema === null) {
+            try {
+                $this->db->query("SHOW COLUMNS FROM `tickets`");
+                $cols = array_map(
+                    fn($c) => is_object($c) ? (string)$c->Field : (string)($c['Field'] ?? ''),
+                    $this->db->resultSet() ?: []);
+                $this->db->query("SHOW TABLES LIKE 'ticket_places'");
+                $schema = [
+                    'ticket_places' => (bool)$this->db->single(),
+                    'lab_id' => in_array('lab_id', $cols, true),
+                    'classroom_id' => in_array('classroom_id', $cols, true),
+                    'team' => in_array('team', $cols, true),
+                    'source' => in_array('source', $cols, true),
+                    'reporter' => in_array('reporter_email', $cols, true)
+                        && in_array('reporter_phone', $cols, true),
+                    'beneficiary_id' => in_array('beneficiary_id', $cols, true),
+                    'manager_escalated' => in_array('manager_escalated_to', $cols, true),
+                    'owner_columns' => array_values(array_intersect(
+                        ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'],
+                        $cols)),
+                ];
+            } catch (Throwable $e) {
+                return ' AND 1=0 ';
+            }
+        }
+        return departmentTicketScopeSql('t', $binds, $prefix, $schema);
+    }
+
+    /** القائمة مع عدد البلاغات وآخر بلاغ وآخر قاعة، معزولة لقسم مسؤول القسم */
     public function getAll(string $search = '', int $onlyId = 0): array
     {
         try {
-            $where = '';
+            $section = $this->scopeSection();
+            $binds = [];
+            $scopeSql = $this->ticketScopeSql($binds, 'ben_t') ?? '';
+            $whereParts = [];
             if ($onlyId > 0) {
-                $where = 'WHERE b.id = :only_id';
+                $whereParts[] = 'b.id = :only_id';
             } elseif ($search !== '') {
-                $where = "WHERE b.name LIKE :q OR b.whatsapp LIKE :q2 OR b.email LIKE :q3";
+                $whereParts[] = '(b.name LIKE :q OR b.whatsapp LIKE :q2 OR b.email LIKE :q3)';
             }
-            $this->db->query("SELECT b.*,
+            if ($section !== null) {
+                // يظهر بس إن له بلاغ بقسم المسؤول (العدّ وآخر بلاغ
+                // من بلاغات القسم وحدها بسبب شرط الربط). مستفيد
+                // بلا أي بلاغ بعد (دخل من باركود قاعة) يخص القاعات.
+                $qualify = 't.id IS NOT NULL';
+                if ($section === 'classrooms') {
+                    $qualify .= ' OR NOT EXISTS (SELECT 1 FROM tickets ben_nt'
+                        . ' WHERE ben_nt.beneficiary_id = b.id)';
+                }
+                $whereParts[] = "({$qualify})";
+            }
+            $where = $whereParts === [] ? '' : 'WHERE ' . implode(' AND ', $whereParts);
+            // آخر قاعة وآخر ظهور من باركود القاعة: معلومة قاعات،
+            // ما تنعرض لمسؤول قسم ثاني
+            $showRoom = $section === null || $section === 'classrooms';
+            $lastRoomId = $showRoom ? 'b.last_classroom_id' : 'NULL';
+            $lastSeen = $showRoom ? 'b.last_seen_at' : 'NULL';
+            $roomName = $showRoom ? 'cr.name' : 'NULL';
+            $roomBuilding = $showRoom ? 'cr.building' : 'NULL';
+            $roomCampus = $showRoom ? 'cr.campus' : 'NULL';
+            $this->db->query("SELECT b.id, b.name, b.whatsapp, b.email,
+                                     b.is_blocked, b.blocked_at,
+                                     {$lastSeen} AS last_seen_at,
+                                     {$lastRoomId} AS last_classroom_id,
+                                     b.created_at, b.updated_at,
                                      COUNT(t.id) AS tickets_count,
                                      MAX(t.created_at) AS last_ticket_at,
-                                     cr.name AS last_classroom_name,
-                                     cr.building AS last_classroom_building,
-                                     cr.campus AS last_classroom_campus
+                                     {$roomName} AS last_classroom_name,
+                                     {$roomBuilding} AS last_classroom_building,
+                                     {$roomCampus} AS last_classroom_campus
                               FROM beneficiaries b
-                              LEFT JOIN tickets t ON t.beneficiary_id = b.id
+                              LEFT JOIN tickets t ON t.beneficiary_id = b.id{$scopeSql}
                               LEFT JOIN classrooms cr ON cr.id = b.last_classroom_id
                               $where
                               GROUP BY b.id
                               ORDER BY b.is_blocked ASC,
-                                       COALESCE(MAX(t.created_at), b.last_seen_at, b.created_at) DESC");
+                                       COALESCE(MAX(t.created_at), {$lastSeen}, b.created_at) DESC");
+            foreach ($binds as $key => $value) {
+                $this->db->bind($key, $value);
+            }
             if ($onlyId > 0) {
                 $this->db->bind(':only_id', $onlyId);
             } elseif ($search !== '') {
@@ -306,13 +401,27 @@ class Beneficiary
     public function ticketsFor(int $id, int $limit = 100): array
     {
         try {
+            $section = $this->scopeSection();
+            $binds = [];
+            $scopeSql = $this->ticketScopeSql($binds, 'ben_tf') ?? '';
+            // اسم القاعة معلومة قاعات: ما ينعرض لمسؤول قسم ثاني
+            // (بلاغه المعزول مكانه مستودع/مكتب أصلاً)
+            $showRoom = $section === null || $section === 'classrooms';
+            $roomName = $showRoom ? 'cr.name' : 'NULL';
+            $roomBuilding = $showRoom ? 'cr.building' : 'NULL';
+            $roomCampus = $showRoom ? 'cr.campus' : 'NULL';
             $this->db->query("SELECT t.id, t.ticket_no, t.subject, t.status, t.priority,
                                      t.created_at, t.reporter_email, t.reporter_phone,
-                                     cr.name AS classroom_name, cr.building, cr.campus
+                                     {$roomName} AS classroom_name,
+                                     {$roomBuilding} AS building,
+                                     {$roomCampus} AS campus
                               FROM tickets t
                               LEFT JOIN classrooms cr ON cr.id = t.classroom_id
-                              WHERE t.beneficiary_id = :id
+                              WHERE t.beneficiary_id = :id{$scopeSql}
                               ORDER BY t.created_at DESC LIMIT :limit");
+            foreach ($binds as $key => $value) {
+                $this->db->bind($key, $value);
+            }
             $this->db->bind(':id', $id);
             $this->db->bind(':limit', max(1, min(200, $limit)));
             return $this->db->resultSet() ?: [];
