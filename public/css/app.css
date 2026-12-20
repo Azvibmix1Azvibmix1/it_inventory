@@ -1040,6 +1040,13 @@ body.theme-dark .badgex.retired {
   letter-spacing: 0.4px;
 }
 
+/* سيريال لاتيني داخل نص عربي: يُقرأ كاملًا من اليسار لليمين دون أن يعيد
+   ترتيب ما حوله (بدونها يظهر الحرف الأخير وكأنه في البداية) */
+.serial-bidi {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .page-shell {
   width: 100%;
   max-width: 1220px;

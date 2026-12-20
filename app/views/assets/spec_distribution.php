@@ -266,7 +266,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
                       <?= h(class_exists('Classroom') ? Classroom::itemTypeLabel((string)$item['item_type']) : (string)$item['item_type']) ?>
                       ×<?= (int)$item['quantity'] ?>
                       <?php if (($item['brand_model'] ?? '') !== ''): ?>· <?= h($item['brand_model']) ?><?php endif; ?>
-                      <?php if (($item['serial'] ?? '') !== ''): ?>· <?= h($item['serial']) ?><?php endif; ?>
+                      <?php if (($item['serial'] ?? '') !== ''): ?>· <bdi class="serial-bidi" dir="ltr"><?= h($item['serial']) ?></bdi><?php endif; ?>
                       <?php if (!empty($item['duplicate_deduct'])): ?>· <?= h(t('vmap_asset_duplicate_badge')) ?><?php endif; ?>
                     </span>
                   <?php endforeach; ?>
@@ -287,7 +287,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
                     <strong><?= h($asset['tag'] !== '' ? $asset['tag'] : ('#' . (int)$asset['id'])) ?></strong>
                   <?php endif; ?>
                   <?php if (($asset['serial'] ?? '') !== ''): ?>
-                    <span class="td-muted small">· <?= h($asset['serial']) ?></span>
+                    <span class="td-muted small">· <bdi class="serial-bidi" dir="ltr"><?= h($asset['serial']) ?></bdi></span>
                   <?php endif; ?>
                   <?php if (!empty($asset['is_duplicate_deducted'])): ?>
                     <span class="badgex warn"><?= h(t('vmap_asset_duplicate_badge')) ?></span>
@@ -345,7 +345,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
             <strong><?= h($oa['tag'] !== '' ? $oa['tag'] : ('#' . (int)$oa['id'])) ?></strong>
           <?php endif; ?>
           <?php if (($oa['serial'] ?? '') !== ''): ?>
-            <span class="td-muted small">· <?= h($oa['serial']) ?></span>
+            <span class="td-muted small">· <bdi class="serial-bidi" dir="ltr"><?= h($oa['serial']) ?></bdi></span>
           <?php endif; ?>
           <?php foreach (($oa['diffs'] ?? []) as $diff): ?>
             <span class="small d-block">

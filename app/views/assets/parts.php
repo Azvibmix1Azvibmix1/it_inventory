@@ -28,7 +28,7 @@
                 <?php if(!empty($data['parts'])): ?>
                     <?php foreach($data['parts'] as $part): ?>
                         <tr>
-                            <td><?php echo htmlspecialchars((string)($part['serial_no']), ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><bdi class="serial-bidi" dir="ltr"><?php echo htmlspecialchars((string)($part['serial_no']), ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                             <td>
                                 <strong><?php echo htmlspecialchars((string)($part['brand']), ENT_QUOTES, 'UTF-8'); ?></strong><br>
                                 <small class="text-muted"><?php echo htmlspecialchars((string)($part['model']), ENT_QUOTES, 'UTF-8'); ?></small>

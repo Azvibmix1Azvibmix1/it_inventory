@@ -222,7 +222,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           <ul class="mb-0">
             <?php foreach ((array)$preview['asfan']['duplicate_serials'] as $dup): ?>
               <li><?= t('classrooms_import_duplicate_serial_line', [
-                  'serial' => htmlspecialchars((string)($dup['serial'] ?? ''), ENT_QUOTES, 'UTF-8'),
+                  'serial' => '<bdi class="serial-bidi" dir="ltr">' . htmlspecialchars((string)($dup['serial'] ?? ''), ENT_QUOTES, 'UTF-8') . '</bdi>',
                   'rooms' => htmlspecialchars(implode('، ', (array)($dup['rooms'] ?? [])), ENT_QUOTES, 'UTF-8'),
               ]) ?></li>
             <?php endforeach; ?>

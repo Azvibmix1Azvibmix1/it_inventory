@@ -538,7 +538,7 @@ $statusOptions = [
     }
     section('specUsageAssets', <?= json_encode(t('specs_usage_individual'), JSON_UNESCAPED_UNICODE) ?>,
       data.assets || [], function (a) {
-        var main = (a.tag || ('#' + a.id)) + (a.serial ? ' · ' + a.serial : '');
+        var main = (a.tag || ('#' + a.id)) + (a.serial ? ' · \u2066' + a.serial + '\u2069' : '');
         var side = [a.location, a.assigned, a.duplicate ? <?= json_encode(t('vmap_asset_duplicate_badge'), JSON_UNESCAPED_UNICODE) ?> : ''].filter(Boolean).join(' · ');
         return line(main, side, <?= json_encode(url('assets/show', ['id' => ''])) ?> + a.id);
       });
