@@ -291,14 +291,80 @@ class Classroom
         return $this->db->single();
     }
 
+    /**
+     * هوية قاعة موحدة: المبنى بصيغة واحدة، وبادئة المبنى داخل اسم
+     * القاعة تنفصل عنه («BLD-19 - قاعة 1» = مبنى 19 + قاعة 1).
+     * ترجع [المبنى الموحد، اسم القاعة النظيف].
+     */
+    public static function normalizeIdentity(string $building, string $name): array
+    {
+        $building = trim($building);
+        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+        if (!class_exists('Location')) {
+            return [$building, $name];
+        }
+        $building = Location::normalizeBuildingName($building);
+        [$prefixBuilding, $cleanName] = Location::parseBuildingPrefix($name);
+        if ($prefixBuilding !== ''
+            && ($building === '' || Location::buildingNamesMatch($prefixBuilding, $building))) {
+            $building = $prefixBuilding;
+            $name = $cleanName;
+        }
+        return [$building, $name];
+    }
+
     public function findByCampusBuildingName(string $campus, string $building, string $name)
     {
+        // هوية المبنى موحدة قبل المطابقة: BLD-19 و«مبنى 19» و19
+        // نفس المبنى، فلا ينشئ الاستيراد قاعة ثانية بصيغة مختلفة.
+        // نجلب مرشحي نفس المقر والقاعة ونقارن مفتاح المبنى كاملاً،
+        // ونفضّل الصيغة الموحدة المحفوظة ثم الأقدم عند وجود مكررات قديمة.
+        [$normalizedBuilding, $normalizedName] = self::normalizeIdentity($building, $name);
+        // مرشحون بأي فاصل بادئة، ثم هوية الاسم والمبنى الدقيقة تحت
+        $suffix = class_exists('Database')
+            ? Database::likeContains($normalizedName)
+            : '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $normalizedName) . '%';
         $this->db->query("SELECT * FROM classrooms
-                          WHERE campus = :c AND building = :b AND name = :n LIMIT 1");
+                          WHERE campus = :c
+                            AND (name = :n OR name LIKE :suffix ESCAPE '\\\\')
+                          ORDER BY id ASC");
         $this->db->bind(':c', trim($campus));
-        $this->db->bind(':b', trim($building));
-        $this->db->bind(':n', trim($name));
-        return $this->db->single();
+        $this->db->bind(':n', $normalizedName);
+        $this->db->bind(':suffix', $suffix);
+        $matches = [];
+        foreach ($this->db->resultSet() ?: [] as $row) {
+            [$rowBuilding, $rowName] = self::normalizeIdentity(
+                (string)($row->building ?? ''), (string)($row->name ?? '')
+            );
+            if ($rowName !== $normalizedName) {
+                continue;
+            }
+            $same = class_exists('Location')
+                ? Location::buildingNamesMatch($rowBuilding, $normalizedBuilding)
+                : $rowBuilding === $normalizedBuilding;
+            if ($normalizedBuilding === '' && $rowBuilding === '') {
+                $same = true;
+            }
+            if ($same) {
+                $matches[] = $row;
+            }
+        }
+        if ($matches === []) {
+            return null;
+        }
+        usort($matches, function ($a, $b) use ($normalizedBuilding) {
+            $score = function ($r) use ($normalizedBuilding, $normalizedName) {
+                [$rowBuilding, $rowName] = self::normalizeIdentity(
+                    (string)($r->building ?? ''), (string)($r->name ?? '')
+                );
+                return [
+                    $rowBuilding === $normalizedBuilding && $rowName === trim((string)($r->name ?? '')) ? 0 : 1,
+                    (int)$r->id,
+                ];
+            };
+            return $score($a) <=> $score($b);
+        });
+        return $matches[0];
     }
 
     public function create(array $data): int
@@ -323,9 +389,12 @@ class Classroom
 
     private function bindClassroom(array $data): void
     {
-        $this->db->bind(':name', mb_substr(trim((string)$data['name']), 0, 190));
+        [$building, $name] = self::normalizeIdentity(
+            (string)($data['building'] ?? ''), (string)($data['name'] ?? '')
+        );
+        $this->db->bind(':name', mb_substr($name, 0, 190));
         $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
-        $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+        $this->db->bind(':building', mb_substr($building, 0, 190));
         $this->db->bind(':capacity', max(0, (int)($data['capacity'] ?? 0)));
         $loc = (int)($data['location_id'] ?? 0);
         $this->db->bind(':loc', $loc > 0 ? $loc : null);
@@ -438,7 +507,7 @@ class Classroom
      * عقدة القاعة نفسها تبقى بمعرفها ومراجعها، بس تنتقل تحت
      * مبناها ويصير اسمها نظيفاً بدون بادئة المبنى.
      */
-    public function syncLocation(int $classroomId): ?int
+    public function syncLocation(int $classroomId, bool $allowMergeDuplicateBuildings = false): ?int
     {
         try {
             $this->db->query("SELECT * FROM classrooms WHERE id = :id LIMIT 1");
@@ -446,7 +515,9 @@ class Classroom
             $room = $this->db->single();
             if (!$room) return null;
             $campusId = $this->ensureCampusLocation((string)($room->campus ?? ''));
-            $building = trim((string)($room->building ?? ''));
+            $building = class_exists('Location')
+                ? Location::normalizeBuildingName((string)($room->building ?? ''))
+                : trim((string)($room->building ?? ''));
             $name = trim((string)$room->name);
             if ($building === '' && class_exists('Location')) {
                 [$parsedBuilding, $parsedName] = Location::parseBuildingPrefix($name);
@@ -463,7 +534,7 @@ class Classroom
                 }
             }
             $parentId = ($building !== '' && class_exists('Location'))
-                ? (new Location())->ensureBuildingLocation($campusId, $building)
+                ? (new Location())->ensureBuildingLocation($campusId, $building, $allowMergeDuplicateBuildings)
                 : $campusId;
             $locName = $name;
             $legacyName = $building !== '' ? $building . ' - ' . $name : $name;
@@ -471,15 +542,36 @@ class Classroom
             $loc = $this->locationRow((int)($room->location_id ?? 0));
             if (!$loc) {
                 foreach ([[$locName, $parentId], [$legacyName, $campusId], [$legacyName, $parentId], [$locName, $campusId]] as [$tryName, $tryParent]) {
-                    $this->db->query("SELECT * FROM locations
-                                      WHERE TRIM(name_ar) = :n AND type = 'Classroom'
-                                        AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
-                                      ORDER BY id ASC LIMIT 1");
+                    // لا نعيد استخدام عقدة مرتبطة بقاعة ثانية، حتى لو
+                    // تشابه الاسم والمبنى؛ لكل قاعة عقدة موقع مستقلة.
+                    $this->db->query("SELECT l.* FROM locations l
+                                      WHERE TRIM(l.name_ar) = :n AND l.type = 'Classroom'
+                                        AND ((l.parent_id IS NULL AND :p1 IS NULL) OR l.parent_id = :p2)
+                                        AND NOT EXISTS (
+                                          SELECT 1 FROM classrooms other
+                                          WHERE other.location_id = l.id AND other.id <> :cid
+                                        )
+                                      ORDER BY l.id ASC LIMIT 1");
                     $this->db->bind(':n', $tryName);
                     $this->db->bind(':p1', $tryParent);
                     $this->db->bind(':p2', $tryParent);
+                    $this->db->bind(':cid', $classroomId);
                     $loc = $this->db->single() ?: null;
                     if ($loc) break;
+                }
+            }
+            if ($loc) {
+                // عقدة قديمة مشتركة بين قاعتين: نتركها لصاحبتها
+                // الأولى وننشئ عقدة مستقلة لهذه القاعة بدل الاستمرار
+                // في ربط القاعتين بنفس الموقع.
+                $this->db->query("SELECT id FROM classrooms
+                                  WHERE location_id = :loc AND id <> :cid
+                                  ORDER BY id ASC LIMIT 1");
+                $this->db->bind(':loc', (int)$loc->id);
+                $this->db->bind(':cid', $classroomId);
+                $otherOwner = $this->db->single();
+                if ($otherOwner && (int)$otherOwner->id < $classroomId) {
+                    $loc = null;
                 }
             }
             if ($loc) {
@@ -519,11 +611,14 @@ class Classroom
     public function syncAllLocations(): void
     {
         if (self::$locationsSynced) return;
+        // مزامنة كل المقرات عند فتح صفحة ليست عملاً لصلاحية إنشاء
+        // قاعة أو لنطاق محدود؛ يلزم إذن صيانة شجرة المباني كاملاً.
+        if (!class_exists('Location') || !Location::canMaintainBuildingTree()) return;
         self::$locationsSynced = true;
         try {
             $this->db->query("SELECT id FROM classrooms ORDER BY id ASC");
             foreach ($this->db->resultSet() ?: [] as $r) {
-                $this->syncLocation((int)$r->id);
+                $this->syncLocation((int)$r->id, true);
             }
         } catch (Throwable $e) {
             error_log('[Classroom::syncAllLocations] ' . $e->getMessage());
@@ -692,8 +787,8 @@ class Classroom
                 foreach ($buildingScopes as [$campusName, $buildingName]) {
                     $roomBuilding = trim((string)($room->building ?? ''));
                     if (trim((string)$room->campus) === $campusName && $roomBuilding !== ''
-                        && (mb_stripos($roomBuilding, $buildingName) !== false
-                            || mb_stripos($buildingName, $roomBuilding) !== false)) {
+                        && class_exists('Location')
+                        && Location::buildingNamesMatch($roomBuilding, $buildingName)) {
                         $out[] = (int)$room->location_id;
                         break;
                     }

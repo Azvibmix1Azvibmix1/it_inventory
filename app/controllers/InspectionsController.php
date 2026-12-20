@@ -558,9 +558,9 @@ class InspectionsController extends Controller
                     continue;
                 }
                 $roomBuilding = trim((string)($room->building ?? ''));
-                if ($building !== '' && $roomBuilding !== $building
-                    && mb_stripos($roomBuilding, $building) === false
-                    && mb_stripos($building, $roomBuilding) === false) {
+                if ($building !== ''
+                    && (!class_exists('Location')
+                        || !Location::buildingNamesMatch($roomBuilding, $building))) {
                     continue;
                 }
                 if ($building !== '' && $roomBuilding === '') {
@@ -578,9 +578,17 @@ class InspectionsController extends Controller
         }
         if ($needsLab) {
             foreach ($this->labModel->getAll('', $campus, $this->labModel->allowedLocationIdsForCurrentUser()) as $lab) {
-                // المعامل ما عندها حقل مبنى: نطابق اسم المعمل مع المبنى المكتوب
-                if ($building !== '' && mb_stripos((string)$lab->name, $building) === false) {
-                    continue;
+                // المعامل ما عندها حقل مبنى: نفصل بادئة المبنى من
+                // الاسم ونطابق هويته كاملة، فلا يدخل مبنى 19 في 1.
+                if ($building !== '') {
+                    $labBuilding = '';
+                    if (class_exists('Location')) {
+                        [$labBuilding] = Location::parseBuildingPrefix((string)$lab->name);
+                    }
+                    if ($labBuilding === ''
+                        || !Location::buildingNamesMatch($labBuilding, $building)) {
+                        continue;
+                    }
                 }
                 $places[] = [
                     'place_type' => 'lab',

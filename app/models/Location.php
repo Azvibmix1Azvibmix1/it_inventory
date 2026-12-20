@@ -282,14 +282,18 @@ public function getSpareStocksByLocation($locationId)
     $b = trim(preg_replace('/\s+/u', ' ', $building) ?? $building);
     if ($b === '') return '';
     $b = strtr($b, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
-    if (preg_match('/^(?:bld|building|bldg)[\s\-_]*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)$/iu', $b, $m)) {
+    if (preg_match('/^(?:bld|building|bldg)[\s\-_]*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)(?:\.0+)?$/iu', $b, $m)) {
       return 'مبنى ' . strtoupper($m[1]);
     }
     if (preg_match('/^مبان[يى]\s+(.+)$/u', $b, $m)) {
       return 'مبنى ' . trim($m[1]);
     }
     if (preg_match('/^مبن[يى]\s*[-]?\s*(.+)$/u', $b, $m)) {
-      return 'مبنى ' . trim($m[1]);
+      $suffix = trim($m[1]);
+      if (preg_match('/^(\d+)\.0+$/', $suffix, $num)) {
+        $suffix = (string)(int)$num[1];
+      }
+      return 'مبنى ' . $suffix;
     }
     if (preg_match('/^\d+(?:\.0+)?$/', $b)) {
       return 'مبنى ' . (int)$b;
@@ -301,6 +305,38 @@ public function getSpareStocksByLocation($locationId)
   public static function buildingKey(string $building): string
   {
     return self::normalizeMergeName(self::normalizeBuildingName($building));
+  }
+
+  /**
+   * مطابقة هوية مبنى كاملة بعد التوحيد، بدون مطابقة نصية جزئية:
+   * «مبنى 1» لا يطابق «مبنى 19»، بينما BLD-19 يطابق «مبنى 19».
+   */
+  public static function buildingNamesMatch(string $a, string $b): bool
+  {
+    $keyA = self::buildingKey($a);
+    return $keyA !== '' && $keyA === self::buildingKey($b);
+  }
+
+  /**
+   * صيانة شجرة المباني كاملة (مزامنة كل المقرات ودمج عقد مبنى
+   * مكررة وحذفها) عملية كتابة وحذف، فلا تكفي صلاحية إنشاء قاعة
+   * أو معمل ولا نطاق موقع محدود. يلزم تعديل وحذف المواقع مع
+   * نطاق غير مقيد، وخارج وضع معاينة حساب آخر.
+   */
+  public static function canMaintainBuildingTree(): bool
+  {
+    if (!empty($_SESSION['impersonator'])
+        || !function_exists('can')
+        || !can('locations.edit')
+        || !can('locations.delete')
+        || !function_exists('getAllowedLocationIds')) {
+      return false;
+    }
+    try {
+      return getAllowedLocationIds() === null;
+    } catch (Throwable $e) {
+      return false;
+    }
   }
 
   /**
@@ -338,11 +374,11 @@ public function getSpareStocksByLocation($locationId)
    * (BLD-19 = مبنى 19) أو ينشئها بنوع Building. المكررات
    * الباقية تندمج بالعقدة المعتمدة مع حفظ صلاحياتها ومراجعها.
    */
-  public function ensureBuildingLocation(?int $campusId, string $building): ?int
+  public function ensureBuildingLocation(?int $campusId, string $building, bool $allowMergeDuplicates = false): ?int
   {
     $name = self::normalizeBuildingName($building);
     if ($campusId === null || $campusId <= 0 || $name === '') return $campusId;
-    $cacheKey = $campusId . '|' . self::buildingKey($name);
+    $cacheKey = $campusId . '|' . self::buildingKey($name) . '|' . ($allowMergeDuplicates ? 'merge' : 'keep');
     if (isset(self::$buildingCache[$cacheKey])) {
       return self::$buildingCache[$cacheKey];
     }
@@ -373,14 +409,17 @@ public function getSpareStocksByLocation($locationId)
       });
       $keep = $matches[0];
       $keepId = (int)$keep->id;
-      if (trim((string)$keep->name_ar) !== $name || (string)($keep->type ?? '') !== 'Building') {
+      if ($allowMergeDuplicates
+          && (trim((string)$keep->name_ar) !== $name || (string)($keep->type ?? '') !== 'Building')) {
         $this->db->query("UPDATE locations SET name_ar = :n, type = 'Building' WHERE id = :id");
         $this->db->bind(':n', $name);
         $this->db->bind(':id', $keepId);
         $this->db->execute();
       }
-      foreach (array_slice($matches, 1) as $dup) {
-        $this->absorbDuplicateBuilding((int)$dup->id, $keepId);
+      if ($allowMergeDuplicates) {
+        foreach (array_slice($matches, 1) as $dup) {
+          $this->absorbDuplicateBuilding((int)$dup->id, $keepId);
+        }
       }
       return self::$buildingCache[$cacheKey] = $keepId;
     } catch (Throwable $e) {
@@ -394,9 +433,12 @@ public function getSpareStocksByLocation($locationId)
    * معرفاتهم ومراجعهم ثابتة)، صلاحياتها ونطاقاتها ومراجعها تنتقل،
    * ثم تنحذف. أي تعارض يلغي الدمج كامل ويخلي المكررة مثل ما هي.
    */
-  private function absorbDuplicateBuilding(int $dupId, int $keepId): void
+  private function absorbDuplicateBuilding(int $dupId, int $keepId): bool
   {
-    if ($dupId <= 0 || $keepId <= 0 || $dupId === $keepId) return;
+    if ($dupId <= 0 || $keepId <= 0 || $dupId === $keepId) return false;
+    $dup = $this->getLocationById($dupId);
+    $keep = $this->getLocationById($keepId);
+    if (!$dup || !$keep) return false;
     $pdo = $this->db->getConnection();
     $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
     try {
@@ -410,13 +452,62 @@ public function getSpareStocksByLocation($locationId)
       $this->db->query("DELETE FROM locations WHERE id = :id");
       $this->db->bind(':id', $dupId);
       $this->db->execute();
+      // سجل داخل نفس المعاملة إن وجد جدول التدقيق، حتى لا يضيع
+      // أثر الدمج والحذف لو تعذر سجل الإجراءات العام بعد الالتزام.
+      if ($this->mergeTableExists('locations_audit')) {
+        $this->audit($keepId, (int)($_SESSION['user_id'] ?? 0),
+          'merge_duplicate_building',
+          'دمج مبنى مكرر #' . $dupId . ' (' . trim((string)($dup->name_ar ?? '')) . ')'
+          . ' داخل #' . $keepId . ' (' . trim((string)($keep->name_ar ?? '')) . ') وحذف المكرر');
+      }
       if ($ownTx) $this->db->commit();
     } catch (Throwable $e) {
       if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
         try { $this->db->rollBack(); } catch (Throwable $ignored) {}
       }
       error_log('[Location::absorbDuplicateBuilding] ' . $e->getMessage());
+      return false;
     }
+    // سجل الإجراءات العام بعد الالتزام فقط: إنشاء جدوله عند الحاجة
+    // DDL قد ينهي معاملة خارجية ضمنياً لو سجلنا قبل الالتزام.
+    if (!$ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+      error_log('[Location::absorbDuplicateBuilding] merged duplicate building #'
+        . $dupId . ' into #' . $keepId . ' inside an outer transaction');
+      return true;
+    }
+    try {
+      if (!class_exists('ActionLog') && defined('APPROOT')
+          && is_file(APPROOT . '/models/ActionLog.php')) {
+        require_once APPROOT . '/models/ActionLog.php';
+      }
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module' => 'locations',
+          'action_type' => 'merge',
+          'item_id' => $keepId,
+          'item_name' => trim((string)($keep->name_ar ?? '')),
+          'location_id' => $keepId,
+          'location_name' => trim((string)($keep->name_ar ?? '')),
+          'note' => 'دمج مبنى مكرر #' . $dupId . ' ('
+            . trim((string)($dup->name_ar ?? '')) . ') داخل مبنى #'
+            . $keepId . ' (' . trim((string)($keep->name_ar ?? ''))
+            . ') وحذف عقدة المبنى المكررة أثناء صيانة شجرة المباني',
+          'before_data' => [
+            'duplicate_location_id' => $dupId,
+            'duplicate_name' => trim((string)($dup->name_ar ?? '')),
+            'duplicate_parent_id' => (int)($dup->parent_id ?? 0),
+          ],
+          'after_data' => [
+            'kept_location_id' => $keepId,
+            'kept_name' => trim((string)($keep->name_ar ?? '')),
+            'kept_parent_id' => (int)($keep->parent_id ?? 0),
+          ],
+        ]);
+      }
+    } catch (Throwable $e) {
+      error_log('[Location::absorbDuplicateBuilding log] ' . $e->getMessage());
+    }
+    return true;
   }
 
   // ============================================================

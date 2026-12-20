@@ -160,8 +160,10 @@ class ClassroomsController extends Controller
 
     public function index()
     {
-        if (empty($_SESSION['impersonator'])
-            && (!function_exists('can') || can('classrooms.create') || can('classrooms.edit'))) {
+        // فتح الصفحة لا يزامن كل المقرات إلا بإذن صيانة شجرة
+        // المباني (تعديل+حذف مواقع ونطاق غير مقيد)؛ صلاحية إنشاء
+        // قاعة وحدها أو النطاق المحدود لا يكفيان للدمج والحذف.
+        if (class_exists('Location') && Location::canMaintainBuildingTree()) {
             $this->roomModel->syncAllLocations();
         }
         $q         = trim((string)($_GET['q'] ?? ''));
@@ -296,7 +298,7 @@ class ClassroomsController extends Controller
         $data = [
             'name'        => trim((string)($_POST['name'] ?? '')),
             'campus'      => trim((string)($_POST['campus'] ?? '')),
-            'building'    => trim((string)($_POST['building'] ?? '')),
+            'building'    => $this->normalizeImportBuilding((string)($_POST['building'] ?? '')),
             'capacity'    => max(0, (int)($_POST['capacity'] ?? 0)),
             'location_id' => 0,
             'notes'       => trim((string)($_POST['notes'] ?? '')),
@@ -319,7 +321,7 @@ class ClassroomsController extends Controller
                 }
                 $data['location_id'] = (int)($before->location_id ?? 0);
                 $this->roomModel->update($id, $data);
-                $locId = $this->roomModel->syncLocation($id);
+                $locId = $this->roomModel->syncLocation($id, class_exists('Location') && Location::canMaintainBuildingTree());
                 $this->log('update', $id, $data['name'],
                     'عدّل بيانات قاعة دراسية (' . $data['campus'] . ')'
                     . ($locId ? " — موقع #{$locId}" : ''));
@@ -327,7 +329,7 @@ class ClassroomsController extends Controller
                 redirect(url('classrooms/show', ['id' => $id]));
             } else {
                 $newId = $this->roomModel->create($data);
-                $locId = $this->roomModel->syncLocation($newId);
+                $locId = $this->roomModel->syncLocation($newId, class_exists('Location') && Location::canMaintainBuildingTree());
                 $templateAdded = 0;
                 if (!empty($_POST['apply_template'])) {
                     $templateAdded = $this->roomModel->addTemplateItems(
@@ -968,6 +970,14 @@ class ClassroomsController extends Controller
         return in_array(mb_strtolower($value), $placeholders, true) ? '' : $value;
     }
 
+    /** هوية مبنى موحدة لكل صيغ الاستيراد والإدخال اليدوي */
+    private function normalizeImportBuilding(string $building): string
+    {
+        $building = trim($building);
+        return class_exists('Location')
+            ? Location::normalizeBuildingName($building) : $building;
+    }
+
     /**
      * مبنى ورقة عسفان: اسم الورقة هو المبنى («مبنى 3»، «مباني A2-11»).
      * ورقة باسم عام (Department3 بملفات المبنى الواحد) يرجع مبناها من
@@ -980,20 +990,20 @@ class ClassroomsController extends Controller
             || preg_match('/^(department|sheet|worksheet)\s*\d*$/iu', $sheet)
             || preg_match('/^ورقة\s*\d*$/u', $sheet);
         if (!$generic) {
-            return mb_substr($sheet, 0, 190);
+            return mb_substr($this->normalizeImportBuilding($sheet), 0, 190);
         }
         if (preg_match('/BLD\s*(A)?(\d+(?:-\d+)?)/iu', $fileName, $m)) {
-            return !empty($m[1]) ? 'مباني A' . $m[2] : 'مبنى ' . $m[2];
+            return $this->normalizeImportBuilding(!empty($m[1]) ? 'مباني A' . $m[2] : 'مبنى ' . $m[2]);
         }
         if ($codeCol !== null) {
             foreach ($rows as $row) {
                 $code = trim((string)(((array)$row)[$codeCol] ?? ''));
                 if (preg_match('/^A(\d+)-/i', $code, $m)) {
-                    return $m[1] === '211' ? 'مباني A2-11' : 'مبنى ' . $m[1];
+                    return $this->normalizeImportBuilding($m[1] === '211' ? 'مباني A2-11' : 'مبنى ' . $m[1]);
                 }
             }
         }
-        return $sheet;
+        return $this->normalizeImportBuilding($sheet);
     }
 
     /**
@@ -1231,15 +1241,7 @@ class ClassroomsController extends Controller
         $campus = $meta['campus'] !== ''
             ? $this->normalizeImportCampus($meta['campus']) : 'الرئيسي';
         $buildingRaw = $meta['building'] !== '' ? $meta['building'] : trim($sheetName);
-        $buildingDigits = strtr($buildingRaw, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
-                                                '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
-        if (preg_match('/^\d+(?:\.0+)?$/', $buildingDigits)) {
-            $building = 'مبنى ' . (int)$buildingDigits;
-        } elseif (str_starts_with($this->normalizeArabicForMatch($buildingRaw), 'مبني')) {
-            $building = $buildingRaw;
-        } else {
-            $building = $buildingRaw;
-        }
+        $building = $this->normalizeImportBuilding($buildingRaw);
         $date = trim($meta['date']);
         if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $date, $m)) {
             $date = sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[2], (int)$m[1]);
@@ -1637,13 +1639,14 @@ class ClassroomsController extends Controller
                 $campus = trim((string)($assoc['campus'] ?? '')) !== ''
                     ? $this->normalizeImportCampus((string)$assoc['campus'])
                     : $sheetCampus;
-                $building = trim((string)($assoc['building'] ?? ''));
+                $building = $this->normalizeImportBuilding((string)($assoc['building'] ?? ''));
                 $rawRoom  = trim((string)($assoc['room_name'] ?? ''));
                 if ($rawRoom === '') {
                     $sheetSkipped++;
                     continue;
                 }
                 $roomName = ctype_digit($rawRoom) ? 'قاعة ' . $rawRoom : $rawRoom;
+                [$building, $roomName] = Classroom::normalizeIdentity($building, $roomName);
                 if (!$this->campusInScope($campus)) {
                     $scopeSkipped++;
                     $sheetSkipped++;
@@ -1804,6 +1807,7 @@ class ClassroomsController extends Controller
             if ($asfanCampus !== null && mb_stripos((string)$roomData['campus'], 'عسفان') !== false) {
                 $roomData['campus'] = $asfanCampus;
             }
+            [$roomData['building'], $roomData['name']] = Classroom::normalizeIdentity((string)($roomData['building'] ?? ''), (string)($roomData['name'] ?? ''));
             if (!$this->campusInScope((string)$roomData['campus'])) {
                 $scopeSkipped++;
                 continue;
@@ -1818,11 +1822,13 @@ class ClassroomsController extends Controller
                 $notes = trim((string)($roomData['notes'] ?? '')) !== ''
                     ? (string)$roomData['notes'] : (string)($existing->notes ?? '');
                 if ($capacity !== (int)($existing->capacity ?? 0)
-                    || $notes !== (string)($existing->notes ?? '')) {
+                    || $notes !== (string)($existing->notes ?? '')
+                    || trim((string)($existing->building ?? '')) !== (string)$roomData['building']
+                    || trim((string)($existing->name ?? '')) !== (string)$roomData['name']) {
                     $this->roomModel->update($roomId, [
-                        'name' => (string)$existing->name,
+                        'name' => (string)$roomData['name'],
                         'campus' => (string)$existing->campus,
-                        'building' => (string)$existing->building,
+                        'building' => (string)$roomData['building'],
                         'capacity' => $capacity,
                         'location_id' => (int)($existing->location_id ?? 0),
                         'notes' => $notes,
@@ -1837,7 +1843,7 @@ class ClassroomsController extends Controller
                     'notes' => (string)($roomData['notes'] ?? ''),
                 ]);
             }
-            $this->roomModel->syncLocation($roomId);
+            $this->roomModel->syncLocation($roomId, class_exists('Location') && Location::canMaintainBuildingTree());
             $roomsDone++;
             $existingItems = $existing ? $this->roomModel->getItems($roomId) : [];
             foreach (($roomData['items'] ?? []) as $item) {

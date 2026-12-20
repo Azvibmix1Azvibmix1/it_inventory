@@ -296,7 +296,7 @@ class Lab
      * بمعرفها ومراجعها وتنتقل تحت مبناها باسم نظيف.
      * يعيد معرف الموقع المرتبط أو null عند تعذر المزامنة.
      */
-    public function syncLocation(int $labId): ?int
+    public function syncLocation(int $labId, bool $allowMergeDuplicateBuildings = false): ?int
     {
         try {
             $this->db->query("SELECT * FROM labs WHERE id = :id LIMIT 1");
@@ -311,23 +311,40 @@ class Lab
                 [$building, $name] = Location::parseBuildingPrefix($fullName);
             }
             $parentId = ($building !== '' && class_exists('Location'))
-                ? (new Location())->ensureBuildingLocation($campusId, $building)
+                ? (new Location())->ensureBuildingLocation($campusId, $building, $allowMergeDuplicateBuildings)
                 : $campusId;
 
             $loc = $this->locationRow((int)($lab->location_id ?? 0));
             if (!$loc) {
                 // مطابقة بديلة: الاسم النظيف تحت المبنى، أو الاسم
-                // القديم الكامل تحت المقر (قبل شجرة المباني)
+                // القديم الكامل تحت المقر (قبل شجرة المباني)، بشرط ألا
+                // تكون العقدة مرتبطة بمعمل ثانٍ.
                 foreach ([[$name, $parentId], [$fullName, $campusId], [$fullName, $parentId], [$name, $campusId]] as [$tryName, $tryParent]) {
-                    $this->db->query("SELECT * FROM locations
-                                      WHERE TRIM(name_ar) = :n AND type = 'Lab'
-                                        AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
-                                      ORDER BY id ASC LIMIT 1");
+                    $this->db->query("SELECT l.* FROM locations l
+                                      WHERE TRIM(l.name_ar) = :n AND l.type = 'Lab'
+                                        AND ((l.parent_id IS NULL AND :p1 IS NULL) OR l.parent_id = :p2)
+                                        AND NOT EXISTS (
+                                          SELECT 1 FROM labs other
+                                          WHERE other.location_id = l.id AND other.id <> :lid
+                                        )
+                                      ORDER BY l.id ASC LIMIT 1");
                     $this->db->bind(':n', $tryName);
                     $this->db->bind(':p1', $tryParent);
                     $this->db->bind(':p2', $tryParent);
+                    $this->db->bind(':lid', $labId);
                     $loc = $this->db->single() ?: null;
                     if ($loc) break;
+                }
+            }
+            if ($loc) {
+                $this->db->query("SELECT id FROM labs
+                                  WHERE location_id = :loc AND id <> :lid
+                                  ORDER BY id ASC LIMIT 1");
+                $this->db->bind(':loc', (int)$loc->id);
+                $this->db->bind(':lid', $labId);
+                $otherOwner = $this->db->single();
+                if ($otherOwner && (int)$otherOwner->id < $labId) {
+                    $loc = null;
                 }
             }
             if ($loc) {
@@ -367,11 +384,12 @@ class Lab
     public function syncAllLocations(): void
     {
         if (self::$locationsSynced) return;
+        if (!class_exists('Location') || !Location::canMaintainBuildingTree()) return;
         self::$locationsSynced = true;
         try {
             $this->db->query("SELECT id FROM labs ORDER BY id ASC");
             foreach ($this->db->resultSet() ?: [] as $r) {
-                $this->syncLocation((int)$r->id);
+                $this->syncLocation((int)$r->id, true);
             }
         } catch (Throwable $e) {
             error_log('[Lab::syncAllLocations] ' . $e->getMessage());
@@ -684,8 +702,13 @@ class Lab
             $this->db->query("SELECT location_id, campus, name FROM labs WHERE location_id IS NOT NULL");
             foreach ($this->db->resultSet() ?: [] as $lab) {
                 foreach ($buildingScopes as [$campusName, $buildingName]) {
+                    $labBuilding = '';
+                    if (class_exists('Location')) {
+                        [$labBuilding] = Location::parseBuildingPrefix(trim((string)$lab->name));
+                    }
                     if (trim((string)$lab->campus) === $campusName && $buildingName !== ''
-                        && mb_stripos(trim((string)$lab->name), $buildingName) !== false) {
+                        && $labBuilding !== ''
+                        && Location::buildingNamesMatch($labBuilding, $buildingName)) {
                         $out[] = (int)$lab->location_id;
                         break;
                     }
