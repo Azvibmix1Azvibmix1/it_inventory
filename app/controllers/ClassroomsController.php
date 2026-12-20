@@ -213,6 +213,11 @@ class ClassroomsController extends Controller
         if ($this->allowedLocs() === null) {
             return true;
         }
+        // مقر مجهول: خطوة الربط بالمعاينة تختاره، وفحص النطاق
+        // الحقيقي وقت الحفظ على المقر المختار، فلا يضيع الصف قبلها
+        if (trim($campus) === '') {
+            return true;
+        }
         if ($this->destinationInScope($campus, $building)) {
             return true;
         }
@@ -238,6 +243,328 @@ class ClassroomsController extends Controller
             $types[] = 'office';
         }
         return $types;
+    }
+
+    /** معامل قائمة تطابق هوية مكان (مقر+مبنى+رقم)، وإلا قائمة فارغة */
+    private function duplicateLabsFor(string $campus, string $building, string $name): array
+    {
+        if (!class_exists('Location')
+            || !method_exists('Location', 'findLabsMatchingPlace')) {
+            return [];
+        }
+        try {
+            $matches = (new Location())->findLabsMatchingPlace($campus, $building, $name);
+            return is_array($matches) ? array_values($matches) : [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /** نوع مستودع/مكتب صريح من الاسم أو ملاحظة النوع (STORE/لوبي...) */
+    private function inferredImportPlaceType(string $name, string $notes = ''): ?string
+    {
+        if (class_exists('Location')
+            && method_exists('Location', 'inferredWarehouseOfficeType')) {
+            try {
+                $inferred = Location::inferredWarehouseOfficeType($name, $notes);
+                if (in_array($inferred, Classroom::WAREHOUSE_OFFICE_TYPES, true)) {
+                    return $inferred;
+                }
+            } catch (Throwable $e) {}
+        }
+        [$detected, $explicit] = $this->detectImportPlaceType($name);
+        return $explicit && in_array($detected, Classroom::WAREHOUSE_OFFICE_TYPES, true)
+            ? $detected : null;
+    }
+
+    /**
+     * إجراء صف الاستيراد الافتراضي: قاعة لها معمل قائم بنفس الهوية
+     * تتخطى وترتبط بمعملها (ما تنشأ قاعة مكررة)، وSTORE مستودع
+     * واللوبي مكتب، والباقي نوعه المقروء من الملف كما هو.
+     */
+    private function importDefaultAction(array $roomData, array $duplicateLabs): string
+    {
+        $parsedType = Classroom::normalizePlaceType(
+            (string)($roomData['place_type'] ?? 'classroom'));
+        if ($parsedType === 'classroom' && $duplicateLabs !== []) {
+            return 'skip';
+        }
+        $inferred = $this->inferredImportPlaceType(
+            (string)($roomData['name'] ?? ''), (string)($roomData['notes'] ?? ''));
+        if ($inferred !== null) {
+            return $inferred;
+        }
+        return $parsedType;
+    }
+
+    /** اسم معمل موحد من صف استيراد: «قاعة 9» بمبنى 8 = «مبنى 8 - معمل 9» */
+    private function labNameForImport(array $roomData): string
+    {
+        $name = trim((string)($roomData['name'] ?? ''));
+        $building = trim((string)($roomData['building'] ?? ''));
+        $number = (class_exists('Location')
+            && method_exists('Location', 'placeRoomNumber'))
+            ? Location::placeRoomNumber($name) : null;
+        if ($number !== null) {
+            $clean = 'معمل ' . $number;
+        } else {
+            $clean = preg_replace('/^(?:قاعة|قاعه)\s+/u', 'معمل ', $name) ?? $name;
+            $clean = preg_replace('/^(?:classroom|room)\s+/iu', 'Lab ', $clean) ?? $clean;
+        }
+        if ($building === '') {
+            return mb_substr($clean, 0, 190);
+        }
+        $full = class_exists('Lab')
+            ? Lab::canonicalName($clean, $building)
+            : $building . ' - ' . $clean;
+        return mb_substr(trim($full), 0, 190);
+    }
+
+    /** ملخص صف الحصر المحفوظ بملاحظات معمل منشأ من الاستيراد */
+    private function importLabNotes(array $roomData): string
+    {
+        $lines = ['أُنشئ من استيراد حصر: '
+            . trim((string)($roomData['campus'] ?? '') . ' — '
+                . (string)($roomData['building'] ?? '') . ' — '
+                . (string)($roomData['name'] ?? ''), ' —')];
+        if ((int)($roomData['capacity'] ?? 0) > 0) {
+            $lines[] = 'السعة بالحصر: ' . (int)$roomData['capacity'];
+        }
+        if (trim((string)($roomData['notes'] ?? '')) !== '') {
+            $lines[] = 'ملاحظات الحصر: ' . trim((string)$roomData['notes']);
+        }
+        foreach ((array)($roomData['items'] ?? []) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $parts = [Classroom::itemTypeLabel((string)($item['item_type'] ?? ''))
+                . ' × ' . max(1, (int)($item['quantity'] ?? 1))];
+            foreach (['brand_model', 'serial', 'notes'] as $field) {
+                if (trim((string)($item[$field] ?? '')) !== '') {
+                    $parts[] = trim((string)$item[$field]);
+                }
+            }
+            $lines[] = '• ' . implode(' · ', $parts);
+        }
+        return mb_substr(implode("\n", $lines), 0, 4000);
+    }
+
+    /**
+     * تنفيذ إجراء «معمل» لصف استيراد. يرجع [الحالة, معرف المعمل]:
+     * linked معمل قائم فتخطينا بلا قاعة، created أنشأناه وزامنا
+     * موقعه، no_permission/out_of_scope/failed تخطينا وانحسب.
+     */
+    private function createLabFromImport(array $roomData): array
+    {
+        $campus = (string)($roomData['campus'] ?? '');
+        $building = (string)($roomData['building'] ?? '');
+        $matches = $this->duplicateLabsFor(
+            $campus, $building, (string)($roomData['name'] ?? ''));
+        if ($matches !== []) {
+            return ['linked', (int)($matches[0]['id'] ?? 0)];
+        }
+        if (!class_exists('Lab')) {
+            return ['failed', 0];
+        }
+        $labModel = new Lab();
+        $labName = $this->labNameForImport($roomData);
+        try {
+            $existing = $labModel->findByCampusName($campus, $labName);
+        } catch (Throwable $e) {
+            $existing = null;
+        }
+        if ($existing) {
+            return ['linked', (int)$existing->id];
+        }
+        if (function_exists('can') && !can('labs.create')) {
+            return ['no_permission', 0];
+        }
+        // وجهة المعمل الجديد داخل نطاق مواقع المستخدم بدقة المبنى
+        if (!$this->destinationInScope($campus, $building)) {
+            return ['out_of_scope', 0];
+        }
+        try {
+            $labId = $labModel->create([
+                'name' => $labName,
+                'campus' => $campus,
+                'notes' => $this->importLabNotes($roomData),
+            ]);
+            $labModel->syncLocation($labId,
+                class_exists('Location') && Location::canMaintainBuildingTree());
+            return ['created', $labId];
+        } catch (Throwable $e) {
+            // سباق/تكرار اسم: لو ظهر المعمل فهو ارتباط لا إنشاء ثانٍ
+            try {
+                $existing = $labModel->findByCampusName($campus, $labName);
+            } catch (Throwable $ignored) {
+                $existing = null;
+            }
+            return $existing ? ['linked', (int)$existing->id] : ['failed', 0];
+        }
+    }
+
+    /** هل هوية مكان قائم ما تغيرت بالتعديل (مقر ومبنى واسم/رقم)؟ */
+    private function samePlaceIdentity($before, array $data): bool
+    {
+        if (!$before) {
+            return false;
+        }
+        $beforeCampus = trim((string)($before->campus ?? ''));
+        $newCampus = trim((string)($data['campus'] ?? ''));
+        $campusSame = $beforeCampus === $newCampus
+            || (class_exists('Location') && method_exists('Location', 'campusesMatch')
+                && Location::campusesMatch($beforeCampus, $newCampus));
+        if (!$campusSame) {
+            return false;
+        }
+        [$beforeBuilding, $beforeName] = Classroom::normalizeIdentity(
+            (string)($before->building ?? ''), (string)($before->name ?? ''));
+        [$newBuilding, $newName] = Classroom::normalizeIdentity(
+            (string)($data['building'] ?? ''), (string)($data['name'] ?? ''));
+        $buildingSame = $beforeBuilding === $newBuilding
+            || (class_exists('Location')
+                && Location::buildingNamesMatch($beforeBuilding, $newBuilding));
+        if (!$buildingSame) {
+            return false;
+        }
+        if (class_exists('Location') && method_exists('Location', 'placeRoomNumber')) {
+            $beforeNumber = Location::placeRoomNumber($beforeName);
+            $newNumber = Location::placeRoomNumber($newName);
+            if ($beforeNumber !== null && $newNumber !== null) {
+                return $beforeNumber === $newNumber;
+            }
+        }
+        $norm = static fn(string $v): string =>
+            mb_strtolower(trim(preg_replace('/\s+/u', ' ', $v) ?? $v));
+        return $norm($beforeName) === $norm($newName);
+    }
+
+    /**
+     * مجموعات ربط المعاينة: كل مقر+مبنى أصلي بالملف مجموعة وحدة
+     * (ورقة الحصر مبنى، والملف العادي مقر/مبنى)، ولكل مجموعة
+     * مقر ومبنى ونوع افتراضي يقدر المستخدم يأكده أو يغيّره،
+     * فوق قرار كل صف. الربط المحفوظ يعبّيها مسبقاً لو وجهته
+     * داخل نطاق مواقع المستخدم، وإلا يظهر محظوراً وما ينطبق.
+     * يعلّق كل صف بـimport_group ويرجع [الصفوف, المجموعات].
+     */
+    private function buildImportGroups(array $parsedList, array $patterns): array
+    {
+        $mappings = [];
+        if ($patterns !== [] && class_exists('ImportMapping')) {
+            try {
+                $mappings = (new ImportMapping())->findForPatterns($patterns);
+            } catch (Throwable $e) {
+                $mappings = [];
+            }
+        }
+        $groups = [];
+        $groupIdsByKey = [];
+        foreach ($parsedList as &$roomData) {
+            $campus = trim((string)($roomData['campus'] ?? ''));
+            $building = trim((string)($roomData['building'] ?? ''));
+            $groupKey = class_exists('ImportMapping')
+                ? ImportMapping::groupKey($campus, $building)
+                : $campus . '|' . $building;
+            if (!isset($groupIdsByKey[$groupKey])) {
+                $gid = count($groups);
+                $groupIdsByKey[$groupKey] = $gid;
+                $groups[$gid] = [
+                    'id' => $gid,
+                    'group_key' => $groupKey,
+                    'campus' => $campus,
+                    'building' => $building,
+                    'census' => !empty($roomData['census']),
+                    'rows' => 0,
+                    'mapped_campus' => '',
+                    'mapped_building' => '',
+                    'mapped_action' => '',
+                    'mapping_pattern' => '',
+                    'mapping_blocked_scope' => false,
+                ];
+            }
+            $gid = $groupIdsByKey[$groupKey];
+            $groups[$gid]['rows']++;
+            if (!empty($roomData['census'])) {
+                $groups[$gid]['census'] = true;
+            }
+            $roomData['import_group'] = $gid;
+        }
+        unset($roomData);
+        foreach ($groups as $gid => $group) {
+            $exact = null;
+            $generic = null;
+            foreach ($mappings as $mapping) {
+                $mappingGroup = trim((string)($mapping->group_key ?? ''));
+                if ($mappingGroup === $group['group_key'] && $exact === null) {
+                    $exact = $mapping;
+                } elseif (($mappingGroup === '' || $mappingGroup === '*')
+                    && $generic === null) {
+                    $generic = $mapping;
+                }
+            }
+            $mapping = $exact ?? $generic;
+            if (!$mapping) {
+                continue;
+            }
+            $mappedCampus = trim((string)($mapping->campus ?? ''));
+            $mappedBuilding = trim((string)($mapping->building ?? ''));
+            $mappedAction = mb_strtolower(trim((string)($mapping->default_action ?? '')));
+            if (!in_array($mappedAction,
+                ['skip', 'lab', 'classroom', 'warehouse', 'office'], true)) {
+                $mappedAction = '';
+            }
+            // ربط عام بس وجهته لازم داخل نطاق هالمستخدم، وإلا
+            // ما ينطبق صامتاً على مقر ما يقدر يوصل له
+            if ($mappedCampus !== '' && !$this->destinationInScope(
+                $mappedCampus,
+                $mappedBuilding !== '' ? $mappedBuilding : $group['building'])) {
+                $groups[$gid]['mapping_blocked_scope'] = true;
+                $groups[$gid]['mapping_pattern'] = (string)($mapping->pattern_key ?? '');
+                continue;
+            }
+            $groups[$gid]['mapped_campus'] = $mappedCampus;
+            $groups[$gid]['mapped_building'] = $mappedBuilding;
+            $groups[$gid]['mapped_action'] = $mappedAction;
+            $groups[$gid]['mapping_pattern'] = (string)($mapping->pattern_key ?? '');
+        }
+        return [$parsedList, array_values($groups)];
+    }
+
+    /** مقر/مبنى فعليان لصف بالمعاينة بعد الربط المحفوظ */
+    private function importEffectivePlace(array $roomData, array $groups): array
+    {
+        $group = $groups[(int)($roomData['import_group'] ?? -1)] ?? [];
+        $campus = trim((string)($group['mapped_campus'] ?? '')) !== ''
+            ? trim((string)$group['mapped_campus'])
+            : trim((string)($roomData['campus'] ?? ''));
+        $building = trim((string)($group['mapped_building'] ?? '')) !== ''
+            ? trim((string)$group['mapped_building'])
+            : trim((string)($roomData['building'] ?? ''));
+        return [$campus, $this->normalizeImportBuilding($building)];
+    }
+
+    /** ربط محفوظ وجهته داخل النطاق ينقذ صفاً مقره المكتشف برا النطاق */
+    private function importMappingRescuesScope(
+        string $campus, string $building, array $mappings
+    ): bool {
+        $groupKey = class_exists('ImportMapping')
+            ? ImportMapping::groupKey($campus, $building)
+            : $campus . '|' . $building;
+        foreach ($mappings as $mapping) {
+            $mappingGroup = trim((string)($mapping->group_key ?? ''));
+            if ($mappingGroup !== $groupKey
+                && $mappingGroup !== '' && $mappingGroup !== '*') {
+                continue;
+            }
+            $mappedCampus = trim((string)($mapping->campus ?? ''));
+            $mappedBuilding = trim((string)($mapping->building ?? ''));
+            if ($mappedCampus !== '' && $this->destinationInScope(
+                $mappedCampus,
+                $mappedBuilding !== '' ? $mappedBuilding : $building)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function guardRoom(int $id)
@@ -451,6 +778,37 @@ class ClassroomsController extends Controller
             flash('classrooms_msg', t('msg_classrooms_out_of_scope'), 'alert alert-danger');
             redirect(url($this->routeBase() . '/index'));
             return;
+        }
+        // منع نسخة قاعة من معمل قائم بنفس المقر والمبنى والرقم،
+        // ومنع STORE/لوبي قاعةً (مكانها المستودعات والمكاتب).
+        // مكرر قديم قائم أصلاً يقدر يتعدل تعديلاً ما يغيّر هويته،
+        // بس تغيير هويته لمكرر ثانٍ ينحظر مثل الإنشاء الجديد.
+        if ($data['place_type'] === 'classroom'
+            && !$this->samePlaceIdentity($before, $data)) {
+            $backUrl = $id > 0
+                ? url($this->routeBase() . '/show', ['id' => $id])
+                : url($this->routeBase() . '/index');
+            $duplicateLabs = $this->duplicateLabsFor(
+                $data['campus'], $data['building'], $data['name']);
+            if ($duplicateLabs !== []) {
+                $lab = $duplicateLabs[0];
+                flash('classrooms_msg', t('msg_classrooms_duplicate_lab', [
+                    'room' => trim($data['building'] . ' — ' . $data['name'], ' —'),
+                    'lab' => trim((string)($lab['building'] ?? '') . ' — '
+                        . (string)($lab['name'] ?? ''), ' —'),
+                ]), 'alert alert-danger');
+                redirect($backUrl);
+                return;
+            }
+            $inferredType = $this->inferredImportPlaceType($data['name'], $data['notes']);
+            if ($inferredType !== null) {
+                flash('classrooms_msg', t('msg_classrooms_place_type_suggest_places', [
+                    'room' => $data['name'],
+                    'type' => Classroom::placeTypeLabel($inferredType),
+                ]), 'alert alert-danger');
+                redirect($backUrl);
+                return;
+            }
         }
         try {
             if ($id > 0) {
@@ -1225,7 +1583,12 @@ class ClassroomsController extends Controller
     private function asfanBuilding(string $sheetName, string $fileName, array $rows, ?int $codeCol): string
     {
         $sheet = trim($sheetName);
-        $generic = $sheet === ''
+        // اسم ورقة مو مبنى («التخصصات الإنسانية الفيصلية») ما يصير
+        // مبنى ولا مقر: المبنى من اسم الملف (BLD17) أو كود العنصر
+        $looksLikeBuilding = preg_match('/مبن[يى]|مباني|building|bld/iu', $sheet) === 1
+            || preg_match('/^[A-Za-z]\d/', $sheet) === 1
+            || preg_match('/^\d+$/', $sheet) === 1;
+        $generic = $sheet === '' || !$looksLikeBuilding
             || preg_match('/^(department|sheet|worksheet)\s*\d*$/iu', $sheet)
             || preg_match('/^ورقة\s*\d*$/u', $sheet);
         if (!$generic) {
@@ -1253,15 +1616,37 @@ class ClassroomsController extends Controller
     /**
      * مقر ملف الحصر (صيغة mach_name/code) من اسم الملف وبادئة
      * الأكواد، مع مطابقة مقر موجود: ASFAN أو أكواد A..- = عسفان،
-     * وFAYSALYAH أو أكواد F17-.. = الفيصلية (المقر الرئيسي
-     * طالبات). ما فيه افتراضي عسفان أبداً: ملف مجهول يرجع مقراً
+     * وFAYSALYAH أو أكواد F17-.. = المقر الرئيسي طالبات
+     * (مو مقر فيه «فيصلية» وحدها). ما فيه افتراضي عسفان أبداً:
+     * ملف مجهول يرجع مقراً
      * فارغاً ويختاره المستخدم من منتقي المعاينة قبل الحفظ.
      * يرجع [المقر, هل هو عسفان؟].
+     *
+     * مقر الفيصلية: مقر قائم فيه «طالبات» («المقر الرئيسي طالبات»)
+     * يغلب أي مقر فيه «فيصلية» وحدها («التخصصات الإنسانية
+     * الفيصلية» كلية/تخصصات مو مقر الملف). ما فيه مقر طالبات؟
+     * الافتراضي المقترح «المقر الرئيسي طالبات» ينشأ بالحفظ،
+     * والمستخدم يقدر يختار غيره من منتقي المعاينة.
      */
+    private function resolveFaysalyahCampus(): string
+    {
+        $campus = $this->roomModel->resolveCampusContaining('طالبات', '');
+        return $campus !== '' ? $campus : 'المقر الرئيسي طالبات';
+    }
+
     private function detectCensusCampus(string $fileName, array $sheets): array
     {
         $upperName = mb_strtoupper($fileName);
-        // اسم ملف فيه اسم مقر موجود حرفياً يغلب أي استنتاج
+        $isAsfan = str_contains($upperName, 'ASFAN') || str_contains($fileName, 'عسفان');
+        $isFaysalyah = preg_match('/FAY?SALYAH|FAISALIYAH|FYSALYAH/u', $upperName) === 1
+            || str_contains($fileName, 'فيصلية') || str_contains($fileName, 'الفيصليه')
+            || str_contains($fileName, 'الفيصلية');
+        // علامة فيصلية صريحة بالملف تنحسم قبل مطابقة اسم مقر حرفي،
+        // فلا يلتقط مقر «…الفيصلية» بدل مقر الطالبات الرئيسي
+        if ($isFaysalyah && !$isAsfan) {
+            return [$this->resolveFaysalyahCampus(), false];
+        }
+        // اسم ملف فيه اسم مقر موجود حرفياً يغلب أي استنتاج ثانٍ
         try {
             foreach ($this->roomModel->getCampuses(null, Classroom::PLACE_TYPES) ?: [] as $known) {
                 $known = trim((string)$known);
@@ -1270,9 +1655,6 @@ class ClassroomsController extends Controller
                 }
             }
         } catch (Throwable $e) {}
-        $isAsfan = str_contains($upperName, 'ASFAN') || str_contains($fileName, 'عسفان');
-        $isFaysalyah = preg_match('/FAY?SALYAH|FAISALIYAH|FYSALYAH/u', $upperName) === 1
-            || str_contains($fileName, 'فيصلية') || str_contains($fileName, 'الفيصليه');
         if (!$isAsfan && !$isFaysalyah) {
             // بادئة أكواد العناصر: F17-1059 فيصلية، A6-.. عسفان
             $prefixCounts = [];
@@ -1295,13 +1677,7 @@ class ClassroomsController extends Controller
             return [$this->roomModel->resolveCampusContaining('عسفان', 'عسفان'), true];
         }
         if ($isFaysalyah) {
-            // مقر موجود فيه «فيصلية» يغلب، وبعده «طالبات»
-            // (المقر الرئيسي طالبات)، وبعده الاسم الافتراضي
-            $campus = $this->roomModel->resolveCampusContaining('فيصلية', '');
-            if ($campus === '') {
-                $campus = $this->roomModel->resolveCampusContaining('طالبات', '');
-            }
-            return [$campus !== '' ? $campus : 'الفيصلية', false];
+            return [$this->resolveFaysalyahCampus(), false];
         }
         return ['', false];
     }
@@ -1734,6 +2110,12 @@ class ClassroomsController extends Controller
         if ($campus === '') {
             return '';
         }
+        // ورقة «التخصصات الإنسانية الفيصلية» مو مقر: مكانها المقر
+        // الرئيسي طالبات، وما تصير مقراً جديداً باسم الورقة
+        if ((str_contains($campus, 'فيصلية') || str_contains($campus, 'الفيصليه'))
+            && !str_contains($campus, 'طالبات')) {
+            return $this->resolveFaysalyahCampus();
+        }
         try {
             $existing = $this->roomModel->getCampuses(null, Classroom::PLACE_TYPES) ?: [];
         } catch (Throwable $e) {
@@ -1822,6 +2204,17 @@ class ClassroomsController extends Controller
         // مقر الحصر من اسم الملف/الأكواد مع مطابقة مقر موجود،
         // والمعاينة تعرضه بمنتقي يقدر المستخدم يغيّره قبل الحفظ
         [$censusCampus, $censusIsAsfan] = $this->detectCensusCampus($fileName, $sheets);
+        // روابط محفوظة مبكراً: صف مقره المكتشف برا النطاق بس ربطه
+        // المحفوظ داخله يبقى للمعاينة بدل ما يتخطى قبل خطوة الربط
+        $preMappings = [];
+        if (class_exists('ImportMapping')) {
+            try {
+                $preMappings = (new ImportMapping())->findForPatterns(
+                    ImportMapping::patternCandidates($fileName, $sheets, false));
+            } catch (Throwable $e) {
+                $preMappings = [];
+            }
+        }
         foreach ($sheets as $sheetName => $rows) {
             $sheetCampus = $this->resolveSheetCampus((string)$sheetName);
             // ورقة القوائم المنسدلة بملف الجولة ليست قاعات
@@ -1880,7 +2273,11 @@ class ClassroomsController extends Controller
                         if (!$this->importDestinationInScope(
                             (string)($roomData['campus'] ?? $tour['campus']),
                             (string)($roomData['building'] ?? ''),
-                            (string)($roomData['name'] ?? ''))) {
+                            (string)($roomData['name'] ?? ''))
+                            && !$this->importMappingRescuesScope(
+                                (string)($roomData['campus'] ?? $tour['campus']),
+                                (string)($roomData['building'] ?? ''),
+                                $preMappings)) {
                             $scopeSkipped++;
                             $sheetSkipped++;
                             continue;
@@ -1993,7 +2390,8 @@ class ClassroomsController extends Controller
                     $sheetSkipped++;
                     continue;
                 }
-                if (!$this->importDestinationInScope($campus, $building, $roomName)) {
+                if (!$this->importDestinationInScope($campus, $building, $roomName)
+                    && !$this->importMappingRescuesScope($campus, $building, $preMappings)) {
                     $scopeSkipped++;
                     $sheetSkipped++;
                     continue;
@@ -2092,21 +2490,123 @@ class ClassroomsController extends Controller
             }
         }
 
+        // تعليق كل صف بمفتاح ثابت ومعامل مكررة وإجراء افتراضي،
+        // فالمعاينة تعرض القرار والحفظ يقرأ تجاوزات المستخدم بنفس
+        // الفهرس. المكرر افتراضيه التخطي، فلا ينحسب قاعة جديدة.
+        $parsedList = array_values($parsed);
+        // أنماط ربط محفوظ لهالملف ومجموعات مقر/مبنى للمعاينة
+        $mappingPatterns = class_exists('ImportMapping')
+            ? ImportMapping::patternCandidates($fileName, $sheets, $asfanInfo !== null)
+            : [];
+        [$parsedList, $importGroups] = $this->buildImportGroups(
+            $parsedList, $mappingPatterns);
+        foreach ($parsedList as $importIndex => &$roomData) {
+            $parsedType = Classroom::normalizePlaceType(
+                (string)($roomData['place_type'] ?? 'classroom'));
+            [$effectiveCampus, $effectiveBuilding] =
+                $this->importEffectivePlace($roomData, $importGroups);
+            $roomData['effective_campus'] = $effectiveCampus;
+            $roomData['effective_building'] = $effectiveBuilding;
+            $duplicateLabs = $parsedType === 'classroom'
+                ? $this->duplicateLabsFor($effectiveCampus, $effectiveBuilding,
+                    (string)($roomData['name'] ?? ''))
+                : [];
+            $roomData['import_index'] = $importIndex;
+            $roomData['import_key'] = (string)($roomData['campus'] ?? '') . '|'
+                . (string)($roomData['building'] ?? '') . '|'
+                . (string)($roomData['name'] ?? '') . '|' . $parsedType;
+            $roomData['parsed_place_type'] = $parsedType;
+            $roomData['duplicate_labs'] = array_map(static fn(array $lab): array => [
+                'id' => (int)($lab['id'] ?? 0),
+                'name' => (string)($lab['name'] ?? ''),
+                'clean_name' => (string)($lab['clean_name'] ?? ''),
+                'campus' => (string)($lab['campus'] ?? ''),
+                'building' => (string)($lab['building'] ?? ''),
+                'number' => isset($lab['number']) ? (int)$lab['number'] : null,
+                'location_id' => (int)($lab['location_id'] ?? 0),
+            ], $duplicateLabs);
+            $defaultAction = $this->importDefaultAction(
+                $roomData, $duplicateLabs);
+            // نوع افتراضي محفوظ للمجموعة يعبّي القرار، بس تخطي
+            // مكرر المعمل يبقى آمناً فوقه لين يختار المستخدم
+            $mappedAction = (string)($importGroups[
+                (int)($roomData['import_group'] ?? -1)]['mapped_action'] ?? '');
+            if ($mappedAction !== '' && $defaultAction !== 'skip') {
+                $defaultAction = $mappedAction;
+            }
+            // نفس الهوية قائمة بنوع ثانٍ (قاعة/مستودع/مكتب):
+            // تحذير بالمعاينة. نوع صريح/مستنتج (STORE) يعيد
+            // تصنيفها، ونوع غامض افتراضيه التخطي فلا تتكرر الهوية
+            $roomData['existing_other_type'] = null;
+            if (in_array($defaultAction, Classroom::PLACE_TYPES, true)) {
+                $existingAny = $this->roomModel->findByCampusBuildingName(
+                    $effectiveCampus, $effectiveBuilding,
+                    (string)($roomData['name'] ?? ''), Classroom::PLACE_TYPES);
+                if ($existingAny) {
+                    $existingType = Classroom::normalizePlaceType(
+                        (string)($existingAny->place_type ?? 'classroom'));
+                    if ($existingType !== $defaultAction) {
+                        $roomData['existing_other_type'] = [
+                            'id' => (int)$existingAny->id,
+                            'place_type' => $existingType,
+                            'name' => (string)($existingAny->name ?? ''),
+                            'campus' => (string)($existingAny->campus ?? ''),
+                            'building' => (string)($existingAny->building ?? ''),
+                        ];
+                        if (empty($roomData['place_type_explicit'])
+                            && $mappedAction === ''
+                            && $defaultAction === $parsedType) {
+                            $defaultAction = 'skip';
+                        }
+                    }
+                }
+            }
+            $roomData['default_action'] = $defaultAction;
+        }
+        unset($roomData);
+        $parsed = $parsedList;
+
         $newRooms = $updRooms = $newItems = $updItems = 0;
         $reclassifiedRooms = 0;
+        $duplicateLabRooms = $duplicateSkippedItems = 0;
+        $otherTypeRooms = $otherTypeSkippedRooms = 0;
         $roomsByType = ['classroom' => 0, 'warehouse' => 0, 'office' => 0];
         foreach ($parsed as $roomData) {
-            $roomPlaceType = Classroom::normalizePlaceType((string)($roomData['place_type'] ?? 'classroom'));
+            $parsedType = (string)($roomData['parsed_place_type'] ?? 'classroom');
+            $defaultAction = (string)($roomData['default_action'] ?? $parsedType);
+            if (!empty($roomData['duplicate_labs'])) {
+                $duplicateLabRooms++;
+            }
+            if (!empty($roomData['existing_other_type'])) {
+                $otherTypeRooms++;
+            }
+            if ($defaultAction === 'skip') {
+                // مرتبط بمعمل قائم أو هوية قائمة بنوع ثانٍ غامض:
+                // لا مكان جديد ولا عناصر تنحسب بالأعداد
+                if (!empty($roomData['duplicate_labs'])) {
+                    $duplicateSkippedItems += count((array)($roomData['items'] ?? []));
+                }
+                if (!empty($roomData['existing_other_type'])
+                    && empty($roomData['duplicate_labs'])) {
+                    $otherTypeSkippedRooms++;
+                }
+                continue;
+            }
+            $roomPlaceType = Classroom::normalizePlaceType($defaultAction);
             $roomsByType[$roomPlaceType]++;
             $existing = $this->roomModel->findByCampusBuildingName(
-                $roomData['campus'], $roomData['building'], $roomData['name'], [$roomPlaceType]
+                (string)($roomData['effective_campus'] ?? $roomData['campus']),
+                (string)($roomData['effective_building'] ?? $roomData['building']),
+                $roomData['name'], [$roomPlaceType]
             );
-            if (!$existing && !empty($roomData['place_type_explicit'])) {
+            if (!$existing && (!empty($roomData['place_type_explicit'])
+                || $defaultAction !== $parsedType)) {
                 // نفس الهوية بنوع ثاني ونوع الاستيراد صريح:
                 // بيعاد تصنيفه بمكانه بدل إنشاء نسخة ثانية
                 $existing = $this->roomModel->findByCampusBuildingName(
-                    $roomData['campus'], $roomData['building'], $roomData['name'],
-                    Classroom::PLACE_TYPES
+                    (string)($roomData['effective_campus'] ?? $roomData['campus']),
+                    (string)($roomData['effective_building'] ?? $roomData['building']),
+                    $roomData['name'], Classroom::PLACE_TYPES
                 );
                 if ($existing) {
                     $reclassifiedRooms++;
@@ -2130,10 +2630,12 @@ class ClassroomsController extends Controller
 
         $_SESSION[$this->importPreviewKey()] = [
             'file_name' => $fileName,
-            'parsed'    => array_values($parsed),
+            'parsed'    => $parsed,
             'sheets'    => $sheetStats,
             'tour'      => $tourInfo,
             'asfan'     => $asfanInfo,
+            'groups'    => $importGroups,
+            'mapping_patterns' => $mappingPatterns,
             'stats'     => [
                 'new_rooms' => $newRooms, 'upd_rooms' => $updRooms,
                 'new_items' => $newItems, 'upd_items' => $updItems,
@@ -2141,6 +2643,11 @@ class ClassroomsController extends Controller
                 'type_skipped' => $typeSkipped,
                 'reclassified_rooms' => $reclassifiedRooms,
                 'rooms_by_type' => $roomsByType,
+                'duplicate_lab_rooms' => $duplicateLabRooms,
+                'duplicate_skipped_rooms' => $duplicateLabRooms,
+                'duplicate_skipped_items' => $duplicateSkippedItems,
+                'other_type_rooms' => $otherTypeRooms,
+                'other_type_skipped_rooms' => $otherTypeSkippedRooms,
             ],
         ];
         if ($hiddenSkipped > 0) {
@@ -2165,7 +2672,12 @@ class ClassroomsController extends Controller
             return;
         }
         $roomsDone = $itemsDone = $scopeSkipped = $typeSkipped = $reclassified = 0;
+        $duplicateSkipped = $labLinked = $labCreated = $labSkipped = 0;
+        $typeOverridden = $userSkipped = $otherTypeSkipped = 0;
+        $mappingSaved = $mappingCleared = 0;
         $importableTypes = $this->importablePlaceTypes();
+        $actionOverrides = isset($_POST['import_action'])
+            && is_array($_POST['import_action']) ? $_POST['import_action'] : [];
         // مقر الحصر المختار/المؤكد بالمعاينة: نص حر يغلب المنتقي،
         // وغيابهما (معاينة قديمة) يبقي مقر المعاينة كما هو
         $censusCampusOverride = null;
@@ -2174,20 +2686,193 @@ class ClassroomsController extends Controller
         } elseif (isset($_POST['census_campus'])) {
             $censusCampusOverride = mb_substr(trim((string)$_POST['census_campus']), 0, 190);
         }
-        foreach ($preview['parsed'] as $roomData) {
-            // جلسات معاينة قديمة قد تحمل «بدون مقر» كمقر: لا نزرعه حقيقياً
-            $roomData['campus'] = $this->normalizeImportCampus((string)($roomData['campus'] ?? ''));
-            if (!empty($roomData['census']) && $censusCampusOverride !== null) {
-                $roomData['campus'] = $this->normalizeImportCampus($censusCampusOverride);
-            } elseif (!empty($preview['asfan']['is_asfan'])
-                && mb_stripos((string)$roomData['campus'], 'عسفان') !== false) {
-                // سلوك عسفان القديم: المقر المدموج الموجود يغلب الافتراضي
-                $roomData['campus'] = $this->roomModel->resolveCampusContaining('عسفان', 'عسفان');
+        // مقر مكتشف بالمعاينة ما يرجع «بدون مقر» بالحفظ: اختيار
+        // فارغ (منتقي ما انختار) يبقي المقر المكتشف/المقترح
+        if ($censusCampusOverride === ''
+            && trim((string)($preview['asfan']['campus'] ?? '')) !== '') {
+            $censusCampusOverride = trim((string)$preview['asfan']['campus']);
+        }
+        // ربط المجموعات من المعاينة: مقر/مبنى/نوع افتراضي لكل
+        // مجموعة، فوق منتقي مقر الحصر العام وتحت قرار كل صف
+        $importGroups = array_values((array)($preview['groups'] ?? []));
+        if ($importGroups === []) {
+            // معاينة قديمة بلا مجموعات: نبنيها من المقر+المبنى
+            [$ignoredRows, $importGroups] = $this->buildImportGroups(
+                array_values((array)$preview['parsed']), []);
+        }
+        $groupInput = static function (string $field) : array {
+            return isset($_POST[$field]) && is_array($_POST[$field])
+                ? $_POST[$field] : [];
+        };
+        $groupCampuses = $groupInput('import_group_campus');
+        $groupCampusCustoms = $groupInput('import_group_campus_custom');
+        $groupBuildings = $groupInput('import_group_building');
+        $groupActions = $groupInput('import_group_action');
+        $finalPlaces = [];
+        $unknownCensusCampus = false;
+        foreach ($preview['parsed'] as $parsedPos => $roomData) {
+            $gid = isset($roomData['import_group'])
+                ? (int)$roomData['import_group'] : -1;
+            if ($gid < 0 || !isset($importGroups[$gid])) {
+                // معاينة قديمة: طابق المجموعة بمفتاح المقر+المبنى
+                $gid = 0;
+                foreach ($importGroups as $candidate) {
+                    if ((string)($candidate['campus'] ?? '')
+                            === trim((string)($roomData['campus'] ?? ''))
+                        && (string)($candidate['building'] ?? '')
+                            === trim((string)($roomData['building'] ?? ''))) {
+                        $gid = (int)$candidate['id'];
+                        break;
+                    }
+                }
             }
+            $group = $importGroups[$gid] ?? [];
+            $groupCampus = trim((string)($groupCampusCustoms[$gid] ?? '')) !== ''
+                ? mb_substr(trim((string)$groupCampusCustoms[$gid]), 0, 190)
+                : mb_substr(trim((string)($groupCampuses[$gid] ?? '')), 0, 190);
+            $campus = $this->normalizeImportCampus(
+                (string)($roomData['campus'] ?? ''));
+            if ($groupCampus !== '') {
+                $campus = $this->normalizeImportCampus($groupCampus);
+            } elseif (!empty($roomData['census'])
+                && $censusCampusOverride !== null
+                && $censusCampusOverride !== '') {
+                $campus = $this->normalizeImportCampus($censusCampusOverride);
+            } elseif (trim((string)($group['mapped_campus'] ?? '')) !== '') {
+                $campus = trim((string)$group['mapped_campus']);
+            } elseif (!empty($preview['asfan']['is_asfan'])
+                && mb_stripos($campus, 'عسفان') !== false) {
+                // سلوك عسفان القديم: المقر المدموج الموجود يغلب الافتراضي
+                $campus = $this->roomModel->resolveCampusContaining('عسفان', 'عسفان');
+            }
+            $groupBuilding = mb_substr(
+                trim((string)($groupBuildings[$gid] ?? '')), 0, 190);
+            $building = $groupBuilding !== ''
+                ? $groupBuilding
+                : (trim((string)($group['mapped_building'] ?? '')) !== ''
+                    ? trim((string)$group['mapped_building'])
+                    : (string)($roomData['building'] ?? ''));
+            $groupAction = mb_strtolower(trim((string)($groupActions[$gid] ?? '')));
+            if (!in_array($groupAction,
+                ['skip', 'lab', 'classroom', 'warehouse', 'office'], true)) {
+                $groupAction = '';
+            }
+            // نوع المجموعة المحفوظ انطبق أصلاً على افتراضي الصف،
+            // فإرساله كما هو مو اختيار جديد يتجاوز تخطي المكرر
+            if ($groupAction !== ''
+                && $groupAction === (string)($group['mapped_action'] ?? '')) {
+                $groupAction = '';
+            }
+            $finalPlaces[$parsedPos] = [
+                'campus' => $campus,
+                'building' => $this->normalizeImportBuilding($building),
+                'group' => $gid,
+                'group_action' => $groupAction,
+            ];
+            if (!empty($roomData['census']) && $campus === '') {
+                $unknownCensusCampus = true;
+            }
+        }
+        // مقر حصر مجهول ما ينخمّن ولا ينحفظ «بدون مقر»: المعاينة
+        // تبقى، والمستخدم يختار/يكتب مقر المجموعة ثم يحفظ
+        if ($unknownCensusCampus) {
+            flash('classrooms_msg',
+                t('msg_classrooms_import_campus_required'),
+                'alert alert-danger');
+            redirect(url($this->routeBase() . '/index')
+                . '#classrooms-import-preview');
+            return;
+        }
+        foreach ($preview['parsed'] as $parsedPos => $roomData) {
+            $roomData['campus'] = $finalPlaces[$parsedPos]['campus'];
+            $roomData['building'] = $finalPlaces[$parsedPos]['building'];
             [$roomData['building'], $roomData['name']] = Classroom::normalizeIdentity((string)($roomData['building'] ?? ''), (string)($roomData['name'] ?? ''));
+            // إجراء الصف: تجاوز المستخدم بفهرس المعاينة، وإلا
+            // الافتراضي. القائمة ترسل الافتراضي نفسه لكل صف،
+            // فالتجاوز الصريح هو اللي يختلف عن افتراضي المعاينة؛
+            // كذا تغيير المقر بالحفظ ما يحوّل افتراضياً قديماً
+            // لموافقة على قاعة مكررة ما شاف تحذيرها المستخدم.
+            $parsedType = Classroom::normalizePlaceType(
+                (string)($roomData['parsed_place_type']
+                    ?? $roomData['place_type'] ?? 'classroom'));
+            $roomData['place_type'] = $parsedType;
+            $storedDefault = (string)($roomData['default_action'] ?? '');
+            if (!in_array($storedDefault,
+                ['skip', 'lab', 'classroom', 'warehouse', 'office'], true)) {
+                $storedDefault = $this->importDefaultAction($roomData, []);
+            }
+            $importIndex = isset($roomData['import_index'])
+                ? (int)$roomData['import_index'] : (int)$parsedPos;
+            $submittedAction = isset($actionOverrides[$importIndex])
+                ? mb_strtolower(trim((string)$actionOverrides[$importIndex])) : null;
+            if ($submittedAction !== null && !in_array($submittedAction,
+                ['skip', 'lab', 'classroom', 'warehouse', 'office'], true)) {
+                $submittedAction = null;
+            }
+            // إعادة فحص التكرار بعد تجاوز المقر وقبل أي إنشاء،
+            // ويشمل تحويل صف مستودع/مكتب لقاعة بنفس رقم معمل
+            $duplicateLabs = ($parsedType === 'classroom'
+                || $submittedAction === 'classroom')
+                ? $this->duplicateLabsFor((string)$roomData['campus'],
+                    (string)$roomData['building'], (string)$roomData['name'])
+                : [];
+            $explicitOverride = $submittedAction !== null
+                && $submittedAction !== $storedDefault ? $submittedAction : null;
+            // قرار الصف الصريح يغلب نوع المجموعة، ونوع المجموعة
+            // يغلب الافتراضي المحسوب
+            if ($explicitOverride === null
+                && ($finalPlaces[$parsedPos]['group_action'] ?? '') !== '') {
+                $explicitOverride = $finalPlaces[$parsedPos]['group_action'];
+            }
+            if ($explicitOverride !== null) {
+                $action = $explicitOverride;
+                // تجاوز «قاعة» الصريح يمشي بس لو التحذير انعرض
+                // بالمعاينة لهالصف؛ مكرر ظهر بتغيير المقر أو
+                // بالتحويل لقاعة ما شافه المستخدم فيتخطى آمناً
+                if ($action === 'classroom' && $duplicateLabs !== []
+                    && empty($roomData['duplicate_labs'])) {
+                    $action = 'skip';
+                } elseif ($action !== $parsedType) {
+                    $typeOverridden++;
+                }
+            } elseif ($duplicateLabs !== []) {
+                // بلا تجاوز صريح: مكرر المعمل يتخطى بعناصره،
+                // وما تنشأ قاعة أبداً. اختيار «قاعة» الصريح وحده
+                // يتجاوز التحذير.
+                $action = 'skip';
+            } else {
+                $action = $storedDefault === 'skip' && empty($roomData['duplicate_labs'])
+                    ? $parsedType : $storedDefault;
+                // افتراضي تخطٍّ لمكرر اختفى بتغيير المقر يبقى تخطياً
+                // آمناً لين يختار المستخدم نوعاً بنفسه
+                if ($storedDefault === 'skip' && !empty($roomData['duplicate_labs'])) {
+                    $action = 'skip';
+                }
+            }
+            if ($action === 'skip') {
+                if ($duplicateLabs !== []) {
+                    $duplicateSkipped++;
+                } else {
+                    $userSkipped++;
+                }
+                continue;
+            }
+            if ($action === 'lab') {
+                [$labStatus] = $this->createLabFromImport($roomData);
+                if ($labStatus === 'linked') {
+                    $labLinked++;
+                } elseif ($labStatus === 'created') {
+                    $labCreated++;
+                } else {
+                    $labSkipped++;
+                }
+                continue;
+            }
             // معاينة قديمة بلا نوع = قاعة، والصلاحية تنفحص من جديد
-            // وقت الحفظ فما تدخل أنواع انلغت صلاحيتها بعد المعاينة
-            $roomPlaceType = Classroom::normalizePlaceType((string)($roomData['place_type'] ?? 'classroom'));
+            // وقت الحفظ فما تدخل أنواع انلغت صلاحيتها بعد المعاينة.
+            // المستودع/المكتب يبقى باسمه، وتحويل صف مستودع لقاعة
+            // (والعكس) يمشي على النوع المختار وإعادة التصنيف تحت.
+            $roomPlaceType = Classroom::normalizePlaceType($action);
             if (!in_array($roomPlaceType, $importableTypes, true)) {
                 $typeSkipped++;
                 continue;
@@ -2196,14 +2881,21 @@ class ClassroomsController extends Controller
                 (string)$roomData['campus'], (string)$roomData['building'], (string)$roomData['name'],
                 [$roomPlaceType]
             );
-            if (!$existing && !empty($roomData['place_type_explicit'])) {
-                // نوع صريح ونفس الهوية قائمة بنوع ثاني: إعادة تصنيف
-                // بمكانها (نفس الصف والعناصر والموقع)، مو نسخة جديدة
+            if (!$existing) {
+                // نفس الهوية بنوع ثانٍ: نوع صريح/مختار يعيد تصنيفها
+                // بمكانها، ونوع غامض بلا اختيار يتخطى فلا تتكرر
+                // الهوية قاعةً ومستودعاً بنفس الوقت
                 $existing = $this->roomModel->findByCampusBuildingName(
                     (string)$roomData['campus'], (string)$roomData['building'], (string)$roomData['name'],
                     Classroom::PLACE_TYPES
                 );
                 if ($existing) {
+                    if ($explicitOverride === null
+                        && empty($roomData['place_type_explicit'])
+                        && $roomPlaceType === $parsedType) {
+                        $otherTypeSkipped++;
+                        continue;
+                    }
                     $reclassified++;
                 }
             }
@@ -2269,16 +2961,98 @@ class ClassroomsController extends Controller
                 $itemsDone++;
             }
         }
+        // ربط محفوظ: مسح يغلب الحفظ، والحفظ بس بتأكيد المستخدم
+        // وبصلاحية إنشاء الاستيراد اللي دخل بها أصلاً. الربط
+        // منفصل عن حفظ الأماكن، ففشله ما يرجع الاستيراد.
+        $mappingPatterns = array_values((array)($preview['mapping_patterns'] ?? []));
+        if ($mappingPatterns !== [] && class_exists('ImportMapping')) {
+            try {
+                $mappingModel = new ImportMapping();
+                if (!empty($_POST['import_mapping_clear'])) {
+                    $mappingCleared = $mappingModel->deleteForPatterns(
+                        $mappingPatterns);
+                } elseif (!empty($_POST['import_mapping_remember'])) {
+                    $userId = (int)($_SESSION['user_id'] ?? 0);
+                    foreach ($importGroups as $group) {
+                        $gid = (int)$group['id'];
+                        $groupFinal = null;
+                        foreach ($finalPlaces as $finalPlace) {
+                            if ((int)$finalPlace['group'] === $gid) {
+                                $groupFinal = $finalPlace;
+                                break;
+                            }
+                        }
+                        if ($groupFinal === null
+                            || trim((string)$groupFinal['campus']) === '') {
+                            continue;
+                        }
+                        $saveAction = mb_strtolower(trim(
+                            (string)($groupActions[$gid] ?? '')));
+                        if (!in_array($saveAction,
+                            ['skip', 'lab', 'classroom', 'warehouse', 'office'],
+                            true)) {
+                            $saveAction = (string)($group['mapped_action'] ?? '');
+                        }
+                        $savedGroup = false;
+                        foreach ($mappingPatterns as $pattern) {
+                            if ($mappingModel->saveMapping(
+                                (string)$pattern,
+                                (string)($group['group_key'] ?? ''),
+                                (string)$groupFinal['campus'],
+                                (string)$groupFinal['building'],
+                                $saveAction,
+                                $userId > 0 ? $userId : null)) {
+                                $savedGroup = true;
+                            }
+                        }
+                        if ($savedGroup) {
+                            $mappingSaved++;
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[Classrooms import mapping] ' . $e->getMessage());
+            }
+        }
         unset($_SESSION[$this->importPreviewKey()]);
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
             'استورد ' . ($this->isPlaces() ? 'مستودعات ومكاتب' : 'قاعات دراسية')
             . " من ملف Excel وزامنها مع المواقع: {$roomsDone} مكان، {$itemsDone} عنصر"
             . ($reclassified > 0 ? " — أعدنا تصنيف {$reclassified} مكان قائم" : '')
+            . ($duplicateSkipped > 0 ? " — تخطينا {$duplicateSkipped} مكان لأنه معمل قائم بنفس الهوية" : '')
+            . ($labLinked > 0 ? " — ربطنا {$labLinked} صف بمعمل قائم بلا إنشاء قاعة" : '')
+            . ($labCreated > 0 ? " — أنشأنا {$labCreated} معمل من صفوف الحصر" : '')
+            . ($labSkipped > 0 ? " — تخطينا {$labSkipped} صف معمل بلا صلاحية/نطاق/تعذر إنشاء" : '')
+            . ($typeOverridden > 0 ? " — غيّر المستخدم نوع {$typeOverridden} صف بالمعاينة" : '')
+            . ($userSkipped > 0 ? " — تخطينا {$userSkipped} صف باختيار المستخدم" : '')
+            . ($otherTypeSkipped > 0 ? " — تخطينا {$otherTypeSkipped} مكان هويته قائمة بنوع ثانٍ بلا اختيار صريح" : '')
+            . ($mappingSaved > 0 ? " — حفظنا ربط الاستيراد ({$mappingSaved}) للمرة الجاية" : '')
+            . ($mappingCleared > 0 ? " — مسحنا ربط الاستيراد المحفوظ ({$mappingCleared})" : '')
             . ($scopeSkipped > 0 ? " — تخطينا {$scopeSkipped} مكان برا نطاق صلاحياته" : '')
             . ($typeSkipped > 0 ? " — تخطينا {$typeSkipped} مكان بلا صلاحية إنشاء لنوعه" : ''));
-        flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_import_done' : 'msg_classrooms_import_done', [
+        $doneMessage = t($this->isPlaces() ? 'msg_places_import_done' : 'msg_classrooms_import_done', [
             'rooms' => $roomsDone, 'items' => $itemsDone,
-        ]));
+        ]);
+        $doneParts = [];
+        foreach ([
+            'classrooms_import_done_duplicate_skipped' => $duplicateSkipped,
+            'classrooms_import_done_lab_linked' => $labLinked,
+            'classrooms_import_done_lab_created' => $labCreated,
+            'classrooms_import_done_lab_skipped' => $labSkipped,
+            'classrooms_import_done_type_overridden' => $typeOverridden,
+            'classrooms_import_done_user_skipped' => $userSkipped,
+            'classrooms_import_done_other_type_skipped' => $otherTypeSkipped,
+            'classrooms_import_done_mapping_saved' => $mappingSaved,
+            'classrooms_import_done_mapping_cleared' => $mappingCleared,
+        ] as $doneKey => $doneCount) {
+            if ($doneCount > 0) {
+                $doneParts[] = t($doneKey, ['count' => $doneCount]);
+            }
+        }
+        if ($doneParts !== []) {
+            $doneMessage .= ' — ' . implode('، ', $doneParts);
+        }
+        flash('classrooms_msg', $doneMessage);
         redirect(url($this->routeBase() . '/index'));
     }
 

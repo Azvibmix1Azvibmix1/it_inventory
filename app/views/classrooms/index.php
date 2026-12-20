@@ -295,10 +295,270 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           </tbody>
         </table>
       </div>
-      <div class="d-flex flex-wrap gap-2 align-items-end">
-        <form method="POST" action="<?= url($base . '/import_commit') ?>" class="d-flex flex-wrap gap-2 align-items-end">
-          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-          <?php if (!empty($preview['asfan'])): $censusCampus = (string)($preview['asfan']['campus'] ?? ''); ?>
+      <?php
+        $previewRows = array_values((array)($preview['parsed'] ?? []));
+        $duplicateRows = array_filter($previewRows,
+            fn($row) => !empty($row['duplicate_labs']));
+        $importActionOptions = [
+            'skip' => 'classrooms_import_action_skip',
+            'lab' => 'classrooms_import_action_lab',
+            'classroom' => 'classrooms_import_action_classroom',
+            'warehouse' => 'classrooms_import_action_warehouse',
+            'office' => 'classrooms_import_action_office',
+        ];
+        $importGroups = array_values((array)($preview['groups'] ?? []));
+        $otherTypeRows = array_filter($previewRows,
+            fn($row) => !empty($row['existing_other_type']));
+        $unknownCensusCampus = false;
+        foreach ($previewRows as $row) {
+            if (!empty($row['census'])
+                && trim((string)($row['effective_campus'] ?? $row['campus'] ?? '')) === '') {
+                $unknownCensusCampus = true;
+                break;
+            }
+        }
+        $hasSavedMapping = false;
+        foreach ($importGroups as $group) {
+            if (trim((string)($group['mapping_pattern'] ?? '')) !== '') {
+                $hasSavedMapping = true;
+                break;
+            }
+        }
+      ?>
+      <form method="POST" action="<?= url($base . '/import_commit') ?>">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <?php if ($unknownCensusCampus): ?>
+          <div class="alert alert-danger small mb-3" role="alert">
+            <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> <?= t('classrooms_import_campus_unknown_title') ?></div>
+            <p class="mb-0"><?= t('classrooms_import_campus_unknown_desc') ?></p>
+          </div>
+        <?php endif; ?>
+        <?php if ($importGroups !== []): ?>
+          <fieldset class="border rounded p-3 mb-3">
+            <legend class="fw-bold small float-none w-auto px-1 mb-1"><?= t('classrooms_import_mapping_title') ?></legend>
+            <p class="small text-muted mb-3"><?= t('classrooms_import_mapping_hint') ?></p>
+            <?php foreach ($importGroups as $group): ?>
+              <?php
+                $gid = (int)($group['id'] ?? 0);
+                $groupCampus = trim((string)($group['mapped_campus'] ?? '')) !== ''
+                    ? trim((string)$group['mapped_campus'])
+                    : trim((string)($group['campus'] ?? ''));
+                if ($groupCampus === '' && !empty($group['census'])
+                    && trim((string)($preview['asfan']['campus'] ?? '')) !== '') {
+                    $groupCampus = trim((string)$preview['asfan']['campus']);
+                }
+                $groupBuilding = trim((string)($group['mapped_building'] ?? '')) !== ''
+                    ? trim((string)$group['mapped_building'])
+                    : trim((string)($group['building'] ?? ''));
+                $groupAction = (string)($group['mapped_action'] ?? '');
+              ?>
+              <div class="border-top pt-2 mt-2">
+                <div class="fw-bold small mb-2">
+                  <?= t('classrooms_import_mapping_group', [
+                      'campus' => htmlspecialchars($groupCampus !== '' ? $groupCampus : t('classrooms_no_campus'), ENT_QUOTES, 'UTF-8'),
+                      'building' => htmlspecialchars($groupBuilding !== '' ? $groupBuilding : '-', ENT_QUOTES, 'UTF-8'),
+                      'count' => (int)($group['rows'] ?? 0),
+                  ]) ?>
+                </div>
+                <?php if (!empty($group['mapping_blocked_scope'])): ?>
+                  <p class="small text-danger fw-bold mb-2"><?= t('classrooms_import_mapping_blocked_scope') ?></p>
+                <?php elseif (trim((string)($group['mapping_pattern'] ?? '')) !== ''): ?>
+                  <p class="small text-success mb-2"><?= t('classrooms_import_mapping_remembered', [
+                      'pattern' => htmlspecialchars((string)$group['mapping_pattern'], ENT_QUOTES, 'UTF-8'),
+                  ]) ?></p>
+                <?php endif; ?>
+                <div class="row g-2 align-items-end">
+                  <div class="col-md-4">
+                    <label class="form-label fw-bold small mb-1" for="importGroupCampus<?= $gid ?>"><?= t('classrooms_import_mapping_campus') ?></label>
+                    <select name="import_group_campus[<?= $gid ?>]" id="importGroupCampus<?= $gid ?>" class="form-select form-select-sm"
+                            data-census-group="<?= !empty($group['census']) ? '1' : '0' ?>">
+                      <option value=""<?= $groupCampus === '' ? ' selected' : '' ?>><?= t('classrooms_no_campus') ?></option>
+                      <?php if ($groupCampus !== '' && !in_array($groupCampus, $campuses, true)): ?>
+                        <option value="<?= htmlspecialchars($groupCampus, ENT_QUOTES, 'UTF-8') ?>" selected><?= htmlspecialchars($groupCampus, ENT_QUOTES, 'UTF-8') ?></option>
+                      <?php endif; ?>
+                      <?php foreach ($campuses as $c): ?>
+                        <option value="<?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?>"<?= $groupCampus === $c ? ' selected' : '' ?>><?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </div>
+                  <div class="col-md-3">
+                    <label class="form-label fw-bold small mb-1" for="importGroupCampusCustom<?= $gid ?>"><?= t('classrooms_import_mapping_campus_custom') ?></label>
+                    <input type="text" name="import_group_campus_custom[<?= $gid ?>]" id="importGroupCampusCustom<?= $gid ?>" class="form-control form-control-sm" maxlength="190">
+                  </div>
+                  <div class="col-md-2">
+                    <label class="form-label fw-bold small mb-1" for="importGroupBuilding<?= $gid ?>"><?= t('classrooms_import_mapping_building') ?></label>
+                    <input type="text" name="import_group_building[<?= $gid ?>]" id="importGroupBuilding<?= $gid ?>" class="form-control form-control-sm" maxlength="190"
+                           value="<?= htmlspecialchars($groupBuilding, ENT_QUOTES, 'UTF-8') ?>">
+                  </div>
+                  <div class="col-md-3">
+                    <label class="form-label fw-bold small mb-1" for="importGroupAction<?= $gid ?>"><?= t('classrooms_import_mapping_action') ?></label>
+                    <select name="import_group_action[<?= $gid ?>]" id="importGroupAction<?= $gid ?>" class="form-select form-select-sm">
+                      <option value=""<?= $groupAction === '' ? ' selected' : '' ?>><?= t('classrooms_import_mapping_action_keep') ?></option>
+                      <?php foreach ($importActionOptions as $actionValue => $actionKey): ?>
+                        <option value="<?= $actionValue ?>"<?= $groupAction === $actionValue ? ' selected' : '' ?>><?= t($actionKey) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            <?php endforeach; ?>
+            <div class="form-check mt-3">
+              <input class="form-check-input" type="checkbox" name="import_mapping_remember" value="1"
+                     id="importMappingRemember"<?= $hasSavedMapping ? ' checked' : '' ?>>
+              <label class="form-check-label small" for="importMappingRemember"><?= t('classrooms_import_mapping_remember') ?></label>
+            </div>
+            <?php if ($hasSavedMapping): ?>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="import_mapping_clear" value="1" id="importMappingClear">
+              <label class="form-check-label small" for="importMappingClear"><?= t('classrooms_import_mapping_clear') ?></label>
+            </div>
+            <?php endif; ?>
+          </fieldset>
+        <?php endif; ?>
+        <?php if ($otherTypeRows !== []): ?>
+          <div class="alert alert-warning small mb-3" role="alert">
+            <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> <?= t('classrooms_import_other_type_title') ?></div>
+            <ul class="mb-0">
+              <?php foreach ($otherTypeRows as $row): ?>
+                <?php $existingOther = (array)$row['existing_other_type']; ?>
+                <li><?= t('classrooms_import_other_type_line', [
+                    'room' => htmlspecialchars(trim(
+                        (string)($row['effective_campus'] ?? $row['campus'] ?? '') . ' — '
+                        . (string)($row['effective_building'] ?? $row['building'] ?? '') . ' — '
+                        . (string)($row['name'] ?? ''), ' —'), ENT_QUOTES, 'UTF-8'),
+                    'file_type' => htmlspecialchars(Classroom::placeTypeLabel(
+                        (string)($row['parsed_place_type'] ?? $row['place_type'] ?? 'classroom')), ENT_QUOTES, 'UTF-8'),
+                    'existing_type' => htmlspecialchars(Classroom::placeTypeLabel(
+                        (string)($existingOther['place_type'] ?? 'classroom')), ENT_QUOTES, 'UTF-8'),
+                    'action' => t(($row['default_action'] ?? '') === 'skip'
+                        ? 'classrooms_import_other_type_skip'
+                        : 'classrooms_import_other_type_reclassify'),
+                ]) ?></li>
+              <?php endforeach; ?>
+            </ul>
+          </div>
+        <?php endif; ?>
+        <?php if ($duplicateRows !== []): ?>
+          <div class="alert alert-warning small mb-3" role="alert">
+            <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> <?= t('classrooms_import_duplicate_lab_title') ?></div>
+            <p class="mb-2"><?= t('classrooms_import_duplicate_lab_desc') ?></p>
+            <ul class="mb-2">
+              <?php foreach ($duplicateRows as $row): ?>
+                <?php $labLabels = array_map(static fn($lab) => trim(
+                    (string)($lab['campus'] ?? '') . ' — '
+                    . (string)($lab['building'] ?? '') . ' — '
+                    . (string)($lab['name'] ?? ''), ' —'),
+                    (array)$row['duplicate_labs']); ?>
+                <li><?= t('classrooms_import_duplicate_lab_line', [
+                    'room' => htmlspecialchars(trim(
+                        (string)($row['campus'] ?? '') . ' — '
+                        . (string)($row['building'] ?? '') . ' — '
+                        . (string)($row['name'] ?? ''), ' —'), ENT_QUOTES, 'UTF-8'),
+                    'lab' => htmlspecialchars(implode('، ', $labLabels), ENT_QUOTES, 'UTF-8'),
+                ]) ?></li>
+              <?php endforeach; ?>
+            </ul>
+            <p class="mb-0 fw-bold"><?= t('classrooms_import_duplicate_default_line', [
+                'count' => (int)($st['duplicate_skipped_rooms'] ?? count($duplicateRows)),
+                'items' => (int)($st['duplicate_skipped_items'] ?? 0),
+            ]) ?></p>
+          </div>
+        <?php endif; ?>
+        <?php if ($previewRows !== []): ?>
+          <details class="mb-3"<?= $duplicateRows !== [] ? ' open' : '' ?>>
+            <summary class="fw-bold small"><?= t('classrooms_import_rows_title', ['count' => count($previewRows)]) ?></summary>
+            <p class="small text-muted mt-2 mb-2"><?= t('classrooms_import_rows_hint') ?></p>
+            <?php if ($duplicateRows !== []): ?>
+              <div class="d-flex flex-wrap gap-2 align-items-end mb-2">
+                <div>
+                  <label class="form-label fw-bold small mb-1" for="importDuplicateGroupAction"><?= t('classrooms_import_duplicate_group_label') ?></label>
+                  <select id="importDuplicateGroupAction" class="form-select form-select-sm">
+                    <?php foreach ($importActionOptions as $actionValue => $actionKey): ?>
+                      <option value="<?= $actionValue ?>"<?= $actionValue === 'skip' ? ' selected' : '' ?>><?= t($actionKey) ?></option>
+                    <?php endforeach; ?>
+                  </select>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-warning" id="importDuplicateGroupApply">
+                  <?= t('classrooms_import_duplicate_group_apply') ?>
+                </button>
+              </div>
+            <?php endif; ?>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead><tr>
+                  <th><?= t('places_col_place') ?></th>
+                  <th><?= t('places_col_type') ?></th>
+                  <th><?= t('classrooms_import_row_matched_lab') ?></th>
+                  <th><?= t('classrooms_items') ?></th>
+                  <th><?= t('classrooms_import_row_action') ?></th>
+                </tr></thead>
+                <tbody>
+                  <?php foreach ($previewRows as $rowPos => $row): ?>
+                    <?php
+                      $rowIndex = isset($row['import_index']) ? (int)$row['import_index'] : $rowPos;
+                      $rowParsedType = Classroom::normalizePlaceType(
+                          (string)($row['parsed_place_type'] ?? $row['place_type'] ?? 'classroom'));
+                      $rowDefault = (string)($row['default_action'] ?? $rowParsedType);
+                      if (!isset($importActionOptions[$rowDefault])) $rowDefault = $rowParsedType;
+                      $rowLabel = trim((string)($row['effective_campus'] ?? $row['campus'] ?? '') . ' — '
+                          . (string)($row['effective_building'] ?? $row['building'] ?? '') . ' — '
+                          . (string)($row['name'] ?? ''), ' —');
+                      $matchedLabs = array_map(static fn($lab) => trim(
+                          (string)($lab['building'] ?? '') . ' — '
+                          . (string)($lab['name'] ?? ''), ' —'),
+                          (array)($row['duplicate_labs'] ?? []));
+                    ?>
+                    <tr<?= $matchedLabs !== [] ? ' class="table-warning"' : '' ?>>
+                      <td><?= htmlspecialchars($rowLabel, ENT_QUOTES, 'UTF-8') ?></td>
+                      <td><?= htmlspecialchars(Classroom::placeTypeLabel($rowParsedType), ENT_QUOTES, 'UTF-8') ?></td>
+                      <td><?= $matchedLabs !== []
+                          ? htmlspecialchars(implode('، ', $matchedLabs), ENT_QUOTES, 'UTF-8')
+                          : '<span class="text-muted">-</span>' ?></td>
+                      <td><?= count((array)($row['items'] ?? [])) ?></td>
+                      <td>
+                        <select name="import_action[<?= $rowIndex ?>]"
+                                class="form-select form-select-sm import-action-select"
+                                data-duplicate="<?= $matchedLabs !== [] ? '1' : '0' ?>"
+                                aria-label="<?= htmlspecialchars(t('classrooms_import_row_action') . ': ' . $rowLabel, ENT_QUOTES, 'UTF-8') ?>">
+                          <?php foreach ($importActionOptions as $actionValue => $actionKey): ?>
+                            <option value="<?= $actionValue ?>"<?= $rowDefault === $actionValue ? ' selected' : '' ?>><?= t($actionKey) ?></option>
+                          <?php endforeach; ?>
+                        </select>
+                      </td>
+                    </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <?php if ($duplicateRows !== []): ?>
+          <script>
+          document.getElementById('importDuplicateGroupApply')?.addEventListener('click', function () {
+            var group = document.getElementById('importDuplicateGroupAction');
+            if (!group) return;
+            document.querySelectorAll('.import-action-select[data-duplicate="1"]').forEach(function (select) {
+              select.value = group.value;
+            });
+          });
+          </script>
+          <?php endif; ?>
+        <?php endif; ?>
+        <div class="d-flex flex-wrap gap-2 align-items-end">
+          <?php if (!empty($preview['asfan'])): ?>
+            <?php
+              // المقر المكتشف/المقترح ينختار من نفسه، ولو غاب من
+              // قائمة مقرات الصفحة ينضاف خياراً مختاراً — ما يرجع
+              // «بدون مقر» وهو معروف (فيصلية = المقر الرئيسي طالبات)
+              $censusCampus = trim((string)($preview['asfan']['campus'] ?? ''));
+              if ($censusCampus === '') {
+                  foreach ($previewRows as $row) {
+                      if (!empty($row['census']) && trim((string)($row['campus'] ?? '')) !== '') {
+                          $censusCampus = trim((string)$row['campus']);
+                          break;
+                      }
+                  }
+              }
+            ?>
             <div>
               <label class="form-label fw-bold small mb-1" for="censusCampusSelect"><?= t('classrooms_import_campus_label') ?></label>
               <select name="census_campus" id="censusCampusSelect" class="form-select">
@@ -311,6 +571,9 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                 <?php endforeach; ?>
               </select>
               <div class="form-text"><?= t('classrooms_import_campus_hint') ?></div>
+              <?php if ($censusCampus !== '' && !in_array($censusCampus, $campuses, true)): ?>
+                <div class="form-text fw-bold"><?= t('classrooms_import_campus_new_hint') ?></div>
+              <?php endif; ?>
             </div>
             <div>
               <label class="form-label fw-bold small mb-1" for="censusCampusCustom"><?= t('classrooms_import_campus_custom') ?></label>
@@ -318,12 +581,31 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             </div>
           <?php endif; ?>
           <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> <?= t('classrooms_import_commit') ?></button>
-        </form>
-        <form method="POST" action="<?= url($base . '/import_clear') ?>">
-          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-          <button type="submit" class="btn btn-light border"><?= t('classrooms_cancel') ?></button>
-        </form>
-      </div>
+        </div>
+        <script>
+        // منتقي مقر الحصر العام يزامن مجموعات الحصر، فتغييره
+        // ما يضيع قدام مقر مجموعة معبّى مسبقاً
+        document.getElementById('censusCampusSelect')?.addEventListener('change', function () {
+          var value = this.value;
+          document.querySelectorAll('select[data-census-group="1"]').forEach(function (select) {
+            var exists = Array.from(select.options).some(function (option) {
+              return option.value === value;
+            });
+            if (!exists && value !== '') {
+              var option = document.createElement('option');
+              option.value = value;
+              option.textContent = value;
+              select.appendChild(option);
+            }
+            select.value = value;
+          });
+        });
+        </script>
+      </form>
+      <form method="POST" action="<?= url($base . '/import_clear') ?>" class="mt-2">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <button type="submit" class="btn btn-light border"><?= t('classrooms_cancel') ?></button>
+      </form>
     </div>
   <?php endif; ?>
 
