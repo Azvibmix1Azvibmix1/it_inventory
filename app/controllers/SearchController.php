@@ -543,18 +543,14 @@ class SearchController extends Controller
         $items = [];
         try {
             $kw = Database::likeContains($q);
-            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-            $scopeSql = '';
-            $scopeBinds = [];
-            if (is_array($allowedLocs) && $allowedLocs !== []) {
-                $placeholders = [];
-                foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
-                    $placeholders[] = ':rb_loc' . $i;
-                    $scopeBinds[':rb_loc' . $i] = $lid;
-                }
-                $scopeSql = " AND (location_id IS NULL OR location_id = 0 OR location_id IN ("
-                    . implode(',', $placeholders) . "))";
+            // نفس نطاق صفحة القطع الموحد، شاملاً مستودع/مكتب مبنى مصرح
+            if (!class_exists('SparePart') && defined('APPROOT')
+                && is_file(APPROOT . '/models/SparePart.php')) {
+                require_once APPROOT . '/models/SparePart.php';
             }
+            $scopeBinds = [];
+            $scopeSql = class_exists('SparePart')
+                ? SparePart::locationScopeSql($scopeBinds, 'rb_loc') : '';
             // عمودا التصنيف والمواصفات قد لا يكونان موجودين قبل أول
             // فتح لصفحة قطع الغيار (الترحيل هناك)، فنتحقق قبل استخدامهما.
             $this->db->query("SHOW COLUMNS FROM `spare_parts`");
