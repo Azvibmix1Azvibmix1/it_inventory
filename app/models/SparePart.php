@@ -1297,6 +1297,31 @@ public function getMovementsDetailed(int $sparePartId): array
     }
   }
 
+  /**
+   * روابط التوافق المؤكدة لفلتر القائمة، بدون إنشاء الجدول عند العرض.
+   * يرجع صفاً لكل ربط: القطعة + نوع الجهاز، والكنترولر يقصر العدّ
+   * والنتائج على قطع نطاق المستخدم.
+   */
+  public function getCompatLinksForFilter(): array
+  {
+    try {
+      if (!$this->tableExists('spare_part_compat')
+          || !$this->tableExists('device_specs')) {
+        return [];
+      }
+      $this->db->query("
+        SELECT c.part_id, c.spec_id, ds.name AS spec_name,
+               ds.brand AS spec_brand, ds.type AS spec_type
+        FROM spare_part_compat c
+        INNER JOIN device_specs ds ON ds.id = c.spec_id
+        ORDER BY ds.name ASC, c.part_id ASC
+      ");
+      return $this->db->resultSet() ?: [];
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
   /** كل أنواع الأجهزة للاختيار والاقتراحات، مع أعدادها */
   public function getDeviceSpecsForCompat(): array
   {

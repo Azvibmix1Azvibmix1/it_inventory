@@ -20,7 +20,9 @@ foreach ($spareLocationGroups as $spareGroup => $spareGroupLocations):
         <?= h((string)($spareLoc->picker_label
           ?? $spareLoc->name_ar
           ?? $spareLoc->name_en
-          ?? t('parts_location_fallback', ['id' => $spareLocId]))) ?>
+          ?? t('parts_location_fallback', ['id' => $spareLocId])))
+          . (isset($spareLoc->picker_count)
+            ? ' ' . t('parts_filter_count', ['count' => (int)$spareLoc->picker_count]) : '') ?>
       </option>
     <?php endforeach; ?>
   </optgroup>

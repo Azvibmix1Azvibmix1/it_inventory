@@ -527,6 +527,14 @@ class SparePartsController extends Controller
       $part->last_movement_at = (string)($movementStats[$pid]['last_movement_at'] ?? '');
       $part->last_delta       = $movementStats[$pid]['last_delta'] ?? null;
       $part->monthly_out      = (int)($movementStats[$pid]['monthly_out'] ?? 0);
+      $part->updated_ts = 0;
+      foreach ([$part->updated_at ?? '', $part->last_movement_at, $part->created_at ?? ''] as $candidate) {
+        $candidateTs = is_numeric($candidate) ? (int)$candidate : strtotime((string)$candidate);
+        if ($candidateTs && $candidateTs > $part->updated_ts) {
+          $part->updated_ts = $candidateTs;
+        }
+      }
+      $part->compat_spec_ids = [];
     }
 
     // إحصائيات وتنبيهات على كل قطع النطاق، مو على نتيجة الفلتر ولا الصفحة
@@ -553,13 +561,102 @@ class SparePartsController extends Controller
     $alertCount = count($alertParts);
     $alertParts = array_slice($alertParts, 0, 5);
 
+    // توافق أنواع الأجهزة: أسماء الأنواع بصلاحية أنواع الأجهزة،
+    // والعدّ والنتائج على قطع نطاق المستخدم بس.
+    $canCompatFilter = !function_exists('can') || can('device_types.view');
+    $compatOptionsById = [];
+    if ($canCompatFilter && method_exists($this->spareModel, 'getCompatLinksForFilter')) {
+      $partsById = [];
+      foreach ($allParts as $part) {
+        $partsById[(int)($part->id ?? 0)] = $part;
+      }
+      foreach ($this->spareModel->getCompatLinksForFilter() as $link) {
+        $partId = (int)($link->part_id ?? 0);
+        $specId = (int)($link->spec_id ?? 0);
+        if ($specId <= 0 || !isset($partsById[$partId])) {
+          continue;
+        }
+        $partsById[$partId]->compat_spec_ids[] = $specId;
+        if (!isset($compatOptionsById[$specId])) {
+          $labelParts = array_values(array_filter(array_map(
+            fn($v) => trim((string)$v),
+            [$link->spec_name ?? '', $link->spec_brand ?? '', $link->spec_type ?? '']
+          ), fn($v) => $v !== ''));
+          $compatOptionsById[$specId] = [
+            'id' => $specId,
+            'label' => $labelParts !== [] ? implode(' — ', array_unique($labelParts)) : ('#' . $specId),
+            'count' => 0,
+          ];
+        }
+        $compatOptionsById[$specId]['count']++;
+      }
+    }
+    $compatOptions = array_values($compatOptionsById);
+    usort($compatOptions, fn($a, $b) => strnatcasecmp((string)$a['label'], (string)$b['label']));
+
+    // عدّادات خيارات الفلاتر على كل قطع النطاق، قبل تطبيق الفلاتر
+    $categoryCounts = [];
+    $locationCounts = [];
+    $statusCounts = ['ok' => 0, 'low' => 0, 'out' => 0, 'attention' => 0];
+    foreach ($allParts as $part) {
+      $cat = (string)($part->category_key ?? 'other');
+      $categoryCounts[$cat] = ($categoryCounts[$cat] ?? 0) + 1;
+      $loc = (int)($part->location_id ?? 0);
+      if ($loc > 0) {
+        $locationCounts[$loc] = ($locationCounts[$loc] ?? 0) + 1;
+      }
+      $bucket = SparePart::stockBucket($part->quantity ?? 0, $part->min_quantity ?? 0);
+      if (isset($statusCounts[$bucket])) {
+        $statusCounts[$bucket]++;
+      }
+      if ($bucket !== 'ok') {
+        $statusCounts['attention']++;
+      }
+    }
+
     // فلاتر GET
     $q          = trim((string)($_GET['q'] ?? ''));
     $locationId = (int)($_GET['location_id'] ?? 0);   // 0 = الكل
-    $status     = trim((string)($_GET['status'] ?? '')); // '', 'ok', 'low', 'out'
+    $status     = trim((string)($_GET['status'] ?? '')); // '', 'ok', 'low', 'out', 'attention'
+    if (!in_array($status, ['', 'ok', 'low', 'out', 'attention'], true)) {
+      $status = '';
+    }
+    $category = class_exists('SparePart')
+      ? SparePart::normalizeCategory($_GET['category'] ?? '') : '';
+    $parseQtyBound = static function (string $key): ?int {
+      $raw = $_GET[$key] ?? '';
+      $raw = is_scalar($raw) ? trim((string)$raw) : '';
+      $raw = strtr($raw, [
+        '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+        '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+      ]);
+      return preg_match('/^\d{1,10}$/', $raw) === 1 ? (int)$raw : null;
+    };
+    $qtyMin = $parseQtyBound('qty_min');
+    $qtyMax = $parseQtyBound('qty_max');
+    if ($qtyMin !== null && $qtyMax !== null && $qtyMin > $qtyMax) {
+      [$qtyMin, $qtyMax] = [$qtyMax, $qtyMin];
+    }
+    $belowMin = (string)($_GET['below_min'] ?? '') === '1';
+    $parseDateBound = static function (string $key): string {
+      $raw = trim((string)($_GET[$key] ?? ''));
+      $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $raw);
+      return $dt && $dt->format('Y-m-d') === $raw ? $raw : '';
+    };
+    $updatedFrom = $parseDateBound('updated_from');
+    $updatedTo = $parseDateBound('updated_to');
+    if ($updatedFrom !== '' && $updatedTo !== '' && $updatedFrom > $updatedTo) {
+      [$updatedFrom, $updatedTo] = [$updatedTo, $updatedFrom];
+    }
+    $compatSpecId = $canCompatFilter ? (int)($_GET['compat_spec_id'] ?? 0) : 0;
+    if ($compatSpecId > 0 && !isset($compatOptionsById[$compatSpecId])) {
+      // نوع ما له قطع بالنطاق/انحذف: يبقى ظاهراً كفلتر نشط بصفر
+      // حتى يقدر المستخدم يشوفه ويمسحه، بدون كشف اسم غير مصرح.
+      $compatOptions[] = ['id' => $compatSpecId, 'label' => '#' . $compatSpecId, 'count' => 0];
+    }
 
     // فلترة
-    $parts = array_values(array_filter($allParts, function ($p) use ($q, $locationId, $status) {
+    $parts = array_values(array_filter($allParts, function ($p) use ($q, $locationId, $status, $category, $qtyMin, $qtyMax, $belowMin, $updatedFrom, $updatedTo, $compatSpecId) {
       $name = mb_strtolower((string)($p->name ?? ''));
       $pn   = mb_strtolower((string)($p->part_number ?? ''));
       $desc = mb_strtolower((string)($p->description ?? ''));
@@ -582,6 +679,29 @@ class SparePartsController extends Controller
 
       // فلتر الموقع
       if ($locationId > 0 && $loc !== $locationId) {
+        return false;
+      }
+
+      if ($category !== '' && (string)($p->category_key ?? 'other') !== $category) {
+        return false;
+      }
+      if ($qtyMin !== null && $qty < $qtyMin) {
+        return false;
+      }
+      if ($qtyMax !== null && $qty > $qtyMax) {
+        return false;
+      }
+      if ($belowMin && !($min > 0 && $qty < $min)) {
+        return false;
+      }
+      $updatedTs = (int)($p->updated_ts ?? 0);
+      if ($updatedFrom !== '' && ($updatedTs <= 0 || $updatedTs < strtotime($updatedFrom . ' 00:00:00'))) {
+        return false;
+      }
+      if ($updatedTo !== '' && ($updatedTs <= 0 || $updatedTs > strtotime($updatedTo . ' 23:59:59'))) {
+        return false;
+      }
+      if ($compatSpecId > 0 && !in_array($compatSpecId, (array)($p->compat_spec_ids ?? []), true)) {
         return false;
       }
 
@@ -617,6 +737,9 @@ class SparePartsController extends Controller
     // منتقي الفلتر: مستودعات ومكاتب بس، ورابط قديم بموقع غيرها
     // يظهر معلّماً ومختاراً حتى يقدر المستخدم يمسح الفلتر بوعي.
     $locations = $this->getScopedLocations($locationId > 0 ? $locationId : null);
+    foreach ($locations as $locOption) {
+      $locOption->picker_count = (int)($locationCounts[(int)($locOption->id ?? 0)] ?? 0);
+    }
     $sort      = trim((string)($_GET['sort'] ?? 'name')); // name, code, category, qty, min, location, status, updated
     $dir       = strtolower(trim((string)($_GET['dir'] ?? 'asc'))) === 'desc' ? 'desc' : 'asc';
 
@@ -640,15 +763,7 @@ class SparePartsController extends Controller
           $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
         }
       } elseif ($sort === 'updated') {
-        $updatedTs = static function ($part): int {
-          $latest = 0;
-          foreach ([$part->updated_at ?? '', $part->last_movement_at ?? '', $part->created_at ?? ''] as $candidate) {
-            $ts = is_numeric($candidate) ? (int)$candidate : strtotime((string)$candidate);
-            if ($ts && $ts > $latest) $latest = $ts;
-          }
-          return $latest;
-        };
-        $cmp = $updatedTs($a) <=> $updatedTs($b);
+        $cmp = ((int)($a->updated_ts ?? 0)) <=> ((int)($b->updated_ts ?? 0));
       } elseif ($sort === 'status') {
         $qa = (int)($a->quantity ?? 0);
         $ma = (int)($a->min_quantity ?? 0);
@@ -701,12 +816,26 @@ class SparePartsController extends Controller
       'alert_count'  => $alertCount,
       'pagination'   => $pagination,
       'filters'      => [
-        'q'           => $q,
-        'location_id' => $locationId,
-        'status'      => $status,
-        'sort'        => $sort,
-        'dir'         => $dir,
+        'q'              => $q,
+        'category'       => $category,
+        'location_id'    => $locationId,
+        'status'         => $status,
+        'qty_min'        => $qtyMin,
+        'qty_max'        => $qtyMax,
+        'below_min'      => $belowMin ? 1 : 0,
+        'updated_from'   => $updatedFrom,
+        'updated_to'     => $updatedTo,
+        'compat_spec_id' => $compatSpecId,
+        'sort'           => $sort,
+        'dir'            => $dir,
       ],
+      'filter_counts' => [
+        'total'      => count($allParts),
+        'categories' => $categoryCounts,
+        'statuses'   => $statusCounts,
+      ],
+      'compat_options' => $compatOptions,
+      'can_compat_filter' => $canCompatFilter,
       'locations'    => $locations,
     ];
 
