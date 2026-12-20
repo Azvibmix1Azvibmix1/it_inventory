@@ -68,6 +68,34 @@ function redirect($location)
   if (function_exists('cleanLegacyUrl')) {
     $location = cleanLegacyUrl((string) $location);
   }
+  // معاينة استيراد القاعات تُطلب بـ fetch: أي تحويل مبكر من
+  // الصلاحيات/الدخول/CSRF لازم يرجع JSON صريح، وإلا fetch يتبع
+  // Location ويحمّل صفحة HTML كاملة بصمت ثم يبقى المودال معلّقاً
+  // على نفس الصفحة (تغيير # بس ما يعيد التحميل).
+  if (($_SERVER['HTTP_X_IMPORT_PREVIEW'] ?? '') === 'fetch') {
+    $body = json_encode([
+      'ok' => true,
+      'redirect' => (string) $location,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($body === false) {
+      $body = '{"ok":true,"redirect":"/"}';
+    }
+    while (ob_get_level() > 0) {
+      if (!@ob_end_clean()) break;
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) {
+      session_write_close();
+    }
+    if (!headers_sent()) {
+      header('Content-Type: application/json; charset=UTF-8');
+      header('Cache-Control: no-store, no-cache, must-revalidate');
+      header('Content-Length: ' . strlen($body));
+      header('Connection: close');
+    }
+    echo $body;
+    @flush();
+    exit;
+  }
   header('Location: ' . $location);
   exit;
 }

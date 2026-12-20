@@ -672,6 +672,7 @@ $routes = [
   'classrooms/export_csv'    => [ClassroomsController::class, 'exportCsv'],
   'classrooms/export_excel'  => [ClassroomsController::class, 'exportExcel'],
   'classrooms/import_preview'=> [ClassroomsController::class, 'importPreview'],
+  'classrooms/import_preview_status'=> [ClassroomsController::class, 'importPreviewStatus'],
   'classrooms/import_commit' => [ClassroomsController::class, 'importCommit'],
   'classrooms/import_clear'  => [ClassroomsController::class, 'importClear'],
 
@@ -691,6 +692,7 @@ $routes = [
   'places/export_csv'    => [ClassroomsController::class, 'exportCsv'],
   'places/export_excel'  => [ClassroomsController::class, 'exportExcel'],
   'places/import_preview'=> [ClassroomsController::class, 'importPreview'],
+  'places/import_preview_status'=> [ClassroomsController::class, 'importPreviewStatus'],
   'places/import_commit' => [ClassroomsController::class, 'importCommit'],
   'places/import_clear'  => [ClassroomsController::class, 'importClear'],
   'places/qr_stickers'   => [ClassroomsController::class, 'qrStickers'],

@@ -934,11 +934,13 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
 <?php if ($canCreate): ?>
 <div class="modal fade" id="classroomsImportModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="<?= url($base . '/import_preview') ?>" enctype="multipart/form-data" class="modal-content" id="classroomsImportForm">
+    <form method="POST" action="<?= url($base . '/import_preview') ?>" enctype="multipart/form-data" class="modal-content" id="classroomsImportForm"
+          data-status-url="<?= htmlspecialchars(url($base . '/import_preview_status'), ENT_QUOTES, 'UTF-8') ?>"
+          data-preview-token="<?= htmlspecialchars((string)($preview['preview_token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
         <h5 class="modal-title"><?= t($isPlaces ? 'places_import_title' : 'classrooms_import_title') ?></h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('classrooms_close') ?>"></button>
+        <button type="button" class="btn-close classrooms-import-cancel" data-bs-dismiss="modal" aria-label="<?= t('classrooms_close') ?>"></button>
       </div>
       <div class="modal-body">
         <p class="small text-muted"><?= t($isPlaces ? 'places_import_desc' : 'classrooms_import_desc') ?></p>
@@ -946,23 +948,33 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
         <div id="classroomsImportStatus" class="alert alert-info small mt-3 mb-0" role="status" hidden></div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light border" data-bs-dismiss="modal"><?= t('classrooms_cancel') ?></button>
+        <button type="button" class="btn btn-light border classrooms-import-cancel" data-bs-dismiss="modal"><?= t('classrooms_cancel') ?></button>
         <button type="submit" class="btn btn-primary" id="classroomsImportSubmit"><i class="bi bi-search"></i> <?= t('classrooms_import_preview_btn') ?></button>
       </div>
     </form>
   </div>
 </div>
 <script>
-// معاينة الاستيراد بمهلة واضحة: التحميل يوقف برسالة بدل ما
-// يعلّق المتصفح للأبد لو السيرفر تأخر أو انقطع الاتصال
+// معاينة الاستيراد: رد JSON صريح + انتقال يجبر إعادة التحميل،
+// واسترداد بفحص حالة الجلسة لو تأخر الرد أو ضغط المستخدم إلغاء.
+// الرجوع لنفس الصفحة مع # بس ما يعيد التحميل، فكان المودال يبقى
+// «يحمّل» رغم أن المعاينة انحفظت، ولا تظهر إلا بإلغاء + تحديث.
 (function () {
   var form = document.getElementById('classroomsImportForm');
   if (!form || !window.fetch || !window.AbortController || !window.FormData) return;
   var button = document.getElementById('classroomsImportSubmit');
   var status = document.getElementById('classroomsImportStatus');
+  var modalEl = document.getElementById('classroomsImportModal');
   var originalButton = button ? button.innerHTML : '';
+  var initialToken = form.dataset.previewToken || '';
+  var statusUrl = form.dataset.statusUrl || '';
+  var loading = false;
+  var navigating = false;
+  var activeController = null;
+  var cancelled = false;
   var messages = {
     loading: <?= json_encode(t('classrooms_import_loading'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>,
+    checking: <?= json_encode(t('classrooms_import_checking'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>,
     timeout: <?= json_encode(t('classrooms_import_timeout'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>,
     error: <?= json_encode(t('classrooms_import_network_error'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>
   };
@@ -972,48 +984,177 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
     status.className = 'alert small mt-3 mb-0 ' + (isError ? 'alert-danger' : 'alert-info');
     status.textContent = text;
   }
+  function resetButton() {
+    loading = false;
+    activeController = null;
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = originalButton;
+    }
+  }
+  function closeModal() {
+    if (modalEl && window.bootstrap && bootstrap.Modal) {
+      bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
+  }
+  function navigate(target) {
+    if (navigating || !target) return;
+    navigating = true;
+    var url;
+    try {
+      url = new URL(target, window.location.href);
+    } catch (e) {
+      window.location.assign(target);
+      return;
+    }
+    // رابط نفس الصفحة لازم يختلف بالاستعلام أو نعيد التحميل
+    // صراحة؛ اختلاف # وحده انتقال داخل نفس المستند.
+    if (!url.searchParams.has('import_preview_ready')
+        && /\/(classrooms|places)(\/index)?$/.test(url.pathname)) {
+      url.searchParams.set('import_preview_ready', String(Date.now()));
+    }
+    closeModal();
+    if (url.pathname === window.location.pathname
+        && url.search === window.location.search) {
+      window.history.replaceState(null, '', url.toString());
+      window.location.reload();
+      return;
+    }
+    window.location.assign(url.toString());
+  }
+  function parseJson(text) {
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      var first = text.indexOf('{');
+      var last = text.lastIndexOf('}');
+      if (first !== -1 && last > first) {
+        try {
+          return JSON.parse(text.slice(first, last + 1));
+        } catch (ignored) {}
+      }
+    }
+    return null;
+  }
+  function checkPreviewOnce() {
+    if (!statusUrl) return Promise.resolve(null);
+    var controller = new AbortController();
+    var timer = window.setTimeout(function () { controller.abort(); }, 2500);
+    var separator = statusUrl.indexOf('?') === -1 ? '?' : '&';
+    return fetch(statusUrl + separator + '_=' + Date.now(), {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        'Accept': 'application/json',
+        'X-Import-Preview': 'status'
+      },
+      signal: controller.signal
+    }).then(function (response) {
+      window.clearTimeout(timer);
+      return response.text();
+    }).then(function (text) {
+      var data = parseJson(text);
+      if (!data || !data.ready || !data.preview_token) return null;
+      if (data.preview_token === initialToken) return null;
+      return data;
+    }).catch(function () {
+      window.clearTimeout(timer);
+      return null;
+    });
+  }
+  function recover(attempts) {
+    showStatus(messages.checking, false);
+    var remaining = attempts;
+    function attempt() {
+      return checkPreviewOnce().then(function (data) {
+        if (data && data.redirect) {
+          navigate(data.redirect);
+          return true;
+        }
+        remaining -= 1;
+        if (remaining <= 0) return false;
+        return new Promise(function (resolve) {
+          window.setTimeout(function () { resolve(attempt()); }, 700);
+        });
+      });
+    }
+    return attempt();
+  }
+  document.querySelectorAll('.classrooms-import-cancel').forEach(function (cancel) {
+    cancel.addEventListener('click', function (event) {
+      if (!loading) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelled = true;
+      if (activeController) activeController.abort();
+      closeModal();
+      recover(5).then(function (found) {
+        if (!found) resetButton();
+      });
+    }, true);
+  });
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (button && button.disabled) return;
+    if (loading || navigating) return;
+    loading = true;
+    cancelled = false;
     if (button) {
       button.disabled = true;
       button.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> ' + messages.loading;
     }
     showStatus(messages.loading, false);
     var controller = new AbortController();
+    activeController = controller;
     var timedOut = false;
     var timer = window.setTimeout(function () {
       timedOut = true;
       controller.abort();
-    }, 60000);
+    }, 20000);
     fetch(form.action, {
       method: 'POST',
       body: new FormData(form),
       credentials: 'same-origin',
-      headers: { 'X-Import-Preview': 'fetch' },
+      cache: 'no-store',
+      headers: {
+        'Accept': 'application/json',
+        'X-Import-Preview': 'fetch',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
       signal: controller.signal
     }).then(function (response) {
       window.clearTimeout(timer);
-      if (!response.ok) throw new Error('http_' + response.status);
-      var contentType = response.headers.get('content-type') || '';
-      if (contentType.indexOf('application/json') !== -1) {
-        return response.json().then(function (data) {
-          if (!data || !data.redirect) throw new Error('bad_redirect');
-          window.location.assign(data.redirect);
-        });
+      return response.text().then(function (text) {
+        return { response: response, text: text, data: parseJson(text) };
+      });
+    }).then(function (result) {
+      if (result.data && result.data.redirect) {
+        navigate(result.data.redirect);
+        return null;
       }
-      var target = response.url || form.action;
-      if (target.indexOf('#') === -1 && target.indexOf('import_preview') === -1) {
-        target += '#classrooms-import-preview';
-      }
-      window.location.assign(target);
+      // رد HTML يعني تحويلاً لم يصل JSON: لو المعاينة الجديدة
+      // جاهزة بالجلسة نروح لها، وإلا ننتقل لوجهة الرد نفسها
+      // (دخول/لوحة/صفحة برسالة) بإعادة تحميل حقيقية.
+      return recover(4).then(function (found) {
+        if (found) return;
+        var target = result.response.url || '';
+        if (target && target.indexOf('import_preview') === -1) {
+          navigate(target);
+          return;
+        }
+        throw new Error('bad_redirect');
+      });
     }).catch(function () {
       window.clearTimeout(timer);
-      if (button) {
-        button.disabled = false;
-        button.innerHTML = originalButton;
-      }
-      showStatus(timedOut ? messages.timeout : messages.error, true);
+      if (navigating) return;
+      // إلغاء المستخدم يعالجه زر الإلغاء نفسه بالفحص والانتقال.
+      if (cancelled || !loading) return;
+      recover(timedOut ? 8 : 4).then(function (found) {
+        if (found || navigating) return;
+        resetButton();
+        showStatus(timedOut ? messages.timeout : messages.error, true);
+      });
     });
   });
 })();

@@ -3032,6 +3032,7 @@ return [
     'classrooms_import_loading' => 'جاري قراءة الملف وبناء المعاينة…',
     'classrooms_import_timeout' => 'طوّلت المعاينة أكثر من اللازم فوقفنا التحميل. شيّك الاتصال وحاول مرة ثانية؛ إذا ظهرت المعاينة بعد التحديث فهي جاهزة.',
     'classrooms_import_network_error' => 'ما وصل طلب المعاينة للسيرفر. شيّك الاتصال وحاول مرة ثانية.',
+    'classrooms_import_checking' => 'نتأكد الحين هل المعاينة جاهزة…',
     'msg_classrooms_import_empty' => 'ما لقينا قاعات بالملف. شيّك إن فيه عمود «القاعة» وعمود «العنصر».',
     'msg_classrooms_import_no_preview' => 'ما فيه معاينة استيراد للحين، ارفع الملف أول.',
     'msg_classrooms_import_done' => 'تم استيراد {rooms} قاعة و{items} عنصر، تمام',
