@@ -161,6 +161,10 @@ $renderNode = function (int $id, int $depth = 0) use (
   $canAdd    = function_exists('canManageLocation') ? (bool)canManageLocation($id, 'add') : true;
   $canEdit   = function_exists('canManageLocation') ? (bool)canManageLocation($id, 'edit') : true;
   $canDelete = function_exists('canManageLocation') ? (bool)canManageLocation($id, 'delete') : true;
+  // عقدة مستودع/مكتب مربوطة بسجل مكان تنحذف معه، فتحتاج صلاحيته بعد
+  if ($canDelete && !empty($placeInfo[$id])) {
+    $canDelete = function_exists('can') && can('warehouses_offices.delete');
+  }
 
   $pad = min(56, $depth * 18);
   $counts = $countSub($id);
@@ -260,7 +264,7 @@ $renderNode = function (int $id, int $depth = 0) use (
 
         <?php if ($canDelete): ?>
           <form method="post" action="<?= h(buildUrl('locations/delete', ['id' => $id])) ?>" class="m-0 d-inline"
-                onsubmit="return confirm(<?= json_encode(t('locations_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
+                onsubmit="return confirm(<?= json_encode(t(!empty($placeInfo[$id]) ? 'places_delete_confirm' : 'locations_delete_confirm'), JSON_UNESCAPED_UNICODE) ?>);">
             <?= function_exists('csrf_field') ? csrf_field() : '' ?>
             <button class="icon-btn text-danger" type="submit" title="<?= t('locations_delete_action') ?>">
               <i class="bi bi-trash"></i>
