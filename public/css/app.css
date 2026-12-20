@@ -1023,13 +1023,7 @@ body.theme-dark .badgex.retired {
   flex: 0 0 auto;
 }
 
-.loc-toggle-btn i {
-  transition: transform 0.2s ease;
-}
-
-.loc-toggle-btn[aria-expanded="true"] i {
-  transform: rotate(180deg);
-}
+/* سهم شجرة المواقع: نفس قاعدة .tree-toggle الموحدة تحت */
 
 /* ===== Asset Forms, Type Cards & Location Picker (Light & Dark) ===== */
 .ltr-input {
@@ -2240,14 +2234,85 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
   #locationsTree .collapse { display: block !important; height: auto !important; }
 }
 
-/* شجرة القاعات والمعامل: مقر ← مبنى قابل للطي ← قاعاته/معامله */
-.classroom-building-group + .classroom-building-group { border-top: 1px solid var(--border, #e5e7eb); }
-.classroom-building-head { padding: 12px 16px; background: var(--surface-sub, rgba(127,127,127,.06)); }
-.classroom-group-toggle { min-height: 40px; text-align: start; overflow-wrap: anywhere; }
-.classroom-group-chevron { display: inline-block; transition: transform .18s ease; }
-.classroom-group-toggle[aria-expanded="false"] .classroom-group-chevron { transform: rotate(-90deg); }
+/* ===== شجرة موحدة: المواقع والقاعات والمعامل =====
+   مقر (بطاقة) ← مبنى (بطاقة داخلية) ← قاعاته/معامله/تابعيه.
+   نفس الرأس والأيقونة والشارات والسهم والمسافات بالصفحات الثلاث. */
+.tree-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px; margin-bottom: 12px;
+}
+.tree-campus { border-radius: 18px; overflow: hidden; }
+.tree-campus-head,
+.tree-node-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.tree-campus-head {
+  padding: 12px 14px;
+  background: var(--surface-sub);
+  border-bottom: 1px solid var(--border);
+}
+.tree-toggle-btn {
+  display: flex; align-items: center; gap: 10px;
+  flex: 1 1 auto; min-width: 0; min-height: 44px; text-align: start;
+}
+.tree-icon-box {
+  width: 40px; height: 40px; border-radius: 12px; flex: 0 0 auto;
+  border: 1px solid var(--border); background: var(--card);
+  display: grid; place-items: center; font-size: 1.05rem;
+}
+.tree-icon-box-sm { width: 36px; height: 36px; border-radius: 10px; font-size: 1rem; }
+.tree-name { font-weight: 800; font-size: 1.05rem; overflow-wrap: anywhere; }
+.tree-building-head .tree-name,
+.tree-node-building .tree-name { font-size: 1rem; }
+.tree-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tree-actions { display: flex; align-items: center; gap: 4px; }
+.tree-chevron, .tree-toggle i { display: inline-block; transition: transform .18s ease; flex: 0 0 auto; }
+.classroom-group-toggle[aria-expanded="false"] .tree-chevron,
+.tree-toggle[aria-expanded="false"] i { transform: rotate(-90deg); }
+[dir="ltr"] .classroom-group-toggle[aria-expanded="false"] .tree-chevron,
+[dir="ltr"] .tree-toggle[aria-expanded="false"] i { transform: rotate(90deg); }
+.classroom-group-toggle { min-height: 44px; text-align: start; overflow-wrap: anywhere; }
+.tree-body { padding: 12px; background: var(--card); }
+.tree-building {
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  transition: border-color .15s ease;
+}
+.tree-building:hover { border-color: var(--border-strong); }
+.tree-building:last-child { margin-bottom: 0; }
+.tree-building-head {
+  display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px; padding: 10px 12px;
+}
+.tree-building-body { border-top: 1px dashed var(--border); background: var(--card); }
+.tree-child-wrap .table { margin-bottom: 0; }
+.tree-child-name { overflow-wrap: anywhere; }
+.tree-child-name i { margin-inline-end: 4px; }
+.tree-node.tree-level-0 { border-color: var(--border-strong); }
+.tree-node.tree-level-0 > .tree-node-head .tree-name { font-size: 1.05rem; }
+.tree-children .tree-node:last-child { margin-bottom: 0; }
+@media screen and (max-width: 767px) {
+  .tree-campus-head { padding: 10px 12px; }
+  .tree-body { padding: 8px; }
+  .tree-building { border-radius: 12px; }
+  .tree-building-head { padding: 8px 10px; }
+  .tree-icon-box { width: 36px; height: 36px; border-radius: 10px; }
+  .tree-name { font-size: 1rem; }
+  .tree-badges { width: 100%; }
+  .tree-campus-head .tree-badges,
+  .tree-building-head .tree-badges { padding-inline-start: 46px; }
+}
 @media print {
-  .classroom-group-body { display: block !important; height: auto !important; }
+  .classroom-group-body, .tree-body, .tree-building-body {
+    display: block !important; height: auto !important;
+  }
+  .tree-campus, .tree-building { box-shadow: none !important; break-inside: auto; }
+  .tree-campus-head, .tree-building-head { break-after: avoid; }
+  .tree-chevron { display: none !important; }
 }
 @media print {
   .classroom-cards { display: none !important; }
