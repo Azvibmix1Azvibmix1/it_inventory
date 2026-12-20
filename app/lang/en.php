@@ -3032,6 +3032,7 @@ return [
     'classrooms_import_loading' => 'Reading the file and building the preview…',
     'classrooms_import_timeout' => 'The preview took too long, so loading was stopped. Check the connection and try again; if the preview appears after refreshing, it is ready.',
     'classrooms_import_network_error' => 'The preview request did not reach the server. Check the connection and try again.',
+    'classrooms_import_checking' => 'Checking whether the preview is ready…',
     'msg_classrooms_import_empty' => 'No classrooms found in the file. Check the “Classroom” and “Item” columns.',
     'msg_classrooms_import_no_preview' => 'No import preview. Upload the file first.',
     'msg_classrooms_import_done' => 'Imported {rooms} classrooms and {items} items successfully',

@@ -670,7 +670,12 @@ class ClassroomsController extends Controller
         // فتح الصفحة لا يزامن كل المقرات إلا بإذن صيانة شجرة
         // المباني (تعديل+حذف مواقع ونطاق غير مقيد)؛ صلاحية إنشاء
         // قاعة وحدها أو النطاق المحدود لا يكفيان للدمج والحذف.
-        if (class_exists('Location') && Location::canMaintainBuildingTree()) {
+        // هبوط معاينة الاستيراد ما يحتاج مزامنة شجرة كل الأماكن:
+        // syncAllLocations تمر على كل قاعة/مكان باستعلامات كثيرة،
+        // فتأخّر فتح المعاينة نفسها. الحفظ يزامن ما ينشئه/يعدّله،
+        // والمزامنة الكاملة تبقى بفتح الصفحة العادي.
+        if (!isset($_GET['import_preview_ready'])
+            && class_exists('Location') && Location::canMaintainBuildingTree()) {
             $this->roomModel->syncAllLocations();
         }
         $q         = trim((string)($_GET['q'] ?? ''));
@@ -2214,15 +2219,111 @@ class ClassroomsController extends Controller
         return count($candidates) === 1 ? $candidates[0] : $campus;
     }
 
-    /** تحويل معاينة الاستيراد: fetch ياخذ الرابط JSON بلا تحميل الصفحة مرتين */
+    /**
+     * تحويل معاينة الاستيراد: fetch ياخذ الرابط JSON بلا تحميل
+     * الصفحة مرتين. الرابط يحمل import_preview_ready=<رمز> قبل
+     * #، لأن الرجوع لنفس الصفحة مع # بس تغيير جزء عنوان عند
+     * المتصفح: لا يعيد التحميل، فيبقى المودال «يحمّل» والمعاينة
+     * المحفوظة بالجلسة ما تظهر إلا بإلغاء + تحديث يدوي.
+     */
     private function importPreviewRedirect(string $target): void
     {
+        $preview = $_SESSION[$this->importPreviewKey()] ?? null;
+        $token = is_array($preview)
+            ? trim((string)($preview['preview_token'] ?? '')) : '';
+        if ($token === '') {
+            $token = bin2hex(random_bytes(8));
+        }
+        $fragment = '';
+        $hashPos = strpos($target, '#');
+        if ($hashPos !== false) {
+            $fragment = substr($target, $hashPos);
+            $target = substr($target, 0, $hashPos);
+        }
+        if (!str_contains($target, 'import_preview_ready=')) {
+            $target .= (str_contains($target, '?') ? '&' : '?')
+                . 'import_preview_ready=' . rawurlencode($token);
+        }
+        $target .= $fragment;
+
         if (($_SERVER['HTTP_X_IMPORT_PREVIEW'] ?? '') === 'fetch') {
-            header('Content-Type: application/json; charset=UTF-8');
-            echo json_encode(['redirect' => $target], JSON_UNESCAPED_UNICODE);
+            $body = json_encode([
+                'ok' => true,
+                'redirect' => $target,
+                'preview_ready' => is_array($preview)
+                    && !empty($preview['parsed']),
+                'preview_token' => $token,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($body === false) {
+                $body = '{"ok":true,"redirect":'
+                    . json_encode($target) . '}';
+            }
+            // نظّف أي إخراج سابق، واكتب الجلسة وحرّر قفلها قبل
+            // الرد، وصرّح بطول الجسم وإغلاق الاتصال: رد JSON صغير
+            // بدون طول كان ممكن يبقى معلّقاً عند العميل رغم أن
+            // المعاينة انحفظت بالجلسة أصلاً.
+            while (ob_get_level() > 0) {
+                if (!@ob_end_clean()) break;
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            if (!headers_sent()) {
+                header('Content-Type: application/json; charset=UTF-8');
+                header('Cache-Control: no-store, no-cache, must-revalidate');
+                header('Content-Length: ' . strlen($body));
+                header('Connection: close');
+            }
+            echo $body;
+            @flush();
             exit;
         }
         redirect($target);
+    }
+
+    /**
+     * حالة معاينة الاستيراد للاسترداد عند إلغاء/مهلة fetch:
+     * العميل يسأل هل انبنت معاينة جديدة (رمز مختلف عن اللي
+     * كان بالصفحة) فينتقل لها بدل ما يعلّق أو يطلب رفعاً ثانياً.
+     */
+    public function importPreviewStatus()
+    {
+        $preview = $_SESSION[$this->importPreviewKey()] ?? null;
+        $ready = is_array($preview) && !empty($preview['parsed']);
+        $token = $ready
+            ? trim((string)($preview['preview_token'] ?? '')) : '';
+        $target = url($this->routeBase() . '/index')
+            . '?import_preview_ready='
+            . rawurlencode($token !== '' ? $token : bin2hex(random_bytes(8)))
+            . '#classrooms-import-preview';
+        $body = json_encode([
+            'ok' => true,
+            'ready' => $ready,
+            'preview_token' => $token,
+            'file_name' => $ready
+                ? (string)($preview['file_name'] ?? '') : '',
+            'built_at' => $ready
+                ? (int)($preview['built_at'] ?? 0) : 0,
+            'redirect' => $target,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($body === false) {
+            $body = '{"ok":true,"ready":false}';
+        }
+        while (ob_get_level() > 0) {
+            if (!@ob_end_clean()) break;
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: no-store, no-cache, must-revalidate');
+            header('Content-Length: ' . strlen($body));
+            header('Connection: close');
+        }
+        echo $body;
+        @flush();
+        exit;
     }
 
     public function importPreview()
@@ -2747,6 +2848,8 @@ class ClassroomsController extends Controller
         }
 
         $_SESSION[$this->importPreviewKey()] = [
+            'preview_token' => bin2hex(random_bytes(8)),
+            'built_at' => time(),
             'file_name' => $fileName,
             'parsed'    => $parsed,
             'sheets'    => $sheetStats,
