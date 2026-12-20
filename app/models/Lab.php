@@ -290,7 +290,10 @@ class Lab
     }
 
     /**
-     * مزامنة معمل واحد مع المواقع: موقع فرعي نوع Lab تحت مقره.
+     * مزامنة معمل واحد مع المواقع: مقر ← مبنى ← معمل.
+     * المبنى يُستخرج من بادئة اسم المعمل («مبنى 3 - معمل 101»)
+     * لأن جدول المعامل ما فيه حقل مبنى. عقدة المعمل تبقى
+     * بمعرفها ومراجعها وتنتقل تحت مبناها باسم نظيف.
      * يعيد معرف الموقع المرتبط أو null عند تعذر المزامنة.
      */
     public function syncLocation(int $labId): ?int
@@ -300,20 +303,32 @@ class Lab
             $this->db->bind(':id', $labId);
             $lab = $this->db->single();
             if (!$lab) return null;
-            $parentId = $this->ensureCampusLocation((string)($lab->campus ?? ''));
-            $name = trim((string)$lab->name);
+            $campusId = $this->ensureCampusLocation((string)($lab->campus ?? ''));
+            $fullName = trim((string)$lab->name);
+            $building = '';
+            $name = $fullName;
+            if (class_exists('Location')) {
+                [$building, $name] = Location::parseBuildingPrefix($fullName);
+            }
+            $parentId = ($building !== '' && class_exists('Location'))
+                ? (new Location())->ensureBuildingLocation($campusId, $building)
+                : $campusId;
 
             $loc = $this->locationRow((int)($lab->location_id ?? 0));
             if (!$loc) {
-                // مطابقة بديلة: نفس الأب ونفس الاسم ونوع Lab
-                $this->db->query("SELECT * FROM locations
-                                  WHERE TRIM(name_ar) = :n AND type = 'Lab'
-                                    AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
-                                  ORDER BY id ASC LIMIT 1");
-                $this->db->bind(':n', $name);
-                $this->db->bind(':p1', $parentId);
-                $this->db->bind(':p2', $parentId);
-                $loc = $this->db->single() ?: null;
+                // مطابقة بديلة: الاسم النظيف تحت المبنى، أو الاسم
+                // القديم الكامل تحت المقر (قبل شجرة المباني)
+                foreach ([[$name, $parentId], [$fullName, $campusId], [$fullName, $parentId], [$name, $campusId]] as [$tryName, $tryParent]) {
+                    $this->db->query("SELECT * FROM locations
+                                      WHERE TRIM(name_ar) = :n AND type = 'Lab'
+                                        AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
+                                      ORDER BY id ASC LIMIT 1");
+                    $this->db->bind(':n', $tryName);
+                    $this->db->bind(':p1', $tryParent);
+                    $this->db->bind(':p2', $tryParent);
+                    $loc = $this->db->single() ?: null;
+                    if ($loc) break;
+                }
             }
             if ($loc) {
                 $locId = (int)$loc->id;

@@ -434,9 +434,9 @@ class Classroom
     }
 
     /**
-     * مزامنة قاعة واحدة مع المواقع: موقع فرعي نوع Classroom تحت مقرها.
-     * اسم الموقع = المبنى - القاعة إن وُجد مبنى، حتى لا تتصادم قاعات
-     * بنفس الرقم في مبانٍ مختلفة تحت نفس المقر.
+     * مزامنة قاعة واحدة مع المواقع: مقر ← مبنى ← قاعة.
+     * عقدة القاعة نفسها تبقى بمعرفها ومراجعها، بس تنتقل تحت
+     * مبناها ويصير اسمها نظيفاً بدون بادئة المبنى.
      */
     public function syncLocation(int $classroomId): ?int
     {
@@ -445,21 +445,42 @@ class Classroom
             $this->db->bind(':id', $classroomId);
             $room = $this->db->single();
             if (!$room) return null;
-            $parentId = $this->ensureCampusLocation((string)($room->campus ?? ''));
+            $campusId = $this->ensureCampusLocation((string)($room->campus ?? ''));
             $building = trim((string)($room->building ?? ''));
             $name = trim((string)$room->name);
-            $locName = $building !== '' ? $building . ' - ' . $name : $name;
+            if ($building === '' && class_exists('Location')) {
+                [$parsedBuilding, $parsedName] = Location::parseBuildingPrefix($name);
+                if ($parsedBuilding !== '') {
+                    $building = $parsedBuilding;
+                    $name = $parsedName;
+                }
+            } elseif ($building !== '' && class_exists('Location')) {
+                // اسم قاعة يحمل بادئة مبناها أصلاً: نظّفه حتى ما يتكرر
+                [$parsedBuilding, $parsedName] = Location::parseBuildingPrefix($name);
+                if ($parsedBuilding !== ''
+                    && Location::buildingKey($parsedBuilding) === Location::buildingKey($building)) {
+                    $name = $parsedName;
+                }
+            }
+            $parentId = ($building !== '' && class_exists('Location'))
+                ? (new Location())->ensureBuildingLocation($campusId, $building)
+                : $campusId;
+            $locName = $name;
+            $legacyName = $building !== '' ? $building . ' - ' . $name : $name;
 
             $loc = $this->locationRow((int)($room->location_id ?? 0));
             if (!$loc) {
-                $this->db->query("SELECT * FROM locations
-                                  WHERE TRIM(name_ar) = :n AND type = 'Classroom'
-                                    AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
-                                  ORDER BY id ASC LIMIT 1");
-                $this->db->bind(':n', $locName);
-                $this->db->bind(':p1', $parentId);
-                $this->db->bind(':p2', $parentId);
-                $loc = $this->db->single() ?: null;
+                foreach ([[$locName, $parentId], [$legacyName, $campusId], [$legacyName, $parentId], [$locName, $campusId]] as [$tryName, $tryParent]) {
+                    $this->db->query("SELECT * FROM locations
+                                      WHERE TRIM(name_ar) = :n AND type = 'Classroom'
+                                        AND ((parent_id IS NULL AND :p1 IS NULL) OR parent_id = :p2)
+                                      ORDER BY id ASC LIMIT 1");
+                    $this->db->bind(':n', $tryName);
+                    $this->db->bind(':p1', $tryParent);
+                    $this->db->bind(':p2', $tryParent);
+                    $loc = $this->db->single() ?: null;
+                    if ($loc) break;
+                }
             }
             if ($loc) {
                 $locId = (int)$loc->id;

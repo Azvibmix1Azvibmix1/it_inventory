@@ -164,13 +164,36 @@ class LabsController extends Controller
         $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
         foreach ($labs as $lab) {
             $c = trim((string)($lab->campus ?? '')) !== '' ? (string)$lab->campus : t('labs_no_campus');
+            // شجرة العرض: مقر ← مبنى (من بادئة اسم المعمل) ← معامله
+            $building = '';
+            $lab->display_name = trim((string)$lab->name);
+            if (class_exists('Location')) {
+                [$building, $cleanName] = Location::parseBuildingPrefix((string)$lab->name);
+                if ($building !== '') $lab->display_name = $cleanName;
+            }
+            $lab->building_name = $building !== '' ? $building : t('labs_no_building');
             $byCampus[$c]['labs'][] = $lab;
             $byCampus[$c]['devices']  = ($byCampus[$c]['devices'] ?? 0) + (int)$lab->devices_total;
             $byCampus[$c]['monitors'] = ($byCampus[$c]['monitors'] ?? 0) + (int)$lab->monitors_total;
+            $byCampus[$c]['buildings'][$lab->building_name]['labs'][] = $lab;
+            $byCampus[$c]['buildings'][$lab->building_name]['devices'] =
+                ($byCampus[$c]['buildings'][$lab->building_name]['devices'] ?? 0) + (int)$lab->devices_total;
+            $byCampus[$c]['buildings'][$lab->building_name]['monitors'] =
+                ($byCampus[$c]['buildings'][$lab->building_name]['monitors'] ?? 0) + (int)$lab->monitors_total;
             $totals['labs']++;
             $totals['devices']  += (int)$lab->devices_total;
             $totals['monitors'] += (int)$lab->monitors_total;
             $totals['groups']   += (int)$lab->groups_count;
+        }
+        foreach ($byCampus as $c => $block) {
+            $buildings = $block['buildings'] ?? [];
+            uksort($buildings, function ($a, $b) {
+                $noBuilding = t('labs_no_building');
+                if ($a === $noBuilding) return 1;
+                if ($b === $noBuilding) return -1;
+                return strnatcasecmp((string)$a, (string)$b);
+            });
+            $byCampus[$c]['buildings'] = $buildings;
         }
 
         // مجموعات المعامل المعروضة بس، باستعلام واحد، لتفاصيل التوسيع بنفس الصفحة
@@ -205,13 +228,36 @@ class LabsController extends Controller
         $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
         foreach ($labs as $lab) {
             $c = trim((string)($lab->campus ?? '')) !== '' ? (string)$lab->campus : t('labs_no_campus');
+            // شجرة العرض: مقر ← مبنى (من بادئة اسم المعمل) ← معامله
+            $building = '';
+            $lab->display_name = trim((string)$lab->name);
+            if (class_exists('Location')) {
+                [$building, $cleanName] = Location::parseBuildingPrefix((string)$lab->name);
+                if ($building !== '') $lab->display_name = $cleanName;
+            }
+            $lab->building_name = $building !== '' ? $building : t('labs_no_building');
             $byCampus[$c]['labs'][] = $lab;
             $byCampus[$c]['devices']  = ($byCampus[$c]['devices'] ?? 0) + (int)$lab->devices_total;
             $byCampus[$c]['monitors'] = ($byCampus[$c]['monitors'] ?? 0) + (int)$lab->monitors_total;
+            $byCampus[$c]['buildings'][$lab->building_name]['labs'][] = $lab;
+            $byCampus[$c]['buildings'][$lab->building_name]['devices'] =
+                ($byCampus[$c]['buildings'][$lab->building_name]['devices'] ?? 0) + (int)$lab->devices_total;
+            $byCampus[$c]['buildings'][$lab->building_name]['monitors'] =
+                ($byCampus[$c]['buildings'][$lab->building_name]['monitors'] ?? 0) + (int)$lab->monitors_total;
             $totals['labs']++;
             $totals['devices']  += (int)$lab->devices_total;
             $totals['monitors'] += (int)$lab->monitors_total;
             $totals['groups']   += (int)$lab->groups_count;
+        }
+        foreach ($byCampus as $c => $block) {
+            $buildings = $block['buildings'] ?? [];
+            uksort($buildings, function ($a, $b) {
+                $noBuilding = t('labs_no_building');
+                if ($a === $noBuilding) return 1;
+                if ($b === $noBuilding) return -1;
+                return strnatcasecmp((string)$a, (string)$b);
+            });
+            $byCampus[$c]['buildings'] = $buildings;
         }
 
         $this->view('labs/print', [

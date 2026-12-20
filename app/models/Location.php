@@ -269,6 +269,156 @@ public function getSpareStocksByLocation($locationId)
 
 
 
+
+  // ============================================================
+  // شجرة المباني: مقر ← مبنى ← قاعة/معمل
+  // اسم المبنى يجي بصيغ مختلفة (BLD-19 / مبنى 19 / 19 / مباني A2-11)
+  // فنوحّده هنا مرة وحدة، والقاعات والمعامل والمواقع كلها تستخدمه.
+  // ============================================================
+
+  /** توحيد اسم مبنى لعرض واحد ثابت */
+  public static function normalizeBuildingName(string $building): string
+  {
+    $b = trim(preg_replace('/\s+/u', ' ', $building) ?? $building);
+    if ($b === '') return '';
+    $b = strtr($b, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+    if (preg_match('/^(?:bld|building|bldg)[\s\-_]*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)$/iu', $b, $m)) {
+      return 'مبنى ' . strtoupper($m[1]);
+    }
+    if (preg_match('/^مبان[يى]\s+(.+)$/u', $b, $m)) {
+      return 'مبنى ' . trim($m[1]);
+    }
+    if (preg_match('/^مبن[يى]\s*[-]?\s*(.+)$/u', $b, $m)) {
+      return 'مبنى ' . trim($m[1]);
+    }
+    if (preg_match('/^\d+(?:\.0+)?$/', $b)) {
+      return 'مبنى ' . (int)$b;
+    }
+    return $b;
+  }
+
+  /** مفتاح مطابقة مبنى: الصيغ المختلفة لنفس المبنى تعطي نفس المفتاح */
+  public static function buildingKey(string $building): string
+  {
+    return self::normalizeMergeName(self::normalizeBuildingName($building));
+  }
+
+  /**
+   * فصل بادئة المبنى من اسم معمل/قاعة: «مبنى 3 - معمل 101» و
+   * «BLD-19 - قاعة 1» و«مباني A2-11 - قاعة 001».
+   * ترجع [اسم المبنى الموحد، بقية الاسم] أو ['', الاسم كما هو].
+   */
+  public static function parseBuildingPrefix(string $name): array
+  {
+    $name = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+    if ($name === '') return ['', ''];
+    $patterns = [
+      '/^(مبان[يى]\s+[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*[-–—:]\s*(.+)$/u',
+      '/^(مبن[يى]\s*[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*[-–—:]\s*(.+)$/u',
+      '/^((?:bld|building|bldg)[\s\-_]*[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*[-–—:]\s*(.+)$/iu',
+      // مبنى باسم عربي: «مبنى التصاميم والفنون - معمل 1» (فاصل بمسافات)
+      '/^(مبان[يى]\s+.+?)\s+[-–—]\s+(.+)$/u',
+      '/^(مبن[يى]\s+.+?)\s+[-–—]\s+(.+)$/u',
+    ];
+    foreach ($patterns as $pattern) {
+      if (preg_match($pattern, $name, $m)) {
+        $rest = trim($m[2]);
+        if ($rest !== '') {
+          return [self::normalizeBuildingName(trim($m[1])), $rest];
+        }
+      }
+    }
+    return ['', $name];
+  }
+
+  private static array $buildingCache = [];
+
+  /**
+   * عقدة مبنى تحت مقر: يعيد استخدام الموجودة بنفس المفتاح
+   * (BLD-19 = مبنى 19) أو ينشئها بنوع Building. المكررات
+   * الباقية تندمج بالعقدة المعتمدة مع حفظ صلاحياتها ومراجعها.
+   */
+  public function ensureBuildingLocation(?int $campusId, string $building): ?int
+  {
+    $name = self::normalizeBuildingName($building);
+    if ($campusId === null || $campusId <= 0 || $name === '') return $campusId;
+    $cacheKey = $campusId . '|' . self::buildingKey($name);
+    if (isset(self::$buildingCache[$cacheKey])) {
+      return self::$buildingCache[$cacheKey];
+    }
+    try {
+      $this->db->query("SELECT * FROM locations WHERE parent_id = :p ORDER BY id ASC");
+      $this->db->bind(':p', $campusId);
+      $matches = [];
+      foreach ($this->db->resultSet() ?: [] as $row) {
+        if (in_array((string)($row->type ?? ''), ['Classroom', 'Lab', 'College'], true)) continue;
+        if (self::buildingKey((string)($row->name_ar ?? '')) === self::buildingKey($name)) {
+          $matches[] = $row;
+        }
+      }
+      if ($matches === []) {
+        $this->db->query("INSERT INTO locations (name_ar, name_en, type, parent_id)
+                          VALUES (:n, '', 'Building', :p)");
+        $this->db->bind(':n', $name);
+        $this->db->bind(':p', $campusId);
+        $this->db->execute();
+        return self::$buildingCache[$cacheKey] = (int)$this->db->lastInsertId();
+      }
+      // المعتمدة: الاسم الموحد بالضبط أولاً، ثم الأقدم
+      usort($matches, function ($a, $b) use ($name) {
+        $score = fn($r) => [trim((string)$r->name_ar) === $name ? 0 : 1,
+                             (string)($r->type ?? '') === 'Building' ? 0 : 1,
+                             (int)$r->id];
+        return $score($a) <=> $score($b);
+      });
+      $keep = $matches[0];
+      $keepId = (int)$keep->id;
+      if (trim((string)$keep->name_ar) !== $name || (string)($keep->type ?? '') !== 'Building') {
+        $this->db->query("UPDATE locations SET name_ar = :n, type = 'Building' WHERE id = :id");
+        $this->db->bind(':n', $name);
+        $this->db->bind(':id', $keepId);
+        $this->db->execute();
+      }
+      foreach (array_slice($matches, 1) as $dup) {
+        $this->absorbDuplicateBuilding((int)$dup->id, $keepId);
+      }
+      return self::$buildingCache[$cacheKey] = $keepId;
+    } catch (Throwable $e) {
+      error_log('[Location::ensureBuildingLocation] ' . $e->getMessage());
+      return $campusId;
+    }
+  }
+
+  /**
+   * دمج عقدة مبنى مكررة بالمعتمدة: أبناؤها يتنقلون (إعادة أبوة بس،
+   * معرفاتهم ومراجعهم ثابتة)، صلاحياتها ونطاقاتها ومراجعها تنتقل،
+   * ثم تنحذف. أي تعارض يلغي الدمج كامل ويخلي المكررة مثل ما هي.
+   */
+  private function absorbDuplicateBuilding(int $dupId, int $keepId): void
+  {
+    if ($dupId <= 0 || $keepId <= 0 || $dupId === $keepId) return;
+    $pdo = $this->db->getConnection();
+    $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+    try {
+      if ($ownTx) $this->db->beginTransaction();
+      $this->db->query("UPDATE locations SET parent_id = :keep WHERE parent_id = :dup");
+      $this->db->bind(':keep', $keepId);
+      $this->db->bind(':dup', $dupId);
+      $this->db->execute();
+      $this->mergeLocationPermissions($dupId, $keepId);
+      $this->mergeGenericLocationRefs($dupId, $keepId);
+      $this->db->query("DELETE FROM locations WHERE id = :id");
+      $this->db->bind(':id', $dupId);
+      $this->db->execute();
+      if ($ownTx) $this->db->commit();
+    } catch (Throwable $e) {
+      if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+        try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+      }
+      error_log('[Location::absorbDuplicateBuilding] ' . $e->getMessage());
+    }
+  }
+
   // ============================================================
   // دمج موقعين: نقل الشجرة والمراجع، ودمج الأبناء بنفس الاسم
   // ============================================================

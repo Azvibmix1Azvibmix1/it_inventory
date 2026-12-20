@@ -2232,7 +2232,15 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
 /* بطاقات القاعات: للجوال فقط، والجدول للشاشات الكبيرة */
 .classroom-cards { display: none; }
 
-/* شجرة القاعات: مقر ← مبنى قابل للطي ← قاعاته */
+/* شجرة المواقع: عقدة المبنى أوضح من القاعة/المعمل تحتها */
+.loc-node-building { border-color: var(--border-strong); }
+.loc-node-building > .d-flex .fw-bold { font-size: 1.02rem; }
+.loc-node[hidden] { display: none !important; }
+@media print {
+  #locationsTree .collapse { display: block !important; height: auto !important; }
+}
+
+/* شجرة القاعات والمعامل: مقر ← مبنى قابل للطي ← قاعاته/معامله */
 .classroom-building-group + .classroom-building-group { border-top: 1px solid var(--border, #e5e7eb); }
 .classroom-building-head { padding: 12px 16px; background: var(--surface-sub, rgba(127,127,127,.06)); }
 .classroom-group-toggle { min-height: 40px; text-align: start; overflow-wrap: anywhere; }
