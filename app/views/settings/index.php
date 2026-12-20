@@ -353,7 +353,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
             </td>
             <td>
               <input type="text" name="dept_ar[]" class="form-control form-control-sm" maxlength="120"
-                     value="<?= htmlspecialchars((string)$dept['ar'], ENT_QUOTES, 'UTF-8') ?>">
+                     value="<?= htmlspecialchars(function_exists('renamedTicketDepartmentLabel') ? renamedTicketDepartmentLabel((string)$dept['code'], (string)$dept['ar'], 'ar') : (string)$dept['ar'], ENT_QUOTES, 'UTF-8') ?>">
             </td>
             <td>
               <input type="text" name="dept_en[]" class="form-control form-control-sm" maxlength="120" dir="ltr"
@@ -396,7 +396,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <div class="d-flex flex-wrap gap-2">
     <?php foreach ($ticketDepts as $dept) { ?>
       <span class="badge bg-secondary-subtle text-body border">
-        <?= htmlspecialchars((string)(currentLang() === 'en' ? $dept['en'] : $dept['ar']), ENT_QUOTES, 'UTF-8') ?>
+        <?= htmlspecialchars(function_exists('renamedTicketDepartmentLabel') ? renamedTicketDepartmentLabel((string)$dept['code'], (string)(currentLang() === 'en' ? $dept['en'] : $dept['ar']), currentLang()) : (string)(currentLang() === 'en' ? $dept['en'] : $dept['ar']), ENT_QUOTES, 'UTF-8') ?>
         <span class="text-muted" dir="ltr">(<?= htmlspecialchars((string)$dept['code'], ENT_QUOTES, 'UTF-8') ?>)</span>
       </span>
     <?php } ?>

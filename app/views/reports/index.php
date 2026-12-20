@@ -72,18 +72,15 @@ $rowField = function ($row, array $keys, $default = '') {
 // اسم الفريق للعرض فقط: القيم المخزّنة ما تتغير، بس «قسم القاعات/المعامل»
 // تنعرض «فريق القاعات/المعامل» حتى لو جت من إعدادات قديمة
 $departmentDisplay = function (string $code, string $label): string {
-    $codeKey = mb_strtolower(trim($code));
-    if (in_array($codeKey, ['classrooms', 'classroom', 'rooms'], true)) {
-        return t('tickets_team_classrooms');
+    $label = trim($label);
+    if ($label === '' && function_exists('ticketDepartmentLabel')) {
+        $label = ticketDepartmentLabel($code);
     }
-    if (in_array($codeKey, ['labs', 'lab'], true)) {
-        return t('tickets_team_labs');
+    // الاسم المخصص يبقى؛ التبديل للافتراضي القديم بس
+    if (function_exists('renamedTicketDepartmentLabel')) {
+        return renamedTicketDepartmentLabel($code, $label, function_exists('currentLang') ? currentLang() : 'ar');
     }
-    return str_replace(
-        ['قسم القاعات', 'قسم المعامل'],
-        [t('tickets_team_classrooms'), t('tickets_team_labs')],
-        $label
-    );
+    return $label;
 };
 
 $prioMap = ['حرجة' => 'reports_priority_critical', 'عاجلة' => 'reports_priority_urgent', 'عالية' => 'reports_priority_high', 'متوسطة' => 'reports_priority_medium', 'منخفضة' => 'reports_priority_low', 'critical' => 'reports_priority_critical', 'urgent' => 'reports_priority_urgent', 'high' => 'reports_priority_high', 'medium' => 'reports_priority_medium', 'normal' => 'reports_priority_medium', 'low' => 'reports_priority_low'];

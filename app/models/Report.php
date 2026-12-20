@@ -131,7 +131,7 @@ class Report
         return $campus !== '' ? $campus . ' — ' . $name : $name;
     }
 
-    /** أرقام محددة نظيفة من CSV/مصفوفة، بحد أقصى 500 */
+    /** أرقام محددة نظيفة من CSV/مصفوفة، بحد أقصى 10000 للعرض/الطباعة/Excel */
     private function parseSelectedIds($raw): array
     {
         if (is_string($raw)) {
@@ -146,7 +146,7 @@ class Report
             if ($id > 0 && !isset($ids[$id])) {
                 $ids[$id] = $id;
             }
-            if (count($ids) >= 500) {
+            if (count($ids) >= 10000) {
                 break;
             }
         }
@@ -157,7 +157,7 @@ class Report
      * جلب بيانات تقرير البلاغات حسب الفلاتر. مفاتيح الفلاتر:
      * location_id, status, priority, department, assigned_to
      * ('' = الكل، 'unassigned'/'0' = بدون مسؤول، رقم = مسؤول بعينه)،
-     * date_from, date_to, q, selected_ids (CSV، حد 500).
+     * date_from, date_to, q, selected_ids (CSV، حد 10000).
      * مفتاح داخلي اختياري: can_see_assignee (بحث اسم المسؤول).
      * عزل القسم بالـSQL هنا، ونطاق المواقع/حجب المسؤول بالمتحكم،
      * والملخص يُعاد حسابه من الصفوف النهائية بعد كل الفلاتر.
@@ -179,7 +179,7 @@ class Report
         $userNameCol = $this->pickCol('users', ['name', 'username']);
 
         $ownerSelect = [];
-        foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id'] as $ownerCol) {
+        foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id', 'manager_escalated_to'] as $ownerCol) {
             $ownerSelect[] = in_array($ownerCol, $ticketColsEarly, true)
                 ? "t.`{$ownerCol}` AS {$ownerCol}" : "NULL AS {$ownerCol}";
         }
@@ -346,6 +346,7 @@ class Report
                 'reporter' => in_array('reporter_email', $ticketCols, true)
                     && in_array('reporter_phone', $ticketCols, true),
                 'beneficiary_id' => in_array('beneficiary_id', $ticketCols, true),
+                'manager_escalated' => in_array('manager_escalated_to', $ticketCols, true),
                 'owner_columns' => array_values(array_filter(
                     ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'],
                     fn($col) => in_array($col, $ticketCols, true)
@@ -481,6 +482,8 @@ class Report
                 'assigned_to'             => isset($r->assigned_to) ? (int)$r->assigned_to : null,
                 'requested_for_user_id'   => isset($r->requested_for_user_id)
                     ? (int)$r->requested_for_user_id : null,
+                'manager_escalated_to'    => isset($r->manager_escalated_to)
+                    ? (int)$r->manager_escalated_to : null,
             ];
         }
 
