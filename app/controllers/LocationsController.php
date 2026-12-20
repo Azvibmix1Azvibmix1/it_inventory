@@ -401,7 +401,18 @@ class LocationsController extends Controller
       ? $this->spareModel->getMovementsByLocation($id, 20)
       : [];
 
+    // إضافة قطعة من صفحة الموقع للمستودع/المكتب بس (عقدة أو مكان مرتبط)
+    $spareLocationAllowed = in_array(mb_strtolower(trim((string)($location->type ?? ''))), ['warehouse', 'office'], true);
+    if (!$spareLocationAllowed && class_exists('Classroom')) {
+      try {
+        $spareLocationAllowed = (new Classroom())->placeByLocationId($id) !== null;
+      } catch (Throwable $e) {
+        $spareLocationAllowed = false;
+      }
+    }
+
     $data = [
+      'spare_location_allowed' => $spareLocationAllowed,
       'id'           => $location->id,
       'name_ar'      => $location->name_ar,
       'name_en'      => $location->name_en,

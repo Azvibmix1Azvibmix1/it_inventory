@@ -66,19 +66,14 @@ $urlRoot     = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
 
           <div class="col-12">
             <label class="form-label fw-bold"><?= t('parts_location_optional') ?></label>
-            <select name="location_id" class="form-select select-soft">
+            <select name="location_id" class="form-select select-soft <?= !empty($data['location_err']) ? 'is-invalid' : '' ?>">
               <option value=""><?= t('parts_unspecified_option') ?></option>
-              <?php foreach ($locations as $loc): ?>
-                <?php
-                  $lid   = (int)($loc->id ?? 0);
-                  $label = (string)($loc->name_ar ?? $loc->name_en ?? (t('parts_location_fallback', ['id' => $lid])));
-                ?>
-                <option value="<?= $lid ?>" <?= ($selectedLoc === $lid) ? 'selected' : '' ?>>
-                  <?= h($label) ?>
-                </option>
-              <?php endforeach; ?>
+              <?php require APPROOT . '/views/spare_parts/_location_options.php'; ?>
             </select>
-            <div class="help"><?= t('parts_location_auto_hint') ?></div>
+            <?php if (!empty($data['location_err'])): ?>
+              <div class="invalid-feedback d-block"><?= h($data['location_err']) ?></div>
+            <?php endif; ?>
+            <div class="help"><?= t('parts_location_warehouses_offices_hint') ?> <?= t('parts_location_auto_hint') ?></div>
           </div>
 
           <div class="col-12 col-md-6">

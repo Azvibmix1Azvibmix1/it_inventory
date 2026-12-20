@@ -102,9 +102,12 @@ if (!function_exists('sparePartMeta')) {
     $qty = (int)($part->quantity ?? 0);
     $min = (int)($part->min_quantity ?? 0);
     $monthly = (int)($part->monthly_out ?? 0);
-    $locName = (string)($part->location_name_ar ?? '');
-    if ($locName === '' && !empty($part->location_name_en)) {
-      $locName = (string)$part->location_name_en;
+    $locName = trim((string)($part->location_label ?? ''));
+    if ($locName === '') {
+      $locName = (string)($part->location_name_ar ?? '');
+      if ($locName === '' && !empty($part->location_name_en)) {
+        $locName = (string)$part->location_name_en;
+      }
     }
     if ($qty <= 0) {
       $stCls = 'danger'; $stLbl = t('parts_status_out_label'); $stIcon = 'bi-x-circle';
@@ -401,12 +404,7 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
                value="<?= h($q) ?>" placeholder="<?= h(t('parts_search_placeholder')) ?>">
         <select name="location_id" class="form-select select-soft">
           <option value="0"><?= t('parts_all_locations') ?></option>
-          <?php foreach (($data['locations'] ?? []) as $loc): ?>
-            <?php $lid = (int)($loc->id ?? 0); ?>
-            <option value="<?= $lid ?>" <?= $lid === $selectedLoc ? 'selected' : '' ?>>
-              <?= h((string)($loc->name_ar ?? $loc->name_en ?? (t('parts_location_fallback', ['id' => $lid])))) ?>
-            </option>
-          <?php endforeach; ?>
+          <?php $locations = $data['locations'] ?? []; require APPROOT . '/views/spare_parts/_location_options.php'; ?>
         </select>
         <select name="status" class="form-select select-soft">
           <option value="" <?= $status === '' ? 'selected' : '' ?>><?= t('parts_all_statuses') ?></option>

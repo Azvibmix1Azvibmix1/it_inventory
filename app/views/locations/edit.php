@@ -17,6 +17,7 @@ $typeLabels = [
   'Department' => t('locations_type_department'),
   'Lab'        => t('locations_type_lab'),
   'Classroom'  => t('locations_type_classroom'),
+  'Warehouse'  => t('locations_type_warehouse'),
   'Office'     => t('locations_type_office'),
   'Other'      => t('locations_type_other'),
 ];
@@ -146,10 +147,12 @@ $returnTo    = url('locations/edit', ['id' => $locId]);
             <span><?= t('locations_spare_title') ?></span>
           </div>
 
-          <a class="btn btn-sm btn-primary btn-soft no-print"
-             href="<?= url('spareparts/add', ['location_id' => $locId]) ?>">
-            <i class="bi bi-plus-lg ms-1"></i> <?= t('locations_add_spare') ?>
-          </a>
+          <?php if (!empty($data['spare_location_allowed'])): ?>
+            <a class="btn btn-sm btn-primary btn-soft no-print"
+               href="<?= url('spareparts/add', ['location_id' => $locId]) ?>">
+              <i class="bi bi-plus-lg ms-1"></i> <?= t('locations_add_spare') ?>
+            </a>
+          <?php endif; ?>
         </div>
 
         <div class="cardx-body">
