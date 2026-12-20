@@ -157,7 +157,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <ul class="mb-1">
         <?php foreach (array_slice($map['duplicates'], 0, 20) as $dup): ?>
         <li>
-          <span dir="ltr" class="fw-bold"><?= h($dup['serial']) ?></span> —
+          <bdi class="serial-bidi fw-bold" dir="ltr"><?= h($dup['serial']) ?></bdi> —
           <?php foreach ($dup['sources'] as $si => $src): ?>
             <?= $si > 0 ? ' + ' : '' ?><?= t($src['kind'] === 'asset' ? 'dist_kind_asset' : 'dist_kind_classroom') ?>: <?= !empty($src['visible']) ? h($src['label']) : t('vmap_dup_hidden_place') ?><?= !empty($src['visible']) && trim((string)($src['campus'] ?? '')) !== '' ? ' (' . h($src['campus']) . ')' : '' ?>
           <?php endforeach; ?>
@@ -173,7 +173,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <div class="fw-bold mt-2"><i class="bi bi-question-circle text-warning ms-1"></i><?= t('vmap_dup_possible') ?></div>
       <ul class="mb-0">
         <?php foreach ($map['possible_duplicates'] as $pd): ?>
-        <li><?= h($pd['tag']) ?><?= $pd['serial'] !== '' ? ' · ' . h($pd['serial']) : '' ?>
+        <li><bdi class="serial-bidi" dir="ltr"><?= h($pd['tag']) ?></bdi><?= $pd['serial'] !== '' ? ' · <bdi class="serial-bidi" dir="ltr">' . h($pd['serial']) . '</bdi>' : '' ?>
           — <?= h($pd['spec_name']) ?> · <?= t('dist_kind_lab') ?>: <?= h($pd['lab']) ?>
           <?= $pd['campus'] !== '' ? '(' . h($pd['campus']) . ')' : '' ?></li>
         <?php endforeach; ?>
@@ -294,7 +294,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
               <?php endif; ?>
               <span class="td-muted small">
                 <?= h($asset['spec_name'] ?? '') ?>
-                <?= ($asset['serial'] ?? '') !== '' ? '· ' . h($asset['serial']) : '' ?>
+                <?php if (($asset['serial'] ?? '') !== ''): ?>· <bdi class="serial-bidi" dir="ltr"><?= h($asset['serial']) ?></bdi><?php endif; ?>
                 <?= ($asset['assigned'] ?? '') !== '' ? '· ' . t('dist_custody') . ': ' . h($asset['assigned']) : '' ?>
                 <?= ($asset['location'] ?? '') !== '' ? '· ' . h($asset['location']) : '' ?>
               </span>

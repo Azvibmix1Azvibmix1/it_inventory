@@ -23,9 +23,9 @@
                                class="form-check-input" style="transform: scale(1.5);"
                                <?php echo ($item['is_found']) ? 'checked' : ''; ?>>
                     </td>
-                    <td><?php echo htmlspecialchars((string)($item['asset_tag']), ENT_QUOTES, 'UTF-8'); ?></td>
+                    <td><bdi class="serial-bidi" dir="ltr"><?php echo htmlspecialchars((string)($item['asset_tag']), ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                     <td><?php echo htmlspecialchars((string)($item['brand'] . ' ' . $item['model']), ENT_QUOTES, 'UTF-8'); ?></td>
-                    <td><?php echo htmlspecialchars((string)($item['serial_number']), ENT_QUOTES, 'UTF-8'); ?></td>
+                    <td><bdi class="serial-bidi" dir="ltr"><?php echo htmlspecialchars((string)($item['serial_number']), ENT_QUOTES, 'UTF-8'); ?></bdi></td>
                 </tr>
                 <?php endforeach; ?>
             </tbody>

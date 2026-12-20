@@ -67,7 +67,7 @@
           <div class="tag"><?= htmlspecialchars($tag) ?></div>
           <div class="meta">
             <?= htmlspecialchars($a->type ?? '-') ?> • <?= htmlspecialchars($loc) ?><br>
-            SN: <?= htmlspecialchars($a->serial_no ?? '-') ?>
+            SN: <bdi class="serial-bidi" dir="ltr"><?= htmlspecialchars($a->serial_no ?? '-') ?></bdi>
           </div>
         </div>
       </div>

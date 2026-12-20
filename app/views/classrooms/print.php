@@ -152,7 +152,7 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t('classrooms_prin
                   <td><?= (int)$item->quantity ?></td>
                   <td><?= htmlspecialchars(Classroom::statusLabel((string)$item->status), ENT_QUOTES, 'UTF-8') ?></td>
                   <td><?= htmlspecialchars((string)($item->brand_model ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
-                  <td><?= htmlspecialchars((string)($item->serial ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><bdi dir="ltr"><?= htmlspecialchars((string)($item->serial ?: '-'), ENT_QUOTES, 'UTF-8') ?></bdi></td>
                   <td><?= htmlspecialchars((string)($item->notes ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
                 </tr>
               <?php endforeach; ?>

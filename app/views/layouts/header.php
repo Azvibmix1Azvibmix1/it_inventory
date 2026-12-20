@@ -299,7 +299,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=51') : 'css/app.css?V=51', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=52') : 'css/app.css?V=52', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -1346,8 +1346,8 @@ document.addEventListener('DOMContentLoaded', function () {
           g.items.forEach(function (it) {
             html += `<a href="${esc(it.url)}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 px-3 gs-item">
                        <div>
-                         <div class="fw-bold small">${esc(trTitle(it.title))}</div>
-                         <div class="text-muted" style="font-size: 0.78rem;">${esc(trSub(it.subtitle))}</div>
+                         <div class="fw-bold small"><bdi>${esc(trTitle(it.title))}</bdi></div>
+                         <div class="text-muted" style="font-size: 0.78rem;"><bdi>${esc(trSub(it.subtitle))}</bdi></div>
                        </div>
                        ${it.badge ? `<span class="badge bg-secondary-subtle text-body border">${esc(trBadge(it.badge))}</span>` : ''}
                      </a>`;
