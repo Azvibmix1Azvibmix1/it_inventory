@@ -861,7 +861,7 @@ class SearchController extends Controller
                 $items[] = [
                     'title'    => (string)($u->name ?? 'موظف'),
                     'subtitle' => (string)($u->email ?? ''),
-                    'badge'    => $roleLabels[$rawRole] ?? $rawRole,
+                    'badge'    => $roleLabels[$rawRole] ?? roleDisplayName($rawRole),
                     'url'      => $canEditUser
                         ? url('users/edit', ['id' => '']) . (int)$u->id
                         : url('users/index'),

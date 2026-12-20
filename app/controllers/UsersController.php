@@ -194,7 +194,7 @@ class UsersController extends Controller
                     if ($slug === '') {
                         continue;
                     }
-                    $options[$slug] = $labels[$slug] ?? (string)($role->name_ar ?? $slug);
+                    $options[$slug] = $labels[$slug] ?? roleDisplayName($role);
                 }
             }
         } catch (Throwable $e) {
@@ -908,7 +908,7 @@ class UsersController extends Controller
         $roleLabelsMap = [];
         foreach ($rolesList as $rObj) {
             $validSlugs[] = (string)$rObj->slug;
-            $roleLabelsMap[(string)$rObj->slug] = (string)$rObj->name_ar;
+            $roleLabelsMap[(string)$rObj->slug] = roleDisplayName($rObj);
         }
         $validSlugs = array_values(array_unique($validSlugs));
 

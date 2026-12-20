@@ -161,7 +161,7 @@ if ($selectedRole === 'superadmin') {
         $isSel = ($selectedRole === $optSlug || ($selectedRole === 'super_admin' && $rObj->slug === 'superadmin'));
       ?>
       <option value="<?= htmlspecialchars($optSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $isSel ? 'selected' : '' ?>>
-        <?= htmlspecialchars((string)$rObj->name_ar, ENT_QUOTES, 'UTF-8') ?>
+        <?= htmlspecialchars(roleDisplayName($rObj), ENT_QUOTES, 'UTF-8') ?>
         <?php if (!empty($rObj->description)): ?>
           — <?= htmlspecialchars((string)$rObj->description, ENT_QUOTES, 'UTF-8') ?>
         <?php endif; ?>
@@ -182,7 +182,7 @@ if ($selectedRole === 'superadmin') {
         $isSelected = ($currentRoleVal === $optSlug || ($currentRoleVal === 'super_admin' && $rObj->slug === 'superadmin'));
       ?>
       <option value="<?= htmlspecialchars($optSlug, ENT_QUOTES, 'UTF-8') ?>" <?= $isSelected ? 'selected' : '' ?>>
-        <?= htmlspecialchars((string)$rObj->name_ar, ENT_QUOTES, 'UTF-8') ?>
+        <?= htmlspecialchars(roleDisplayName($rObj), ENT_QUOTES, 'UTF-8') ?>
       </option>
     <?php endforeach; ?>
   <?php else: ?>

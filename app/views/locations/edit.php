@@ -452,8 +452,7 @@ $returnTo    = url('locations/edit', ['id' => $locId]);
                   <div class="perm-role-box">
                     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
                       <div class="fw-bold"><?= h($label) ?></div>
-                      <span class="badgex <?= $role === 'manager' ? 'warn' : 'info' ?>"><?= h($role) ?></span>
-                    </div>
+                                          </div>
 
                     <div class="row g-2">
                       <div class="col-6">
@@ -496,10 +495,10 @@ $returnTo    = url('locations/edit', ['id' => $locId]);
                     <?php foreach ($users as $u): ?>
                       <?php
                         $uLabel  = (string)($u->name ?? $u->username ?? $u->email ?? t('locations_user_fallback', ['id' => $u->id]));
-                        $roleTxt = (string)($u->role ?? '');
+                        $roleTxt = !empty($u->role) ? roleDisplayName($u->role) : '';
                       ?>
                       <option value="<?= (int)$u->id ?>">
-                        <?= h($uLabel) ?><?= $roleTxt !== '' ? ' (' . h($roleTxt) . ')' : '' ?>
+                        <?= h($uLabel) ?><?= $roleTxt !== '' ? ' — ' . h($roleTxt) : '' ?>
                       </option>
                     <?php endforeach; ?>
                   </select>

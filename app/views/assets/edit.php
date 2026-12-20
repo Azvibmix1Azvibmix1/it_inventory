@@ -180,7 +180,7 @@
                     $selected = (!empty($data['assigned_to']) && (int)$data['assigned_to'] === (int)$u->id) ? 'selected' : '';
                   ?>
                   <option value="<?= (int)$u->id ?>" <?= $selected ?>>
-                    <?= e($name) ?><?php if (!empty($u->role)): ?> (<?= e($u->role) ?>)<?php endif; ?>
+                    <?= e($name) ?><?php if (!empty($u->role)): ?> — <?= e(roleDisplayName($u->role)) ?><?php endif; ?>
                   </option>
                 <?php endforeach; ?>
               </select>

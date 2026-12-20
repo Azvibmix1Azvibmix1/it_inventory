@@ -354,7 +354,7 @@ if (defined('APPROOT')) {
 
             <span class="badgex ok mb-3">
               <i class="bi bi-person-badge"></i>
-              <?= h($user['job_title'] ?? ($user['role'] ?? t('users_profile_default_job'))) ?>
+              <?= h(trim((string)($user['job_title'] ?? '')) !== '' ? $user['job_title'] : roleDisplayName($user['role'] ?? 'user')) ?>
             </span>
 
             <div class="help text-center" id="avatarHint">

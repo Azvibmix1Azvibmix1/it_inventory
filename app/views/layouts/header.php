@@ -442,7 +442,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         <i class="bi bi-eye-fill ms-1"></i>
         <?= t('header_preview_active', [
           'name' => '<span class="badge bg-dark text-warning mx-1">' . htmlspecialchars((string)($_SESSION['user_name'] ?? ''), ENT_QUOTES, 'UTF-8') . '</span>',
-          'role' => htmlspecialchars((string)($_SESSION['user_role'] ?? ''), ENT_QUOTES, 'UTF-8'),
+          'role' => htmlspecialchars(roleDisplayName($_SESSION['user_role'] ?? 'user'), ENT_QUOTES, 'UTF-8'),
         ]) ?>
       </div>
       <form method="POST" action="<?= url('roles/stop_preview') ?>" class="m-0">

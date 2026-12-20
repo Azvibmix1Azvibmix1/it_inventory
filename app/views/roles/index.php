@@ -59,7 +59,7 @@ $visibleKeys  = RolePermission::visiblePermissionKeys();
 
 $roleNamesMap = [];
 foreach ($roles as $rItem) {
-    $roleNamesMap[$rItem->slug] = $rItem->name_ar;
+    $roleNamesMap[$rItem->slug] = roleDisplayName($rItem);
 }
 
 // تسميات كتالوج الصلاحيات حسب اللغة (الموديل يحتفظ بالتسميات العربية)
@@ -99,7 +99,7 @@ $roleDisplayName = function ($role) use ($roleNamesMap): string {
         $v = t($presetKeys[$slug]);
         if ($v !== $presetKeys[$slug]) return $v;
     }
-    return (string)($role->name_ar ?? $roleNamesMap[$slug] ?? $slug);
+    return roleDisplayName($slug, is_object($role) ? (string)($role->name_ar ?? '') : ($roleNamesMap[$slug] ?? null));
 };
 $moduleHint = function (string $modKey, array $def): string {
     $v = t('roles_hint_' . $modKey);
@@ -219,7 +219,7 @@ $moduleHint = function (string $modKey, array $def): string {
     <div class="cardx">
       <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
         <h5 class="fw-bold mb-0">
-          <?= t('roles_matrix_title') ?> <span class="text-primary"><?= htmlspecialchars($selectedRole ? $roleDisplayName($selectedRole) : $selectedSlug, ENT_QUOTES, 'UTF-8') ?></span>
+          <?= t('roles_matrix_title') ?> <span class="text-primary"><?= htmlspecialchars($roleDisplayName($selectedRole ?: $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span>
         </h5>
 
         <?php if (!$isLocked) { ?>
@@ -393,7 +393,7 @@ $moduleHint = function (string $modKey, array $def): string {
     <input type="hidden" name="role_slug" value="<?= htmlspecialchars($selectedSlug, ENT_QUOTES, 'UTF-8') ?>">
 
     <div class="cardx p-4">
-      <h5 class="fw-bold mb-1"><?= t('roles_scope_title') ?> <span class="text-primary"><?= htmlspecialchars($selectedRole ? $roleDisplayName($selectedRole) : $selectedSlug, ENT_QUOTES, 'UTF-8') ?></span></h5>
+      <h5 class="fw-bold mb-1"><?= t('roles_scope_title') ?> <span class="text-primary"><?= htmlspecialchars($roleDisplayName($selectedRole ?: $selectedSlug), ENT_QUOTES, 'UTF-8') ?></span></h5>
       <p class="text-muted small mb-4"><?= t('roles_scope_desc') ?></p>
 
       <?php $curMode = (string)($roleScope['mode'] ?? 'all'); ?>
@@ -535,11 +535,11 @@ $moduleHint = function (string $modKey, array $def): string {
             <?php foreach ($users as $u) { ?>
               <?php
                 $uSlug = RolePermission::normalizeRoleSlug((string)($u->role ?? 'user'));
-                $uRoleName = $roleNamesMap[$uSlug] ?? $uSlug;
+                $uRoleName = $roleDisplayName($uSlug);
                 $isSel = ($selectedUser && (int)$selectedUser->id === (int)$u->id);
               ?>
               <option value="<?= (int)$u->id ?>" <?= $isSel ? 'selected' : '' ?>>
-                <?= htmlspecialchars((string)$u->name, ENT_QUOTES, 'UTF-8') ?> — (<?= htmlspecialchars((string)$uRoleName, ENT_QUOTES, 'UTF-8') ?>)
+                <?= htmlspecialchars((string)$u->name, ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars((string)$uRoleName, ENT_QUOTES, 'UTF-8') ?>
               </option>
             <?php } ?>
           </select>
@@ -550,7 +550,7 @@ $moduleHint = function (string $modKey, array $def): string {
         <?php
           $selUid      = (int)$selectedUser->id;
           $selRoleSlug = RolePermission::normalizeRoleSlug((string)($selectedUser->role ?? 'user'));
-          $selRoleName = $roleNamesMap[$selRoleSlug] ?? $selRoleSlug;
+          $selRoleName = $roleDisplayName($selRoleSlug);
           $isSelSelf   = ($selUid === (int)($_SESSION['user_id'] ?? 0));
           $isSelSuper  = ($selRoleSlug === 'superadmin');
           $canPreview  = (!$isSelSelf && !($isSelSuper && !isSuperAdmin()) && empty($_SESSION['impersonator']));
@@ -840,7 +840,7 @@ $moduleHint = function (string $modKey, array $def): string {
             <option value=""><?= t('roles_clone_empty') ?></option>
             <?php foreach ($roles as $r) { ?>
               <option value="<?= htmlspecialchars((string)$r->slug, ENT_QUOTES, 'UTF-8') ?>">
-                <?= t('roles_clone_from') ?> <?= htmlspecialchars((string)$r->name_ar, ENT_QUOTES, 'UTF-8') ?>
+                <?= t('roles_clone_from') ?> <?= htmlspecialchars($roleDisplayName($r), ENT_QUOTES, 'UTF-8') ?>
               </option>
             <?php } ?>
           </select>

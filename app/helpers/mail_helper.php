@@ -146,7 +146,7 @@ function send_html_email(string $to, string $subject, string $htmlBody): array
  */
 function send_approval_email(string $toEmail, string $userName, string $role): array
 {
-  $roleAr = ($role === 'manager') ? 'مدير (Manager)' : 'موظف (User)';
+  $roleAr = function_exists('roleDisplayName') ? roleDisplayName($role) : (($role === 'manager') ? 'مدير' : 'موظف');
 
   $loginUrl = function_exists('absoluteUrl')
     ? absoluteUrl('login')

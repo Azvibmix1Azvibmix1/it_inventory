@@ -37,12 +37,12 @@ if (is_array($rolesList)) {
   foreach ($rolesList as $rObj) {
     $slug = $normRole($rObj->slug ?? '');
     if ($slug !== '' && !isset($roleLabels[$slug])) {
-      $roleLabels[$slug] = (string)($rObj->name_ar ?? $slug);
+      $roleLabels[$slug] = roleDisplayName($rObj);
     }
   }
 }
 $roleUi = function (string $r) use ($roleLabels): array {
-  $label = $roleLabels[$r] ?? $r;
+  $label = $roleLabels[$r] ?? roleDisplayName($r);
   if ($r === 'superadmin') return ['danger', $label, 'bi-shield-lock'];
   if ($r === 'manager')    return ['warn',   $label, 'bi-person-badge'];
   if ($r === 'user')       return ['info',   $label, 'bi-person'];
@@ -143,8 +143,8 @@ usort($filtered, function ($a, $b) use ($sortFilter, $normRole, $roleLabels) {
     return strcmp((string)($a->name ?? ''), (string)($b->name ?? ''));
   }
   if ($sortFilter === 'role') {
-    $ra = $roleLabels[$normRole($a->role ?? 'user')] ?? (string)($a->role ?? '');
-    $rb = $roleLabels[$normRole($b->role ?? 'user')] ?? (string)($b->role ?? '');
+    $ra = $roleLabels[$normRole($a->role ?? 'user')] ?? roleDisplayName($a->role ?? 'user');
+    $rb = $roleLabels[$normRole($b->role ?? 'user')] ?? roleDisplayName($b->role ?? 'user');
     $cmp = strcmp($ra, $rb);
     return $cmp !== 0 ? $cmp : strcmp((string)($a->name ?? ''), (string)($b->name ?? ''));
   }
@@ -155,7 +155,7 @@ usort($filtered, function ($a, $b) use ($sortFilter, $normRole, $roleLabels) {
 $roleOptions = $roleLabels;
 foreach ($users as $u) {
   $r = $normRole($u->role ?? 'user');
-  if (!isset($roleOptions[$r])) $roleOptions[$r] = $r;
+  if (!isset($roleOptions[$r])) $roleOptions[$r] = roleDisplayName($r);
 }
 $managerOptions = [];
 foreach ($users as $u) {
