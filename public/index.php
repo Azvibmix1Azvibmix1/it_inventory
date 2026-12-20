@@ -508,6 +508,8 @@ $routes = [
   'locations/add'    => [LocationsController::class, 'add'],
   'locations/edit'   => [LocationsController::class, 'edit'],
   'locations/delete' => [LocationsController::class, 'delete'],
+  'locations/merge_preview' => [LocationsController::class, 'mergePreview'],
+  'locations/merge_confirm' => [LocationsController::class, 'mergeConfirm'],
 
   // Users
   'users'          => [UsersController::class, 'index'],

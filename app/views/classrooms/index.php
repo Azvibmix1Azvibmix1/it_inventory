@@ -16,6 +16,8 @@ $canDelete = function_exists('can') ? can('classrooms.delete') : false;
 $canExport = !function_exists('can') || can('reports.export');
 $canTicket = function_exists('can') ? can('tickets.create') : false;
 $itemsByRoom = $data['items_by_room'] ?? [];
+// بحث أو فلتر شغال: افتح المقر والمبنى المطابق من نفسك
+$groupFilterActive = $q !== '' || $campus !== '' || $readiness !== '';
 // زر «التفاصيل» اللي يفتح تفاصيل القاعة بنفس الصفحة
 $expandToggleHtml = function (string $targetId): string {
     return '<button type="button" class="btn btn-sm btn-light border expand-toggle no-print" data-tour="rooms-expand"'
@@ -335,11 +337,29 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       <?= t('classrooms_empty') ?>
     </div>
   <?php else: ?>
-    <?php foreach ($byCampus as $campusName => $block): ?>
-      <div class="cardx mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 no-print">
+      <span class="small text-muted"><i class="bi bi-diagram-3"></i> <?= t('classrooms_group_hint') ?></span>
+      <span class="d-flex gap-2">
+        <button class="btn btn-sm btn-light border" type="button" data-classroom-groups="open">
+          <i class="bi bi-arrows-expand"></i> <?= t('locations_expand_all') ?>
+        </button>
+        <button class="btn btn-sm btn-light border" type="button" data-classroom-groups="close">
+          <i class="bi bi-arrows-collapse"></i> <?= t('locations_collapse_all') ?>
+        </button>
+      </span>
+    </div>
+    <?php $campusIndex = 0; ?>
+    <?php foreach ($byCampus as $campusName => $block): $campusIndex++; $campusId = 'classroomCampus' . $campusIndex; ?>
+      <section class="cardx mb-4 classroom-campus-group">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <span><i class="bi bi-building text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></span>
-          <span class="small text-muted d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+                  data-bs-toggle="collapse" data-bs-target="#<?= $campusId ?>"
+                  aria-expanded="true" aria-controls="<?= $campusId ?>"
+                  title="<?= t('classrooms_toggle_campus') ?>">
+            <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
+            <i class="bi bi-bank text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?>
+          </button>
+          <span class="small text-muted d-flex align-items-center gap-2 flex-wrap">
             <?= t('classrooms_campus_totals', [
                 'rooms' => count($block['rooms']),
                 'items' => (int)($block['items'] ?? 0),
@@ -347,6 +367,27 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['readiness_items'] ?? $block['items'] ?? 0)) ?>
           </span>
         </div>
+        <div id="<?= $campusId ?>" class="collapse show classroom-group-body">
+          <?php $buildingIndex = 0; ?>
+          <?php foreach (($block['buildings'] ?? []) as $buildingName => $buildingBlock): $buildingIndex++; $buildingId = $campusId . 'Building' . $buildingIndex; $buildingOpen = $groupFilterActive || count($block['buildings'] ?? []) === 1; ?>
+            <div class="classroom-building-group">
+              <div class="classroom-building-head d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+                        data-bs-toggle="collapse" data-bs-target="#<?= $buildingId ?>"
+                        aria-expanded="<?= $buildingOpen ? 'true' : 'false' ?>" aria-controls="<?= $buildingId ?>"
+                        title="<?= t('classrooms_toggle_building') ?>">
+                  <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
+                  <i class="bi bi-buildings text-primary"></i> <?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?>
+                </button>
+                <span class="small text-muted d-flex align-items-center gap-2 flex-wrap">
+                  <?= t('classrooms_campus_totals', [
+                      'rooms' => count($buildingBlock['rooms']),
+                      'items' => (int)($buildingBlock['items'] ?? 0),
+                  ]) ?>
+                  <?= $readinessBadge((int)($buildingBlock['readiness'] ?? 0), (int)($buildingBlock['readiness_items'] ?? $buildingBlock['items'] ?? 0)) ?>
+                </span>
+              </div>
+              <div id="<?= $buildingId ?>" class="collapse<?= $buildingOpen ? ' show' : '' ?> classroom-group-body">
         <div class="table-responsive classroom-table-wrap">
           <table class="table table-hover align-middle mb-0">
             <thead><tr>
@@ -359,7 +400,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <th class="text-center no-print"><?= t('classrooms_actions') ?></th>
             </tr></thead>
             <tbody>
-              <?php foreach ($block['rooms'] as $room): ?>
+              <?php foreach ($buildingBlock['rooms'] as $room): ?>
                 <tr>
                   <td>
                     <a class="fw-bold text-decoration-none" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
@@ -393,7 +434,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           </table>
         </div>
         <div class="classroom-cards">
-          <?php foreach ($block['rooms'] as $room): $readyTotal = Classroom::roomReadinessTotal($room); ?>
+          <?php foreach ($buildingBlock['rooms'] as $room): $readyTotal = Classroom::roomReadinessTotal($room); ?>
             <article class="classroom-card">
               <div class="d-flex justify-content-between align-items-start gap-2">
                 <a class="fw-bold text-decoration-none classroom-card-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
@@ -426,9 +467,30 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               </div>
             </article>
           <?php endforeach; ?>
+              </div>
+            </div>
+          <?php endforeach; ?>
         </div>
-      </div>
+      </section>
     <?php endforeach; ?>
+    <script>
+    document.querySelectorAll('[data-classroom-groups]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var open = btn.getAttribute('data-classroom-groups') === 'open';
+        document.querySelectorAll('.classroom-group-body').forEach(function (el) {
+          if (!window.bootstrap || !bootstrap.Collapse) {
+            el.classList.toggle('show', open);
+            return;
+          }
+          var collapse = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
+          if (open) collapse.show(); else collapse.hide();
+        });
+        document.querySelectorAll('.classroom-group-toggle').forEach(function (toggle) {
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      });
+    });
+    </script>
   <?php endif; ?>
 </div>
 

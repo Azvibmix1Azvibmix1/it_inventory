@@ -368,6 +368,58 @@ class Classroom
         }
     }
 
+
+    /**
+     * مقر موجود اسمه يحتوي كلمة معينة (حصر عسفان): التطابق التام
+     * يغلب، وبعده «المقر الرئيسي …»، ثم الأقصر. كذا الاستيراد
+     * يروح للمقر المدموج بدل ما ينشئ «عسفان» من جديد كل مرة.
+     */
+    public function resolveCampusContaining(string $term, string $fallback): string
+    {
+        $term = trim($term);
+        if ($term === '') return $fallback;
+        $candidates = [];
+        $add = function (string $name, int $id = PHP_INT_MAX) use (&$candidates, $term): void {
+            $name = trim($name);
+            if ($name === '' || mb_stripos($name, $term) === false) return;
+            if (!isset($candidates[$name]) || $id < $candidates[$name]) {
+                $candidates[$name] = $id;
+            }
+        };
+        try {
+            $this->db->query("SELECT id, name_ar FROM locations
+                              WHERE (parent_id IS NULL OR parent_id = 0)
+                                AND name_ar LIKE :term ORDER BY id ASC");
+            $this->db->bind(':term', Database::likeContains($term));
+            foreach ($this->db->resultSet() ?: [] as $row) {
+                $add((string)$row->name_ar, (int)$row->id);
+            }
+        } catch (Throwable $e) {}
+        foreach (['classrooms', 'labs'] as $table) {
+            try {
+                $this->db->query("SELECT DISTINCT campus FROM {$table} WHERE campus LIKE :term");
+                $this->db->bind(':term', Database::likeContains($term));
+                foreach ($this->db->resultSet() ?: [] as $row) {
+                    $add((string)$row->campus);
+                }
+            } catch (Throwable $e) {}
+        }
+        if ($candidates === []) return $fallback;
+        $names = array_keys($candidates);
+        usort($names, function ($a, $b) use ($term, $candidates) {
+            $score = function (string $name) use ($term): array {
+                return [
+                    $name === $term ? 0 : 1,
+                    mb_stripos($name, 'الرئيسي') !== false ? 0 : 1,
+                    mb_strlen($name),
+                    $candidates[$name],
+                ];
+            };
+            return $score($a) <=> $score($b);
+        });
+        return $names[0];
+    }
+
     /** موقع المقر الرئيسي: يُوجد بالاسم أو يُنشأ بنوع College (مثل المعامل) */
     private function ensureCampusLocation(string $campus): ?int
     {

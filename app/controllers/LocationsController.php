@@ -114,6 +114,7 @@ class LocationsController extends Controller
       'type'      => 'College',
       'parent_id' => '',
       'name_err'  => '',
+      'can_merge' => $this->canMergeLocations(),
     ];
 
     $this->view('locations/index', $data);
@@ -455,6 +456,97 @@ class LocationsController extends Controller
       flash('location_msg', t('msg_location_delete_failed'), 'alert alert-danger');
     }
 
+    redirect(url('locations/index'));
+  }
+
+
+  private function canMergeLocations(): bool
+  {
+    if (!function_exists('can')) return function_exists('isSuperAdmin') && isSuperAdmin();
+    return can('locations.edit') && can('locations.delete');
+  }
+
+  private function guardMergePair(int $sourceId, int $targetId): bool
+  {
+    if (!$this->canMergeLocations()) {
+      flash('access_denied', t('locations_merge_no_permission'), 'alert alert-danger');
+      redirect(url('locations/index'));
+      return false;
+    }
+    if (!$this->isLocationInScope($sourceId) || !$this->isLocationInScope($targetId)) {
+      flash('access_denied', t('msg_location_out_of_scope'), 'alert alert-danger');
+      redirect(url('locations/index'));
+      return false;
+    }
+    if (function_exists('canManageLocation')
+        && (!canManageLocation($sourceId, 'delete') || !canManageLocation($targetId, 'edit'))) {
+      flash('access_denied', t('locations_merge_no_permission'), 'alert alert-danger');
+      redirect(url('locations/index'));
+      return false;
+    }
+    return true;
+  }
+
+  private function mergeErrorMessage(Throwable $e): string
+  {
+    return match ($e->getMessage()) {
+      'same' => t('locations_merge_same'),
+      'ancestor' => t('locations_merge_ancestor'),
+      'not_found' => t('msg_location_not_found'),
+      'stale_preview' => t('locations_merge_stale'),
+      default => t('locations_merge_failed'),
+    };
+  }
+
+  public function mergePreview()
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('locations/index') . '#mergeLocations');
+      return;
+    }
+    if (function_exists('verify_csrf')) verify_csrf(url('locations/index'));
+    $sourceId = (int)($_POST['source_id'] ?? 0);
+    $targetId = (int)($_POST['target_id'] ?? 0);
+    if (!$this->guardMergePair($sourceId, $targetId)) return;
+    try {
+      $preview = $this->locationModel->mergePreview($sourceId, $targetId);
+    } catch (Throwable $e) {
+      flash('location_msg', $this->mergeErrorMessage($e), 'alert alert-danger');
+      redirect(url('locations/index') . '#mergeLocations');
+      return;
+    }
+    $this->view('locations/merge', [
+      'preview' => $preview,
+      'source_id' => $sourceId,
+      'target_id' => $targetId,
+    ]);
+  }
+
+  public function mergeConfirm()
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('locations/index') . '#mergeLocations');
+      return;
+    }
+    if (function_exists('verify_csrf')) verify_csrf(url('locations/index'));
+    $sourceId = (int)($_POST['source_id'] ?? 0);
+    $targetId = (int)($_POST['target_id'] ?? 0);
+    if (!$this->guardMergePair($sourceId, $targetId)) return;
+    try {
+      $stats = $this->locationModel->mergeLocations(
+        $sourceId,
+        $targetId,
+        !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+        trim((string)($_POST['fingerprint'] ?? ''))
+      );
+      flash('location_msg', t('locations_merge_done', [
+        'source' => (string)($stats['source_name'] ?? ''),
+        'target' => (string)($stats['target_name'] ?? ''),
+      ]));
+    } catch (Throwable $e) {
+      error_log('[LocationsController::mergeConfirm] ' . $e->getMessage());
+      flash('location_msg', $this->mergeErrorMessage($e), 'alert alert-danger');
+    }
     redirect(url('locations/index'));
   }
 

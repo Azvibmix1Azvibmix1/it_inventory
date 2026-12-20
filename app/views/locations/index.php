@@ -33,6 +33,7 @@ $flash  = $data['flash'] ?? null;
 $labInfo = $data['lab_info'] ?? [];
 $classroomInfo = $data['classroom_info'] ?? [];
 $errors = $data['errors'] ?? [];
+$canMerge = !empty($data['can_merge']);
 
 // ===== Build tree: parent_id => children =====
 $byId = [];
@@ -344,6 +345,66 @@ $renderNode = function (int $id, int $depth = 0) use (
       </form>
     </div>
   </div>
+
+
+  <?php if ($canMerge): ?>
+  <div id="mergeLocations" class="cardx mb-3 no-print">
+    <div class="card-header d-flex align-items-center gap-2">
+      <i class="bi bi-intersect text-primary"></i>
+      <span><?= t('locations_merge_title') ?></span>
+    </div>
+    <div class="cardx-body">
+      <p class="td-muted small"><?= t('locations_merge_hint') ?></p>
+      <form method="post" action="<?= h(buildUrl('locations/merge_preview')) ?>" id="mergeLocationsForm">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <div class="row g-3 align-items-end">
+          <?php foreach ([
+            ['source_id', 'locations_merge_source', 'bi-box-arrow-in-right'],
+            ['target_id', 'locations_merge_target', 'bi-check2-circle'],
+          ] as [$field, $labelKey, $icon]): ?>
+            <div class="col-lg-5 col-md-6">
+              <label class="form-label fw-bold" for="merge_<?= $field ?>">
+                <i class="bi <?= $icon ?>"></i> <?= t($labelKey) ?>
+              </label>
+              <select id="merge_<?= $field ?>" name="<?= $field ?>" class="form-select select-soft" required>
+                <option value=""><?= t('locations_merge_choose') ?></option>
+                <?php foreach ($flat as $row): ?>
+                  <?php
+                    [$locId, $depth] = $row;
+                    $loc = $byId[$locId] ?? null;
+                    $locName = $loc ? trim((string)($loc->name_ar ?? '')) : '';
+                    if ($locName === '') $locName = t('locations_fallback', ['id' => (int)$locId]);
+                    $locType = $typeLabels[trim((string)($loc->type ?? 'Other'))] ?? trim((string)($loc->type ?? ''));
+                  ?>
+                  <option value="<?= (int)$locId ?>">
+                    <?= h(str_repeat('— ', (int)$depth) . $locName . ' · ' . $locType . ' · ID: ' . (int)$locId) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+          <?php endforeach; ?>
+          <div class="col-lg-2 col-md-12">
+            <button class="btn btn-warning btn-soft w-100" type="submit">
+              <i class="bi bi-eye ms-1"></i> <?= t('locations_merge_preview_btn') ?>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script>
+  document.getElementById('mergeLocationsForm')?.addEventListener('submit', function (e) {
+    var source = document.getElementById('merge_source_id');
+    var target = document.getElementById('merge_target_id');
+    if (source && target && source.value && source.value === target.value) {
+      e.preventDefault();
+      target.setCustomValidity(<?= json_encode(t('locations_merge_same'), JSON_UNESCAPED_UNICODE) ?>);
+      target.reportValidity();
+      target.setCustomValidity('');
+    }
+  });
+  </script>
+  <?php endif; ?>
 
   <!-- شجرة الهيكل التنظيمي -->
   <div id="locationsTree" class="cardx">

@@ -204,16 +204,36 @@ class ClassroomsController extends Controller
             }));
         }
 
+        // شجرة العرض: مقر ← مبنى ← قاعاته، مع عدّ وجاهزية كل مستوى.
+        // البحث/الفلاتر انطبقت على $rooms أصلاً، فالمجموعات المعروضة
+        // هي المطابقة بس، والعرض يفتحها من نفسه وقتها.
         $byCampus = [];
         foreach ($rooms as $room) {
-            $c = trim((string)($room->campus ?? '')) !== '' ? (string)$room->campus : t('classrooms_no_campus');
+            $c = trim((string)($room->campus ?? '')) !== '' ? trim((string)$room->campus) : t('classrooms_no_campus');
+            $b = trim((string)($room->building ?? '')) !== '' ? trim((string)$room->building) : t('classrooms_no_building');
+            $items = (int)$room->items_total;
+            $readyItems = Classroom::roomReadinessTotal($room);
+            $working = (int)($room->readiness_working ?? $room->working_items);
             $byCampus[$c]['rooms'][] = $room;
-            $byCampus[$c]['items']   = ($byCampus[$c]['items'] ?? 0) + (int)$room->items_total;
-            $byCampus[$c]['readiness_items']   = ($byCampus[$c]['readiness_items'] ?? 0) + Classroom::roomReadinessTotal($room);
-            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + (int)($room->readiness_working ?? $room->working_items);
+            $byCampus[$c]['items'] = ($byCampus[$c]['items'] ?? 0) + $items;
+            $byCampus[$c]['readiness_items'] = ($byCampus[$c]['readiness_items'] ?? 0) + $readyItems;
+            $byCampus[$c]['working'] = ($byCampus[$c]['working'] ?? 0) + $working;
+            $byCampus[$c]['buildings'][$b]['rooms'][] = $room;
+            $byCampus[$c]['buildings'][$b]['items'] =
+                ($byCampus[$c]['buildings'][$b]['items'] ?? 0) + $items;
+            $byCampus[$c]['buildings'][$b]['readiness_items'] =
+                ($byCampus[$c]['buildings'][$b]['readiness_items'] ?? 0) + $readyItems;
+            $byCampus[$c]['buildings'][$b]['working'] =
+                ($byCampus[$c]['buildings'][$b]['working'] ?? 0) + $working;
         }
         foreach ($byCampus as $c => $block) {
             $byCampus[$c]['readiness'] = Classroom::readiness($block['working'], $block['readiness_items'] ?? $block['items']);
+            foreach (($block['buildings'] ?? []) as $b => $buildingBlock) {
+                $byCampus[$c]['buildings'][$b]['readiness'] = Classroom::readiness(
+                    $buildingBlock['working'],
+                    $buildingBlock['readiness_items'] ?? $buildingBlock['items']
+                );
+            }
         }
 
         // عناصر القاعات المعروضة بس (بعد فلتر الجاهزية)، باستعلام واحد،
@@ -968,7 +988,7 @@ class ClassroomsController extends Controller
      * (vul سعتها)، والصفوف اللي تحته عناصرها لين القاعة اللي بعدها.
      * كل ورقة مبنى بمقر عسفان. تعيد null إذا الورقة مو بهالصيغة.
      */
-    private function parseAsfanSheet(string $sheetName, array $rows, string $fileName): ?array
+    private function parseAsfanSheet(string $sheetName, array $rows, string $fileName, string $campus = 'عسفان'): ?array
     {
         $headerIdx = -1;
         $col = [];
@@ -996,7 +1016,7 @@ class ClassroomsController extends Controller
         $cell = static function (array $row, array $col, string $field): string {
             return isset($col[$field]) ? trim((string)($row[$col[$field]] ?? '')) : '';
         };
-        $campus = 'عسفان';
+        $campus = trim($campus) !== '' ? trim($campus) : 'عسفان';
         $building = $this->asfanBuilding(
             $sheetName, $fileName, $rows, $col['code'] ?? null
         );
@@ -1468,6 +1488,8 @@ class ClassroomsController extends Controller
         $sheetStats = [];
         $tourInfo = null;
         $asfanInfo = null;
+        // مقر عسفان الموجود يغلب الاسم الافتراضي، والمعاينة تسميه
+        $asfanCampus = $this->roomModel->resolveCampusContaining('عسفان', 'عسفان');
         foreach ($sheets as $sheetName => $rows) {
             $sheetCampus = $this->resolveSheetCampus((string)$sheetName);
             // ورقة القوائم المنسدلة بملف الجولة ليست قاعات
@@ -1475,7 +1497,7 @@ class ClassroomsController extends Controller
                 continue;
             }
             // حصر عسفان أولاً (أعمدته مميزة)، ثم الجولة، ثم الصيغة العادية
-            $asfan = $this->parseAsfanSheet(trim((string)$sheetName), (array)$rows, $fileName);
+            $asfan = $this->parseAsfanSheet(trim((string)$sheetName), (array)$rows, $fileName, $asfanCampus);
             $tour = $asfan ?? $this->parseTourSheet(trim((string)$sheetName), (array)$rows);
             if ($tour !== null) {
                 if ($asfan !== null) {
@@ -1760,9 +1782,14 @@ class ClassroomsController extends Controller
             return;
         }
         $roomsDone = $itemsDone = $scopeSkipped = 0;
+        $asfanCampus = !empty($preview['asfan'])
+            ? $this->roomModel->resolveCampusContaining('عسفان', 'عسفان') : null;
         foreach ($preview['parsed'] as $roomData) {
             // جلسات معاينة قديمة قد تحمل «بدون مقر» كمقر: لا نزرعه حقيقياً
             $roomData['campus'] = $this->normalizeImportCampus((string)($roomData['campus'] ?? ''));
+            if ($asfanCampus !== null && mb_stripos((string)$roomData['campus'], 'عسفان') !== false) {
+                $roomData['campus'] = $asfanCampus;
+            }
             if (!$this->campusInScope((string)$roomData['campus'])) {
                 $scopeSkipped++;
                 continue;
