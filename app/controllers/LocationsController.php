@@ -107,8 +107,27 @@ class LocationsController extends Controller
     $classroomInfo = array_filter($classroomInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
     $placeInfo = array_filter($placeInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
 
+    $duplicatePreview = null;
+    if ($this->canCleanupDuplicatePlaces()) {
+      try {
+        $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+        $duplicatePreview = $this->locationModel->duplicatePlacePreview(
+          is_array($allowed) ? $visibleIds : null
+        );
+        if (($duplicatePreview['counts']['duplicates'] ?? 0) === 0
+            && ($duplicatePreview['counts']['reclassify'] ?? 0) === 0
+            && ($duplicatePreview['counts']['review'] ?? 0) === 0) {
+          $duplicatePreview = null;
+        }
+      } catch (Throwable $e) {
+        error_log('[LocationsController duplicate preview] ' . $e->getMessage());
+      }
+    }
+
     $data = [
       'locations' => $locations,
+      'duplicate_preview' => $duplicatePreview,
+      'can_cleanup_duplicates' => $this->canCleanupDuplicatePlaces(),
       'lab_info'  => $labInfo,
       'classroom_info' => $classroomInfo,
       'place_info' => $placeInfo,
@@ -462,6 +481,87 @@ class LocationsController extends Controller
     redirect(url('locations/index'));
   }
 
+
+  /**
+   * تنظيف قاعة مكررة لمعمل عملية حذف ودمج عبر أقسام، فلا تكفي
+   * صلاحية قسم واحد: يلزم مواقع وقاعات ومعامل ومستودعات، وخارج
+   * معاينة حساب آخر. النطاق المحدد يقيّد المرشحين بمواقعه.
+   */
+  private function canCleanupDuplicatePlaces(): bool
+  {
+    if (!empty($_SESSION['impersonator']) || !function_exists('can')) {
+      return function_exists('isSuperAdmin') && isSuperAdmin()
+        && empty($_SESSION['impersonator']);
+    }
+    foreach (['locations.edit', 'locations.delete',
+              'classrooms.edit', 'classrooms.delete',
+              'labs.create', 'labs.edit',
+              'warehouses_offices.create', 'warehouses_offices.edit'] as $permission) {
+      if (!can($permission)) return false;
+    }
+    return true;
+  }
+
+  public function cleanupDuplicates()
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('locations/index') . '#duplicatePlacesCleanup');
+      return;
+    }
+    if (function_exists('verify_csrf')) verify_csrf(url('locations/index'));
+    if (!$this->canCleanupDuplicatePlaces()) {
+      flash('access_denied', t('locations_cleanup_no_permission'), 'alert alert-danger');
+      redirect(url('locations/index'));
+      return;
+    }
+    $reviewActions = [];
+    foreach ((array)($_POST['review_action'] ?? []) as $roomId => $action) {
+      $action = strtolower(trim((string)$action));
+      if (in_array($action, ['keep', 'classroom', 'lab', 'warehouse', 'office'], true)) {
+        $reviewActions[(int)$roomId] = $action;
+      }
+    }
+    try {
+      $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+      $allowedIds = null;
+      if (is_array($allowed)) {
+        $allowedIds = array_map(
+          fn($l) => (int)($l->id ?? 0), $this->getScopedLocations());
+      }
+      $stats = $this->locationModel->cleanupDuplicatePlaces(
+        $reviewActions,
+        trim((string)($_POST['fingerprint'] ?? '')),
+        !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null,
+        $allowedIds
+      );
+      if (class_exists('ActionLog')) {
+        ActionLog::record([
+          'module' => 'locations',
+          'action_type' => 'cleanup',
+          'item_id' => 0,
+          'item_name' => 'تنظيف أماكن مكررة',
+          'note' => 'دمج ' . (int)$stats['merged_duplicates'] . ' قاعة مكررة بمعاملها، '
+            . 'وأعاد تصنيف ' . (int)$stats['reclassified'] . ' مستودع/مكتب، '
+            . 'وحوّل ' . (int)$stats['converted_review'] . ' مكان مراجعة، '
+            . 'وأبقى ' . (int)$stats['kept_review'] . ' للمراجعة، '
+            . 'وتوقف عند ' . (int)$stats['blocked'] . ' محظور',
+          'after_data' => $stats,
+        ]);
+      }
+      flash('location_msg', t('locations_cleanup_done', [
+        'merged' => (int)$stats['merged_duplicates'],
+        'reclassified' => (int)$stats['reclassified'],
+        'converted' => (int)$stats['converted_review'],
+        'kept' => (int)$stats['kept_review'],
+        'blocked' => (int)$stats['blocked'],
+      ]));
+    } catch (Throwable $e) {
+      error_log('[LocationsController::cleanupDuplicates] ' . $e->getMessage());
+      flash('location_msg', t($e->getMessage() === 'stale_preview'
+        ? 'locations_cleanup_stale' : 'locations_cleanup_failed'), 'alert alert-danger');
+    }
+    redirect(url('locations/index'));
+  }
 
   private function canMergeLocations(): bool
   {

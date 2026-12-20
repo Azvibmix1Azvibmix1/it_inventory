@@ -1625,4 +1625,835 @@ public function getSpareStocksByLocation($locationId)
     }
   }
 
+  // ============================================================
+  // أماكن مكررة عبر الأنواع: قاعة أنشأها حصر وهي معمل قائم
+  // (مبنى 8 بعسفان: الملف سمّى المعامل «قاعة رقم 1..9»).
+  // الهوية = مقر متوافق + مبنى موحد + رقم مكان صريح، فلا نطابق
+  // أسماء حرة ولا أكواد مثل F1-8. التنظيف معاينة ثم معاملة واحدة:
+  // الروابط تنتقل للمعمل والعناصر تُحفظ بملاحظاته قبل حذف القاعة.
+  // ============================================================
+
+  /** رقم مكان صريح من «قاعة رقم 1»/«معمل 001»/«Lab 2»/رقم مجرد */
+  public static function placeRoomNumber(string $name): ?int
+  {
+    [, $clean] = self::parseBuildingPrefix(trim($name));
+    $clean = strtr(trim($clean), ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+      '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+    $clean = preg_replace('/\s+/u', ' ', $clean) ?? $clean;
+    if (preg_match('/^(?:قاعة|قاعه|معمل|مختبر|classroom|room|lab|laboratory)\s*(?:رقم|no\.?|#)?\s*0*(\d+)$/iu', $clean, $m)
+        || preg_match('/^0*(\d+)$/', $clean, $m)) {
+      $number = (int)$m[1];
+      return $number > 0 ? $number : null;
+    }
+    return null;
+  }
+
+  /** توافق مقرين: نفس الاسم بعد التوحيد أو نفس المعرّف المميز */
+  public static function campusesMatch(string $a, string $b): bool
+  {
+    $ka = self::normalizeMergeName($a);
+    $kb = self::normalizeMergeName($b);
+    if ($ka === '' || $kb === '') return false;
+    if ($ka === $kb) return true;
+    // «الفيصلية» بالملف هي «المقر الرئيسي طالبات» بالنظام،
+    // و«عسفان» هي «المقر الرئيسي عسفان». المطابقة بهالمعرّفات
+    // ما تكفي وحدها أبداً: يلزمها نفس المبنى ونفس رقم المكان.
+    $aliasGroups = [
+      ['عسفان', 'asfan'],
+      ['فيصليه', 'فيصلية', 'طالبات', 'faysalyah', 'faisaliyah'],
+    ];
+    foreach ($aliasGroups as $group) {
+      $hitA = $hitB = false;
+      foreach ($group as $alias) {
+        $aliasKey = self::normalizeMergeName($alias);
+        if ($aliasKey !== '' && str_contains(' ' . $ka . ' ', ' ' . $aliasKey . ' ')) $hitA = true;
+        if ($aliasKey !== '' && str_contains(' ' . $kb . ' ', ' ' . $aliasKey . ' ')) $hitB = true;
+      }
+      if ($hitA && $hitB) return true;
+    }
+    return false;
+  }
+
+  /** نوع مكان صريح من الاسم: STORE/مستودع أو لوبي/مكتب، وإلا null */
+  public static function inferredWarehouseOfficeType(string $name, string $notes = ''): ?string
+  {
+    $text = self::normalizeMergeName($name);
+    if (in_array($text, ['store', 'storage', 'warehouse', 'مستودع', 'مخزن'], true)
+        || str_contains($text, 'مستودع') || str_contains($text, 'مخزن')) {
+      return 'warehouse';
+    }
+    if (in_array($text, ['lobby', 'office', 'لوبي', 'مكتب'], true)
+        || str_contains($text, 'لوبي')
+        || preg_match('/^مكتب(?:\s|$)/u', $text)) {
+      return 'office';
+    }
+    // عمود type بالحصر انحفظ ملاحظة أحياناً («مستودع»/«مكتب» وحده)
+    foreach (preg_split('/[—\-|،,\r\n]+/u', $notes) ?: [] as $part) {
+      $partKey = self::normalizeMergeName(trim($part));
+      if (in_array($partKey, ['store', 'storage', 'warehouse', 'مستودع', 'مخزن'], true)) return 'warehouse';
+      if (in_array($partKey, ['lobby', 'office', 'لوبي', 'مكتب'], true)) return 'office';
+    }
+    return null;
+  }
+
+  /** شجرة مواقع بخرائط أب/جذر/مبنى لهوية المعامل والقاعات */
+  private function duplicatePlaceTree(bool $lock = false): array
+  {
+    $rows = $this->mergeTableExists('locations')
+      ? $this->mergeRows("SELECT * FROM locations ORDER BY id ASC" . ($lock ? " FOR UPDATE" : ""))
+      : [];
+    $byId = [];
+    foreach ($rows as $row) $byId[(int)$row->id] = $row;
+    return $byId;
+  }
+
+  private function duplicatePlaceAncestors(array $byId, int $locationId): array
+  {
+    $out = [];
+    $current = $locationId;
+    $guard = 0;
+    while ($current > 0 && isset($byId[$current]) && $guard++ < 100) {
+      $out[] = $current;
+      $current = (int)($byId[$current]->parent_id ?? 0);
+    }
+    return $out;
+  }
+
+  /** إثراء معمل/قاعة بالمقر والمبنى والرقم من الحقول والشجرة */
+  private function duplicatePlaceIdentity($row, string $kind, array $byId): array
+  {
+    $locationId = (int)($row->location_id ?? 0);
+    $ancestors = $this->duplicatePlaceAncestors($byId, $locationId);
+    $rootName = '';
+    $treeBuilding = '';
+    foreach ($ancestors as $ancestorId) {
+      $ancestor = $byId[$ancestorId];
+      if ((int)($ancestor->parent_id ?? 0) === 0) {
+        $rootName = trim((string)($ancestor->name_ar ?? ''));
+      }
+      if ($treeBuilding === '' && (string)($ancestor->type ?? '') === 'Building') {
+        $treeBuilding = self::normalizeBuildingName((string)($ancestor->name_ar ?? ''));
+      }
+    }
+    [$prefixBuilding, $cleanName] = self::parseBuildingPrefix((string)($row->name ?? ''));
+    $building = $kind === 'classroom'
+      ? self::normalizeBuildingName((string)($row->building ?? ''))
+      : $prefixBuilding;
+    if ($building === '') $building = $treeBuilding;
+    if ($building === '' && $prefixBuilding !== '') $building = $prefixBuilding;
+    $campus = trim((string)($row->campus ?? ''));
+    if ($campus === '') $campus = $rootName;
+    return [
+      'id' => (int)$row->id,
+      'kind' => $kind,
+      'name' => trim((string)($row->name ?? '')),
+      'clean_name' => $cleanName,
+      'campus' => $campus,
+      'building' => $building,
+      'number' => self::placeRoomNumber((string)($row->name ?? '')),
+      'place_type' => $kind === 'lab' ? 'lab'
+        : (in_array((string)($row->place_type ?? ''), ['warehouse', 'office'], true)
+            ? (string)$row->place_type : 'classroom'),
+      'location_id' => $locationId,
+      'ancestor_ids' => $ancestors,
+      'capacity' => (int)($row->capacity ?? 0),
+      'notes' => (string)($row->notes ?? ''),
+      'row' => $row,
+    ];
+  }
+
+  private function duplicatePlaceInScope(array $place, ?array $allowedLocationIds): bool
+  {
+    if ($allowedLocationIds === null) return true;
+    if ($allowedLocationIds === []) return false;
+    $allowed = array_map('intval', $allowedLocationIds);
+    foreach ((array)($place['ancestor_ids'] ?? []) as $ancestorId) {
+      if (in_array((int)$ancestorId, $allowed, true)) return true;
+    }
+    return false;
+  }
+
+  /** كل المعامل بهوياتها، لفحص الاستيراد والتنظيف من مصدر واحد */
+  private function duplicateLabIdentities(bool $lock = false): array
+  {
+    if (!$this->mergeTableExists('labs')) return [];
+    $byId = $this->duplicatePlaceTree($lock);
+    $out = [];
+    foreach ($this->mergeRows("SELECT * FROM labs ORDER BY id ASC" . ($lock ? " FOR UPDATE" : "")) as $row) {
+      $out[] = $this->duplicatePlaceIdentity($row, 'lab', $byId);
+    }
+    return $out;
+  }
+
+  /** معامل تطابق مقراً ومبنى ورقم مكان (قد تكون أكثر من واحد) */
+  public function findLabsMatchingPlace(string $campus, string $building, string $name): array
+  {
+    $number = self::placeRoomNumber($name);
+    $buildingKey = self::buildingKey($building);
+    if ($number === null || $buildingKey === '' || trim($campus) === '') return [];
+    $matches = [];
+    foreach ($this->duplicateLabIdentities() as $lab) {
+      if ((int)($lab['number'] ?? 0) !== $number) continue;
+      if (self::buildingKey((string)$lab['building']) !== $buildingKey) continue;
+      if (!self::campusesMatch($campus, (string)$lab['campus'])) continue;
+      unset($lab['row']);
+      $matches[] = $lab;
+    }
+    return $matches;
+  }
+
+  private function duplicatePlaceCounts(int $roomId, int $locationId): array
+  {
+    $counts = ['items' => 0, 'tickets' => 0, 'bookings' => 0, 'tours' => 0,
+      'beneficiaries' => 0, 'qr_codes' => 0, 'location_refs' => 0,
+      'official_reports' => 0, 'other_refs' => 0];
+    if ($this->mergeTableExists('classroom_items')) {
+      $counts['items'] = $this->mergeCount(
+        "SELECT COUNT(*) AS cnt FROM classroom_items WHERE classroom_id = {$roomId}");
+    }
+    if ($this->mergeTableExists('tickets')) {
+      $conds = [];
+      if ($this->mergeColumnExists('tickets', 'classroom_id')) $conds[] = "t.classroom_id = {$roomId}";
+      if ($this->mergeTableExists('ticket_places')) {
+        $conds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id
+          AND tp.place_type = 'classroom' AND tp.place_id = {$roomId})";
+      }
+      if ($conds) {
+        $counts['tickets'] = $this->mergeCount(
+          "SELECT COUNT(DISTINCT t.id) AS cnt FROM tickets t WHERE " . implode(' OR ', $conds));
+      }
+    }
+    foreach (['bookings' => 'bookings', 'inspection_items' => 'tours'] as $table => $key) {
+      if ($this->mergeTableExists($table)) {
+        $expr = $table === 'inspection_items' ? 'COUNT(DISTINCT tour_id)' : 'COUNT(*)';
+        $counts[$key] = $this->mergeCount(
+          "SELECT {$expr} AS cnt FROM {$table} WHERE place_type = 'classroom' AND place_id = {$roomId}");
+      }
+    }
+    if ($this->mergeTableExists('beneficiaries')
+        && $this->mergeColumnExists('beneficiaries', 'last_classroom_id')) {
+      $counts['beneficiaries'] = $this->mergeCount(
+        "SELECT COUNT(*) AS cnt FROM beneficiaries WHERE last_classroom_id = {$roomId}");
+    }
+    if ($this->mergeTableExists('qr_verification_codes')
+        && $this->mergeColumnExists('qr_verification_codes', 'classroom_id')) {
+      $counts['qr_codes'] = $this->mergeCount(
+        "SELECT COUNT(*) AS cnt FROM qr_verification_codes WHERE classroom_id = {$roomId}");
+    }
+    if ($locationId > 0) {
+      foreach ($this->mergeReferenceColumns() as $ref) {
+        if (in_array($ref['table'], ['labs', 'classrooms'], true)) continue;
+        $counts['location_refs'] += $this->mergeCount(
+          "SELECT COUNT(*) AS cnt FROM " . $this->mergeIdent($ref['table'])
+          . " WHERE " . $this->mergeIdent($ref['column']) . " = {$locationId}");
+      }
+    }
+    if ($this->mergeTableExists('official_reports')
+        && $this->mergeColumnExists('official_reports', 'selected_classrooms')) {
+      foreach ($this->mergeRows(
+          "SELECT selected_classrooms FROM official_reports
+           WHERE selected_classrooms IS NOT NULL AND selected_classrooms <> ''") as $row) {
+        $decoded = json_decode((string)$row->selected_classrooms, true);
+        if (!is_array($decoded)) continue;
+        foreach ($decoded as $item) {
+          $itemId = is_array($item) ? (int)($item['id'] ?? 0) : (int)$item;
+          if ($itemId === $roomId) { $counts['official_reports']++; break; }
+        }
+      }
+    }
+    // مراجع classroom_id بجداول ما نعرف دلالتها: توقف الحذف بدل تخمين
+    $known = ['classrooms', 'classroom_items', 'tickets', 'beneficiaries', 'qr_verification_codes'];
+    foreach ($this->mergeSchema() as $table => $columns) {
+      if (in_array($table, $known, true)) continue;
+      foreach (array_keys($columns) as $column) {
+        if ($column !== 'classroom_id' && !str_ends_with($column, '_classroom_id')) continue;
+        $counts['other_refs'] += $this->mergeCount(
+          "SELECT COUNT(*) AS cnt FROM " . $this->mergeIdent($table)
+          . " WHERE " . $this->mergeIdent($column) . " = {$roomId}");
+      }
+    }
+    return $counts;
+  }
+
+  private function duplicateBookingConflicts(int $roomId, int $labId): int
+  {
+    if (!$this->mergeTableExists('bookings')) return 0;
+    return $this->mergeCount(
+      "SELECT COUNT(*) AS cnt FROM bookings a
+       JOIN bookings b ON b.place_type = 'lab' AND b.place_id = {$labId}
+         AND b.booking_date = a.booking_date
+         AND b.status = 'confirmed' AND a.status = 'confirmed'
+         AND b.start_time < a.end_time AND b.end_time > a.start_time
+       WHERE a.place_type = 'classroom' AND a.place_id = {$roomId}");
+  }
+
+  /**
+   * معاينة تنظيف الأماكن المكررة/المصنفة غلط ضمن نطاق المواقع.
+   * duplicates: قاعة لها معمل بنفس الهوية. reclassify: STORE/لوبي
+   * محفوظة قاعة. review: قاعة مرقمة بمبنى فيه مكررات مؤكدة لكن
+   * بلا معمل مقابل (قاعة 9 بمبنى 8) — ما تنحذف ولا تتحول إلا
+   * باختيار صريح من المشرف.
+   */
+  public function duplicatePlacePreview(?array $allowedLocationIds = null, bool $lock = false): array
+  {
+    $empty = ['duplicates' => [], 'reclassify' => [], 'review' => [],
+      'counts' => ['duplicates' => 0, 'reclassify' => 0, 'review' => 0, 'blocked' => 0],
+      'fingerprint' => hash('sha256', '[]')];
+    if (!$this->mergeTableExists('classrooms')) return $empty;
+    $byId = $this->duplicatePlaceTree($lock);
+    $labs = [];
+    if ($this->mergeTableExists('labs')) {
+      foreach ($this->mergeRows("SELECT * FROM labs ORDER BY id ASC" . ($lock ? " FOR UPDATE" : "")) as $row) {
+        $labs[] = $this->duplicatePlaceIdentity($row, 'lab', $byId);
+      }
+    }
+    $rooms = [];
+    foreach ($this->mergeRows("SELECT * FROM classrooms ORDER BY id ASC" . ($lock ? " FOR UPDATE" : "")) as $row) {
+      $rooms[] = $this->duplicatePlaceIdentity($row, 'classroom', $byId);
+    }
+    $childCounts = [];
+    foreach ($byId as $loc) {
+      $parentId = (int)($loc->parent_id ?? 0);
+      if ($parentId > 0) $childCounts[$parentId] = ($childCounts[$parentId] ?? 0) + 1;
+    }
+    $duplicates = [];
+    $reclassify = [];
+    $reviewCandidates = [];
+    $duplicateBuildings = [];
+    foreach ($rooms as $room) {
+      if ((string)$room['place_type'] !== 'classroom') continue;
+      if (!$this->duplicatePlaceInScope($room, $allowedLocationIds)) continue;
+      $roomId = (int)$room['id'];
+      $locationId = (int)$room['location_id'];
+      $publicRoom = $room;
+      unset($publicRoom['row']);
+      $inferred = self::inferredWarehouseOfficeType((string)$room['name'], (string)$room['notes']);
+      if ($inferred !== null) {
+        $mergeTarget = null;
+        foreach ($rooms as $other) {
+          if ((int)$other['id'] === $roomId || (string)$other['place_type'] !== $inferred) continue;
+          if (self::normalizeMergeName((string)$other['name']) === self::normalizeMergeName((string)$room['name'])
+              && self::buildingKey((string)$other['building']) === self::buildingKey((string)$room['building'])
+              && self::campusesMatch((string)$room['campus'], (string)$other['campus'])) {
+            $mergeTarget = (int)$other['id'];
+            break;
+          }
+        }
+        $counts = $this->duplicatePlaceCounts($roomId, $locationId);
+        $blocked = null;
+        if ($counts['other_refs'] > 0 && $mergeTarget !== null) $blocked = 'other_refs';
+        if ($inferred === 'warehouse' && $this->mergeTableExists('bookings')) {
+          $future = $this->mergeCount(
+            "SELECT COUNT(*) AS cnt FROM bookings WHERE place_type = 'classroom'
+             AND place_id = {$roomId} AND status = 'confirmed' AND booking_date >= CURDATE()");
+          if ($future > 0) $blocked = 'future_bookings';
+        }
+        $reclassify[] = ['room' => $publicRoom, 'target_type' => $inferred,
+          'merge_target_id' => $mergeTarget, 'counts' => $counts, 'blocked' => $blocked];
+        continue;
+      }
+      $number = $room['number'];
+      if ($number === null || trim((string)$room['campus']) === ''
+          || self::buildingKey((string)$room['building']) === '') {
+        continue;
+      }
+      $matches = [];
+      foreach ($labs as $lab) {
+        if ((int)($lab['number'] ?? 0) !== (int)$number) continue;
+        if (self::buildingKey((string)$lab['building']) !== self::buildingKey((string)$room['building'])) continue;
+        if (!self::campusesMatch((string)$room['campus'], (string)$lab['campus'])) continue;
+        $matches[] = $lab;
+      }
+      if ($matches !== []) {
+        $lab = $matches[0];
+        $publicLab = $lab;
+        unset($publicLab['row']);
+        $counts = $this->duplicatePlaceCounts($roomId, $locationId);
+        $blocked = null;
+        if (count($matches) > 1) $blocked = 'multiple_labs';
+        elseif ($counts['other_refs'] > 0) $blocked = 'other_refs';
+        elseif ($locationId > 0 && ($childCounts[$locationId] ?? 0) > 0) $blocked = 'location_children';
+        elseif ($this->duplicateBookingConflicts($roomId, (int)$lab['id']) > 0) $blocked = 'booking_conflict';
+        $duplicates[] = ['room' => $publicRoom, 'lab' => $publicLab,
+          'lab_matches' => count($matches), 'counts' => $counts, 'blocked' => $blocked];
+        $duplicateBuildings[self::normalizeMergeName((string)$room['campus'])
+          . '|' . self::buildingKey((string)$room['building'])] = true;
+      } else {
+        $reviewCandidates[] = ['room' => $publicRoom];
+      }
+    }
+    $review = [];
+    foreach ($reviewCandidates as $candidate) {
+      $room = $candidate['room'];
+      $key = self::normalizeMergeName((string)$room['campus'])
+        . '|' . self::buildingKey((string)$room['building']);
+      // نفس المبنى بمعرّف مقر متوافق (عسفان/المقر الرئيسي عسفان)
+      $sameBuilding = isset($duplicateBuildings[$key]);
+      if (!$sameBuilding) {
+        foreach ($duplicates as $dup) {
+          if (self::buildingKey((string)$dup['room']['building']) === self::buildingKey((string)$room['building'])
+              && self::campusesMatch((string)$room['campus'], (string)$dup['room']['campus'])) {
+            $sameBuilding = true;
+            break;
+          }
+        }
+      }
+      if ($sameBuilding) {
+        $roomId = (int)$room['id'];
+        $locationId = (int)$room['location_id'];
+        $candidate['counts'] = $this->duplicatePlaceCounts($roomId, $locationId);
+        $candidate['blocked'] = $candidate['counts']['other_refs'] > 0 ? 'other_refs'
+          : (($locationId > 0 && ($childCounts[$locationId] ?? 0) > 0)
+              ? 'location_children' : null);
+        $review[] = $candidate;
+      }
+    }
+    $blockedCount = 0;
+    foreach (array_merge($duplicates, $reclassify, $review) as $entry) {
+      if (!empty($entry['blocked'])) $blockedCount++;
+    }
+    $fingerprintData = [];
+    foreach ($duplicates as $entry) {
+      $fingerprintData[] = ['d', (int)$entry['room']['id'], (int)$entry['lab']['id'],
+        $entry['counts'], $entry['blocked']];
+    }
+    foreach ($reclassify as $entry) {
+      $fingerprintData[] = ['r', (int)$entry['room']['id'], $entry['target_type'],
+        $entry['merge_target_id'], $entry['counts'], $entry['blocked']];
+    }
+    foreach ($review as $entry) {
+      $fingerprintData[] = ['v', (int)$entry['room']['id'], $entry['counts'], $entry['blocked']];
+    }
+    return [
+      'duplicates' => $duplicates,
+      'reclassify' => $reclassify,
+      'review' => $review,
+      'counts' => ['duplicates' => count($duplicates), 'reclassify' => count($reclassify),
+        'review' => count($review), 'blocked' => $blockedCount],
+      'fingerprint' => hash('sha256', json_encode($fingerprintData, JSON_UNESCAPED_UNICODE)),
+    ];
+  }
+
+  /** ملخص عناصر القاعة نصاً يبقى بملاحظات المعمل بعد حذف النسخة */
+  private function duplicateItemsSummary(array $room): string
+  {
+    $marker = '[تنظيف مكان مكرر #' . (int)$room['id'] . ']';
+    $lines = [$marker . ' ' . (string)$room['campus'] . ' — ' . (string)$room['building']
+      . ' — ' . (string)$room['name']
+      . ((int)$room['capacity'] > 0 ? ' (السعة ' . (int)$room['capacity'] . ')' : '')];
+    if (trim((string)$room['notes']) !== '') $lines[] = 'ملاحظات القاعة: ' . trim((string)$room['notes']);
+    if ($this->mergeTableExists('classroom_items')) {
+      foreach ($this->mergeRows(
+          "SELECT * FROM classroom_items WHERE classroom_id = :id ORDER BY id ASC",
+          [':id' => (int)$room['id']]) as $item) {
+        $parts = [(string)($item->item_type ?? ''), 'العدد ' . (int)($item->quantity ?? 0),
+          (string)($item->status ?? '')];
+        foreach (['brand_model', 'serial', 'notes'] as $field) {
+          if (trim((string)($item->$field ?? '')) !== '') $parts[] = trim((string)$item->$field);
+        }
+        $lines[] = '- ' . implode(' | ', array_filter($parts, fn($p) => trim((string)$p) !== ''));
+      }
+    }
+    return implode("\n", $lines);
+  }
+
+  /** لقطات التقارير الرسمية: نقل قاعة مكررة لمعملها أو لنوعها الجديد */
+  private function duplicateOfficialSnapshots(array $room, string $targetType, int $targetId, string $targetName): void
+  {
+    if (!$this->mergeTableExists('official_reports')) return;
+    $roomId = (int)$room['id'];
+    if ($this->mergeColumnExists('official_reports', 'selected_tickets')) {
+      foreach ($this->mergeRows(
+          "SELECT id, selected_tickets FROM official_reports
+           WHERE selected_tickets IS NOT NULL AND selected_tickets <> ''") as $row) {
+        $decoded = json_decode((string)$row->selected_tickets, true);
+        if (!is_array($decoded)) continue;
+        $changed = false;
+        foreach ($decoded as &$ticket) {
+          if (!is_array($ticket) || !is_array($ticket['places'] ?? null)) continue;
+          $seen = [];
+          $places = [];
+          foreach ($ticket['places'] as $place) {
+            if (is_array($place) && (string)($place['type'] ?? '') === 'classroom'
+                && (int)($place['id'] ?? 0) === $roomId) {
+              $place['type'] = $targetType;
+              $place['id'] = $targetId;
+              $place['name'] = $targetName;
+              $place['campus'] = (string)$room['campus'];
+              $place['building'] = (string)$room['building'];
+              $changed = true;
+            }
+            $key = is_array($place)
+              ? (string)($place['type'] ?? '') . ':' . (int)($place['id'] ?? 0) : (string)$place;
+            if (isset($seen[$key])) { $changed = true; continue; }
+            $seen[$key] = true;
+            $places[] = $place;
+          }
+          $ticket['places'] = $places;
+        }
+        unset($ticket);
+        if ($changed) {
+          $this->mergeExec("UPDATE official_reports SET selected_tickets = :snapshot WHERE id = :id",
+            [':snapshot' => json_encode($decoded, JSON_UNESCAPED_UNICODE), ':id' => (int)$row->id]);
+        }
+      }
+    }
+    $targetField = $targetType === 'lab' ? 'selected_labs' : 'selected_warehouses_offices';
+    if (!$this->mergeColumnExists('official_reports', 'selected_classrooms')
+        || !$this->mergeColumnExists('official_reports', $targetField)) {
+      return;
+    }
+    foreach ($this->mergeRows(
+        "SELECT id, selected_classrooms, " . $this->mergeIdent($targetField) . " AS target_snapshot
+         FROM official_reports WHERE selected_classrooms IS NOT NULL AND selected_classrooms <> ''") as $row) {
+      $source = json_decode((string)$row->selected_classrooms, true);
+      if (!is_array($source)) continue;
+      $moved = null;
+      $nextSource = [];
+      foreach ($source as $item) {
+        $itemId = is_array($item) ? (int)($item['id'] ?? 0) : (int)$item;
+        if ($itemId === $roomId) { $moved = $item; continue; }
+        $nextSource[] = $item;
+      }
+      if ($moved === null) continue;
+      $target = json_decode((string)($row->target_snapshot ?? ''), true);
+      if (!is_array($target)) $target = [];
+      $exists = false;
+      foreach ($target as $item) {
+        $itemId = is_array($item) ? (int)($item['id'] ?? 0) : (int)$item;
+        if ($itemId === $targetId) $exists = true;
+      }
+      if (!$exists) {
+        $snapshot = is_array($moved) ? $moved : ['id' => $targetId];
+        $snapshot['id'] = $targetId;
+        $snapshot['name'] = $targetName;
+        $snapshot['campus'] = (string)$room['campus'];
+        $snapshot['building'] = (string)$room['building'];
+        if ($targetType !== 'lab') $snapshot['place_type'] = $targetType;
+        $target[] = $snapshot;
+      }
+      $this->mergeExec(
+        "UPDATE official_reports SET selected_classrooms = :source, "
+        . $this->mergeIdent($targetField) . " = :target WHERE id = :id",
+        [':source' => json_encode($nextSource, JSON_UNESCAPED_UNICODE),
+         ':target' => json_encode($target, JSON_UNESCAPED_UNICODE), ':id' => (int)$row->id]);
+    }
+  }
+
+  /** نقل روابط قاعة لنوع/معرف هدف مع حل تعارضات الربط والجولات */
+  private function duplicateMovePlaceRefs(array $room, string $targetType, int $targetId, string $targetName): void
+  {
+    $roomId = (int)$room['id'];
+    if ($this->mergeTableExists('bookings')) {
+      $sets = ['place_type = :type', 'place_id = :target'];
+      $binds = [':type' => $targetType, ':target' => $targetId, ':source' => $roomId];
+      foreach (['place_name' => $targetName, 'campus' => (string)$room['campus'],
+                'building' => (string)$room['building']] as $column => $value) {
+        if ($this->mergeColumnExists('bookings', $column)) {
+          $sets[] = $this->mergeIdent($column) . ' = :snap_' . $column;
+          $binds[':snap_' . $column] = $value;
+        }
+      }
+      $this->mergeExec(
+        "UPDATE bookings SET " . implode(', ', $sets)
+        . " WHERE place_type = 'classroom' AND place_id = :source", $binds);
+    }
+    if ($this->mergeTableExists('ticket_places')) {
+      $this->mergeExec(
+        "UPDATE ticket_places dst
+         JOIN ticket_places src ON src.ticket_id = dst.ticket_id
+           AND src.place_type = 'classroom' AND src.place_id = :source
+         SET dst.status = CASE WHEN src.status = 'done' THEN 'done' ELSE dst.status END
+         WHERE dst.place_type = :type AND dst.place_id = :target",
+        [':source' => $roomId, ':type' => $targetType, ':target' => $targetId]);
+      $this->mergeExec(
+        "DELETE src FROM ticket_places src
+         JOIN ticket_places dst ON dst.ticket_id = src.ticket_id
+           AND dst.place_type = :type AND dst.place_id = :target
+         WHERE src.place_type = 'classroom' AND src.place_id = :source",
+        [':source' => $roomId, ':type' => $targetType, ':target' => $targetId]);
+      $this->mergeExec(
+        "UPDATE ticket_places SET place_type = :type, place_id = :target
+         WHERE place_type = 'classroom' AND place_id = :source",
+        [':type' => $targetType, ':target' => $targetId, ':source' => $roomId]);
+    }
+    if ($this->mergeTableExists('inspection_items')) {
+      foreach ($this->mergeRows(
+          "SELECT * FROM inspection_items WHERE place_type = 'classroom' AND place_id = :source",
+          [':source' => $roomId]) as $item) {
+        $existing = $this->mergeRows(
+          "SELECT * FROM inspection_items WHERE tour_id = :tour AND place_type = :type
+             AND place_id = :target AND item_key = :item LIMIT 1",
+          [':tour' => (int)$item->tour_id, ':type' => $targetType,
+           ':target' => $targetId, ':item' => (string)$item->item_key]);
+        if ($existing) {
+          $keep = $existing[0];
+          $status = (string)$keep->status;
+          if ($status === 'pending' && (string)$item->status !== 'pending') $status = (string)$item->status;
+          $this->mergeExec(
+            "UPDATE inspection_items SET status = :status, notes = :notes,
+               ticket_id = COALESCE(ticket_id, :ticket),
+               checked_by = COALESCE(checked_by, :checked_by),
+               checked_by_name = CASE WHEN checked_by_name = '' THEN :checked_name ELSE checked_by_name END,
+               checked_at = COALESCE(checked_at, :checked_at)
+             WHERE id = :id",
+            [':status' => $status,
+             ':notes' => $this->mergeNotes($keep->notes ?? null, $item->notes ?? null),
+             ':ticket' => !empty($item->ticket_id) ? (int)$item->ticket_id : null,
+             ':checked_by' => !empty($item->checked_by) ? (int)$item->checked_by : null,
+             ':checked_name' => (string)($item->checked_by_name ?? ''),
+             ':checked_at' => $item->checked_at ?? null, ':id' => (int)$keep->id]);
+          $this->mergeExec("DELETE FROM inspection_items WHERE id = :id", [':id' => (int)$item->id]);
+        } else {
+          $this->mergeExec(
+            "UPDATE inspection_items SET place_type = :type, place_id = :target,
+               place_name = :name, campus = :campus, building = :building WHERE id = :id",
+            [':type' => $targetType, ':target' => $targetId, ':name' => $targetName,
+             ':campus' => (string)$room['campus'], ':building' => (string)$room['building'],
+             ':id' => (int)$item->id]);
+        }
+      }
+    }
+    if ($this->mergeTableExists('archive_items')) {
+      $this->mergeExec(
+        "UPDATE archive_items SET entity_type = :type, entity_id = :target, entity_name = :name
+         WHERE entity_type = 'classroom' AND entity_id = :source",
+        [':type' => $targetType, ':target' => $targetId, ':name' => $targetName, ':source' => $roomId]);
+    }
+    $this->duplicateOfficialSnapshots($room, $targetType, $targetId, $targetName);
+  }
+
+  /** دمج قاعة مكررة بمعملها ثم حذفها وعقدة موقعها إن فرغت */
+  private function duplicateMergeRoomIntoLab(array $room, array $lab): void
+  {
+    $roomId = (int)$room['id'];
+    $labId = (int)$lab['id'];
+    if ($this->duplicateBookingConflicts($roomId, $labId) > 0) {
+      throw new RuntimeException('booking_conflict');
+    }
+    $labRow = $this->mergeRows("SELECT * FROM labs WHERE id = :id LIMIT 1", [':id' => $labId])[0] ?? null;
+    if (!$labRow) throw new RuntimeException('lab_not_found');
+    $marker = '[تنظيف مكان مكرر #' . $roomId . ']';
+    if (!str_contains((string)($labRow->notes ?? ''), $marker)) {
+      $this->mergeExec("UPDATE labs SET notes = :notes WHERE id = :id",
+        [':notes' => $this->mergeNotes($labRow->notes ?? null, $this->duplicateItemsSummary($room)),
+         ':id' => $labId]);
+    }
+    $this->duplicateMovePlaceRefs($room, 'lab', $labId, (string)$lab['name']);
+    if ($this->mergeTableExists('tickets')
+        && $this->mergeColumnExists('tickets', 'classroom_id')) {
+      $ticketIds = array_map(fn($r) => (int)$r->id, $this->mergeRows(
+        "SELECT id FROM tickets WHERE classroom_id = :room", [':room' => $roomId]));
+      if ($this->mergeColumnExists('tickets', 'lab_id')) {
+        $this->mergeExec(
+          "UPDATE tickets SET lab_id = COALESCE(NULLIF(lab_id, 0), :lab), classroom_id = NULL
+           WHERE classroom_id = :room",
+          [':lab' => $labId, ':room' => $roomId]);
+      } else {
+        $this->mergeExec("UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :room",
+          [':room' => $roomId]);
+      }
+      // قسم البلاغ يتبع مكانه: لو ما بقى له مكان غير المعامل صار معامل
+      if ($ticketIds && $this->mergeColumnExists('tickets', 'team')) {
+        foreach ($ticketIds as $ticketId) {
+          $otherPlaces = 0;
+          if ($this->mergeTableExists('ticket_places')) {
+            $otherPlaces = $this->mergeCount(
+              "SELECT COUNT(*) AS cnt FROM ticket_places WHERE ticket_id = {$ticketId}
+               AND place_type IN ('classroom', 'warehouse', 'office')");
+          }
+          if ($otherPlaces === 0) {
+            $this->mergeExec(
+              "UPDATE tickets SET team = 'labs' WHERE id = :id
+               AND LOWER(TRIM(team)) IN ('classrooms', 'classroom')",
+              [':id' => $ticketId]);
+          }
+        }
+      }
+    }
+    if ($this->mergeTableExists('beneficiaries')
+        && $this->mergeColumnExists('beneficiaries', 'last_classroom_id')) {
+      $this->mergeExec(
+        "UPDATE beneficiaries SET last_classroom_id = NULL WHERE last_classroom_id = :room",
+        [':room' => $roomId]);
+    }
+    if ($this->mergeTableExists('qr_verification_codes')
+        && $this->mergeColumnExists('qr_verification_codes', 'classroom_id')) {
+      $this->mergeExec(
+        "UPDATE qr_verification_codes SET classroom_id = 0 WHERE classroom_id = :room",
+        [':room' => $roomId]);
+    }
+    if ($this->mergeTableExists('system_actions')) {
+      $this->mergeExec(
+        "UPDATE system_actions SET module = 'labs', item_id = :lab
+         WHERE module = 'classrooms' AND item_id = :room",
+        [':lab' => $labId, ':room' => $roomId]);
+    }
+    $sourceLocationId = (int)$room['location_id'];
+    $targetLocationId = (int)($labRow->location_id ?? 0);
+    if ($sourceLocationId > 0 && $targetLocationId > 0 && $sourceLocationId !== $targetLocationId) {
+      $this->mergeLocationPermissions($sourceLocationId, $targetLocationId);
+      $this->mergeGenericLocationRefs($sourceLocationId, $targetLocationId);
+    }
+    $this->mergeExec("DELETE FROM classrooms WHERE id = :id", [':id' => $roomId]);
+    if ($sourceLocationId > 0 && $sourceLocationId !== $targetLocationId) {
+      $children = $this->mergeCount(
+        "SELECT COUNT(*) AS cnt FROM locations WHERE parent_id = {$sourceLocationId}");
+      if ($children === 0) {
+        $this->mergeExec("DELETE FROM locations WHERE id = :id", [':id' => $sourceLocationId]);
+      }
+    }
+  }
+
+  /** إعادة تصنيف قاعة لمستودع/مكتب بنفس الصف أو دمجها بهدف قائم */
+  private function duplicateReclassifyRoom(array $room, string $targetType, ?int $mergeTargetId): void
+  {
+    $roomId = (int)$room['id'];
+    if (($mergeTargetId === null || $mergeTargetId <= 0)
+        && $this->mergeColumnExists('classrooms', 'place_type')) {
+      $target = $this->mergeRows(
+        "SELECT id FROM classrooms WHERE campus = :campus AND building = :building
+           AND name = :name AND place_type = :type AND id <> :id LIMIT 1",
+        [':campus' => (string)$room['campus'], ':building' => (string)$room['building'],
+         ':name' => (string)$room['name'], ':type' => $targetType, ':id' => $roomId])[0] ?? null;
+      if ($target) $mergeTargetId = (int)$target->id;
+    }
+    if ($mergeTargetId !== null && $mergeTargetId > 0 && $mergeTargetId !== $roomId) {
+      // وحّد نوع المصدر أولاً: دمج القاعات يرفض الأنواع المختلفة،
+      // والروابط تنتقل لنوع الهدف قبل دمج العناصر والسجلين
+      $this->duplicateMovePlaceRefs($room, $targetType, $roomId, (string)$room['name']);
+      if ($this->mergeColumnExists('classrooms', 'place_type')) {
+        $this->mergeExec("UPDATE classrooms SET place_type = :type WHERE id = :id",
+          [':type' => $targetType, ':id' => $roomId]);
+      }
+      if ($this->mergeTableExists('tickets')
+          && $this->mergeColumnExists('tickets', 'classroom_id')) {
+        $this->mergeExec("UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :room",
+          [':room' => $roomId]);
+      }
+      $this->mergeClassroomEntity($roomId, $mergeTargetId);
+      return;
+    }
+    $this->duplicateMovePlaceRefs($room, $targetType, $roomId, (string)$room['name']);
+    if ($this->mergeColumnExists('classrooms', 'place_type')) {
+      $this->mergeExec("UPDATE classrooms SET place_type = :type WHERE id = :id",
+        [':type' => $targetType, ':id' => $roomId]);
+    }
+    if ((int)$room['location_id'] > 0 && $this->mergeTableExists('locations')) {
+      $this->mergeExec("UPDATE locations SET type = :type WHERE id = :id",
+        [':type' => $targetType === 'warehouse' ? 'Warehouse' : 'Office',
+         ':id' => (int)$room['location_id']]);
+    }
+    if ($this->mergeTableExists('tickets')
+        && $this->mergeColumnExists('tickets', 'classroom_id')) {
+      // المستودع/المكتب بلا عمود قديم: classroom_id يبقى NULL لهما
+      $this->mergeExec("UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :room",
+        [':room' => $roomId]);
+    }
+    if ($this->mergeTableExists('system_actions')) {
+      $this->mergeExec(
+        "UPDATE system_actions SET module = 'places'
+         WHERE module = 'classrooms' AND item_id = :room",
+        [':room' => $roomId]);
+    }
+  }
+
+  /** تحويل قاعة مراجعة (رقم 9) لمعمل جديد باختيار صريح */
+  private function duplicateConvertRoomToLab(array $room): int
+  {
+    $number = (int)($room['number'] ?? 0);
+    $labName = trim((string)$room['building']) !== ''
+      ? (string)$room['building'] . ' - معمل ' . $number
+      : 'معمل ' . $number;
+    $existing = $this->mergeRows(
+      "SELECT * FROM labs WHERE campus = :campus AND name = :name LIMIT 1",
+      [':campus' => (string)$room['campus'], ':name' => $labName])[0] ?? null;
+    if ($existing) {
+      $lab = $this->duplicatePlaceIdentity($existing, 'lab', $this->duplicatePlaceTree());
+      $this->duplicateMergeRoomIntoLab($room, $lab);
+      return (int)$existing->id;
+    }
+    $this->mergeExec(
+      "INSERT INTO labs (name, campus, location_id, notes) VALUES (:name, :campus, :loc, :notes)",
+      [':name' => $labName, ':campus' => (string)$room['campus'],
+       ':loc' => (int)$room['location_id'] > 0 ? (int)$room['location_id'] : null,
+       ':notes' => null]);
+    $labId = (int)$this->db->lastInsertId();
+    if ((int)$room['location_id'] > 0 && $this->mergeTableExists('locations')) {
+      $this->mergeExec("UPDATE locations SET name_ar = :name, type = 'Lab' WHERE id = :id",
+        [':name' => 'معمل ' . $number, ':id' => (int)$room['location_id']]);
+    }
+    $labRow = $this->mergeRows("SELECT * FROM labs WHERE id = :id LIMIT 1", [':id' => $labId])[0];
+    $lab = $this->duplicatePlaceIdentity($labRow, 'lab', $this->duplicatePlaceTree());
+    $this->duplicateMergeRoomIntoLab($room, $lab);
+    return $labId;
+  }
+
+  /**
+   * تنفيذ التنظيف بمعاملة واحدة وبصمة معاينة. $reviewActions:
+   * [classroom_id => keep|classroom|lab|warehouse|office]،
+   * والافتراضي keep فلا يتحول رقم 9 من نفسه أبداً.
+   */
+  public function cleanupDuplicatePlaces(
+    array $reviewActions,
+    string $expectedFingerprint,
+    ?int $userId = null,
+    ?array $allowedLocationIds = null
+  ): array {
+    $pdo = $this->db->getConnection();
+    $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+    if ($ownTx) $this->db->beginTransaction();
+    try {
+      $preview = $this->duplicatePlacePreview($allowedLocationIds, true);
+      if ($expectedFingerprint !== ''
+          && !hash_equals($preview['fingerprint'], $expectedFingerprint)) {
+        throw new InvalidArgumentException('stale_preview');
+      }
+      $stats = ['merged_duplicates' => 0, 'reclassified' => 0,
+        'converted_review' => 0, 'kept_review' => 0, 'blocked' => 0];
+      foreach ($preview['duplicates'] as $entry) {
+        if (!empty($entry['blocked'])) { $stats['blocked']++; continue; }
+        $this->duplicateMergeRoomIntoLab($entry['room'], $entry['lab']);
+        $stats['merged_duplicates']++;
+      }
+      foreach ($preview['reclassify'] as $entry) {
+        if (!empty($entry['blocked'])) { $stats['blocked']++; continue; }
+        $this->duplicateReclassifyRoom(
+          $entry['room'], (string)$entry['target_type'],
+          $entry['merge_target_id'] !== null ? (int)$entry['merge_target_id'] : null);
+        $stats['reclassified']++;
+      }
+      foreach ($preview['review'] as $entry) {
+        $action = strtolower(trim((string)($reviewActions[(int)$entry['room']['id']] ?? 'keep')));
+        if (!in_array($action, ['lab', 'warehouse', 'office'], true)) {
+          $stats['kept_review']++;
+          continue;
+        }
+        if (!empty($entry['blocked'])) { $stats['blocked']++; continue; }
+        if ($action === 'lab') {
+          $this->duplicateConvertRoomToLab($entry['room']);
+        } else {
+          $this->duplicateReclassifyRoom($entry['room'], $action, null);
+        }
+        $stats['converted_review']++;
+      }
+      if ($this->mergeTableExists('locations_audit')) {
+        try {
+          $this->audit(0, $userId, 'cleanup_duplicate_places',
+            json_encode($stats, JSON_UNESCAPED_UNICODE));
+        } catch (Throwable $e) {
+          error_log('[Location::cleanupDuplicatePlaces audit] ' . $e->getMessage());
+        }
+      }
+      if ($ownTx) $this->db->commit();
+      return $stats;
+    } catch (Throwable $e) {
+      if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+        try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+      }
+      throw $e;
+    }
+  }
+
+
 }

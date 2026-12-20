@@ -35,6 +35,8 @@ $classroomInfo = $data['classroom_info'] ?? [];
 $placeInfo = $data['place_info'] ?? [];
 $errors = $data['errors'] ?? [];
 $canMerge = !empty($data['can_merge']);
+$duplicatePreview = $data['duplicate_preview'] ?? null;
+$canCleanupDuplicates = !empty($data['can_cleanup_duplicates']);
 
 // ===== Build tree: parent_id => children =====
 $byId = [];
@@ -271,7 +273,56 @@ $renderNode = function (int $id, int $depth = 0) use (
     <?php if ($hasKids): ?>
       <div id="<?= h($collapseId) ?>" class="collapse">
         <div class="loc-node-children tree-children">
-          <?php foreach ($childIds as $cid) $renderNode((int)$cid, $depth + 1); ?>
+          <?php
+            // داخل المبنى: المعامل ثم القاعات ثم المستودعات والمكاتب،
+            // بعناوين مجموعات بدل قائمة طويلة مخلوطة
+            $childGroups = [];
+            if ($type === 'Building') {
+              foreach ($childIds as $cid) {
+                $childType = trim((string)($byId[(int)$cid]->type ?? 'Other'));
+                if ($childType === '') $childType = 'Other';
+                $childGroups[$childType][] = (int)$cid;
+              }
+              if (count($childGroups) < 2) $childGroups = [];
+            }
+            $groupOrder = [
+              'Lab' => 'locations_group_labs',
+              'Classroom' => 'locations_group_classrooms',
+              'Warehouse' => 'locations_group_warehouses',
+              'Office' => 'locations_group_offices',
+              'Building' => 'locations_group_buildings',
+              'Department' => 'locations_group_departments',
+              'Other' => 'locations_group_other',
+            ];
+          ?>
+          <?php if ($childGroups !== []): ?>
+            <?php foreach ($groupOrder as $groupType => $groupKey): ?>
+              <?php if (!empty($childGroups[$groupType])): ?>
+                <div class="loc-type-group" data-loc-group="<?= h(mb_strtolower($groupType)) ?>">
+                  <div class="loc-type-group-head" style="padding-inline-start: <?= (int)min(74, ($depth + 1) * 18) ?>px;">
+                    <i class="bi <?= h($typeIcons[$groupType] ?? 'bi-geo-alt') ?>"></i>
+                    <span><?= t($groupKey) ?></span>
+                    <span class="badgex muted"><?= count($childGroups[$groupType]) ?></span>
+                  </div>
+                  <?php foreach ($childGroups[$groupType] as $cid) $renderNode((int)$cid, $depth + 1); ?>
+                </div>
+              <?php endif; ?>
+            <?php endforeach; ?>
+            <?php foreach ($childGroups as $groupType => $groupIds): ?>
+              <?php if (!isset($groupOrder[$groupType])): ?>
+                <div class="loc-type-group" data-loc-group="<?= h(mb_strtolower((string)$groupType)) ?>">
+                  <div class="loc-type-group-head" style="padding-inline-start: <?= (int)min(74, ($depth + 1) * 18) ?>px;">
+                    <i class="bi bi-geo-alt"></i>
+                    <span><?= t('locations_group_other') ?></span>
+                    <span class="badgex muted"><?= count($groupIds) ?></span>
+                  </div>
+                  <?php foreach ($groupIds as $cid) $renderNode((int)$cid, $depth + 1); ?>
+                </div>
+              <?php endif; ?>
+            <?php endforeach; ?>
+          <?php else: ?>
+            <?php foreach ($childIds as $cid) $renderNode((int)$cid, $depth + 1); ?>
+          <?php endif; ?>
         </div>
       </div>
     <?php endif; ?>
@@ -331,6 +382,97 @@ $renderNode = function (int $id, int $depth = 0) use (
       </ul>
       <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= t('locations_close') ?>"></button>
     </div>
+  <?php endif; ?>
+
+
+  <?php if ($canCleanupDuplicates && !empty($duplicatePreview)): ?>
+  <div id="duplicatePlacesCleanup" class="cardx mb-3 no-print border-warning">
+    <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+      <span><i class="bi bi-intersect text-warning ms-1"></i> <?= t('locations_cleanup_title') ?></span>
+      <span class="badgex warn"><?= (int)($duplicatePreview['counts']['duplicates'] ?? 0)
+        + (int)($duplicatePreview['counts']['reclassify'] ?? 0)
+        + (int)($duplicatePreview['counts']['review'] ?? 0) ?></span>
+    </div>
+    <div class="cardx-body">
+      <p class="td-muted small"><?= t('locations_cleanup_hint') ?></p>
+      <form method="post" action="<?= h(buildUrl('locations/cleanup_duplicates')) ?>"
+            onsubmit="return confirm(<?= json_encode(t('locations_cleanup_confirm_prompt'), JSON_UNESCAPED_UNICODE) ?>);">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="fingerprint" value="<?= h($duplicatePreview['fingerprint'] ?? '') ?>">
+        <?php
+          $cleanupSections = [
+            ['duplicates', 'locations_cleanup_duplicates'],
+            ['reclassify', 'locations_cleanup_reclassify'],
+            ['review', 'locations_cleanup_review'],
+          ];
+          $cleanupPlaceLabel = function (array $place): string {
+            return trim((string)($place['campus'] ?? '') . ' — '
+              . (string)($place['building'] ?? '') . ' — '
+              . (string)($place['name'] ?? ''), ' —');
+          };
+        ?>
+        <?php foreach ($cleanupSections as [$section, $titleKey]): ?>
+          <?php if (!empty($duplicatePreview[$section])): ?>
+          <h6 class="fw-bold mt-3"><?= t($titleKey, ['count' => count($duplicatePreview[$section])]) ?></h6>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle">
+              <thead><tr>
+                <th><?= t('locations_cleanup_room') ?></th>
+                <th><?= t('locations_cleanup_target') ?></th>
+                <th><?= t('locations_cleanup_links') ?></th>
+                <?php if ($section === 'review'): ?><th><?= t('locations_cleanup_action') ?></th><?php endif; ?>
+              </tr></thead>
+              <tbody>
+              <?php foreach ($duplicatePreview[$section] as $entry): $room = $entry['room']; ?>
+                <tr>
+                  <td><?= h($cleanupPlaceLabel($room)) ?>
+                    <span class="td-muted small" dir="ltr">#<?= (int)$room['id'] ?></span>
+                    <?php if (!empty($entry['blocked'])): ?>
+                      <div class="text-danger small fw-bold">
+                        <?= t('locations_cleanup_blocked_' . (string)$entry['blocked']) ?>
+                      </div>
+                    <?php endif; ?>
+                  </td>
+                  <td>
+                    <?php if ($section === 'duplicates'): ?>
+                      <?= t('locations_cleanup_lab_line', ['name' => h($cleanupPlaceLabel($entry['lab']))]) ?>
+                    <?php elseif ($section === 'reclassify'): ?>
+                      <?= t('locations_cleanup_type_line', [
+                        'type' => h(t('places_type_' . (string)$entry['target_type']))]) ?>
+                    <?php else: ?>
+                      <span class="td-muted">—</span>
+                    <?php endif; ?>
+                  </td>
+                  <td class="small"><?= t('locations_cleanup_links_line', [
+                    'items' => (int)($entry['counts']['items'] ?? 0),
+                    'tickets' => (int)($entry['counts']['tickets'] ?? 0),
+                    'bookings' => (int)($entry['counts']['bookings'] ?? 0),
+                    'tours' => (int)($entry['counts']['tours'] ?? 0),
+                  ]) ?></td>
+                  <?php if ($section === 'review'): ?>
+                  <td>
+                    <select name="review_action[<?= (int)$room['id'] ?>]" class="form-select form-select-sm"
+                            <?= !empty($entry['blocked']) ? 'disabled' : '' ?>>
+                      <option value="keep" selected><?= t('locations_cleanup_keep') ?></option>
+                      <option value="lab"><?= t('locations_cleanup_as_lab') ?></option>
+                      <option value="warehouse"><?= t('locations_cleanup_as_warehouse') ?></option>
+                      <option value="office"><?= t('locations_cleanup_as_office') ?></option>
+                    </select>
+                  </td>
+                  <?php endif; ?>
+                </tr>
+              <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+          <?php endif; ?>
+        <?php endforeach; ?>
+        <button type="submit" class="btn btn-warning btn-soft mt-2">
+          <i class="bi bi-magic ms-1"></i> <?= t('locations_cleanup_confirm') ?>
+        </button>
+      </form>
+    </div>
+  </div>
   <?php endif; ?>
 
   <!-- نموذج إضافة موقع جديد -->
@@ -579,6 +721,7 @@ $renderNode = function (int $id, int $depth = 0) use (
       var nodes = Array.prototype.slice.call(document.querySelectorAll('#locationsTree .loc-node'));
       if (q === '') {
         nodes.forEach(function (n) { n.hidden = false; });
+        document.querySelectorAll('#locationsTree .loc-type-group').forEach(function (g) { g.hidden = false; });
         if (noResults) noResults.hidden = true;
         if (locationsSearchActive) {
           var snapshot = locationsSearchSnapshot || {};
@@ -609,6 +752,10 @@ $renderNode = function (int $id, int $depth = 0) use (
         }
       });
       nodes.forEach(function (n) { n.hidden = !visible.has(n); });
+      document.querySelectorAll('#locationsTree .loc-type-group').forEach(function (g) {
+        g.hidden = !Array.prototype.some.call(
+          g.querySelectorAll(':scope > .loc-node'), function (n) { return !n.hidden; });
+      });
       locationsSearchAuto = true;
       visible.forEach(function (n) {
         setLocationCollapse(n.querySelector(':scope > .collapse'), true);

@@ -2495,6 +2495,12 @@ body.theme-dark .bg-success-soft { background-color: rgba(16, 185, 129, 0.18); c
 .tree-node.tree-level-0 { border-color: var(--border-strong); }
 .tree-node.tree-level-0 > .tree-node-head .tree-name { font-size: 1.05rem; }
 .tree-children .tree-node:last-child { margin-bottom: 0; }
+.loc-type-group { margin-bottom: 10px; }
+.loc-type-group:last-child { margin-bottom: 0; }
+.loc-type-group-head {
+  display: flex; align-items: center; gap: 7px; padding-top: 8px; padding-bottom: 6px;
+  font-weight: 800; color: var(--muted); font-size: .92rem;
+}
 @media screen and (max-width: 767px) {
   .tree-campus-head { padding: 10px 12px; }
   .tree-body { padding: 8px; }
