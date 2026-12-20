@@ -172,7 +172,7 @@ $renderNode = function (int $id, int $depth = 0) use (
           type="button"
           data-bs-toggle="collapse"
           data-bs-target="#<?= h($collapseId) ?>"
-          aria-expanded="<?= $depth === 0 && $hasKids ? 'true' : 'false' ?>"
+          aria-expanded="false"
           aria-controls="<?= h($collapseId) ?>"
           title="<?= $hasKids ? t('locations_toggle_children') : '' ?>"
           <?= $hasKids ? '' : 'tabindex="-1" aria-hidden="true"' ?>
@@ -252,7 +252,7 @@ $renderNode = function (int $id, int $depth = 0) use (
     </div>
 
     <?php if ($hasKids): ?>
-      <div id="<?= h($collapseId) ?>" class="collapse<?= $depth === 0 ? ' show' : '' ?>">
+      <div id="<?= h($collapseId) ?>" class="collapse">
         <div class="loc-node-children tree-children">
           <?php foreach ($childIds as $cid) $renderNode((int)$cid, $depth + 1); ?>
         </div>
@@ -488,17 +488,71 @@ $renderNode = function (int $id, int $depth = 0) use (
 </div>
 
 <script>
-  function openAll() {
-    document.querySelectorAll('#locationsTree .collapse').forEach(function (el) {
-      const c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
-      c.show();
-    });
-    document.querySelectorAll('#locationsTree .tree-toggle').forEach(function (t) {
-      if (t.getAttribute('aria-hidden') !== 'true') t.setAttribute('aria-expanded', 'true');
-    });
+  // الشجرة تبدأ مقفلة كل مرة؛ الفتح يدوي أو مؤقت مع البحث، ولا ينحفظ.
+  var locationsSearchSnapshot = null;
+  var locationsSearchActive = false;
+  var locationsSearchAuto = false;
+
+  function locationCollapseEls() {
+    return Array.prototype.slice.call(document.querySelectorAll('#locationsTree .collapse'));
   }
 
-  // بحث الشجرة: يظهر المطابق وأباؤه ويفتحهم، ويخفي بقية الفروع
+  function setLocationCollapse(el, open) {
+    if (!el) return;
+    document.querySelectorAll('#locationsTree .tree-toggle[data-bs-target="#' + el.id + '"]').forEach(function (toggle) {
+      if (toggle.getAttribute('aria-hidden') !== 'true') {
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+    });
+    if (window.bootstrap && bootstrap.Collapse) {
+      var collapse = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
+      if (open) collapse.show(); else collapse.hide();
+    } else {
+      el.classList.toggle('show', open);
+    }
+  }
+
+  function setAllLocationCollapses(open) {
+    if (locationsSearchActive && locationsSearchSnapshot) {
+      Object.keys(locationsSearchSnapshot).forEach(function (id) {
+        locationsSearchSnapshot[id] = open;
+      });
+    }
+    locationsSearchAuto = true;
+    locationCollapseEls().forEach(function (el) { setLocationCollapse(el, open); });
+    locationsSearchAuto = false;
+  }
+
+  function openAll() { setAllLocationCollapses(true); }
+  function closeAll() { setAllLocationCollapses(false); }
+
+  // لو Bootstrap ما حمّل، السهم نفسه يفتح/يسكّر بدون مكتبة.
+  document.querySelectorAll('#locationsTree .tree-toggle[data-bs-target]').forEach(function (toggle) {
+    toggle.addEventListener('click', function () {
+      if (window.bootstrap && bootstrap.Collapse) return;
+      var el = document.querySelector(toggle.getAttribute('data-bs-target'));
+      if (!el) return;
+      var open = !el.classList.contains('show');
+      setLocationCollapse(el, open);
+      if (locationsSearchActive && locationsSearchSnapshot) {
+        locationsSearchSnapshot[el.id] = open;
+      }
+    });
+  });
+
+  // فتح/إقفال يدوي أثناء البحث يصير هو الحالة اللي نرجع لها بعد مسحه.
+  locationCollapseEls().forEach(function (el) {
+    ['show.bs.collapse', 'hide.bs.collapse'].forEach(function (eventName) {
+      el.addEventListener(eventName, function () {
+        if (locationsSearchActive && !locationsSearchAuto && locationsSearchSnapshot) {
+          locationsSearchSnapshot[el.id] = eventName === 'show.bs.collapse';
+        }
+      });
+    });
+  });
+
+  // بحث الشجرة: يظهر المطابق وأباؤه ويفتحهم مؤقتاً، ويخفي بقية الفروع.
+  // مسح البحث يرجع لما كان مفتوحاً يدوياً قبل البحث (مقفل افتراضياً).
   (function () {
     var input = document.getElementById('locationsTreeSearch');
     if (!input) return;
@@ -509,7 +563,24 @@ $renderNode = function (int $id, int $depth = 0) use (
       if (q === '') {
         nodes.forEach(function (n) { n.hidden = false; });
         if (noResults) noResults.hidden = true;
+        if (locationsSearchActive) {
+          var snapshot = locationsSearchSnapshot || {};
+          locationsSearchActive = false;
+          locationsSearchSnapshot = null;
+          locationsSearchAuto = true;
+          locationCollapseEls().forEach(function (el) {
+            setLocationCollapse(el, snapshot[el.id] === true);
+          });
+          locationsSearchAuto = false;
+        }
         return;
+      }
+      if (!locationsSearchActive) {
+        locationsSearchSnapshot = {};
+        locationCollapseEls().forEach(function (el) {
+          locationsSearchSnapshot[el.id] = el.classList.contains('show');
+        });
+        locationsSearchActive = true;
       }
       var visible = new Set();
       nodes.forEach(function (n) {
@@ -521,25 +592,14 @@ $renderNode = function (int $id, int $depth = 0) use (
         }
       });
       nodes.forEach(function (n) { n.hidden = !visible.has(n); });
+      locationsSearchAuto = true;
       visible.forEach(function (n) {
-        var body = n.querySelector(':scope > .collapse');
-        if (body && window.bootstrap) {
-          bootstrap.Collapse.getOrCreateInstance(body, { toggle: false }).show();
-        }
+        setLocationCollapse(n.querySelector(':scope > .collapse'), true);
       });
+      locationsSearchAuto = false;
       if (noResults) noResults.hidden = visible.size > 0;
     });
   })();
-
-  function closeAll() {
-    document.querySelectorAll('#locationsTree .collapse.show').forEach(function (el) {
-      const c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
-      c.hide();
-    });
-    document.querySelectorAll('#locationsTree .tree-toggle').forEach(function (t) {
-      if (t.getAttribute('aria-hidden') !== 'true') t.setAttribute('aria-expanded', 'false');
-    });
-  }
 
   document.addEventListener('click', function (e) {
     const btn = e.target.closest('[data-set-parent]');

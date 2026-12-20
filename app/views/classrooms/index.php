@@ -353,7 +353,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         <div class="tree-campus-head">
           <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
                   data-bs-toggle="collapse" data-bs-target="#<?= $campusId ?>"
-                  aria-expanded="true" aria-controls="<?= $campusId ?>"
+                  aria-expanded="<?= $groupFilterActive ? 'true' : 'false' ?>" aria-controls="<?= $campusId ?>"
                   title="<?= t('classrooms_toggle_campus') ?>">
             <i class="bi bi-chevron-down classroom-group-chevron tree-chevron" aria-hidden="true"></i>
             <span class="tree-icon-box"><i class="bi bi-bank text-primary"></i></span>
@@ -365,9 +365,9 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['readiness_items'] ?? $block['items'] ?? 0)) ?>
           </span>
         </div>
-        <div id="<?= $campusId ?>" class="collapse show classroom-group-body tree-body">
+        <div id="<?= $campusId ?>" class="collapse<?= $groupFilterActive ? ' show' : '' ?> classroom-group-body tree-body">
           <?php $buildingIndex = 0; ?>
-          <?php foreach (($block['buildings'] ?? []) as $buildingName => $buildingBlock): $buildingIndex++; $buildingId = $campusId . 'Building' . $buildingIndex; $buildingOpen = $groupFilterActive || count($block['buildings'] ?? []) === 1; ?>
+          <?php foreach (($block['buildings'] ?? []) as $buildingName => $buildingBlock): $buildingIndex++; $buildingId = $campusId . 'Building' . $buildingIndex; $buildingOpen = $groupFilterActive; ?>
             <div class="classroom-building-group tree-building">
               <div class="classroom-building-head tree-building-head">
                 <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
@@ -471,6 +471,17 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       </section>
     <?php endforeach; ?>
     <script>
+    // لو Bootstrap ما حمّل، السهم نفسه يفتح/يسكّر بدون مكتبة.
+    document.querySelectorAll('.classroom-group-toggle[data-bs-target]').forEach(function (toggle) {
+      toggle.addEventListener('click', function () {
+        if (window.bootstrap && bootstrap.Collapse) return;
+        var el = document.querySelector(toggle.getAttribute('data-bs-target'));
+        if (!el) return;
+        var open = !el.classList.contains('show');
+        el.classList.toggle('show', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    });
     document.querySelectorAll('[data-classroom-groups]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var open = btn.getAttribute('data-classroom-groups') === 'open';
