@@ -330,6 +330,7 @@ if (!function_exists('departmentTicketScopeSql')) {
         $hasSource = $schema['source'] ?? true;
         $hasReporter = $schema['reporter'] ?? true;
         $hasBeneficiary = $schema['beneficiary_id'] ?? true;
+        $hasManagerEscalated = $schema['manager_escalated'] ?? false;
         $ownerColumns = $schema['owner_columns'] ?? ['created_by', 'requested_for_user_id', 'assigned_to'];
 
         // المكان هو المرجع: تعبيرا المكان منفصلان عن تعبيري القسم/المصدر،
@@ -444,10 +445,19 @@ if (!function_exists('departmentTicketScopeSql')) {
         $weakForMe = $section === 'classrooms'
             ? "({$noStrongSignal} AND {$weakSignal})" : '1=0';
 
+        // بلاغ تصعّد لمدير مباشر من قسم ثاني يظهر له هو بس، رغم العزل
+        $escExpr = '1=0';
+        if ($hasManagerEscalated && $uid > 0) {
+            $escKey = ':' . $prefix . '_mgr_esc_uid';
+            $binds[$escKey] = $uid;
+            $escExpr = "{$alias}.manager_escalated_to = {$escKey}";
+        }
+
         return " AND (({$myPlace} AND {$notOtherPlace})"
             . " OR ({$noPlace} AND {$mySignal} AND {$notOtherSignal})"
             . " OR ({$noPlace} AND {$weakForMe})"
-            . " OR ({$noPlace} AND {$noStrongSignal} AND NOT {$weakSignal} AND {$ownExpr})) ";
+            . " OR ({$noPlace} AND {$noStrongSignal} AND NOT {$weakSignal} AND {$ownExpr})"
+            . " OR ({$escExpr})) ";
     }
 }
 

@@ -204,6 +204,24 @@ if ($selectedRole === 'superadmin') {
             <div class="help"><?= t('users_role_help') ?></div>
           </div>
 
+          <!-- المدير المباشر -->
+          <div class="col-12 col-md-6">
+            <label class="form-label fw-bold"><?= t('users_col_manager') ?></label>
+            <select name="manager_id" class="form-select select-soft <?= !empty($data['manager_err']) ? 'is-invalid' : '' ?>">
+              <option value=""><?= t('users_manager_none') ?></option>
+              <?php foreach ((array)($data['manager_options'] ?? []) as $mgr): ?>
+                <option value="<?= (int)$mgr->id ?>" <?= (int)($data['manager_id'] ?? 0) === (int)$mgr->id ? 'selected' : '' ?>>
+                  <?= h((string)($mgr->name ?? $mgr->username ?? '')) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <?php if (!empty($data['manager_err'])): ?>
+              <div class="invalid-feedback d-block"><?= h($data['manager_err']) ?></div>
+            <?php else: ?>
+              <div class="help"><?= t('users_manager_help') ?></div>
+            <?php endif; ?>
+          </div>
+
         </div>
 
         <div class="mt-4 pt-3 border-top d-flex align-items-center gap-2 flex-wrap no-print">

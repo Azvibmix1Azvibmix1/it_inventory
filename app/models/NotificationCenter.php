@@ -36,6 +36,28 @@ class NotificationCenter
     /** جلب جميع التنبيهات النشطة داخل النظام حسب الإعدادات وصلاحيات المستخدم */
     public function getActiveAlerts(bool $forDigest = false): array
     {
+        // تصعيد البلاغات المتأخرة لمدراء المسؤولين: يشتغل حتى لو
+        // الجرس معطّل (البريد والعلامة مستقلان)، والمسح ذري بلا تكرار.
+        // كاش الجلسة تحت يحدّ تكراره لكل مستخدم.
+        $cacheUidEarly = (int)($_SESSION['user_id'] ?? 0);
+        $alertsCached = !$forDigest && $cacheUidEarly > 0
+            && session_status() === PHP_SESSION_ACTIVE
+            && is_array($_SESSION['_alerts_cache'] ?? null)
+            && (int)($_SESSION['_alerts_cache']['uid'] ?? 0) === $cacheUidEarly
+            && (time() - (int)($_SESSION['_alerts_cache']['ts'] ?? 0)) < 60;
+        if (!$alertsCached) {
+            try {
+                if (!class_exists('Ticket') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/Ticket.php')) {
+                    require_once APPROOT . '/models/Ticket.php';
+                }
+                if (class_exists('Ticket')) {
+                    (new Ticket())->escalateDelayedToManagers();
+                }
+            } catch (Throwable $e) {
+            }
+        }
+
         if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
             return [];
         }
@@ -64,6 +86,10 @@ class NotificationCenter
         if (($this->settings['notify_sla'] ?? '1') === '1'
             && $this->canSeeAlerts('tickets.view', $forDigest)) {
             $alerts = array_merge($alerts, $this->checkTicketsSla($forDigest));
+        }
+
+        if (!$forDigest && $this->canSeeAlerts('tickets.view', $forDigest)) {
+            $alerts = array_merge($alerts, $this->checkManagerEscalations());
         }
 
         if (($this->settings['notify_followup'] ?? '1') === '1'
@@ -385,6 +411,56 @@ class NotificationCenter
             }
             $out = array_slice($out, 0, 25);
         } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /** بلاغات متأخرة تصعّدت لي كمدير مباشر (جرس المدير بس) */
+    private function checkManagerEscalations(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return $out;
+        }
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets` LIKE 'manager_escalated_to'");
+            if (!$this->db->single()) {
+                return $out;
+            }
+            if (!class_exists('Ticket') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Ticket.php')) {
+                require_once APPROOT . '/models/Ticket.php';
+            }
+            $openSql = class_exists('Ticket')
+                ? Ticket::openStatusSql()
+                : "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved')";
+            $this->db->query("SELECT t.id, t.subject, au.name AS assignee_name
+                              FROM tickets t
+                              LEFT JOIN users au ON au.id = t.assigned_to
+                              WHERE t.manager_escalated_to = :uid AND {$openSql}
+                              ORDER BY t.manager_escalated_at DESC
+                              LIMIT 25");
+            $this->db->bind(':uid', $uid);
+            foreach (($this->db->resultSet() ?: []) as $t) {
+                $out[] = [
+                    'key'      => 'ticket_mgr_esc_' . $t->id,
+                    'category' => function_exists('t') ? t('tickets_manager_escalated_category') : 'تصعيد للمدير',
+                    'level'    => 'danger',
+                    'icon'     => 'bi-arrow-up-right-circle-fill',
+                    'title'    => function_exists('t')
+                        ? t('tickets_manager_escalated_alert_title', ['id' => (int)$t->id])
+                        : 'بلاغ متأخر تصعّد لك: #' . (int)$t->id,
+                    'message'  => function_exists('t')
+                        ? t('tickets_manager_escalated_alert_message', [
+                            'subject' => (string)($t->subject ?? ''),
+                            'assignee' => (string)($t->assignee_name ?? ''),
+                        ])
+                        : (string)($t->subject ?? ''),
+                    'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
+                ];
+            }
+        } catch (Throwable $e) {
+        }
         return $out;
     }
 
