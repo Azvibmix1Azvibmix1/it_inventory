@@ -49,6 +49,36 @@ foreach ($locations as $l) {
   $kids[$pid][] = $id;
 }
 
+// ترتيب الأبناء: المباني أولاً ثم بقية الأنواع، وبالاسم طبيعياً
+$typeOrder = ['Building' => 0, 'Department' => 1, 'Lab' => 2, 'Classroom' => 3, 'Office' => 4, 'College' => 5, 'Other' => 6];
+foreach ($kids as $pid => $ids) {
+  usort($ids, function ($a, $b) use ($byId, $typeOrder) {
+    $ta = $typeOrder[trim((string)($byId[$a]->type ?? 'Other'))] ?? 6;
+    $tb = $typeOrder[trim((string)($byId[$b]->type ?? 'Other'))] ?? 6;
+    if ($ta !== $tb) return $ta <=> $tb;
+    return strnatcasecmp((string)($byId[$a]->name_ar ?? ''), (string)($byId[$b]->name_ar ?? ''));
+  });
+  $kids[$pid] = $ids;
+}
+
+// عدّادات الشجرة الفرعية: مباني/قاعات/معامل تحت كل عقدة
+$subCounts = [];
+$countSub = function (int $id, array $seen = []) use (&$countSub, &$kids, &$byId, &$subCounts): array {
+  if (isset($subCounts[$id])) return $subCounts[$id];
+  if (isset($seen[$id])) return ['Building' => 0, 'Classroom' => 0, 'Lab' => 0, 'all' => 0];
+  $seen[$id] = true;
+  $out = ['Building' => 0, 'Classroom' => 0, 'Lab' => 0, 'all' => 0];
+  foreach (($kids[$id] ?? []) as $cid) {
+    $cid = (int)$cid;
+    if (isset($seen[$cid])) continue;
+    $out['all']++;
+    $ct = trim((string)($byId[$cid]->type ?? ''));
+    if (isset($out[$ct])) $out[$ct]++;
+    foreach ($countSub($cid, $seen) as $k => $v) $out[$k] += $v;
+  }
+  return $subCounts[$id] = $out;
+};
+
 $totalLocations = count($byId);
 $rootsCount     = count($kids[0] ?? []);
 
@@ -102,7 +132,7 @@ $canAddRoot = in_array($role, ['super_admin', 'manager'], true);
 
 // ===== Render tree node =====
 $renderNode = function (int $id, int $depth = 0) use (
-  &$renderNode, &$byId, &$kids, $typeLabels, $typeIcons, $typeBadges, $labInfo, $classroomInfo
+  &$renderNode, &$byId, &$kids, $typeLabels, $typeIcons, $typeBadges, $labInfo, $classroomInfo, $countSub
 ) {
   if (!isset($byId[$id])) return;
 
@@ -127,8 +157,10 @@ $renderNode = function (int $id, int $depth = 0) use (
   $canDelete = function_exists('canManageLocation') ? (bool)canManageLocation($id, 'delete') : true;
 
   $pad = min(56, $depth * 18);
+  $counts = $countSub($id);
+  $searchText = mb_strtolower($name . ' ' . $typeLabel . ' ' . $id);
   ?>
-  <div class="loc-node">
+  <div class="loc-node loc-node-<?= h(mb_strtolower($type)) ?>" data-loc-search="<?= h($searchText) ?>">
     <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
       <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 0;">
         <?php if ($pad > 0): ?>
@@ -140,7 +172,7 @@ $renderNode = function (int $id, int $depth = 0) use (
           type="button"
           data-bs-toggle="collapse"
           data-bs-target="#<?= h($collapseId) ?>"
-          aria-expanded="false"
+          aria-expanded="<?= $depth === 0 && $hasKids ? 'true' : 'false' ?>"
           aria-controls="<?= h($collapseId) ?>"
           title="<?= $hasKids ? t('locations_toggle_children') : '' ?>"
           <?= $hasKids ? '' : 'tabindex="-1" aria-hidden="true"' ?>
@@ -161,6 +193,15 @@ $renderNode = function (int $id, int $depth = 0) use (
             <span class="badgex <?= h($badgeCls) ?>"><?= h($typeLabel) ?></span>
             <?php if ($hasKids): ?>
               <span class="td-muted small"><?= t('locations_children_count', ['count' => count($childIds)]) ?></span>
+            <?php endif; ?>
+            <?php if ($counts['Building'] > 0): ?>
+              <span class="badgex warn"><i class="bi bi-buildings"></i> <?= t('locations_buildings_count', ['count' => $counts['Building']]) ?></span>
+            <?php endif; ?>
+            <?php if ($counts['Classroom'] > 0): ?>
+              <span class="badgex ok"><i class="bi bi-door-open"></i> <?= t('locations_classrooms_count', ['count' => $counts['Classroom']]) ?></span>
+            <?php endif; ?>
+            <?php if ($counts['Lab'] > 0): ?>
+              <span class="badgex info"><i class="bi bi-pc-display"></i> <?= t('locations_labs_count', ['count' => $counts['Lab']]) ?></span>
             <?php endif; ?>
             <?php if (!empty($classroomInfo[$id])): ?>
               <a class="badgex ok text-decoration-none" href="<?= h(buildUrl('classrooms/show', ['id' => (int)$classroomInfo[$id]['classroom_id']])) ?>"
@@ -211,7 +252,7 @@ $renderNode = function (int $id, int $depth = 0) use (
     </div>
 
     <?php if ($hasKids): ?>
-      <div id="<?= h($collapseId) ?>" class="collapse">
+      <div id="<?= h($collapseId) ?>" class="collapse<?= $depth === 0 ? ' show' : '' ?>">
         <div class="loc-node-children">
           <?php foreach ($childIds as $cid) $renderNode((int)$cid, $depth + 1); ?>
         </div>
@@ -423,6 +464,13 @@ $renderNode = function (int $id, int $depth = 0) use (
       <div class="td-muted small mb-3">
         <i class="bi bi-info-circle ms-1"></i> <?= t('locations_tree_hint') ?>
       </div>
+      <div class="mb-3 no-print">
+        <input type="search" id="locationsTreeSearch" class="form-control input-soft"
+               placeholder="<?= t('locations_tree_search_placeholder') ?>" autocomplete="off">
+        <div id="locationsTreeNoResults" class="text-center td-muted py-4" hidden>
+          <i class="bi bi-search fs-3 d-block mb-2 opacity-50"></i><?= t('locations_tree_no_results') ?>
+        </div>
+      </div>
 
       <?php if (empty($kids[0])): ?>
         <div class="text-center td-muted py-5">
@@ -446,6 +494,39 @@ $renderNode = function (int $id, int $depth = 0) use (
       c.show();
     });
   }
+
+  // بحث الشجرة: يظهر المطابق وأباؤه ويفتحهم، ويخفي بقية الفروع
+  (function () {
+    var input = document.getElementById('locationsTreeSearch');
+    if (!input) return;
+    var noResults = document.getElementById('locationsTreeNoResults');
+    input.addEventListener('input', function () {
+      var q = input.value.trim().toLowerCase();
+      var nodes = Array.prototype.slice.call(document.querySelectorAll('#locationsTree .loc-node'));
+      if (q === '') {
+        nodes.forEach(function (n) { n.hidden = false; });
+        if (noResults) noResults.hidden = true;
+        return;
+      }
+      var visible = new Set();
+      nodes.forEach(function (n) {
+        if ((n.getAttribute('data-loc-search') || '').indexOf(q) !== -1) {
+          visible.add(n);
+          var p = n.parentElement ? n.parentElement.closest('.loc-node') : null;
+          while (p) { visible.add(p); p = p.parentElement ? p.parentElement.closest('.loc-node') : null; }
+          n.querySelectorAll('.loc-node').forEach(function (d) { visible.add(d); });
+        }
+      });
+      nodes.forEach(function (n) { n.hidden = !visible.has(n); });
+      visible.forEach(function (n) {
+        var body = n.querySelector(':scope > .collapse');
+        if (body && window.bootstrap) {
+          bootstrap.Collapse.getOrCreateInstance(body, { toggle: false }).show();
+        }
+      });
+      if (noResults) noResults.hidden = visible.size > 0;
+    });
+  })();
 
   function closeAll() {
     document.querySelectorAll('#locationsTree .collapse.show').forEach(function (el) {

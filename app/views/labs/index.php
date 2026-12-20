@@ -152,16 +152,37 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
     </form>
   </div>
 
+  <?php $groupFilterActive = $q !== '' || $campus !== ''; ?>
+  <?php if (!empty($byCampus)): ?>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 no-print">
+      <span class="small text-muted"><i class="bi bi-diagram-3"></i> <?= t('labs_group_hint') ?></span>
+      <span class="d-flex gap-2">
+        <button class="btn btn-sm btn-light border" type="button" data-lab-groups="open">
+          <i class="bi bi-arrows-expand"></i> <?= t('locations_expand_all') ?>
+        </button>
+        <button class="btn btn-sm btn-light border" type="button" data-lab-groups="close">
+          <i class="bi bi-arrows-collapse"></i> <?= t('locations_collapse_all') ?>
+        </button>
+      </span>
+    </div>
+  <?php endif; ?>
   <?php if (empty($byCampus)): ?>
     <div class="cardx p-5 text-center text-muted">
       <i class="bi bi-easel2 fs-1 d-block mb-2 opacity-50"></i>
       <?= t('labs_empty') ?>
     </div>
   <?php else: ?>
-    <?php foreach ($byCampus as $campusName => $block): ?>
-      <div class="cardx mb-4">
+    <?php $campusIndex = 0; ?>
+    <?php foreach ($byCampus as $campusName => $block): $campusIndex++; $campusId = 'labCampus' . $campusIndex; ?>
+      <section class="cardx mb-4 classroom-campus-group">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <span><i class="bi bi-building text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></span>
+          <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+                  data-bs-toggle="collapse" data-bs-target="#<?= $campusId ?>"
+                  aria-expanded="true" aria-controls="<?= $campusId ?>"
+                  title="<?= t('labs_toggle_campus') ?>">
+            <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
+            <i class="bi bi-bank text-primary"></i> <?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?>
+          </button>
           <span class="small text-muted">
             <?= t('labs_campus_totals', [
                 'labs' => count($block['labs']),
@@ -170,6 +191,27 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
             ]) ?>
           </span>
         </div>
+        <div id="<?= $campusId ?>" class="collapse show classroom-group-body">
+          <?php $buildingIndex = 0; ?>
+          <?php foreach (($block['buildings'] ?? []) as $buildingName => $buildingBlock): $buildingIndex++; $buildingId = $campusId . 'Building' . $buildingIndex; $buildingOpen = $groupFilterActive || count($block['buildings'] ?? []) === 1; ?>
+            <div class="classroom-building-group">
+              <div class="classroom-building-head d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <button type="button" class="btn btn-link text-decoration-none text-reset fw-bold p-0 classroom-group-toggle"
+                        data-bs-toggle="collapse" data-bs-target="#<?= $buildingId ?>"
+                        aria-expanded="<?= $buildingOpen ? 'true' : 'false' ?>" aria-controls="<?= $buildingId ?>"
+                        title="<?= t('labs_toggle_building') ?>">
+                  <i class="bi bi-chevron-down classroom-group-chevron" aria-hidden="true"></i>
+                  <i class="bi bi-buildings text-primary"></i> <?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?>
+                </button>
+                <span class="small text-muted">
+                  <?= t('labs_campus_totals', [
+                      'labs' => count($buildingBlock['labs']),
+                      'devices' => (int)($buildingBlock['devices'] ?? 0),
+                      'monitors' => (int)($buildingBlock['monitors'] ?? 0),
+                  ]) ?>
+                </span>
+              </div>
+              <div id="<?= $buildingId ?>" class="collapse<?= $buildingOpen ? ' show' : '' ?> classroom-group-body">
         <div class="table-responsive">
           <table class="table table-hover align-middle mb-0">
             <thead><tr>
@@ -180,14 +222,14 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
               <th class="text-center no-print"><?= t('labs_actions') ?></th>
             </tr></thead>
             <tbody>
-              <?php foreach ($block['labs'] as $lab): ?>
+              <?php foreach ($buildingBlock['labs'] as $lab): ?>
                 <tr>
                   <td>
                     <a class="fw-bold text-decoration-none" href="<?= url('labs/show', ['id' => (int)$lab->id]) ?>">
-                      <?= htmlspecialchars((string)$lab->name, ENT_QUOTES, 'UTF-8') ?>
+                      <?= htmlspecialchars((string)($lab->display_name ?? $lab->name), ENT_QUOTES, 'UTF-8') ?>
                     </a>
-                    <?php if (!empty($lab->location_name)): ?>
-                      <div class="small text-muted"><?= htmlspecialchars((string)$lab->location_name, ENT_QUOTES, 'UTF-8') ?></div>
+                    <?php if (!empty($lab->building_name)): ?>
+                      <div class="small text-muted"><i class="bi bi-buildings"></i> <?= htmlspecialchars((string)$lab->building_name, ENT_QUOTES, 'UTF-8') ?></div>
                     <?php endif; ?>
                   </td>
                   <td><?= (int)$lab->groups_count ?></td>
@@ -304,8 +346,25 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
             </tbody>
           </table>
         </div>
-      </div>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </section>
     <?php endforeach; ?>
+    <script>
+    document.querySelectorAll('[data-lab-groups]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var open = btn.getAttribute('data-lab-groups') === 'open';
+        document.querySelectorAll('.classroom-campus-group .classroom-group-body').forEach(function (el) {
+          if (window.bootstrap) {
+            var c = bootstrap.Collapse.getOrCreateInstance(el, { toggle: false });
+            if (open) { c.show(); } else { c.hide(); }
+          }
+        });
+      });
+    });
+    </script>
   <?php endif; ?>
 </div>
 

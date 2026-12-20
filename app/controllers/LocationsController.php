@@ -83,7 +83,7 @@ class LocationsController extends Controller
         $labModel = new Lab();
         // المزامنة كتابة: بصلاحية إنشاء/تعديل المعامل، ومو وقت المعاينة
         if (empty($_SESSION['impersonator'])
-            && (!function_exists('can') || can('labs.create') || can('labs.edit'))) {
+            && (!function_exists('can') || can('labs.create') || can('labs.edit') || can('locations.edit'))) {
           $labModel->syncAllLocations();
         }
         $labInfo = $labModel->labInfoByLocation();
@@ -93,7 +93,7 @@ class LocationsController extends Controller
       if (class_exists('Classroom')) {
         $classroomModel = new Classroom();
         if (empty($_SESSION['impersonator'])
-            && (!function_exists('can') || can('classrooms.create') || can('classrooms.edit'))) {
+            && (!function_exists('can') || can('classrooms.create') || can('classrooms.edit') || can('locations.edit'))) {
           $classroomModel->syncAllLocations();
         }
         $classroomInfo = $classroomModel->classroomInfoByLocation();

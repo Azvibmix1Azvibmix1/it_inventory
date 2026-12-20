@@ -109,7 +109,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         <div><dt><?= t('classrooms_campus') ?></dt>
              <dd><?= htmlspecialchars((string)($room->campus ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
         <div><dt><?= t('classrooms_building') ?></dt>
-             <dd><?= htmlspecialchars((string)($room->building ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
+             <dd><?= htmlspecialchars((string)(($room->building ?? '') !== '' && class_exists('Location') ? Location::normalizeBuildingName((string)$room->building) : ($room->building ?: '-')), ENT_QUOTES, 'UTF-8') ?></dd></div>
         <div><dt><?= t('classrooms_capacity') ?></dt>
              <dd><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></dd></div>
         <div><dt><?= t('classrooms_readiness') ?></dt>
@@ -410,7 +410,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                       <div class="small text-muted"><?= htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8') ?></div>
                     <?php endif; ?>
                   </td>
-                  <td><?= htmlspecialchars((string)($room->building ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= htmlspecialchars((string)(($room->building ?? '') !== '' && class_exists('Location') ? Location::normalizeBuildingName((string)$room->building) : ($room->building ?: '-')), ENT_QUOTES, 'UTF-8') ?></td>
                   <td class="text-center"><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></td>
                   <td class="text-center"><span class="badge bg-info-subtle text-info border"><?= Classroom::roomReadinessTotal($room) ?></span></td>
                   <td class="text-center" style="min-width:130px">
@@ -452,7 +452,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <?php endif; ?>
               <dl class="classroom-card-meta">
                 <div><dt><?= t('classrooms_building') ?></dt>
-                     <dd><?= htmlspecialchars((string)($room->building ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
+                     <dd><?= htmlspecialchars((string)(($room->building ?? '') !== '' && class_exists('Location') ? Location::normalizeBuildingName((string)$room->building) : ($room->building ?: '-')), ENT_QUOTES, 'UTF-8') ?></dd></div>
                 <div><dt><?= t('classrooms_capacity') ?></dt>
                      <dd><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></dd></div>
                 <div><dt><?= t('classrooms_items') ?></dt><dd><?= $readyTotal ?></dd></div>

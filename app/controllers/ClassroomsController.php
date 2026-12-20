@@ -210,7 +210,10 @@ class ClassroomsController extends Controller
         $byCampus = [];
         foreach ($rooms as $room) {
             $c = trim((string)($room->campus ?? '')) !== '' ? trim((string)$room->campus) : t('classrooms_no_campus');
-            $b = trim((string)($room->building ?? '')) !== '' ? trim((string)$room->building) : t('classrooms_no_building');
+            $rawBuilding = trim((string)($room->building ?? ''));
+            $b = $rawBuilding !== ''
+                ? (class_exists('Location') ? Location::normalizeBuildingName($rawBuilding) : $rawBuilding)
+                : t('classrooms_no_building');
             $items = (int)$room->items_total;
             $readyItems = Classroom::roomReadinessTotal($room);
             $working = (int)($room->readiness_working ?? $room->working_items);
@@ -234,6 +237,17 @@ class ClassroomsController extends Controller
                     $buildingBlock['readiness_items'] ?? $buildingBlock['items']
                 );
             }
+        }
+
+        foreach ($byCampus as $c => $block) {
+            $buildings = $block['buildings'] ?? [];
+            uksort($buildings, function ($a, $b) {
+                $noBuilding = t('classrooms_no_building');
+                if ($a === $noBuilding) return 1;
+                if ($b === $noBuilding) return -1;
+                return strnatcasecmp((string)$a, (string)$b);
+            });
+            $byCampus[$c]['buildings'] = $buildings;
         }
 
         // عناصر القاعات المعروضة بس (بعد فلتر الجاهزية)، باستعلام واحد،
