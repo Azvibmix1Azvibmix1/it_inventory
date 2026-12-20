@@ -218,6 +218,10 @@ class LabsController extends Controller
      */
     public function printList()
     {
+        // كشف جماعي بنفس بيانات التصدير: صلاحية التصدير، مو العرض بس
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'labs/index');
+        }
         $q      = trim((string)($_GET['q'] ?? ''));
         $campus = trim((string)($_GET['campus'] ?? ''));
         $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
@@ -309,17 +313,21 @@ class LabsController extends Controller
             redirect(url('labs/index'));
             return;
         }
-        if (!$this->labModel->campusInCurrentScope($data['campus'])) {
+        $before = null;
+        if ($id > 0) {
+            $before = $this->guardLab($id);
+            if (!$before) {
+                return;
+            }
+        }
+        // وجهة بدقة المبنى: نطاق مبنى 1 ما ينقل/ينشئ معملاً بمبنى 19
+        if (!$this->labModel->labWriteDestinationInScope($data['campus'], $data['name'], $before)) {
             flash('labs_msg', t('msg_labs_out_of_scope'), 'alert alert-danger');
             redirect(url('labs/index'));
             return;
         }
         try {
             if ($id > 0) {
-                $before = $this->guardLab($id);
-                if (!$before) {
-                    return;
-                }
                 $data['location_id'] = (int)($before->location_id ?? 0);
                 $this->labModel->update($id, $data);
                 $locId = $this->labModel->syncLocation($id, class_exists('Location') && Location::canMaintainBuildingTree());
@@ -936,19 +944,52 @@ class LabsController extends Controller
             $skipped += $sheetSkipped;
         }
 
-        // مقرات برا نطاق مواقع المستخدم ما تدخل المعاينة ولا الاستيراد
+        // معامل برا نطاق المستخدم بدقة المبنى ما تدخل المعاينة ولا
+        // الاستيراد: نطاق مبنى 1 ما يستورد معمل مبنى 19 بنفس المقر.
+        // معمل قائم موقعه مصرح ويبقى بمكانه يمر (نطاق على معامله).
         $scopeSkipped = 0;
+        $scopeSkippedCampuses = [];
         foreach (array_keys($parsed) as $parsedCampus) {
-            if (!$this->labModel->campusInCurrentScope((string)$parsedCampus)) {
-                $scopeSkipped += count($parsed[$parsedCampus]);
+            foreach (array_keys($parsed[$parsedCampus]) as $parsedLabName) {
+                $labName = Lab::canonicalName((string)$parsedLabName);
+                if ($this->labModel->labWriteDestinationInScope((string)$parsedCampus, $labName)) {
+                    continue;
+                }
+                $existingLab = $this->labModel->findByCampusName((string)$parsedCampus, $labName);
+                if ($existingLab && $this->labModel->labWriteDestinationInScope(
+                        (string)$parsedCampus, $labName, $existingLab)) {
+                    continue;
+                }
+                $scopeSkipped++;
+                $scopeSkippedCampuses[(string)$parsedCampus] = true;
+                unset($parsed[$parsedCampus][$parsedLabName]);
+            }
+            if (($parsed[$parsedCampus] ?? []) === []) {
                 unset($parsed[$parsedCampus]);
             }
         }
         if ($scopeSkipped > 0) {
             $skipped += $scopeSkipped;
-            $sheetStats = array_values(array_filter($sheetStats,
-                fn($st) => $this->labModel->campusInCurrentScope(
-                    $this->normalizeImportCampus((string)($st['campus'] ?? '')))));
+            // إحصائيات الورقة تعكس الباقي بعد حذف برا النطاق
+            $statsSeenCampus = [];
+            foreach ($sheetStats as $i => $st) {
+                $stCampus = $this->normalizeImportCampus((string)($st['campus'] ?? ''));
+                if (!isset($scopeSkippedCampuses[$stCampus])) {
+                    continue;
+                }
+                if (isset($statsSeenCampus[$stCampus])) {
+                    $sheetStats[$i]['labs'] = 0;
+                    $sheetStats[$i]['groups'] = 0;
+                    continue;
+                }
+                $statsSeenCampus[$stCampus] = true;
+                $remainingGroups = 0;
+                foreach (($parsed[$stCampus] ?? []) as $gs) {
+                    $remainingGroups += count($gs);
+                }
+                $sheetStats[$i]['labs'] = count($parsed[$stCampus] ?? []);
+                $sheetStats[$i]['groups'] = $remainingGroups;
+            }
         }
         // أنواع غير مستخدمة من ورقة برا النطاق لا تدخل الكتالوج بصلاحية مقيدة
         $unusedBefore = count($unusedTypes);
@@ -1027,14 +1068,15 @@ class LabsController extends Controller
         foreach ((array)($preview['parsed'] ?? []) as $campus => $labs) {
             // جلسات معاينة قديمة قد تحمل «بدون مقر» كمقر: لا نزرعه حقيقياً
             $campus = $this->normalizeImportCampus((string)$campus);
-            if (!$this->labModel->campusInCurrentScope((string)$campus)) {
-                continue;
-            }
             foreach ($labs as $labName => $groups) {
                 // جلسة معاينة قديمة قد تحمل «مبنى G - F1-8»؛ نوحّدها
                 // قبل المطابقة والإنشاء حتى ترجع للمعمل القائم نفسه.
                 $labName = Lab::canonicalName((string)$labName);
                 $existing = $this->labModel->findByCampusName((string)$campus, (string)$labName);
+                // وجهة بدقة المبنى عند الاعتماد بعد، لا بالمعاينة بس
+                if (!$this->labModel->labWriteDestinationInScope((string)$campus, $labName, $existing)) {
+                    continue;
+                }
                 if ($existing && !$this->labModel->labInCurrentScope($existing)) {
                     continue;
                 }

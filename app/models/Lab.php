@@ -3,6 +3,8 @@
 class Lab
 {
     private $db;
+    private ?array $locationTreeCache = null;
+    private $allowedLocsCache = false; // false = لم يُحسب بعد
     private static bool $schemaChecked = false;
     private static bool $locationsSynced = false;
 
@@ -730,12 +732,19 @@ class Lab
 
     private function locationTree(): array
     {
+        // كاش بطلب واحد: فحص وجهة كل قاعة/معمل بالاستيراد ما يعيد
+        // قراءة الشجرة كل مرة. عقدة تنشأ أثناء الطلب ما تدخل الكاش،
+        // وفحص النطاق عليها يبقى مقفلاً لا مفتوحاً.
+        if ($this->locationTreeCache !== null) {
+            return $this->locationTreeCache;
+        }
         try {
             $this->db->query("SELECT id, parent_id, name_ar, type FROM locations");
-            return $this->db->resultSet() ?: [];
+            $this->locationTreeCache = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
-            return [];
+            $this->locationTreeCache = [];
         }
+        return $this->locationTreeCache;
     }
 
     /** معرف موقع مقر موجود بالاسم (بدون إنشاء) — لفحص النطاق قبل الحفظ */
@@ -839,6 +848,16 @@ class Lab
      */
     public function allowedLocationIdsForCurrentUser(): ?array
     {
+        if ($this->allowedLocsCache !== false) {
+            return $this->allowedLocsCache;
+        }
+        $result = $this->computeAllowedLocationIdsForCurrentUser();
+        $this->allowedLocsCache = $result;
+        return $result;
+    }
+
+    private function computeAllowedLocationIdsForCurrentUser(): ?array
+    {
         if ((function_exists('isSuperAdmin') && isSuperAdmin()) || !class_exists('RolePermission')) {
             return null;
         }
@@ -876,6 +895,83 @@ class Lab
         // معمل لم يُزامن بعد: يكفي أن مقرّه نفسه مصرح به كاملاً
         $campusLocId = $this->campusLocationId((string)($lab->campus ?? ''));
         return $locId <= 0 && $campusLocId !== null && in_array($campusLocId, $allowed, true);
+    }
+
+    /**
+     * وجهة كتابة معمل (إنشاء/نقل/استيراد) داخل النطاق بدقة المبنى:
+     * المبنى من بادئة اسم المعمل. يكفي المقر كله مصرحاً، أو عقدة
+     * نفس المبنى تحت نفس المقر مصرحة — نطاق مبنى 1 لا يفتح
+     * مبنى 19 بنفس المقر. معمل قائم موقعه مصرح ويبقى بنفس مقره
+     * ومبناه يمر حتى لو النطاق على معامله بعينه.
+     */
+    public function labWriteDestinationInScope(string $campus, string $labName, $existing = null): bool
+    {
+        $allowed = $this->allowedLocationIdsForCurrentUser();
+        if ($allowed === null) {
+            return true;
+        }
+        if ($allowed === []) {
+            return false;
+        }
+        $allowed = array_map('intval', $allowed);
+        $building = '';
+        if (class_exists('Location')) {
+            [$building] = Location::parseBuildingPrefix(trim($labName));
+        }
+        if ($existing) {
+            $existingBuilding = '';
+            if (class_exists('Location')) {
+                [$existingBuilding] = Location::parseBuildingPrefix(trim((string)($existing->name ?? '')));
+            }
+            $existingLoc = (int)($existing->location_id ?? 0);
+            if ($existingLoc > 0 && in_array($existingLoc, $allowed, true)
+                && trim((string)($existing->campus ?? '')) === trim($campus)
+                && (class_exists('Location')
+                    ? Location::buildingNamesMatch($existingBuilding, $building)
+                        || ($existingBuilding === '' && $building === '')
+                    : $existingBuilding === $building)) {
+                return true;
+            }
+        }
+        $campusLocId = $this->campusLocationId($campus);
+        if ($campusLocId === null) {
+            return false;
+        }
+        if (in_array($campusLocId, $allowed, true)) {
+            return true;
+        }
+        if ($building === '' || !class_exists('Location')) {
+            return false;
+        }
+        $byId = [];
+        $children = [];
+        foreach ($this->locationTree() as $loc) {
+            $byId[(int)$loc->id] = $loc;
+            $children[(int)($loc->parent_id ?? 0)][] = (int)$loc->id;
+        }
+        $queue = $children[$campusLocId] ?? [];
+        $seen = [];
+        while ($queue) {
+            $cur = (int)array_shift($queue);
+            if (isset($seen[$cur])) continue;
+            $seen[$cur] = true;
+            foreach ($children[$cur] ?? [] as $child) $queue[] = $child;
+            $node = $byId[$cur] ?? null;
+            if (!$node || in_array((string)($node->type ?? ''), ['Classroom', 'Lab'], true)
+                || !Location::buildingNamesMatch(trim((string)$node->name_ar), $building)) {
+                continue;
+            }
+            $walk = $node;
+            $guard = 0;
+            while ($walk && $guard++ < 20) {
+                if (in_array((int)$walk->id, $allowed, true)) {
+                    return true;
+                }
+                if ((int)$walk->id === $campusLocId) break;
+                $walk = $byId[(int)($walk->parent_id ?? 0)] ?? null;
+            }
+        }
+        return false;
     }
 
     /** هل يقدر المستخدم ينشئ/ينقل/يستورد معملاً بهذا المقر ضمن نطاقه؟ */

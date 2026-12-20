@@ -301,9 +301,11 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
           <i class="bi bi-plus-lg ms-1"></i> <?= t('parts_add_new') ?>
         </a>
       <?php endif; ?>
+      <?php if ($canExportParts): ?>
       <a href="<?= h($printUrl) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('parts_print') ?>
       </a>
+      <?php endif; ?>
       <?php if ($canExportParts): ?>
         <a href="<?= h($exportUrl) ?>" class="btn btn-success btn-soft">
           <i class="bi bi-file-earmark-excel ms-1"></i> Excel

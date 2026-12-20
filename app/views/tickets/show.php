@@ -77,6 +77,14 @@ $ticket      = $data['ticket'] ?? null;
 $ticketPlaces = is_array($data['places'] ?? null) ? $data['places'] : (is_array($ticket->places ?? null) ? $ticket->places : []);
 $canTogglePlaces = !empty($data['can_toggle_places']);
 $canInternal = !empty($data['can_internal']);
+// نفس بوابات الخادم (من الكنترولر): المحاضر/المدقق عرض بس،
+// فما تظهر لهم نماذج حالة/تصعيد تُرفض عند الحفظ
+$canUpdateStatus = array_key_exists('can_update_status', $data)
+  ? !empty($data['can_update_status'])
+  : (function_exists('can') && (can('tickets.edit') || can('tickets.assign')));
+$canAssignTicket = array_key_exists('can_assign_ticket', $data)
+  ? !empty($data['can_assign_ticket'])
+  : (function_exists('can') && can('tickets.assign'));
 $updates     = is_array($data['updates'] ?? null) ? $data['updates'] : [];
 $attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [];
 $users       = is_array($data['users'] ?? null) ? $data['users'] : [];
@@ -945,6 +953,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           </div>
           <?php endif; ?>
 
+          <?php if ($canUpdateStatus): ?>
           <!-- تحديث التذكرة -->
           <div class="ticket-actions-section">
             <div class="ticket-actions-heading">
@@ -955,6 +964,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               <?= function_exists('csrf_field') ? csrf_field() : '' ?>
               <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
 
+              <?php if ($canAssignTicket): ?>
               <div class="mb-2">
                 <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
                 <select class="form-select select-soft" name="assigned_to">
@@ -969,6 +979,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                   <?php endforeach; ?>
                 </select>
               </div>
+              <?php endif; ?>
 
               <div class="mb-2">
                 <label class="form-label fw-bold small"><?= t('tickets_change_status') ?></label>
@@ -1002,7 +1013,9 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               </button>
             </form>
           </div>
+          <?php endif; ?>
 
+          <?php if ($canAssignTicket): ?>
           <!-- تصعيد التذكرة -->
           <div class="ticket-actions-section">
             <div class="ticket-actions-heading">
@@ -1034,6 +1047,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               </button>
             </form>
           </div>
+          <?php endif; ?>
 
           <!-- رفع مرفقات -->
           <div class="ticket-actions-section">

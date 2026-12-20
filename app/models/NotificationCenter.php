@@ -63,7 +63,7 @@ class NotificationCenter
 
         if (($this->settings['notify_sla'] ?? '1') === '1'
             && $this->canSeeAlerts('tickets.view', $forDigest)) {
-            $alerts = array_merge($alerts, $this->checkTicketsSla());
+            $alerts = array_merge($alerts, $this->checkTicketsSla($forDigest));
         }
 
         if (($this->settings['notify_followup'] ?? '1') === '1'
@@ -74,7 +74,7 @@ class NotificationCenter
         if (($this->settings['notify_warranty'] ?? '1') === '1'
             && $this->canSeeAlerts('assets.view', $forDigest)) {
             $days = max(1, (int)($this->settings['warranty_days'] ?? 30));
-            $alerts = array_merge($alerts, $this->checkAssetsWarranty($days));
+            $alerts = array_merge($alerts, $this->checkAssetsWarranty($days, $forDigest));
         }
 
         if (!$forDigest && $cacheUid > 0 && session_status() === PHP_SESSION_ACTIVE) {
@@ -165,10 +165,139 @@ class NotificationCenter
         return $out;
     }
 
+    /** أعمدة جدول من قائمة بيضاء (لفحص مخطط نطاق المواقع)، [] عند غيابه */
+    private function scopeTableColumns(string $table): array
+    {
+        if (!in_array($table, ['assets', 'labs', 'classrooms'], true)) {
+            return [];
+        }
+        try {
+            $this->db->query("SHOW COLUMNS FROM `{$table}`");
+            return array_map(
+                fn($c) => is_object($c) ? (string)$c->Field : (string)($c['Field'] ?? ''),
+                $this->db->resultSet() ?: []
+            );
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     /**
-     * 2) فحص التذاكر المفتوحة التي اقتربت أو تجاوزت وقت SLA
+     * نطاق رؤية بلاغات SLA بالجرس، بنفس قواعد قائمة البلاغات:
+     * عزل القسم (قاعات/معامل) دائماً، ثم نطاق المواقع:
+     * null = الكل | [] = بلاغاتي بس (منشئ/طالب/مسند، + بلاغات باركود
+     * غير مسندة لمن يعالج البلاغات) | [ids] = بلاغات أجهزة/أماكن
+     * (معمل/قاعة) تلك المواقع بالمعرّف + بلاغاتي. بدون مطابقة أسماء،
+     * وغياب دوال النطاق يقفل ولا يفتح. ملخص البريد شامل كالعادة.
      */
-    private function checkTicketsSla(): array
+    private function ticketBellScopeSql(array $cols, bool $hasTicketPlaces, array &$binds, bool $forDigest): string
+    {
+        if ($forDigest) {
+            return '';
+        }
+
+        $departmentScope = function_exists('departmentTicketScopeSql')
+            ? departmentTicketScopeSql('t', $binds, 'dept_notify', [
+                'ticket_places' => $hasTicketPlaces,
+                'lab_id' => in_array('lab_id', $cols, true),
+                'classroom_id' => in_array('classroom_id', $cols, true),
+                'team' => in_array('team', $cols, true),
+                'source' => in_array('source', $cols, true),
+                'reporter' => in_array('reporter_email', $cols, true)
+                    && in_array('reporter_phone', $cols, true),
+                'beneficiary_id' => in_array('beneficiary_id', $cols, true),
+                'owner_columns' => array_values(array_intersect(
+                    ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
+                )),
+            ]) : '';
+
+        if (!function_exists('getAllowedLocationIds')) {
+            return $departmentScope . ' AND 1=0 ';
+        }
+        $allowedLocs = getAllowedLocationIds();
+        if ($allowedLocs === null) {
+            return $departmentScope;
+        }
+
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        $ownCols = array_values(array_intersect(
+            ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
+        ));
+        if ($uid <= 0 || $ownCols === []) {
+            $ownExpr = '1=0';
+        } else {
+            $ownParts = [];
+            foreach ($ownCols as $i => $col) {
+                $key = ':sla_own' . $i;
+                $binds[$key] = $uid;
+                $ownParts[] = "t.`{$col}` = {$key}";
+            }
+            $ownExpr = '(' . implode(' OR ', $ownParts) . ')';
+        }
+
+        $cleanLocs = array_values(array_unique(array_filter(
+            array_map('intval', (array)$allowedLocs), fn($v) => $v > 0
+        )));
+
+        if ($cleanLocs === []) {
+            // نطاق شخصي: بلاغاتي بس، + بركة باركود القاعات غير المسندة
+            // لمن يعالج البلاغات (نفس قائمة البلاغات، والعزل فوقها)
+            $qrPool = (in_array('assigned_to', $cols, true)
+                && in_array('reporter_email', $cols, true)
+                && function_exists('can') && can('tickets.edit'))
+                ? " OR (t.assigned_to IS NULL AND t.reporter_email IS NOT NULL AND t.reporter_email <> '')"
+                : '';
+            return $departmentScope . " AND ({$ownExpr}{$qrPool}) ";
+        }
+
+        $inList = function (string $tag) use (&$binds, $cleanLocs): string {
+            $holders = [];
+            foreach ($cleanLocs as $i => $lid) {
+                $key = ':sla_' . $tag . $i;
+                $holders[] = $key;
+                $binds[$key] = $lid;
+            }
+            return implode(',', $holders);
+        };
+
+        $conds = [$ownExpr];
+        if (in_array('location_id', $cols, true)) {
+            $conds[] = 't.location_id IN (' . $inList('tloc') . ')';
+        }
+        if (in_array('asset_id', $cols, true)
+            && in_array('location_id', $this->scopeTableColumns('assets'), true)) {
+            $conds[] = 'EXISTS (SELECT 1 FROM assets sla_a WHERE sla_a.id = t.asset_id'
+                . ' AND sla_a.location_id IN (' . $inList('aloc') . '))';
+        }
+        foreach ([['lab', 'labs', 'lab_id'], ['classroom', 'classrooms', 'classroom_id']] as [$type, $table, $legacyCol]) {
+            if (!in_array('location_id', $this->scopeTableColumns($table), true)) {
+                continue;
+            }
+            if ($hasTicketPlaces) {
+                $typeKey = ':sla_place_' . $type;
+                $binds[$typeKey] = $type;
+                $conds[] = "EXISTS (SELECT 1 FROM ticket_places sla_tp_{$type}"
+                    . " JOIN {$table} sla_pl_{$type} ON sla_pl_{$type}.id = sla_tp_{$type}.place_id"
+                    . " WHERE sla_tp_{$type}.ticket_id = t.id"
+                    . " AND sla_tp_{$type}.place_type = {$typeKey}"
+                    . " AND sla_pl_{$type}.location_id IN (" . $inList('pl' . $type) . '))';
+            }
+            if (in_array($legacyCol, $cols, true)) {
+                $conds[] = "EXISTS (SELECT 1 FROM {$table} sla_lg_{$type}"
+                    . " WHERE sla_lg_{$type}.id = t.`{$legacyCol}`"
+                    . " AND sla_lg_{$type}.location_id IN (" . $inList('lg' . $type) . '))';
+            }
+        }
+
+        return $departmentScope . ' AND (' . implode(' OR ', $conds) . ') ';
+    }
+
+    /**
+     * 2) فحص التذاكر المفتوحة التي اقتربت أو تجاوزت وقت SLA،
+     * ضمن نطاق رؤية المستخدم (قسم/مواقع/شخصي) — لا عناوين بلاغات
+     * خارج نطاقه. ملخص البريد ($forDigest) شامل.
+     */
+    private function checkTicketsSla(bool $forDigest = false): array
     {
         $out = [];
         try {
@@ -211,31 +340,8 @@ class NotificationCenter
             } catch (Throwable $e) {
                 $hasTicketPlaces = false;
             }
-            $departmentScope = function_exists('departmentTicketScopeSql')
-                ? departmentTicketScopeSql('t', $binds, 'dept_notify', [
-                    'ticket_places' => $hasTicketPlaces,
-                    'lab_id' => in_array('lab_id', $cols, true),
-                    'classroom_id' => in_array('classroom_id', $cols, true),
-                    'team' => in_array('team', $cols, true),
-                    'source' => in_array('source', $cols, true),
-                    'reporter' => in_array('reporter_email', $cols, true)
-                        && in_array('reporter_phone', $cols, true),
-                    'beneficiary_id' => in_array('beneficiary_id', $cols, true),
-                    'owner_columns' => array_values(array_intersect(
-                        ['created_by', 'user_id', 'requested_for_user_id', 'assigned_to'], $cols
-                    )),
-                ]) : '';
-            // نطاق شخصي (محاضر/موظف): تنبيهات بلاغاته بس، مو عناوين بلاغات غيره
-            $ownScope = '';
-            $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-            if ($allowedLocs === []) {
-                $binds[':own_uid'] = (int)($_SESSION['user_id'] ?? 0);
-                $ownCols = array_values(array_intersect(
-                    ['created_by', 'requested_for_user_id', 'assigned_to'], $cols));
-                $ownScope = $ownCols === [] ? ' AND 1=0 '
-                    : ' AND (' . implode(' OR ', array_map(
-                        fn($c) => "t.`{$c}` = :own_uid", $ownCols)) . ') ';
-            }
+            // نطاق الرؤية كاملاً: قسم + مواقع/شخصي (لا تسريب عناوين)
+            $scopeSql = $this->ticketBellScopeSql($cols, $hasTicketPlaces, $binds, $forDigest);
             if (!class_exists('Ticket') && defined('APPROOT')
                 && is_file(APPROOT . '/models/Ticket.php')) {
                 require_once APPROOT . '/models/Ticket.php';
@@ -249,7 +355,7 @@ class NotificationCenter
                               FROM tickets t
                               WHERE {$openSql}
                                 AND TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :warn_h
-                                {$departmentScope} {$ownScope}
+                                {$scopeSql}
                               ORDER BY elapsed_hours DESC
                               LIMIT 100");
             foreach ($binds as $k => $v) {
@@ -326,22 +432,34 @@ class NotificationCenter
     }
 
     /**
-     * 4) فحص الأجهزة التي انتهى ضمانها أو سينتهي خلال X يوم
+     * 4) فحص الأجهزة التي انتهى ضمانها أو سينتهي خلال X يوم،
+     * ضمن نطاق أصول المستخدم نفسه (rbacAssetScopeSql: الكل |
+     * مواقع محددة + عهدته | عهدته بس) — لا أجهزة خارج نطاقه.
+     * ملخص البريد ($forDigest) شامل، وغياب دالة النطاق يقفل.
      */
-    private function checkAssetsWarranty(int $days): array
+    private function checkAssetsWarranty(int $days, bool $forDigest = false): array
     {
         $out = [];
         try {
-            $this->db->query("SELECT id, asset_tag, brand, model, type, warranty_expiry,
-                                     DATEDIFF(warranty_expiry, CURDATE()) AS days_left
-                              FROM assets
-                              WHERE warranty_expiry IS NOT NULL
-                                AND warranty_expiry != ''
-                                AND LOWER(COALESCE(status, '')) NOT IN ('retired', 'مكهن', 'inactive', 'disposed', 'مستبعد')
-                                AND DATEDIFF(warranty_expiry, CURDATE()) BETWEEN -30 AND :days
-                              ORDER BY warranty_expiry ASC
+            $binds = [':days' => $days];
+            $scopeSql = $forDigest
+                ? ''
+                : (function_exists('rbacAssetScopeSql')
+                    ? rbacAssetScopeSql('a', $binds, 'warr_bell')
+                    : ' AND 1=0 ');
+            $this->db->query("SELECT a.id, a.asset_tag, a.brand, a.model, a.type, a.warranty_expiry,
+                                     DATEDIFF(a.warranty_expiry, CURDATE()) AS days_left
+                              FROM assets a
+                              WHERE a.warranty_expiry IS NOT NULL
+                                AND a.warranty_expiry != ''
+                                AND LOWER(COALESCE(a.status, '')) NOT IN ('retired', 'مكهن', 'inactive', 'disposed', 'مستبعد')
+                                AND DATEDIFF(a.warranty_expiry, CURDATE()) BETWEEN -30 AND :days
+                                {$scopeSql}
+                              ORDER BY a.warranty_expiry ASC
                               LIMIT 25");
-            $this->db->bind(':days', $days);
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             $rows = $this->db->resultSet() ?: [];
 
             foreach ($rows as $a) {

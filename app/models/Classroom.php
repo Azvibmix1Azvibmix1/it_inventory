@@ -3,6 +3,7 @@
 class Classroom
 {
     private $db;
+    private ?array $locationTreeCache = null;
     private static bool $schemaChecked = false;
     private static bool $locationsSynced = false;
 
@@ -714,12 +715,19 @@ class Classroom
     /** كل المواقع (id, parent_id, name_ar, type) لبناء الشجرة */
     private function locationTree(): array
     {
+        // كاش بطلب واحد: فحص وجهة كل قاعة/معمل بالاستيراد ما يعيد
+        // قراءة الشجرة كل مرة. عقدة تنشأ أثناء الطلب ما تدخل الكاش،
+        // وفحص النطاق عليها يبقى مقفلاً لا مفتوحاً.
+        if ($this->locationTreeCache !== null) {
+            return $this->locationTreeCache;
+        }
         try {
             $this->db->query("SELECT id, parent_id, name_ar, type FROM locations");
-            return $this->db->resultSet() ?: [];
+            $this->locationTreeCache = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
-            return [];
+            $this->locationTreeCache = [];
         }
+        return $this->locationTreeCache;
     }
 
     /** معرفات شجرة موقع (هو وفروعه) */
@@ -759,6 +767,79 @@ class Classroom
             return true;
         }
         return array_intersect($this->locationSubtreeIds($campusLocId), $allowed) !== [];
+    }
+
+    /**
+     * وجهة كتابة قاعة (إنشاء/نقل/استيراد) داخل النطاق بدقة المبنى:
+     * يكفي المقر كله مصرحاً، أو عقدة نفس المبنى تحت نفس المقر
+     * مصرحة (نطاق مبنى 1 لا يفتح مبنى 19 بنفس المقر لمجرد أن
+     * بالمقر موقعاً مصرحاً). قاعة قائمة موقعها مصرح وتبقى بنفس
+     * مقرها ومبناها تمر حتى لو النطاق على قاعتها بعينها.
+     * $allowedLocs: null = الكل | [] = لا شيء | [ids] الموسعة.
+     */
+    public function writeDestinationInScope(string $campus, string $building, ?array $allowedLocs, $existing = null): bool
+    {
+        if ($allowedLocs === null) {
+            return true;
+        }
+        if ($allowedLocs === []) {
+            return false;
+        }
+        $allowed = array_map('intval', $allowedLocs);
+        [$building] = self::normalizeIdentity($building, '');
+        if ($existing) {
+            [$existingBuilding] = self::normalizeIdentity(
+                (string)($existing->building ?? ''), (string)($existing->name ?? ''));
+            $existingLoc = (int)($existing->location_id ?? 0);
+            if ($existingLoc > 0 && in_array($existingLoc, $allowed, true)
+                && trim((string)($existing->campus ?? '')) === trim($campus)
+                && (class_exists('Location')
+                    ? Location::buildingNamesMatch($existingBuilding, $building)
+                        || ($existingBuilding === '' && $building === '')
+                    : $existingBuilding === $building)) {
+                return true;
+            }
+        }
+        $campusLocId = $this->campusLocationId($campus);
+        if ($campusLocId === null) {
+            return false;
+        }
+        if (in_array($campusLocId, $allowed, true)) {
+            return true;
+        }
+        if ($building === '' || !class_exists('Location')) {
+            return false;
+        }
+        $byId = [];
+        $children = [];
+        foreach ($this->locationTree() as $loc) {
+            $byId[(int)$loc->id] = $loc;
+            $children[(int)($loc->parent_id ?? 0)][] = (int)$loc->id;
+        }
+        $queue = $children[$campusLocId] ?? [];
+        $seen = [];
+        while ($queue) {
+            $cur = (int)array_shift($queue);
+            if (isset($seen[$cur])) continue;
+            $seen[$cur] = true;
+            foreach ($children[$cur] ?? [] as $child) $queue[] = $child;
+            $node = $byId[$cur] ?? null;
+            if (!$node || in_array((string)($node->type ?? ''), ['Classroom', 'Lab'], true)
+                || !Location::buildingNamesMatch(trim((string)$node->name_ar), $building)) {
+                continue;
+            }
+            // عقدة المبنى أو أي أب لها حتى المقر داخل النطاق الموسع
+            $walk = $node;
+            $guard = 0;
+            while ($walk && $guard++ < 20) {
+                if (in_array((int)$walk->id, $allowed, true)) {
+                    return true;
+                }
+                if ((int)$walk->id === $campusLocId) break;
+                $walk = $byId[(int)($walk->parent_id ?? 0)] ?? null;
+            }
+        }
+        return false;
     }
 
     /**

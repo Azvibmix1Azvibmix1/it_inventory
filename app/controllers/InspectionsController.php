@@ -1157,6 +1157,10 @@ class InspectionsController extends Controller
 
     public function printTour()
     {
+        // طباعة الجولة تعرض نفس بيانات تصديرها: صلاحية التصدير نفسها
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'inspections/index');
+        }
         $tour = $this->guardTour((int)($_GET['id'] ?? 0));
         if (!$tour) {
             return;

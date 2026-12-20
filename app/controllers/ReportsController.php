@@ -63,7 +63,12 @@ class ReportsController extends Controller
     }
 
     /**
-     * تصفية بيانات التقرير (الصفوف والملخص) وفق نطاق المواقع والصلاحيات
+     * تصفية بيانات التقرير (الصفوف والملخص) وفق نطاق المواقع والصلاحيات.
+     * المطابقة بالمعرّفات فقط: لا اسم موقع (موقع آخر بنفس الاسم خارج
+     * النطاق كان يتسرب) ولا اسم منشئ (موظف آخر بنفس الاسم). معرّفات
+     * مواقع البلاغ (موقعه/جهازه/أماكنه) تأتي من النموذج، فتسري
+     * القاعدة نفسها على العرض والطباعة والتصدير. $scopedLocations
+     * يبقى بالواجهة للتوافق مع المستدعين، ولا يُستخدم للمطابقة.
      */
     private function applyScopeToReportData(array $reportData, array $scopedLocations): array
     {
@@ -72,42 +77,40 @@ class ReportsController extends Controller
             return $reportData;
         }
 
-        $uid      = (int)($_SESSION['user_id'] ?? 0);
-        $userName = mb_strtolower(trim((string)($_SESSION['user_name'] ?? '')));
+        $uid = (int)($_SESSION['user_id'] ?? 0);
 
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
 
-        $allowedNames = [];
-        foreach ($scopedLocations as $loc) {
-            foreach (['name_ar', 'name_en', 'name', 'label'] as $nameKey) {
-                $val = mb_strtolower(trim((string)($this->extractField($loc, $nameKey) ?? '')));
-                if ($val !== '') {
-                    $allowedNames[$val] = true;
+        $rawRows      = is_array($reportData['rows'] ?? null) ? $reportData['rows'] : [];
+        $filteredRows = array_values(array_filter($rawRows, function ($row) use ($cleanIds, $uid) {
+            $isOwn = false;
+            if ($uid > 0) {
+                foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id'] as $ownerKey) {
+                    if ((int)($this->extractField($row, $ownerKey) ?? 0) === $uid) {
+                        $isOwn = true;
+                        break;
+                    }
                 }
             }
-        }
-
-        $rawRows      = is_array($reportData['rows'] ?? null) ? $reportData['rows'] : [];
-        $filteredRows = array_values(array_filter($rawRows, function ($row) use ($cleanIds, $allowedNames, $uid, $userName) {
-            $createdBy  = (int)($this->extractField($row, 'created_by') ?? 0);
-            $assignedTo = (int)($this->extractField($row, 'assigned_to') ?? 0);
-            $reqFor     = (int)($this->extractField($row, 'requested_for_user_id') ?? 0);
-            $creatorStr = mb_strtolower(trim((string)($this->extractField($row, 'creator') ?? '')));
-
-            $isOwn = ($uid > 0 && ($createdBy === $uid || $assignedTo === $uid || $reqFor === $uid))
-                || ($userName !== '' && $creatorStr !== '' && $creatorStr === $userName);
 
             // نطاق شخصي (own): بلاغات الموظف فقط
             if (empty($cleanIds)) {
                 return $isOwn;
             }
 
-            // نطاق مواقع محددة (locations): بلاغات المواقع المصرح بها + بلاغات الموظف
-            $locId   = (int)($this->extractField($row, 'location_id') ?? 0);
-            $locName = mb_strtolower(trim((string)($this->extractField($row, 'location') ?? '')));
-
-            $inLocation = ($locId > 0 && in_array($locId, $cleanIds, true))
-                || ($locName !== '' && isset($allowedNames[$locName]));
+            // نطاق مواقع محددة (locations): بلاغات المواقع المصرح بها
+            // بالمعرّف (موقع البلاغ/جهازه/أي مكان مرتبط) + بلاغات الموظف
+            $rowLocIds = [];
+            $scopeLocIds = $this->extractField($row, 'scope_location_ids');
+            if (is_array($scopeLocIds)) {
+                $rowLocIds = array_map('intval', $scopeLocIds);
+            }
+            foreach (['location_id', 'asset_location_id', 'lab_location_id', 'classroom_location_id'] as $locKey) {
+                $rowLocIds[] = (int)($this->extractField($row, $locKey) ?? 0);
+            }
+            $inLocation = array_intersect(
+                array_filter($rowLocIds, fn($v) => $v > 0), $cleanIds
+            ) !== [];
 
             return $inLocation || $isOwn;
         }));
@@ -229,6 +232,12 @@ class ReportsController extends Controller
 
     public function printReport()
     {
+        // الطباعة تعرض نفس صفوف التصدير، فتشترط صلاحية التصدير نفسها
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'reports/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('reports.export', 'reports/index');
+        }
         $filters    = $this->buildScopedFilters();
         $locations  = $this->getScopedLocationsList();
         $reportData = $this->reportModel->getTicketsReport($filters);

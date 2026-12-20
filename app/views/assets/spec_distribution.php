@@ -76,10 +76,12 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
          class="btn btn-outline-primary btn-soft">
         <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
       </a>
+      <?php if ($canExport): ?>
       <a href="<?= url('assets/spec_distribution_print', ['id' => $specId]) ?>" target="_blank" rel="noopener"
          class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('dist_print') ?>
       </a>
+      <?php endif; ?>
       <?php if ($canExport): ?>
       <a href="<?= url('assets/spec_distribution_export', ['id' => $specId]) ?>"
          class="btn btn-success btn-soft">

@@ -370,7 +370,7 @@ $statusOptions = [
           <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
         </a>
       <?php endif; ?>
-      <?php if ($viewMode === 'catalog'): ?>
+      <?php if ($viewMode === 'catalog' && (!function_exists('can') || can('reports.export'))): ?>
         <a href="<?= h($specPrintHref) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>
         </a>
@@ -397,7 +397,7 @@ $statusOptions = [
         </a>
       <?php endif; ?>
 
-      <?php if ($viewMode !== 'catalog'): ?>
+      <?php if ($viewMode !== 'catalog' && $canExportAssets): ?>
       <a href="<?= h(buildAssetsUrl(['page' => 'assets/print'])) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
         <i class="bi bi-printer ms-1"></i> <?= t('assets_print') ?>
       </a>

@@ -161,6 +161,8 @@ $priorityOptions = [
 $addUrl = url('tickets/add');
 // PART B: تحويل التذاكر المغلقة لتقرير رسمي (reports.create فقط)
 $canConvertToReport = function_exists('can') && can('reports.create');
+$canCreateTicket = function_exists('can') && can('tickets.create');
+$canExportTickets = function_exists('can') && can('reports.export');
 $convertReportUrl = url('reports/official_form', ['from_tickets' => '']);
 $waStaff = !empty($data['whatsapp_staff']);
 $assigneePhones = is_array($data['assignee_phones'] ?? null) ? $data['assignee_phones'] : [];
@@ -206,13 +208,17 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         $printListLabel = t('tickets_print_list');
         if ($printListLabel === 'tickets_print_list') $printListLabel = 'اطبع كل البلاغات';
       ?>
+      <?php if ($canExportTickets): ?>
       <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"
          href="<?= h(url('tickets/print_list', $printListParams)) ?>">
         <i class="bi bi-printer ms-1"></i> <?= h($printListLabel) ?>
       </a>
+      <?php endif; ?>
+      <?php if ($canCreateTicket): ?>
       <a class="btn btn-primary btn-soft" data-tour="tickets-new" href="<?= h($addUrl) ?>">
         <i class="bi bi-plus-lg ms-1"></i> <?= t('tickets_new') ?>
       </a>
+      <?php endif; ?>
     </div>
   </div>
 
@@ -377,6 +383,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           <?php endforeach; ?>
         </select>
 
+        <?php if (!empty($usersList)): ?>
         <select class="form-select select-soft" name="assigned_to">
           <option value=""><?= t('tickets_all_assignees') ?></option>
           <?php foreach ($usersList as $u): ?>
@@ -390,6 +397,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
             </option>
           <?php endforeach; ?>
         </select>
+        <?php endif; ?>
 
         <select class="form-select select-soft" name="place_type" aria-label="<?= t('tickets_filter_place_type') ?>">
           <option value=""><?= t('tickets_filter_all_places') ?></option>

@@ -1243,20 +1243,25 @@ class RolePermission
             return [];
         }
 
-        // توسيع الشجرة لتشمل كافة المواقع الفرعية تلقائياً
-        $expanded = $roots;
+        self::$scopeCache[$slug] = $this->expandLocationIds($roots);
+        return self::$scopeCache[$slug];
+    }
+
+    /** توسيع جذور مواقع لتشمل كل فروعها بالشجرة */
+    public function expandLocationIds(array $roots): array
+    {
+        $expanded = array_values(array_unique(array_filter(
+            array_map('intval', $roots), fn($id) => $id > 0)));
         try {
             $this->db->query("SHOW COLUMNS FROM `locations`");
             $cols = array_map(fn($c) => is_object($c) ? $c->Field : ($c['Field'] ?? ''), $this->db->resultSet() ?: []);
             if (in_array('parent_id', $cols, true)) {
                 $this->db->query("SELECT id, parent_id FROM `locations`");
-                $allLocs = $this->db->resultSet() ?: [];
                 $childrenMap = [];
-                foreach ($allLocs as $l) {
-                    $pid = (int)($l->parent_id ?? 0);
-                    $childrenMap[$pid][] = (int)$l->id;
+                foreach ($this->db->resultSet() ?: [] as $l) {
+                    $childrenMap[(int)($l->parent_id ?? 0)][] = (int)$l->id;
                 }
-                $queue = $roots;
+                $queue = $expanded;
                 while (!empty($queue)) {
                     $curr = array_shift($queue);
                     foreach ($childrenMap[$curr] ?? [] as $childId) {
@@ -1268,9 +1273,177 @@ class RolePermission
                 }
             }
         } catch (Throwable $e) {}
+        return array_values(array_unique($expanded));
+    }
 
-        self::$scopeCache[$slug] = array_values(array_unique($expanded));
-        return self::$scopeCache[$slug];
+    /**
+     * هل نطاق مواقع دور المنفذ يغطي نطاقاً يُراد منحه/معاينته؟
+     * all يغطي الكل. locations يغطي locations جزئية منه بس.
+     * own لا يقارن بـ locations: own يرى معامل/قاعات بلا تقييد
+     * موقع (تصميم صفحتيهما) لكن أصوله/بلاغاته شخصية، فلا يغطي
+     * نطاق مواقع ولا يغطيه نطاق مواقع؛ own يغطي own فقط.
+     */
+    public function roleScopeCoversScope(string $actorRole, string $mode, array $locationIds): bool
+    {
+        $actorRole = self::normalizeRoleSlug($actorRole);
+        if ($actorRole === 'superadmin') {
+            return true;
+        }
+        $mode = in_array($mode, ['all', 'locations', 'own'], true) ? $mode : 'all';
+        try {
+            $actorScope = $this->getRoleScope($actorRole);
+        } catch (Throwable $e) {
+            return false;
+        }
+        $actorMode = (string)($actorScope['mode'] ?? 'all');
+        if ($actorMode === 'all') {
+            return true;
+        }
+        if ($mode === 'all') {
+            return false;
+        }
+        if ($actorMode === 'own' || $mode === 'own') {
+            return $actorMode === $mode;
+        }
+        $actorExpanded = $this->getExpandedLocationIdsForRole($actorRole);
+        if ($actorExpanded === null) {
+            return true;
+        }
+        return array_diff($this->expandLocationIds($locationIds), $actorExpanded) === [];
+    }
+
+    /** هل نطاق مواقع دور المنفذ يغطي نطاق دور ثانٍ كاملاً؟ */
+    public function roleScopeCoversRole(string $actorRole, string $targetRole): bool
+    {
+        if (self::normalizeRoleSlug($targetRole) === 'superadmin') {
+            return self::normalizeRoleSlug($actorRole) === 'superadmin';
+        }
+        try {
+            $targetScope = $this->getRoleScope($targetRole);
+        } catch (Throwable $e) {
+            return false;
+        }
+        return $this->roleScopeCoversScope(
+            $actorRole, (string)($targetScope['mode'] ?? 'all'),
+            (array)($targetScope['location_ids'] ?? []));
+    }
+
+    /**
+     * صلاحيات مستخدم الفعلية كاملة: دور + استثناءات فردية سارية
+     * (allow يضيف وdeny يسحب)، شاملة المفاتيح المخفية مؤقتاً،
+     * لأن إعادة كلمة المرور/المعاينة تنقل الحساب كله لا الظاهر بس.
+     */
+    public function getEffectivePermissionKeys(int $userId, string $roleSlug): array
+    {
+        $slug = self::normalizeRoleSlug($roleSlug);
+        if ($slug === 'superadmin') {
+            return self::allPermissionKeys();
+        }
+        $effective = array_flip($this->getRolePermissionKeys($slug));
+        if ($userId > 0) {
+            // قراءة مباشرة لا getUserOverrides: فشل القراءة هنا لازم
+            // يوقف قراراً أمنياً (إعادة مرور/معاينة) لا يخفي استثناءً
+            $this->db->query("SELECT perm_key, effect FROM user_permissions
+                              WHERE user_id = :uid
+                                AND (expires_at IS NULL OR expires_at > NOW())");
+            $this->db->bind(':uid', $userId);
+            foreach ($this->db->resultSet() ?: [] as $ov) {
+                if (($ov->effect ?? '') === 'allow') {
+                    $effective[(string)$ov->perm_key] = true;
+                } else {
+                    unset($effective[(string)$ov->perm_key]);
+                }
+            }
+        }
+        return array_values(array_intersect(array_keys($effective), self::allPermissionKeys()));
+    }
+
+    private static function departmentSectionForRole(string $roleSlug): ?string
+    {
+        $slug = self::normalizeRoleSlug($roleSlug);
+        if ($slug === 'classrooms_manager') return 'classrooms';
+        if ($slug === 'labs_manager') return 'labs';
+        return null;
+    }
+
+    /**
+     * هل المنفذ أقوى من الهدف أو مساوٍ له بكل وجه ينقله الحساب:
+     * الصلاحيات الفعلية (بالاستثناءات) + نطاق المواقع + عزل القسم؟
+     * شرط إعادة تعيين كلمة مرور غيره ومعاينة حسابه: بدونه يأخذ
+     * المنفذ صلاحيات/نطاقاً ما عنده إياه عبر حساب الهدف.
+     */
+    public function actorCoversUser(int $actorId, string $actorRole, int $targetId, string $targetRole): bool
+    {
+        $actorRole  = self::normalizeRoleSlug($actorRole);
+        $targetRole = self::normalizeRoleSlug($targetRole);
+        if ($actorRole === 'superadmin') {
+            return true;
+        }
+        if ($targetRole === 'superadmin' || $actorId <= 0 || $targetId <= 0) {
+            return false;
+        }
+        // مسؤول قسم لا يغطي حساباً يرى القسم الثاني أو بلا عزل قسم
+        $actorSection = self::departmentSectionForRole($actorRole);
+        if ($actorSection !== null
+            && self::departmentSectionForRole($targetRole) !== $actorSection) {
+            return false;
+        }
+        try {
+            $actorPerms  = $this->getEffectivePermissionKeys($actorId, $actorRole);
+            $targetPerms = $this->getEffectivePermissionKeys($targetId, $targetRole);
+        } catch (Throwable $e) {
+            return false;
+        }
+        if (array_diff($targetPerms, $actorPerms) !== []) {
+            return false;
+        }
+        return $this->roleScopeCoversRole($actorRole, $targetRole);
+    }
+
+    /**
+     * مسح استثناءات allow سارية: كلها ($onlyBeyondRoleSlug فارغ،
+     * عند تعطيل الحساب حتى لا ترجع عند تفعيله)، أو ما يتجاوز دوراً
+     * جديداً (عند تخفيض الدور حتى لا يبقى التخفيض شكلياً).
+     * استثناءات deny تقييدية وتبقى. يرجع عدد الممسوح للتنبيه.
+     */
+    public function clearAllowOverrides(int $userId, string $onlyBeyondRoleSlug = ''): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+        try {
+            $keep = $onlyBeyondRoleSlug !== ''
+                ? $this->getRolePermissionKeys($onlyBeyondRoleSlug) : [];
+            $ids = [];
+            foreach ($this->getUserOverrides($userId) as $ov) {
+                if ((int)($ov->is_expired ?? 0) === 1
+                    || ($ov->effect ?? '') !== 'allow') {
+                    continue;
+                }
+                if ($onlyBeyondRoleSlug !== ''
+                    && in_array((string)$ov->perm_key, $keep, true)) {
+                    continue;
+                }
+                $ids[] = (int)$ov->id;
+            }
+            if ($ids === []) {
+                return 0;
+            }
+            $placeholders = [];
+            foreach ($ids as $i => $oid) {
+                $placeholders[] = ':ov' . $i;
+            }
+            $this->db->query("DELETE FROM user_permissions WHERE user_id = :uid AND id IN ("
+                . implode(',', $placeholders) . ")");
+            $this->db->bind(':uid', $userId);
+            foreach ($ids as $i => $oid) {
+                $this->db->bind(':ov' . $i, $oid);
+            }
+            $this->db->execute();
+            return count($ids);
+        } catch (Throwable $e) {
+            return 0;
+        }
     }
 
     public function createRole(string $nameAr, string $description, string $cloneFromSlug = ''): array
