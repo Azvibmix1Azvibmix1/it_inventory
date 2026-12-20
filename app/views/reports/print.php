@@ -18,6 +18,33 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
 
 $prioMap = ['حرجة' => 'reports_priority_critical', 'عاجلة' => 'reports_priority_urgent', 'عالية' => 'reports_priority_high', 'متوسطة' => 'reports_priority_medium', 'منخفضة' => 'reports_priority_low', 'critical' => 'reports_priority_critical', 'urgent' => 'reports_priority_urgent', 'high' => 'reports_priority_high', 'medium' => 'reports_priority_medium', 'low' => 'reports_priority_low'];
 $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_status_new', 'قيد المعالجة' => 'reports_status_progress', 'جاري الشغل عليها' => 'reports_status_progress', 'تم الحل' => 'reports_status_resolved', 'انحلّت' => 'reports_status_resolved', 'مغلقة' => 'reports_status_closed', 'مقفلة' => 'reports_status_closed', 'open' => 'reports_status_open', 'new' => 'reports_status_new', 'in progress' => 'reports_status_progress', 'in_progress' => 'reports_status_progress', 'resolved' => 'reports_status_resolved', 'closed' => 'reports_status_closed', 'escalated' => 'tickets_status_escalated', 'مصعّدة' => 'tickets_status_escalated', 'مصعّد لقسم ثاني' => 'tickets_status_escalated', 'مصعدة' => 'tickets_status_escalated'];
+
+// قراءة حقل من صف (مصفوفة أو كائن) مع بدائل للأسماء القديمة
+$rowField = function ($row, array $keys, $default = '') {
+    foreach ($keys as $key) {
+        $value = is_array($row) ? ($row[$key] ?? null)
+            : (is_object($row) ? ($row->$key ?? null) : null);
+        if ($value !== null && $value !== '') {
+            return $value;
+        }
+    }
+    return $default;
+};
+// اسم الفريق للعرض فقط: القيم المخزّنة ما تتغير
+$departmentDisplay = function (string $code, string $label): string {
+    $codeKey = mb_strtolower(trim($code));
+    if (in_array($codeKey, ['classrooms', 'classroom', 'rooms'], true)) {
+        return t('tickets_team_classrooms');
+    }
+    if (in_array($codeKey, ['labs', 'lab'], true)) {
+        return t('tickets_team_labs');
+    }
+    return str_replace(
+        ['قسم القاعات', 'قسم المعامل'],
+        [t('tickets_team_classrooms'), t('tickets_team_labs')],
+        $label
+    );
+};
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars($lang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= htmlspecialchars($dir, ENT_QUOTES, 'UTF-8') ?>">
@@ -62,7 +89,7 @@ $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_st
   .stat { flex: 1; border: 1px solid #666; border-radius: 8px; text-align: center; padding: 8px 4px; }
   .stat .label { font-size: 10pt; }
   .stat .value { font-size: 16pt; font-weight: 800; line-height: 1.3; }
-  table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+  table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
   thead { display: table-header-group; }
   tr { page-break-inside: avoid; }
   th, td { border: 1px solid #666; padding: 5px 7px; text-align: start; vertical-align: top; }
@@ -120,32 +147,44 @@ $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_st
   <table>
     <thead>
       <tr>
-        <th style="width: 80px;"><?= htmlspecialchars(t('reports_ticket_no'), ENT_QUOTES, 'UTF-8') ?></th>
+        <th style="width: 72px;"><?= htmlspecialchars(t('reports_ticket_no'), ENT_QUOTES, 'UTF-8') ?></th>
         <th><?= htmlspecialchars(t('reports_subject'), ENT_QUOTES, 'UTF-8') ?></th>
         <th><?= htmlspecialchars(t('reports_location'), ENT_QUOTES, 'UTF-8') ?></th>
         <th><?= htmlspecialchars(t('reports_creator'), ENT_QUOTES, 'UTF-8') ?></th>
-        <th style="width: 90px;"><?= htmlspecialchars(t('reports_priority'), ENT_QUOTES, 'UTF-8') ?></th>
-        <th style="width: 105px;"><?= htmlspecialchars(t('reports_status'), ENT_QUOTES, 'UTF-8') ?></th>
-        <th style="width: 105px;"><?= htmlspecialchars(t('reports_ticket_date'), ENT_QUOTES, 'UTF-8') ?></th>
+        <th><?= htmlspecialchars(t('reports_assignee'), ENT_QUOTES, 'UTF-8') ?></th>
+        <th><?= htmlspecialchars(t('reports_department_col'), ENT_QUOTES, 'UTF-8') ?></th>
+        <th style="width: 78px;"><?= htmlspecialchars(t('reports_priority'), ENT_QUOTES, 'UTF-8') ?></th>
+        <th style="width: 92px;"><?= htmlspecialchars(t('reports_status'), ENT_QUOTES, 'UTF-8') ?></th>
+        <th style="width: 92px;"><?= htmlspecialchars(t('reports_ticket_date'), ENT_QUOTES, 'UTF-8') ?></th>
       </tr>
     </thead>
     <tbody>
       <?php if (empty($rows)): ?>
-        <tr><td colspan="7" class="empty"><?= htmlspecialchars(t('reports_empty'), ENT_QUOTES, 'UTF-8') ?></td></tr>
+        <tr><td colspan="9" class="empty"><?= htmlspecialchars(t('reports_empty'), ENT_QUOTES, 'UTF-8') ?></td></tr>
       <?php else: ?>
         <?php foreach ($rows as $r): ?>
           <?php
-            $prioKey = $prioMap[mb_strtolower(trim((string)$r['priority']))] ?? null;
-            $statKey = $statMap[mb_strtolower(trim((string)$r['status']))] ?? null;
+            $ticketId = (int)$rowField($r, ['ticket_id'], 0);
+            $ticketNo = (string)$rowField($r, ['ticket_no', 'id'], $ticketId > 0 ? (string)$ticketId : '');
+            $assigneeName = trim((string)$rowField($r, ['assignee'], ''));
+            $deptCode = (string)$rowField($r, ['department'], '');
+            $deptLabel = (string)$rowField($r, ['department_label'], $deptCode);
+            $deptText = $departmentDisplay($deptCode, $deptLabel);
+            $priorityRaw = (string)$rowField($r, ['priority_raw', 'priority'], '');
+            $statusRaw = (string)$rowField($r, ['status_raw', 'status'], '');
+            $prioKey = $prioMap[mb_strtolower(trim($priorityRaw))] ?? null;
+            $statKey = $statMap[mb_strtolower(trim($statusRaw))] ?? null;
           ?>
           <tr>
-            <td><strong><?= htmlspecialchars((string)$r['id'], ENT_QUOTES, 'UTF-8') ?></strong></td>
-            <td><?= htmlspecialchars((string)$r['subject'], ENT_QUOTES, 'UTF-8') ?></td>
-            <td><?= htmlspecialchars((string)$r['location'], ENT_QUOTES, 'UTF-8') ?></td>
-            <td><?= htmlspecialchars((string)$r['creator'], ENT_QUOTES, 'UTF-8') ?></td>
-            <td><?= htmlspecialchars($prioKey ? t($prioKey) : (string)$r['priority'], ENT_QUOTES, 'UTF-8') ?></td>
-            <td><?= htmlspecialchars($statKey ? t($statKey) : (string)$r['status'], ENT_QUOTES, 'UTF-8') ?></td>
-            <td><?= htmlspecialchars((string)$r['date'], ENT_QUOTES, 'UTF-8') ?></td>
+            <td><strong><?= htmlspecialchars($ticketNo, ENT_QUOTES, 'UTF-8') ?></strong></td>
+            <td><?= htmlspecialchars((string)$rowField($r, ['subject', 'title'], '—'), ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars((string)$rowField($r, ['places_text', 'location'], '—'), ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars((string)$rowField($r, ['creator'], '—'), ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars($assigneeName !== '' ? $assigneeName : t('reports_unassigned'), ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars($deptText !== '' ? $deptText : '—', ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars($prioKey ? t($prioKey) : $priorityRaw, ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars($statKey ? t($statKey) : $statusRaw, ENT_QUOTES, 'UTF-8') ?></td>
+            <td><?= htmlspecialchars((string)$rowField($r, ['date', 'created_at'], '—'), ENT_QUOTES, 'UTF-8') ?></td>
           </tr>
         <?php endforeach; ?>
       <?php endif; ?>
