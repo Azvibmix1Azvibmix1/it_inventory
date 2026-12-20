@@ -298,7 +298,8 @@ class LabsController extends Controller
             verify_csrf(url('labs/index'));
         }
         $data = [
-            'name'        => trim((string)($_POST['name'] ?? '')),
+            // «مبنى G - F1-8» و«G - F1-8» هوية وحدة واسم محفوظ واحد
+            'name'        => Lab::canonicalName((string)($_POST['name'] ?? '')),
             'campus'      => trim((string)($_POST['campus'] ?? '')),
             'location_id' => 0, // يُربط تلقائياً بموقع المعمل تحت مقره
             'notes'       => trim((string)($_POST['notes'] ?? '')),
@@ -846,13 +847,14 @@ class LabsController extends Controller
                 }
                 $rawLab = trim((string)($assoc['lab_name'] ?? ''));
                 if ($rawLab !== '') {
-                    // رقم معمل مجرد يصبح «معمل 101»، ويُسبق بالمبنى إن وُجد
+                    // رقم معمل مجرد يصبح «معمل 101»، ويُسبق بالمبنى إن وُجد.
+                    // عمود مبنى G واسم «مبنى G - F1-8» يرجعان لنفس
+                    // الاسم المحفوظ «G - F1-8» فلا يتكرر المعمل.
                     $labName = ctype_digit($rawLab) ? 'معمل ' . $rawLab : $rawLab;
-                    if ($lastBuilding !== '') {
-                        $b = ctype_digit($lastBuilding) ? 'مبنى ' . $lastBuilding : $lastBuilding;
-                        if (!str_starts_with($labName, $b . ' - ') && $labName !== $b) {
-                            $labName = $b . ' - ' . $labName;
-                        }
+                    if ($lastBuilding !== '' && $labName !== $lastBuilding) {
+                        $labName = Lab::canonicalName($labName, $lastBuilding);
+                    } else {
+                        $labName = Lab::canonicalName($labName);
                     }
                     $lastLabName = $labName;
                 } else {
@@ -1029,6 +1031,9 @@ class LabsController extends Controller
                 continue;
             }
             foreach ($labs as $labName => $groups) {
+                // جلسة معاينة قديمة قد تحمل «مبنى G - F1-8»؛ نوحّدها
+                // قبل المطابقة والإنشاء حتى ترجع للمعمل القائم نفسه.
+                $labName = Lab::canonicalName((string)$labName);
                 $existing = $this->labModel->findByCampusName((string)$campus, (string)$labName);
                 if ($existing && !$this->labModel->labInCurrentScope($existing)) {
                     continue;

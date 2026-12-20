@@ -205,10 +205,22 @@ class Classroom
         $where = [];
         $params = [];
         if ($q !== '') {
-            $where[] = "(c.name LIKE :q OR c.campus LIKE :q OR c.building LIKE :q OR EXISTS (
+            $search = "(c.name LIKE :q OR c.campus LIKE :q OR c.building LIKE :q OR EXISTS (
                 SELECT 1 FROM classroom_items i2 WHERE i2.classroom_id = c.id
                 AND (i2.item_type LIKE :q OR i2.brand_model LIKE :q OR i2.serial LIKE :q)))";
             $params[':q'] = Database::likeContains($q);
+            // بحث «مبنى G» يلقى حقل G واسماً قديماً «G - قاعة 1» والعكس
+            if (class_exists('Location')) {
+                foreach (Location::buildingSearchPrefixes($q) as $i => $prefix) {
+                    $exactKey = ':building_exact_' . $i;
+                    $prefixKey = ':building_q_' . $i;
+                    $search .= " OR c.building = {$exactKey}"
+                        . " OR c.name LIKE {$prefixKey} ESCAPE '\\\\'";
+                    $params[$exactKey] = $prefix;
+                    $params[$prefixKey] = Database::likeStartsWith($prefix . ' - ');
+                }
+            }
+            $where[] = '(' . $search . ')';
         }
         if ($campus !== '') {
             $where[] = "c.campus = :campus";
@@ -781,11 +793,15 @@ class Classroom
         if ($buildingScopes === []) return [];
         $out = [];
         try {
-            $this->db->query("SELECT location_id, campus, building FROM classrooms
+            $this->db->query("SELECT location_id, campus, building, name FROM classrooms
                               WHERE location_id IS NOT NULL");
             foreach ($this->db->resultSet() ?: [] as $room) {
                 foreach ($buildingScopes as [$campusName, $buildingName]) {
-                    $roomBuilding = trim((string)($room->building ?? ''));
+                    // قاعة قديمة اسمها «G - قاعة 1» وحقل مبناها فارغ
+                    [$roomBuilding] = self::normalizeIdentity(
+                        (string)($room->building ?? ''),
+                        (string)($room->name ?? '')
+                    );
                     if (trim((string)$room->campus) === $campusName && $roomBuilding !== ''
                         && class_exists('Location')
                         && Location::buildingNamesMatch($roomBuilding, $buildingName)) {
