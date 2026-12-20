@@ -38,18 +38,26 @@ if (!function_exists('normalizedUserRole')) {
 
 if (!function_exists('roleDisplayName')) {
     /**
-     * اسم الدور للعرض بس: عربي/مترجم بدون slug إنجليزي بين قوسين.
-     * القيمة المخزنة ما تتغير؛ والأدوار المخصصة تستخدم name_ar بعد
-     * تنظيف أي slug ملحق به، أو تجيبه من جدول الأدوار عند الحاجة.
+     * اسم الدور للعرض بلغة الواجهة بس، بدون slug بين قوسين.
+     * الجاهز من ملفات اللغة، والمخصص: بالإنجليزي name_en إن وجد
+     * وإلا slug منظف ومقروء، وبالعربي name_ar. القيمة المخزنة ثابتة.
      */
-    function roleDisplayName($role, ?string $nameAr = null): string
+    function roleDisplayName($role, ?string $nameAr = null, ?string $nameEn = null, ?string $lang = null): string
     {
         if (is_object($role)) {
             $nameAr = $nameAr ?? (isset($role->name_ar) ? (string)$role->name_ar : null);
+            $nameEn = $nameEn ?? (isset($role->name_en) ? (string)$role->name_en : null);
             $role = $role->slug ?? $role->role ?? 'user';
         } elseif (is_array($role)) {
             $nameAr = $nameAr ?? (isset($role['name_ar']) ? (string)$role['name_ar'] : null);
+            $nameEn = $nameEn ?? (isset($role['name_en']) ? (string)$role['name_en'] : null);
             $role = $role['slug'] ?? $role['role'] ?? 'user';
+        }
+
+        $lang = in_array($lang, ['ar', 'en'], true) ? $lang
+            : (function_exists('currentLang') ? currentLang() : 'ar');
+        if (!in_array($lang, ['ar', 'en'], true)) {
+            $lang = 'ar';
         }
 
         $slug = rbacRolePermissionAvailable()
@@ -77,41 +85,98 @@ if (!function_exists('roleDisplayName')) {
             'user' => 'users_role_user_fallback',
             'employee' => 'users_role_user_fallback',
         ];
-        if (isset($presetKeys[$slug]) && function_exists('t')) {
-            $label = t($presetKeys[$slug]);
-            if ($label !== $presetKeys[$slug] && trim($label) !== '') {
-                return trim($label);
+        if (isset($presetKeys[$slug])) {
+            $key = $presetKeys[$slug];
+            $label = '';
+            if (function_exists('langStrings')) {
+                $label = trim((string)(langStrings($lang)[$key] ?? ''));
+            }
+            if ($label === '' && $lang === (function_exists('currentLang') ? currentLang() : 'ar')
+                && function_exists('t')) {
+                $label = trim(t($key));
+            }
+            if ($label !== '' && $label !== $key) {
+                return $label;
             }
         }
 
+        // تنظيف الاسم من slug/ترجمة ملحقة بين قوسين بأي لغة
         $cleanName = static function (?string $name) use ($slug): string {
             $name = trim((string)$name);
-            // شيل slug/الاسم الإنجليزي الملحق بين قوسين، مثل:
-            // «مسؤول جديد (custom_role)» أو «مشرف عام (Super Admin)».
-            while (preg_match('/\s*\([A-Za-z][A-Za-z0-9_ -]*\)\s*$/u', $name) === 1) {
-                $name = trim((string)preg_replace('/\s*\([A-Za-z][A-Za-z0-9_ -]*\)\s*$/u', '', $name));
+            while (preg_match('/^(.*?)\s*\(([^()]*)\)\s*$/u', $name, $m) === 1) {
+                $main = trim($m[1]);
+                $inner = trim($m[2]);
+                if ($main === '') {
+                    break;
+                }
+                $innerIsSlug = mb_strtolower(str_replace(' ', '_', $inner)) === $slug
+                    || preg_match('/^[A-Za-z][A-Za-z0-9_ -]*$/', $inner) === 1;
+                $innerOtherScript = (preg_match('/\p{Arabic}/u', $main) === 1 && preg_match('/[A-Za-z]/', $inner) === 1)
+                    || (preg_match('/[A-Za-z]/', $main) === 1 && preg_match('/\p{Arabic}/u', $inner) === 1);
+                if (!$innerIsSlug && !$innerOtherScript) {
+                    break;
+                }
+                $name = $main;
             }
             return mb_strtolower($name) === $slug ? '' : $name;
         };
+        $hasArabic = static fn(string $name): bool => preg_match('/\p{Arabic}/u', $name) === 1;
+        $hasLatin = static fn(string $name): bool => preg_match('/[A-Za-z]/', $name) === 1;
 
-        $label = $cleanName($nameAr);
+        // المرشح المناسب للغة: بالإنجليزي ما نعرض اسمًا عربيًا،
+        // وبالعربي ما نعرض اسمًا إنجليزيًا، لو فيه بديل أنظف
+        $pick = static function (?string $primary, ?string $secondary) use ($lang, $cleanName, $hasArabic, $hasLatin): string {
+            foreach ([$primary, $secondary] as $candidate) {
+                $label = $cleanName($candidate);
+                if ($label === '') {
+                    continue;
+                }
+                if ($lang === 'en' && $hasArabic($label)) {
+                    continue;
+                }
+                if ($lang === 'ar' && $hasLatin($label) && !$hasArabic($label)) {
+                    continue;
+                }
+                return $label;
+            }
+            return '';
+        };
+
+        $label = $lang === 'en' ? $pick($nameEn, $nameAr) : $pick($nameAr, $nameEn);
         if ($label !== '') {
             return $label;
         }
 
-        static $dbLabels = [];
-        if (!array_key_exists($slug, $dbLabels)) {
-            $dbLabels[$slug] = '';
+        static $dbNames = [];
+        if (!array_key_exists($slug, $dbNames)) {
+            $dbNames[$slug] = ['ar' => null, 'en' => null];
             if (rbacRolePermissionAvailable()) {
                 try {
                     $row = (new RolePermission())->getRoleBySlug($slug);
-                    $dbLabels[$slug] = $cleanName(isset($row->name_ar) ? (string)$row->name_ar : null);
+                    if ($row) {
+                        $dbNames[$slug] = [
+                            'ar' => isset($row->name_ar) ? (string)$row->name_ar : null,
+                            'en' => isset($row->name_en) ? (string)$row->name_en : null,
+                        ];
+                    }
                 } catch (Throwable $e) {
-                    $dbLabels[$slug] = '';
+                    $dbNames[$slug] = ['ar' => null, 'en' => null];
                 }
             }
         }
-        return $dbLabels[$slug] !== '' ? $dbLabels[$slug] : $slug;
+        $label = $lang === 'en'
+            ? $pick($dbNames[$slug]['en'], $dbNames[$slug]['ar'])
+            : $pick($dbNames[$slug]['ar'], $dbNames[$slug]['en']);
+        if ($label !== '') {
+            return $label;
+        }
+
+        if ($lang === 'en') {
+            // slug مقروء: custom_manager -> Custom Manager
+            $human = trim((string)preg_replace('/\s+/', ' ', str_replace(['_', '-'], ' ', $slug)));
+            return $human !== '' ? ucwords($human) : 'Employee';
+        }
+        return $slug;
     }
 }
 
