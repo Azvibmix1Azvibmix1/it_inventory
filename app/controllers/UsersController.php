@@ -525,6 +525,8 @@ class UsersController extends Controller
                 'manager_id'   => $this->actorIsSuperAdmin()
                     ? (!empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null)
                     : ((int)($_SESSION['user_id'] ?? 0) ?: null),
+                'manager_options' => $this->userModel->getManagerOptions(),
+                'manager_err'  => '',
                 'roles_list'   => $rolesList,
 
                 'username_err' => '',
@@ -557,9 +559,11 @@ class UsersController extends Controller
             if ($data['password'] !== '' && strlen($data['password']) < 6) {
                 $data['password_err'] = t('msg_user_password_min6');
             }
+            if (!$this->userModel->isValidDirectManager(0, $data['manager_id'])) {
+                $data['manager_err'] = t('users_manager_invalid');
+            }
 
-
-            if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
+            if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '' && $data['manager_err'] === '') {
                 $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
 
                 if ($this->userModel->register($data)) {
@@ -582,6 +586,9 @@ class UsersController extends Controller
             'email'        => '',
             'password'     => '',
             'role'         => 'user',
+            'manager_id'   => null,
+            'manager_options' => $this->userModel->getManagerOptions(),
+            'manager_err'  => '',
             'roles_list'   => $rolesList,
             'username_err' => '',
             'name_err'     => '',
@@ -921,6 +928,13 @@ class UsersController extends Controller
                 'email'        => trim((string)($_POST['email'] ?? '')),
                 'password'     => trim((string)($_POST['password'] ?? '')),
                 'role'         => $rawRole,
+                // المدير المباشر يغيّره المشرف العام بس؛ غيره يبقى الحالي
+                // (المدير يعدّل فريقه، فما ينقلهم لمدير ثاني من عنده).
+                'manager_id'   => $actorIsSuper
+                    ? (!empty($_POST['manager_id']) ? (int)$_POST['manager_id'] : null)
+                    : (!empty($user->manager_id) ? (int)$user->manager_id : null),
+                'manager_options' => $this->userModel->getManagerOptions($id),
+                'manager_err'  => '',
 
                 'username_err' => '',
                 'name_err'     => '',
@@ -995,7 +1009,11 @@ class UsersController extends Controller
                 exit;
             }
 
-            if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
+            if (!$this->userModel->isValidDirectManager($id, $data['manager_id'])) {
+                $data['manager_err'] = t('users_manager_invalid');
+            }
+
+            if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '' && $data['manager_err'] === '') {
                 $passwordChanged = ($data['password'] !== '');
                 if ($passwordChanged) {
                     $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
@@ -1066,6 +1084,9 @@ class UsersController extends Controller
             'email'        => $user->email ?? '',
             'password'     => '',
             'role'         => $user->role ?? 'user',
+            'manager_id'   => !empty($user->manager_id) ? (int)$user->manager_id : null,
+            'manager_options' => $this->userModel->getManagerOptions($id),
+            'manager_err'  => '',
             'roles_list'   => $rolesList,
             'username_err' => '',
             'name_err'     => '',

@@ -443,6 +443,9 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           <span class="badgex info">
             <i class="bi bi-diagram-3"></i> <?= h(ticketTeamLabel($team)) ?>
           </span>
+          <?php if (!empty($ticket->manager_escalated_to)): ?>
+            <span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span>
+          <?php endif; ?>
         </div>
       </div>
       <div class="ticket-show-meta mt-2">

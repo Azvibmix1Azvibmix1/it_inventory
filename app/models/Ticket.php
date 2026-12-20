@@ -11,6 +11,7 @@ class Ticket
     private static bool $hasTicketPlacesTable = false;
     private static bool $hasReporterColumns = false;
     private static bool $hasBeneficiaryColumn = false;
+    private static bool $hasManagerEscalationColumns = false;
     private static bool $hasUpdateInternalColumn = false;
     private static bool $hasAttachmentInternalColumn = false;
     private static bool $conversationSchemaChecked = false;
@@ -211,7 +212,7 @@ class Ticket
         // فحص المخطط (SHOW/ALTER/CREATE) بكل طلب ثقيل على الاستضافة
         // المشتركة: بعد نجاحه مرة، استعد أعلامه من الجلسة ساعة كاملة.
         if (session_status() === PHP_SESSION_ACTIVE) {
-            $schemaCache = $_SESSION['_ticket_place_schema'] ?? null;
+            $schemaCache = $_SESSION['_ticket_place_schema_v2'] ?? null;
             if (is_array($schemaCache)
                 && (time() - (int)($schemaCache['ts'] ?? 0)) < 3600
                 && isset($schemaCache['flags']) && is_array($schemaCache['flags'])) {
@@ -222,6 +223,7 @@ class Ticket
                 self::$hasTicketPlacesTable = !empty($schemaCache['flags']['places']);
                 self::$hasReporterColumns = !empty($schemaCache['flags']['reporter']);
                 self::$hasBeneficiaryColumn = !empty($schemaCache['flags']['beneficiary']);
+                self::$hasManagerEscalationColumns = !empty($schemaCache['flags']['mgr_esc']);
                 return;
             }
         }
@@ -265,13 +267,28 @@ class Ticket
                 $cols[] = 'beneficiary_id';
             }
             self::$hasBeneficiaryColumn = in_array('beneficiary_id', $cols, true);
+            // تصعيد البلاغ المتأخر للمدير المباشر للمسؤول
+            foreach (['manager_escalated_to' => 'INT UNSIGNED NULL',
+                      'manager_escalated_at' => 'DATETIME NULL'] as $col => $def) {
+                if (!in_array($col, $cols, true)) {
+                    $this->db->query("ALTER TABLE `tickets` ADD COLUMN `{$col}` {$def}");
+                    $this->db->execute();
+                    $cols[] = $col;
+                }
+            }
+            self::$hasManagerEscalationColumns = in_array('manager_escalated_to', $cols, true)
+                && in_array('manager_escalated_at', $cols, true);
+            if (self::$hasManagerEscalationColumns) {
+                $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_mgr_esc'");
+                if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_mgr_esc` (`manager_escalated_to`)"); $this->db->execute(); }
+            }
             if (self::$hasReporterColumns) {
                 $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_reporter_email'");
                 if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_reporter_email` (`reporter_email`)"); $this->db->execute(); }
             }
             $this->ensureTicketPlacesTable();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_ticket_place_schema'] = [
+                $_SESSION['_ticket_place_schema_v2'] = [
                     'ts' => time(),
                     'flags' => [
                         'lab' => self::$hasLabColumn,
@@ -281,6 +298,7 @@ class Ticket
                         'places' => self::$hasTicketPlacesTable,
                         'reporter' => self::$hasReporterColumns,
                         'beneficiary' => self::$hasBeneficiaryColumn,
+                        'mgr_esc' => self::$hasManagerEscalationColumns,
                     ],
                 ];
             }
@@ -953,6 +971,7 @@ class Ticket
                 'source' => self::$hasReporterColumns,
                 'reporter' => self::$hasReporterColumns,
                 'beneficiary_id' => self::$hasBeneficiaryColumn,
+                'manager_escalated' => self::$hasManagerEscalationColumns,
             ])
             : '';
     }
@@ -985,7 +1004,8 @@ class Ticket
         $binds[$u2] = $uid;
         $binds[$u3] = $uid;
 
-        $ownExpr = "(t.created_by = {$u1} OR t.requested_for_user_id = {$u2} OR t.assigned_to = {$u3})";
+        $ownExpr = "(t.created_by = {$u1} OR t.requested_for_user_id = {$u2} OR t.assigned_to = {$u3}"
+            . (self::$hasManagerEscalationColumns ? " OR t.manager_escalated_to = {$u3}" : '') . ")";
 
         $cleanLocs = array_values(array_unique(array_filter(array_map('intval', $allowedLocs), fn($v) => $v > 0)));
 
@@ -1773,8 +1793,10 @@ class Ticket
             return false;
         }
 
+        $escReset = self::$hasManagerEscalationColumns
+            ? ', manager_escalated_to = NULL, manager_escalated_at = NULL' : '';
         if ($status === 'Closed' || $status === 'Resolved') {
-            $this->db->query("UPDATE tickets SET status = :status, closed_at = NOW(), updated_at = NOW() WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status, closed_at = NOW(), updated_at = NOW(){$escReset} WHERE id = :id");
         } else {
             $this->db->query("UPDATE tickets SET status = :status, closed_at = NULL, updated_at = NOW() WHERE id = :id");
         }
@@ -1794,13 +1816,28 @@ class Ticket
         if ($canonical === null) {
             return false;
         }
-        $closedSql = in_array($canonical, ['Closed', 'Resolved'], true)
-            ? 'closed_at = NOW()' : 'closed_at = NULL';
+        $isClosed = in_array($canonical, ['Closed', 'Resolved'], true);
+        $closedSql = $isClosed ? 'closed_at = NOW()' : 'closed_at = NULL';
+        // إغلاق البلاغ أو تغيير مسؤول يصفّر تصعيد المدير: المسؤول
+        // الجديد له مديره، ولو تأخر من جديد يتصعّد له مرة وحدة.
+        $escSql = '';
+        if (self::$hasManagerEscalationColumns && $isClosed) {
+            $escSql = ', manager_escalated_to = NULL, manager_escalated_at = NULL';
+        } elseif (self::$hasManagerEscalationColumns && $changeAssignee) {
+            $escSql = ', manager_escalated_to = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:esc_new_assignee,0)'
+                . ' THEN NULL ELSE manager_escalated_to END'
+                . ', manager_escalated_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:esc_new_assignee2,0)'
+                . ' THEN NULL ELSE manager_escalated_at END';
+        }
         if ($changeAssignee) {
-            $this->db->query("UPDATE tickets SET status = :status, assigned_to = :assigned_to, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status{$escSql}, assigned_to = :assigned_to, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            if ($escSql !== '' && !$isClosed) {
+                $this->db->bind(':esc_new_assignee', !empty($assignedTo) ? (int)$assignedTo : null);
+                $this->db->bind(':esc_new_assignee2', !empty($assignedTo) ? (int)$assignedTo : null);
+            }
             $this->db->bind(':assigned_to', !empty($assignedTo) ? (int)$assignedTo : null);
         } else {
-            $this->db->query("UPDATE tickets SET status = :status, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status, {$closedSql}, updated_at = NOW(){$escSql} WHERE id = :id");
         }
         $this->db->bind(':status', $canonical);
         $this->db->bind(':id', (int)$id);
@@ -1849,10 +1886,143 @@ class Ticket
 
     public function updateAssignedTo($id, $assigned_to)
     {
-        $this->db->query("UPDATE tickets SET assigned_to = :assigned_to, updated_at = NOW() WHERE id = :id");
+        $escSql = self::$hasManagerEscalationColumns
+            ? ', manager_escalated_to = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:esc_new,0) THEN NULL ELSE manager_escalated_to END'
+              . ', manager_escalated_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:esc_new2,0) THEN NULL ELSE manager_escalated_at END'
+            : '';
+        $this->db->query("UPDATE tickets SET updated_at = NOW(){$escSql}, assigned_to = :assigned_to WHERE id = :id");
+        if ($escSql !== '') {
+            $this->db->bind(':esc_new', !empty($assigned_to) ? (int)$assigned_to : null);
+            $this->db->bind(':esc_new2', !empty($assigned_to) ? (int)$assigned_to : null);
+        }
         $this->db->bind(':assigned_to', !empty($assigned_to) ? (int)$assigned_to : null);
         $this->db->bind(':id', (int)$id);
         return $this->db->execute();
+    }
+
+
+    /**
+     * تصعيد البلاغات المتأخرة للمدير المباشر للمسؤول.
+     * متأخر = مفتوح وتجاوز SLA أولويته، أو ما تحدّث من أيام المتابعة.
+     * مرة وحدة لكل مسؤول: التحديث مشروط بفراغ manager_escalated_to،
+     * وتغيير المسؤول/الإغلاق يصفّره. يرجع عدد المصعّدة بهذا المسح.
+     */
+    public function escalateDelayedToManagers(int $limit = 50): int
+    {
+        if (!self::$hasManagerEscalationColumns) {
+            return 0;
+        }
+        $done = 0;
+        try {
+            $followDays = $this->followupDays();
+            $minSla = min(array_map(
+                fn($pr) => function_exists('slaHoursForPriority')
+                    ? max(1, slaHoursForPriority($pr)) : 24,
+                ['Critical', 'High', 'Medium', 'Low']));
+            $this->db->query(
+                "SELECT t.id, t.subject, t.status, t.priority, t.assigned_to,
+                        TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours,
+                        TIMESTAMPDIFF(DAY, {$this->followupLastActivitySql()}, NOW()) AS stale_days,
+                        au.name AS assignee_name, au.manager_id AS manager_id,
+                        mu.name AS manager_name, mu.email AS manager_email
+                 FROM tickets t
+                 JOIN users au ON au.id = t.assigned_to
+                 JOIN users mu ON mu.id = au.manager_id
+                 WHERE " . self::openStatusSql() . "
+                   AND t.manager_escalated_to IS NULL
+                   AND au.manager_id IS NOT NULL AND au.manager_id <> t.assigned_to
+                   AND COALESCE(mu.is_active, 1) = 1
+                   AND (TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :min_sla
+                        OR TIMESTAMPDIFF(DAY, {$this->followupLastActivitySql()}, NOW()) >= :follow_days)
+                 ORDER BY t.created_at ASC
+                 LIMIT " . max(1, min(200, $limit)));
+            $this->db->bind(':min_sla', $minSla);
+            $this->db->bind(':follow_days', $followDays);
+            $rows = $this->db->resultSet() ?: [];
+
+            foreach ($rows as $t) {
+                $slaHours = function_exists('slaHoursForPriority')
+                    ? max(1, slaHoursForPriority((string)($t->priority ?? ''))) : 24;
+                $overdue = (int)($t->elapsed_hours ?? 0) >= $slaHours;
+                $stale = (int)($t->stale_days ?? 0) >= $followDays;
+                if (!$overdue && !$stale) {
+                    continue;
+                }
+                $ticketId = (int)$t->id;
+                $managerId = (int)$t->manager_id;
+                // ذري: لو مسح ثاني سبقنا ما ينكتب ولا ينرسل شي مرتين
+                $this->db->query("UPDATE tickets
+                                  SET manager_escalated_to = :mid, manager_escalated_at = NOW()
+                                  WHERE id = :id AND manager_escalated_to IS NULL
+                                    AND assigned_to = :assignee");
+                $this->db->bind(':mid', $managerId);
+                $this->db->bind(':id', $ticketId);
+                $this->db->bind(':assignee', (int)$t->assigned_to);
+                if (!$this->db->execute() || $this->db->rowCount() < 1) {
+                    continue;
+                }
+                $done++;
+
+                // ملاحظة داخلية بالخط الزمني بدون رفع updated_at
+                // (رفعه يصفّر عدّاد المتابعة ويخفي التأخر)
+                try {
+                    $note = function_exists('t')
+                        ? t('tickets_manager_escalated_note', [
+                            'manager' => (string)($t->manager_name ?? ''),
+                            'assignee' => (string)($t->assignee_name ?? ''),
+                        ])
+                        : 'تصعّد البلاغ للمدير المباشر بسبب التأخر.';
+                    $internalCol = self::$hasUpdateInternalColumn ? ', is_internal' : '';
+                    $internalVal = self::$hasUpdateInternalColumn ? ', 1' : '';
+                    $this->db->query("INSERT INTO ticket_updates
+                        (ticket_id, user_id, action, comment, old_status, new_status,
+                         old_assignee_id, new_assignee_id{$internalCol})
+                        VALUES (:tid, :uid, 'manager_escalation', :comment, :st, :st2,
+                                :asg, :asg2{$internalVal})");
+                    $this->db->bind(':tid', $ticketId);
+                    $this->db->bind(':uid', $managerId);
+                    $this->db->bind(':comment', $note);
+                    $this->db->bind(':st', (string)($t->status ?? 'Open'));
+                    $this->db->bind(':st2', (string)($t->status ?? 'Open'));
+                    $this->db->bind(':asg', (int)$t->assigned_to);
+                    $this->db->bind(':asg2', (int)$t->assigned_to);
+                    $this->db->execute();
+                } catch (Throwable $e) {
+                    error_log('[Ticket::escalateDelayedToManagers note] ' . $e->getMessage());
+                }
+
+                // بريد للمدير إن توفرت دالة الإرسال (الجرس يشتغل دايماً)
+                $email = trim((string)($t->manager_email ?? ''));
+                if ($email !== '' && !function_exists('send_html_email')
+                    && defined('APPROOT') && is_file(APPROOT . '/helpers/mail_helper.php')) {
+                    require_once APPROOT . '/helpers/mail_helper.php';
+                }
+                if ($email !== '' && function_exists('send_html_email')) {
+                    try {
+                        $subject = function_exists('t')
+                            ? t('tickets_manager_escalated_alert_title', ['id' => $ticketId])
+                            : 'بلاغ متأخر تصعّد لك: #' . $ticketId;
+                        $body = function_exists('t')
+                            ? t('tickets_manager_escalated_alert_message', [
+                                'subject' => (string)($t->subject ?? ''),
+                                'assignee' => (string)($t->assignee_name ?? ''),
+                            ]) : (string)($t->subject ?? '');
+                        $link = function_exists('absoluteUrl')
+                            ? absoluteUrl('tickets/show', ['id' => $ticketId]) : '';
+                        $html = '<p dir="rtl">' . htmlspecialchars($body, ENT_QUOTES, 'UTF-8') . '</p>'
+                            . ($link !== '' ? '<p dir="rtl"><a href="'
+                                . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">'
+                                . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '</a></p>' : '');
+                        send_html_email($email, $subject, $html);
+                    } catch (Throwable $e) {
+                        error_log('[Ticket::escalateDelayedToManagers mail] ' . $e->getMessage());
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::escalateDelayedToManagers] ' . $e->getMessage());
+        }
+        return $done;
     }
 
     public function getDistinctTeams(): array

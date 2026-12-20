@@ -177,21 +177,80 @@ class User
         return $row->role ?? 'user';
     }
 
+    /** مرشحو المدير المباشر: حسابات نشطة، بدون الموظف نفسه */
+    public function getManagerOptions(int $excludeId = 0): array
+    {
+        try {
+            $this->db->query("SELECT id, name, username, role FROM users
+                              WHERE COALESCE(is_active, 1) = 1 AND id <> :exclude
+                              ORDER BY name ASC, id ASC");
+            $this->db->bind(':exclude', $excludeId);
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * فحص المدير المباشر: موجود ونشط، مو الموظف نفسه، وما يصنع
+     * دورة (المدير ما يكون تابعاً للموظف بأي مستوى). null = بدون مدير.
+     * $userId صفر عند الإنشاء (ما فيه دورة ممكنة بعد).
+     */
+    public function isValidDirectManager(int $userId, ?int $managerId): bool
+    {
+        if ($managerId === null || $managerId <= 0) {
+            return true;
+        }
+        if ($userId > 0 && $managerId === $userId) {
+            return false;
+        }
+        try {
+            $seen = [];
+            $cur = $managerId;
+            while ($cur > 0) {
+                if (isset($seen[$cur])) {
+                    return false; // دورة موجودة أصلاً بالسلسلة
+                }
+                $seen[$cur] = true;
+                if ($userId > 0 && $cur === $userId) {
+                    return false;
+                }
+                $this->db->query('SELECT manager_id, is_active FROM users WHERE id = :id LIMIT 1');
+                $this->db->bind(':id', $cur);
+                $row = $this->db->single();
+                if (!$row) {
+                    return false;
+                }
+                if ($cur === $managerId && (int)($row->is_active ?? 1) !== 1) {
+                    return false;
+                }
+                $cur = (int)($row->manager_id ?? 0);
+            }
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     public function update($data)
     {
+        $managerSql = array_key_exists('manager_id', $data) ? ', manager_id = :manager_id' : '';
         if (!empty($data['password'])) {
-            $this->db->query('
+            $this->db->query("
                 UPDATE users
-                SET username = :username, name = :name, email = :email, password = :password, role = :role
+                SET username = :username, name = :name, email = :email, password = :password, role = :role{$managerSql}
                 WHERE id = :id
-            ');
+            ");
             $this->db->bind(':password', $data['password']);
         } else {
-            $this->db->query('
+            $this->db->query("
                 UPDATE users
-                SET username = :username, name = :name, email = :email, role = :role
+                SET username = :username, name = :name, email = :email, role = :role{$managerSql}
                 WHERE id = :id
-            ');
+            ");
+        }
+        if (array_key_exists('manager_id', $data)) {
+            $this->db->bind(':manager_id', !empty($data['manager_id']) ? (int)$data['manager_id'] : null);
         }
 
         $this->db->bind(':id', (int)$data['id']);

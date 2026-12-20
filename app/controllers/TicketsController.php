@@ -77,11 +77,21 @@ class TicketsController extends Controller
         return [];
     }
 
-    private function getUsersForForm(): array
+    /** أنا المدير المباشر اللي تصعّد له هذا البلاغ؟ */
+    private function isEscalatedManager($ticket): bool
+    {
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        return $me > 0 && $ticket
+            && (int)($ticket->manager_escalated_to ?? 0) === $me
+            && !(function_exists('isLecturer') && isLecturer());
+    }
+
+    private function getUsersForForm($ticket = null): array
     {
         $canManageTickets = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && can('tickets.assign'))
-            || (function_exists('isManager') && isManager());
+            || (function_exists('isManager') && isManager())
+            || $this->isEscalatedManager($ticket);
 
         if (!$canManageTickets) {
             return [];
@@ -113,6 +123,11 @@ class TicketsController extends Controller
         }
 
         if (function_exists('isSuperAdmin') && isSuperAdmin()) {
+            return true;
+        }
+
+        // بلاغ تصعّد لي كمدير مباشر: أفتحه ولو برا نطاقي/قسمي
+        if ($this->isEscalatedManager($ticket)) {
             return true;
         }
 
@@ -184,6 +199,7 @@ class TicketsController extends Controller
     {
         if (!$ticket) return false;
         if (function_exists('isLecturer') && isLecturer()) return false;
+        if ($this->isEscalatedManager($ticket)) return true;
         if ((function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('isManager') && isManager())
             || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))) {
@@ -219,12 +235,13 @@ class TicketsController extends Controller
      * دائماً. نفس بوابة واتساب الطاقم، وهي بوابة بيانات تواصل
      * المبلّغ (جوال/بريد/بيانات تواصل) بكل صفحات البلاغ وطبعته.
      */
-    private function isTicketStaff(): bool
+    private function isTicketStaff($ticket = null): bool
     {
         return !(function_exists('isLecturer') && isLecturer())
             && ((function_exists('isSuperAdmin') && isSuperAdmin())
                 || (function_exists('isManager') && isManager())
-                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))));
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
+                || $this->isEscalatedManager($ticket));
     }
 
     /**
@@ -234,7 +251,7 @@ class TicketsController extends Controller
      */
     private function canSeeAssigneeName($ticket = null): bool
     {
-        if ($this->isTicketStaff()) {
+        if ($this->isTicketStaff($ticket)) {
             return true;
         }
         if (function_exists('can') && can('users.view')) {
@@ -1311,10 +1328,9 @@ class TicketsController extends Controller
         if (method_exists($this->ticketModel, 'attachPlaces')) {
             $tickets = $this->ticketModel->attachPlaces($tickets);
         }
-        $isStaff = $this->isTicketStaff();
         foreach ($tickets as $t) {
             // غير الطاقم: لا بريد/جوال بالاسم أو الوصف أو التواصل
-            $this->hideReporterContactForNonStaff($t, $isStaff);
+            $this->hideReporterContactForNonStaff($t, $this->isTicketStaff($t));
             $this->maskAssigneeName($t);
             $t->reporter_phone = '';
             $canonicalStatus = $this->normalizeTicketStatus($t->status ?? '');
@@ -1754,7 +1770,7 @@ class TicketsController extends Controller
             ? $this->ticketModel->getAttachmentsByTicketId($ticketId, $canInternal)
             : [];
 
-        $users = $this->getUsersForForm();
+        $users = $this->getUsersForForm($ticket);
 
         if (method_exists($this->ticketModel, 'attachPlaces')) {
             $this->ticketModel->attachPlaces([$ticket]);
@@ -1792,7 +1808,7 @@ class TicketsController extends Controller
         // أزرار واتساب للطاقم بس: رقم الفني ما يوصل أصلًا للمحاضر
         // ولا لمنشئ البلاغ/المطلوب له من غير الطاقم، فما يظهر بالصفحة.
         $me = (int)($_SESSION['user_id'] ?? 0);
-        $isStaff = $this->isTicketStaff();
+        $isStaff = $this->isTicketStaff($ticket);
         $assigneeId = (int)($ticket->assigned_to ?? 0);
         // المسؤول نفسه يقدر يتواصل مع المبلّغ، بس ما يحتاج زر لنفسه
         $canWhatsappReporter = $isStaff || ($me > 0 && $assigneeId === $me
@@ -1851,9 +1867,11 @@ class TicketsController extends Controller
             'can_toggle_places' => $this->canToggleTicketPlace($ticket),
             // نفس بوابات الخادم: الحالة تعديل/تعيين، والتعيين/التصعيد تعيين
             'can_update_status' => (function_exists('isSuperAdmin') && isSuperAdmin())
-                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))),
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
+                || $this->isEscalatedManager($ticket),
             'can_assign_ticket' => (function_exists('isSuperAdmin') && isSuperAdmin())
-                || (function_exists('can') && can('tickets.assign')),
+                || (function_exists('can') && can('tickets.assign'))
+                || $this->isEscalatedManager($ticket),
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
@@ -1965,7 +1983,7 @@ class TicketsController extends Controller
         }
 
         $me = (int)($_SESSION['user_id'] ?? 0);
-        $isStaff = $this->isTicketStaff();
+        $isStaff = $this->isTicketStaff($ticket);
         $assigneeId = (int)($ticket->assigned_to ?? 0);
         $ticketNo = trim((string)($ticket->ticket_no ?? ''));
         if ($ticketNo === '') {
@@ -2092,7 +2110,7 @@ class TicketsController extends Controller
         // جوال/بريد/تواصل المبلّغ بالورقة للطاقم بس (نفس بوابة
         // واتساب الطاقم، والمحاضر مستثنى): غيرهم يشوف الاسم أو
         // «المبلّغ» ووصفاً بدون أسطر التواصل المزروعة قديماً
-        $isStaff = $this->isTicketStaff();
+        $isStaff = $this->isTicketStaff($ticket);
         $reporterName = $this->hideReporterContactForNonStaff($ticket, $isStaff);
         if (!$this->canSeeAssigneeName($ticket)) {
             $this->maskAssigneeName($ticket);
@@ -2159,7 +2177,8 @@ class TicketsController extends Controller
         $oldStatus = $this->normalizeTicketStatus($oldStatusRaw) ?? $oldStatusRaw;
 
         $canEditOrAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
-            || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')));
+            || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
+            || $this->isEscalatedManager($ticket);
 
         // إذا لم يملك المستخدم صلاحية تعديل التذاكر، نسمح له بإضافة تعليق فقط إذا كان طرفاً في التذكرة دون تغيير الحالة
         // (المقارنة بالصيغة الرسمية، فحالة عربية قديمة ما تنحسب تغييراً)
@@ -2174,7 +2193,8 @@ class TicketsController extends Controller
         $changeAssignee = false;
 
         $canAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
-            || (function_exists('can') && can('tickets.assign'));
+            || (function_exists('can') && can('tickets.assign'))
+            || $this->isEscalatedManager($ticket);
 
         // حقل المسؤول موجود بالنموذج وفاضي = إلغاء التعيين فعلاً.
         // غياب الحقل أصلاً (طلب قديم) = ما يتغير المسؤول.

@@ -542,6 +542,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                   <span class="badgex <?= h($prCls) ?>"><i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?></span>
                   <?php if ($isOverdue): ?><span class="badgex urgent"><i class="bi bi-alarm"></i> <?= t('tickets_overdue_badge') ?></span><?php endif; ?>
                   <?php if ($needsFollowup): ?><span class="badgex followup" data-tour="tickets-badge"><i class="bi bi-hourglass-split"></i> <?= t('tickets_followup_badge') ?></span><?php endif; ?>
+                  <?php if (!empty($ticket->manager_escalated_to)): ?><span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span><?php endif; ?>
                 </span>
               </div>
               <a class="ticket-card-subject" href="<?= h($showUrl) ?>"><?= h($subject !== '' ? $subject : '—') ?></a>
@@ -702,6 +703,9 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                     <span class="badgex <?= h($stCls) ?>">
                       <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
                     </span>
+                    <?php if (!empty($ticket->manager_escalated_to)): ?>
+                      <div class="mt-1"><span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span></div>
+                    <?php endif; ?>
                     <?php if (function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays)): ?>
                       <div class="mt-1">
                         <span class="badgex followup" data-tour="tickets-badge"
