@@ -74,11 +74,9 @@ $statusBtn = [
       <a href="<?= url('inspections/index') ?>" class="btn btn-light border">
         <i class="bi bi-arrow-right"></i> <?= t('inspections_back') ?>
       </a>
-      <?php if ($canExport): ?>
       <a href="<?= url('inspections/print', ['id' => (int)$tour->id]) ?>" target="_blank" rel="noopener" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= t('inspections_print') ?>
       </a>
-      <?php endif; ?>
       <?php if ($canExport): ?>
         <a href="<?= url('inspections/export_excel', ['id' => (int)$tour->id]) ?>" class="btn btn-success">
           <i class="bi bi-file-earmark-excel"></i> <?= t('inspections_export_excel') ?>
