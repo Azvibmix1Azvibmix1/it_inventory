@@ -12,7 +12,6 @@ class SparePartsController extends Controller
   private $locationRowsCache = null;
   private $linkedPlacesCache = null;
   private $warehouseOfficeOptionsCache = null;
-  private $buildingScopePlaceIdsCache = null;
 
   public function __construct()
   {
@@ -283,8 +282,10 @@ class SparePartsController extends Controller
   /**
    * خيارات منتقي موقع القطعة: مستودعات ومكاتب ضمن النطاق بس.
    * $legacyLocationId موقع القطعة الحالي القديم يبقى ظاهراً معلّماً
-   * ليقدر يبقيه أو يمسحه، و$attemptedInvalidId محاولة مرفوضة تظهر
-   * معطلة للتوضيح ولا يمكن اختيارها من جديد.
+   * ليقدر يبقيه أو يمسحه، و$attemptedInvalidId محاولة مرفوضة تبقى
+   * مختارة ومفعّلة بالنموذج: لو أعاد الحفظ بدون تغييرها يرجع نفس
+   * الخطأ، بدل ما تختفي من الإرسال (option معطّل) وينمسح الموقع بصمت.
+   * الخادم يرفضها كل مرة لين يختار مستودعاً/مكتباً أو «مو محدد» صراحة.
    */
   private function getScopedLocations(?int $legacyLocationId = null, ?int $attemptedInvalidId = null): array
   {
@@ -299,7 +300,7 @@ class SparePartsController extends Controller
     }
     if ($attemptedInvalidId !== null && $attemptedInvalidId > 0
         && !isset($extraIds[$attemptedInvalidId])) {
-      $extraIds[$attemptedInvalidId] = true;
+      $extraIds[$attemptedInvalidId] = false;
     }
     foreach ($extraIds as $locId => $disabled) {
       if (!$this->locationInScope($locId)) {
@@ -321,36 +322,11 @@ class SparePartsController extends Controller
    */
   private function locationInScope(?int $locId): bool
   {
-    if (!$locId || $locId <= 0) {
-      return true;
-    }
-    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-    if (!is_array($allowedLocs) || $allowedLocs === []) {
-      return true;
-    }
-    $allowed = array_map('intval', $allowedLocs);
-    if (in_array($locId, $allowed, true)) {
-      return true;
-    }
-    if ($this->buildingScopePlaceIdsCache === null) {
-      $this->buildingScopePlaceIdsCache = [];
-      try {
-        if (class_exists('Classroom')) {
-          $roomModel = new Classroom();
-          if (method_exists($roomModel, 'classroomLocationIdsForBuildingScope')) {
-            $this->buildingScopePlaceIdsCache = array_map(
-              'intval',
-              $roomModel->classroomLocationIdsForBuildingScope(
-                $allowed, ['warehouse', 'office']
-              ) ?: []
-            );
-          }
-        }
-      } catch (Throwable $e) {
-        $this->buildingScopePlaceIdsCache = [];
-      }
-    }
-    return in_array($locId, $this->buildingScopePlaceIdsCache, true);
+    // مصدر واحد بالموديل: نفس نطاق القائمة والتصدير والطباعة والبحث
+    // واللوحة والتنبيهات، فما تنحفظ قطعة بمستودع مبنى مصرح ثم تختفي.
+    return class_exists('SparePart')
+      ? SparePart::locationInScope($locId)
+      : (!$locId || $locId <= 0);
   }
 
   /**
@@ -505,15 +481,11 @@ class SparePartsController extends Controller
       $allParts = [];
     }
 
-    // تقييد القطع بنطاق المواقع المحدد للدور إن وجد
-    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-    if (is_array($allowedLocs) && !empty($allowedLocs)) {
-      $cleanAllowed = array_map('intval', $allowedLocs);
-      $allParts = array_values(array_filter($allParts, function ($p) use ($cleanAllowed) {
-        $pLoc = (int)($p->location_id ?? 0);
-        return $pLoc === 0 || in_array($pLoc, $cleanAllowed, true);
-      }));
-    }
+    // تقييد القطع بالنطاق الموحد نفسه اللي يسمح بإضافتها بمستودع/
+    // مكتب داخل مبنى مصرح، فالقائمة والتصدير والطباعة ما تخفيها.
+    $allParts = array_values(array_filter(
+      $allParts, fn($part) => $this->partInScope($part)
+    ));
 
     // إثراء كل قطعة بنوعها وآخر حركة وصرفها الشهري
     $movementStats = method_exists($this->spareModel, 'getMovementStats')
@@ -617,6 +589,11 @@ class SparePartsController extends Controller
     // فلاتر GET
     $q          = trim((string)($_GET['q'] ?? ''));
     $locationId = (int)($_GET['location_id'] ?? 0);   // 0 = الكل
+    if ($locationId > 0 && (!$this->locationInScope($locationId)
+        || !$this->locationRowById($locationId))) {
+      // موقع برا النطاق أو غير موجود: ما يبقى فلتر ولا شريحة تكشف رقمه
+      $locationId = 0;
+    }
     $status     = trim((string)($_GET['status'] ?? '')); // '', 'ok', 'low', 'out', 'attention'
     if (!in_array($status, ['', 'ok', 'low', 'out', 'attention'], true)) {
       $status = '';
@@ -1072,7 +1049,7 @@ class SparePartsController extends Controller
       }
       if (!$this->spareLocationAllowed($data['location_id'])) {
         // برا النطاق ما نكشف وجوده؛ داخل النطاق بس مو مستودع/مكتب
-        // نرجع النموذج برسالة واضحة وخيار معطّل معلّم.
+        // نرجع النموذج برسالة واضحة والمحاولة مختارة معلّمة، فإعادة الحفظ ما تمسحها بصمت.
         if ($data['location_id'] && !$this->locationInScope($data['location_id'])) {
           $this->denyOutOfScope();
         }
@@ -1638,11 +1615,7 @@ class SparePartsController extends Controller
   /** نطاق المواقع الحالي: null = بلا قصر (نفس سلوك قائمة القطع) */
   private function currentScopeIds(): ?array
   {
-    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-    if (!is_array($allowed) || $allowed === []) {
-      return null;
-    }
-    return array_values(array_unique(array_map('intval', $allowed)));
+    return class_exists('SparePart') ? SparePart::scopedLocationIds() : null;
   }
 
   /**

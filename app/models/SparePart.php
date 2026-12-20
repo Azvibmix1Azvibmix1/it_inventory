@@ -91,7 +91,7 @@ class SparePart
       return self::$schemaReady;
     }
     if (session_status() === PHP_SESSION_ACTIVE
-        && (time() - (int)($_SESSION['_spare_schema_checked'] ?? 0)) < 3600) {
+        && (time() - (int)($_SESSION['_spare_schema_checked_v2'] ?? 0)) < 3600) {
       self::$schemaChecked = true;
       self::$schemaReady = true;
       return true;
@@ -102,10 +102,18 @@ class SparePart
       }
       $ok = $this->addColumnIfMissing('category', "VARCHAR(30) NOT NULL DEFAULT ''");
       $ok = $this->addColumnIfMissing('specs', 'TEXT NULL') && $ok;
+      // آخر تحديث ما يعتمد على تعريف العمود بقاعدة البيانات:
+      // نضمن وجوده ونلمسه صراحة بكل تعديل (updated_at = NOW()).
+      // best-effort: فشله ما يوقف حفظ التصنيف/المواصفات، واللمس
+      // الصريح يتحقق من وجود العمود قبل استخدامه.
+      $this->addColumnIfMissing(
+        'updated_at',
+        'TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'
+      );
       self::$schemaChecked = true;
       self::$schemaReady = $ok;
       if ($ok && session_status() === PHP_SESSION_ACTIVE) {
-        $_SESSION['_spare_schema_checked'] = time();
+        $_SESSION['_spare_schema_checked_v2'] = time();
       }
       return $ok;
     } catch (Throwable $e) {
@@ -124,7 +132,7 @@ class SparePart
 
   private function addColumnIfMissing(string $column, string $definition): bool
   {
-    if (!in_array($column, ['category', 'specs'], true)) {
+    if (!in_array($column, ['category', 'specs', 'updated_at'], true)) {
       return false;
     }
     $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
@@ -136,6 +144,28 @@ class SparePart
     }
     $this->db->query("ALTER TABLE `spare_parts` ADD COLUMN `{$column}` {$definition}");
     return (bool)$this->db->execute();
+  }
+
+  /** لمس آخر تحديث صراحة لو العمود موجود، بدون اعتماد على ON UPDATE */
+  private function updatedAtTouchSql(): string
+  {
+    static $exists = null;
+    if ($exists === null) {
+      $exists = $this->columnExists('spare_parts', 'updated_at');
+    }
+    return $exists ? ', updated_at = NOW()' : '';
+  }
+
+  private function touchPartUpdatedAt(int $partId): void
+  {
+    if ($partId <= 0 || $this->updatedAtTouchSql() === '') {
+      return;
+    }
+    try {
+      $this->db->query('UPDATE spare_parts SET updated_at = NOW() WHERE id = :id LIMIT 1');
+      $this->db->bind(':id', $partId);
+      $this->db->execute();
+    } catch (Throwable $e) {}
   }
 
   /** تصنيف صالح أو '' لو فاضي/مو معروف (المستدعي يستنتجه أو يخليه other) */
@@ -398,7 +428,7 @@ class SparePart
             location_id = :location_id,
             description = :desc,
             category = :category,
-            specs = :specs
+            specs = :specs{$this->updatedAtTouchSql()}
         WHERE id = :id
         LIMIT 1
       ");
@@ -412,7 +442,7 @@ class SparePart
             quantity = :qty,
             min_quantity = :min_qty,
             location_id = :location_id,
-            description = :desc
+            description = :desc{$this->updatedAtTouchSql()}
         WHERE id = :id
         LIMIT 1
       ");
@@ -548,7 +578,7 @@ public function delete($id)
         $this->db->rollBack();
         return ['ok' => false, 'error' => 'invalid', 'before' => $before, 'after' => $before];
       }
-      $this->db->query("UPDATE spare_parts SET quantity = :qty WHERE id = :id LIMIT 1");
+      $this->db->query("UPDATE spare_parts SET quantity = :qty" . $this->updatedAtTouchSql() . " WHERE id = :id LIMIT 1");
       $this->db->bind(':qty', $after);
       $this->db->bind(':id', $id);
       $this->db->execute();
@@ -606,7 +636,7 @@ public function delete($id)
 }
 
 public function transferLocation($id, $toLocationId) {
-  $this->db->query("UPDATE spare_parts SET location_id = :to_loc WHERE id = :id LIMIT 1");
+  $this->db->query("UPDATE spare_parts SET location_id = :to_loc" . $this->updatedAtTouchSql() . " WHERE id = :id LIMIT 1");
   $this->db->bind(':to_loc', (int)$toLocationId);
   $this->db->bind(':id', (int)$id);
   return $this->db->execute();
@@ -1374,7 +1404,9 @@ public function getMovementsDetailed(int $sparePartId): array
       $this->db->bind(':sid', $specId);
       $this->db->bind(':note', mb_substr(trim($note), 0, 255));
       $this->db->bind(':uid', $createdBy !== null && $createdBy > 0 ? $createdBy : null);
-      return (bool)$this->db->execute();
+      $ok = (bool)$this->db->execute();
+      if ($ok) $this->touchPartUpdatedAt($partId);
+      return $ok;
     } catch (Throwable $e) {
       return false;
     }
@@ -1389,7 +1421,9 @@ public function getMovementsDetailed(int $sparePartId): array
       $this->db->query('DELETE FROM spare_part_compat WHERE part_id = :pid AND spec_id = :sid LIMIT 1');
       $this->db->bind(':pid', $partId);
       $this->db->bind(':sid', $specId);
-      return (bool)$this->db->execute();
+      $ok = (bool)$this->db->execute();
+      if ($ok) $this->touchPartUpdatedAt($partId);
+      return $ok;
     } catch (Throwable $e) {
       return false;
     }
@@ -2067,7 +2101,7 @@ public function getMovementsDetailed(int $sparePartId): array
         $delta = $final - $before;
         $movementId = null;
         if ($delta !== 0) {
-          $this->db->query("UPDATE spare_parts SET quantity = :qty WHERE id = :id LIMIT 1");
+          $this->db->query("UPDATE spare_parts SET quantity = :qty" . $this->updatedAtTouchSql() . " WHERE id = :id LIMIT 1");
           $this->db->bind(':qty', $final);
           $this->db->bind(':id', (int)$item->part_id);
           $this->db->execute();
@@ -2200,6 +2234,65 @@ public function getMovementsDetailed(int $sparePartId): array
   }
 
   /**
+   * مصدر نطاق مواقع قطع الغيار الوحيد لكل الأسطح.
+   * null = بلا قصر (كل المواقع أو وضع «عهدتي فقط» كما بصفحة القطع)،
+   * ومصفوفة = المواقع المسموحة وفروعها + مستودعات/مكاتب أي مبنى
+   * هو جذر النطاق حتى لو عقدتها ليست فرعاً مباشراً لعقدة المبنى.
+   * القطع بلا موقع يضيفها كل مستدعٍ لقاعدته (تظهر بكل النطاقات).
+   */
+  public static function scopedLocationIds(): ?array
+  {
+    static $cacheKey = null;
+    static $cacheValue = null;
+    if (!function_exists('getAllowedLocationIds')) {
+      return null;
+    }
+    $allowed = getAllowedLocationIds();
+    if (!is_array($allowed) || $allowed === []) {
+      return null;
+    }
+    $allowed = array_values(array_unique(array_filter(
+      array_map('intval', $allowed), fn($v) => $v > 0
+    )));
+    if ($allowed === []) {
+      return null;
+    }
+    $key = implode(',', $allowed);
+    if ($cacheKey === $key && is_array($cacheValue)) {
+      return $cacheValue;
+    }
+    $extra = [];
+    try {
+      if (!class_exists('Classroom') && defined('APPROOT')
+          && is_file(APPROOT . '/models/Classroom.php')) {
+        require_once APPROOT . '/models/Classroom.php';
+      }
+      if (class_exists('Classroom')) {
+        $extra = (new Classroom())->classroomLocationIdsForBuildingScope(
+          $allowed, ['warehouse', 'office']
+        ) ?: [];
+      }
+    } catch (Throwable $e) {
+      $extra = [];
+    }
+    $cacheKey = $key;
+    $cacheValue = array_values(array_unique(array_merge(
+      $allowed, array_map('intval', $extra)
+    )));
+    return $cacheValue;
+  }
+
+  /** هل موقع قطعة داخل النطاق الموحد؟ بلا موقع = نعم بكل النطاقات. */
+  public static function locationInScope(?int $locId): bool
+  {
+    if (!$locId || $locId <= 0) {
+      return true;
+    }
+    $scoped = self::scopedLocationIds();
+    return $scoped === null || in_array($locId, $scoped, true);
+  }
+
+  /**
    * نطاق مواقع القطع بنفس قاعدة صفحة القطع واللوحة بالضبط:
    * مواقع محددة = مواقعها + القطع بلا موقع؛ الكل أو «عهدتي فقط»
    * ([]) = بلا قصر. يرجع شرط SQL يبدأ بـ AND أو فاضي، والروابط بـ$binds.
@@ -2207,17 +2300,11 @@ public function getMovementsDetailed(int $sparePartId): array
    */
   public static function locationScopeSql(array &$binds, string $prefix = 'sp_scope', bool $forDigest = false, string $column = 'location_id'): string
   {
-    if ($forDigest || !function_exists('getAllowedLocationIds')) {
+    if ($forDigest) {
       return '';
     }
-    $allowed = getAllowedLocationIds();
-    if (!is_array($allowed) || $allowed === []) {
-      return '';
-    }
-    $clean = array_values(array_unique(array_filter(
-      array_map('intval', $allowed), fn($v) => $v > 0
-    )));
-    if ($clean === []) {
+    $clean = self::scopedLocationIds();
+    if ($clean === null || $clean === []) {
       return '';
     }
     $col = self::stockSqlColumn($column, 'location_id');

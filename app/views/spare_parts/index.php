@@ -380,7 +380,7 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
           <i class="bi bi-clipboard-check ms-1"></i> <?= t('parts_stocktake_btn') ?>
         </a>
       <?php endif; ?>
-      <?php if ($canCreateParts): ?>
+      <?php if (!$printMode && $canCreateParts): ?>
         <a href="<?= h($addUrl) ?>" class="btn btn-primary btn-soft">
           <i class="bi bi-plus-lg ms-1"></i> <?= t('parts_add_new') ?>
         </a>

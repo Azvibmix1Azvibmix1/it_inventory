@@ -589,10 +589,9 @@ class DashboardController extends Controller
       return null;
     }
     $parts = is_array($parts) ? $parts : [];
-    // نفس تقييد صفحة قطع الغيار بنطاق المواقع المحدد
-    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    // نفس نطاق صفحة قطع الغيار الموحد، شاملاً مستودع/مكتب مبنى مصرح
+    $allowed = class_exists('SparePart') ? SparePart::scopedLocationIds() : null;
     if (is_array($allowed) && $allowed !== []) {
-      $allowed = array_map('intval', $allowed);
       $parts = array_values(array_filter($parts, function ($part) use ($allowed) {
         $locId = (int)($part->location_id ?? 0);
         return $locId === 0 || in_array($locId, $allowed, true);

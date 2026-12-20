@@ -414,8 +414,8 @@ class AssetsController extends Controller
       if (!method_exists($model, 'getCompatPartsForSpec')) {
         return [];
       }
-      $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
-      $parts = $model->getCompatPartsForSpec($specId, is_array($allowed) ? $allowed : null);
+      $allowed = SparePart::scopedLocationIds();
+      $parts = $model->getCompatPartsForSpec($specId, $allowed);
       foreach ($parts as $part) {
         $cat = SparePart::normalizeCategory($part->category ?? '');
         $part->category_key = $cat !== '' ? $cat : 'other';
