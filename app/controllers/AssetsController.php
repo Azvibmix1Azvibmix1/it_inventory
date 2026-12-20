@@ -702,6 +702,7 @@ class AssetsController extends Controller
       'users_list'         => $users_list,
       'locations'          => $locationsForEdit,
       'can_assign_custody' => $canAssignCustody,
+      'can_delete_asset'   => !function_exists('can') || can('assets.delete'),
       'specs'              => $this->loadSpecs(''),
       'spec_id'            => $asset->spec_id ?? '',
       'cpu'     => (($asset->cpu ?? '') !== '' && ($asset->cpu ?? null) !== null) ? $asset->cpu : ($asset->spec_cpu ?? ''),
@@ -864,6 +865,11 @@ class AssetsController extends Controller
   public function print_list()
   {
     requireCan('assets.view', 'dashboard/index');
+    // كشف جماعي بنفس صفوف التصدير: صلاحية التصدير. بطاقة جهاز
+    // واحد (?id=) تبقى بصلاحية العرض مثل ورقة البلاغ الواحد.
+    if ((int)($_GET['id'] ?? 0) <= 0) {
+      requireCan('reports.export', 'assets/index');
+    }
     $data = $this->assetsForPrint();
     $data['mode'] = 'list';
     $this->view('assets/print', $data);
@@ -872,6 +878,9 @@ class AssetsController extends Controller
   public function print_labels()
   {
     requireCan('assets.view', 'dashboard/index');
+    if ((int)($_GET['id'] ?? 0) <= 0) {
+      requireCan('reports.export', 'assets/index');
+    }
     $data = $this->assetsForPrint();
     $data['mode'] = 'labels';
     $this->view('assets/labels', $data);

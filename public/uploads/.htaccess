@@ -1,0 +1,13 @@
+# المرفقات القديمة داخل public: الوصول المباشر ممنوع افتراضياً.
+# الصور العامة الوحيدة هي avatars وlogo، وكل مجلد منهما يفتح
+# صوره بنفسه بـ .htaccess داخلي. أي مجلد جديد هنا يبقى مقفلاً
+# لين ينضاف له سماح صريح، وملفات البلاغات/التقارير توصل بس
+# عبر الكنترولر بعد فحص الصلاحية (قراءة من القرص، مو HTTP).
+Options -Indexes
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+</IfModule>

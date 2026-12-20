@@ -10,6 +10,7 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
 class ClassroomsController extends Controller
 {
     private $roomModel;
+    private $allowedLocsCache = false; // false = لم يُحسب بعد
 
     public function __construct()
     {
@@ -58,6 +59,16 @@ class ClassroomsController extends Controller
      * اختيار مواقع محددة صراحة، ويشمل قاعات مبنى مصرح به.
      */
     private function allowedLocs(): ?array
+    {
+        if ($this->allowedLocsCache !== false) {
+            return $this->allowedLocsCache;
+        }
+        $result = $this->computeAllowedLocs();
+        $this->allowedLocsCache = $result;
+        return $result;
+    }
+
+    private function computeAllowedLocs(): ?array
     {
         $scope = $this->roleScope();
         if (($scope['mode'] ?? 'all') !== 'locations') {
@@ -119,20 +130,27 @@ class ClassroomsController extends Controller
     }
 
     /**
-     * هل يحق للمستخدم إنشاء/نقل/استيراد قاعة بهذا المقر ضمن نطاقه؟
-     * يكفي أن يكون المقر نفسه أو أي مبنى/قاعة تحته داخل النطاق،
-     * فلا يُشترط أن يكون جذر المقر مصرحاً به.
+     * هل يحق للمستخدم إنشاء/نقل/استيراد قاعة لهذي الوجهة بدقة
+     * المقر+المبنى؟ نطاق مبنى 1 ما يفتح مبنى 19 بنفس المقر.
+     * $existing لقاعة قائمة تبقى بمكانها (نطاق على قاعتها بعينها).
      */
-    private function campusInScope(string $campus): bool
+    private function destinationInScope(string $campus, string $building, $existing = null): bool
     {
-        $allowed = $this->allowedLocs();
-        if ($allowed === null) {
+        return $this->roomModel->writeDestinationInScope(
+            $campus, $building, $this->allowedLocs(), $existing);
+    }
+
+    /** وجهة استيراد: القائمة بنفس الهوية تمر إن بقيت بمكانها المصرح */
+    private function importDestinationInScope(string $campus, string $building, string $name): bool
+    {
+        if ($this->allowedLocs() === null) {
             return true;
         }
-        if ($allowed === []) {
-            return false;
+        if ($this->destinationInScope($campus, $building)) {
+            return true;
         }
-        return $this->roomModel->campusHasAllowedLocation($campus, $allowed);
+        $existing = $this->roomModel->findByCampusBuildingName($campus, $building, $name);
+        return $existing !== null && $this->destinationInScope($campus, $building, $existing);
     }
 
     private function guardRoom(int $id)
@@ -322,17 +340,20 @@ class ClassroomsController extends Controller
             redirect(url('classrooms/index'));
             return;
         }
-        if (!$this->campusInScope($data['campus'])) {
+        $before = null;
+        if ($id > 0) {
+            $before = $this->guardRoom($id);
+            if (!$before) {
+                return;
+            }
+        }
+        if (!$this->destinationInScope($data['campus'], $data['building'], $before)) {
             flash('classrooms_msg', t('msg_classrooms_out_of_scope'), 'alert alert-danger');
             redirect(url('classrooms/index'));
             return;
         }
         try {
             if ($id > 0) {
-                $before = $this->guardRoom($id);
-                if (!$before) {
-                    return;
-                }
                 $data['location_id'] = (int)($before->location_id ?? 0);
                 $this->roomModel->update($id, $data);
                 $locId = $this->roomModel->syncLocation($id, class_exists('Location') && Location::canMaintainBuildingTree());
@@ -786,6 +807,10 @@ class ClassroomsController extends Controller
 
     public function printList()
     {
+        // كشف جماعي بنفس بيانات التصدير: صلاحية التصدير، مو العرض بس
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'classrooms/index');
+        }
         $rows = $this->exportRows();
         $byCampus = [];
         $roomsSeen = [];
@@ -1580,11 +1605,16 @@ class ClassroomsController extends Controller
                 $sheetSkipped = (int)$tour['skipped'];
                 $sheetRooms = [];
                 $sheetItems = 0;
-                if (!$this->campusInScope((string)$tour['campus'])) {
-                    $scopeSkipped += count($tour['rooms']);
-                    $sheetSkipped += count($tour['rooms']);
-                } else {
+                {
                     foreach ($tour['rooms'] as $key => $roomData) {
+                        if (!$this->importDestinationInScope(
+                            (string)($roomData['campus'] ?? $tour['campus']),
+                            (string)($roomData['building'] ?? ''),
+                            (string)($roomData['name'] ?? ''))) {
+                            $scopeSkipped++;
+                            $sheetSkipped++;
+                            continue;
+                        }
                         if (isset($parsed[$key])) {
                             $merged = [];
                             foreach ($parsed[$key]['items'] as $oldItem) {
@@ -1677,7 +1707,7 @@ class ClassroomsController extends Controller
                 }
                 $roomName = ctype_digit($rawRoom) ? 'قاعة ' . $rawRoom : $rawRoom;
                 [$building, $roomName] = Classroom::normalizeIdentity($building, $roomName);
-                if (!$this->campusInScope($campus)) {
+                if (!$this->importDestinationInScope($campus, $building, $roomName)) {
                     $scopeSkipped++;
                     $sheetSkipped++;
                     continue;
@@ -1838,13 +1868,14 @@ class ClassroomsController extends Controller
                 $roomData['campus'] = $asfanCampus;
             }
             [$roomData['building'], $roomData['name']] = Classroom::normalizeIdentity((string)($roomData['building'] ?? ''), (string)($roomData['name'] ?? ''));
-            if (!$this->campusInScope((string)$roomData['campus'])) {
-                $scopeSkipped++;
-                continue;
-            }
             $existing = $this->roomModel->findByCampusBuildingName(
                 (string)$roomData['campus'], (string)$roomData['building'], (string)$roomData['name']
             );
+            if (!$this->destinationInScope(
+                (string)$roomData['campus'], (string)$roomData['building'], $existing)) {
+                $scopeSkipped++;
+                continue;
+            }
             if ($existing) {
                 $roomId = (int)$existing->id;
                 $capacity = (int)($roomData['capacity'] ?? 0) > 0

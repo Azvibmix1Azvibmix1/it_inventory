@@ -212,6 +212,7 @@
           <i class="bi bi-save"></i> <?= t('assets_save_changes') ?>
         </button>
 
+        <?php if (!empty($data['can_delete_asset'])): ?>
         <form method="post" action="<?= url('assets/delete') ?>"
               onsubmit="return confirm(<?= json_encode(t('assets_delete_confirm')) ?>);">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
@@ -220,6 +221,7 @@
             <i class="bi bi-trash"></i> <?= t('assets_delete_device') ?>
           </button>
         </form>
+        <?php endif; ?>
       </div>
     </div>
   </div>

@@ -6,6 +6,12 @@
   # الملفات الموجودة (css/js/img/uploads) تُقدّم مثل ما هي،
   # وأي مسار ثاني يروح للراوتر: /login => index.php?page=login
   DirectoryIndex index.php
+  # المرفقات الخاصة القديمة ما تنفتح مباشرة ولو ضاع .htaccess
+  # مجلدها بالرفع/الاستخراج: المسموح بس صور avatars وlogo،
+  # وباقي uploads (tickets/reports/أي مجلد جديد) 403. الكنترولر
+  # يقرأ الملف من القرص فما يتأثر، وصور img برا uploads أصلاً.
+  RewriteRule ^uploads/?$ - [F,L]
+  RewriteRule ^uploads/(?!avatars/|logo/)[^/]+(/|$) - [F,L,NC]
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^(.+)$ index.php?page=$1 [QSA,L]

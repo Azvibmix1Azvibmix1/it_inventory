@@ -94,12 +94,14 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
   </div>
 
   <div class="d-flex flex-wrap gap-2">
+    <?php if (function_exists('can') && can('reports.export')): ?>
     <a href="<?= htmlspecialchars($exportUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-success" style="border-radius: 12px;">
       <i class="bi bi-file-earmark-excel me-1"></i> <?= t('reports_export_excel') ?>
     </a>
     <a href="<?= htmlspecialchars($printUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-primary" style="border-radius: 12px;">
       <i class="bi bi-printer me-1"></i> <?= t('reports_print') ?>
     </a>
+    <?php endif; ?>
   </div>
 </div>
 

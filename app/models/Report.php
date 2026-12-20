@@ -12,7 +12,7 @@ class Report
 
     private function getColumns(string $table): array
     {
-        $allowed = ['tickets', 'locations', 'users', 'ticket_places'];
+        $allowed = ['tickets', 'locations', 'users', 'ticket_places', 'assets', 'labs', 'classrooms'];
         if (!in_array($table, $allowed, true)) {
             return [];
         }
@@ -79,7 +79,7 @@ class Report
 
         $ticketColsEarly = $this->getColumns('tickets');
         $ownerSelect = [];
-        foreach (['created_by', 'assigned_to', 'requested_for_user_id'] as $ownerCol) {
+        foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id'] as $ownerCol) {
             $ownerSelect[] = in_array($ownerCol, $ticketColsEarly, true)
                 ? "t.`{$ownerCol}` AS {$ownerCol}" : "NULL AS {$ownerCol}";
         }
@@ -98,7 +98,31 @@ class Report
         ];
         $select = array_merge($select, $ownerSelect);
 
-        $joins = [];
+        // معرّفات مواقع البلاغ لنطاق التقرير بالمعرّف فقط: موقع جهازه
+        // وأماكنه القديمة (lab_id/classroom_id)، وأماكن ticket_places
+        // تُجلب بعد الاستعلام الرئيسي. لا مطابقة بأسماء المواقع.
+        $scopeSelect = [];
+        $scopeJoins = [];
+        if (in_array('asset_id', $ticketColsEarly, true)
+            && in_array('location_id', $this->getColumns('assets'), true)) {
+            $scopeSelect[] = "ra.location_id AS asset_location_id";
+            $scopeJoins[] = "LEFT JOIN assets ra ON ra.id = t.asset_id";
+        } else {
+            $scopeSelect[] = "NULL AS asset_location_id";
+        }
+        foreach ([['lab_id', 'labs', 'rl', 'lab_location_id'],
+                  ['classroom_id', 'classrooms', 'rc', 'classroom_location_id']] as [$legacyCol, $placeTable, $alias, $outCol]) {
+            if (in_array($legacyCol, $ticketColsEarly, true)
+                && in_array('location_id', $this->getColumns($placeTable), true)) {
+                $scopeSelect[] = "{$alias}.location_id AS {$outCol}";
+                $scopeJoins[] = "LEFT JOIN {$placeTable} {$alias} ON {$alias}.id = t.`{$legacyCol}`";
+            } else {
+                $scopeSelect[] = "NULL AS {$outCol}";
+            }
+        }
+        $select = array_merge($select, $scopeSelect);
+
+        $joins = $scopeJoins;
         if ($locCol && $locNameCol) {
             $joins[] = "LEFT JOIN locations l ON t.`{$locCol}` = l.id";
         }
@@ -200,6 +224,35 @@ class Report
             $rows = [];
         }
 
+        // معرّفات مواقع أماكن البلاغات (ticket_places) دفعة واحدة
+        $placeLocIdsByTicket = [];
+        if ($rows !== [] && $this->getColumns('ticket_places') !== []) {
+            $ticketIds = array_values(array_unique(array_filter(
+                array_map(fn($r) => (int)($r->id ?? 0), $rows), fn($v) => $v > 0
+            )));
+            $branches = [];
+            foreach ([['lab', 'labs'], ['classroom', 'classrooms']] as [$placeType, $placeTable]) {
+                if ($ticketIds !== []
+                    && in_array('location_id', $this->getColumns($placeTable), true)) {
+                    // قيد أرقام البلاغات داخل كل فرع، لا بعد UNION
+                    $branches[] = "SELECT tp.ticket_id AS ticket_id, pl.location_id AS location_id"
+                        . " FROM ticket_places tp JOIN {$placeTable} pl ON pl.id = tp.place_id"
+                        . " WHERE tp.place_type = '{$placeType}' AND pl.location_id IS NOT NULL"
+                        . ' AND tp.ticket_id IN (' . implode(',', $ticketIds) . ')';
+                }
+            }
+            if ($branches !== []) {
+                try {
+                    $this->db->query(implode(' UNION ALL ', $branches));
+                    foreach (($this->db->resultSet() ?: []) as $placeRow) {
+                        $placeLocIdsByTicket[(int)$placeRow->ticket_id][] = (int)$placeRow->location_id;
+                    }
+                } catch (Throwable $e) {
+                    $placeLocIdsByTicket = [];
+                }
+            }
+        }
+
         $total     = count($rows);
         $open      = 0;
         $progress  = 0;
@@ -237,7 +290,16 @@ class Report
                 'status_raw'              => (string)($r->status_raw ?? ($r->status ?? '')),
                 'priority_raw'            => (string)($r->priority_raw ?? ($r->priority ?? '')),
                 'location_id'             => isset($r->location_id) ? (int)$r->location_id : null,
+                'asset_location_id'       => isset($r->asset_location_id) ? (int)$r->asset_location_id : null,
+                'lab_location_id'         => isset($r->lab_location_id) ? (int)$r->lab_location_id : null,
+                'classroom_location_id'   => isset($r->classroom_location_id) ? (int)$r->classroom_location_id : null,
+                'scope_location_ids'      => array_values(array_unique(array_filter(array_merge(
+                    [(int)($r->location_id ?? 0), (int)($r->asset_location_id ?? 0),
+                     (int)($r->lab_location_id ?? 0), (int)($r->classroom_location_id ?? 0)],
+                    $placeLocIdsByTicket[(int)($r->id ?? 0)] ?? []
+                ), fn($v) => $v > 0))),
                 'created_by'              => isset($r->created_by) ? (int)$r->created_by : null,
+                'user_id'                 => isset($r->user_id) ? (int)$r->user_id : null,
                 'assigned_to'             => isset($r->assigned_to) ? (int)$r->assigned_to : null,
                 'requested_for_user_id'   => isset($r->requested_for_user_id)
                     ? (int)$r->requested_for_user_id : null,

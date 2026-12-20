@@ -223,6 +223,35 @@ class TicketsController extends Controller
     }
 
     /**
+     * اسم المسؤول يطلع للطاقم ولمن عنده users.view (المدقق) وللمسؤول
+     * نفسه بس؛ المحاضر ومنشئ البلاغ من غير الطاقم يشوفون «فريق
+     * الدعم» بدل اسم الفني (نفس خصوصية رقم جواله).
+     */
+    private function canSeeAssigneeName($ticket = null): bool
+    {
+        if ($this->isTicketStaff()) {
+            return true;
+        }
+        if (function_exists('can') && can('users.view')) {
+            return true;
+        }
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        return $me > 0 && $ticket !== null
+            && (int)($ticket->assigned_to ?? 0) === $me;
+    }
+
+    /** حجب اسم المسؤول عن غير المخولين: الاسم العام أو «ما تعيّن له أحد» */
+    private function maskAssigneeName($ticket): void
+    {
+        if (!$ticket || $this->canSeeAssigneeName($ticket)) {
+            return;
+        }
+        $ticket->assigned_to_name = (int)($ticket->assigned_to ?? 0) > 0
+            ? t('tickets_assignee_generic')
+            : t('tickets_unassigned');
+    }
+
+    /**
      * وصف البلاغ لغير الطاقم: أسطر جوال/بريد المبلّغ اللي كانت
      * تنزرع بالوصف ببلاغات الباركود القديمة تنشال، وقيم التواصل
      * المعروفة وأي بريد ثاني تنمسح من النص، وباقي الوصف يبقى.
@@ -563,8 +592,13 @@ class TicketsController extends Controller
                 }
             }
         }
-        $nameForId = function (int $uid) use (&$userNameById): string {
+        $canSeeAssignee = $this->canSeeAssigneeName($ticket);
+        $nameForId = function (int $uid) use (&$userNameById, $canSeeAssignee): string {
             if ($uid <= 0) return '—';
+            // غير الطاقم/المدقق: اسم عام، وبدون بحث بالمعرّف يسرّب الاسم
+            if (!$canSeeAssignee && $uid !== (int)($_SESSION['user_id'] ?? 0)) {
+                return t('tickets_assignee_generic');
+            }
             if (!isset($userNameById[$uid])) {
                 try {
                     $found = $this->userModel->getUserById($uid);
@@ -1230,6 +1264,7 @@ class TicketsController extends Controller
         foreach ($tickets as $t) {
             // غير الطاقم: لا بريد/جوال بالاسم أو الوصف أو التواصل
             $this->hideReporterContactForNonStaff($t, $isStaff);
+            $this->maskAssigneeName($t);
             $t->reporter_phone = '';
             $canonicalStatus = $this->normalizeTicketStatus($t->status ?? '');
             if ($canonicalStatus !== null) $t->status = $canonicalStatus;
@@ -1350,6 +1385,13 @@ class TicketsController extends Controller
      */
     public function printList()
     {
+        // كشف جماعي بنفس صفوف التصدير: صلاحية التصدير، مو العرض بس.
+        // طباعة بلاغ واحد الورقية (printTicket) تبقى بصلاحية العرض.
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'tickets/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('reports.export', 'tickets/index');
+        }
         $filters = $this->ticketListFilters();
         $total = method_exists($this->ticketModel, 'countSearchAll')
             ? $this->ticketModel->countSearchAll($filters)
@@ -1653,6 +1695,19 @@ class TicketsController extends Controller
 
         // بلاغات مرتبطة + سجل نشاط موحد. المرتبطة تنحسب قبل حجب رقم
         // المبلّغ تحت (مطابقة نفس المبلّغ تحتاجه، وما يطلع بالعرض).
+        // اسم المسؤول (الحالي والسابق) ينحجب عن غير الطاقم/المدقق
+        // قبل بناء سجل النشاط، فما يتسرب بنصوص الرحلة والنشاط
+        if (!$this->canSeeAssigneeName($ticket)) {
+            $this->maskAssigneeName($ticket);
+            foreach ((array)$updates as $updateRow) {
+                if ((int)($updateRow->old_assignee_id ?? 0) > 0) {
+                    $updateRow->old_assignee_name = t('tickets_assignee_generic');
+                }
+                if ((int)($updateRow->new_assignee_id ?? 0) > 0) {
+                    $updateRow->new_assignee_name = t('tickets_assignee_generic');
+                }
+            }
+        }
         $relatedTickets = $this->relatedTickets($ticket);
         $actionRows = [];
         try {
@@ -1727,6 +1782,11 @@ class TicketsController extends Controller
             'ticket'      => $ticket,
             'places'      => $ticket->places ?? [],
             'can_toggle_places' => $this->canToggleTicketPlace($ticket),
+            // نفس بوابات الخادم: الحالة تعديل/تعيين، والتعيين/التصعيد تعيين
+            'can_update_status' => (function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign'))),
+            'can_assign_ticket' => (function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('can') && can('tickets.assign')),
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
@@ -1790,6 +1850,7 @@ class TicketsController extends Controller
         // آخر التحديثات: نص الداخلية ما يطلع إلا لمن يقدر يشوفها
         // بالصفحة، وحركة حالتها/مسؤولها تطلع كحدث بدون النص
         $canInternal = $this->canSeeInternalComments($ticket);
+        $canSeeAssignee = $this->canSeeAssigneeName($ticket);
         $updates = [];
         $rows = method_exists($this->ticketModel, 'getUpdatesByTicketId')
             ? $this->ticketModel->getUpdatesByTicketId($ticketId, $canInternal) : [];
@@ -1810,14 +1871,18 @@ class TicketsController extends Controller
             $newAssigneeId = (int)($row->new_assignee_id ?? 0);
             if ($oldAssigneeId !== $newAssigneeId) {
                 if ($newAssigneeId > 0) {
-                    $assigneeName = trim((string)($row->new_assignee_name ?? '')) !== ''
-                        ? (string)$row->new_assignee_name : ('#' . $newAssigneeId);
+                    $assigneeName = !$canSeeAssignee
+                        ? t('tickets_assignee_generic')
+                        : (trim((string)($row->new_assignee_name ?? '')) !== ''
+                            ? (string)$row->new_assignee_name : ('#' . $newAssigneeId));
                     $eventParts[] = t($oldAssigneeId > 0
                         ? 'tickets_journey_reassigned' : 'tickets_journey_assigned',
                         ['name' => $assigneeName]);
                 } else {
-                    $assigneeName = trim((string)($row->old_assignee_name ?? '')) !== ''
-                        ? (string)$row->old_assignee_name : ('#' . $oldAssigneeId);
+                    $assigneeName = !$canSeeAssignee
+                        ? t('tickets_assignee_generic')
+                        : (trim((string)($row->old_assignee_name ?? '')) !== ''
+                            ? (string)$row->old_assignee_name : ('#' . $oldAssigneeId));
                     $eventParts[] = t('tickets_journey_unassigned', ['name' => $assigneeName]);
                 }
             }
@@ -1905,7 +1970,10 @@ class TicketsController extends Controller
                     : (string)($ticket->department ?? $ticket->team ?? ''),
                 'requester' => $requesterName,
                 'requested_for' => (string)($ticket->requested_for_name ?? ''),
-                'assignee' => (string)($ticket->assigned_to_name ?? t('tickets_unassigned')),
+                'assignee' => $canSeeAssignee
+                    ? (string)($ticket->assigned_to_name ?? t('tickets_unassigned'))
+                    : ((int)($ticket->assigned_to ?? 0) > 0
+                        ? t('tickets_assignee_generic') : t('tickets_unassigned')),
                 'asset_tag' => trim((string)($ticket->asset_tag ?? '')),
                 'created_at' => (string)($ticket->created_at ?? ''),
                 'updated_at' => (string)($ticket->updated_at ?? ''),
@@ -1958,6 +2026,17 @@ class TicketsController extends Controller
         // «المبلّغ» ووصفاً بدون أسطر التواصل المزروعة قديماً
         $isStaff = $this->isTicketStaff();
         $reporterName = $this->hideReporterContactForNonStaff($ticket, $isStaff);
+        if (!$this->canSeeAssigneeName($ticket)) {
+            $this->maskAssigneeName($ticket);
+            foreach ((array)$updates as $updateRow) {
+                if ((int)($updateRow->old_assignee_id ?? 0) > 0) {
+                    $updateRow->old_assignee_name = t('tickets_assignee_generic');
+                }
+                if ((int)($updateRow->new_assignee_id ?? 0) > 0) {
+                    $updateRow->new_assignee_name = t('tickets_assignee_generic');
+                }
+            }
+        }
         $canonicalStatus = $this->normalizeTicketStatus($ticket->status ?? '');
         if ($canonicalStatus !== null) $ticket->status = $canonicalStatus;
 

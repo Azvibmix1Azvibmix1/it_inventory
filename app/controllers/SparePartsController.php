@@ -401,6 +401,12 @@ class SparePartsController extends Controller
 
   public function printList()
   {
+    // كشف جماعي بنفس صفوف التصدير: صلاحية التصدير، مو العرض بس
+    if (function_exists('requireCan')) {
+      requireCan('reports.export', 'spareparts/index');
+    } elseif (function_exists('requirePermission')) {
+      requirePermission('reports.export', 'spareparts/index');
+    }
     $data = $this->buildPartsData(true);
     $data['print_mode'] = true;
     $this->view('spare_parts/index', $data);

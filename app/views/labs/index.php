@@ -43,9 +43,11 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
         $labsPrintLabel = t('labs_print');
         if ($labsPrintLabel === 'labs_print') $labsPrintLabel = 'اطبع كشف المعامل';
       ?>
+      <?php if (!function_exists('can') || can('reports.export')): ?>
       <a href="<?= htmlspecialchars(url('labs/print', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border">
         <i class="bi bi-printer"></i> <?= htmlspecialchars($labsPrintLabel, ENT_QUOTES, 'UTF-8') ?>
       </a>
+      <?php endif; ?>
       <?php if (!function_exists('can') || can('reports.export')): ?>
       <a href="<?= htmlspecialchars(url('labs/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('labs_export_excel') ?>

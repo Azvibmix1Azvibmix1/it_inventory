@@ -41,12 +41,60 @@ class UsersController extends Controller
         if (!class_exists('RolePermission') || !function_exists('can')) {
             return false;
         }
-        foreach ((new RolePermission())->getRolePermissionKeys($slug) as $pk) {
+        $rp = new RolePermission();
+        foreach ($rp->getRolePermissionKeys($slug) as $pk) {
             if (!can((string)$pk)) {
                 return false;
             }
         }
-        return true;
+        // الدور بنطاق مواقع أوسع من المنفذ تصعيد ولو صلاحياته جزئية:
+        // ينشئ حساباً به ويعيد كلمة مروره فيأخذ النطاق الأوسع
+        return $rp->roleScopeCoversRole(
+            $this->normalizedRole($_SESSION['user_role'] ?? 'user'), $slug);
+    }
+
+    /**
+     * هل المنفذ يغطي الهدف بصلاحياته الفعلية (بالاستثناءات الفردية)
+     * ونطاق مواقعه وقسمه؟ شرط إعادة كلمة مرور غيره: هدف عنده
+     * استثناء أقوى من المنفذ (مثل settings.roles لمدير) ما تُعاد
+     * كلمة مروره وإلا دخل المنفذ بحسابه وأخذ الاستثناء.
+     */
+    private function actorCoversTarget($user): bool
+    {
+        if ($this->actorIsSuperAdmin()) {
+            return true;
+        }
+        $this->loadRolePermission();
+        if (!class_exists('RolePermission')) {
+            return false;
+        }
+        return (new RolePermission())->actorCoversUser(
+            (int)($_SESSION['user_id'] ?? 0),
+            $this->normalizedRole($_SESSION['user_role'] ?? 'user'),
+            (int)($user->id ?? 0),
+            $this->normalizedRole($user->role ?? 'user'));
+    }
+
+    /**
+     * بعد تخفيض دور: مسح استثناءات allow اللي تتجاوز الدور الجديد
+     * حتى لا يبقى التخفيض شكلياً والاستثناء القديم شغالاً.
+     * الترقية الصرفة (الدور الجديد يغطي القديم) ما تمس الاستثناءات.
+     * يرجع عدد الممسوح للتنبيه بالواجهة والسجل.
+     */
+    private function clearOverridesOnDowngrade(int $userId, string $oldRole, string $newRole): int
+    {
+        $this->loadRolePermission();
+        if (!class_exists('RolePermission')) {
+            return 0;
+        }
+        $rp = new RolePermission();
+        $lost = array_diff(
+            $rp->getRolePermissionKeys($oldRole),
+            $rp->getRolePermissionKeys($newRole));
+        if ($lost === []) {
+            return 0;
+        }
+        return $rp->clearAllowOverrides($userId, $newRole);
     }
 
     /** عزل تذاكر مسؤول القسم في عدّادات المستخدمين وبطاقتهم. */
@@ -509,6 +557,7 @@ class UsersController extends Controller
                 $data['password_err'] = t('msg_user_password_min6');
             }
 
+
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
                 $data['password'] = password_hash($data['password'], PASSWORD_DEFAULT);
 
@@ -782,7 +831,8 @@ class UsersController extends Controller
                 && ($actorSuper || ($actorRole === 'manager' && (int)($user->manager_id ?? 0) === $actorId)),
             'can_requests'    => $canRequests,
             'can_preview'     => $canRoles && !$isSelf && empty($_SESSION['impersonator'])
-                                 && !($targetSuper && !$actorSuper) && !$isPending,
+                                 && !($targetSuper && !$actorSuper) && !$isPending
+                                 && $this->actorCoversTarget($user),
         ]);
         exit;
     }
@@ -936,6 +986,14 @@ class UsersController extends Controller
                 $data['password_err'] = t('msg_user_password_min6');
             }
 
+            // تغيير كلمة مرور موظف ثاني من التعديل = إعادة تعيين:
+            // نفس شرط الإجراء السريع، هدف أقوى باستثناء فردي يُمنع
+            if (!$isSelf && $data['password'] !== '' && !$this->actorCoversTarget($user)) {
+                flash('access_denied', t('msg_user_target_stronger'), 'alert alert-danger');
+                redirect(url('users/edit', ['id' => $id]));
+                exit;
+            }
+
             if ($data['username_err'] === '' && $data['name_err'] === '' && $data['email_err'] === '' && $data['password_err'] === '') {
                 $passwordChanged = ($data['password'] !== '');
                 if ($passwordChanged) {
@@ -981,7 +1039,12 @@ class UsersController extends Controller
                         }
                     }
 
-                    flash('user_message', t('msg_user_updated'));
+                    $clearedOverrides = (!$isSelf && $newNorm !== $targetNorm)
+                        ? $this->clearOverridesOnDowngrade($id, $targetNorm, $newNorm) : 0;
+                    flash('user_message', t('msg_user_updated')
+                        . ($clearedOverrides > 0
+                            ? ' ' . t('msg_user_overrides_cleared', ['count' => $clearedOverrides])
+                            : ''));
                     redirect(url('users/index'));
                     exit;
                 }
@@ -1018,6 +1081,12 @@ class UsersController extends Controller
     {
         [$user, $actorSuper, $targetSuper, $returnUrl] = $this->quickActionTarget('msg_user_reset_password_self');
         $id = (int)$user->id;
+
+        if (!$this->actorCoversTarget($user)) {
+            flash('access_denied', t('msg_user_target_stronger'), 'alert alert-danger');
+            redirect($returnUrl);
+            exit;
+        }
 
         // لا trim: كلمة المرور تُحفظ كما أدخلها المسؤول بالضبط.
         $password = (string)($_POST['new_password'] ?? '');
@@ -1138,10 +1207,13 @@ class UsersController extends Controller
             );
         }
 
+        $clearedOverrides = $this->clearOverridesOnDowngrade($id, $oldRole, $newRole);
         flash('user_message', t('msg_user_role_changed', [
             'name' => (string)($user->name ?? $user->username ?? "#{$id}"),
             'role' => $options[$newRole],
-        ]), 'alert alert-success');
+        ]) . ($clearedOverrides > 0
+            ? ' ' . t('msg_user_overrides_cleared', ['count' => $clearedOverrides]) : ''),
+            'alert alert-success');
         redirect($returnUrl);
         exit;
     }
@@ -1257,7 +1329,18 @@ class UsersController extends Controller
                 );
             }
 
-            flash('user_message', $newVal ? t('msg_user_activated') : t('msg_user_deactivated'));
+            // تعطيل الحساب يمسح استثناءات allow السارية حتى ما ترجع
+            // من نفسها عند إعادة التفعيل؛ deny التقييدية تبقى
+            $clearedOverrides = 0;
+            if ($newVal === 0) {
+                $this->loadRolePermission();
+                if (class_exists('RolePermission')) {
+                    $clearedOverrides = (new RolePermission())->clearAllowOverrides($id);
+                }
+            }
+            flash('user_message', ($newVal ? t('msg_user_activated') : t('msg_user_deactivated'))
+                . ($clearedOverrides > 0
+                    ? ' ' . t('msg_user_overrides_cleared', ['count' => $clearedOverrides]) : ''));
             redirect($returnUrl);
             exit;
         }

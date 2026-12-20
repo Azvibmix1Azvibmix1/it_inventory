@@ -48,19 +48,6 @@ class RolesController extends Controller
         return true;
     }
 
-    /** نطاق مواقع المنفذ نفسه: all|locations|own */
-    private function actorScopeMode(): string
-    {
-        if (isSuperAdmin()) {
-            return 'all';
-        }
-        try {
-            return (string)($this->rpModel->getRoleScope(normalizedUserRole())['mode'] ?? 'all');
-        } catch (Throwable $e) {
-            return 'locations';
-        }
-    }
-
     public function index()
     {
         $roles        = $this->rpModel->getRoles();
@@ -164,6 +151,14 @@ class RolesController extends Controller
             return;
         }
 
+        // تعديل مصفوفة دور نطاقه أوسع من المنفذ يمنح صلاحياته
+        // لمستخدمي ذاك الدور بنطاق ما عند المنفذ إياه
+        if (!$this->rpModel->roleScopeCoversRole(normalizedUserRole(), $slug)) {
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect(url('roles/index', ['role' => '']) . urlencode($slug));
+            return;
+        }
+
         $oldPerms = $this->rpModel->getRolePermissionKeys($slug);
         $newPerms = array_values(array_unique(array_map('strval', $_POST['perms'] ?? [])));
 
@@ -244,7 +239,8 @@ class RolesController extends Controller
             redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
         }
-        if (!$this->actorCanGrantPerms(RolePermission::defaultPermissionsFor($slug) ?? [])) {
+        if (!$this->rpModel->roleScopeCoversRole(normalizedUserRole(), $slug)
+            || !$this->actorCanGrantPerms(RolePermission::defaultPermissionsFor($slug) ?? [])) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
             redirect(url('roles/index', ['role' => '']) . urlencode($slug));
             return;
@@ -307,13 +303,14 @@ class RolesController extends Controller
 
         $oldScope = $this->rpModel->getRoleScope($slug);
         $newMode  = (string)($_POST['scope_mode'] ?? 'all');
-        // من نطاقه مواقع محددة ما يوسّع دور ثاني لكل المواقع
-        if ($newMode === 'all' && $this->actorScopeMode() === 'locations') {
+        $newLocs  = array_values(array_unique(array_map('intval', $_POST['location_ids'] ?? [])));
+        // التفويض بحدود نطاق المنفذ نفسه: ما يمنح all ولا مواقع
+        // برا نطاقه (مبنى 19 وهو على مبنى 1) ولا own من نطاق مواقع
+        if (!$this->rpModel->roleScopeCoversScope(normalizedUserRole(), $newMode, $newLocs)) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
             redirect(url('roles/index', ['role' => $slug, 'tab' => 'scope']));
             return;
         }
-        $newLocs  = array_values(array_unique(array_map('intval', $_POST['location_ids'] ?? [])));
 
         $this->rpModel->saveRoleScope($slug, $newMode, $newLocs);
 
@@ -360,7 +357,8 @@ class RolesController extends Controller
         if ($clone !== '' && !isSuperAdmin()) {
             $cloneSlug = RolePermission::normalizeRoleSlug($clone);
             if ($cloneSlug === 'superadmin'
-                || !$this->actorCanGrantPerms($this->rpModel->getRolePermissionKeys($cloneSlug))) {
+                || !$this->actorCanGrantPerms($this->rpModel->getRolePermissionKeys($cloneSlug))
+                || !$this->rpModel->roleScopeCoversRole(normalizedUserRole(), $cloneSlug)) {
                 flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
                 redirect(url('roles/index'));
                 return;
@@ -369,6 +367,16 @@ class RolesController extends Controller
 
         $res = $this->rpModel->createRole($name, $desc, $clone);
         if ($res['ok']) {
+            // دور جديد بلا نسخ يولد بنطاق all بالنموذج: من نطاقه
+            // مقيد يرث الدور نطاقه هو، لا أوسع منه
+            if ($clone === '' && !isSuperAdmin()) {
+                $actorScope = $this->rpModel->getRoleScope(normalizedUserRole());
+                if (($actorScope['mode'] ?? 'all') !== 'all') {
+                    $this->rpModel->saveRoleScope(
+                        $res['slug'], (string)$actorScope['mode'],
+                        (array)($actorScope['location_ids'] ?? []));
+                }
+            }
             if (class_exists('ActionLog')) {
                 ActionLog::record([
                     'module'      => 'roles',
@@ -458,8 +466,9 @@ class RolesController extends Controller
             redirect(url('roles/index', ['role' => $slug, 'tab' => 'audit']));
             return;
         }
-        if ($type === 'scope' && (string)($before['_mode'] ?? '') === 'all'
-            && $this->actorScopeMode() === 'locations') {
+        if ($type === 'scope' && !$this->rpModel->roleScopeCoversScope(
+                normalizedUserRole(), (string)($before['_mode'] ?? 'all'),
+                array_map('intval', (array)($before['_location_ids'] ?? [])))) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
             redirect(url('roles/index', ['role' => $slug, 'tab' => 'audit']));
             return;
@@ -537,8 +546,11 @@ class RolesController extends Controller
             return;
         }
 
-        // حماية 3: منع غير المشرف العام من منح صلاحية لا يملكها
-        if ($effect === 'allow' && !isSuperAdmin() && !can($permKey)) {
+        // حماية 3: غير المشرف العام ما يمنح ولا يسحب صلاحية ما
+        // عنده إياها، ولا يعدّل استثناءات حساب نطاق مواقعه أوسع منه
+        if (!isSuperAdmin() && (!can($permKey)
+            || !$this->rpModel->roleScopeCoversRole(
+                normalizedUserRole(), (string)$targetUser->role))) {
             flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
             redirect($redirectUrl);
             return;
@@ -577,11 +589,19 @@ class RolesController extends Controller
         // إلغاء استثناء سحب عن نفسك يرجّع لك صلاحية مسحوبة: ممنوع
         // مثل منع منح نفسك استثناء (saveOverride).
         try {
-            $this->db->query("SELECT user_id FROM user_permissions WHERE id = :id LIMIT 1");
+            $this->db->query("SELECT user_id, perm_key FROM user_permissions WHERE id = :id LIMIT 1");
             $this->db->bind(':id', $overrideId);
             $existingOverride = $this->db->single();
         } catch (Throwable $e) {
             $existingOverride = null;
+        }
+        // إلغاء deny يرجّع الصلاحية، وإلغاء allow يسحبها: الاثنان
+        // بحدود صلاحيات المنفذ، فما يلغي استثناءً بصلاحية ما عنده
+        if ($existingOverride && !isSuperAdmin()
+            && !can((string)$existingOverride->perm_key)) {
+            flash('roles_msg', t('msg_role_delegate_unheld'), 'alert alert-danger');
+            redirect(url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]));
+            return;
         }
         if ($existingOverride
             && (int)$existingOverride->user_id === (int)($_SESSION['user_id'] ?? 0)) {
@@ -656,6 +676,18 @@ class RolesController extends Controller
         $targetNorm = RolePermission::normalizeRoleSlug((string)($target->role ?? 'user'));
         if ($targetNorm === 'superadmin' && !isSuperAdmin()) {
             flash('roles_msg', t('msg_role_preview_superadmin'), 'alert alert-danger');
+            redirect(url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]));
+            return;
+        }
+
+        // المعاينة تنقل حساب الهدف كله ولو قراءة بس: تصدير Excel
+        // وتنزيل النسخة الاحتياطية GET ما يوقفها حارس القراءة.
+        // فما يعاين إلا من صلاحياته الفعلية (بالاستثناءات) ونطاق
+        // مواقعه وقسمه تغطي الهدف؛ مفوَّض settings.roles ما يعاين
+        // مديراً عنده backup/export ما عنده إياها.
+        if (!$this->rpModel->actorCoversUser(
+                $realUserId, normalizedUserRole(), $targetUserId, $targetNorm)) {
+            flash('roles_msg', t('msg_role_preview_stronger'), 'alert alert-danger');
             redirect(url('roles/index', ['tab' => 'users', 'user_id' => $targetUserId]));
             return;
         }
