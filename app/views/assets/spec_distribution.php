@@ -12,11 +12,12 @@ $spec = $data['spec'] ?? null;
 $dist = is_array($data['dist'] ?? null) ? $data['dist'] : null;
 $canLabs = !empty($data['can_labs']);
 $canClassrooms = !empty($data['can_classrooms']);
+$canPlaces = !empty($data['can_places']);
 $canAssets = !empty($data['can_assets']);
 $canExport = !empty($data['can_export']);
 $specId = (int)($spec->id ?? 0);
-$totals = $dist['totals'] ?? ['labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0,
-                              'labs_places' => 0, 'rooms_places' => 0];
+$totals = $dist['totals'] ?? ['labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0, 'total' => 0,
+                              'labs_places' => 0, 'rooms_places' => 0, 'places_places' => 0];
 $total = max(0, (int)$totals['total']);
 $pct = fn($n) => $total > 0 ? (int)round(max(0, (int)$n) * 100 / $total) : 0;
 $segs = [
@@ -24,6 +25,8 @@ $segs = [
    (int)$totals['labs_places'] . ' ' . t('dist_labs_places')],
   ['classrooms', t('dist_in_classrooms'), (int)$totals['classrooms'],
    (int)$totals['rooms_places'] . ' ' . t('dist_rooms_places')],
+  ['places', t('dist_in_places'), (int)($totals['places'] ?? 0),
+   (int)($totals['places_places'] ?? 0) . ' ' . t('dist_places_places')],
   ['assets', t('dist_in_assets'), (int)$totals['assets'],
    (int)$totals['assets'] . ' ' . t('dist_assets_places')],
 ];
@@ -165,6 +168,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               <th><?= t('specs_filter_campus_label') ?></th>
               <th><?= t('dist_in_labs') ?></th>
               <th><?= t('dist_in_classrooms') ?></th>
+              <th><?= t('dist_in_places') ?></th>
               <th><?= t('dist_in_assets') ?></th>
               <th><?= t('dist_total_devices') ?></th>
               <th><?= t('dist_share') ?></th>
@@ -184,6 +188,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               </td>
               <td><?= (int)$c['labs'] ?> <span class="td-muted small">(<?= (int)$c['labs_places'] ?> <?= t('dist_labs_places') ?>)</span></td>
               <td><?= (int)$c['classrooms'] ?> <span class="td-muted small">(<?= (int)$c['rooms_places'] ?> <?= t('dist_rooms_places') ?>)</span></td>
+              <td><?= (int)($c['places'] ?? 0) ?> <span class="td-muted small">(<?= (int)($c['places_places'] ?? 0) ?> <?= t('dist_places_places') ?>)</span></td>
               <td><?= (int)$c['assets'] ?></td>
               <td class="fw-bold"><?= (int)$c['total'] ?></td>
               <td><?= (int)($c['share'] ?? 0) ?>%</td>
@@ -191,7 +196,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
                 <div style="width:<?= max(2, (int)round((int)$c['total'] * 100 / $maxCampus)) ?>%">
                   <div class="dist-bar" role="img"
                        aria-label="<?= h(($c['name'] !== '' ? $c['name'] : t('dist_no_campus')) . ': ' . (int)$c['total']) ?>">
-                    <?php foreach (['labs', 'classrooms', 'assets'] as $segKey): ?>
+                    <?php foreach (['labs', 'classrooms', 'places', 'assets'] as $segKey): ?>
                       <?php if ((int)($c[$segKey] ?? 0) > 0): ?>
                       <span class="dist-seg-<?= $segKey ?>"
                             style="width:<?= max(1, (int)round((int)$c[$segKey] * 100 / max(1, (int)$c['total']))) ?>%"
@@ -229,6 +234,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               — <?= (int)$c['total'] ?> <?= t('specs_usage_device_word') ?> (<?= (int)($c['share'] ?? 0) ?>%):
               <?= t('specs_usage_labs_short') ?> <?= (int)$c['labs'] ?> ·
               <?= t('specs_usage_classrooms_short') ?> <?= (int)$c['classrooms'] ?> ·
+              <?= t('specs_usage_places_short') ?> <?= (int)($c['places'] ?? 0) ?> ·
               <?= t('specs_usage_custody_short') ?> <?= (int)$c['assets'] ?>
             </span>
           </summary>
@@ -250,9 +256,11 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
               <?php endforeach; ?>
             <?php endif; ?>
 
-            <?php if (!empty($c['room_rows'])): ?>
+            <?php $classroomRows = array_values(array_filter((array)($c['room_rows'] ?? []), fn($r) => !in_array((string)($r['place_type'] ?? 'classroom'), ['warehouse', 'office'], true))); ?>
+            <?php $placeRows = array_values(array_filter((array)($c['room_rows'] ?? []), fn($r) => in_array((string)($r['place_type'] ?? ''), ['warehouse', 'office'], true))); ?>
+            <?php if (!empty($classroomRows)): ?>
               <div class="fw-bold small mt-2"><i class="bi bi-door-open ms-1"></i><?= t('specs_usage_classrooms_title') ?></div>
-              <?php foreach ($c['room_rows'] as $room): ?>
+              <?php foreach ($classroomRows as $room): ?>
               <div class="dist-place">
                 <span class="dist-place-main">
                   <?php if ($canClassrooms && (int)$room['id'] > 0): ?>
@@ -260,6 +268,35 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
                   <?php else: ?>
                     <strong><?= h($room['name']) ?></strong>
                   <?php endif; ?>
+                  <?php if (($room['building'] ?? '') !== ''): ?>
+                    <span class="td-muted small">· <?= h($room['building']) ?></span>
+                  <?php endif; ?>
+                  <?php foreach (($room['items'] ?? []) as $item): ?>
+                    <span class="td-muted small d-block">
+                      <?= h(class_exists('Classroom') ? Classroom::itemTypeLabel((string)$item['item_type']) : (string)$item['item_type']) ?>
+                      ×<?= (int)$item['quantity'] ?>
+                      <?php if (($item['brand_model'] ?? '') !== ''): ?>· <?= h($item['brand_model']) ?><?php endif; ?>
+                      <?php if (($item['serial'] ?? '') !== ''): ?>· <bdi class="serial-bidi" dir="ltr"><?= h($item['serial']) ?></bdi><?php endif; ?>
+                      <?php if (!empty($item['duplicate_deduct'])): ?>· <?= h(t('vmap_asset_duplicate_badge')) ?><?php endif; ?>
+                    </span>
+                  <?php endforeach; ?>
+                </span>
+                <span class="dist-place-side"><strong><?= (int)$room['devices'] ?></strong> <?= t('specs_usage_device_word') ?></span>
+              </div>
+              <?php endforeach; ?>
+            <?php endif; ?>
+
+            <?php if (!empty($placeRows)): ?>
+              <div class="fw-bold small mt-2"><i class="bi bi-box-seam ms-1"></i><?= t('specs_usage_places_title') ?></div>
+              <?php foreach ($placeRows as $room): ?>
+              <div class="dist-place">
+                <span class="dist-place-main">
+                  <?php if ($canPlaces && (int)$room['id'] > 0): ?>
+                    <a class="text-decoration-none fw-bold" href="<?= url('places/show', ['id' => (int)$room['id']]) ?>"><?= h($room['name']) ?></a>
+                  <?php else: ?>
+                    <strong><?= h($room['name']) ?></strong>
+                  <?php endif; ?>
+                  <span class="td-muted small">· <?= h(t('places_type_' . (string)$room['place_type'])) ?></span>
                   <?php if (($room['building'] ?? '') !== ''): ?>
                     <span class="td-muted small">· <?= h($room['building']) ?></span>
                   <?php endif; ?>
@@ -325,6 +362,7 @@ $specFields = ['brand', 'type', 'cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'ne
         <?= t('dist_hidden_line', ['count' => (int)$dist['hidden']['total']]) ?>
         (<?= t('specs_usage_labs_short') ?> <?= (int)($dist['hidden']['labs'] ?? 0) ?> ·
          <?= t('specs_usage_classrooms_short') ?> <?= (int)($dist['hidden']['classrooms'] ?? 0) ?> ·
+         <?= t('specs_usage_places_short') ?> <?= (int)($dist['hidden']['places'] ?? 0) ?> ·
          <?= t('specs_usage_custody_short') ?> <?= (int)($dist['hidden']['assets'] ?? 0) ?>)
       </div>
       <?php endif; ?>

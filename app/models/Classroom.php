@@ -11,15 +11,50 @@ class Classroom
     public const STATUSES = ['working', 'needs_maintenance', 'missing', 'damaged'];
 
     /**
-     * أنواع العناصر الجاهزة: مفتاح ثابت يُحفظ بقاعدة البيانات،
-     * والتسمية من ملفات اللغة (classrooms_item_<key>).
+     * أنواع الأماكن بنفس الجدول: قاعة دراسية / مستودع / مكتب.
+     * الافتراضي بكل استعلام بلا تحديد صريح هو القاعات بس، حتى لا
+     * تتسرب المستودعات والمكاتب لصفحات القاعات والتقارير القديمة.
+     */
+    public const PLACE_TYPES = ['classroom', 'warehouse', 'office'];
+    public const PLACE_TYPE_CLASSROOM = 'classroom';
+    public const PLACE_TYPE_WAREHOUSE = 'warehouse';
+    public const PLACE_TYPE_OFFICE = 'office';
+    /** أنواع صفحة المستودعات والمكاتب */
+    public const WAREHOUSE_OFFICE_TYPES = ['warehouse', 'office'];
+
+    /**
+     * عناصر القاعة الدراسية الجاهزة: مفتاح ثابت يُحفظ بقاعدة
+     * البيانات، والتسمية من ملفات اللغة (classrooms_item_<key>).
      * النوع المخصص يُحفظ بنصه كما كُتب.
      */
-    public const ITEM_TYPES = [
+    public const CLASSROOM_ITEM_TYPES = [
         'teacher_computer', 'board', 'projection_screen', 'projector', 'podium',
         'student_chairs', 'teacher_chair', 'teacher_desk', 'speakers',
         'microphone', 'display_screen', 'cleanliness', 'air_conditioning',
         'lighting',
+    ];
+
+    /** عناصر المستودع الجاهزة */
+    public const WAREHOUSE_ITEM_TYPES = [
+        'shelves', 'storage_cabinets', 'boxes', 'computer', 'printer',
+        'display_screen', 'cleanliness', 'air_conditioning', 'lighting',
+    ];
+
+    /** عناصر المكتب الجاهزة */
+    public const OFFICE_ITEM_TYPES = [
+        'office_desk', 'office_chair', 'meeting_table', 'meeting_chairs',
+        'computer', 'printer', 'telephone', 'display_screen', 'speakers',
+        'cleanliness', 'air_conditioning', 'lighting',
+    ];
+
+    /** كل مفاتيح العناصر الجاهزة بكل أنواع الأماكن (للتسمية والجولات) */
+    public const ITEM_TYPES = [
+        'teacher_computer', 'board', 'projection_screen', 'projector', 'podium',
+        'student_chairs', 'teacher_chair', 'teacher_desk', 'speakers',
+        'microphone', 'display_screen', 'cleanliness', 'air_conditioning',
+        'lighting', 'shelves', 'storage_cabinets', 'boxes', 'computer',
+        'printer', 'office_desk', 'office_chair', 'meeting_table',
+        'meeting_chairs', 'telephone',
     ];
 
     /**
@@ -42,6 +77,113 @@ class Classroom
         ['microphone', 1],
     ];
 
+    /** قالب تجهيز المستودع القياسي */
+    public const WAREHOUSE_TEMPLATE = [
+        ['shelves', 4],
+        ['storage_cabinets', 2],
+        ['boxes', 10],
+        ['computer', 1],
+        ['printer', 1],
+    ];
+
+    /** قالب تجهيز المكتب القياسي */
+    public const OFFICE_TEMPLATE = [
+        ['office_desk', 1],
+        ['office_chair', 1],
+        ['meeting_table', 1],
+        ['meeting_chairs', 4],
+        ['computer', 1],
+        ['printer', 1],
+        ['telephone', 1],
+    ];
+
+    /** توحيد نوع المكان؛ قيمة غير معروفة ترجع للاحتياطي (قاعة افتراضياً) */
+    public static function normalizePlaceType(?string $type, string $fallback = 'classroom'): string
+    {
+        $type = mb_strtolower(trim((string)$type));
+        if (in_array($type, self::PLACE_TYPES, true)) {
+            return $type;
+        }
+        $fallback = mb_strtolower(trim($fallback));
+        return in_array($fallback, self::PLACE_TYPES, true) ? $fallback : 'classroom';
+    }
+
+    public static function isPlaceType(?string $type): bool
+    {
+        return in_array(mb_strtolower(trim((string)$type)), self::PLACE_TYPES, true);
+    }
+
+    /** تسمية نوع المكان باللغة الحالية */
+    public static function placeTypeLabel(?string $type): string
+    {
+        $type = self::normalizePlaceType($type);
+        return function_exists('t') ? t('places_type_' . $type) : $type;
+    }
+
+    /** أيقونة نوع المكان (Bootstrap Icons) */
+    public static function placeTypeIcon(?string $type): string
+    {
+        return [
+            'classroom' => 'bi-door-open',
+            'warehouse' => 'bi-box-seam',
+            'office'    => 'bi-briefcase',
+        ][self::normalizePlaceType($type)];
+    }
+
+    /** أنواع العناصر الجاهزة لنوع مكان معين */
+    public static function itemTypesFor(?string $placeType): array
+    {
+        return match (self::normalizePlaceType($placeType)) {
+            'warehouse' => self::WAREHOUSE_ITEM_TYPES,
+            'office'    => self::OFFICE_ITEM_TYPES,
+            default     => self::CLASSROOM_ITEM_TYPES,
+        };
+    }
+
+    /** قالب التجهيز القياسي لنوع مكان معين */
+    public static function templateFor(?string $placeType): array
+    {
+        return match (self::normalizePlaceType($placeType)) {
+            'warehouse' => self::WAREHOUSE_TEMPLATE,
+            'office'    => self::OFFICE_TEMPLATE,
+            default     => self::TEMPLATE,
+        };
+    }
+
+    /**
+     * توحيد قائمة أنواع أماكن لاستعلام: null = قاعات بس (الافتراضي
+     * الآمن لكل المستدعين القدامى)، وقائمة صريحة تُصفّى للمعروف،
+     * وقائمة فارغة/كلها غير معروفة = لا شيء (إغلاق لا فتح).
+     */
+    public static function normalizePlaceTypes(?array $placeTypes): array
+    {
+        if ($placeTypes === null) {
+            return ['classroom'];
+        }
+        $out = [];
+        foreach ($placeTypes as $type) {
+            $type = mb_strtolower(trim((string)$type));
+            if (in_array($type, self::PLACE_TYPES, true) && !in_array($type, $out, true)) {
+                $out[] = $type;
+            }
+        }
+        return $out;
+    }
+
+    /** شرط SQL لأنواع الأماكن + معاملاته؛ يرجع [الشرط, المعاملات] */
+    private function placeTypeCondition(?array $placeTypes, string $alias = 'c'): array
+    {
+        $types = self::normalizePlaceTypes($placeTypes);
+        $placeholders = [];
+        $params = [];
+        foreach ($types as $i => $type) {
+            $placeholders[] = ':place_type_' . $i;
+            $params[':place_type_' . $i] = $type;
+        }
+        $column = $alias !== '' ? $alias . '.place_type' : 'place_type';
+        return [$column . ' IN (' . implode(',', $placeholders) . ')', $params];
+    }
+
     public function __construct()
     {
         $this->db = new Database();
@@ -57,8 +199,10 @@ class Classroom
         // فحص المخطط (CREATE/SHOW/INFORMATION_SCHEMA) بكل طلب ثقيل على
         // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
         // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
+        // مفتاح الكاش تغيّر مع عمود place_type (v2): جلسة قديمة فحصت
+        // المخطط قبل العمود لازم تعيد الفحص ولا تتخطى الترحيل ساعة
         if (session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_classroom_schema_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_classroom_schema_checked_v2'] ?? 0)) < 3600) {
             return;
         }
         $schemaOk = true;
@@ -69,11 +213,13 @@ class Classroom
                 `campus` VARCHAR(190) NOT NULL DEFAULT '',
                 `building` VARCHAR(190) NOT NULL DEFAULT '',
                 `capacity` INT NOT NULL DEFAULT 0,
+                `place_type` VARCHAR(32) NOT NULL DEFAULT 'classroom',
                 `location_id` INT NULL,
                 `notes` TEXT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                UNIQUE KEY `uq_classroom_campus_building_name` (`campus`, `building`, `name`),
+                UNIQUE KEY `uq_classroom_campus_building_name_type` (`campus`, `building`, `name`, `place_type`),
+                KEY `idx_classroom_place_type` (`place_type`),
                 KEY `idx_classroom_location` (`location_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
@@ -121,9 +267,51 @@ class Classroom
                     error_log('[Classroom::ensureTables ' . $col . '] ' . $e->getMessage());
                 }
             }
+            // ترحيل place_type لجدول قائم: عمود بقيمة قاعة افتراضياً،
+            // وفهرس نوع، وفريد جديد يشمل النوع (نفس الاسم والمبنى
+            // يقدر يكون قاعة ومستودعاً بنفس الوقت). ترتيب الخطوات:
+            // العمود أولاً (الصفوف كلها classroom فالفريد القديم سليم)،
+            // بعدها إسقاط الفريد القديم وإضافة الجديد.
+            try {
+                $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'classrooms'
+                                    AND COLUMN_NAME = 'place_type' LIMIT 1");
+                if (!$this->db->single()) {
+                    $this->db->query("ALTER TABLE `classrooms`
+                                      ADD COLUMN `place_type` VARCHAR(32) NOT NULL DEFAULT 'classroom'");
+                    $this->db->execute();
+                }
+                // قيم شاذة من أي تعديل يدوي ترجع قاعة، فلا تختفي من كل الصفحات
+                $this->db->query("UPDATE `classrooms` SET `place_type` = 'classroom'
+                                  WHERE `place_type` NOT IN ('classroom', 'warehouse', 'office')");
+                $this->db->execute();
+                $this->db->query("SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+                                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'classrooms'");
+                $indexes = [];
+                foreach ($this->db->resultSet() ?: [] as $idxRow) {
+                    $indexes[] = (string)($idxRow->INDEX_NAME ?? '');
+                }
+                if (!in_array('idx_classroom_place_type', $indexes, true)) {
+                    $this->db->query("ALTER TABLE `classrooms` ADD KEY `idx_classroom_place_type` (`place_type`)");
+                    $this->db->execute();
+                }
+                if (in_array('uq_classroom_campus_building_name', $indexes, true)) {
+                    $this->db->query("ALTER TABLE `classrooms` DROP INDEX `uq_classroom_campus_building_name`");
+                    $this->db->execute();
+                }
+                if (!in_array('uq_classroom_campus_building_name_type', $indexes, true)) {
+                    $this->db->query("ALTER TABLE `classrooms`
+                                      ADD UNIQUE KEY `uq_classroom_campus_building_name_type`
+                                      (`campus`, `building`, `name`, `place_type`)");
+                    $this->db->execute();
+                }
+            } catch (Throwable $e) {
+                $schemaOk = false;
+                error_log('[Classroom::ensureTables place_type] ' . $e->getMessage());
+            }
             if ($schemaOk) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['_classroom_schema_checked'] = time();
+                    $_SESSION['_classroom_schema_checked_v2'] = time();
                 }
             }
         } catch (Throwable $e) {
@@ -198,13 +386,18 @@ class Classroom
      * فهو نطاق عهدة/تذاكر لا يخفي القاعات) | [] لا شيء (مواقع محددة
      * بدون اختيار) | [ids] مواقع محددة وفروعها.
      */
-    public function getAll(string $q = '', string $campus = '', ?array $allowedLocs = null): array
+    public function getAll(string $q = '', string $campus = '', ?array $allowedLocs = null, ?array $placeTypes = null): array
     {
         if ($allowedLocs !== null && $allowedLocs === []) {
             return [];
         }
-        $where = [];
-        $params = [];
+        // بلا أنواع صريحة: قاعات بس، فلا تتسرب المستودعات والمكاتب
+        // لأي مستدعٍ قديم (لوحة/حجوزات/بحث/تقارير)
+        if (self::normalizePlaceTypes($placeTypes) === []) {
+            return [];
+        }
+        [$typeCondition, $params] = $this->placeTypeCondition($placeTypes);
+        $where = [$typeCondition];
         if ($q !== '') {
             $search = "(c.name LIKE :q OR c.campus LIKE :q OR c.building LIKE :q OR EXISTS (
                 SELECT 1 FROM classroom_items i2 WHERE i2.classroom_id = c.id
@@ -261,14 +454,17 @@ class Classroom
         }
     }
 
-    public function getCampuses(?array $allowedLocs = null): array
+    public function getCampuses(?array $allowedLocs = null, ?array $placeTypes = null): array
     {
         if ($allowedLocs !== null && $allowedLocs === []) {
             return [];
         }
+        if (self::normalizePlaceTypes($placeTypes) === []) {
+            return [];
+        }
         try {
-            $sql = "SELECT DISTINCT campus FROM classrooms WHERE campus <> ''";
-            $params = [];
+            [$typeCondition, $params] = $this->placeTypeCondition($placeTypes, '');
+            $sql = "SELECT DISTINCT campus FROM classrooms WHERE campus <> '' AND " . $typeCondition;
             if ($allowedLocs !== null) {
                 $placeholders = [];
                 foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
@@ -326,8 +522,17 @@ class Classroom
         return [$building, $name];
     }
 
-    public function findByCampusBuildingName(string $campus, string $building, string $name)
+    /**
+     * بحث بهوية المقر+المبنى+الاسم. $placeTypes null = قاعات بس
+     * (سلوك المستدعين القدامى)، وقائمة صريحة تبحث بأنواعها —
+     * الاستيراد يمرر الأنواع الثلاثة ليلقى مكاناً يعيد تصنيفه.
+     */
+    public function findByCampusBuildingName(string $campus, string $building, string $name, ?array $placeTypes = null)
     {
+        $wantedTypes = self::normalizePlaceTypes($placeTypes);
+        if ($wantedTypes === []) {
+            return null;
+        }
         // هوية المبنى موحدة قبل المطابقة: BLD-19 و«مبنى 19» و19
         // نفس المبنى، فلا ينشئ الاستيراد قاعة ثانية بصيغة مختلفة.
         // نجلب مرشحي نفس المقر والقاعة ونقارن مفتاح المبنى كاملاً،
@@ -358,7 +563,7 @@ class Classroom
             if ($normalizedBuilding === '' && $rowBuilding === '') {
                 $same = true;
             }
-            if ($same) {
+            if ($same && in_array(self::normalizePlaceType((string)($row->place_type ?? 'classroom')), $wantedTypes, true)) {
                 $matches[] = $row;
             }
         }
@@ -382,8 +587,8 @@ class Classroom
 
     public function create(array $data): int
     {
-        $this->db->query("INSERT INTO classrooms (name, campus, building, capacity, location_id, notes)
-                          VALUES (:name, :campus, :building, :capacity, :loc, :notes)");
+        $this->db->query("INSERT INTO classrooms (name, campus, building, capacity, place_type, location_id, notes)
+                          VALUES (:name, :campus, :building, :capacity, :place_type, :loc, :notes)");
         $this->bindClassroom($data);
         $this->db->execute();
         return (int)$this->db->lastInsertId();
@@ -391,16 +596,19 @@ class Classroom
 
     public function update(int $id, array $data): bool
     {
+        // place_type يتحدّث بس إذا مرّ صراحة، فتحديث قديم بلا نوع
+        // ما يرجّع مستودعاً أو مكتباً لقاعة بالغلط
+        $typeSet = array_key_exists('place_type', $data) ? ', place_type = :place_type' : '';
         $this->db->query("UPDATE classrooms SET name = :name, campus = :campus,
-                                 building = :building, capacity = :capacity,
+                                 building = :building, capacity = :capacity{$typeSet},
                                  location_id = :loc, notes = :notes
                           WHERE id = :id");
-        $this->bindClassroom($data);
+        $this->bindClassroom($data, array_key_exists('place_type', $data));
         $this->db->bind(':id', $id);
         return (bool)$this->db->execute();
     }
 
-    private function bindClassroom(array $data): void
+    private function bindClassroom(array $data, bool $bindPlaceType = true): void
     {
         [$building, $name] = self::normalizeIdentity(
             (string)($data['building'] ?? ''), (string)($data['name'] ?? '')
@@ -409,6 +617,9 @@ class Classroom
         $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
         $this->db->bind(':building', mb_substr($building, 0, 190));
         $this->db->bind(':capacity', max(0, (int)($data['capacity'] ?? 0)));
+        if ($bindPlaceType) {
+            $this->db->bind(':place_type', self::normalizePlaceType((string)($data['place_type'] ?? 'classroom')));
+        }
         $loc = (int)($data['location_id'] ?? 0);
         $this->db->bind(':loc', $loc > 0 ? $loc : null);
         $notes = trim((string)($data['notes'] ?? ''));
@@ -549,6 +760,12 @@ class Classroom
             $parentId = ($building !== '' && class_exists('Location'))
                 ? (new Location())->ensureBuildingLocation($campusId, $building, $allowMergeDuplicateBuildings)
                 : $campusId;
+            // نوع عقدة الموقع من نوع المكان: قاعة/مستودع/مكتب
+            $locType = [
+                'classroom' => 'Classroom',
+                'warehouse' => 'Warehouse',
+                'office'    => 'Office',
+            ][self::normalizePlaceType((string)($room->place_type ?? 'classroom'))];
             $locName = $name;
             $legacyName = $building !== '' ? $building . ' - ' . $name : $name;
 
@@ -558,7 +775,7 @@ class Classroom
                     // لا نعيد استخدام عقدة مرتبطة بقاعة ثانية، حتى لو
                     // تشابه الاسم والمبنى؛ لكل قاعة عقدة موقع مستقلة.
                     $this->db->query("SELECT l.* FROM locations l
-                                      WHERE TRIM(l.name_ar) = :n AND l.type = 'Classroom'
+                                      WHERE TRIM(l.name_ar) = :n AND l.type = :loc_type
                                         AND ((l.parent_id IS NULL AND :p1 IS NULL) OR l.parent_id = :p2)
                                         AND NOT EXISTS (
                                           SELECT 1 FROM classrooms other
@@ -566,12 +783,18 @@ class Classroom
                                         )
                                       ORDER BY l.id ASC LIMIT 1");
                     $this->db->bind(':n', $tryName);
+                    $this->db->bind(':loc_type', $locType);
                     $this->db->bind(':p1', $tryParent);
                     $this->db->bind(':p2', $tryParent);
                     $this->db->bind(':cid', $classroomId);
                     $loc = $this->db->single() ?: null;
                     if ($loc) break;
                 }
+            }
+            if ($loc && !in_array((string)($loc->type ?? ''), ['Classroom', 'Warehouse', 'Office'], true)) {
+                // عقدة هيكلية (مقر/مبنى/قسم) مربوطة بالغلط: ما نخطفها
+                // ونحوّل نوعها، ننشئ عقدة مكان مستقلة بدلها
+                $loc = null;
             }
             if ($loc) {
                 // عقدة قديمة مشتركة بين قاعتين: نتركها لصاحبتها
@@ -590,19 +813,21 @@ class Classroom
             if ($loc) {
                 $locId = (int)$loc->id;
                 if (trim((string)$loc->name_ar) !== $locName
-                    || (string)($loc->type ?? '') !== 'Classroom'
+                    || (string)($loc->type ?? '') !== $locType
                     || (int)($loc->parent_id ?? 0) !== (int)($parentId ?? 0)) {
-                    $this->db->query("UPDATE locations SET name_ar = :n, type = 'Classroom', parent_id = :p
+                    $this->db->query("UPDATE locations SET name_ar = :n, type = :loc_type, parent_id = :p
                                       WHERE id = :id");
                     $this->db->bind(':n', $locName);
+                    $this->db->bind(':loc_type', $locType);
                     $this->db->bind(':p', $parentId);
                     $this->db->bind(':id', $locId);
                     $this->db->execute();
                 }
             } else {
                 $this->db->query("INSERT INTO locations (name_ar, name_en, type, parent_id)
-                                  VALUES (:n, '', 'Classroom', :p)");
+                                  VALUES (:n, '', :loc_type, :p)");
                 $this->db->bind(':n', $locName);
+                $this->db->bind(':loc_type', $locType);
                 $this->db->bind(':p', $parentId);
                 $this->db->execute();
                 $locId = (int)$this->db->lastInsertId();
@@ -676,7 +901,7 @@ class Classroom
                     $this->db->execute();
                 } catch (Throwable $e) {}
             }
-            $this->db->query("DELETE FROM locations WHERE id = :id AND type = 'Classroom'");
+            $this->db->query("DELETE FROM locations WHERE id = :id AND type IN ('Classroom', 'Warehouse', 'Office')");
             $this->db->bind(':id', $locId);
             return (bool)$this->db->execute();
         } catch (Throwable $e) {
@@ -686,21 +911,29 @@ class Classroom
     }
 
     /** خريطة موقع => [classroom_id, readiness] لعرضها بصفحة المواقع */
-    public function classroomInfoByLocation(): array
+    public function classroomInfoByLocation(?array $placeTypes = null): array
     {
         $out = [];
+        if (self::normalizePlaceTypes($placeTypes) === []) {
+            return $out;
+        }
         try {
-            $this->db->query("SELECT c.id AS classroom_id, c.location_id,
+            [$typeCondition, $typeParams] = $this->placeTypeCondition($placeTypes);
+            $this->db->query("SELECT c.id AS classroom_id, c.location_id, c.place_type,
                                      COUNT(i.id) AS items_total,
                                      COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END),0) AS working_items,
                                      COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END),0) AS readiness_total,
                                      COALESCE(SUM(CASE WHEN i.status = 'working' AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END),0) AS readiness_working
                               FROM classrooms c LEFT JOIN classroom_items i ON i.classroom_id = c.id
-                              WHERE c.location_id IS NOT NULL
-                              GROUP BY c.id, c.location_id");
+                              WHERE c.location_id IS NOT NULL AND " . $typeCondition . "
+                              GROUP BY c.id, c.location_id, c.place_type");
+            foreach ($typeParams as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             foreach ($this->db->resultSet() ?: [] as $r) {
                 $out[(int)$r->location_id] = [
                     'classroom_id' => (int)$r->classroom_id,
+                    'place_type' => self::normalizePlaceType((string)($r->place_type ?? 'classroom')),
                     'readiness' => self::roomReadiness($r),
                     'items_total' => (int)$r->items_total,
                 ];
@@ -824,7 +1057,7 @@ class Classroom
             $seen[$cur] = true;
             foreach ($children[$cur] ?? [] as $child) $queue[] = $child;
             $node = $byId[$cur] ?? null;
-            if (!$node || in_array((string)($node->type ?? ''), ['Classroom', 'Lab'], true)
+            if (!$node || in_array((string)($node->type ?? ''), ['Classroom', 'Warehouse', 'Office', 'Lab'], true)
                 || !Location::buildingNamesMatch(trim((string)$node->name_ar), $building)) {
                 continue;
             }
@@ -847,8 +1080,11 @@ class Classroom
      * لا يشمل موقع القاعة لأنه فرع مباشر للمقر، فنطابق اسم المبنى
      * مع حقل مبنى القاعة داخل نفس المقر.
      */
-    public function classroomLocationIdsForBuildingScope(array $rootIds): array
+    public function classroomLocationIdsForBuildingScope(array $rootIds, ?array $placeTypes = null): array
     {
+        if (self::normalizePlaceTypes($placeTypes) === []) {
+            return [];
+        }
         $rootIds = array_values(array_filter(array_map('intval', $rootIds), fn($id) => $id > 0));
         if ($rootIds === []) return [];
         $tree = $this->locationTree();
@@ -860,7 +1096,7 @@ class Classroom
         foreach ($rootIds as $rootId) {
             $node = $byId[$rootId] ?? null;
             if (!$node || (int)($node->parent_id ?? 0) <= 0
-                || (string)($node->type ?? '') === 'Classroom') {
+                || in_array((string)($node->type ?? ''), ['Classroom', 'Warehouse', 'Office'], true)) {
                 continue; // جذر مقر أو قاعة بعينها: التوسيع العادي يكفي
             }
             // الصعود لجذر المقر
@@ -874,8 +1110,12 @@ class Classroom
         if ($buildingScopes === []) return [];
         $out = [];
         try {
+            [$typeCondition, $typeParams] = $this->placeTypeCondition($placeTypes, '');
             $this->db->query("SELECT location_id, campus, building, name FROM classrooms
-                              WHERE location_id IS NOT NULL");
+                              WHERE location_id IS NOT NULL AND " . $typeCondition);
+            foreach ($typeParams as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             foreach ($this->db->resultSet() ?: [] as $room) {
                 foreach ($buildingScopes as [$campusName, $buildingName]) {
                     // قاعة قديمة اسمها «G - قاعة 1» وحقل مبناها فارغ
@@ -1127,8 +1367,12 @@ class Classroom
      * (نفس النوع بدون رقم تسلسلي) لا تُمس ولا تتكرر.
      * يعيد عدد العناصر المضافة.
      */
-    public function addTemplateItems(int $classroomId, ?int $capacity = null): int
+    public function addTemplateItems(int $classroomId, ?int $capacity = null, ?string $placeType = null): int
     {
+        if ($placeType === null) {
+            $room = $this->getById($classroomId);
+            $placeType = (string)($room->place_type ?? 'classroom');
+        }
         $existing = [];
         foreach ($this->getItems($classroomId) as $item) {
             if (trim((string)($item->serial ?? '')) === '') {
@@ -1136,7 +1380,7 @@ class Classroom
             }
         }
         $added = 0;
-        foreach (self::TEMPLATE as [$type, $qty]) {
+        foreach (self::templateFor($placeType) as [$type, $qty]) {
             if (isset($existing[$type])) {
                 continue;
             }
@@ -1228,28 +1472,32 @@ class Classroom
     }
 
     /** كل العناصر مع بيانات قاعتها (للتصدير والطباعة)، مقيدة بالنطاق */
-    public function getAllItemsWithClassroom(?array $allowedLocs = null): array
+    public function getAllItemsWithClassroom(?array $allowedLocs = null, ?array $placeTypes = null): array
     {
         if ($allowedLocs !== null && $allowedLocs === []) {
+            return [];
+        }
+        if (self::normalizePlaceTypes($placeTypes) === []) {
             return [];
         }
         try {
             // ملاحظات القاعة نفسها (c.notes) واسم النوع المرتبط: بدونهما
             // التصدير يفقد ملاحظات القاعة وربط العنصر بنوعه عند إعادة الاستيراد
+            [$typeCondition, $params] = $this->placeTypeCondition($placeTypes);
             $sql = "SELECT c.id AS classroom_id, c.campus, c.building, c.name AS classroom_name,
-                           c.capacity, c.location_id, c.notes AS classroom_notes,
+                           c.capacity, c.place_type, c.location_id, c.notes AS classroom_notes,
                            ds.name AS spec_name, i.*
                     FROM classrooms c
                     LEFT JOIN classroom_items i ON i.classroom_id = c.id
-                    LEFT JOIN device_specs ds ON ds.id = i.spec_id";
-            $params = [];
+                    LEFT JOIN device_specs ds ON ds.id = i.spec_id
+                    WHERE " . $typeCondition;
             if ($allowedLocs !== null) {
                 $placeholders = [];
                 foreach (array_values(array_unique(array_map('intval', $allowedLocs))) as $i => $lid) {
                     $placeholders[] = ':loc_' . $i;
                     $params[':loc_' . $i] = $lid;
                 }
-                $sql .= " WHERE c.location_id IN (" . implode(',', $placeholders) . ")";
+                $sql .= " AND c.location_id IN (" . implode(',', $placeholders) . ")";
             }
             $sql .= " ORDER BY c.campus ASC, c.building ASC, c.name ASC, i.id ASC";
             try {

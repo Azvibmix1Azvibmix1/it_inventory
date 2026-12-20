@@ -16,6 +16,7 @@ $typeOptions = is_array($data['type_options'] ?? null) ? $data['type_options'] :
 $openCampus = trim((string)($data['open_campus'] ?? ''));
 $canLabs = !empty($data['can_labs']);
 $canClassrooms = !empty($data['can_classrooms']);
+$canPlaces = !empty($data['can_places']);
 $canAssets = !empty($data['can_assets']);
 $campuses = is_array($map['campuses'] ?? null) ? $map['campuses'] : [];
 $netTotal = max(0, (int)($map['net_total'] ?? 0));
@@ -24,18 +25,21 @@ $oldClass = function (int $pct): string {
   if ($pct >= 20) return 'is-old-mid';
   return 'is-old-low';
 };
-$placeSquare = function (array $place, string $kind, string $campusKey, int $idx) use ($oldClass, $canLabs, $canClassrooms) {
+$placeSquare = function (array $place, string $kind, string $campusKey, int $idx) use ($oldClass, $canLabs, $canClassrooms, $canPlaces) {
   $panelId = 'vmap-place-' . $kind . '-' . $idx;
-  $icon = $kind === 'lab' ? 'bi-pc-display' : 'bi-door-open';
+  $isPlace = in_array($kind, ['warehouse', 'office'], true);
+  $icon = $kind === 'lab' ? 'bi-pc-display' : ($kind === 'office' ? 'bi-briefcase' : ($kind === 'warehouse' ? 'bi-box-seam' : 'bi-door-open'));
   $href = $kind === 'lab'
     ? url('labs/show', ['id' => '']) . (int)$place['id']
-    : url('classrooms/show', ['id' => '']) . (int)$place['id'];
-  $canOpen = $kind === 'lab' ? $canLabs : $canClassrooms;
+    : ($isPlace ? url('places/show', ['id' => '']) . (int)$place['id']
+       : url('classrooms/show', ['id' => '']) . (int)$place['id']);
+  $canOpen = $kind === 'lab' ? $canLabs : ($isPlace ? $canPlaces : $canClassrooms);
+  $kindLabel = $kind === 'lab' ? t('dist_kind_lab') : ($isPlace ? t('places_type_' . $kind) : t('dist_kind_classroom'));
   ?>
   <div class="vmap-place-wrap">
     <button type="button" class="vmap-square vmap-place <?= $oldClass((int)$place['old_pct']) ?>"
             data-vmap-place="<?= h($panelId) ?>" aria-expanded="false" aria-controls="<?= h($panelId) ?>">
-      <span class="vmap-square-kind"><i class="bi <?= $icon ?> ms-1"></i><?= t($kind === 'lab' ? 'dist_kind_lab' : 'dist_kind_classroom') ?></span>
+      <span class="vmap-square-kind"><i class="bi <?= $icon ?> ms-1"></i><?= h($kindLabel) ?></span>
       <span class="vmap-square-name"><?= h($place['name'] !== '' ? $place['name'] : '—') ?></span>
       <?php if (($place['building'] ?? '') !== ''): ?>
         <span class="vmap-square-sub"><?= h($place['building']) ?></span>
@@ -137,17 +141,18 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
     </summary>
     <div class="cardx-body pt-0 small">
       <?php
-        $countLabs = 0; $countRooms = 0; $countAssets = 0;
+        $countLabs = 0; $countRooms = 0; $countPlaces = 0; $countAssets = 0;
         foreach ($campuses as $c) {
           $countLabs += (int)($c['labs'] ?? 0);
           $countRooms += (int)($c['classrooms'] ?? 0);
+          $countPlaces += (int)($c['places'] ?? 0);
           $countAssets += (int)($c['assets'] ?? 0);
         }
         $deductTotal = (int)($map['deduct_total'] ?? 0);
       ?>
       <ul class="mb-1">
         <li><?= t('vmap_count_total_line', ['net' => $netTotal]) ?></li>
-        <li><?= t('vmap_count_from_line', ['labs' => $countLabs, 'classrooms' => $countRooms, 'assets' => $countAssets]) ?></li>
+        <li><?= t('vmap_count_from_line', ['labs' => $countLabs, 'classrooms' => $countRooms, 'places' => $countPlaces, 'assets' => $countAssets]) ?></li>
         <li><?= $deductTotal > 0
           ? t('vmap_count_dup', ['deduct' => $deductTotal, 'net' => $netTotal])
           : t('vmap_count_no_dup', ['net' => $netTotal]) ?></li>
@@ -159,7 +164,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
         <li>
           <bdi class="serial-bidi fw-bold" dir="ltr"><?= h($dup['serial']) ?></bdi> —
           <?php foreach ($dup['sources'] as $si => $src): ?>
-            <?= $si > 0 ? ' + ' : '' ?><?= t($src['kind'] === 'asset' ? 'dist_kind_asset' : 'dist_kind_classroom') ?>: <?= !empty($src['visible']) ? h($src['label']) : t('vmap_dup_hidden_place') ?><?= !empty($src['visible']) && trim((string)($src['campus'] ?? '')) !== '' ? ' (' . h($src['campus']) . ')' : '' ?>
+            <?= $si > 0 ? ' + ' : '' ?><?= t(($src['kind'] ?? '') === 'asset' ? 'dist_kind_asset' : ((($src['kind'] ?? '') === 'place') ? 'dist_in_places' : 'dist_kind_classroom')) ?>: <?= !empty($src['visible']) ? h($src['label']) : t('vmap_dup_hidden_place') ?><?= !empty($src['visible']) && trim((string)($src['campus'] ?? '')) !== '' ? ' (' . h($src['campus']) . ')' : '' ?>
           <?php endforeach; ?>
           (<?= t('vmap_dup_extra', ['count' => (int)$dup['extra']]) ?>)
         </li>
@@ -189,6 +194,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
   <div class="dist-legend mb-2 no-print">
     <span><span class="dist-dot dist-seg-labs"></span><?= t('dist_in_labs') ?></span>
     <span><span class="dist-dot dist-seg-classrooms"></span><?= t('dist_in_classrooms') ?></span>
+    <span><span class="dist-dot dist-seg-places"></span><?= t('dist_in_places') ?></span>
     <span><span class="dist-dot dist-seg-assets"></span><?= t('dist_in_assets') ?></span>
     <span class="td-muted"><?= t('vmap_old_legend') ?></span>
   </div>
@@ -217,11 +223,13 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <span class="vmap-square-break">
         <span><span class="dist-dot dist-seg-labs"></span><?= t('specs_usage_labs_short') ?> <?= (int)$campus['labs'] ?></span>
         <span><span class="dist-dot dist-seg-classrooms"></span><?= t('specs_usage_classrooms_short') ?> <?= (int)$campus['classrooms'] ?></span>
+        <span><span class="dist-dot dist-seg-places"></span><?= t('specs_usage_places_short') ?> <?= (int)($campus['places'] ?? 0) ?></span>
         <span><span class="dist-dot dist-seg-assets"></span><?= t('specs_usage_custody_short') ?> <?= (int)$campus['assets'] ?></span>
       </span>
       <span class="vmap-square-sub">
         <?= count($campus['lab_place_ids'] ?? $campus['lab_places']) ?> <?= t('dist_labs_places') ?> ·
         <?= count($campus['room_place_ids'] ?? $campus['room_places']) ?> <?= t('dist_rooms_places') ?> ·
+        <?= count($campus['place_place_ids'] ?? ($campus['place_places'] ?? [])) ?> <?= t('dist_places_places') ?> ·
         <?= (int)$campus['types_count'] ?> <?= t('dist_types_count') ?>
       </span>
       <span class="vmap-old-badge"><?= t('vmap_old_pct', ['pct' => (int)$campus['old_pct']]) ?></span>
@@ -271,6 +279,17 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       <div class="td-muted small mt-2"><i class="bi bi-eye-slash ms-1"></i><?= h(t('specs_hidden_details', ['count' => (int)$campus['classrooms']])) ?> (<?= t('specs_usage_classrooms_short') ?>)</div>
       <?php endif; ?>
 
+      <?php if (!empty($campus['place_places'])): ?>
+      <div class="fw-bold small mt-3 mb-1"><i class="bi bi-box-seam ms-1"></i><?= t('specs_usage_places_title') ?></div>
+      <div class="vmap-grid vmap-grid-places">
+        <?php foreach ($campus['place_places'] as $pi => $place): ?>
+          <?php $placeSquare($place, in_array((string)($place['place_type'] ?? ''), ['warehouse', 'office'], true) ? (string)$place['place_type'] : 'warehouse', (string)$campus['key'], $ci * 10000 + 7000 + $pi); ?>
+        <?php endforeach; ?>
+      </div>
+      <?php elseif ((int)($campus['places'] ?? 0) > 0): ?>
+      <div class="td-muted small mt-2"><i class="bi bi-eye-slash ms-1"></i><?= h(t('specs_hidden_details', ['count' => (int)$campus['places']])) ?> (<?= t('specs_usage_places_short') ?>)</div>
+      <?php endif; ?>
+
       <?php if ((int)$campus['assets'] > 0 || !empty($campus['asset_rows'])): ?>
       <div class="fw-bold small mt-3 mb-1"><i class="bi bi-person-badge ms-1"></i><?= t('specs_usage_individual') ?></div>
       <div class="vmap-grid vmap-grid-places">
@@ -311,7 +330,7 @@ $placeSquare = function (array $place, string $kind, string $campusKey, int $idx
       </div>
       <?php endif; ?>
 
-      <?php if (empty($campus['lab_places']) && empty($campus['room_places']) && (int)$campus['assets'] === 0): ?>
+      <?php if (empty($campus['lab_places']) && empty($campus['room_places']) && empty($campus['place_places']) && (int)$campus['assets'] === 0): ?>
         <div class="td-muted small py-2"><?= t('vmap_no_places') ?></div>
       <?php endif; ?>
     </div>

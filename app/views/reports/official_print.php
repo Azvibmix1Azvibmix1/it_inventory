@@ -67,6 +67,24 @@ if (is_array($selectedClassrooms)) {
         ];
     }
 }
+// لقطة المستودعات والمكاتب المختارة مجمعة بالمقر
+$selectedPlaces = $field('selected_warehouses_offices_list', []);
+$placesByCampus = [];
+if (is_array($selectedPlaces)) {
+    foreach ($selectedPlaces as $snapshotPlace) {
+        $snapshotPlace = (array)$snapshotPlace;
+        $placeName = trim((string)($snapshotPlace['name'] ?? ''));
+        $placeType = (string)($snapshotPlace['place_type'] ?? $snapshotPlace['type'] ?? '');
+        if ($placeName === '' || !in_array($placeType, ['warehouse', 'office'], true)) {
+            continue;
+        }
+        $placeBuilding = trim((string)($snapshotPlace['building'] ?? ''));
+        $placeLabel = $placeType === 'office' ? 'مكتب' : 'مستودع';
+        $placesByCampus[trim((string)($snapshotPlace['campus'] ?? ''))][] = [
+            'name' => ($placeBuilding !== '' ? $placeBuilding . ' - ' : '') . $placeName . ' (' . $placeLabel . ')',
+        ];
+    }
+}
 // تفاصيل العمل نص حر (عمود labs؛ بالتقارير القديمة كان يحمل المعامل/التفاصيل معاً)
 $workDetails = trim((string)$field('labs'));
 
@@ -226,6 +244,22 @@ if ($dateFrom !== '' && $dateTo !== '') {
         <ul>
           <?php foreach ($campusRooms as $room): ?>
             <li><?= h($room['name']) ?><?php if ($room['capacity'] > 0): ?> (السعة <?= (int)$room['capacity'] ?> طالب)<?php endif; ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!empty($placesByCampus)): ?>
+    <div class="scope">
+      <div class="scope-title">المستودعات والمكاتب المشمولة:</div>
+      <?php foreach ($placesByCampus as $campusName => $campusPlaces): ?>
+        <?php if ($campusName !== ''): ?>
+          <div class="campus-name"><?= h($campusName) ?>:</div>
+        <?php endif; ?>
+        <ul>
+          <?php foreach ($campusPlaces as $place): ?>
+            <li><?= h($place['name']) ?></li>
           <?php endforeach; ?>
         </ul>
       <?php endforeach; ?>

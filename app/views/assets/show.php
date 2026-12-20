@@ -251,6 +251,8 @@ $bm = trim($brand . ' ' . $model);
 
           <div class="td-muted small mb-3"><?= t('assets_qr_hint') ?></div>
 
+          <?= localQrWarningHtml($viewUrl, 'w-100') ?>
+
           <div class="d-grid gap-2 w-100 no-print">
             <a class="btn btn-primary btn-soft" href="<?= h($qrImg) ?>" target="_blank" rel="noopener">
               <i class="bi bi-box-arrow-up-left ms-1"></i> <?= t('assets_qr_open') ?>

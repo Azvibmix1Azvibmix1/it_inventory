@@ -12,7 +12,7 @@ class DashboardController extends Controller
 {
   private $uid = 0;
   private $role = 'user';
-  private $section = null; // classrooms | labs | null (عزل القسم)
+  private $section = null; // classrooms | labs | warehouses_offices | null
   private $perms = [];
   private $roomModel = null;
   private $allowedLocsCache;
@@ -134,6 +134,9 @@ class DashboardController extends Controller
     if ($this->section === 'labs') {
       return 'labs';
     }
+    if ($this->section === 'warehouses_offices') {
+      return 'warehouses_offices';
+    }
     // إدارة عامة: عنده مستخدمون أو إعدادات (مشرف/مدير/مدقق)
     if ($this->can('users.view') || $this->can('settings.view')) {
       return 'overview';
@@ -162,6 +165,10 @@ class DashboardController extends Controller
     if ($this->can('labs.view') && !$this->can('classrooms.view')) {
       return 'labs';
     }
+    if ($this->can('warehouses_offices.view') && !$this->can('labs.view')
+        && !$this->can('classrooms.view')) {
+      return 'warehouses_offices';
+    }
     // محاضر/دكتور: بلاغات + عرض معامل وقاعات، بدون تعديل/أصول/تقارير
     if ($this->can('tickets.view') && $this->can('tickets.create')
         && $this->can('labs.view') && $this->can('classrooms.view')
@@ -183,8 +190,8 @@ class DashboardController extends Controller
       'all' => [], 'open' => 0, 'overdue' => 0, 'unassigned' => 0,
       'my_open' => 0, 'my_overdue' => 0, 'my_closed' => 0,
       'qr_open' => 0, 'qr_unassigned' => 0,
-      'overdue_classroom' => 0, 'overdue_lab' => 0,
-      'classroom_open' => 0, 'lab_open' => 0, 'high_open' => 0,
+      'overdue_classroom' => 0, 'overdue_lab' => 0, 'overdue_wo' => 0,
+      'classroom_open' => 0, 'lab_open' => 0, 'wo_open' => 0, 'high_open' => 0,
       'followup' => 0,
       'followup_days' => function_exists('followupAlertDays') ? followupAlertDays() : 3,
     ];
@@ -273,11 +280,15 @@ class DashboardController extends Controller
       }
       $sections = function_exists('departmentTicketSections')
         ? departmentTicketSections($ticket) : [];
-      if (in_array('classrooms', $sections, true) || $isQr) {
+      // بلاغ QR مستودع/مكتب مو بلاغ قاعة: القسم من الأماكن نفسها
+      if (in_array('classrooms', $sections, true)) {
         $stats['classroom_open']++;
       }
       if (in_array('labs', $sections, true)) {
         $stats['lab_open']++;
+      }
+      if (in_array('warehouses_offices', $sections, true)) {
+        $stats['wo_open']++;
       }
     }
     $stats['all'] = $tickets;
@@ -294,6 +305,8 @@ class DashboardController extends Controller
           ['urgent' => 'overdue', 'place_type' => 'classroom']);
         $stats['overdue_lab'] = $model->countSearchAll(
           ['urgent' => 'overdue', 'place_type' => 'lab']);
+        $stats['overdue_wo'] = $model->countSearchAll(
+          ['urgent' => 'overdue', 'place_type' => 'warehouses_offices']);
         $stats['qr_unassigned'] = $model->countSearchAll(
           ['urgent' => 'unassigned', 'source' => 'qr']);
         if (method_exists($model, 'countFollowupTickets')) {
@@ -347,6 +360,45 @@ class DashboardController extends Controller
     $stats['readiness'] = class_exists('Classroom')
       ? Classroom::readiness($working, $items)
       : ($items > 0 ? (int)round($working * 100 / $items) : 0);
+    return $stats;
+  }
+
+  /** مستودعات ومكاتب: عدّ منفصل عن القاعات، بدون جاهزية قاعة */
+  private function placeStats(): ?array
+  {
+    if (!$this->can('warehouses_offices.view')) {
+      return null;
+    }
+    $this->roomModel = $this->roomModel ?: $this->loadModel('Classroom');
+    if (!$this->roomModel || !method_exists($this->roomModel, 'getAll')
+        || !class_exists('Classroom')) {
+      return null;
+    }
+    try {
+      $rooms = $this->roomModel->getAll('', '', $this->classroomAllowedLocs(),
+        Classroom::WAREHOUSE_OFFICE_TYPES);
+    } catch (Throwable $e) {
+      error_log('[DashboardController::placeStats] ' . $e->getMessage());
+      return null;
+    }
+    $stats = ['places' => 0, 'warehouses' => 0, 'offices' => 0,
+      'attention' => 0, 'maintenance' => 0, 'missing' => 0, 'damaged' => 0];
+    foreach ((array)$rooms as $room) {
+      $stats['places']++;
+      if (Classroom::normalizePlaceType((string)($room->place_type ?? '')) === 'office') {
+        $stats['offices']++;
+      } else {
+        $stats['warehouses']++;
+      }
+      $bad = (int)($room->maintenance_items ?? 0)
+        + (int)($room->missing_items ?? 0) + (int)($room->damaged_items ?? 0);
+      $stats['maintenance'] += (int)($room->maintenance_items ?? 0);
+      $stats['missing'] += (int)($room->missing_items ?? 0);
+      $stats['damaged'] += (int)($room->damaged_items ?? 0);
+      if ($bad > 0) {
+        $stats['attention']++;
+      }
+    }
     return $stats;
   }
 
@@ -418,10 +470,11 @@ class DashboardController extends Controller
    */
   private function tourStats(bool $onlyMine = false): ?array
   {
-    if (!$this->can('labs.view') && !$this->can('classrooms.view')) {
+    if (!$this->can('labs.view') && !$this->can('classrooms.view')
+        && !$this->can('warehouses_offices.view')) {
       return null;
     }
-    if ($this->can('classrooms.view') && !$this->roomModel) {
+    if (($this->can('classrooms.view') || $this->can('warehouses_offices.view')) && !$this->roomModel) {
       $this->roomModel = $this->loadModel('Classroom');
     }
     $model = $this->loadModel('InspectionTour');
@@ -439,18 +492,24 @@ class DashboardController extends Controller
       'last_date' => '', 'last_status' => '', 'last_completed' => ''];
     foreach ((array)$tours as $tour) {
       $type = (string)($tour->place_type ?? 'classroom');
-      // عزل القسم: مسؤول القاعات ما يشوف جولات المعامل والعكس
-      if ($this->section === 'classrooms' && $type === 'lab') {
+      // عزل القسم: كل مسؤول يشوف جولات قسمه بس (both = قاعات+معامل)
+      if ($this->section === 'classrooms' && !in_array($type, ['classroom', 'both'], true)) {
         continue;
       }
-      if ($this->section === 'labs' && $type === 'classroom') {
+      if ($this->section === 'labs' && !in_array($type, ['lab', 'both'], true)) {
         continue;
       }
-      $labVisible = $this->can('labs.view') && $type !== 'classroom';
-      $roomVisible = $this->can('classrooms.view') && $type !== 'lab'
-        && ($this->campusInScope((string)($tour->campus ?? ''))
-            || (int)($tour->supervisor_id ?? 0) === $this->uid);
-      if (!$labVisible && !$roomVisible) {
+      if ($this->section === 'warehouses_offices' && $type !== 'warehouses_offices') {
+        continue;
+      }
+      $inScope = $this->campusInScope((string)($tour->campus ?? ''))
+        || (int)($tour->supervisor_id ?? 0) === $this->uid;
+      $labVisible = $this->can('labs.view') && in_array($type, ['lab', 'both'], true);
+      $roomVisible = $this->can('classrooms.view')
+        && in_array($type, ['classroom', 'both'], true) && $inScope;
+      $placeVisible = $this->can('warehouses_offices.view')
+        && $type === 'warehouses_offices' && $inScope;
+      if (!$labVisible && !$roomVisible && !$placeVisible) {
         continue;
       }
       $mine = (int)($tour->supervisor_id ?? 0) === $this->uid;
@@ -599,7 +658,8 @@ class DashboardController extends Controller
    */
   private function todayBookings(): ?array
   {
-    if (!$this->can('labs.view') && !$this->can('classrooms.view')) {
+    if (!$this->can('labs.view') && !$this->can('classrooms.view')
+        && !$this->can('warehouses_offices.view')) {
       return null;
     }
     $model = $this->loadModel('Booking');
@@ -617,7 +677,7 @@ class DashboardController extends Controller
       return null;
     }
     // الأماكن المرئية داخل النطاق، بنفس قوائم صفحتي المعامل والقاعات
-    $visible = ['lab' => null, 'classroom' => null];
+    $visible = ['lab' => null, 'classroom' => null, 'office' => null]; // المستودع ما ينحجز
     try {
       if ($this->can('labs.view')) {
         $labModel = $this->loadModel('Lab');
@@ -631,14 +691,22 @@ class DashboardController extends Controller
           }
         }
       }
-      if ($this->can('classrooms.view')) {
+      if ($this->can('classrooms.view') || $this->can('warehouses_offices.view')) {
         if (!$this->roomModel) {
           $this->roomModel = $this->loadModel('Classroom');
         }
-        $visible['classroom'] = [];
-        if ($this->roomModel) {
-          foreach ($this->roomModel->getAll('', '', $this->classroomAllowedLocs()) as $room) {
-            $visible['classroom'][(int)$room->id] = true;
+        if ($this->roomModel && class_exists('Classroom')) {
+          if ($this->can('classrooms.view')) {
+            $visible['classroom'] = [];
+            foreach ($this->roomModel->getAll('', '', $this->classroomAllowedLocs()) as $room) {
+              $visible['classroom'][(int)$room->id] = true;
+            }
+          }
+          if ($this->can('warehouses_offices.view')) {
+            $visible['office'] = [];
+            foreach ($this->roomModel->getAll('', '', $this->classroomAllowedLocs(), ['office']) as $room) {
+              $visible['office'][(int)$room->id] = true;
+            }
           }
         }
       }
@@ -660,6 +728,9 @@ class DashboardController extends Controller
         continue;
       }
       if ($this->section === 'labs' && $type !== 'lab') {
+        continue;
+      }
+      if ($this->section === 'warehouses_offices' && $type !== 'office') {
         continue;
       }
       if (!isset($visible[$type][(int)($booking->place_id ?? 0)])) {
@@ -737,9 +808,11 @@ class DashboardController extends Controller
     $needLabs = in_array($profile, ['overview', 'labs', 'generic'], true);
     $needAssets = in_array($profile, ['overview', 'store', 'my', 'generic', 'technician'], true);
     $needParts = in_array($profile, ['overview', 'store', 'generic'], true);
-    $needTours = in_array($profile, ['overview', 'classrooms', 'labs', 'technician'], true);
+    $needTours = in_array($profile, ['overview', 'classrooms', 'labs', 'warehouses_offices', 'technician'], true);
+    $needPlaces = in_array($profile, ['overview', 'warehouses_offices', 'generic'], true);
 
     $rooms = $needRooms ? $this->classroomStats() : null;
+    $places = $needPlaces ? $this->placeStats() : null;
     $labs = $needLabs ? $this->labStats() : null;
     $assets = $needAssets ? $this->assetStats() : null;
     $parts = $needParts ? $this->partStats() : null;
@@ -789,6 +862,11 @@ class DashboardController extends Controller
         $kpis[] = $this->kpi('dash_kpi_classrooms', $rooms['rooms'], 'bi-door-open', 'success',
           $u('classrooms/index'), 'dash_sub_readiness', ['percent' => $rooms['readiness']]);
       }
+      if ($places !== null) {
+        $kpis[] = $this->kpi('dash_kpi_places', $places['places'], 'bi-box-seam', 'primary',
+          $u('places/index'), 'dash_sub_places_counts',
+          ['warehouses' => $places['warehouses'], 'offices' => $places['offices']]);
+      }
       if ($assets !== null) {
         $kpis[] = $this->kpi('dash_total_assets', $assets['total'], 'bi-pc-display', 'primary',
           $u('assets/index'), 'dash_sub_in_custody', ['count' => $assets['assigned']]);
@@ -833,7 +911,7 @@ class DashboardController extends Controller
       if ($this->can('labs.create')) {
         $actions[] = $this->action('labs_add', 'bi-easel2', $u('labs/index', ['add' => '1']));
       }
-      if ($this->can('labs.edit') || $this->can('classrooms.edit')) {
+      if ($this->can('labs.edit') || $this->can('classrooms.edit') || $this->can('warehouses_offices.edit')) {
         $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
       }
       if ($this->can('reports.create')) {
@@ -851,6 +929,46 @@ class DashboardController extends Controller
       }
       if ($this->can('classrooms.view')) {
         $actions[] = $this->action('dash_kpi_classrooms', 'bi-door-open', $u('classrooms/index'));
+      }
+      if ($this->can('warehouses_offices.view')) {
+        $actions[] = $this->action('dash_kpi_places', 'bi-box-seam', $u('places/index'));
+      }
+    } elseif ($profile === 'warehouses_offices') {
+      if ($places !== null) {
+        $kpis[] = $this->kpi('dash_kpi_places', $places['places'], 'bi-box-seam', 'primary',
+          $u('places/index'), 'dash_sub_places_counts',
+          ['warehouses' => $places['warehouses'], 'offices' => $places['offices']]);
+        $kpis[] = $this->kpi('dash_kpi_places_attention', $places['attention'], 'bi-tools',
+          $places['attention'] > 0 ? 'danger' : 'success', $u('places/index'),
+          'dash_sub_room_items', ['maintenance' => $places['maintenance'] + $places['damaged'],
+            'missing' => $places['missing']]);
+      }
+      if ($this->can('tickets.view')) {
+        $kpis[] = $this->kpi('dash_kpi_wo_tickets', $tickets['wo_open'],
+          'bi-ticket-perforated', 'danger', $u('tickets/index', ['place_type' => 'warehouses_offices']),
+          'dash_sub_overdue', ['count' => $tickets['overdue_wo']]);
+      }
+      $overdueAlert($tickets['overdue_wo'], $u('tickets/index', ['urgent' => 'overdue', 'place_type' => 'warehouses_offices']));
+      if ($places !== null && $places['attention'] > 0) {
+        $alerts[] = $this->alert('warning', 'bi-box-seam', 'dash_alert_places_attention',
+          ['count' => $places['attention']], $u('places/index'));
+      }
+      $tourAlerts();
+      if ($this->can('warehouses_offices.create')) {
+        $actions[] = $this->action('places_add', 'bi-plus-lg', $u('places/index', ['add' => '1']), true);
+      }
+      if ($this->can('warehouses_offices.edit')) {
+        $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', $u('inspections/index'));
+      }
+      if ($this->can('tickets.view')) {
+        $actions[] = $this->action('dash_action_wo_tickets', 'bi-ticket-perforated',
+          $u('tickets/index', ['place_type' => 'warehouses_offices']));
+      }
+      if ($this->can('warehouses_offices.view')) {
+        $actions[] = $this->action('places_qr_stickers', 'bi-qr-code', $u('places/qr_stickers'));
+      }
+      if ($this->can('reports.create')) {
+        $actions[] = $this->action('dash_action_official_report', 'bi-file-earmark-text', $u('reports/official_form'));
       }
     } elseif ($profile === 'classrooms') {
       if ($rooms !== null) {
@@ -1058,6 +1176,11 @@ class DashboardController extends Controller
         $kpis[] = $this->kpi('dash_kpi_classrooms', $rooms['rooms'], 'bi-door-open', 'success',
           $u('classrooms/index'), 'dash_sub_readiness', ['percent' => $rooms['readiness']]);
       }
+      if ($places !== null) {
+        $kpis[] = $this->kpi('dash_kpi_places', $places['places'], 'bi-box-seam', 'primary',
+          $u('places/index'), 'dash_sub_places_counts',
+          ['warehouses' => $places['warehouses'], 'offices' => $places['offices']]);
+      }
       if ($parts !== null) {
         $kpis[] = $this->kpi('dash_kpi_low_stock', $parts['low'], 'bi-exclamation-triangle',
           $parts['low'] > 0 ? 'warning' : 'success',
@@ -1081,6 +1204,9 @@ class DashboardController extends Controller
       }
       if ($this->can('classrooms.view')) {
         $actions[] = $this->action('dash_kpi_classrooms', 'bi-door-open', $u('classrooms/index'));
+      }
+      if ($this->can('warehouses_offices.view')) {
+        $actions[] = $this->action('dash_kpi_places', 'bi-box-seam', $u('places/index'));
       }
       if ($this->can('spare_parts.view')) {
         $actions[] = $this->action('nav.spare_parts', 'bi-tools', $u('spareParts/index'));
@@ -1124,6 +1250,9 @@ class DashboardController extends Controller
       } elseif ($profile === 'classrooms') {
         $listTitle = 'dash_list_classroom_tickets';
         $listTickets = $open;
+      } elseif ($profile === 'warehouses_offices') {
+        $listTitle = 'dash_list_wo_tickets';
+        $listTickets = $open;
       } elseif ($profile === 'labs') {
         $listTitle = 'dash_list_lab_tickets';
         $listTickets = $open;
@@ -1141,7 +1270,7 @@ class DashboardController extends Controller
     if (in_array($profile, ['overview', 'store', 'generic'], true)
         && $assets !== null && $assets['total'] > 0) {
       $side = ['type' => 'chart'];
-    } elseif (in_array($profile, ['classrooms', 'labs', 'technician'], true)
+    } elseif (in_array($profile, ['classrooms', 'labs', 'warehouses_offices', 'technician'], true)
         && $tours !== null) {
       $side = ['type' => 'tours', 'tours' => $tours];
     } elseif ($profile === 'my' && $assets !== null) {

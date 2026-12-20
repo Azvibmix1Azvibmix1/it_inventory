@@ -3145,9 +3145,11 @@ body.theme-dark .official-wizard-step.is-active { background: rgba(13, 110, 253,
 .dist-seg-labs { background: #2563eb; }
 .dist-seg-classrooms { background: #059669; }
 .dist-seg-assets { background: #d97706; }
+.dist-seg-places { background: #7c3aed; }
 [data-theme="dark"] .dist-seg-labs, body.theme-dark .dist-seg-labs { background: #60a5fa; }
 [data-theme="dark"] .dist-seg-classrooms, body.theme-dark .dist-seg-classrooms { background: #34d399; }
 [data-theme="dark"] .dist-seg-assets, body.theme-dark .dist-seg-assets { background: #fbbf24; }
+[data-theme="dark"] .dist-seg-places, body.theme-dark .dist-seg-places { background: #a78bfa; }
 .dist-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .85rem; }
 .dist-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; vertical-align: baseline; }
 .dist-campus-row { display: grid; grid-template-columns: minmax(120px, 220px) 1fr auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--border); }

@@ -8,9 +8,10 @@ foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary'] as 
 }
 
 /**
- * حجز المعامل والقاعات بالساعة.
+ * حجز المعامل والقاعات والمكاتب بالساعة (المستودعات ما تنحجز).
  * العرض بصلاحية عرض النوع، والإنشاء/الإدارة بصلاحية تعديل النوع نفسه:
- * مسؤول المعامل يشوف ويحجز المعامل بس، ومسؤول القاعات القاعات بس.
+ * مسؤول المعامل يشوف ويحجز المعامل بس، ومسؤول القاعات القاعات بس،
+ * ومسؤول المستودعات والمكاتب المكاتب بس.
  * المحاضر/الدكتور استثناء: يحجز بعرض النوع، ويشوف ويدير حجوزاته بس.
  * نطاق المواقع نفس نطاق صفحتي المعامل والقاعات.
  */
@@ -28,7 +29,8 @@ class BookingsController extends Controller
         if (function_exists('requireLogin')) {
             requireLogin();
         }
-        if (!$this->canViewType('lab') && !$this->canViewType('classroom')) {
+        if (!$this->canViewType('lab') && !$this->canViewType('classroom')
+            && !$this->canViewType('office')) {
             flash('access_denied', t('bookings_no_permission'), 'alert alert-danger');
             redirect(url('dashboard/index'));
         }
@@ -52,16 +54,26 @@ class BookingsController extends Controller
 
     // ---------- الصلاحيات ----------
 
+    private function permForType(string $placeType, string $action): string
+    {
+        return match ($placeType) {
+            'lab' => 'labs.' . $action,
+            'office' => 'warehouses_offices.' . $action,
+            default => 'classrooms.' . $action,
+        };
+    }
+
     private function canViewType(string $placeType): bool
     {
-        return function_exists('can')
-            && can($placeType === 'lab' ? 'labs.view' : 'classrooms.view');
+        // المستودع ما ينحجز ولا يظهر هنا أبداً
+        return $placeType !== 'warehouse' && function_exists('can')
+            && can($this->permForType($placeType, 'view'));
     }
 
     private function canEditType(string $placeType): bool
     {
-        return function_exists('can')
-            && can($placeType === 'lab' ? 'labs.edit' : 'classrooms.edit');
+        return $placeType !== 'warehouse' && function_exists('can')
+            && can($this->permForType($placeType, 'edit'));
     }
 
     private function isLecturer(): bool
@@ -103,7 +115,7 @@ class BookingsController extends Controller
             return true;
         }
         if (function_exists('departmentScopeSection')
-            && departmentScopeSection() === 'classrooms') {
+            && in_array(departmentScopeSection(), ['classrooms', 'warehouses_offices'], true)) {
             return true;
         }
         $role = function_exists('normalizedUserRole')
@@ -111,7 +123,7 @@ class BookingsController extends Controller
             : (function_exists('currentRole')
                 ? currentRole()
                 : mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))));
-        return mb_strtolower(trim((string)$role)) === 'classrooms_manager';
+        return in_array(mb_strtolower(trim((string)$role)), ['classrooms_manager', 'warehouses_offices_manager'], true);
     }
 
     private function currentUserId(): int
@@ -194,14 +206,17 @@ class BookingsController extends Controller
             return $this->allowedLocsCache = [];
         }
         $extra = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+        $extraOffice = $this->roomModel->classroomLocationIdsForBuildingScope(
+            $scope['location_ids'] ?? [], ['office']);
         return $this->allowedLocsCache = array_values(array_unique(
-            array_merge(array_map('intval', $allowed), array_map('intval', (array)$extra))
+            array_merge(array_map('intval', $allowed), array_map('intval', (array)$extra),
+                array_map('intval', (array)$extraOffice))
         ));
     }
 
     /**
      * الأماكن اللي يقدر المستخدم يشوفها، مجمعة بالمقر:
-     * ['lab' => [campus => [place,...]], 'classroom' => [...]]
+     * ['lab' => [campus => [place,...]], 'classroom' => [...], 'office' => [...]]
      * كل place: type/id/name/campus/building
      */
     private function visiblePlaces(): array
@@ -209,7 +224,7 @@ class BookingsController extends Controller
         if ($this->placesCache !== null) {
             return $this->placesCache;
         }
-        $places = ['lab' => [], 'classroom' => []];
+        $places = ['lab' => [], 'classroom' => [], 'office' => []];
         try {
             if ($this->canViewType('lab')) {
                 $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
@@ -241,6 +256,22 @@ class BookingsController extends Controller
             }
         } catch (Throwable $e) {
             error_log('[BookingsController::visiblePlaces classrooms] ' . $e->getMessage());
+        }
+        try {
+            // المكاتب بس تنحجز من وحدة المستودعات والمكاتب، المستودعات لا
+            if ($this->canViewType('office')) {
+                foreach ($this->roomModel->getAll('', '', $this->classroomAllowedLocs(),
+                    ['office']) as $office) {
+                    $campus = trim((string)($office->campus ?? ''));
+                    $places['office'][$campus][] = [
+                        'type' => 'office', 'id' => (int)$office->id,
+                        'name' => (string)$office->name, 'campus' => $campus,
+                        'building' => trim((string)($office->building ?? '')),
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::visiblePlaces offices] ' . $e->getMessage());
         }
         return $this->placesCache = $places;
     }
@@ -281,6 +312,14 @@ class BookingsController extends Controller
             $exists = $type === 'lab'
                 ? $this->labModel->getById((int)$booking->place_id)
                 : $this->roomModel->getById((int)$booking->place_id);
+            if ($exists && $type === 'office'
+                && (string)($exists->place_type ?? 'classroom') !== 'office') {
+                $exists = null; // تحوّل لمستودع/قاعة: ما عاد مكتباً قابلاً للحجز
+            }
+            if ($exists && $type === 'classroom'
+                && (string)($exists->place_type ?? 'classroom') !== 'classroom') {
+                $exists = null;
+            }
         } catch (Throwable $e) {
             $exists = null;
         }
@@ -369,7 +408,7 @@ class BookingsController extends Controller
         $placeValue = trim((string)($_POST['place'] ?? ''));
         $type = '';
         $placeId = 0;
-        if (preg_match('/^(lab|classroom):(\d+)$/', $placeValue, $m)) {
+        if (preg_match('/^(lab|classroom|office):(\d+)$/', $placeValue, $m)) {
             $type = $m[1];
             $placeId = (int)$m[2];
         }
@@ -541,7 +580,7 @@ class BookingsController extends Controller
         ];
         $placeType = '';
         $placeId = 0;
-        if (preg_match('/^(lab|classroom):(\d+)$/', $filters['place'], $m)) {
+        if (preg_match('/^(lab|classroom|office):(\d+)$/', $filters['place'], $m)) {
             $placeType = $m[1];
             $placeId = (int)$m[2];
         }
@@ -621,6 +660,7 @@ class BookingsController extends Controller
             'campuses'        => $campuses,
             'can_create_lab'       => $this->canCreateType('lab'),
             'can_create_classroom' => $this->canCreateType('classroom'),
+            'can_create_office'    => $this->canCreateType('office'),
             'booked_for'      => $this->bookedForOptions(),
             'editing'         => $editing,
             'current_user_name' => $this->currentUserName(),

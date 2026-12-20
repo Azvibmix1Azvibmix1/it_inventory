@@ -130,6 +130,7 @@ $sharedQ     = trim((string)($data['shared_q'] ?? ($q !== '' ? $q : $catalogQ)))
 $specAssetsMap = is_array($data['spec_assets'] ?? null) ? $data['spec_assets'] : [];
 $canLabsView = !empty($data['can_labs']);
 $canClassroomsView = !empty($data['can_classrooms']);
+$canPlacesView = !empty($data['can_places']);
 $canAssetsView = !empty($data['can_assets']);
 $catalogParamMap = [
   'cq' => 'q', 'cram' => 'ram', 'cos' => 'os', 'ccpu' => 'cpu',
@@ -167,7 +168,7 @@ $parseSpecPlaces = function ($raw) {
   return $rows;
 };
 // سطر استخدام واحد واضح + بيانات تفاصيله للمودال
-$specPayloadAttr = function ($sp) use ($specAssetsMap, $canLabsView, $canClassroomsView, $canAssetsView, $parseSpecPlaces) {
+$specPayloadAttr = function ($sp) use ($specAssetsMap, $canLabsView, $canClassroomsView, $canPlacesView, $canAssetsView, $parseSpecPlaces) {
   $parsePlaces = $parseSpecPlaces;
   return h(json_encode([
     'id' => (int)($sp->id ?? 0),
@@ -180,8 +181,10 @@ $specPayloadAttr = function ($sp) use ($specAssetsMap, $canLabsView, $canClassro
     'assets_count' => (int)($sp->assets_count ?? 0),
     'labs' => $canLabsView ? $parsePlaces($sp->usage_labs ?? '') : [],
     'rooms' => $canClassroomsView ? $parsePlaces($sp->usage_classrooms ?? '') : [],
+    'places' => $canPlacesView ? $parsePlaces($sp->usage_places ?? '') : [],
     'hidden' => ($canLabsView ? 0 : max(0, (int)($sp->devices_count ?? 0)))
       + ($canClassroomsView ? 0 : max(0, (int)($sp->classroom_devices ?? 0)))
+      + ($canPlacesView ? 0 : max(0, (int)($sp->place_devices ?? 0)))
       + ($canAssetsView ? 0 : max(0, (int)($sp->assets_count ?? 0))),
   ], JSON_UNESCAPED_UNICODE));
 };
@@ -189,7 +192,8 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
   $labDevices  = max(0, (int)($sp->devices_count ?? 0));
   $assets      = max(0, (int)($sp->assets_count ?? 0));
   $roomDevices = max(0, (int)($sp->classroom_devices ?? 0));
-  $total = $labDevices + $assets + $roomDevices;
+  $placeDevices = max(0, (int)($sp->place_devices ?? 0));
+  $total = $labDevices + $assets + $roomDevices + $placeDevices;
   $payload = $specPayloadAttr($sp);
 
   if ($total === 0) {
@@ -204,6 +208,7 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
     [t('specs_usage_labs_short'), $labDevices],
     [t('specs_usage_custody_short'), $assets],
     [t('specs_usage_classrooms_short'), $roomDevices],
+    [t('specs_usage_places_short'), $placeDevices],
   ];
   $duplicateDeduct = max(0, (int)($sp->duplicate_deduct ?? 0));
   $ariaParts = [$duplicateDeduct > 0
@@ -237,16 +242,19 @@ $specUsageHtml = function ($sp) use ($specPayloadAttr) {
 // أماكن الاستخدام محكومة بصلاحيات أقسامها مثل مودال الاستخدام بالضبط:
 // المعامل بـ labs.view، القاعات بـ classrooms.view، الأجهزة الفردية
 // (ضمن نطاق مواقع المستخدم أصلاً) بـ assets.view، والباقي عدّاد مخفي.
-$specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView, $canClassroomsView, $canAssetsView, $parseSpecPlaces) {
+$specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView, $canClassroomsView, $canPlacesView, $canAssetsView, $parseSpecPlaces) {
   $spId = (int)($sp->id ?? 0);
   $labDevices  = max(0, (int)($sp->devices_count ?? 0));
   $assetsCount = max(0, (int)($sp->assets_count ?? 0));
   $roomDevices = max(0, (int)($sp->classroom_devices ?? 0));
+  $placeDevices = max(0, (int)($sp->place_devices ?? 0));
   $hidden = ($canLabsView ? 0 : $labDevices)
     + ($canClassroomsView ? 0 : $roomDevices)
+    + ($canPlacesView ? 0 : $placeDevices)
     + ($canAssetsView ? 0 : $assetsCount);
   $labs  = $canLabsView ? $parseSpecPlaces($sp->usage_labs ?? '') : [];
   $rooms = $canClassroomsView ? $parseSpecPlaces($sp->usage_classrooms ?? '') : [];
+  $places = $canPlacesView ? $parseSpecPlaces($sp->usage_places ?? '') : [];
   $indiv = $canAssetsView ? array_values($specAssetsMap[$spId] ?? []) : [];
   $updated = (string)($sp->updated_at ?? '');
   $placeLines = function (array $rows, string $page) {
@@ -286,10 +294,11 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
     </dl>
     <div class="expand-section-title"><?= t('specs_usage') ?></div>
     <div class="small mb-1">
-      <?= t('specs_usage_total') ?> <strong><?= $labDevices + $assetsCount + $roomDevices ?></strong>
+      <?= t('specs_usage_total') ?> <strong><?= $labDevices + $assetsCount + $roomDevices + $placeDevices ?></strong>
       · <?= t('specs_usage_labs_short') ?> <strong><?= $labDevices ?></strong>
       · <?= t('specs_usage_custody_short') ?> <strong><?= $assetsCount ?></strong>
       · <?= t('specs_usage_classrooms_short') ?> <strong><?= $roomDevices ?></strong>
+      · <?= t('specs_usage_places_short') ?> <strong><?= $placeDevices ?></strong>
     </div>
     <?php if ($labs): ?>
       <div class="fw-bold small mt-2"><?= t('specs_usage_labs_title') ?></div>
@@ -298,6 +307,10 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
     <?php if ($rooms): ?>
       <div class="fw-bold small mt-2"><?= t('specs_usage_classrooms_title') ?></div>
       <?= $placeLines($rooms, 'classrooms/show') ?>
+    <?php endif; ?>
+    <?php if ($places): ?>
+      <div class="fw-bold small mt-2"><?= t('specs_usage_places_title') ?></div>
+      <?= $placeLines($places, 'places/show') ?>
     <?php endif; ?>
     <?php if ($indiv): ?>
       <div class="fw-bold small mt-2"><?= t('specs_usage_individual') ?></div>
@@ -316,7 +329,7 @@ $specDetailHtml = function ($sp) use ($specColumns, $specAssetsMap, $canLabsView
     <?php endif; ?>
     <?php if ($hidden > 0): ?>
       <div class="td-muted small py-1"><?= h(t('specs_hidden_details', ['count' => $hidden])) ?></div>
-    <?php elseif (!$labs && !$rooms && !$indiv): ?>
+    <?php elseif (!$labs && !$rooms && !$places && !$indiv): ?>
       <div class="td-muted small py-1"><?= t('specs_usage_none') ?></div>
     <?php endif; ?>
     <?php if (!empty($sp->notes)): ?>
@@ -412,6 +425,8 @@ $statusOptions = [
   </div>
 
   <?php if (function_exists('flash')) { flash('asset_message'); flash('asset_msg'); flash('access_denied'); } ?>
+
+  <?= localQrWarningHtml(absoluteUrl('assets/show', ['id' => 0])) ?>
 
 
   <!-- تبويبات: قائمة الأجهزة | أنواع الأجهزة ومواصفاتها -->
@@ -789,7 +804,8 @@ $statusOptions = [
                         <span class="badgex muted" title="<?= t('specs_usage_groups_hint') ?>"><i class="bi bi-diagram-3"></i> <?= (int)($gc->groups_count ?? 0) ?> <?= t('specs_usage_groups') ?></span>
                         <span class="badgex muted" title="<?= t('specs_usage_devices_hint') ?>"><i class="bi bi-hdd-stack"></i> <?= (int)($gc->devices_count ?? 0) ?> <?= t('specs_usage_devices') ?></span>
                         <span class="badgex muted"><i class="bi bi-door-open"></i> <?= (int)($gc->classroom_devices ?? 0) ?> <?= t('specs_usage_classrooms_short') ?></span>
-                        <span class="badgex ok"><strong><?= t('specs_usage_total') ?>: <?= (int)($gc->devices_count ?? 0) + (int)($gc->assets_count ?? 0) + (int)($gc->classroom_devices ?? 0) ?> <?= t('specs_usage_device_word') ?></strong></span>
+                        <span class="badgex muted"><i class="bi bi-box-seam"></i> <?= (int)($gc->place_devices ?? 0) ?> <?= t('specs_usage_places_short') ?></span>
+                        <span class="badgex ok"><strong><?= t('specs_usage_total') ?>: <?= (int)($gc->devices_count ?? 0) + (int)($gc->assets_count ?? 0) + (int)($gc->classroom_devices ?? 0) + (int)($gc->place_devices ?? 0) ?> <?= t('specs_usage_device_word') ?></strong></span>
                       </td>
                     <?php endforeach; ?>
                   </tr>

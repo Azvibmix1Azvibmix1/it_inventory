@@ -800,7 +800,7 @@ public function getSpareStocksByLocation($locationId)
       if ($this->mergeTableExists('ticket_places')) {
         $placeConds = [];
         if ($labIds) $placeConds[] = "(tp.place_type = 'lab' AND tp.place_id IN (" . $this->mergeIdList($labIds) . "))";
-        if ($roomIds) $placeConds[] = "(tp.place_type = 'classroom' AND tp.place_id IN (" . $this->mergeIdList($roomIds) . "))";
+        if ($roomIds) $placeConds[] = "(tp.place_type IN ('classroom','warehouse','office') AND tp.place_id IN (" . $this->mergeIdList($roomIds) . "))";
         if ($placeConds) $conds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND (" . implode(' OR ', $placeConds) . "))";
       }
       if ($conds) $tickets = $this->mergeCount("SELECT COUNT(DISTINCT t.id) AS cnt FROM tickets t WHERE " . implode(' OR ', $conds));
@@ -810,7 +810,7 @@ public function getSpareStocksByLocation($locationId)
       if (!$this->mergeTableExists($table)) return 0;
       $conds = [];
       if ($labIds) $conds[] = "(place_type = 'lab' AND place_id IN (" . $this->mergeIdList($labIds) . "))";
-      if ($roomIds) $conds[] = "(place_type = 'classroom' AND place_id IN (" . $this->mergeIdList($roomIds) . "))";
+      if ($roomIds) $conds[] = "(place_type IN ('classroom','warehouse','office') AND place_id IN (" . $this->mergeIdList($roomIds) . "))";
       if (!$conds) return 0;
       $expr = $distinctTour && $this->mergeColumnExists($table, 'tour_id') ? 'COUNT(DISTINCT tour_id)' : 'COUNT(*)';
       return $this->mergeCount("SELECT {$expr} AS cnt FROM " . $this->mergeIdent($table)
@@ -820,9 +820,12 @@ public function getSpareStocksByLocation($locationId)
     $reports = 0;
     if ($this->mergeTableExists('official_reports')) {
       $sourceName = trim((string)($plan['source']->name_ar ?? ''));
-      foreach ($this->mergeRows("SELECT campuses, selected_labs, selected_classrooms FROM official_reports") as $row) {
+      $woField = $this->mergeColumnExists('official_reports', 'selected_warehouses_offices')
+        ? ', selected_warehouses_offices' : '';
+      foreach ($this->mergeRows("SELECT campuses, selected_labs, selected_classrooms{$woField} FROM official_reports") as $row) {
         $hit = false;
-        foreach ([['selected_labs', $labIds], ['selected_classrooms', $roomIds]] as [$field, $entityIds]) {
+        foreach ([['selected_labs', $labIds], ['selected_classrooms', $roomIds],
+                  ['selected_warehouses_offices', $roomIds]] as [$field, $entityIds]) {
           $decoded = json_decode((string)($row->$field ?? ''), true);
           if (!is_array($decoded)) continue;
           foreach ($decoded as $item) {
@@ -926,14 +929,31 @@ public function getSpareStocksByLocation($locationId)
         }
       }
     }
+    // قاعة ما تندمج مع مستودع/مكتب ولو تشابه الاسم والمبنى
+    if ($table === 'classrooms' && $pairs) {
+      $types = [];
+      foreach ($this->mergeRows("SELECT id, place_type FROM classrooms") as $r) {
+        $types[(int)$r->id] = in_array((string)($r->place_type ?? ''), ['warehouse', 'office'], true)
+          ? (string)$r->place_type : 'classroom';
+      }
+      $pairs = array_filter($pairs, fn($pair) =>
+        ($types[$pair[0]] ?? 'classroom') === ($types[$pair[1]] ?? 'classroom'));
+    }
     $conflicts = 0;
     if ($pairs && $this->mergeTableExists('bookings')) {
       foreach ($pairs as [$srcId, $dstId]) {
+        $pairType = $type;
+        if ($table === 'classrooms') {
+          $row = $this->mergeRows("SELECT place_type FROM classrooms WHERE id = :id LIMIT 1",
+            [':id' => $srcId])[0] ?? null;
+          $pairType = in_array((string)($row->place_type ?? ''), ['warehouse', 'office'], true)
+            ? (string)$row->place_type : 'classroom';
+        }
         $conflicts += $this->mergeCount("SELECT COUNT(*) AS cnt FROM bookings a
           JOIN bookings b ON b.place_type = a.place_type AND b.booking_date = a.booking_date
             AND b.status = 'confirmed' AND a.status = 'confirmed'
             AND b.start_time < a.end_time AND b.end_time > a.start_time
-          WHERE a.place_type = '{$type}' AND a.place_id = {$srcId} AND b.place_id = {$dstId}");
+          WHERE a.place_type = '{$pairType}' AND a.place_id = {$srcId} AND b.place_id = {$dstId}");
       }
     }
     return ['count' => count($pairs), 'booking_conflicts' => $conflicts];
@@ -1108,7 +1128,8 @@ public function getSpareStocksByLocation($locationId)
          ':name' => (string)($targetEntity->name ?? '')]);
     }
     if ($this->mergeTableExists('system_actions')) {
-      $module = $type === 'lab' ? 'labs' : 'classrooms';
+      $module = $type === 'lab' ? 'labs'
+        : (in_array($type, ['warehouse', 'office'], true) ? 'places' : 'classrooms');
       $this->mergeExec("UPDATE system_actions SET item_id = :target
         WHERE module = :module AND item_id = :source",
         [':target' => $targetId, ':source' => $sourceId, ':module' => $module]);
@@ -1119,7 +1140,9 @@ public function getSpareStocksByLocation($locationId)
   private function mergeOfficialSnapshots(string $type, int $sourceId, int $targetId, $targetEntity): void
   {
     if (!$this->mergeTableExists('official_reports')) return;
-    $field = $type === 'lab' ? 'selected_labs' : 'selected_classrooms';
+    $field = $type === 'lab' ? 'selected_labs'
+      : (in_array($type, ['warehouse', 'office'], true)
+          ? 'selected_warehouses_offices' : 'selected_classrooms');
     if (!$this->mergeColumnExists('official_reports', $field)) return;
     if ($this->mergeColumnExists('official_reports', 'selected_tickets')) {
       foreach ($this->mergeRows("SELECT id, selected_tickets FROM official_reports
@@ -1165,7 +1188,8 @@ public function getSpareStocksByLocation($locationId)
           $item['id'] = $targetId;
           $item['name'] = (string)($targetEntity->name ?? ($item['name'] ?? ''));
           $item['campus'] = (string)($targetEntity->campus ?? ($item['campus'] ?? ''));
-          if ($type === 'classroom') $item['building'] = (string)($targetEntity->building ?? ($item['building'] ?? ''));
+          if ($type !== 'lab') $item['building'] = (string)($targetEntity->building ?? ($item['building'] ?? ''));
+          if (in_array($type, ['warehouse', 'office'], true)) $item['place_type'] = $type;
           $changed = true;
         } elseif (!is_array($item) && (int)$item === $sourceId) {
           $item = $targetId;
@@ -1259,6 +1283,10 @@ public function getSpareStocksByLocation($locationId)
     $source = $this->mergeRows("SELECT * FROM classrooms WHERE id = :id LIMIT 1", [':id' => $sourceId])[0] ?? null;
     $target = $this->mergeRows("SELECT * FROM classrooms WHERE id = :id LIMIT 1", [':id' => $targetId])[0] ?? null;
     if (!$source || !$target) return;
+    $normType = fn($r) => in_array((string)($r->place_type ?? ''), ['warehouse', 'office'], true)
+      ? (string)$r->place_type : 'classroom';
+    $actualType = $normType($source);
+    if ($actualType !== $normType($target)) return; // أنواع مختلفة ما تندمج
     if ($this->mergeTableExists('classroom_items')) {
       $severity = ['working' => 0, 'needs_maintenance' => 1, 'missing' => 2, 'damaged' => 3];
       foreach ($this->mergeRows("SELECT * FROM classroom_items WHERE classroom_id = :id", [':id' => $sourceId]) as $item) {
@@ -1288,7 +1316,7 @@ public function getSpareStocksByLocation($locationId)
         }
       }
     }
-    $this->mergePlaceRefs('classroom', $sourceId, $targetId, $target);
+    $this->mergePlaceRefs($actualType, $sourceId, $targetId, $target);
     $this->mergeGenericEntityRefs('classroom', $sourceId, $targetId);
     $this->mergeExec("UPDATE classrooms SET capacity = GREATEST(capacity, :capacity), notes = :notes,
         location_id = COALESCE(location_id, :source_location) WHERE id = :id",
@@ -1396,10 +1424,17 @@ public function getSpareStocksByLocation($locationId)
         if ($desiredCampus === '') continue;
         $desiredBuilding = $buildingMerge && in_array($roomId, $affectedRoomIds, true)
           ? trim((string)($target->name_ar ?? '')) : (string)($room->building ?? '');
+        $typeCond = $this->mergeColumnExists('classrooms', 'place_type')
+          ? " AND COALESCE(NULLIF(place_type,''),'classroom') = :ptype" : '';
+        $dupBinds = [':campus' => $desiredCampus, ':building' => $desiredBuilding,
+           ':name' => (string)$room->name, ':id' => $roomId];
+        if ($typeCond !== '') {
+          $dupBinds[':ptype'] = in_array((string)($room->place_type ?? ''), ['warehouse', 'office'], true)
+            ? (string)$room->place_type : 'classroom';
+        }
         $duplicate = $this->mergeRows("SELECT * FROM classrooms
-          WHERE campus = :campus AND building = :building AND name = :name AND id <> :id LIMIT 1",
-          [':campus' => $desiredCampus, ':building' => $desiredBuilding,
-           ':name' => (string)$room->name, ':id' => $roomId])[0] ?? null;
+          WHERE campus = :campus AND building = :building AND name = :name AND id <> :id{$typeCond} LIMIT 1",
+          $dupBinds)[0] ?? null;
         if ($duplicate) {
           $this->mergeClassroomEntity($roomId, (int)$duplicate->id);
           $stats['merged_classrooms']++;
@@ -1413,7 +1448,9 @@ public function getSpareStocksByLocation($locationId)
       )));
       $groups = [];
       foreach ($this->mergeRows("SELECT * FROM classrooms WHERE location_id IN (" . $this->mergeIdList($finalLocIds) . ") ORDER BY id ASC") as $room) {
-        $groups[(int)$room->location_id][] = $room;
+        $gType = in_array((string)($room->place_type ?? ''), ['warehouse', 'office'], true)
+          ? (string)$room->place_type : 'classroom';
+        $groups[(int)$room->location_id . ':' . $gType][] = $room;
       }
       foreach ($groups as $rooms) {
         if (count($rooms) < 2) continue;

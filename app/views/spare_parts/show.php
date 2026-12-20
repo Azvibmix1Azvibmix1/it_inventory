@@ -459,9 +459,10 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
       $compatCounts = function ($row) use ($compat): array {
         $labs = !empty($compat['can_labs']) ? (int)($row->labs_devices ?? 0) : null;
         $rooms = !empty($compat['can_classrooms']) ? (int)($row->classroom_devices ?? 0) : null;
+        $places = !empty($compat['can_places']) ? (int)($row->place_devices ?? 0) : null;
         $assets = !empty($compat['can_assets']) ? (int)($row->assets_count ?? 0) : null;
-        $total = (int)($labs ?? 0) + (int)($rooms ?? 0) + (int)($assets ?? 0);
-        return [$total, $labs, $rooms, $assets];
+        $total = (int)($labs ?? 0) + (int)($rooms ?? 0) + (int)($places ?? 0) + (int)($assets ?? 0);
+        return [$total, $labs, $rooms, $assets, $places];
       };
       // العدد جزئي لو نطاق المواقع/صلاحيات الأقسام تحجب جزءاً منه
       $compatPartial = !empty($compat['partial']);
@@ -500,7 +501,7 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
         <?php else: ?>
           <div class="compat-list">
             <?php foreach ($compatLinked as $row): ?>
-              <?php [$cTotal, $cLabs, $cRooms, $cAssets] = $compatCounts($row); ?>
+              <?php [$cTotal, $cLabs, $cRooms, $cAssets, $cPlaces] = $compatCounts($row); ?>
               <div class="compat-row">
                 <div class="compat-main">
                   <a class="fw-bold text-decoration-none"
@@ -516,6 +517,7 @@ $avgMonthly = $monthly ? round($totalOut6 / count($monthly), 1) : 0;
                   <div class="td-muted small">
                     <?php if ($cLabs !== null): ?><?= t('specs_usage_labs_short') ?> <strong><?= $cLabs ?></strong><?php endif; ?>
                     <?php if ($cRooms !== null): ?> · <?= t('specs_usage_classrooms_short') ?> <strong><?= $cRooms ?></strong><?php endif; ?>
+                    <?php if ($cPlaces !== null): ?> · <?= t('specs_usage_places_short') ?> <strong><?= $cPlaces ?></strong><?php endif; ?>
                     <?php if ($cAssets !== null): ?> · <?= t('specs_usage_custody_short') ?> <strong><?= $cAssets ?></strong><?php endif; ?>
                   </div>
                 </div>

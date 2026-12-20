@@ -119,6 +119,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
     <div class="stat"><div class="label"><?= $h(t('dist_total_devices')) ?></div><div class="value"><?= (int)($overview['total'] ?? 0) ?></div></div>
     <div class="stat"><div class="label"><?= $h(t('dist_in_labs')) ?></div><div class="value"><?= (int)($overview['labs'] ?? 0) ?></div></div>
     <div class="stat"><div class="label"><?= $h(t('dist_in_classrooms')) ?></div><div class="value"><?= (int)($overview['classrooms'] ?? 0) ?></div></div>
+    <div class="stat"><div class="label"><?= $h(t('dist_in_places')) ?></div><div class="value"><?= (int)($overview['places'] ?? 0) ?></div></div>
     <div class="stat"><div class="label"><?= $h(t('dist_in_assets')) ?></div><div class="value"><?= (int)($overview['assets'] ?? 0) ?></div></div>
   </div>
 
@@ -129,6 +130,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
       <th><?= $h(t('specs_filter_campus_label')) ?></th>
       <th><?= $h(t('dist_in_labs')) ?></th>
       <th><?= $h(t('dist_in_classrooms')) ?></th>
+      <th><?= $h(t('dist_in_places')) ?></th>
       <th><?= $h(t('dist_in_assets')) ?></th>
       <th><?= $h(t('dist_total_devices')) ?></th>
       <th><?= $h(t('dist_share')) ?></th>
@@ -139,6 +141,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
         <td><strong><?= $h(($c['name'] ?? '') !== '' ? $c['name'] : t('dist_no_campus')) ?></strong></td>
         <td><?= (int)$c['labs'] ?></td>
         <td><?= (int)$c['classrooms'] ?></td>
+        <td><?= (int)($c['places'] ?? 0) ?></td>
         <td><?= (int)$c['assets'] ?></td>
         <td><strong><?= (int)$c['total'] ?></strong></td>
         <td><?= (int)($c['share'] ?? 0) ?>%</td>
@@ -165,6 +168,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
       · <?= $h(t('dist_total_devices')) ?> <?= (int)$dist['totals']['total'] ?>
       (<?= $h(t('specs_usage_labs_short')) ?> <?= (int)$dist['totals']['labs'] ?> ·
        <?= $h(t('specs_usage_classrooms_short')) ?> <?= (int)$dist['totals']['classrooms'] ?> ·
+       <?= $h(t('specs_usage_places_short')) ?> <?= (int)($dist['totals']['places'] ?? 0) ?> ·
        <?= $h(t('specs_usage_custody_short')) ?> <?= (int)$dist['totals']['assets'] ?>)
       <?php if ((int)($dist['duplicate_deduct'] ?? 0) > 0): ?>
         · <?= $h(t('specs_duplicate_note', [
@@ -189,6 +193,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
         <th><?= $h(t('specs_filter_campus_label')) ?></th>
         <th><?= $h(t('dist_in_labs')) ?></th>
         <th><?= $h(t('dist_in_classrooms')) ?></th>
+        <th><?= $h(t('dist_in_places')) ?></th>
         <th><?= $h(t('dist_in_assets')) ?></th>
         <th><?= $h(t('dist_total_devices')) ?></th>
         <th><?= $h(t('dist_share')) ?></th>
@@ -202,7 +207,10 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
                 $placeBits[] = t('dist_kind_lab') . ' ' . $lab['name'] . ' (' . (int)$lab['devices'] . ')';
             }
             foreach (($c['room_rows'] ?? []) as $room) {
-                $placeBits[] = t('dist_kind_classroom') . ' ' . $room['name'] . ' (' . (int)$room['devices'] . ')';
+                $roomType = (string)($room['place_type'] ?? 'classroom');
+                $kindLabel = in_array($roomType, ['warehouse', 'office'], true)
+                    ? t('places_type_' . $roomType) : t('dist_kind_classroom');
+                $placeBits[] = $kindLabel . ' ' . $room['name'] . ' (' . (int)$room['devices'] . ')';
             }
             foreach (($c['asset_rows'] ?? []) as $asset) {
                 $placeBits[] = t('dist_kind_asset') . ' '
@@ -213,6 +221,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
             <td><strong><?= $h(($c['name'] ?? '') !== '' ? $c['name'] : t('dist_no_campus')) ?></strong></td>
             <td><?= (int)$c['labs'] ?></td>
             <td><?= (int)$c['classrooms'] ?></td>
+            <td><?= (int)($c['places'] ?? 0) ?></td>
             <td><?= (int)$c['assets'] ?></td>
             <td><strong><?= (int)$c['total'] ?></strong></td>
             <td><?= (int)($c['share'] ?? 0) ?>%</td>
@@ -221,7 +230,7 @@ $cols = ['cpu', 'gpu', 'ram', 'storage', 'psu', 'os', 'network'];
         <?php endforeach; ?>
         <?php if ((int)($dist['hidden']['total'] ?? 0) > 0): ?>
           <tr>
-            <td colspan="7"><?= $h(t('dist_hidden_line', ['count' => (int)$dist['hidden']['total']])) ?></td>
+            <td colspan="8"><?= $h(t('dist_hidden_line', ['count' => (int)$dist['hidden']['total']])) ?></td>
           </tr>
         <?php endif; ?>
       </tbody>

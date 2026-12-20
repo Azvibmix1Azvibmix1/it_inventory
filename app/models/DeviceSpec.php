@@ -496,8 +496,11 @@ class DeviceSpec
                        {$labsCount} AS labs_count,
                        '' AS usage_labs,
                        '' AS usage_classrooms,
+                       '' AS usage_places,
                        0 AS classrooms_count,
                        0 AS classroom_devices,
+                       0 AS places_count,
+                       0 AS place_devices,
                        0 AS duplicate_deduct,
                        '' AS duplicate_asset_ids,
                        '' AS campuses
@@ -572,10 +575,13 @@ class DeviceSpec
                         $key = $normName($sp->name ?? '');
                         if ($key !== '') $idsByName[$key][] = (int)$sp->id;
                     }
+                    $hasPlaceType = $this->columnExists('classrooms', 'place_type');
+                    $placeTypeSelect = $hasPlaceType ? 'c.place_type AS place_type,' : "'classroom' AS place_type,";
                     $specSelect = $hasSpecId ? 'ci.spec_id AS spec_id,' : 'NULL AS spec_id,';
                     $unlinkedSelect = $hasSpecUnlinked ? 'ci.spec_unlinked AS spec_unlinked,' : '0 AS spec_unlinked,';
                     $this->db->query(
                         "SELECT ci.id AS item_id, {$specSelect} {$unlinkedSelect} ci.brand_model AS brand_model,
+                                {$placeTypeSelect}
                                 c.id AS classroom_id, c.campus AS campus,
                                 c.name AS room_name, ci.quantity AS quantity
                          FROM classroom_items ci
@@ -584,6 +590,7 @@ class DeviceSpec
                     );
                     $items = $this->db->resultSet() ?: [];
                     $roomsBySpec = [];
+                    $placesBySpec = [];
                     foreach ($items as $item) {
                         // فك الربط الصريح يثبت: لا عدّ ولا مطابقة تلقائية
                         if (!empty($item->spec_unlinked)) {
@@ -613,15 +620,19 @@ class DeviceSpec
                         }
                         if ($sid <= 0) continue;
                         $roomId = (int)$item->classroom_id;
-                        if (!isset($roomsBySpec[$sid][$roomId])) {
-                            $roomsBySpec[$sid][$roomId] = (object)[
+                        $isPlace = in_array((string)($item->place_type ?? 'classroom'),
+                            ['warehouse', 'office'], true);
+                        $bucket = $isPlace ? 'placesBySpec' : 'roomsBySpec';
+                        if (!isset(${$bucket}[$sid][$roomId])) {
+                            ${$bucket}[$sid][$roomId] = (object)[
                                 'campus' => (string)$item->campus,
                                 'room_name' => (string)$item->room_name,
                                 'classroom_id' => $roomId,
+                                'place_type' => (string)($item->place_type ?? 'classroom'),
                                 'devices' => 0,
                             ];
                         }
-                        $roomsBySpec[$sid][$roomId]->devices += max(0, (int)$item->quantity);
+                        ${$bucket}[$sid][$roomId]->devices += max(0, (int)$item->quantity);
                     }
                     foreach ($rows as $row) {
                         $list = array_values($roomsBySpec[(int)$row->id] ?? []);
@@ -632,9 +643,17 @@ class DeviceSpec
                                 . '||' . (int)$u->devices . '||' . (int)$u->classroom_id,
                             $list
                         ));
-                        // مقر القاعة يدخل فلتر المقر مثل مقر المعمل
+                        $placeList = array_values($placesBySpec[(int)$row->id] ?? []);
+                        $row->places_count = count($placeList);
+                        $row->place_devices = array_sum(array_map(fn($u) => (int)$u->devices, $placeList));
+                        $row->usage_places = implode(';;', array_map(
+                            fn($u) => (string)$u->campus . '||' . (string)$u->room_name
+                                . '||' . (int)$u->devices . '||' . (int)$u->classroom_id,
+                            $placeList
+                        ));
+                        // مقر القاعة/المكان يدخل فلتر المقر مثل مقر المعمل
                         $campuses = array_filter(array_map('trim', explode('||', (string)($row->campuses ?? ''))));
-                        foreach ($list as $u) {
+                        foreach (array_merge($list, $placeList) as $u) {
                             $campus = trim((string)$u->campus);
                             if ($campus !== '' && !in_array($campus, $campuses, true)) $campuses[] = $campus;
                         }
@@ -668,13 +687,19 @@ class DeviceSpec
                         && $this->columnExists('classroom_items', 'spec_id')) {
                         $unlinkedCond = $this->columnExists('classroom_items', 'spec_unlinked')
                             ? ' AND (spec_unlinked IS NULL OR spec_unlinked = 0)' : '';
+                        $ptSelect = $this->columnExists('classrooms', 'place_type')
+                            ? 'c.place_type AS place_type' : "'classroom' AS place_type";
                         $this->db->query(
-                            "SELECT id, classroom_id, spec_id, serial, quantity FROM classroom_items
-                             WHERE spec_id IS NOT NULL AND spec_id <> 0{$unlinkedCond}"
+                            "SELECT ci.id, ci.classroom_id, ci.spec_id, ci.serial, ci.quantity, {$ptSelect}
+                             FROM classroom_items ci
+                             LEFT JOIN classrooms c ON c.id = ci.classroom_id
+                             WHERE ci.spec_id IS NOT NULL AND ci.spec_id <> 0{$unlinkedCond}"
                         );
                         foreach ($this->db->resultSet() ?: [] as $ci) {
                             $occurrences[] = [
-                                'kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
+                                'kind' => in_array((string)($ci->place_type ?? ''), ['warehouse', 'office'], true)
+                                    ? 'place' : 'classroom',
+                                'spec_id' => (int)$ci->spec_id,
                                 'serial' => trim((string)($ci->serial ?? '')),
                                 'asset_id' => 0, 'item_id' => (int)$ci->id,
                                 'classroom_id' => (int)$ci->classroom_id,
@@ -699,10 +724,16 @@ class DeviceSpec
                             $ids[] = (string)(int)$extra['asset_id'];
                             $row->duplicate_asset_ids = implode(',', $ids);
                         } else {
-                            $row->classroom_devices = max(0, (int)$row->classroom_devices - 1);
-                            // عدد أجهزة القاعة بتفاصيل الاستخدام ينقص بنفس القدر
+                            $isPlaceExtra = ($extra['kind'] ?? '') === 'place';
+                            if ($isPlaceExtra) {
+                                $row->place_devices = max(0, (int)($row->place_devices ?? 0) - 1);
+                            } else {
+                                $row->classroom_devices = max(0, (int)$row->classroom_devices - 1);
+                            }
+                            // عدد أجهزة المكان بتفاصيل الاستخدام ينقص بنفس القدر
+                            $usageField = $isPlaceExtra ? 'usage_places' : 'usage_classrooms';
                             $parts = [];
-                            foreach (explode(';;', (string)($row->usage_classrooms ?? '')) as $part) {
+                            foreach (explode(';;', (string)($row->$usageField ?? '')) as $part) {
                                 if ($part === '') continue;
                                 $bits = explode('||', $part);
                                 if ((int)($bits[3] ?? 0) === (int)($extra['classroom_id'] ?? 0)) {
@@ -710,7 +741,7 @@ class DeviceSpec
                                 }
                                 $parts[] = implode('||', $bits);
                             }
-                            $row->usage_classrooms = implode(';;', $parts);
+                            $row->$usageField = implode(';;', $parts);
                         }
                     }
                 } catch (Throwable $e) {
@@ -792,6 +823,8 @@ class DeviceSpec
             && $this->columnExists('classroom_items', 'spec_id')) {
             try {
                 $hasBuilding = $this->columnExists('classrooms', 'building');
+                $ptSelect = $this->columnExists('classrooms', 'place_type')
+                    ? 'c.place_type AS place_type,' : "'classroom' AS place_type,";
                 $hasUnlinked = $this->columnExists('classroom_items', 'spec_unlinked');
                 $buildingSelect = $hasBuilding ? 'c.building AS building,' : "'' AS building,";
                 $cond = $specId !== null ? 'ci.spec_id = :dist_spec_id'
@@ -800,7 +833,7 @@ class DeviceSpec
                     $cond .= ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)';
                 }
                 $this->db->query(
-                    "SELECT ci.spec_id AS spec_id, ci.id AS item_id,
+                    "SELECT ci.spec_id AS spec_id, ci.id AS item_id, {$ptSelect}
                             c.id AS classroom_id, c.name AS room_name,
                             TRIM(c.campus) AS campus, {$buildingSelect}
                             c.location_id AS location_id,
@@ -1089,7 +1122,7 @@ class DeviceSpec
 
     public function usageCounts(int $id): array
     {
-        $out = ['assets' => 0, 'groups' => 0, 'devices' => 0, 'classrooms' => 0, 'classroom_devices' => 0];
+        $out = ['assets' => 0, 'groups' => 0, 'devices' => 0, 'classrooms' => 0, 'classroom_devices' => 0, 'places' => 0, 'place_devices' => 0];
         try {
             if ($this->tableExists('assets')) {
                 $this->db->query("SELECT COUNT(*) AS c FROM assets WHERE spec_id = :id");
@@ -1105,13 +1138,21 @@ class DeviceSpec
                 $out['devices'] = (int)($row->d ?? 0);
             }
             if ($this->tableExists('classroom_items') && $this->columnExists('classroom_items', 'spec_id')) {
-                $this->db->query("SELECT COUNT(DISTINCT classroom_id) AS c,
-                                         COALESCE(SUM(quantity),0) AS d
-                                  FROM classroom_items WHERE spec_id = :id");
+                $hasPt = $this->tableExists('classrooms') && $this->columnExists('classrooms', 'place_type');
+                $pt = $hasPt ? "COALESCE(NULLIF(c.place_type,''),'classroom')" : "'classroom'";
+                $join = $hasPt ? 'LEFT JOIN classrooms c ON c.id = ci.classroom_id' : '';
+                $this->db->query("SELECT
+                        COUNT(DISTINCT CASE WHEN {$pt} = 'classroom' THEN ci.classroom_id END) AS c,
+                        COALESCE(SUM(CASE WHEN {$pt} = 'classroom' THEN ci.quantity ELSE 0 END),0) AS d,
+                        COUNT(DISTINCT CASE WHEN {$pt} IN ('warehouse','office') THEN ci.classroom_id END) AS pc,
+                        COALESCE(SUM(CASE WHEN {$pt} IN ('warehouse','office') THEN ci.quantity ELSE 0 END),0) AS pd
+                                  FROM classroom_items ci {$join} WHERE ci.spec_id = :id");
                 $this->db->bind(':id', $id);
                 $row = $this->db->single();
                 $out['classrooms'] = (int)($row->c ?? 0);
                 $out['classroom_devices'] = (int)($row->d ?? 0);
+                $out['places'] = (int)($row->pc ?? 0);
+                $out['place_devices'] = (int)($row->pd ?? 0);
             }
         } catch (Throwable $e) {
         }
@@ -1597,7 +1638,8 @@ class DeviceSpec
     {
         return max(0, (int)($card->devices_count ?? 0))
             + max(0, (int)($card->assets_count ?? 0))
-            + max(0, (int)($card->classroom_devices ?? 0));
+            + max(0, (int)($card->classroom_devices ?? 0))
+            + max(0, (int)($card->place_devices ?? 0));
     }
 
     private static function keeperScore($card): int

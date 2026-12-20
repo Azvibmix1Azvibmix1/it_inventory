@@ -1,7 +1,7 @@
 <?php
 
 /**
- * حجوزات المعامل والقاعات الدراسية بالساعة.
+ * حجوزات المعامل والقاعات الدراسية والمكاتب بالساعة (المستودعات ما تنحجز).
  * الجدول ينشأ تلقائياً مثل بقية الوحدات، ومنع التعارض هنا بالخادم:
  * حجز مؤكد واحد بس لنفس المكان بنفس الوقت المتداخل.
  */
@@ -10,7 +10,7 @@ class Booking
     private $db;
     private static bool $schemaChecked = false;
 
-    public const PLACE_TYPES = ['lab', 'classroom'];
+    public const PLACE_TYPES = ['lab', 'classroom', 'office']; // المستودع مستثنى عمداً
     public const STATUSES = ['confirmed', 'cancelled'];
 
     public function __construct()

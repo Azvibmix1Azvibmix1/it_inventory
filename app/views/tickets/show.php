@@ -589,19 +589,19 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           <?php if ($placesDone === $placesTotal && !in_array($status, ['Closed', 'Resolved'], true)): ?>
             <div class="alert alert-success py-2"><?= t('tickets_places_all_done') ?></div>
           <?php endif; ?>
-          <?php foreach (['lab' => 'tickets_place_lab', 'classroom' => 'tickets_place_classroom'] as $groupType => $groupKey): ?>
+          <?php foreach (['lab' => 'tickets_place_lab', 'classroom' => 'tickets_place_classroom', 'warehouse' => 'places_type_warehouse', 'office' => 'places_type_office'] as $groupType => $groupKey): ?>
             <?php $groupPlaces = array_values(array_filter($ticketPlaces, fn($p) => ($p->place_type ?? '') === $groupType)); ?>
             <?php if ($groupPlaces === []) continue; ?>
             <div class="td-muted small fw-bold mb-2 mt-2">
-              <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i>
+              <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : ($groupType === 'office' ? 'bi-briefcase' : ($groupType === 'warehouse' ? 'bi-box-seam' : 'bi-door-open')) ?>"></i>
               <?= t($groupKey) ?> <span class="badge bg-secondary"><?= count($groupPlaces) ?></span>
             </div>
             <div class="d-flex flex-column gap-2">
               <?php foreach ($groupPlaces as $place): ?>
                 <?php $isDone = ($place->status ?? '') === 'done'; ?>
                 <div class="ticket-place-row">
-                  <a class="text-decoration-none fw-bold" href="<?= h(url($groupType === 'lab' ? 'labs/show' : 'classrooms/show', ['id' => (int)$place->place_id])) ?>">
-                    <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($place->label ?? ('#' . (int)$place->place_id)) ?>
+                  <a class="text-decoration-none fw-bold" href="<?= h(url($groupType === 'lab' ? 'labs/show' : (in_array($groupType, ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show'), ['id' => (int)$place->place_id])) ?>">
+                    <i class="bi <?= $groupType === 'lab' ? 'bi-easel2' : ($groupType === 'office' ? 'bi-briefcase' : ($groupType === 'warehouse' ? 'bi-box-seam' : 'bi-door-open')) ?>"></i> <?= h($place->label ?? ('#' . (int)$place->place_id)) ?>
                   </a>
                   <div class="d-flex align-items-center gap-2 flex-wrap">
                     <span class="badgex <?= $isDone ? 'ok' : 'warn' ?>">

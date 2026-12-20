@@ -12,11 +12,13 @@ $selectedAssigned = (int)($data['assigned_to'] ?? 0);
 $selectedTeam = (string)($data['team'] ?? 'IT');
 $selectedPriority = (string)($data['priority'] ?? 'Medium');
 $selectedAsset = (int)($data['asset_id'] ?? 0);
-$placeType = in_array(($data['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$data['place_type'] : 'general';
+$placeType = in_array(($data['place_type'] ?? ''), ['lab','classroom','warehouses_offices','general'], true) ? (string)$data['place_type'] : 'general';
 $selectedLabIds = array_map('intval', is_array($data['selected_lab_ids'] ?? null) ? $data['selected_lab_ids']
   : (!empty($data['lab_id']) ? [(int)$data['lab_id']] : []));
 $selectedRoomIds = array_map('intval', is_array($data['selected_classroom_ids'] ?? null) ? $data['selected_classroom_ids']
   : (!empty($data['classroom_id']) ? [(int)$data['classroom_id']] : []));
+$selectedWoIds = array_map('intval', is_array($data['selected_warehouse_office_ids'] ?? null)
+  ? $data['selected_warehouse_office_ids'] : []);
 $startStep = max(1, min(4, (int)($data['start_step'] ?? 1)));
 $prefilled = !empty($data['prefilled']);
 $uploadLimits = is_array($data['upload_limits'] ?? null) ? $data['upload_limits'] : [];
@@ -27,6 +29,7 @@ $maxTotalBytes = (int)($uploadLimits['max_total_photo_bytes'] ?? 0);
 $maxTotalLabel = (string)($uploadLimits['max_total_label'] ?? '');
 $labs = is_array($data['labs'] ?? null) ? $data['labs'] : [];
 $rooms = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
+$warehousesOffices = is_array($data['warehouses_offices'] ?? null) ? $data['warehouses_offices'] : [];
 $teamOptions = function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : ['IT' => t('tickets_team_it_field')];
 if (!isset($teamOptions[$selectedTeam])) {
   $matched = null;
@@ -129,6 +132,9 @@ $steps = [
         <div class="ticket-place-tabs mb-3" role="tablist">
           <button type="button" class="btn btn-outline-primary" data-place-tab="lab"><i class="bi bi-easel2"></i> <?= t('tickets_place_lab') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="lab" hidden>0</span></button>
           <button type="button" class="btn btn-outline-primary" data-place-tab="classroom"><i class="bi bi-door-open"></i> <?= t('tickets_place_classroom') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="classroom" hidden>0</span></button>
+          <?php if ($warehousesOffices !== [] || (function_exists('can') && can('warehouses_offices.view'))): ?>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="warehouses_offices"><i class="bi bi-box-seam"></i> <?= t('tickets_place_warehouses_offices') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="warehouses_offices" hidden>0</span></button>
+          <?php endif; ?>
           <button type="button" class="btn btn-outline-primary" data-place-tab="general"><i class="bi bi-box-seam"></i> <?= t('tickets_place_general') ?></button>
         </div>
         <div class="alert alert-success py-2" id="placeSelectedBar" hidden>
@@ -178,6 +184,31 @@ $steps = [
                       <input type="checkbox" name="classroom_ids[]" value="<?= (int)$room->id ?>" data-place-label="<?= h($label) ?>" <?= in_array((int)$room->id, $selectedRoomIds, true) ? 'checked' : '' ?>>
                       <span class="ticket-place-name"><?= h(trim((string)($room->building ?? '')) !== '' ? $room->building . ' - ' . $room->name : $room->name) ?></span>
                       <span class="ticket-place-meta"><?= t('tickets_place_capacity', ['count' => (int)($room->capacity ?? 0)]) ?></span>
+                    </label>
+                  <?php endforeach; ?>
+                </div>
+              </div>
+            <?php endforeach; ?>
+            <div class="text-muted text-center py-3 ticket-place-empty" hidden><?= t('tickets_place_none') ?></div>
+          </div>
+        </div>
+
+        <div data-place-pane="warehouses_offices" hidden>
+          <input type="search" class="form-control input-soft mb-3 ticket-place-search" placeholder="<?= t('tickets_place_search') ?>">
+          <div class="ticket-place-list">
+            <?php foreach ($groupByCampus($warehousesOffices) as $campus => $rows): ?>
+              <div class="ticket-place-campus" data-campus-group>
+                <div class="ticket-place-campus-name"><i class="bi bi-building"></i> <?= h($campus !== '' ? $campus : '—') ?> <span class="badge bg-secondary"><?= count($rows) ?></span></div>
+                <div class="ticket-place-grid">
+                  <?php foreach ($rows as $place): ?>
+                    <?php $typeLabel = function_exists('t') ? t('places_type_' . (string)($place->place_type ?? 'warehouse')) : (string)($place->place_type ?? '');
+                      $label = trim((string)$place->campus)
+                      . (trim((string)($place->building ?? '')) !== '' ? ' - ' . trim((string)$place->building) : '')
+                      . ' - ' . trim((string)$place->name); ?>
+                    <label class="ticket-place-card" data-search="<?= h(mb_strtolower($label . ' ' . $typeLabel)) ?>">
+                      <input type="checkbox" name="warehouse_office_ids[]" value="<?= (int)$place->id ?>" data-place-label="<?= h($label) ?>" data-place-kind="<?= h((string)($place->place_type ?? '')) ?>" <?= in_array((int)$place->id, $selectedWoIds, true) ? 'checked' : '' ?>>
+                      <span class="ticket-place-name"><?= h(trim((string)($place->building ?? '')) !== '' ? $place->building . ' - ' . $place->name : $place->name) ?></span>
+                      <span class="ticket-place-meta"><?= h($typeLabel) ?></span>
                     </label>
                   <?php endforeach; ?>
                 </div>
@@ -313,7 +344,7 @@ $steps = [
     photosCount:<?= json_encode(t('tickets_review_photos', ['count'=>'{count}'])) ?>,
     subjectSuggest:<?= json_encode(t('tickets_subject_suggest_lab', ['team'=>'{team}','place'=>'{place}'])) ?>,
     placesCount:<?= json_encode(t('tickets_places_selected_count', ['count'=>'{count}'])) ?>,
-    placesBreakdown:<?= json_encode(t('tickets_places_breakdown', ['labs'=>'{labs}','classrooms'=>'{classrooms}'])) ?>,
+    placesBreakdown:<?= json_encode(t('tickets_places_breakdown_wo', ['labs'=>'{labs}','classrooms'=>'{classrooms}','warehouses_offices'=>'{warehouses_offices}'])) ?>,
     dupTitle:<?= json_encode(t('tickets_dup_warning_title')) ?>,
     dupHelp:<?= json_encode(t('tickets_dup_warning_help')) ?>,
     dupConfirmRequired:<?= json_encode(t('tickets_dup_confirm_required')) ?>,
@@ -321,7 +352,9 @@ $steps = [
       place:<?= json_encode(t('tickets_review_place')) ?>,places:<?= json_encode(t('tickets_places_title')) ?>,subject:<?= json_encode(t('tickets_subject_label')) ?>,
       description:<?= json_encode(t('tickets_description_label')) ?>,contact:<?= json_encode(t('tickets_contact_info')) ?>,
       asset:<?= json_encode(t('tickets_related_asset_optional')) ?>,general:<?= json_encode(t('tickets_place_general')) ?>,
-      lab:<?= json_encode(t('tickets_place_lab')) ?>,classroom:<?= json_encode(t('tickets_place_classroom')) ?>}
+      lab:<?= json_encode(t('tickets_place_lab')) ?>,classroom:<?= json_encode(t('tickets_place_classroom')) ?>,
+      warehouse:<?= json_encode(t('places_type_warehouse')) ?>,office:<?= json_encode(t('places_type_office')) ?>,
+      warehouses_offices:<?= json_encode(t('tickets_place_warehouses_offices')) ?>}
   };
   var step=parseInt(form.dataset.startStep||'1',10), maxReached=step, subjectTouched=false;
   var panels=form.querySelectorAll('[data-step-panel]'), stepBtns=form.querySelectorAll('[data-goto-step]');
@@ -340,6 +373,9 @@ $steps = [
     });
     form.querySelectorAll('input[name="classroom_ids[]"]:checked').forEach(function(r){
       out.push({type:'classroom',id:r.value,label:r.dataset.placeLabel,input:r});
+    });
+    form.querySelectorAll('input[name="warehouse_office_ids[]"]:checked').forEach(function(r){
+      out.push({type:r.dataset.placeKind||'warehouses_offices',id:r.value,label:r.dataset.placeLabel,input:r});
     });
     return out;
   }
@@ -361,15 +397,16 @@ $steps = [
     form.querySelectorAll('[data-place-pane]').forEach(function(p){p.hidden=p.dataset.placePane!==placeType.value;});
     var places=selectedPlaces();
     var labs=places.filter(function(p){return p.type==='lab';}).length;
-    var rooms=places.length-labs;
+    var rooms=places.filter(function(p){return p.type==='classroom';}).length;
+    var wo=places.length-labs-rooms;
     form.querySelectorAll('[data-tab-count]').forEach(function(badge){
-      var n=badge.dataset.tabCount==='lab'?labs:rooms;
+      var n=badge.dataset.tabCount==='lab'?labs:(badge.dataset.tabCount==='classroom'?rooms:wo);
       badge.textContent=n; badge.hidden=n===0;
     });
     var bar=document.getElementById('placeSelectedBar');
     bar.hidden=places.length===0;
     document.getElementById('placeSelectedText').textContent=places.length
-      ? L.placesCount.replace('{count}',places.length)+' ('+L.placesBreakdown.replace('{labs}',labs).replace('{classrooms}',rooms)+')'
+      ? L.placesCount.replace('{count}',places.length)+' ('+L.placesBreakdown.replace('{labs}',labs).replace('{classrooms}',rooms).replace('{warehouses_offices}',wo)+')'
       : '';
     var chips=document.getElementById('placeChips');
     chips.innerHTML='';
@@ -377,7 +414,7 @@ $steps = [
       var chip=document.createElement('span');
       chip.className='ticket-place-chip';
       var icon=document.createElement('i');
-      icon.className='bi '+(p.type==='lab'?'bi-easel2':'bi-door-open');
+      icon.className='bi '+(p.type==='lab'?'bi-easel2':(p.type==='classroom'?'bi-door-open':(p.type==='office'?'bi-briefcase':'bi-box-seam')));
       var text=document.createElement('span'); text.textContent=p.label;
       var remove=document.createElement('button');
       remove.type='button'; remove.className='ticket-place-chip-remove'; remove.textContent='×';
@@ -396,7 +433,7 @@ $steps = [
     suggestSubject();
   }
   function clearPlaces(){
-    form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"]').forEach(function(r){r.checked=false;});
+    form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"],input[name="warehouse_office_ids[]"]').forEach(function(r){r.checked=false;});
     refreshPlace(); saveDraft(); scheduleDupCheck();
   }
   document.getElementById('placeClearAll').addEventListener('click',clearPlaces);
@@ -408,7 +445,7 @@ $steps = [
       refreshPlace(); saveDraft();
     });
   });
-  form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"]').forEach(function(r){
+  form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"],input[name="warehouse_office_ids[]"]').forEach(function(r){
     r.addEventListener('change',function(){
       refreshPlace(); saveDraft(); scheduleDupCheck();
     });
@@ -476,7 +513,7 @@ $steps = [
     var team=checked('team'), pri=checked('priority');
     var places=selectedPlaces();
     var place=places.length
-      ? places.map(function(p){return (p.type==='lab'?L.labels.lab:L.labels.classroom)+': '+p.label;}).join('\n')
+      ? places.map(function(p){return (L.labels[p.type]||L.labels.warehouses_offices)+': '+p.label;}).join('\n')
       : L.labels.general;
     var asset=document.getElementById('assetSelect');
     var rows=[
@@ -556,7 +593,7 @@ $steps = [
     var body=new FormData();
     var csrf=form.querySelector('input[name="csrf_token"]');
     if(csrf) body.append('csrf_token',csrf.value);
-    places.forEach(function(p){body.append(p.type==='lab'?'lab_ids[]':'classroom_ids[]',p.id);});
+    places.forEach(function(p){body.append(p.type==='lab'?'lab_ids[]':(p.type==='classroom'?'classroom_ids[]':'warehouse_office_ids[]'),p.id);});
     body.append('team',team?team.value:'');
     body.append('subject',subject.value);
     fetch(form.dataset.duplicatesUrl,{method:'POST',body:body,credentials:'same-origin'})
@@ -587,8 +624,8 @@ $steps = [
     var d={place_type:placeType.value,subject:subject.value,subjectTouched:subjectTouched,
       description:document.getElementById('ticketDescription').value,
       contact:document.getElementById('ticketContact').value,
-      lab_ids:[],classroom_ids:[]};
-    selectedPlaces().forEach(function(p){d[p.type==='lab'?'lab_ids':'classroom_ids'].push(p.id);});
+      lab_ids:[],classroom_ids:[],warehouse_office_ids:[]};
+    selectedPlaces().forEach(function(p){d[p.type==='lab'?'lab_ids':(p.type==='classroom'?'classroom_ids':'warehouse_office_ids')].push(p.id);});
     ['team','priority'].forEach(function(name){var r=checked(name);d[name]=r?r.value:'';});
     var asset=document.getElementById('assetSelect'); d.asset_id=asset?asset.value:'';
     var reqFor=document.getElementById('requestedForSelect'); d.requested_for=reqFor?reqFor.value:'';
@@ -619,6 +656,10 @@ $steps = [
           var r=form.querySelector('input[name="classroom_ids[]"][value="'+CSS.escape(String(id))+'"]');
           if(r)r.checked=true;
         });
+        (Array.isArray(d.warehouse_office_ids)?d.warehouse_office_ids:[]).forEach(function(id){
+          var r=form.querySelector('input[name="warehouse_office_ids[]"][value="'+CSS.escape(String(id))+'"]');
+          if(r)r.checked=true;
+        });
         subject.value=d.subject||''; subjectTouched=!!d.subjectTouched;
         document.getElementById('ticketDescription').value=d.description||'';
         document.getElementById('ticketContact').value=d.contact||'';
@@ -637,7 +678,7 @@ $steps = [
     var priRadios=form.querySelectorAll('input[name="priority"]'), hasMedium=false;
     priRadios.forEach(function(r){if(r.value==='Medium')hasMedium=true;});
     priRadios.forEach(function(r,i){r.checked=hasMedium?r.value==='Medium':i===0;});
-    form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"]').forEach(function(r){r.checked=false;});
+    form.querySelectorAll('input[name="lab_ids[]"],input[name="classroom_ids[]"],input[name="warehouse_office_ids[]"]').forEach(function(r){r.checked=false;});
     var asset=document.getElementById('assetSelect'); if(asset)asset.value='';
     subject.value=''; subjectTouched=false;
     document.getElementById('ticketDescription').value='';

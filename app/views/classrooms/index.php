@@ -10,9 +10,13 @@ $totals    = $data['totals'] ?? ['rooms' => 0, 'ready_rooms' => 0, 'items' => 0,
                                  'maintenance' => 0, 'missing' => 0, 'damaged' => 0,
                                  'working' => 0, 'readiness' => 0];
 $preview   = $data['preview'] ?? null;
-$canCreate = function_exists('can') ? can('classrooms.create') : false;
-$canEdit   = function_exists('can') ? can('classrooms.edit') : false;
-$canDelete = function_exists('can') ? can('classrooms.delete') : false;
+$isPlaces  = ($data['mode'] ?? 'classrooms') === 'places';
+$base      = (string)($data['route_base'] ?? 'classrooms');
+$permModule = (string)($data['perm_module'] ?? 'classrooms');
+$placeTypeFilter = (string)($data['place_type_filter'] ?? '');
+$canCreate = function_exists('can') ? can($permModule . '.create') : false;
+$canEdit   = function_exists('can') ? can($permModule . '.edit') : false;
+$canDelete = function_exists('can') ? can($permModule . '.delete') : false;
 $canExport = !function_exists('can') || can('reports.export');
 $canTicket = function_exists('can') ? can('tickets.create') : false;
 $itemsByRoom = $data['items_by_room'] ?? [];
@@ -29,9 +33,18 @@ $expandToggleHtml = function (string $targetId): string {
         . '</button>';
 };
 $exportParams = array_filter(
-    ['q' => $q, 'campus' => $campus, 'readiness' => $readiness],
+    ['q' => $q, 'campus' => $campus, 'readiness' => $readiness,
+     'place_type' => $placeTypeFilter],
     fn($v) => $v !== ''
 );
+// شارة نوع المكان بوضع المستودعات والمكاتب
+$placeTypeBadge = function ($room) use ($isPlaces): string {
+    if (!$isPlaces) return '';
+    $type = Classroom::normalizePlaceType((string)($room->place_type ?? 'classroom'));
+    return ' <span class="badgex ' . ($type === 'warehouse' ? 'warn' : 'info') . '">'
+        . '<i class="bi ' . Classroom::placeTypeIcon($type) . '"></i> '
+        . htmlspecialchars(Classroom::placeTypeLabel($type), ENT_QUOTES, 'UTF-8') . '</span>';
+};
 $readinessBadge = function (int $pct, int $itemsTotal): string {
     if ($itemsTotal === 0) {
         return '<span class="badgex muted">'
@@ -55,10 +68,10 @@ $roomIssuesHtml = function ($room): string {
         ? '<span class="text-danger fw-bold">' . htmlspecialchars(implode(' · ', $issues), ENT_QUOTES, 'UTF-8') . '</span>'
         : '<span class="text-muted">-</span>';
 };
-$roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $canDelete, $expandToggleHtml): string {
+$roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $canDelete, $expandToggleHtml, $base, $isPlaces): string {
     ob_start(); ?>
     <?php if ($detailTarget !== ''): ?><?= $expandToggleHtml($detailTarget) ?><?php endif; ?>
-    <a href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-primary classroom-card-view">
+    <a href="<?= url($base . '/show', ['id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-primary classroom-card-view">
       <i class="bi bi-eye"></i> <?= t('classrooms_view') ?>
     </a>
     <?php if ($canEdit): ?>
@@ -70,13 +83,14 @@ $roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $c
               data-room-campus="<?= htmlspecialchars((string)$room->campus, ENT_QUOTES, 'UTF-8') ?>"
               data-room-building="<?= htmlspecialchars((string)$room->building, ENT_QUOTES, 'UTF-8') ?>"
               data-room-capacity="<?= (int)$room->capacity ?>"
+              data-room-place-type="<?= htmlspecialchars((string)($room->place_type ?? 'classroom'), ENT_QUOTES, 'UTF-8') ?>"
               data-room-notes="<?= htmlspecialchars((string)($room->notes ?? ''), ENT_QUOTES, 'UTF-8') ?>">
         <i class="bi bi-pencil"></i>
       </button>
     <?php endif; ?>
     <?php if ($canDelete): ?>
-      <form method="POST" action="<?= url('classrooms/delete') ?>" class="d-inline"
-            onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('classrooms_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+      <form method="POST" action="<?= url($base . '/delete') ?>" class="d-inline"
+            onsubmit="return confirm(<?= htmlspecialchars(json_encode(t($isPlaces ? 'places_delete_confirm' : 'classrooms_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="id" value="<?= (int)$room->id ?>">
         <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= t('classrooms_delete') ?>"
@@ -88,7 +102,7 @@ $roomActionsHtml = function ($room, string $detailTarget = '') use ($canEdit, $c
     <?php return (string)ob_get_clean();
 };
 // محتوى تفاصيل القاعة (يُستخدم بصف الجدول وبطاقة الجوال)
-$roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssuesHtml, $canTicket): string {
+$roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssuesHtml, $canTicket, $base, $isPlaces, $placeTypeBadge): string {
     $items = $itemsByRoom[(int)$room->id] ?? [];
     $updated = (string)($room->updated_at ?? '');
     foreach ($items as $item) {
@@ -109,7 +123,9 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
              <dd><?= htmlspecialchars((string)($room->campus ?: '-'), ENT_QUOTES, 'UTF-8') ?></dd></div>
         <div><dt><?= t('classrooms_building') ?></dt>
              <dd><?= htmlspecialchars((string)(($room->building ?? '') !== '' && class_exists('Location') ? Location::normalizeBuildingName((string)$room->building) : ($room->building ?: '-')), ENT_QUOTES, 'UTF-8') ?></dd></div>
-        <div><dt><?= t('classrooms_capacity') ?></dt>
+        <?php if ($isPlaces): ?><div><dt><?= t('places_col_type') ?></dt>
+             <dd><?= $placeTypeBadge($room) ?></dd></div><?php endif; ?>
+        <div><dt><?= t($isPlaces ? 'places_capacity' : 'classrooms_capacity') ?></dt>
              <dd><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></dd></div>
         <div><dt><?= t('classrooms_readiness') ?></dt>
              <dd><?= $readinessBadge((int)$room->readiness, Classroom::roomReadinessTotal($room)) ?></dd></div>
@@ -119,7 +135,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       </dl>
       <div class="expand-section-title"><?= t('classrooms_items') ?> (<?= count($items) ?>)</div>
       <?php if (empty($items)): ?>
-        <div class="small text-muted"><?= t('classrooms_items_empty') ?></div>
+        <div class="small text-muted"><?= t($isPlaces ? 'places_items_empty' : 'classrooms_items_empty') ?></div>
       <?php else: ?>
         <?php foreach ($items as $item): ?>
           <?php $st = Classroom::normalizeStatus((string)$item->status); ?>
@@ -149,12 +165,12 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         </div>
       <?php endif; ?>
       <div class="expand-actions">
-        <a href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-primary">
-          <i class="bi bi-eye"></i> <?= t('classrooms_open_full') ?>
+        <a href="<?= url($base . '/show', ['id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-primary">
+          <i class="bi bi-eye"></i> <?= t($isPlaces ? 'places_open_full' : 'classrooms_open_full') ?>
         </a>
         <?php if ($canTicket): ?>
-          <a href="<?= url('classrooms/ticket', ['classroom_id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-warning">
-            <i class="bi bi-ticket-perforated"></i> <?= t('classrooms_ticket_room') ?>
+          <a href="<?= url($base . '/ticket', ['classroom_id' => (int)$room->id]) ?>" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-ticket-perforated"></i> <?= t($isPlaces ? 'places_ticket_room' : 'classrooms_ticket_room') ?>
           </a>
         <?php endif; ?>
       </div>
@@ -166,22 +182,22 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
 <div class="page-wrap">
   <div class="page-head">
     <div>
-      <h1 class="page-title"><i class="bi bi-door-open text-primary"></i> <?= t('classrooms_title') ?></h1>
-      <div class="page-sub"><?= t('classrooms_subtitle') ?></div>
-      <div class="page-sub small text-muted"><?= t('classrooms_readiness_hint') ?></div>
+      <h1 class="page-title"><i class="bi <?= $isPlaces ? 'bi-box-seam' : 'bi-door-open' ?> text-primary"></i> <?= t($isPlaces ? 'places_title' : 'classrooms_title') ?></h1>
+      <div class="page-sub"><?= t($isPlaces ? 'places_subtitle' : 'classrooms_subtitle') ?></div>
+      <div class="page-sub small text-muted"><?= t($isPlaces ? 'places_readiness_hint' : 'classrooms_readiness_hint') ?></div>
     </div>
     <div class="page-actions">
-      <?= function_exists('guidedTourHtml') ? guidedTourHtml('classrooms') : '' ?>
+      <?= !$isPlaces && function_exists('guidedTourHtml') ? guidedTourHtml('classrooms') : '' ?>
       <?php if ($canExport): ?>
-      <a href="<?= htmlspecialchars(url('classrooms/print', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border">
-        <i class="bi bi-printer"></i> <?= t('classrooms_print') ?>
+      <a href="<?= htmlspecialchars(url($base . '/print', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border">
+        <i class="bi bi-printer"></i> <?= t($isPlaces ? 'places_print' : 'classrooms_print') ?>
       </a>
       <?php endif; ?>
-      <a href="<?= htmlspecialchars(url('classrooms/qr_stickers', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border" data-tour="rooms-qr">
+      <a href="<?= htmlspecialchars(url($base . '/qr_stickers', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border" data-tour="rooms-qr">
         <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
       </a>
       <?php if ($canExport): ?>
-      <a href="<?= htmlspecialchars(url('classrooms/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
+      <a href="<?= htmlspecialchars(url($base . '/export_excel', $exportParams), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-success">
         <i class="bi bi-file-earmark-excel"></i> <?= t('classrooms_export_excel') ?>
       </a>
       <?php endif; ?>
@@ -190,7 +206,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           <i class="bi bi-file-earmark-spreadsheet"></i> <?= t('classrooms_import') ?>
         </button>
         <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#classroomFormModal">
-          <i class="bi bi-plus-lg"></i> <?= t('classrooms_add') ?>
+          <i class="bi bi-plus-lg"></i> <?= t($isPlaces ? 'places_add' : 'classrooms_add') ?>
         </button>
       <?php endif; ?>
     </div>
@@ -213,10 +229,26 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       <?php if (!empty($preview['asfan'])): $asfan = $preview['asfan']; ?>
         <p class="small mb-3">
           <i class="bi bi-building text-success"></i>
-          <?= t('classrooms_import_asfan_desc', [
-              'campus' => htmlspecialchars((string)($asfan['campus'] ?? ''), ENT_QUOTES, 'UTF-8'),
+          <?= t(!empty($asfan['is_asfan']) ? 'classrooms_import_asfan_desc' : 'classrooms_import_census_desc', [
+              'campus' => htmlspecialchars((string)(($asfan['campus'] ?? '') !== '' ? $asfan['campus'] : t('classrooms_no_campus')), ENT_QUOTES, 'UTF-8'),
               'buildings' => htmlspecialchars(implode('، ', (array)($asfan['buildings'] ?? [])), ENT_QUOTES, 'UTF-8'),
           ]) ?>
+        </p>
+      <?php endif; ?>
+      <?php if (!empty($st['rooms_by_type'])): ?>
+        <p class="small mb-2">
+          <i class="bi bi-diagram-3 text-primary"></i>
+          <?= t('classrooms_import_types_line', [
+              'classrooms' => (int)($st['rooms_by_type']['classroom'] ?? 0),
+              'warehouses' => (int)($st['rooms_by_type']['warehouse'] ?? 0),
+              'offices' => (int)($st['rooms_by_type']['office'] ?? 0),
+          ]) ?>
+          <?php if (!empty($st['reclassified_rooms'])): ?>
+            <?= t('classrooms_import_reclassified_line', ['count' => (int)$st['reclassified_rooms']]) ?>
+          <?php endif; ?>
+          <?php if (!empty($st['type_skipped'])): ?>
+            <span class="text-warning-emphasis fw-bold"><?= t('classrooms_import_type_skipped_line', ['count' => (int)$st['type_skipped']]) ?></span>
+          <?php endif; ?>
         </p>
       <?php endif; ?>
       <?php if (!empty($preview['asfan']['duplicate_serials'])): ?>
@@ -263,12 +295,31 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           </tbody>
         </table>
       </div>
-      <div class="d-flex flex-wrap gap-2">
-        <form method="POST" action="<?= url('classrooms/import_commit') ?>">
+      <div class="d-flex flex-wrap gap-2 align-items-end">
+        <form method="POST" action="<?= url($base . '/import_commit') ?>" class="d-flex flex-wrap gap-2 align-items-end">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <?php if (!empty($preview['asfan'])): $censusCampus = (string)($preview['asfan']['campus'] ?? ''); ?>
+            <div>
+              <label class="form-label fw-bold small mb-1" for="censusCampusSelect"><?= t('classrooms_import_campus_label') ?></label>
+              <select name="census_campus" id="censusCampusSelect" class="form-select">
+                <option value="" <?= $censusCampus === '' ? 'selected' : '' ?>><?= t('classrooms_no_campus') ?></option>
+                <?php if ($censusCampus !== '' && !in_array($censusCampus, $campuses, true)): ?>
+                  <option value="<?= htmlspecialchars($censusCampus, ENT_QUOTES, 'UTF-8') ?>" selected><?= htmlspecialchars($censusCampus, ENT_QUOTES, 'UTF-8') ?></option>
+                <?php endif; ?>
+                <?php foreach ($campuses as $c): ?>
+                  <option value="<?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?>" <?= $censusCampus === $c ? 'selected' : '' ?>><?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?></option>
+                <?php endforeach; ?>
+              </select>
+              <div class="form-text"><?= t('classrooms_import_campus_hint') ?></div>
+            </div>
+            <div>
+              <label class="form-label fw-bold small mb-1" for="censusCampusCustom"><?= t('classrooms_import_campus_custom') ?></label>
+              <input type="text" name="census_campus_custom" id="censusCampusCustom" class="form-control" maxlength="190">
+            </div>
+          <?php endif; ?>
           <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> <?= t('classrooms_import_commit') ?></button>
         </form>
-        <form method="POST" action="<?= url('classrooms/import_clear') ?>">
+        <form method="POST" action="<?= url($base . '/import_clear') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <button type="submit" class="btn btn-light border"><?= t('classrooms_cancel') ?></button>
         </form>
@@ -278,7 +329,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
 
   <div class="row g-3 mb-4">
     <?php foreach ([
-        ['classrooms_kpi_rooms', $totals['rooms'], 'bi-door-open', 'text-primary'],
+        [$isPlaces ? 'places_kpi_rooms' : 'classrooms_kpi_rooms', $totals['rooms'], $isPlaces ? 'bi-box-seam' : 'bi-door-open', 'text-primary'],
         ['classrooms_kpi_ready', $totals['readiness'] . '%', 'bi-check2-circle', 'text-success'],
         ['classrooms_kpi_attention', (int)$totals['maintenance'] + (int)$totals['damaged'], 'bi-tools', 'text-warning'],
         ['classrooms_kpi_missing', $totals['missing'], 'bi-exclamation-triangle', 'text-danger'],
@@ -289,7 +340,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <div class="small fw-bold <?= $cls ?> mb-1"><?= t($key) ?></div>
             <div class="h2 fw-bold mb-0" dir="ltr"><?= htmlspecialchars((string)$val, ENT_QUOTES, 'UTF-8') ?></div>
             <?php if ($key === 'classrooms_kpi_ready'): ?>
-              <div class="small text-muted"><?= t('classrooms_kpi_ready_rooms', [
+              <div class="small text-muted"><?= t($isPlaces ? 'places_kpi_ready_rooms' : 'classrooms_kpi_ready_rooms', [
                   'ready' => (int)$totals['ready_rooms'], 'rooms' => (int)$totals['rooms'],
               ]) ?></div>
             <?php endif; ?>
@@ -301,11 +352,11 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
   </div>
 
   <div class="cardx p-3 mb-4 no-print">
-    <form method="GET" action="<?= url('classrooms/index') ?>" class="row g-2 align-items-center">
+    <form method="GET" action="<?= url($base . '/index') ?>" class="row g-2 align-items-center">
 
       <div class="col-md-4">
         <input type="text" name="q" class="form-control" value="<?= htmlspecialchars($q, ENT_QUOTES, 'UTF-8') ?>"
-               placeholder="<?= t('classrooms_search_placeholder') ?>">
+               placeholder="<?= t($isPlaces ? 'places_search_placeholder' : 'classrooms_search_placeholder') ?>">
       </div>
       <div class="col-md-3">
         <select name="campus" class="form-select">
@@ -317,7 +368,16 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           <?php endforeach; ?>
         </select>
       </div>
-      <div class="col-md-3">
+      <?php if ($isPlaces): ?>
+      <div class="col-md-2">
+        <select name="place_type" class="form-select" aria-label="<?= t('places_col_type') ?>">
+          <option value=""><?= t('places_type_all') ?></option>
+          <option value="warehouse" <?= $placeTypeFilter === 'warehouse' ? 'selected' : '' ?>><?= t('places_type_warehouse') ?></option>
+          <option value="office" <?= $placeTypeFilter === 'office' ? 'selected' : '' ?>><?= t('places_type_office') ?></option>
+        </select>
+      </div>
+      <?php endif; ?>
+      <div class="<?= $isPlaces ? 'col-md-2' : 'col-md-3' ?>">
         <select name="readiness" class="form-select" data-tour="rooms-filter">
           <option value=""><?= t('classrooms_readiness_all') ?></option>
           <option value="ready" <?= $readiness === 'ready' ? 'selected' : '' ?>><?= t('classrooms_readiness_ready') ?></option>
@@ -327,19 +387,19 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
       </div>
       <div class="col-md-2 d-flex gap-2">
         <button type="submit" class="btn btn-primary flex-grow-1"><?= t('classrooms_apply') ?></button>
-        <a href="<?= url('classrooms/index') ?>" class="btn btn-light border"><?= t('classrooms_clear') ?></a>
+        <a href="<?= url($base . '/index') ?>" class="btn btn-light border"><?= t('classrooms_clear') ?></a>
       </div>
     </form>
   </div>
 
   <?php if (empty($byCampus)): ?>
     <div class="cardx p-5 text-center text-muted">
-      <i class="bi bi-door-open fs-1 d-block mb-2 opacity-50"></i>
-      <?= t('classrooms_empty') ?>
+      <i class="bi <?= $isPlaces ? 'bi-box-seam' : 'bi-door-open' ?> fs-1 d-block mb-2 opacity-50"></i>
+      <?= t($isPlaces ? 'places_empty' : 'classrooms_empty') ?>
     </div>
   <?php else: ?>
     <div class="tree-toolbar no-print">
-      <span class="small text-muted"><i class="bi bi-diagram-3"></i> <?= t('classrooms_group_hint') ?></span>
+      <span class="small text-muted"><i class="bi bi-diagram-3"></i> <?= t($isPlaces ? 'places_group_hint' : 'classrooms_group_hint') ?></span>
       <span class="d-flex gap-2">
         <button class="btn btn-sm btn-light border" type="button" data-classroom-groups="open">
           <i class="bi bi-arrows-expand"></i> <?= t('locations_expand_all') ?>
@@ -362,7 +422,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <span class="tree-name"><?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></span>
           </button>
           <span class="tree-badges">
-            <span class="badgex ok"><i class="bi bi-door-open"></i> <?= t('locations_classrooms_count', ['count' => count($block['rooms'])]) ?></span>
+            <span class="badgex ok"><i class="bi <?= $isPlaces ? 'bi-box-seam' : 'bi-door-open' ?>"></i> <?= t($isPlaces ? 'locations_places_count' : 'locations_classrooms_count', ['count' => count($block['rooms'])]) ?></span>
             <span class="badgex muted"><i class="bi bi-box-seam"></i> <?= t('tree_items_count', ['count' => (int)($block['items'] ?? 0)]) ?></span>
             <?= $readinessBadge((int)($block['readiness'] ?? 0), (int)($block['readiness_items'] ?? $block['items'] ?? 0)) ?>
           </span>
@@ -375,13 +435,13 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
                 <button type="button" class="btn btn-link text-decoration-none text-reset p-0 classroom-group-toggle tree-toggle-btn"
                         data-bs-toggle="collapse" data-bs-target="#<?= $buildingId ?>"
                         aria-expanded="<?= $buildingOpen ? 'true' : 'false' ?>" aria-controls="<?= $buildingId ?>"
-                        title="<?= t('classrooms_toggle_building') ?>">
+                        title="<?= t($isPlaces ? 'places_toggle_building' : 'classrooms_toggle_building') ?>">
                   <i class="bi bi-chevron-down classroom-group-chevron tree-chevron" aria-hidden="true"></i>
                   <span class="tree-icon-box tree-icon-box-sm"><i class="bi bi-buildings text-primary"></i></span>
                   <span class="tree-name"><?= htmlspecialchars((string)$buildingName, ENT_QUOTES, 'UTF-8') ?></span>
                 </button>
                 <span class="tree-badges">
-                  <span class="badgex ok"><i class="bi bi-door-open"></i> <?= t('locations_classrooms_count', ['count' => count($buildingBlock['rooms'])]) ?></span>
+                  <span class="badgex ok"><i class="bi <?= $isPlaces ? 'bi-box-seam' : 'bi-door-open' ?>"></i> <?= t($isPlaces ? 'locations_places_count' : 'locations_classrooms_count', ['count' => count($buildingBlock['rooms'])]) ?></span>
                   <span class="badgex muted"><i class="bi bi-box-seam"></i> <?= t('tree_items_count', ['count' => (int)($buildingBlock['items'] ?? 0)]) ?></span>
                   <?= $readinessBadge((int)($buildingBlock['readiness'] ?? 0), (int)($buildingBlock['readiness_items'] ?? $buildingBlock['items'] ?? 0)) ?>
                 </span>
@@ -390,9 +450,9 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
         <div class="table-responsive classroom-table-wrap tree-child-wrap">
           <table class="table table-hover align-middle mb-0">
             <thead><tr>
-              <th><?= t('classrooms_col_room') ?></th>
+              <th><?= t($isPlaces ? 'places_col_place' : 'classrooms_col_room') ?></th>
               <th><?= t('classrooms_building') ?></th>
-              <th class="text-center"><?= t('classrooms_capacity') ?></th>
+              <th class="text-center"><?= t($isPlaces ? 'places_capacity' : 'classrooms_capacity') ?></th>
               <th class="text-center"><?= t('classrooms_items') ?></th>
               <th class="text-center"><?= t('classrooms_readiness') ?></th>
               <th><?= t('classrooms_issues') ?></th>
@@ -402,8 +462,8 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <?php foreach ($buildingBlock['rooms'] as $room): ?>
                 <tr>
                   <td>
-                    <a class="fw-bold text-decoration-none tree-child-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
-                      <i class="bi bi-door-open text-primary"></i> <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
+                    <a class="fw-bold text-decoration-none tree-child-name" href="<?= url($base . '/show', ['id' => (int)$room->id]) ?>">
+                      <i class="bi <?= $isPlaces ? Classroom::placeTypeIcon((string)($room->place_type ?? 'classroom')) : 'bi-door-open' ?> text-primary"></i> <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?><?= $placeTypeBadge($room) ?>
                     </a>
                     <?php if (!empty($room->notes)): ?>
                       <div class="small text-muted"><?= htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8') ?></div>
@@ -436,8 +496,8 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           <?php foreach ($buildingBlock['rooms'] as $room): $readyTotal = Classroom::roomReadinessTotal($room); ?>
             <article class="classroom-card">
               <div class="d-flex justify-content-between align-items-start gap-2">
-                <a class="fw-bold text-decoration-none classroom-card-name tree-child-name" href="<?= url('classrooms/show', ['id' => (int)$room->id]) ?>">
-                  <i class="bi bi-door-open text-primary"></i> <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
+                <a class="fw-bold text-decoration-none classroom-card-name tree-child-name" href="<?= url($base . '/show', ['id' => (int)$room->id]) ?>">
+                  <i class="bi <?= $isPlaces ? Classroom::placeTypeIcon((string)($room->place_type ?? 'classroom')) : 'bi-door-open' ?> text-primary"></i> <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?><?= $placeTypeBadge($room) ?>
                 </a>
                 <?= $readinessBadge((int)$room->readiness, $readyTotal) ?>
               </div>
@@ -452,7 +512,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
               <dl class="classroom-card-meta">
                 <div><dt><?= t('classrooms_building') ?></dt>
                      <dd><?= htmlspecialchars((string)(($room->building ?? '') !== '' && class_exists('Location') ? Location::normalizeBuildingName((string)$room->building) : ($room->building ?: '-')), ENT_QUOTES, 'UTF-8') ?></dd></div>
-                <div><dt><?= t('classrooms_capacity') ?></dt>
+                <div><dt><?= t($isPlaces ? 'places_capacity' : 'classrooms_capacity') ?></dt>
                      <dd><?= (int)$room->capacity > 0 ? (int)$room->capacity : '-' ?></dd></div>
                 <div><dt><?= t('classrooms_items') ?></dt><dd><?= $readyTotal ?></dd></div>
                 <div><dt><?= t('classrooms_issues') ?></dt><dd><?= $roomIssuesHtml($room) ?></dd></div>
@@ -507,19 +567,28 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
 <?php if ($canCreate || $canEdit): ?>
 <div class="modal fade" id="classroomFormModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="<?= url('classrooms/save') ?>" class="modal-content">
+    <form method="POST" action="<?= url($base . '/save') ?>" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="id" id="classroomFormId" value="0">
       <div class="modal-header">
-        <h5 class="modal-title" id="classroomFormTitle"><?= t('classrooms_add') ?></h5>
+        <h5 class="modal-title" id="classroomFormTitle"><?= t($isPlaces ? 'places_add' : 'classrooms_add') ?></h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('classrooms_close') ?>"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
-          <label class="form-label fw-bold"><?= t('classrooms_col_room') ?> *</label>
+          <label class="form-label fw-bold"><?= t($isPlaces ? 'places_col_place' : 'classrooms_col_room') ?> *</label>
           <input type="text" name="name" id="classroomFormName" class="form-control" required maxlength="190"
-                 placeholder="<?= t('classrooms_name_placeholder') ?>">
+                 placeholder="<?= t($isPlaces ? 'places_name_placeholder' : 'classrooms_name_placeholder') ?>">
         </div>
+        <?php if ($isPlaces): ?>
+        <div class="mb-3">
+          <label class="form-label fw-bold"><?= t('places_col_type') ?> *</label>
+          <select name="place_type" id="classroomFormPlaceType" class="form-select" required>
+            <option value="warehouse"><?= t('places_type_warehouse') ?></option>
+            <option value="office"><?= t('places_type_office') ?></option>
+          </select>
+        </div>
+        <?php endif; ?>
         <div class="row g-3">
           <div class="col-md-6">
             <label class="form-label fw-bold"><?= t('classrooms_campus') ?></label>
@@ -533,7 +602,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
             <input type="text" name="building" id="classroomFormBuilding" class="form-control" maxlength="190">
           </div>
           <div class="col-md-6">
-            <label class="form-label fw-bold"><?= t('classrooms_capacity') ?></label>
+            <label class="form-label fw-bold"><?= t($isPlaces ? 'places_capacity' : 'classrooms_capacity') ?></label>
             <input type="number" name="capacity" id="classroomFormCapacity" class="form-control" min="0" step="1" value="0">
           </div>
         </div>
@@ -547,7 +616,7 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
           <label class="form-check-label" for="classroomApplyTemplate">
             <?= t('classrooms_apply_template') ?>
           </label>
-          <div class="small text-muted"><?= t('classrooms_apply_template_hint') ?></div>
+          <div class="small text-muted"><?= t($isPlaces ? 'places_apply_template_hint' : 'classrooms_apply_template_hint') ?></div>
         </div>
         <div class="alert alert-light border small mb-0">
           <i class="bi bi-geo-alt text-primary"></i> <?= t('classrooms_location_auto') ?>
@@ -569,10 +638,12 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
   document.getElementById('classroomFormCampus').value = isEdit ? (b.dataset.roomCampus || '') : '';
   document.getElementById('classroomFormBuilding').value = isEdit ? (b.dataset.roomBuilding || '') : '';
   document.getElementById('classroomFormCapacity').value = isEdit ? (b.dataset.roomCapacity || 0) : 0;
+  var placeTypeSelect = document.getElementById('classroomFormPlaceType');
+  if (placeTypeSelect) placeTypeSelect.value = isEdit ? (b.dataset.roomPlaceType || 'warehouse') : 'warehouse';
   document.getElementById('classroomFormNotes').value = isEdit ? (b.dataset.roomNotes || '') : '';
   document.getElementById('classroomFormTitle').textContent =
-    isEdit ? <?= json_encode(t('classrooms_edit'), JSON_UNESCAPED_UNICODE) ?>
-           : <?= json_encode(t('classrooms_add'), JSON_UNESCAPED_UNICODE) ?>;
+    isEdit ? <?= json_encode(t($isPlaces ? 'places_edit' : 'classrooms_edit'), JSON_UNESCAPED_UNICODE) ?>
+           : <?= json_encode(t($isPlaces ? 'places_add' : 'classrooms_add'), JSON_UNESCAPED_UNICODE) ?>;
   document.getElementById('classroomTemplateWrap').style.display = isEdit ? 'none' : '';
 });
 </script>
@@ -581,14 +652,14 @@ document.getElementById('classroomFormModal')?.addEventListener('show.bs.modal',
 <?php if ($canCreate): ?>
 <div class="modal fade" id="classroomsImportModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="<?= url('classrooms/import_preview') ?>" enctype="multipart/form-data" class="modal-content">
+    <form method="POST" action="<?= url($base . '/import_preview') ?>" enctype="multipart/form-data" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="modal-header">
-        <h5 class="modal-title"><?= t('classrooms_import_title') ?></h5>
+        <h5 class="modal-title"><?= t($isPlaces ? 'places_import_title' : 'classrooms_import_title') ?></h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<?= t('classrooms_close') ?>"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted"><?= t('classrooms_import_desc') ?></p>
+        <p class="small text-muted"><?= t($isPlaces ? 'places_import_desc' : 'classrooms_import_desc') ?></p>
         <input type="file" name="classrooms_file" class="form-control" accept=".xlsx" required>
       </div>
       <div class="modal-footer">

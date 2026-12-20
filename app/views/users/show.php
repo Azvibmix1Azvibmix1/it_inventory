@@ -56,6 +56,7 @@ $rolePresetKeys = [
   'manager'       => 'users_role_manager_it',
   'labs_manager'       => 'users_role_labs_manager',
   'classrooms_manager' => 'users_role_classrooms_manager',
+  'warehouses_offices_manager' => 'users_role_warehouses_offices_manager',
   'lecturer'       => 'users_role_lecturer',
   'technician'    => 'users_role_technician',
   'storekeeper'   => 'users_role_storekeeper',
@@ -206,6 +207,7 @@ $actionLabels = [
             <option value="manager"><?= h(t('users_role_manager_it')) ?></option>
             <option value="labs_manager"><?= h(t('users_role_labs_manager')) ?></option>
             <option value="classrooms_manager"><?= h(t('users_role_classrooms_manager')) ?></option>
+            <option value="warehouses_offices_manager"><?= h(t('users_role_warehouses_offices_manager')) ?></option>
             <option value="lecturer"><?= h(t('users_role_lecturer')) ?></option>
           </select>
           <button type="submit" class="btn btn-success btn-soft">

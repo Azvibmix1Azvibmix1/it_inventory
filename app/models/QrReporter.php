@@ -349,9 +349,16 @@ class QrReporter
         }
     }
 
-    /** تذاكر مفتوحة لنفس القاعة (تحذير التكرار قبل البلاغ) */
     public function openTicketsForClassroom(int $classroomId, int $limit = 10): array
     {
+        return $this->openTicketsForPlace($classroomId, 'classroom', $limit);
+    }
+
+    /** تذاكر مفتوحة لنفس المكان بنوعه الفعلي (تحذير التكرار قبل البلاغ) */
+    public function openTicketsForPlace(int $placeId, string $placeType = 'classroom', int $limit = 10): array
+    {
+        $placeType = in_array($placeType, ['classroom', 'warehouse', 'office'], true) ? $placeType : 'classroom';
+        $classroomId = $placeId;
         try {
             if (!class_exists('Ticket') && defined('APPROOT')
                 && is_file(APPROOT . '/models/Ticket.php')) {
@@ -365,10 +372,12 @@ class QrReporter
                               WHERE {$openSql}
                                 AND (EXISTS (SELECT 1 FROM ticket_places tp
                                              WHERE tp.ticket_id = t.id
-                                               AND tp.place_type = 'classroom'
+                                               AND tp.place_type = :ptype
                                                AND tp.place_id = :cid)
-                                     OR t.classroom_id = :cid2)
+                                     OR (:ptype2 = 'classroom' AND t.classroom_id = :cid2))
                               ORDER BY t.created_at DESC LIMIT :limit");
+            $this->db->bind(':ptype', $placeType);
+            $this->db->bind(':ptype2', $placeType);
             $this->db->bind(':cid', $classroomId);
             $this->db->bind(':cid2', $classroomId);
             $this->db->bind(':limit', max(1, min(50, $limit)));
@@ -385,9 +394,16 @@ class QrReporter
         try {
             $this->db->query("SELECT t.id, t.ticket_no, t.subject, t.status, t.priority,
                                      t.created_at, t.updated_at,
-                                     cr.name AS classroom_name, cr.building, cr.campus
+                                     COALESCE(pr.name, cr.name) AS classroom_name,
+                                     COALESCE(pr.building, cr.building) AS building,
+                                     COALESCE(pr.campus, cr.campus) AS campus,
+                                     tp.place_type AS place_type
                               FROM tickets t
                               LEFT JOIN classrooms cr ON cr.id = t.classroom_id
+                              LEFT JOIN ticket_places tp ON tp.ticket_id = t.id
+                                   AND tp.id = (SELECT MIN(tp2.id) FROM ticket_places tp2 WHERE tp2.ticket_id = t.id)
+                              LEFT JOIN classrooms pr ON pr.id = tp.place_id
+                                   AND tp.place_type IN ('classroom', 'warehouse', 'office')
                               WHERE t.reporter_email = :email OR t.reporter_phone = :email2
                               ORDER BY t.created_at DESC LIMIT :limit");
             $this->db->bind(':email', $email);
@@ -404,6 +420,34 @@ class QrReporter
      * كود قسم القاعات: يبحث عن قسم موجود اسمه فيه «قاعات»،
      * وإن ما وجد يضيف «قسم القاعات» لأقسام التذاكر بالإعدادات.
      */
+    /** كود قسم المستودعات والمكاتب، بنفس منطق قسم القاعات. */
+    public static function warehousesOfficesDepartmentCode(): string
+    {
+        $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
+        foreach ($departments as $dept) {
+            $code = trim((string)($dept['code'] ?? ''));
+            $ar = (string)($dept['ar'] ?? '');
+            $en = mb_strtolower((string)($dept['en'] ?? ''));
+            if ($code !== '' && (mb_stripos($ar, 'مستودع') !== false
+                || mb_stripos($ar, 'مكاتب') !== false
+                || str_contains($en, 'warehouse') || str_contains($en, 'office')
+                || mb_strtolower($code) === 'warehouses_offices')) {
+                return $code;
+            }
+        }
+        $departments[] = ['code' => 'warehouses_offices', 'ar' => 'قسم المستودعات والمكاتب', 'en' => 'Warehouses & Offices'];
+        try {
+            if (class_exists('Setting')) {
+                (new Setting())->setMany([
+                    'ticket_departments' => json_encode($departments, JSON_UNESCAPED_UNICODE),
+                ]);
+            }
+        } catch (Throwable $e) {
+            error_log('[QrReporter::warehousesOfficesDepartmentCode] ' . $e->getMessage());
+        }
+        return 'warehouses_offices';
+    }
+
     public static function classroomsDepartmentCode(): string
     {
         $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];

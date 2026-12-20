@@ -14,8 +14,8 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
 }
 
 /**
- * الجولات الميدانية الدورية للمعامل والقاعات.
- * العرض بصلاحية عرض المعامل أو القاعات، والبدء/التعديل بصلاحية
+ * الجولات الميدانية الدورية للمعامل والقاعات والمستودعات والمكاتب.
+ * العرض بصلاحية عرض النوع، والبدء/التعديل بصلاحية
  * تعديل النوع نفسه. صاحب الجولة أو المدير يعدّل، والباقي يعرض.
  * نطاق مواقع القاعات والمعامل نفس نطاق صفحتيهما.
  */
@@ -44,7 +44,8 @@ class InspectionsController extends Controller
         }
         // المحاضر/الدكتور: بلاغاته وحجوزاته بس، بدون جولات
         if ((function_exists('isLecturer') && isLecturer())
-            || (!$this->canViewType('lab') && !$this->canViewType('classroom'))) {
+            || (!$this->canViewType('lab') && !$this->canViewType('classroom')
+                && !$this->canViewType('warehouses_offices'))) {
             flash('access_denied', t('inspections_no_permission'), 'alert alert-danger');
             redirect(url('dashboard/index'));
         }
@@ -68,20 +69,24 @@ class InspectionsController extends Controller
 
     // ---------- الصلاحيات ----------
 
+    /** صلاحية النوع: warehouse/office/warehouses_offices كلها بوحدة المستودعات والمكاتب */
+    private function permForType(string $placeType, string $action): string
+    {
+        return match ($placeType) {
+            'lab' => 'labs.' . $action,
+            'warehouse', 'office', 'warehouses_offices' => 'warehouses_offices.' . $action,
+            default => 'classrooms.' . $action,
+        };
+    }
+
     private function canViewType(string $placeType): bool
     {
-        if (!function_exists('can')) {
-            return false;
-        }
-        return can($placeType === 'lab' ? 'labs.view' : 'classrooms.view');
+        return function_exists('can') && can($this->permForType($placeType, 'view'));
     }
 
     private function canEditType(string $placeType): bool
     {
-        if (!function_exists('can')) {
-            return false;
-        }
-        return can($placeType === 'lab' ? 'labs.edit' : 'classrooms.edit');
+        return function_exists('can') && can($this->permForType($placeType, 'edit'));
     }
 
     private function isManagerOrSuper(): bool
@@ -152,7 +157,8 @@ class InspectionsController extends Controller
                 return true;
             }
         }
-        return $items === [] && ($this->canEditType('lab') || $this->canEditType('classroom'));
+        return $items === [] && ($this->canEditType('lab') || $this->canEditType('classroom')
+            || $this->canEditType('warehouses_offices'));
     }
 
     /** إنهاء الجولة يحتاج تعديل كل أنواعها، عشان ما تنقفل بنود ما انفحصت بصلاحية غيره */
@@ -205,7 +211,10 @@ class InspectionsController extends Controller
             return $this->allowedLocsCache = [];
         }
         $extra = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
-        return $this->allowedLocsCache = array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
+        $extraWo = $this->roomModel->classroomLocationIdsForBuildingScope(
+            $scope['location_ids'] ?? [], ['warehouse', 'office']);
+        return $this->allowedLocsCache = array_values(array_unique(array_merge(
+            array_map('intval', $allowed), $extra, $extraWo)));
     }
 
     private function roomInScope($room): bool
@@ -270,11 +279,16 @@ class InspectionsController extends Controller
                 && ($this->labModel->campusInCurrentScope((string)$tour->campus)
                     || $this->isOwner($tour));
         }
+        if ($type === 'warehouses_offices') {
+            return $this->canViewType('warehouses_offices')
+                && ($this->campusInScope((string)$tour->campus) || $this->isOwner($tour));
+        }
         $classroomVisible = $this->canViewType('classroom')
             && ($this->campusInScope((string)$tour->campus) || $this->isOwner($tour));
         if ($type === 'classroom') {
             return $classroomVisible;
         }
+        // both (قاعات+معامل)
         return ($this->canViewType('lab')
                 && ($this->labModel->campusInCurrentScope((string)$tour->campus)
                     || $this->isOwner($tour)))
@@ -319,7 +333,7 @@ class InspectionsController extends Controller
             if (!$this->canViewType((string)$item->place_type)) {
                 return false;
             }
-            if ((string)$item->place_type === 'classroom') {
+            if (in_array((string)$item->place_type, ['classroom', 'warehouse', 'office'], true)) {
                 $state = $this->classroomScopeState((int)$item->place_id);
                 return $state === true || ($state === null && $snapshotViewer);
             }
@@ -337,7 +351,7 @@ class InspectionsController extends Controller
         if (!$this->canEditType((string)$item->place_type)) {
             return false;
         }
-        if ((string)$item->place_type === 'classroom') {
+        if (in_array((string)$item->place_type, ['classroom', 'warehouse', 'office'], true)) {
             return $this->classroomScopeState((int)$item->place_id) === true;
         }
         if ((string)$item->place_type === 'lab') {
@@ -424,12 +438,13 @@ class InspectionsController extends Controller
 
     /**
      * خيارات بدء الجولة من الأماكن الموجودة فعلاً داخل صلاحية ونطاق
-     * المستخدم، مفصولة بالنوع: [classroom|lab|both => [campus => [buildings]]].
-     * «both» اتحاد النوعين، فالمقر/المبنى يظهر لو فيه قاعات أو معامل.
+     * المستخدم، مفصولة بالنوع:
+     * [classroom|lab|both|warehouses_offices => [campus => [buildings]]].
+     * «both» اتحاد القاعات والمعامل، فالمقر/المبنى يظهر لو فيه أي منهما.
      */
     private function startPlaceOptions(): array
     {
-        $options = ['classroom' => [], 'lab' => [], 'both' => []];
+        $options = ['classroom' => [], 'lab' => [], 'both' => [], 'warehouses_offices' => []];
 
         if ($this->canEditType('classroom')) {
             foreach ($this->roomModel->getAll('', '', $this->allowedLocs()) as $room) {
@@ -469,6 +484,27 @@ class InspectionsController extends Controller
             }
         }
 
+        if ($this->canEditType('warehouses_offices')) {
+            foreach ($this->roomModel->getAll('', '', $this->allowedLocs(),
+                ['warehouse', 'office']) as $place) {
+                if (!$this->roomInScope($place)) {
+                    continue;
+                }
+                $campus = trim((string)($place->campus ?? ''));
+                if ($campus === '') {
+                    continue;
+                }
+                [$building] = Classroom::normalizeIdentity(
+                    (string)($place->building ?? ''),
+                    (string)($place->name ?? '')
+                );
+                $options['warehouses_offices'][$campus] ??= [];
+                if ($building !== '') {
+                    $options['warehouses_offices'][$campus][$building] = true;
+                }
+            }
+        }
+
         foreach (['classroom', 'lab'] as $type) {
             ksort($options[$type]);
             foreach ($options[$type] as $campus => $buildings) {
@@ -485,6 +521,12 @@ class InspectionsController extends Controller
         foreach ($options['both'] as $campus => $buildings) {
             sort($buildings);
             $options['both'][$campus] = $buildings;
+        }
+        ksort($options['warehouses_offices']);
+        foreach ($options['warehouses_offices'] as $campus => $buildings) {
+            $buildings = array_map('strval', array_keys($buildings));
+            sort($buildings);
+            $options['warehouses_offices'][$campus] = $buildings;
         }
 
         return $options;
@@ -510,6 +552,7 @@ class InspectionsController extends Controller
         // مجاميع SQL تشمل كل بنود الجولة؛ عند نقص صلاحية نوع أو وجود
         // نطاق مواقع نعيد حسابها من البنود المرئية بس
         if (!$this->canViewType('lab') || !$this->canViewType('classroom')
+            || !$this->canViewType('warehouses_offices')
             || $this->allowedLocs() !== null
             || $this->labModel->allowedLocationIdsForCurrentUser() !== null) {
             foreach ($tours as $tour) {
@@ -573,6 +616,7 @@ class InspectionsController extends Controller
             'start_options'   => $startOptions,
             'can_start_lab'       => $this->canEditType('lab'),
             'can_start_classroom' => $this->canEditType('classroom'),
+            'can_start_warehouses_offices' => $this->canEditType('warehouses_offices'),
             'current_user_name'   => $this->currentUserName(),
             'today'           => date('Y-m-d'),
         ]);
@@ -598,8 +642,10 @@ class InspectionsController extends Controller
 
         $needsLab = in_array($placeType, ['lab', 'both'], true);
         $needsClassroom = in_array($placeType, ['classroom', 'both'], true);
+        $needsWo = $placeType === 'warehouses_offices';
         if (($needsLab && !$this->canEditType('lab'))
-            || ($needsClassroom && !$this->canEditType('classroom'))) {
+            || ($needsClassroom && !$this->canEditType('classroom'))
+            || ($needsWo && !$this->canEditType('warehouses_offices'))) {
             flash('inspections_msg', t('inspections_no_permission'), 'alert alert-danger');
             redirect(url('inspections/index'));
             return;
@@ -627,6 +673,7 @@ class InspectionsController extends Controller
         $places = [];
         $foundClassrooms = 0;
         $foundLabs = 0;
+        $foundWo = 0;
         if ($needsClassroom) {
             foreach ($this->roomModel->getAll('', $campus, $this->allowedLocs()) as $room) {
                 if (!$this->roomInScope($room)) {
@@ -676,6 +723,39 @@ class InspectionsController extends Controller
                     'building'   => $labBuilding,
                 ];
                 $foundLabs++;
+            }
+        }
+
+        if ($needsWo) {
+            foreach ($this->roomModel->getAll('', $campus, $this->allowedLocs(),
+                ['warehouse', 'office']) as $place) {
+                if (!$this->roomInScope($place)) {
+                    continue;
+                }
+                [$placeBuilding, $placeName] = Classroom::normalizeIdentity(
+                    (string)($place->building ?? ''),
+                    (string)($place->name ?? '')
+                );
+                if ($building !== ''
+                    && (!class_exists('Location')
+                        || !Location::buildingNamesMatch($placeBuilding, $building))) {
+                    continue;
+                }
+                if ($building !== '' && $placeBuilding === '') {
+                    continue;
+                }
+                $type = (string)($place->place_type ?? '');
+                if (!in_array($type, ['warehouse', 'office'], true)) {
+                    continue;
+                }
+                $places[] = [
+                    'place_type' => $type,
+                    'place_id'   => (int)$place->id,
+                    'place_name' => $placeName,
+                    'campus'     => (string)$place->campus,
+                    'building'   => $placeBuilding,
+                ];
+                $foundWo++;
             }
         }
 
@@ -751,6 +831,7 @@ class InspectionsController extends Controller
             'can_delete'  => $this->isOwner($tour) || $this->isManagerOrSuper(),
             'edit_lab'       => $this->canEditType('lab'),
             'edit_classroom' => $this->canEditType('classroom'),
+            'edit_warehouses_offices' => $this->canEditType('warehouses_offices'),
             'can_export'  => function_exists('can') && can('reports.export'),
             'can_ticket'  => function_exists('can') && can('tickets.create'),
             'departments' => $departments,
@@ -848,11 +929,11 @@ class InspectionsController extends Controller
             $statusChangedIds = $result['status_changed'] ?? [];
             $allItems = $this->tourModel->getItems($tourId);
 
-            // تطبيق حالات القاعات على اللي تغيرت حالته بهذا الحفظ بس،
+            // تطبيق حالات القاعات والمستودعات والمكاتب على اللي تغيرت حالته بهذا الحفظ بس،
             // حتى عند الإنهاء: إنهاء بدون تغيير ما يعيد كتابة الحالات،
             // فإصلاح يدوي صار بين الحفظ والإنهاء ما ينمسح.
             foreach ($allItems as $item) {
-                if ((string)$item->place_type !== 'classroom'
+                if (!in_array((string)$item->place_type, ['classroom', 'warehouse', 'office'], true)
                     || (string)$item->status === 'pending'
                     || !$this->itemEditable($item)) {
                     continue;
@@ -1038,15 +1119,18 @@ class InspectionsController extends Controller
                 }
             }
             $description = implode("\n", $lines);
+            $placeSection = function_exists('departmentScopeSectionForPlaceType')
+                ? departmentScopeSectionForPlaceType((string)$place['place_type']) : null;
             $team = $department !== '' ? $department
-                : ($place['place_type'] === 'classroom'
-                    ? (class_exists('QrReporter') ? QrReporter::classroomsDepartmentCode() : 'classrooms')
-                    : 'IT');
+                : match ($place['place_type']) {
+                    'classroom' => class_exists('QrReporter') ? QrReporter::classroomsDepartmentCode() : 'classrooms',
+                    'warehouse', 'office' => class_exists('QrReporter')
+                        ? QrReporter::warehousesOfficesDepartmentCode() : 'warehouses_offices',
+                    default => 'IT',
+                };
             // قسم مختار يخالف مكان الجولة يُصحَّح لقسم المكان
-            if (function_exists('departmentConsistentTicketTeam')) {
-                $team = departmentConsistentTicketTeam($team, [
-                    $place['place_type'] === 'classroom' ? 'classrooms' : 'labs',
-                ]);
+            if (function_exists('departmentConsistentTicketTeam') && $placeSection !== null) {
+                $team = departmentConsistentTicketTeam($team, [$placeSection]);
             }
             $itemIds = array_map(fn($item) => (int)$item->id, $badItems);
 
@@ -1190,6 +1274,33 @@ class InspectionsController extends Controller
     /** عناوين أعمدة ملف الجولة بالعربي (نفس صيغة الملف القابل للاستيراد) */
     private function excelItemLabels(string $placeType): array
     {
+        if ($placeType === 'warehouse') {
+            return [
+                'shelves' => 'الرفوف',
+                'storage_cabinets' => 'خزائن التخزين',
+                'boxes' => 'الصناديق',
+                'computer' => 'الكمبيوتر',
+                'printer' => 'الطابعة',
+                'cleanliness' => 'النظافة',
+                'air_conditioning' => 'التكييف',
+                'lighting' => 'الإضاءة',
+            ];
+        }
+        if ($placeType === 'office') {
+            return [
+                'office_desk' => 'مكتب الموظف',
+                'office_chair' => 'كرسي المكتب',
+                'meeting_table' => 'طاولة الاجتماعات',
+                'meeting_chairs' => 'كراسي الاجتماعات',
+                'computer' => 'الكمبيوتر',
+                'printer' => 'الطابعة',
+                'telephone' => 'الهاتف',
+                'display_screen' => 'شاشة العرض',
+                'cleanliness' => 'النظافة',
+                'air_conditioning' => 'التكييف',
+                'lighting' => 'الإضاءة',
+            ];
+        }
         if ($placeType === 'lab') {
             return [
                 'devices' => 'الأجهزة',
@@ -1225,13 +1336,19 @@ class InspectionsController extends Controller
         $items = $this->visibleItems($this->tourModel->getItems((int)$tour->id), $tour);
         $classroomGroups = [];
         $labPlaces = [];
+        $warehousePlaces = [];
+        $officePlaces = [];
         foreach ($this->groupPlaces($items) as $place) {
             if ($place['place_type'] === 'classroom') {
                 $building = trim((string)$place['building']) !== ''
                     ? (string)$place['building']
                     : (trim((string)$tour->building) !== '' ? (string)$tour->building : 'بدون مبنى');
                 $classroomGroups[$building][] = $place;
-            } else {
+            } elseif ($place['place_type'] === 'warehouse') {
+                $warehousePlaces[] = $place;
+            } elseif ($place['place_type'] === 'office') {
+                $officePlaces[] = $place;
+            } elseif ($place['place_type'] === 'lab') {
                 $labPlaces[] = $place;
             }
         }
@@ -1239,12 +1356,16 @@ class InspectionsController extends Controller
             'tour' => $tour,
             'classroom_groups' => $classroomGroups,
             'lab_places' => $labPlaces,
+            'warehouse_places' => $warehousePlaces,
+            'office_places' => $officePlaces,
             'day' => $this->arabicDay((string)$tour->tour_date),
             'time' => $this->tourTime($tour),
             'status_word' => fn(string $key, string $status): string => $this->statusWord($key, $status),
             'item_labels' => [
                 'classroom' => $this->excelItemLabels('classroom'),
                 'lab' => $this->excelItemLabels('lab'),
+                'warehouse' => $this->excelItemLabels('warehouse'),
+                'office' => $this->excelItemLabels('office'),
             ],
         ]);
     }
@@ -1302,13 +1423,16 @@ class InspectionsController extends Controller
         $sheets = [];
         $classroomGroups = [];
         $labPlaces = [];
+        $woPlaces = ['warehouse' => [], 'office' => []];
         foreach ($this->groupPlaces($items) as $place) {
             if ($place['place_type'] === 'classroom') {
                 $building = trim((string)$place['building']) !== ''
                     ? (string)$place['building']
                     : (trim((string)$tour->building) !== '' ? (string)$tour->building : (string)$tour->campus);
                 $classroomGroups[$building][] = $place;
-            } else {
+            } elseif (isset($woPlaces[$place['place_type']])) {
+                $woPlaces[$place['place_type']][] = $place;
+            } elseif ($place['place_type'] === 'lab') {
                 $labPlaces[] = $place;
             }
         }
@@ -1339,6 +1463,27 @@ class InspectionsController extends Controller
                 'name' => $building !== '' ? 'المعامل - ' . $building : 'المعامل',
                 'rows' => array_merge($rows, $approvalRows),
                 'widths' => [26, 14, 14, 14, 14, 14, 14, 14, 40],
+                'filter' => false,
+                'header_row' => 9,
+            ];
+        }
+        foreach (['warehouse' => 'المستودعات', 'office' => 'المكاتب'] as $woType => $woTitle) {
+            if ($woPlaces[$woType] === []) {
+                continue;
+            }
+            $labels = $this->excelItemLabels($woType);
+            $building = trim((string)$tour->building);
+            $rows = $metaRows($building);
+            $rows[] = array_merge(['اسم المكان', 'المبنى'], array_values($labels), ['الملاحظات']);
+            foreach ($woPlaces[$woType] as $place) {
+                $row = $placeRow($place, $labels);
+                array_splice($row, 1, 0, [(string)($place['building'] ?? '')]);
+                $rows[] = $row;
+            }
+            $sheets[] = [
+                'name' => $building !== '' ? $woTitle . ' - ' . $building : $woTitle,
+                'rows' => array_merge($rows, $approvalRows),
+                'widths' => array_merge([26, 16], array_fill(0, count($labels), 14), [40]),
                 'filter' => false,
                 'header_row' => 9,
             ];

@@ -27,7 +27,7 @@ if (!function_exists('helpGate')) {
                 return true;
             }
             if (function_exists('departmentScopeSection')
-                && departmentScopeSection() === 'classrooms') {
+                && in_array(departmentScopeSection(), ['classrooms', 'warehouses_offices'], true)) {
                 return true;
             }
             $role = function_exists('normalizedUserRole')
@@ -35,7 +35,7 @@ if (!function_exists('helpGate')) {
                 : (function_exists('currentRole')
                     ? currentRole()
                     : mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))));
-            return mb_strtolower(trim((string)$role)) === 'classrooms_manager';
+            return in_array(mb_strtolower(trim((string)$role)), ['classrooms_manager', 'warehouses_offices_manager'], true);
         }
         $any = $def['can'] ?? null;
         $all = $def['can_all'] ?? null;
@@ -78,6 +78,9 @@ if (!function_exists('helpProfile')) {
         if ($section === 'labs') {
             return 'labs';
         }
+        if ($section === 'warehouses_offices') {
+            return 'warehouses_offices';
+        }
         $can = fn(string $p): bool => function_exists('can') && can($p);
         if ($can('users.view') || $can('settings.view')) {
             return 'admin';
@@ -98,6 +101,9 @@ if (!function_exists('helpProfile')) {
         }
         if ($can('labs.view') && !$can('classrooms.view')) {
             return 'labs';
+        }
+        if ($can('warehouses_offices.view') && !$can('labs.view') && !$can('classrooms.view')) {
+            return 'warehouses_offices';
         }
         // محاضر/دكتور: بلاغات + عرض معامل وقاعات بدون تعديل/تقارير
         if ($can('tickets.view') && $can('tickets.create')
@@ -120,12 +126,13 @@ if (!function_exists('helpSectionDefinitions')) {
         return [
             'general'       => ['icon' => 'bi-house', 'route' => 'dashboard/index'],
             'classrooms'    => ['icon' => 'bi-door-open', 'can' => ['classrooms.view'], 'route' => 'classrooms/index'],
+            'places'        => ['icon' => 'bi-box-seam', 'can' => ['warehouses_offices.view'], 'route' => 'places/index'],
             'beneficiaries' => ['icon' => 'bi-person-heart', 'gate' => 'beneficiaries', 'route' => 'beneficiaries/index'],
             'labs'          => ['icon' => 'bi-pc-display', 'can' => ['labs.view'], 'route' => 'labs/index'],
             'device_types'  => ['icon' => 'bi-collection', 'can' => ['device_types.view'], 'route' => 'assets/index', 'params' => ['view' => 'catalog']],
-            'inspections'   => ['icon' => 'bi-clipboard2-check', 'can' => ['labs.edit', 'classrooms.edit'], 'route' => 'inspections/index'],
+            'inspections'   => ['icon' => 'bi-clipboard2-check', 'can' => ['labs.edit', 'classrooms.edit', 'warehouses_offices.edit'], 'route' => 'inspections/index'],
             'tickets'       => ['icon' => 'bi-ticket-perforated', 'can' => ['tickets.view'], 'route' => 'tickets/index'],
-            'bookings'      => ['icon' => 'bi-calendar-week', 'can' => ['labs.view', 'classrooms.view'], 'route' => 'bookings/index'],
+            'bookings'      => ['icon' => 'bi-calendar-week', 'can' => ['labs.view', 'classrooms.view', 'warehouses_offices.view'], 'route' => 'bookings/index'],
             'assets'        => ['icon' => 'bi-grid', 'can' => ['assets.view'], 'route' => 'assets/index'],
             'spare_parts'   => ['icon' => 'bi-tools', 'can' => ['spare_parts.view'], 'route' => 'spare_parts/index'],
             'import'        => ['icon' => 'bi-file-earmark-spreadsheet', 'can' => ['import.view'], 'route' => 'import/assets'],
@@ -153,6 +160,12 @@ if (!function_exists('helpTaskDefinitions')) {
             'qr_ticket'       => ['can' => ['tickets.view', 'classrooms.view'], 'route' => 'tickets/index'],
             'room_readiness'  => ['can' => ['classrooms.view'], 'route' => 'classrooms/index'],
             'room_report'     => ['can' => ['reports.create'], 'route' => 'reports/official'],
+            // مسؤول مستودعات ومكاتب
+            'place_qr'        => ['can' => ['warehouses_offices.view'], 'route' => 'places/qr_stickers'],
+            'place_tour'      => ['can' => ['warehouses_offices.edit'], 'route' => 'inspections/create'],
+            'place_ticket'    => ['can' => ['tickets.view', 'warehouses_offices.view'], 'route' => 'tickets/index'],
+            'place_items'     => ['can' => ['warehouses_offices.view'], 'route' => 'places/index'],
+            'place_report'    => ['can' => ['reports.create'], 'route' => 'reports/official'],
             // مسؤول معامل
             'census_import'   => ['can' => ['labs.create'], 'route' => 'labs/index'],
             'lab_group'       => ['can' => ['labs.edit'], 'route' => 'labs/index'],
@@ -178,7 +191,7 @@ if (!function_exists('helpTaskDefinitions')) {
             'official_report' => ['can' => ['reports.create'], 'route' => 'reports/official'],
             'backup'          => ['can' => ['settings.backup'], 'route' => 'settings/index'],
             // محاضر / حجوزات
-            'booking_create'  => ['can' => ['labs.view', 'classrooms.view'], 'route' => 'bookings/index'],
+            'booking_create'  => ['can' => ['labs.view', 'classrooms.view', 'warehouses_offices.view'], 'route' => 'bookings/index'],
             // عام
             'ticket_open'     => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
             'ticket_track'    => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
@@ -198,7 +211,8 @@ if (!function_exists('helpFaqDefinitions')) {
             'other_dept'     => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
             'census_import'  => ['can' => ['labs.create'], 'route' => 'labs/index'],
             'ticket_open'    => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
-            'tour'           => ['can' => ['labs.edit', 'classrooms.edit'], 'route' => 'inspections/index'],
+            'tour'           => ['can' => ['labs.edit', 'classrooms.edit', 'warehouses_offices.edit'], 'route' => 'inspections/index'],
+            'place_booking'  => ['can' => ['warehouses_offices.view'], 'route' => 'bookings/index'],
             'ticket_print'   => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
             'followup_badge' => ['can' => ['tickets.view'], 'route' => 'tickets/index', 'params' => ['followup' => '1']],
             'readiness'      => ['can' => ['classrooms.view'], 'route' => 'classrooms/index'],
@@ -223,6 +237,10 @@ if (!function_exists('helpProfileOrder')) {
             'labs' => [
                 'sections' => ['labs', 'device_types', 'tickets', 'inspections', 'assets', 'reports', 'locations', 'general'],
                 'tasks'    => ['census_import', 'lab_group', 'type_merge', 'lab_tour', 'old_devices'],
+            ],
+            'warehouses_offices' => [
+                'sections' => ['places', 'tickets', 'inspections', 'bookings', 'beneficiaries', 'reports', 'locations', 'general'],
+                'tasks'    => ['place_qr', 'place_tour', 'place_ticket', 'place_items', 'place_report'],
             ],
             'technician' => [
                 'sections' => ['tickets', 'labs', 'classrooms', 'inspections', 'assets', 'device_types', 'spare_parts', 'reports', 'general'],

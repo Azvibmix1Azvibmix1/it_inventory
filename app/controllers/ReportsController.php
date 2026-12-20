@@ -406,7 +406,8 @@ class ReportsController extends Controller
         // منتقي المعامل لا يظهر إلا لمن يرى المعامل، ولا لمسؤول القاعات.
         if ((function_exists('can') && !can('labs.view'))
             || (function_exists('departmentScopeSection')
-                && departmentScopeSection() === 'classrooms')) {
+                && departmentScopeSection() !== null
+                && departmentScopeSection() !== 'labs')) {
             return [];
         }
         $labs = [];
@@ -483,7 +484,8 @@ class ReportsController extends Controller
     {
         if ((function_exists('can') && !can('classrooms.view'))
             || (function_exists('departmentScopeSection')
-                && departmentScopeSection() === 'labs')) {
+                && departmentScopeSection() !== null
+                && departmentScopeSection() !== 'classrooms')) {
             return [];
         }
         $rooms = [];
@@ -516,6 +518,45 @@ class ReportsController extends Controller
                             ? Classroom::readiness($workingItems, $itemsTotal)
                             : (int)round(min($workingItems, $itemsTotal) * 100 / $itemsTotal))
                         : null,
+                ];
+            }
+        } catch (Throwable $e) {
+            return [];
+        }
+        return $rooms;
+    }
+
+    /** المستودعات والمكاتب لمنتقي التقرير بنفس نطاق صفحة الأماكن */
+    private function officialPlacesPickerData(): array
+    {
+        if ((function_exists('can') && !can('warehouses_offices.view'))
+            || (function_exists('departmentScopeSection')
+                && departmentScopeSection() !== null
+                && departmentScopeSection() !== 'warehouses_offices')) {
+            return [];
+        }
+        $rooms = [];
+        try {
+            $roomModel = $this->model('Classroom');
+            if (!method_exists($roomModel, 'getAll') || !class_exists('Classroom')) {
+                return [];
+            }
+            $allowedLocs = $this->officialClassroomAllowedLocs($roomModel);
+            foreach (($roomModel->getAll('', '', $allowedLocs, Classroom::WAREHOUSE_OFFICE_TYPES) ?: []) as $room) {
+                $id = (int)$this->extractField($room, 'id');
+                $name = trim((string)($this->extractField($room, 'name') ?? ''));
+                $placeType = Classroom::normalizePlaceType((string)($this->extractField($room, 'place_type') ?? ''));
+                if ($id <= 0 || $name === '' || !in_array($placeType, ['warehouse', 'office'], true)) {
+                    continue;
+                }
+                $rooms[] = [
+                    'id' => $id,
+                    'name' => $name,
+                    'campus' => trim((string)($this->extractField($room, 'campus') ?? '')),
+                    'building' => trim((string)($this->extractField($room, 'building') ?? '')),
+                    'place_type' => $placeType,
+                    'capacity' => max(0, (int)($this->extractField($room, 'capacity') ?? 0)),
+                    'items_total' => max(0, (int)($this->extractField($room, 'items_total') ?? 0)),
                 ];
             }
         } catch (Throwable $e) {
@@ -601,7 +642,7 @@ class ReportsController extends Controller
     {
         $fields = [
             'type', 'subject', 'semester', 'date_from', 'date_to', 'org_line',
-            'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids', 'selected_classroom_ids',
+            'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids', 'selected_classroom_ids', 'selected_warehouse_office_ids',
             'work_details', 'labs', 'body', 'team_users', 'team_extra',
             'photo_captions', 'caption', 'photo_order', 'delete_photo', 'selected_ticket_ids',
         ];
@@ -770,6 +811,7 @@ class ReportsController extends Controller
         $dates = [];
         $labIds = [];
         $classroomIds = [];
+        $placeIds = [];
         $campuses = [];
         $team = [];
         foreach ($tickets as $ticket) {
@@ -786,6 +828,9 @@ class ReportsController extends Controller
                 }
                 if (($place['type'] ?? '') === 'classroom' && (int)($place['id'] ?? 0) > 0) {
                     $classroomIds[] = (int)$place['id'];
+                }
+                if (in_array(($place['type'] ?? ''), ['warehouse', 'office'], true) && (int)($place['id'] ?? 0) > 0) {
+                    $placeIds[] = (int)$place['id'];
                 }
                 if (trim((string)($place['campus'] ?? '')) !== '') {
                     $campuses[] = trim((string)$place['campus']);
@@ -804,6 +849,7 @@ class ReportsController extends Controller
             'date_to' => $dates ? $dates[count($dates) - 1] : '',
             'lab_ids' => array_values(array_unique($labIds)),
             'classroom_ids' => array_values(array_unique($classroomIds)),
+            'warehouse_office_ids' => array_values(array_unique($placeIds)),
             'campuses' => $this->officialDedupeList($campuses),
             // أسماء الأماكن (معامل وقاعات) تظهر أيضاً ضمن أسطر الأعمال
             'work_details' => implode("\n", $this->officialTicketWorkLines(
@@ -895,10 +941,12 @@ class ReportsController extends Controller
 
         $labs = $this->officialLabsPickerData();
         $classrooms = $this->officialClassroomsPickerData();
+        $places = $this->officialPlacesPickerData();
         $campuses = [];
         if ((!function_exists('can') || can('labs.view'))
             && !(function_exists('departmentScopeSection')
-                && departmentScopeSection() === 'classrooms')) {
+                && departmentScopeSection() !== null
+                && departmentScopeSection() !== 'labs')) {
             try {
                 $labModel = $this->model('Lab');
                 if (method_exists($labModel, 'getCampuses')) {
@@ -912,7 +960,8 @@ class ReportsController extends Controller
         $campuses = $this->officialDedupeList(array_merge(
             (array)$campuses,
             array_column($labs, 'campus'),
-            array_column($classrooms, 'campus')
+            array_column($classrooms, 'campus'),
+            array_column($places, 'campus')
         ));
 
         $users = [];
@@ -941,6 +990,7 @@ class ReportsController extends Controller
             'campuses'  => '{campuses}',
             'labs'      => '{labs}',
             'classrooms' => '{classrooms}',
+            'warehouses_offices' => '{warehouses_offices}',
             'date_from' => '{date_from}',
             'date_to'   => '{date_to}',
             'org_line'  => '{org_line}',
@@ -974,6 +1024,7 @@ class ReportsController extends Controller
             'campuses'  => $campuses,
             'labs'      => $labs,
             'classrooms' => $classrooms,
+            'places' => $places,
             'users'     => $users,
             'types'     => $types,
             'templates' => $templates,
@@ -1122,6 +1173,33 @@ class ReportsController extends Controller
                 }
             }
         }
+        // المستودعات والمكاتب المختارة: لقطة بنوعها الفعلي وقت الحفظ
+        $selectedPlaceIds = [];
+        if (is_array($_POST['selected_warehouse_office_ids'] ?? null)) {
+            foreach ($_POST['selected_warehouse_office_ids'] as $placeId) {
+                $placeId = (int)$placeId;
+                if ($placeId > 0 && !in_array($placeId, $selectedPlaceIds, true)) {
+                    $selectedPlaceIds[] = $placeId;
+                }
+            }
+        }
+        $selectedPlaces = [];
+        foreach ($this->officialPlacesPickerData() as $room) {
+            if (in_array((int)$room['id'], $selectedPlaceIds, true)) {
+                $selectedPlaces[] = $room;
+            }
+        }
+        if ($existing) {
+            $currentPlaceIds = array_map(fn($room) => (int)$room['id'], $selectedPlaces);
+            foreach ((array)($existing->selected_warehouses_offices_list ?? []) as $snapshotRoom) {
+                $snapshotId = (int)($snapshotRoom['id'] ?? 0);
+                if ($snapshotId > 0
+                    && in_array($snapshotId, $selectedPlaceIds, true)
+                    && !in_array($snapshotId, $currentPlaceIds, true)) {
+                    $selectedPlaces[] = $snapshotRoom;
+                }
+            }
+        }
         $orgLine  = mb_substr(trim((string)($_POST['org_line'] ?? '')), 0, 190);
         if ($orgLine === '') {
             $orgLine = 'إدارة المعامل والوسائل التعليمية';
@@ -1136,6 +1214,7 @@ class ReportsController extends Controller
         // اختيار معمل أو قاعة يعبّي مقره تلقائياً حتى لو لم يُعلَّم يدوياً
         $campuses = array_merge($campuses, array_column($selectedLabs, 'campus'));
         $campuses = array_merge($campuses, array_column($selectedClassrooms, 'campus'));
+        $campuses = array_merge($campuses, array_column($selectedPlaces, 'campus'));
         $campuses = $this->officialDedupeList($campuses);
 
         // فريق العمل: مستخدمون مختارون (تُحفظ أسماؤهم) + أسماء حرة سطراً بسطر
@@ -1211,6 +1290,7 @@ class ReportsController extends Controller
                     'campuses'  => implode('، ', $campuses),
                     'labs'      => method_exists($model, 'formatSelectedLabs') ? $model->formatSelectedLabs($selectedLabs) : '',
                     'classrooms' => method_exists($model, 'formatSelectedClassrooms') ? $model->formatSelectedClassrooms($selectedClassrooms) : '',
+                    'warehouses_offices' => method_exists($model, 'formatSelectedWarehousesOffices') ? $model->formatSelectedWarehousesOffices($selectedPlaces) : '',
                     'date_from' => $dateFrom ?? '',
                     'date_to'   => $dateTo ?? '',
                     'org_line'  => $orgLine,
@@ -1394,6 +1474,7 @@ class ReportsController extends Controller
             'labs'       => $workDetails,
             'selected_labs' => $selectedLabs,
             'selected_classrooms' => $selectedClassrooms,
+            'selected_warehouses_offices' => $selectedPlaces,
             'selected_tickets' => $selectedTickets,
             'org_line'   => $orgLine,
             'body'       => $body,

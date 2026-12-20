@@ -36,6 +36,12 @@ if (!function_exists('activityTextSections')) {
     {
         $lower = mb_strtolower($text);
         $sections = [];
+        if (str_contains($text, 'مستودع') || str_contains($text, 'مكاتب')
+            || str_contains($text, 'مكتب')
+            || preg_match('/(^|[^a-z])(warehouses?|offices?)([^a-z]|$)/', $lower)
+            || str_contains($lower, 'warehouses_offices')) {
+            $sections[] = 'warehouses_offices';
+        }
         if (str_contains($text, 'قاعات') || str_contains($text, 'قاعة')
             || preg_match('/(^|[^a-z])classrooms?([^a-z]|$)/', $lower)) {
             $sections[] = 'classrooms';
@@ -65,6 +71,9 @@ if (!function_exists('activityRowSection')) {
         if ($module === 'labs') {
             return 'labs';
         }
+        if (in_array($module, ['places', 'warehouses_offices'], true)) {
+            return 'warehouses_offices';
+        }
         if ($module === 'inspections') {
             // نوع الجولة مكتوب صراحة بملاحظة البدء: «(قاعات دراسية)» /
             // «(معامل)» / «(قاعات ومعامل)». باقي حركات الجولة بلا نوع،
@@ -86,7 +95,7 @@ if (!function_exists('activityRowSection')) {
             return count($sections) === 1 ? $sections[0]
                 : (count($sections) > 1 ? 'both' : null);
         }
-        if (in_array($module, ['tickets', 'reports'], true)) {
+        if (in_array($module, ['tickets', 'reports', 'bookings'], true)) {
             // البلاغ/التقرير يُنسب لقسم إن ذكر اسمه أو ملاحظته قسماً
             // واحداً فقط؛ المختلط أو غير المذكور يبقى غير محدد.
             $sections = activityTextSections(
@@ -151,6 +160,7 @@ if (!function_exists('activityModuleIcon')) {
             'tickets'     => 'bi-ticket-perforated',
             'labs'        => 'bi-easel2',
             'classrooms'  => 'bi-door-open',
+            'places'      => 'bi-box-seam',
             'inspections' => 'bi-clipboard2-check',
             'bookings'    => 'bi-calendar-week',
             'archive'     => 'bi-archive',

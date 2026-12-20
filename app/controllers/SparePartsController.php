@@ -547,11 +547,12 @@ class SparePartsController extends Controller
     // النطاق ينحسب بتبويب الارتباطات بس (باقي التبويبات ما تعرضه)
     $compatScope = ($tab === 'links' && method_exists($this->spareModel, 'compatCountScope'))
       ? $this->spareModel->compatCountScope()
-      : ['can_labs' => true, 'can_classrooms' => true, 'can_assets' => true, 'partial' => false];
+      : ['can_labs' => true, 'can_classrooms' => true, 'can_places' => true, 'can_assets' => true, 'partial' => false];
     $compat = [
       'can_types'      => !function_exists('can') || can('device_types.view'),
       'can_labs'       => !empty($compatScope['can_labs']),
       'can_classrooms' => !empty($compatScope['can_classrooms']),
+      'can_places'     => !empty($compatScope['can_places']),
       'can_assets'     => !empty($compatScope['can_assets']),
       'partial'        => !empty($compatScope['partial']),
       'linked'         => [],

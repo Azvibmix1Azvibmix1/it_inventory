@@ -4,11 +4,12 @@
 $bookings   = $data['bookings'] ?? [];
 $weekDays   = $data['week_days'] ?? [];
 $filters    = $data['filters'] ?? [];
-$places     = $data['places'] ?? ['lab' => [], 'classroom' => []];
+$places     = $data['places'] ?? ['lab' => [], 'classroom' => [], 'office' => []];
 $campuses   = $data['campuses'] ?? [];
 $editing    = $data['editing'] ?? null;
 $canCreateLab       = !empty($data['can_create_lab']);
 $canCreateClassroom = !empty($data['can_create_classroom']);
+$canCreateOffice = !empty($data['can_create_office']);
 $canCreate = $canCreateLab || $canCreateClassroom;
 $bookedFor = $data['booked_for'] ?? ['users' => [], 'beneficiaries' => []];
 $today = (string)($data['today'] ?? date('Y-m-d'));
@@ -33,7 +34,7 @@ $statusBadge = function ($booking) {
         ? '<span class="badge bg-secondary">' . t('bookings_status_cancelled') . '</span>'
         : '<span class="badge bg-success">' . t('bookings_status_confirmed') . '</span>';
 };
-$typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : 'bookings_type_classroom');
+$typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : ($type === 'office' ? 'bookings_type_office' : 'bookings_type_classroom'));
 ?>
 
 <div class="page-wrap">
@@ -71,8 +72,8 @@ $typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : 'bookings_ty
           <label class="form-label fw-bold" for="bk-place"><?= t('bookings_place') ?></label>
           <select class="form-select form-select-lg" id="bk-place" name="place" required>
             <option value=""><?= t('bookings_choose_place') ?></option>
-            <?php foreach (['lab', 'classroom'] as $type): ?>
-              <?php $canType = $type === 'lab' ? $canCreateLab : $canCreateClassroom; ?>
+            <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
+              <?php $canType = $type === 'lab' ? $canCreateLab : ($type === 'office' ? $canCreateOffice : $canCreateClassroom); ?>
               <?php if (!$canType && !($editing && $editing->place_type === $type)) { continue; } ?>
               <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
                 <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
@@ -206,7 +207,7 @@ $typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : 'bookings_ty
           <label class="form-label fw-bold" for="f-place"><?= t('bookings_place') ?></label>
           <select class="form-select" id="f-place" name="place">
             <option value=""><?= t('bookings_all_places') ?></option>
-            <?php foreach (['lab', 'classroom'] as $type): ?>
+            <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
               <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
                 <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
                   <?php foreach ($campusPlaces as $place): ?>

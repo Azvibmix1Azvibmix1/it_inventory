@@ -177,6 +177,7 @@ class UsersController extends Controller
             'manager'       => t('users_role_manager_it'),
             'labs_manager'       => t('users_role_labs_manager'),
             'classrooms_manager' => t('users_role_classrooms_manager'),
+            'warehouses_offices_manager' => t('users_role_warehouses_offices_manager'),
             'lecturer'       => t('users_role_lecturer'),
             'technician'    => t('users_role_technician'),
             'storekeeper'   => t('users_role_storekeeper'),
@@ -488,7 +489,7 @@ class UsersController extends Controller
         }
 
         $rolesList  = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
-        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'labs_manager', 'classrooms_manager', 'lecturer'];
+        $validSlugs = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'labs_manager', 'classrooms_manager', 'warehouses_offices_manager', 'lecturer'];
         foreach ($rolesList as $rObj) {
             $validSlugs[] = (string)$rObj->slug;
         }
@@ -896,7 +897,7 @@ class UsersController extends Controller
 
         // جلب قائمة الأدوار المتاحة من قاعدة البيانات
         $rolesList     = class_exists('RolePermission') ? (new RolePermission())->getRoles() : [];
-        $validSlugs    = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'labs_manager', 'classrooms_manager', 'lecturer'];
+        $validSlugs    = ['user', 'manager', 'super_admin', 'superadmin', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'labs_manager', 'classrooms_manager', 'warehouses_offices_manager', 'lecturer'];
         $roleLabelsMap = [];
         foreach ($rolesList as $rObj) {
             $validSlugs[] = (string)$rObj->slug;
@@ -1377,7 +1378,7 @@ class UsersController extends Controller
 
         $id   = (int)($_POST['id'] ?? 0);
         $role = normalizeRole($_POST['role'] ?? 'user');
-        if (!in_array($role, ['user', 'manager', 'labs_manager', 'classrooms_manager', 'lecturer'], true)) {
+        if (!in_array($role, ['user', 'manager', 'labs_manager', 'classrooms_manager', 'warehouses_offices_manager', 'lecturer'], true)) {
             $role = 'user';
         }
 
@@ -1399,6 +1400,7 @@ class UsersController extends Controller
                 'manager' => t('msg_user_role_manager'),
                 'labs_manager' => t('users_role_labs_manager'),
                 'classrooms_manager' => t('users_role_classrooms_manager'),
+            'warehouses_offices_manager' => t('users_role_warehouses_offices_manager'),
                 'lecturer' => t('users_role_lecturer'),
             ][$role] ?? t('msg_user_role_employee');
             $mailNote = '';

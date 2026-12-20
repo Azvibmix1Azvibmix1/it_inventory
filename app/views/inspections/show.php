@@ -17,7 +17,7 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 // لو قصّ الخادم آخر الطلب (max_input_vars) بجولة كبيرة
 $expectedItems = 0;
 foreach ($places as $placeRow) {
-    $placeEditableRow = $canEdit && !empty($data[$placeRow['place_type'] === 'lab' ? 'edit_lab' : 'edit_classroom']);
+    $placeEditableRow = $canEdit && !empty($data[$placeRow['place_type'] === 'lab' ? 'edit_lab' : (in_array($placeRow['place_type'], ['warehouse', 'office'], true) ? 'edit_warehouses_offices' : 'edit_classroom')]);
     if (!$checklistLocked && $placeEditableRow) {
         $expectedItems += count($placeRow['items']);
     }
@@ -121,13 +121,13 @@ $statusBtn = [
     <?php endif; ?>
 
     <?php foreach ($places as $place):
-      $placeEditable = $canEdit && !empty($data[$place['place_type'] === 'lab' ? 'edit_lab' : 'edit_classroom']);
+      $placeEditable = $canEdit && !empty($data[$place['place_type'] === 'lab' ? 'edit_lab' : (in_array($place['place_type'], ['warehouse', 'office'], true) ? 'edit_warehouses_offices' : 'edit_classroom')]);
       $itemLocked = $checklistLocked || !$placeEditable;
     ?>
     <div class="cardx p-3 mb-3 insp-place">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
         <h5 class="fw-bold mb-0">
-          <i class="bi <?= $place['place_type'] === 'lab' ? 'bi-easel2' : 'bi-door-open' ?> text-primary"></i>
+          <i class="bi <?= $place['place_type'] === 'lab' ? 'bi-easel2' : ($place['place_type'] === 'office' ? 'bi-briefcase' : ($place['place_type'] === 'warehouse' ? 'bi-box-seam' : 'bi-door-open')) ?> text-primary"></i>
           <?= $h($place['place_name']) ?>
           <span class="badge bg-secondary-subtle text-secondary border">
             <?= t('inspections_place_' . $place['place_type']) ?>

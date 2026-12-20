@@ -41,6 +41,11 @@
 <?php
   $assets = $data['assets'] ?? [];
   $baseUrl = $data['baseUrl'] ?? '';
+  $firstLabelQrUrl = '';
+  foreach ($assets as $firstAsset) {
+    $firstLabelQrUrl = absoluteUrl('assets/show', ['id' => (int)($firstAsset->id ?? 0)]);
+    break;
+  }
 ?>
 
 <div class="container py-3 no-print" dir="<?= langDir() ?>">
@@ -48,6 +53,7 @@
     <a class="btn btn-outline-secondary" href="<?= url('assets/index') ?>"><?= t('assets_back') ?></a>
     <button class="btn btn-primary" onclick="window.print()"><?= t('assets_print_labels') ?></button>
   </div>
+  <?= localQrWarningHtml($firstLabelQrUrl) ?>
 </div>
 
 <div class="sheet" dir="<?= langDir() ?>">
