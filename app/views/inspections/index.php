@@ -7,11 +7,12 @@ $stats         = $data['stats'] ?? ['tours' => 0, 'in_progress' => 0, 'completed
 $filters       = $data['filters'] ?? [];
 $supervisors   = $data['supervisors'] ?? [];
 $filterCampuses = $data['filter_campuses'] ?? [];
-$startCampuses = $data['start_campuses'] ?? [];
-$buildings     = $data['buildings'] ?? [];
+$startOptions  = $data['start_options'] ?? ['classroom' => [], 'lab' => [], 'both' => []];
 $canStartLab       = !empty($data['can_start_lab']);
 $canStartClassroom = !empty($data['can_start_classroom']);
 $canStart = $canStartLab || $canStartClassroom;
+$initialStartType = $canStartClassroom ? 'classroom' : 'lab';
+$initialCampuses = array_keys($startOptions[$initialStartType] ?? []);
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 ?>
 
@@ -55,9 +56,9 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
     <p class="small text-muted mb-3">
       <?= t('inspections_start_hint', ['name' => $h($data['current_user_name'] ?? '')]) ?>
     </p>
-    <?php if (empty($startCampuses)): ?>
-      <div class="alert alert-warning mb-3"><?= t('inspections_no_campuses') ?></div>
-    <?php endif; ?>
+    <div class="alert alert-warning mb-3" id="insp-no-campuses" <?= empty($initialCampuses) ? '' : 'hidden' ?>>
+      <?= t('inspections_no_campuses') ?>
+    </div>
     <form method="POST" action="<?= url('inspections/create') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <div class="row g-3">
@@ -77,22 +78,19 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
         </div>
         <div class="col-12 col-md-3">
           <label class="form-label fw-bold" for="insp-campus"><?= t('inspections_campus') ?></label>
-          <select class="form-select form-select-lg" id="insp-campus" name="campus" required>
+          <select class="form-select form-select-lg" id="insp-campus" name="campus" required
+                  <?= empty($initialCampuses) ? 'disabled' : '' ?>>
             <option value=""><?= t('inspections_choose_campus') ?></option>
-            <?php foreach ($startCampuses as $campus): ?>
+            <?php foreach ($initialCampuses as $campus): ?>
               <option value="<?= $h($campus) ?>"><?= $h($campus) ?></option>
             <?php endforeach; ?>
           </select>
         </div>
         <div class="col-12 col-md-3">
           <label class="form-label fw-bold" for="insp-building"><?= t('inspections_building') ?></label>
-          <input type="text" class="form-control form-control-lg" id="insp-building" name="building"
-                 list="insp-buildings" placeholder="<?= $h(t('inspections_building_placeholder')) ?>">
-          <datalist id="insp-buildings">
-            <?php foreach ($buildings as $building): ?>
-              <option value="<?= $h($building) ?>"></option>
-            <?php endforeach; ?>
-          </datalist>
+          <select class="form-select form-select-lg" id="insp-building" name="building" disabled>
+            <option value=""><?= t('inspections_building_placeholder') ?></option>
+          </select>
           <div class="form-text"><?= t('inspections_building_hint') ?></div>
         </div>
         <div class="col-6 col-md-3">
@@ -106,13 +104,73 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
                  placeholder="<?= $h(t('inspections_coordinator_placeholder')) ?>">
         </div>
         <div class="col-12 col-md-6 d-flex align-items-end">
-          <button type="submit" class="btn btn-primary btn-lg w-100">
+          <button type="submit" class="btn btn-primary btn-lg w-100" id="insp-start-submit"
+                  <?= empty($initialCampuses) ? 'disabled' : '' ?>>
             <i class="bi bi-clipboard2-check"></i> <?= t('inspections_start') ?>
           </button>
         </div>
       </div>
     </form>
   </div>
+  <script type="application/json" id="insp-start-options"><?= json_encode($startOptions, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+  <script>
+  (function () {
+    var typeSelect = document.getElementById('insp-type');
+    var campusSelect = document.getElementById('insp-campus');
+    var buildingSelect = document.getElementById('insp-building');
+    var submitButton = document.getElementById('insp-start-submit');
+    var noCampuses = document.getElementById('insp-no-campuses');
+    var optionsNode = document.getElementById('insp-start-options');
+    if (!typeSelect || !campusSelect || !buildingSelect || !optionsNode) return;
+
+    var startOptions = {};
+    try { startOptions = JSON.parse(optionsNode.textContent || '{}'); } catch (e) { startOptions = {}; }
+    var chooseCampusLabel = <?= json_encode(t('inspections_choose_campus'), JSON_UNESCAPED_UNICODE) ?>;
+    var allBuildingsLabel = <?= json_encode(t('inspections_building_placeholder'), JSON_UNESCAPED_UNICODE) ?>;
+
+    function campusesForType() {
+      return startOptions[typeSelect.value] || {};
+    }
+
+    function addOption(select, value, label) {
+      var option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+
+    function populateBuildings() {
+      var previousBuilding = buildingSelect.value;
+      var buildings = campusesForType()[campusSelect.value] || [];
+      buildingSelect.innerHTML = '';
+      addOption(buildingSelect, '', allBuildingsLabel);
+      buildings.forEach(function (building) {
+        addOption(buildingSelect, building, building);
+      });
+      buildingSelect.value = buildings.indexOf(previousBuilding) !== -1 ? previousBuilding : '';
+      buildingSelect.disabled = !campusSelect.value || buildings.length === 0;
+    }
+
+    function populateCampuses() {
+      var previousCampus = campusSelect.value;
+      var campuses = Object.keys(campusesForType());
+      campusSelect.innerHTML = '';
+      addOption(campusSelect, '', chooseCampusLabel);
+      campuses.forEach(function (campus) {
+        addOption(campusSelect, campus, campus);
+      });
+      campusSelect.value = campuses.indexOf(previousCampus) !== -1 ? previousCampus : '';
+      campusSelect.disabled = campuses.length === 0;
+      if (submitButton) submitButton.disabled = campuses.length === 0;
+      if (noCampuses) noCampuses.hidden = campuses.length !== 0;
+      populateBuildings();
+    }
+
+    typeSelect.addEventListener('change', populateCampuses);
+    campusSelect.addEventListener('change', populateBuildings);
+    populateCampuses();
+  })();
+  </script>
   <?php endif; ?>
 
   <div class="cardx p-3 mb-4 no-print">

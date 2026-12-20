@@ -414,6 +414,74 @@ class InspectionsController extends Controller
         return t('inspections_title') . ' — ' . implode(' - ', $parts);
     }
 
+    /**
+     * خيارات بدء الجولة من الأماكن الموجودة فعلاً داخل صلاحية ونطاق
+     * المستخدم، مفصولة بالنوع: [classroom|lab|both => [campus => [buildings]]].
+     * «both» اتحاد النوعين، فالمقر/المبنى يظهر لو فيه قاعات أو معامل.
+     */
+    private function startPlaceOptions(): array
+    {
+        $options = ['classroom' => [], 'lab' => [], 'both' => []];
+
+        if ($this->canEditType('classroom')) {
+            foreach ($this->roomModel->getAll('', '', $this->allowedLocs()) as $room) {
+                if (!$this->roomInScope($room)) {
+                    continue;
+                }
+                $campus = trim((string)($room->campus ?? ''));
+                if ($campus === '') {
+                    continue;
+                }
+                [$building] = Classroom::normalizeIdentity(
+                    (string)($room->building ?? ''),
+                    (string)($room->name ?? '')
+                );
+                $options['classroom'][$campus] ??= [];
+                if ($building !== '') {
+                    $options['classroom'][$campus][$building] = true;
+                }
+            }
+        }
+
+        if ($this->canEditType('lab')) {
+            $labAllowed = $this->labModel->allowedLocationIdsForCurrentUser();
+            foreach ($this->labModel->getAll('', '', $labAllowed) as $lab) {
+                if (!$this->labModel->labInCurrentScope($lab)) {
+                    continue;
+                }
+                $campus = trim((string)($lab->campus ?? ''));
+                if ($campus === '') {
+                    continue;
+                }
+                [$building] = Lab::normalizeIdentity((string)($lab->name ?? ''));
+                $options['lab'][$campus] ??= [];
+                if ($building !== '') {
+                    $options['lab'][$campus][$building] = true;
+                }
+            }
+        }
+
+        foreach (['classroom', 'lab'] as $type) {
+            ksort($options[$type]);
+            foreach ($options[$type] as $campus => $buildings) {
+                $buildings = array_map('strval', array_keys($buildings));
+                sort($buildings);
+                $options[$type][$campus] = $buildings;
+                $options['both'][$campus] = array_values(array_unique(array_merge(
+                    $options['both'][$campus] ?? [],
+                    $buildings
+                )));
+            }
+        }
+        ksort($options['both']);
+        foreach ($options['both'] as $campus => $buildings) {
+            sort($buildings);
+            $options['both'][$campus] = $buildings;
+        }
+
+        return $options;
+    }
+
     // ---------- الصفحات ----------
 
     public function index()
@@ -476,43 +544,10 @@ class InspectionsController extends Controller
             $stats['tickets'] += (int)$tour->tickets_count;
         }
 
-        // مقرات ومبانٍ لبدء جولة: من المعامل والقاعات الموجودة فعلاً
-        $startCampuses = [];
-        $buildings = [];
-        if ($this->canEditType('classroom')) {
-            foreach ($this->roomModel->getCampuses($this->allowedLocs()) as $campus) {
-                $startCampuses[$campus] = true;
-            }
-            foreach ($this->roomModel->getAll('', '', $this->allowedLocs()) as $room) {
-                if (!$this->roomInScope($room)) {
-                    continue;
-                }
-                [$building] = Classroom::normalizeIdentity(
-                    (string)($room->building ?? ''),
-                    (string)($room->name ?? '')
-                );
-                if ($building !== '') {
-                    $buildings[$building] = true;
-                }
-            }
-        }
-        if ($this->canEditType('lab')) {
-            $labAllowed = $this->labModel->allowedLocationIdsForCurrentUser();
-            foreach ($this->labModel->getCampuses($labAllowed) as $campus) {
-                $startCampuses[$campus] = true;
-            }
-            // مبنى المعمل من بادئة اسمه («G - F1-8» = مبنى G)
-            foreach ($this->labModel->getAll('', '', $labAllowed) as $lab) {
-                [$building] = Lab::normalizeIdentity((string)($lab->name ?? ''));
-                if ($building !== '') {
-                    $buildings[$building] = true;
-                }
-            }
-        }
-        $startCampuses = array_keys($startCampuses);
-        sort($startCampuses);
-        $buildings = array_keys($buildings);
-        sort($buildings);
+        // مقرات ومبانٍ لبدء جولة: الموجود فعلاً لكل نوع داخل النطاق،
+        // فلا تظهر مقرات المعامل عند اختيار القاعات والعكس.
+        $startOptions = $this->startPlaceOptions();
+        $startCampuses = array_keys($startOptions['both']);
 
         $filterCampuses = array_values(array_unique(array_merge(
             $this->tourModel->distinctCampuses(),
@@ -527,7 +562,7 @@ class InspectionsController extends Controller
             'supervisors'     => $this->tourModel->distinctSupervisors(),
             'filter_campuses' => $filterCampuses,
             'start_campuses'  => $startCampuses,
-            'buildings'       => $buildings,
+            'start_options'   => $startOptions,
             'can_start_lab'       => $this->canEditType('lab'),
             'can_start_classroom' => $this->canEditType('classroom'),
             'current_user_name'   => $this->currentUserName(),
@@ -567,6 +602,20 @@ class InspectionsController extends Controller
             return;
         }
 
+        // لا يكفي إخفاء الخيارات بالواجهة: المقر والمبنى لازم يكونان
+        // موجودين فعلاً للنوع المختار داخل نطاق المستخدم.
+        $startOptions = $this->startPlaceOptions();
+        $campusBuildings = $startOptions[$placeType][$campus] ?? null;
+        if ($campusBuildings === null
+            || ($building !== '' && !in_array($building, $campusBuildings, true))) {
+            flash('inspections_msg', t('inspections_no_places', [
+                'campus' => $campus,
+                'building' => $building !== '' ? $building : t('inspections_all_buildings'),
+            ]), 'alert alert-danger');
+            redirect(url('inspections/index'));
+            return;
+        }
+
         $places = [];
         $foundClassrooms = 0;
         $foundLabs = 0;
@@ -599,24 +648,24 @@ class InspectionsController extends Controller
         }
         if ($needsLab) {
             foreach ($this->labModel->getAll('', $campus, $this->labModel->allowedLocationIdsForCurrentUser()) as $lab) {
+                if (!$this->labModel->labInCurrentScope($lab)) {
+                    continue;
+                }
                 // المعامل ما عندها حقل مبنى: نفصل بادئة المبنى من
                 // الاسم ونطابق هويته كاملة، فلا يدخل مبنى 19 في 1.
-                if ($building !== '') {
-                    $labBuilding = '';
-                    if (class_exists('Location')) {
-                        [$labBuilding] = Location::parseBuildingPrefix((string)$lab->name);
-                    }
-                    if ($labBuilding === ''
-                        || !Location::buildingNamesMatch($labBuilding, $building)) {
-                        continue;
-                    }
+                [$labBuilding] = Lab::normalizeIdentity((string)$lab->name);
+                if ($building !== ''
+                    && ($labBuilding === ''
+                        || !class_exists('Location')
+                        || !Location::buildingNamesMatch($labBuilding, $building))) {
+                    continue;
                 }
                 $places[] = [
                     'place_type' => 'lab',
                     'place_id'   => (int)$lab->id,
                     'place_name' => (string)$lab->name,
                     'campus'     => (string)$lab->campus,
-                    'building'   => $building,
+                    'building'   => $labBuilding,
                 ];
                 $foundLabs++;
             }
