@@ -31,6 +31,14 @@ class InspectionsController extends Controller
 
     public function __construct()
     {
+        // باركود الورقة: لو الجوال مو مسجل دخوله، نحفظ وجهة الجولة
+        // عشان بعد الدخول يرجع لها مباشرة بدل لوحة التحكم.
+        if (empty($_SESSION['user_id']) && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+            && !empty($_GET['entry']) && (int)($_GET['id'] ?? 0) > 0) {
+            $_SESSION['login_return_to'] = url('inspections/show', [
+                'id' => (int)$_GET['id'], 'entry' => 1,
+            ]);
+        }
         if (function_exists('requireLogin')) {
             requireLogin();
         }
@@ -746,6 +754,7 @@ class InspectionsController extends Controller
             'can_export'  => function_exists('can') && can('reports.export'),
             'can_ticket'  => function_exists('can') && can('tickets.create'),
             'departments' => $departments,
+            'entry_mode'  => !empty($_GET['entry']),
         ]);
     }
 

@@ -10,6 +10,7 @@ $canExport  = !empty($data['can_export']);
 $canTicket  = !empty($data['can_ticket']);
 $departments = $data['departments'] ?? [];
 $completed  = (string)$tour->status === 'completed';
+$entryMode  = !empty($data['entry_mode']);
 $checklistLocked = !$canEdit || $completed;
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 // عدد البنود القابلة للتعديل، يرسل بأول النموذج عشان السيرفر يكشف
@@ -91,6 +92,12 @@ $statusBtn = [
       flash('inspections_tickets_msg');
   } ?>
 
+  <?php if ($entryMode && $canEdit && !$completed): ?>
+    <div class="alert alert-primary" id="insp-entry-hint">
+      <i class="bi bi-qr-code-scan"></i> <?= t('inspections_entry_hint') ?>
+    </div>
+  <?php endif; ?>
+
   <?php if (!$canEdit): ?>
     <div class="alert alert-info"><i class="bi bi-eye"></i> <?= t('inspections_readonly_hint') ?></div>
   <?php elseif (!$completed && !$canFinish): ?>
@@ -133,6 +140,11 @@ $statusBtn = [
             · <span class="text-danger fw-bold"><?= t('inspections_bad_count', ['count' => (int)$place['bad']]) ?></span>
           <?php endif; ?>
         </div>
+        <?php if (!$itemLocked): ?>
+          <button type="button" class="btn btn-outline-success insp-all-working">
+            <i class="bi bi-check2-all"></i> <?= t('inspections_all_working') ?>
+          </button>
+        <?php endif; ?>
       </div>
 
       <?php foreach ($place['items'] as $item): ?>
@@ -271,6 +283,24 @@ $statusBtn = [
 </div>
 
 <script>
+(function () {
+  document.querySelectorAll('.insp-all-working').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var place = btn.closest('.insp-place');
+      if (!place) return;
+      place.querySelectorAll('.insp-status[value="working"]:not(:disabled)')
+        .forEach(function (input) { input.checked = true; });
+    });
+  });
+  <?php if ($entryMode): ?>
+  var firstPending = document.querySelector('.insp-status[value="pending"]:checked:not(:disabled)');
+  if (firstPending) {
+    var item = firstPending.closest('.insp-item');
+    if (item) item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  <?php endif; ?>
+})();
+
 (function () {
   var finishBtn = document.getElementById('insp-finish');
   if (!finishBtn) return;
