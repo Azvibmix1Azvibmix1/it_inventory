@@ -3327,6 +3327,8 @@ return [
     'inspections_ticket_department' => 'قسم البلاغات',
     'inspections_ticket_department_default' => 'حسب نوع المكان (قسم القاعات للقاعات، وIT للمعامل)',
     'inspections_save_progress' => 'احفظ تقدمك',
+    'inspections_entry_hint' => 'إدخال من الورقة: علّم حالة كل بند مثل ما كتبتها، وبعدها احفظ تقدمك أو خلّص الجولة من تحت.',
+    'inspections_all_working' => 'الكل شغال',
     'inspections_finish' => 'خلّص الجولة',
     'inspections_finish_confirm' => 'متأكد تبغى تخلّص الجولة؟ بعدها البنود بتنقفل، وتقدر تفتحها من جديد لو احتجت.',
     'inspections_finish_confirm_pending' => 'باقي {count} بند ما انفحص للحين. متأكد تبغى تخلّص الجولة؟',

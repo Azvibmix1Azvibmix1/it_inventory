@@ -9,6 +9,8 @@ $statusWord = $data['status_word'];
 $itemLabels = $data['item_labels'] ?? ['classroom' => [], 'lab' => []];
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $reportRef = 'UJ-INSP-' . (int)$tour->id;
+// باركود الورقة يفتح إدخال نفس الجولة بعد تسجيل الدخول والصلاحيات
+$entryUrl = absoluteUrl('inspections/show', ['id' => (int)$tour->id, 'entry' => 1]);
 
 $placeCells = function (array $place, array $labels) use ($statusWord): array {
     $byKey = [];
@@ -68,6 +70,12 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   h2 { font-size: 12.5pt; font-weight: 800; margin: 16px 0 8px; border-bottom: 1.5px solid #000; padding-bottom: 4px; }
   .tour-meta { display: flex; flex-wrap: wrap; gap: 8px 28px; border: 1px solid #666;
     border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 11pt; }
+  .entry-qr { display: flex; align-items: center; gap: 14px; border: 1.5px solid #000;
+    border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; page-break-inside: avoid; }
+  .entry-qr .qr { width: 92px; height: 92px; flex: 0 0 auto; }
+  .entry-qr .qr svg { width: 92px; height: 92px; display: block; }
+  .entry-qr .entry-title { font-weight: 800; font-size: 12pt; }
+  .entry-qr .entry-link { direction: ltr; text-align: start; font-size: 9.5pt; word-break: break-all; }
   .tour-meta strong { font-weight: 800; }
   table { width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 10px; }
   thead { display: table-header-group; }
@@ -127,6 +135,15 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
     <?php if ($time !== ''): ?>
       <span><strong>الوقت:</strong> <span dir="ltr"><?= $h($time) ?></span></span>
     <?php endif; ?>
+  </div>
+
+  <div class="entry-qr">
+    <div class="qr" data-qr-url="<?= $h($entryUrl) ?>"></div>
+    <div>
+      <div class="entry-title">بعد ما تخلّص الجولة: امسح الباركود وادخل النتائج بالموقع</div>
+      <div>بيفتح لك نفس الجولة للإدخال السريع بعد تسجيل الدخول.</div>
+      <div class="entry-link"><?= $h($entryUrl) ?></div>
+    </div>
   </div>
 
   <?php if (empty($classroomGroups) && empty($labPlaces)): ?>
@@ -205,5 +222,13 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   </div>
 </div>
 
+<script src="<?= $h(function_exists('assetUrl') ? assetUrl('js/qr-local.js') : 'js/qr-local.js') ?>"></script>
+<script>
+  document.querySelectorAll('[data-qr-url]').forEach(function (el) {
+    if (window.QrLocal) {
+      QrLocal.draw(el, el.getAttribute('data-qr-url'), 92);
+    }
+  });
+</script>
 </body>
 </html>

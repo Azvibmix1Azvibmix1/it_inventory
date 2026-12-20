@@ -3327,6 +3327,8 @@ return [
     'inspections_ticket_department' => 'Ticket department',
     'inspections_ticket_department_default' => 'By place type (Classrooms department for classrooms, IT for labs)',
     'inspections_save_progress' => 'Save progress',
+    'inspections_entry_hint' => 'Paper entry: tap each item status as written on the sheet, then save progress or finish the tour below.',
+    'inspections_all_working' => 'All working',
     'inspections_finish' => 'Finish tour',
     'inspections_finish_confirm' => 'Finish the tour? Its items will lock, and you can reopen it if needed.',
     'inspections_finish_confirm_pending' => '{count} items are still unchecked. Are you sure you want to finish the tour?',

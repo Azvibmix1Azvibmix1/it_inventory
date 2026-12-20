@@ -507,9 +507,32 @@ class AuthController extends Controller
       UsageStat::recordLogin((int)($user->id ?? 0));
     }
 
+    // وجهة محفوظة من باركود جولة الورقة بس، بصيغة داخلية صارمة
+    $returnTo = (string)($_SESSION['login_return_to'] ?? '');
+    unset($_SESSION['login_return_to']);
+    $returnParts = parse_url($returnTo);
+    $returnQuery = [];
+    parse_str((string)($returnParts['query'] ?? ''), $returnQuery);
+    $returnPath = (string)($returnParts['path'] ?? '');
+    $siteHost = function_exists('siteBaseUrl')
+      ? (string)(parse_url(siteBaseUrl(), PHP_URL_HOST) ?? '') : '';
+    $returnOk = (empty($returnParts['host'])
+        || (string)$returnParts['host'] === $siteHost)
+      && ((str_ends_with($returnPath, '/inspections/show')
+            && (int)($returnQuery['id'] ?? 0) > 0
+            && (string)($returnQuery['entry'] ?? '') === '1'
+            && count($returnQuery) === 2)
+        || (str_ends_with($returnPath, '/index.php')
+            && (string)($returnQuery['page'] ?? '') === 'inspections/show'
+            && (int)($returnQuery['id'] ?? 0) > 0
+            && (string)($returnQuery['entry'] ?? '') === '1'
+            && count($returnQuery) === 3));
+    if (!$returnOk) {
+      $returnTo = url('dashboard/index');
+    }
     session_write_close();
 
-    redirect(url('dashboard/index'));
+    redirect($returnTo);
     exit;
   }
 
