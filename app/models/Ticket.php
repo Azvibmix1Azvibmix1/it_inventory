@@ -331,7 +331,7 @@ class Ticket
         }
     }
 
-    /** تطبيع قائمة أماكن [['type'=>'lab'|'classroom','id'=>int],...] مع إزالة التكرار */
+    /** تطبيع قائمة أماكن [['type'=>'lab'|'classroom'|'warehouse'|'office','id'=>int],...] مع إزالة التكرار */
     public static function normalizePlaces(array $places): array
     {
         $out = [];
@@ -339,7 +339,7 @@ class Ticket
         foreach ($places as $p) {
             $type = is_array($p) ? (string)($p['type'] ?? $p['place_type'] ?? '') : '';
             $id = is_array($p) ? (int)($p['id'] ?? $p['place_id'] ?? 0) : 0;
-            if (!in_array($type, ['lab', 'classroom'], true) || $id <= 0) continue;
+            if (!in_array($type, ['lab', 'classroom', 'warehouse', 'office'], true) || $id <= 0) continue;
             $key = $type . ':' . $id;
             if (isset($seen[$key])) continue;
             $seen[$key] = true;
@@ -392,15 +392,23 @@ class Ticket
             $binds[':tp_tid' . $i] = $id;
         }
         $labJoin = self::$hasLabsTable ? " LEFT JOIN labs lb ON tp.place_type = 'lab' AND lb.id = tp.place_id" : '';
-        $roomJoin = self::$hasClassroomsTable ? " LEFT JOIN classrooms cr ON tp.place_type = 'classroom' AND cr.id = tp.place_id" : '';
+        // القاعات والمستودعات والمكاتب بنفس الجدول، وكل نوع باسمه المستعار
+        // مع مطابقة نوع الصف نفسه حتى لا يُعرض مستودع كقاعة لو تغيّر نوعه
+        $hasPlaceTypeCol = self::$hasClassroomsTable && $this->columnExists('classrooms', 'place_type');
+        $roomJoin = self::$hasClassroomsTable ? " LEFT JOIN classrooms cr ON tp.place_type = 'classroom' AND cr.id = tp.place_id"
+            . ($hasPlaceTypeCol ? " AND cr.place_type = 'classroom'" : '') : '';
+        $woJoin = self::$hasClassroomsTable ? " LEFT JOIN classrooms wo ON tp.place_type IN ('warehouse', 'office') AND wo.id = tp.place_id"
+            . ($hasPlaceTypeCol ? " AND wo.place_type = tp.place_type" : '') : '';
         $labLoc = (self::$hasLabsTable && $this->columnExists('labs', 'location_id')) ? "lb.location_id AS lab_location_id," : "NULL AS lab_location_id,";
-        $roomLoc = (self::$hasClassroomsTable && $this->columnExists('classrooms', 'location_id')) ? "cr.location_id AS classroom_location_id" : "NULL AS classroom_location_id";
+        $roomLoc = (self::$hasClassroomsTable && $this->columnExists('classrooms', 'location_id')) ? "cr.location_id AS classroom_location_id," : "NULL AS classroom_location_id,";
+        $woLoc = (self::$hasClassroomsTable && $this->columnExists('classrooms', 'location_id')) ? "wo.location_id AS wo_location_id" : "NULL AS wo_location_id";
         $labCols = self::$hasLabsTable ? "lb.name AS lab_name, lb.campus AS lab_campus, {$labLoc}" : "NULL AS lab_name, NULL AS lab_campus, NULL AS lab_location_id,";
-        $roomCols = self::$hasClassroomsTable ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc}" : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id";
+        $roomCols = self::$hasClassroomsTable ? "cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building, {$roomLoc}" : "NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building, NULL AS classroom_location_id,";
+        $woCols = self::$hasClassroomsTable ? "wo.name AS wo_name, wo.campus AS wo_campus, wo.building AS wo_building, {$woLoc}" : "NULL AS wo_name, NULL AS wo_campus, NULL AS wo_building, NULL AS wo_location_id";
         try {
             $this->db->query("SELECT tp.id AS junction_id, tp.ticket_id, tp.place_type, tp.place_id, tp.status,
-                                     {$labCols} {$roomCols}
-                              FROM ticket_places tp {$labJoin} {$roomJoin}
+                                     {$labCols} {$roomCols} {$woCols}
+                              FROM ticket_places tp {$labJoin} {$roomJoin} {$woJoin}
                               WHERE tp.ticket_id IN (" . implode(',', $placeholders) . ")
                               ORDER BY tp.ticket_id ASC, (tp.place_type = 'classroom') ASC, tp.id ASC");
             foreach ($binds as $k => $v) $this->db->bind($k, $v);
@@ -412,14 +420,15 @@ class Ticket
         $map = [];
         foreach ($rows as $r) {
             $isLab = ($r->place_type ?? '') === 'lab';
-            $name = $isLab ? (string)($r->lab_name ?? '') : (string)($r->classroom_name ?? '');
-            $campus = $isLab ? (string)($r->lab_campus ?? '') : (string)($r->classroom_campus ?? '');
-            $building = $isLab ? '' : (string)($r->classroom_building ?? '');
+            $isWo = in_array(($r->place_type ?? ''), ['warehouse', 'office'], true);
+            $name = $isLab ? (string)($r->lab_name ?? '') : ($isWo ? (string)($r->wo_name ?? '') : (string)($r->classroom_name ?? ''));
+            $campus = $isLab ? (string)($r->lab_campus ?? '') : ($isWo ? (string)($r->wo_campus ?? '') : (string)($r->classroom_campus ?? ''));
+            $building = $isLab ? '' : ($isWo ? (string)($r->wo_building ?? '') : (string)($r->classroom_building ?? ''));
             if ($name === '') $name = '#' . (int)$r->place_id;
             $label = trim($campus) !== '' ? trim($campus) . ' - ' : '';
             if (trim($building) !== '') $label .= trim($building) . ' - ';
             $label .= trim($name);
-            $locRaw = $isLab ? ($r->lab_location_id ?? null) : ($r->classroom_location_id ?? null);
+            $locRaw = $isLab ? ($r->lab_location_id ?? null) : ($isWo ? ($r->wo_location_id ?? null) : ($r->classroom_location_id ?? null));
             $map[(int)$r->ticket_id][] = (object)[
                 'junction_id' => (int)$r->junction_id,
                 'ticket_id' => (int)$r->ticket_id,
@@ -482,12 +491,14 @@ class Ticket
     public function setPlaceStatus(int $ticketId, string $placeType, int $placeId, string $status)
     {
         if (!self::$hasTicketPlacesTable || $ticketId <= 0 || $placeId <= 0) return null;
-        if (!in_array($placeType, ['lab', 'classroom'], true)) return null;
+        if (!in_array($placeType, ['lab', 'classroom', 'warehouse', 'office'], true)) return null;
         $status = $status === 'done' ? 'done' : 'pending';
         try {
             // إن كان الارتباط بالعمود القديم فقط (ترحيل لم يصل)، أنشئ صف الربط أولاً
+            // المستودع/المكتب بلا عمود قديم: classroom_id يبقى NULL لهما
             $legacyCol = $placeType === 'lab' ? 'lab_id' : 'classroom_id';
-            $hasLegacy = $placeType === 'lab' ? self::$hasLabColumn : self::$hasClassroomColumn;
+            $hasLegacy = $placeType === 'lab' ? self::$hasLabColumn
+                : ($placeType === 'classroom' ? self::$hasClassroomColumn : false);
             if ($hasLegacy) {
                 $this->db->query("INSERT IGNORE INTO `ticket_places` (ticket_id, place_type, place_id, status)
                                   SELECT id, :ptype, :pid, 'pending' FROM `tickets` WHERE id = :tid AND `{$legacyCol}` = :pid2");
@@ -534,7 +545,8 @@ class Ticket
                 $binds[':dup_pid' . $i] = $p['id'];
             }
             $legacyCol = $p['type'] === 'lab' ? 'lab_id' : 'classroom_id';
-            $hasLegacy = $p['type'] === 'lab' ? self::$hasLabColumn : self::$hasClassroomColumn;
+            $hasLegacy = $p['type'] === 'lab' ? self::$hasLabColumn
+                : ($p['type'] === 'classroom' ? self::$hasClassroomColumn : false);
             if ($hasLegacy) {
                 $placeConds[] = "t.{$legacyCol} = :dup_leg{$i}";
                 $binds[':dup_leg' . $i] = $p['id'];
@@ -645,7 +657,8 @@ class Ticket
                 $binds[':rel_pid' . $i] = $p['id'];
             }
             $legacyCol = $p['type'] === 'lab' ? 'lab_id' : 'classroom_id';
-            $hasLegacy = $p['type'] === 'lab' ? self::$hasLabColumn : self::$hasClassroomColumn;
+            $hasLegacy = $p['type'] === 'lab' ? self::$hasLabColumn
+                : ($p['type'] === 'classroom' ? self::$hasClassroomColumn : false);
             if ($hasLegacy) {
                 $placeConds[] = "t.{$legacyCol} = :rel_leg{$i}";
                 $binds[':rel_leg' . $i] = $p['id'];
@@ -768,9 +781,11 @@ class Ticket
         $conds = [];
         if (self::$hasLabsTable) $conds[] = "(tp.place_type = 'lab' AND (plb.name LIKE :q OR plb.campus LIKE :q))";
         if (self::$hasClassroomsTable) $conds[] = "(tp.place_type = 'classroom' AND (pcr.name LIKE :q OR pcr.campus LIKE :q OR pcr.building LIKE :q))";
+        if (self::$hasClassroomsTable) $conds[] = "(tp.place_type IN ('warehouse', 'office') AND (pwo.name LIKE :q OR pwo.campus LIKE :q OR pwo.building LIKE :q))";
         if ($conds === []) return '';
         $joins = (self::$hasLabsTable ? " LEFT JOIN labs plb ON plb.id = tp.place_id" : '')
-               . (self::$hasClassroomsTable ? " LEFT JOIN classrooms pcr ON pcr.id = tp.place_id" : '');
+               . (self::$hasClassroomsTable ? " LEFT JOIN classrooms pcr ON pcr.id = tp.place_id" : '')
+               . (self::$hasClassroomsTable ? " LEFT JOIN classrooms pwo ON pwo.id = tp.place_id" : '');
         return " OR EXISTS (SELECT 1 FROM ticket_places tp {$joins} WHERE tp.ticket_id = t.id AND (" . implode(' OR ', $conds) . "))";
     }
 
@@ -892,6 +907,16 @@ class Ticket
                 $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
                     JOIN classrooms {$pl} ON {$pl}.id = {$tp}.place_id
                     WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type = 'classroom' AND {$match})";
+            }
+        }
+        if (self::$hasTicketPlacesTable && self::$hasClassroomsTable) {
+            $tp = $prefix . '_tpw_tp';
+            $pl = $prefix . '_tpw';
+            $match = $this->placeMatchSql($pl, true, $binds, $prefix, 'tpw', $cleanLocs);
+            if ($match !== null) {
+                $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
+                    JOIN classrooms {$pl} ON {$pl}.id = {$tp}.place_id
+                    WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type IN ('warehouse', 'office') AND {$match})";
             }
         }
         if (self::$hasLabColumn && self::$hasLabsTable) {
@@ -1463,16 +1488,29 @@ class Ticket
             $where[] = $conds !== [] ? '(' . implode(' OR ', $conds) . ')' : '1=0';
             if (self::$hasTicketPlacesTable) $binds[':classroom_id'] = (int)$filters['classroom_id'];
         }
+        if (!empty($filters['warehouse_office_id']) && (int)$filters['warehouse_office_id'] > 0) {
+            // مستودع/مكتب محدد: بجدول الربط بس، بلا عمود قديم
+            $where[] = self::$hasTicketPlacesTable
+                ? "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.place_type IN ('warehouse', 'office') AND tp.place_id = :warehouse_office_id)"
+                : '1=0';
+            if (self::$hasTicketPlacesTable) $binds[':warehouse_office_id'] = (int)$filters['warehouse_office_id'];
+        }
         if (!empty($filters['place_type'])) {
-            if ($filters['place_type'] === 'lab' || $filters['place_type'] === 'classroom') {
-                $type = $filters['place_type'];
+            if (in_array($filters['place_type'], ['lab', 'classroom', 'warehouse', 'office', 'warehouses_offices'], true)) {
+                $types = $filters['place_type'] === 'warehouses_offices'
+                    ? ['warehouse', 'office'] : [$filters['place_type']];
                 $conds = [];
                 if (self::$hasTicketPlacesTable) {
-                    $conds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.place_type = :place_type_filter)";
-                    $binds[':place_type_filter'] = $type;
+                    $placeholders = [];
+                    foreach ($types as $i => $type) {
+                        $key = ':place_type_filter' . $i;
+                        $placeholders[] = $key;
+                        $binds[$key] = $type;
+                    }
+                    $conds[] = "EXISTS (SELECT 1 FROM ticket_places tp WHERE tp.ticket_id = t.id AND tp.place_type IN (" . implode(',', $placeholders) . '))';
                 }
-                if ($type === 'lab' && self::$hasLabColumn) $conds[] = "t.lab_id IS NOT NULL";
-                if ($type === 'classroom' && self::$hasClassroomColumn) $conds[] = "t.classroom_id IS NOT NULL";
+                if ($types === ['lab'] && self::$hasLabColumn) $conds[] = "t.lab_id IS NOT NULL";
+                if ($types === ['classroom'] && self::$hasClassroomColumn) $conds[] = "t.classroom_id IS NOT NULL";
                 $where[] = $conds !== [] ? '(' . implode(' OR ', $conds) . ')' : '1=0';
             } elseif ($filters['place_type'] === 'general') {
                 $conds = [];
@@ -1579,6 +1617,13 @@ class Ticket
         if ($places === []) {
             if (!empty($data['lab_id'])) $places[] = ['type' => 'lab', 'id' => (int)$data['lab_id']];
             if (!empty($data['classroom_id'])) $places[] = ['type' => 'classroom', 'id' => (int)$data['classroom_id']];
+            foreach ((array)($data['warehouse_office_places'] ?? []) as $woPlace) {
+                $woType = is_array($woPlace) ? (string)($woPlace['type'] ?? '') : '';
+                $woId = is_array($woPlace) ? (int)($woPlace['id'] ?? 0) : 0;
+                if (in_array($woType, ['warehouse', 'office'], true) && $woId > 0) {
+                    $places[] = ['type' => $woType, 'id' => $woId];
+                }
+            }
         }
         // عمودا التوافق = أول معمل وأول قاعة من القائمة
         [$data['lab_id'], $data['classroom_id']] = self::firstPlaceIds($places);
@@ -1587,7 +1632,9 @@ class Ticket
         if (function_exists('departmentConsistentTicketTeam')) {
             $placeSections = [];
             foreach ($places as $place) {
-                $placeSections[] = $place['type'] === 'lab' ? 'labs' : 'classrooms';
+                $placeSections[] = function_exists('departmentScopeSectionForPlaceType')
+                    ? departmentScopeSectionForPlaceType((string)$place['type'])
+                    : ($place['type'] === 'lab' ? 'labs' : 'classrooms');
             }
             $data['team'] = departmentConsistentTicketTeam(
                 trim((string)($data['team'] ?? '')) !== '' ? (string)$data['team'] : 'IT',

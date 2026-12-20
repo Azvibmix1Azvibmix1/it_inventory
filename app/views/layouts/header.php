@@ -44,7 +44,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   'register', 'auth/register', 'users/register',
 ], true);
 $canAssets = $canTickets = $canSpareParts = $canLicenses = $canLabs = false;
-$canClassrooms = $canInspections = $canBookings = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
+$canClassrooms = $canPlaces = $canInspections = $canBookings = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
 $canUsers = $canSettings = $canRoles = $canBeneficiaries = false;
 try {
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
@@ -53,10 +53,11 @@ $canSpareParts = $logged && (function_exists('can') ? can('spare_parts.view') : 
 $canLicenses   = $logged && function_exists('featureLicensesEnabled') && featureLicensesEnabled() && (function_exists('can') ? can('licenses.view') : false);
 $canLabs       = $logged && (function_exists('can') ? can('labs.view') : false);
 $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : false);
+$canPlaces     = $logged && (function_exists('can') ? can('warehouses_offices.view') : false);
 $isLecturerNav = $logged && function_exists('isLecturer') && isLecturer();
-$canInspections = !$isLecturerNav && ($canLabs || $canClassrooms);
-$canBookings = $canLabs || $canClassrooms;
-$canArchive = !$isLecturerNav && $logged && function_exists('featureArchiveEnabled') && featureArchiveEnabled() && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canAssets || can('users.view'));
+$canInspections = !$isLecturerNav && ($canLabs || $canClassrooms || $canPlaces);
+$canBookings = $canLabs || $canClassrooms || $canPlaces; // المكاتب تنحجز، المستودعات لا
+$canArchive = !$isLecturerNav && $logged && function_exists('featureArchiveEnabled') && featureArchiveEnabled() && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canPlaces || $canAssets || can('users.view'));
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
 $canLocations  = $logged && (function_exists('can') ? can('locations.view') : (function_exists('canAccessLocationsModule') ? canAccessLocationsModule() : false));
@@ -64,7 +65,7 @@ $canReports    = $logged && (function_exists('can') ? can('reports.view') : fals
 $canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
-$canBeneficiaries = $logged && !$isLecturerNav && ((function_exists('isSuperAdmin') && isSuperAdmin()) || (function_exists('isManager') && isManager()) || (function_exists('can') && can('users.edit')) || (function_exists('departmentScopeSection') && departmentScopeSection() === 'classrooms') || mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))) === 'classrooms_manager');
+$canBeneficiaries = $logged && !$isLecturerNav && ((function_exists('isSuperAdmin') && isSuperAdmin()) || (function_exists('isManager') && isManager()) || (function_exists('can') && can('users.edit')) || (function_exists('departmentScopeSection') && in_array(departmentScopeSection(), ['classrooms', 'warehouses_offices'], true)) || in_array(mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))), ['classrooms_manager', 'warehouses_offices_manager'], true));
 } catch (Throwable $e) {
   error_log('[header permissions] ' . $e->getMessage());
 }
@@ -144,6 +145,7 @@ if (!function_exists('currentSectionTitle')) {
     if (strpos($k, 'licenses') === 0)   return t('section.licenses');
     if (strpos($k, 'labs') === 0)       return t('section.labs');
     if (strpos($k, 'classrooms') === 0) return t('section.classrooms');
+    if (strpos($k, 'places') === 0)     return t('section.places');
     if (strpos($k, 'inspections') === 0) return t('section.inspections');
     if (strpos($k, 'bookings') === 0) return t('section.bookings');
     if (strpos($k, 'archive') === 0) return t('section.archive');
@@ -245,7 +247,7 @@ $printLandscapeRoutes = [
   'tickets', 'tickets/index',
   'spare_parts', 'spareparts', 'spare_parts/index', 'spareparts/index',
   'spare_parts/print', 'spareparts/print',
-  'labs', 'labs/index', 'classrooms', 'classrooms/index',
+  'labs', 'labs/index', 'classrooms', 'classrooms/index', 'places', 'places/index',
   'users', 'users/index', 'users/requests',
   'locations', 'locations/index', 'actions', 'actions/index',
   'beneficiaries', 'beneficiaries/index',
@@ -299,7 +301,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=55') : 'css/app.css?V=55', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=56') : 'css/app.css?V=56', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -589,6 +591,12 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         </button>
       <?php endif; ?>
 
+      <?php if ($canPlaces): ?>
+        <button class="rail-btn<?= activeClass('places') ?>" title="<?= t('nav.places') ?>" onclick="location.href='<?= url('places/index') ?>'">
+          <i class="bi bi-box-seam"></i>
+        </button>
+      <?php endif; ?>
+
       <?php if ($canInspections): ?>
         <button class="rail-btn<?= activeClass('inspections') ?>" title="<?= t('nav.inspections') ?>" onclick="location.href='<?= url('inspections/index') ?>'">
           <i class="bi bi-clipboard2-check"></i>
@@ -764,6 +772,12 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         <?php if ($canClassrooms): ?>
           <a class="<?= activeClass('classrooms') ?>" href="<?= url('classrooms/index') ?>" data-label="القاعات الدراسية تجهيزات بروجكتر سبورة كراسي classrooms">
             <div class="l"><i class="bi bi-door-open"></i><span><?= t('nav.classrooms') ?></span></div>
+          </a>
+        <?php endif; ?>
+
+        <?php if ($canPlaces): ?>
+          <a class="<?= activeClass('places') ?>" href="<?= url('places/index') ?>" data-label="المستودعات المكاتب مخزن لوبي تجهيزات warehouses offices places">
+            <div class="l"><i class="bi bi-box-seam"></i><span><?= t('nav.places') ?></span></div>
           </a>
         <?php endif; ?>
 

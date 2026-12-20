@@ -3,10 +3,12 @@
 $tour = $data['tour'];
 $classroomGroups = $data['classroom_groups'] ?? [];
 $labPlaces = $data['lab_places'] ?? [];
+$warehousePlaces = $data['warehouse_places'] ?? [];
+$officePlaces = $data['office_places'] ?? [];
 $day = (string)($data['day'] ?? '');
 $time = (string)($data['time'] ?? '');
 $statusWord = $data['status_word'];
-$itemLabels = $data['item_labels'] ?? ['classroom' => [], 'lab' => []];
+$itemLabels = $data['item_labels'] ?? ['classroom' => [], 'lab' => [], 'warehouse' => [], 'office' => []];
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $reportRef = 'UJ-INSP-' . (int)$tour->id;
 // باركود الورقة يفتح إدخال نفس الجولة بعد تسجيل الدخول والصلاحيات
@@ -104,6 +106,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   <a href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>">&#8592; رجوع للجولة</a>
   <button type="button" onclick="window.print()">طباعة</button>
 </div>
+<div class="no-print" style="max-width:297mm;margin:0 auto;padding:0 6mm"><?= localQrWarningHtml($entryUrl) ?></div>
 
 <div class="sheet">
   <div class="letterhead">
@@ -146,7 +149,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
     </div>
   </div>
 
-  <?php if (empty($classroomGroups) && empty($labPlaces)): ?>
+  <?php if (empty($classroomGroups) && empty($labPlaces) && empty($warehousePlaces) && empty($officePlaces)): ?>
     <p class="empty">ما فيه أماكن بهالجولة تقدر تشوفها.</p>
   <?php endif; ?>
 
@@ -195,6 +198,33 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
       </tbody>
     </table>
   <?php endif; ?>
+
+  <?php foreach (['warehouse' => ['المستودعات', $warehousePlaces], 'office' => ['المكاتب', $officePlaces]] as $woType => [$woTitle, $woPlaces]): ?>
+    <?php if (!empty($woPlaces)): ?>
+    <h2><?= $h($woTitle) ?><?= trim((string)$tour->building) !== '' ? ' — ' . $h($tour->building) : '' ?></h2>
+    <table>
+      <thead><tr>
+        <th>اسم المكان</th>
+        <th>المبنى</th>
+        <?php foreach (($itemLabels[$woType] ?? []) as $label): ?>
+          <th><?= $h($label) ?></th>
+        <?php endforeach; ?>
+        <th>الملاحظات</th>
+      </tr></thead>
+      <tbody>
+        <?php foreach ($woPlaces as $place): $cells = $placeCells($place, $itemLabels[$woType] ?? []); ?>
+          <tr>
+            <td class="place"><strong><?= $h($place['place_name']) ?></strong></td>
+            <td><?= $h(trim((string)($place['building'] ?? '')) !== '' ? $place['building'] : '—') ?></td>
+            <?php foreach ($cells as $i => $cell): ?>
+              <td class="<?= $i === count($cells) - 1 ? 'notes' : '' ?>"><?= $h($cell !== '' ? $cell : '—') ?></td>
+            <?php endforeach; ?>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+    <?php endif; ?>
+  <?php endforeach; ?>
 
   <?php if (trim((string)($tour->notes ?? '')) !== ''): ?>
     <div class="tour-notes"><strong>ملاحظات الجولة:</strong> <?= nl2br($h($tour->notes)) ?></div>

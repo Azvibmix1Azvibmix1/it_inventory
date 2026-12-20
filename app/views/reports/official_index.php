@@ -140,15 +140,18 @@ $typeBadgeClass = [
             <?php
               $faultCount = (int)($faultRow['ticket_count'] ?? 0);
               $faultWidth = $faultMax > 0 ? max(4, (int)round($faultCount / $faultMax * 100)) : 0;
-              $isLab = ($faultRow['place_type'] ?? '') === 'lab';
+              $faultType = (string)($faultRow['place_type'] ?? '');
+              $isLab = $faultType === 'lab';
+              $faultIcon = $isLab ? 'bi-easel2' : ($faultType === 'office' ? 'bi-briefcase' : ($faultType === 'warehouse' ? 'bi-box-seam' : 'bi-door-open'));
+              $faultLabelKey = $isLab ? 'official_fault_map_lab' : ($faultType === 'office' ? 'places_type_office' : ($faultType === 'warehouse' ? 'places_type_warehouse' : 'official_fault_map_classroom'));
             ?>
             <tr>
               <td class="text-muted"><?= $faultIndex + 1 ?></td>
               <td class="fw-bold">
-                <i class="bi <?= $isLab ? 'bi-easel2' : 'bi-door-open' ?> text-primary ms-1" aria-hidden="true"></i>
+                <i class="bi <?= $faultIcon ?> text-primary ms-1" aria-hidden="true"></i>
                 <?= h($faultRow['name'] ?? '') ?>
                 <span class="badge bg-secondary-subtle text-secondary-emphasis">
-                  <?= t($isLab ? 'official_fault_map_lab' : 'official_fault_map_classroom') ?>
+                  <?= t($faultLabelKey) ?>
                 </span>
               </td>
               <td><?= h(($faultRow['campus'] ?? '') !== '' ? $faultRow['campus'] : '—') ?></td>

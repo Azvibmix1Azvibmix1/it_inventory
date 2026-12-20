@@ -959,13 +959,14 @@ public function getMovementsDetailed(int $sparePartId): array
     $scope = [
       'can_labs' => $can('labs.view'),
       'can_classrooms' => $can('classrooms.view'),
+      'can_places' => $can('warehouses_offices.view'),
       'can_assets' => $can('assets.view'),
       'lab_locs' => $labLocs,
       'room_locs' => $roomLocs,
       'asset_locs' => $assetLocs,
       'uid' => (int)($_SESSION['user_id'] ?? 0),
     ];
-    $scope['partial'] = !$scope['can_labs'] || !$scope['can_classrooms'] || !$scope['can_assets']
+    $scope['partial'] = !$scope['can_labs'] || !$scope['can_classrooms'] || !$scope['can_places'] || !$scope['can_assets']
       || $labLocs !== null || $roomLocs !== null || $assetLocs !== null;
     return $this->compatScopeCache = $scope;
   }
@@ -1058,21 +1059,31 @@ public function getMovementsDetailed(int $sparePartId): array
     }
 
     $rooms = '0';
-    if (!empty($scope['can_classrooms']) && $this->tableExists('classroom_items')
+    $places = '0';
+    if ($this->tableExists('classroom_items')
         && $this->columnExists('classroom_items', 'spec_id')) {
       $unlinked = $this->columnExists('classroom_items', 'spec_unlinked')
         ? ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)' : '';
       if ($this->tableExists('classrooms')) {
-        $placeSql = $this->compatPlaceScopeSql('cr', 'classrooms', $scope['room_locs'], $binds, 'cmp_room');
-        $rooms = "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)"
-          . " FROM classroom_items ci JOIN classrooms cr ON cr.id = ci.classroom_id"
-          . " WHERE ci.spec_id = {$alias}.id{$unlinked}{$placeSql})";
-      } elseif ($scope['room_locs'] === null) {
+        $hasPt = $this->columnExists('classrooms', 'place_type');
+        $mk = function (string $typeCond, string $prefix) use ($alias, $scope, &$binds, $unlinked): string {
+          $placeSql = $this->compatPlaceScopeSql('cr', 'classrooms', $scope['room_locs'], $binds, $prefix);
+          return "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)"
+            . " FROM classroom_items ci JOIN classrooms cr ON cr.id = ci.classroom_id"
+            . " WHERE ci.spec_id = {$alias}.id{$unlinked} AND {$typeCond}{$placeSql})";
+        };
+        if (!empty($scope['can_classrooms'])) {
+          $rooms = $mk($hasPt ? "COALESCE(NULLIF(cr.place_type,''),'classroom') = 'classroom'" : '1=1', 'cmp_room');
+        }
+        if (!empty($scope['can_places']) && $hasPt) {
+          $places = $mk("cr.place_type IN ('warehouse','office')", 'cmp_place');
+        }
+      } elseif (!empty($scope['can_classrooms']) && $scope['room_locs'] === null) {
         $rooms = "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)"
           . " FROM classroom_items ci WHERE ci.spec_id = {$alias}.id{$unlinked})";
       }
     }
-    return [$labs, $assets, $rooms];
+    return [$labs, $assets, $rooms, $places];
   }
 
   /** هل الأصل داخل نطاق العدّ؟ (نفس شرط SQL فوق، لخصم التكرار) */
@@ -1088,7 +1099,8 @@ public function getMovementsDetailed(int $sparePartId): array
   /** هل القاعة داخل نطاق العدّ؟ $campusRootIds: اسم المقر => معرف موقع جذره */
   private function compatRoomVisible($row, array $scope, array $campusRootIds): bool
   {
-    if (empty($scope['can_classrooms'])) return false;
+    $isPlace = in_array((string)($row->place_type ?? 'classroom'), ['warehouse', 'office'], true);
+    if ($isPlace ? empty($scope['can_places']) : empty($scope['can_classrooms'])) return false;
     if ($scope['room_locs'] === null) return true;
     $allowed = array_map('intval', (array)$scope['room_locs']);
     $locId = (int)($row->location_id ?? 0);
@@ -1143,7 +1155,8 @@ public function getMovementsDetailed(int $sparePartId): array
           ];
         }
       }
-      if (!empty($scope['can_classrooms']) && $this->tableExists('classroom_items')
+      if ((!empty($scope['can_classrooms']) || !empty($scope['can_places']))
+          && $this->tableExists('classroom_items')
           && $this->tableExists('classrooms')
           && $this->columnExists('classroom_items', 'spec_id')
           && $this->columnExists('classroom_items', 'serial')) {
@@ -1159,14 +1172,16 @@ public function getMovementsDetailed(int $sparePartId): array
           ? ' AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)' : '';
         $locCol = $this->columnExists('classrooms', 'location_id') ? 'cr.location_id AS location_id' : 'NULL AS location_id';
         $campusCol = $this->columnExists('classrooms', 'campus') ? 'cr.campus AS campus' : "'' AS campus";
+        $ptCol = $this->columnExists('classrooms', 'place_type') ? 'cr.place_type AS place_type' : "'classroom' AS place_type";
         $this->db->query("SELECT ci.id, ci.classroom_id, ci.spec_id, ci.serial, ci.quantity,"
-          . " {$locCol}, {$campusCol}"
+          . " {$locCol}, {$campusCol}, {$ptCol}"
           . " FROM classroom_items ci JOIN classrooms cr ON cr.id = ci.classroom_id"
           . " WHERE ci.spec_id IN ({$in}){$unlinked}");
         foreach ($this->db->resultSet() ?: [] as $ci) {
           if (!$this->compatRoomVisible($ci, $scope, $campusRootIds)) continue;
           $occurrences[] = [
-            'kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
+            'kind' => in_array((string)($ci->place_type ?? ''), ['warehouse', 'office'], true) ? 'place' : 'classroom',
+            'spec_id' => (int)$ci->spec_id,
             'serial' => trim((string)($ci->serial ?? '')),
             'asset_id' => 0, 'item_id' => (int)$ci->id,
             'classroom_id' => (int)$ci->classroom_id,
@@ -1180,6 +1195,8 @@ public function getMovementsDetailed(int $sparePartId): array
         $row->duplicate_deduct++;
         if (($extra['kind'] ?? '') === 'asset') {
           $row->assets_count = max(0, (int)($row->assets_count ?? 0) - 1);
+        } elseif (($extra['kind'] ?? '') === 'place') {
+          $row->place_devices = max(0, (int)($row->place_devices ?? 0) - 1);
         } else {
           $row->classroom_devices = max(0, (int)($row->classroom_devices ?? 0) - 1);
         }
@@ -1199,13 +1216,13 @@ public function getMovementsDetailed(int $sparePartId): array
     try {
       $scope = $this->compatCountScope();
       $binds = [];
-      [$labs, $assets, $rooms] = $this->specCountSql('ds', $scope, $binds);
+      [$labs, $assets, $rooms, $places] = $this->specCountSql('ds', $scope, $binds);
       $this->db->query("
         SELECT c.id AS compat_id, c.note AS compat_note, c.created_at AS compat_created_at,
                ds.id AS spec_id, ds.name, ds.brand, ds.type, ds.cpu, ds.gpu,
                ds.ram, ds.storage, ds.psu, ds.network,
                {$labs} AS labs_devices, {$assets} AS assets_count,
-               {$rooms} AS classroom_devices
+               {$rooms} AS classroom_devices, {$places} AS place_devices
         FROM spare_part_compat c
         INNER JOIN device_specs ds ON ds.id = c.spec_id
         WHERE c.part_id = :pid
@@ -1289,12 +1306,12 @@ public function getMovementsDetailed(int $sparePartId): array
     try {
       $scope = $this->compatCountScope();
       $binds = [];
-      [$labs, $assets, $rooms] = $this->specCountSql('ds', $scope, $binds);
+      [$labs, $assets, $rooms, $places] = $this->specCountSql('ds', $scope, $binds);
       $this->db->query("
         SELECT ds.id AS spec_id, ds.name, ds.brand, ds.type, ds.cpu, ds.gpu,
                ds.ram, ds.storage, ds.psu, ds.network, ds.notes,
                {$labs} AS labs_devices, {$assets} AS assets_count,
-               {$rooms} AS classroom_devices
+               {$rooms} AS classroom_devices, {$places} AS place_devices
         FROM device_specs ds
         ORDER BY ds.name ASC
         LIMIT 1000
@@ -1480,7 +1497,7 @@ public function getMovementsDetailed(int $sparePartId): array
 
       if ($reasons !== []) {
         $devices = (int)($spec->labs_devices ?? 0) + (int)($spec->assets_count ?? 0)
-          + (int)($spec->classroom_devices ?? 0);
+          + (int)($spec->classroom_devices ?? 0) + (int)($spec->place_devices ?? 0);
         $out[] = ['spec' => $spec, 'reasons' => $reasons, 'score' => $score, 'devices' => $devices];
       }
     }

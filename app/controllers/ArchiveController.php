@@ -55,7 +55,7 @@ class ArchiveController extends Controller
         if (function_exists('isLecturer') && isLecturer()) {
             return false;
         }
-        foreach (['reports.view', 'tickets.view', 'labs.view', 'classrooms.view', 'assets.view', 'users.view'] as $p) {
+        foreach (['reports.view', 'tickets.view', 'labs.view', 'classrooms.view', 'warehouses_offices.view', 'assets.view', 'users.view'] as $p) {
             if ($this->can($p)) {
                 return true;
             }
@@ -65,7 +65,7 @@ class ArchiveController extends Controller
 
     private function canUpload(): bool
     {
-        foreach (['reports.create', 'labs.edit', 'classrooms.edit', 'assets.edit', 'users.edit'] as $p) {
+        foreach (['reports.create', 'labs.edit', 'classrooms.edit', 'warehouses_offices.edit', 'assets.edit', 'users.edit'] as $p) {
             if ($this->can($p)) {
                 return true;
             }
@@ -94,15 +94,20 @@ class ArchiveController extends Controller
         return function_exists('departmentScopeSection') ? departmentScopeSection() : null;
     }
 
+    /** قسم نوع الكيان أو null لغير المرتبط بقسم */
+    private function entitySection(string $etype): ?string
+    {
+        return ['lab' => 'labs', 'classroom' => 'classrooms',
+            'warehouse' => 'warehouses_offices', 'office' => 'warehouses_offices'][$etype] ?? null;
+    }
+
     /** رؤية عنصر يدوي: صاحبه/المدير، أو صلاحية عرض قسمه، مع عزل القسم */
     private function canSeeManual($item): bool
     {
         $etype = Archive::normalizeEntityType((string)($item->entity_type ?? 'general'));
         $section = $this->section();
-        if ($section === 'labs' && $etype === 'classroom') {
-            return false;
-        }
-        if ($section === 'classrooms' && $etype === 'lab') {
+        $entitySection = $this->entitySection($etype);
+        if ($section !== null && $entitySection !== null && $section !== $entitySection) {
             return false;
         }
         if ((int)($item->created_by ?? 0) === $this->uid() && $this->uid() > 0) {
@@ -112,6 +117,7 @@ class ArchiveController extends Controller
             return true;
         }
         $perm = ['lab' => 'labs.view', 'classroom' => 'classrooms.view',
+            'warehouse' => 'warehouses_offices.view', 'office' => 'warehouses_offices.view',
             'asset' => 'assets.view', 'user' => 'users.view',
             'general' => 'reports.view'][$etype];
         return $this->can($perm);
@@ -127,13 +133,12 @@ class ArchiveController extends Controller
     private function canLinkEntity(string $etype): bool
     {
         $section = $this->section();
-        if ($section === 'labs' && $etype === 'classroom') {
-            return false;
-        }
-        if ($section === 'classrooms' && $etype === 'lab') {
+        $entitySection = $this->entitySection($etype);
+        if ($section !== null && $entitySection !== null && $section !== $entitySection) {
             return false;
         }
         $perm = ['lab' => 'labs.edit', 'classroom' => 'classrooms.edit',
+            'warehouse' => 'warehouses_offices.edit', 'office' => 'warehouses_offices.edit',
             'asset' => 'assets.edit', 'user' => 'users.edit',
             'general' => 'reports.create'][$etype] ?? 'reports.create';
         return $this->can($perm) || $this->isManagerOrSuper();
@@ -373,6 +378,8 @@ class ArchiveController extends Controller
         switch (Archive::normalizeEntityType($etype)) {
             case 'lab': return url('labs/show', ['id' => $eid]);
             case 'classroom': return url('classrooms/show', ['id' => $eid]);
+            case 'warehouse':
+            case 'office': return url('places/show', ['id' => $eid]);
             case 'asset': return url('assets/show', ['id' => $eid]);
             case 'user': return url('users/show', ['id' => $eid]);
             default: return '';
@@ -382,7 +389,7 @@ class ArchiveController extends Controller
     /** خيارات الربط: كيانات يقدر يشوفها ويربط لها */
     private function entityOptions(): array
     {
-        $options = ['asset' => [], 'lab' => [], 'classroom' => [], 'user' => []];
+        $options = ['asset' => [], 'lab' => [], 'classroom' => [], 'warehouse' => [], 'office' => [], 'user' => []];
         try {
             if ($this->canLinkEntity('lab') && class_exists('Lab')) {
                 foreach ((new Lab())->getAll('', '', null) as $lab) {
@@ -397,6 +404,18 @@ class ArchiveController extends Controller
                 foreach ((new Classroom())->getAll('', '', null) as $room) {
                     $options['classroom'][] = ['id' => (int)$room->id, 'name' => (string)$room->name];
                     if (count($options['classroom']) >= 500) break;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        try {
+            if (class_exists('Classroom')) {
+                foreach (['warehouse', 'office'] as $ptype) {
+                    if (!$this->canLinkEntity($ptype)) continue;
+                    foreach ((new Classroom())->getAll('', '', null, [$ptype]) as $room) {
+                        $options[$ptype][] = ['id' => (int)$room->id, 'name' => (string)$room->name];
+                        if (count($options[$ptype]) >= 500) break;
+                    }
                 }
             }
         } catch (Throwable $e) {
@@ -498,6 +517,8 @@ class ArchiveController extends Controller
                 'asset' => $this->canLinkEntity('asset'),
                 'lab' => $this->canLinkEntity('lab'),
                 'classroom' => $this->canLinkEntity('classroom'),
+                'warehouse' => $this->canLinkEntity('warehouse'),
+                'office' => $this->canLinkEntity('office'),
                 'user' => $this->canLinkEntity('user'),
             ],
             'entity_options' => $this->entityOptions(),

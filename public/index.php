@@ -674,6 +674,26 @@ $routes = [
   'classrooms/import_commit' => [ClassroomsController::class, 'importCommit'],
   'classrooms/import_clear'  => [ClassroomsController::class, 'importClear'],
 
+  // Warehouses & Offices (المستودعات والمكاتب، نفس كنترولر القاعات بوضع places)
+  'places'               => [ClassroomsController::class, 'index'],
+  'places/index'         => [ClassroomsController::class, 'index'],
+  'places/show'          => [ClassroomsController::class, 'show'],
+  'places/save'          => [ClassroomsController::class, 'save'],
+  'places/delete'        => [ClassroomsController::class, 'delete'],
+  'places/item_save'     => [ClassroomsController::class, 'itemSave'],
+  'places/item_delete'   => [ClassroomsController::class, 'itemDelete'],
+  'places/item_adjust'   => [ClassroomsController::class, 'itemAdjust'],
+  'places/item_status'   => [ClassroomsController::class, 'itemStatus'],
+  'places/item_template' => [ClassroomsController::class, 'itemTemplate'],
+  'places/ticket'        => [ClassroomsController::class, 'ticket'],
+  'places/print'         => [ClassroomsController::class, 'printList'],
+  'places/export_csv'    => [ClassroomsController::class, 'exportCsv'],
+  'places/export_excel'  => [ClassroomsController::class, 'exportExcel'],
+  'places/import_preview'=> [ClassroomsController::class, 'importPreview'],
+  'places/import_commit' => [ClassroomsController::class, 'importCommit'],
+  'places/import_clear'  => [ClassroomsController::class, 'importClear'],
+  'places/qr_stickers'   => [ClassroomsController::class, 'qrStickers'],
+
   // الجولات الميدانية الدورية (معامل وقاعات، أي موظف مخوّل)
   'inspections'              => [InspectionsController::class, 'index'],
   'inspections/index'        => [InspectionsController::class, 'index'],
@@ -704,6 +724,7 @@ $routes = [
   // بلاغ قاعة بالباركود (بريد جامعي + رمز، تذاكر فقط)
   'qr'              => [QrReportController::class, 'classroom'],
   'qr/classroom'    => [QrReportController::class, 'classroom'],
+  'qr/place'        => [QrReportController::class, 'classroom'],
   'qr/send_code'    => [QrReportController::class, 'sendCode'],
   'qr/verify'       => [QrReportController::class, 'verify'],
   'qr/tickets'      => [QrReportController::class, 'tickets'],

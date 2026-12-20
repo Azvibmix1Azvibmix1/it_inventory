@@ -10,7 +10,7 @@ class Archive
     private static bool $schemaChecked = false;
 
     public const CATEGORIES = ['general', 'document', 'photo', 'contract', 'invoice', 'certificate', 'other'];
-    public const ENTITY_TYPES = ['general', 'asset', 'lab', 'classroom', 'user'];
+    public const ENTITY_TYPES = ['general', 'asset', 'lab', 'classroom', 'warehouse', 'office', 'user'];
 
     public function __construct()
     {

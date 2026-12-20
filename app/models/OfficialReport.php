@@ -36,6 +36,7 @@ class OfficialReport
                 `labs` TEXT NULL,
                 `selected_labs` TEXT NULL,
                 `selected_classrooms` TEXT NULL,
+                `selected_warehouses_offices` TEXT NULL,
                 `selected_tickets` TEXT NULL,
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
                 `body` TEXT NULL,
@@ -68,6 +69,7 @@ class OfficialReport
             $laterColumns = [
                 ['official_reports', 'selected_labs', "ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`"],
                 ['official_reports', 'selected_classrooms', "ALTER TABLE `official_reports` ADD COLUMN `selected_classrooms` TEXT NULL AFTER `selected_labs`"],
+                ['official_reports', 'selected_warehouses_offices', "ALTER TABLE `official_reports` ADD COLUMN `selected_warehouses_offices` TEXT NULL AFTER `selected_classrooms`"],
                 ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` TEXT NULL AFTER `selected_labs`"],
                 ['official_report_photos', 'source_ticket_attachment_id', "ALTER TABLE `official_report_photos` ADD COLUMN `source_ticket_attachment_id` INT UNSIGNED NULL AFTER `sort_order`"],
             ];
@@ -141,6 +143,7 @@ class OfficialReport
             'campuses'  => '[المقرات]',
             'labs'      => '[المعامل]',
             'classrooms' => '[القاعات]',
+            'warehouses_offices' => '[المستودعات والمكاتب]',
             'date_from' => '[تاريخ البداية]',
             'date_to'   => '[تاريخ النهاية]',
         ];
@@ -179,13 +182,14 @@ class OfficialReport
         $q = trim((string)($filters['q'] ?? ''));
         if ($q !== '') {
             $like = Database::likeContains($q);
-            $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3 OR r.labs LIKE :q4 OR r.selected_labs LIKE :q5 OR r.selected_classrooms LIKE :q6)';
+            $where[] = '(r.subject LIKE :q1 OR r.body LIKE :q2 OR r.semester LIKE :q3 OR r.labs LIKE :q4 OR r.selected_labs LIKE :q5 OR r.selected_classrooms LIKE :q6 OR r.selected_warehouses_offices LIKE :q7)';
             $params[':q1'] = $like;
             $params[':q2'] = $like;
             $params[':q3'] = $like;
             $params[':q4'] = $like;
             $params[':q5'] = $like;
             $params[':q6'] = $like;
+            $params[':q7'] = $like;
         }
         $dateFrom = self::normalizeDate($filters['date_from'] ?? null);
         if ($dateFrom !== null) {
@@ -304,9 +308,9 @@ class OfficialReport
         try {
             $d = self::normalizeData($data);
             $this->db->query("INSERT INTO official_reports
-                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_classrooms, selected_tickets, org_line, body, team, created_by)
+                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_classrooms, selected_warehouses_offices, selected_tickets, org_line, body, team, created_by)
                               VALUES
-                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_classrooms, :selected_tickets, :org_line, :body, :team, :created_by)");
+                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_classrooms, :selected_warehouses_offices, :selected_tickets, :org_line, :body, :team, :created_by)");
             $this->bindData($d, true);
             $this->db->execute();
             return (int)$this->db->lastInsertId();
@@ -327,7 +331,7 @@ class OfficialReport
             $this->db->query("UPDATE official_reports SET
                                 type = :type, subject = :subject, semester = :semester,
                                 date_from = :date_from, date_to = :date_to,
-                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_classrooms = :selected_classrooms, selected_tickets = :selected_tickets, org_line = :org_line,
+                                campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_classrooms = :selected_classrooms, selected_warehouses_offices = :selected_warehouses_offices, selected_tickets = :selected_tickets, org_line = :org_line,
                                 body = :body, team = :team
                               WHERE id = :id");
             $this->bindData($d, false);
@@ -394,6 +398,7 @@ class OfficialReport
             'labs'       => (string)($source->labs ?? ''),
             'selected_labs' => $source->selected_labs_list ?? [],
             'selected_classrooms' => $source->selected_classrooms_list ?? [],
+            'selected_warehouses_offices' => $source->selected_warehouses_offices_list ?? [],
             'selected_tickets' => $source->selected_tickets_list ?? [],
             'org_line'   => (string)$source->org_line,
             'body'       => (string)($source->body ?? ''),
@@ -540,6 +545,7 @@ class OfficialReport
         $row->team_list = self::decodeList($row->team ?? null);
         $row->selected_labs_list = self::normalizeSelectedLabs($row->selected_labs ?? null);
         $row->selected_classrooms_list = self::normalizeSelectedClassrooms($row->selected_classrooms ?? null);
+        $row->selected_warehouses_offices_list = self::normalizeSelectedWarehousesOffices($row->selected_warehouses_offices ?? null);
         $row->selected_tickets_list = self::normalizeSelectedTickets($row->selected_tickets ?? null);
         if (isset($row->photo_count)) {
             $row->photo_count = (int)$row->photo_count;
@@ -739,6 +745,84 @@ class OfficialReport
     }
 
     /**
+     * لقطة المستودعات والمكاتب المختارة:
+     * [{id, name, campus, building, place_type, capacity, items_total}, ...]
+     * place_type إما warehouse أو office، وتُحفظ كما كانت وقت الحفظ.
+     */
+    public static function normalizeSelectedWarehousesOffices($value): array
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+            if ($value === '') {
+                return [];
+            }
+            $decoded = json_decode($value, true);
+            $value = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($value)) {
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($value as $item) {
+            $item = is_object($item) ? (array)$item : $item;
+            if (!is_array($item)) {
+                continue;
+            }
+            $id = (int)($item['id'] ?? 0);
+            $name = mb_substr(trim((string)($item['name'] ?? '')), 0, 190);
+            $campus = mb_substr(trim((string)($item['campus'] ?? '')), 0, 190);
+            $building = mb_substr(trim((string)($item['building'] ?? '')), 0, 190);
+            $placeType = (string)($item['place_type'] ?? $item['type'] ?? '');
+            if ($name === '' || !in_array($placeType, ['warehouse', 'office'], true)) {
+                continue;
+            }
+            $key = $id > 0 ? 'id:' . $id : 'name:' . $placeType . '|' . $campus . '|' . $building . '|' . $name;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $out[] = [
+                'id' => $id,
+                'name' => $name,
+                'campus' => $campus,
+                'building' => $building,
+                'place_type' => $placeType,
+                'type' => $placeType,
+                'capacity' => max(0, (int)($item['capacity'] ?? 0)),
+                'items_total' => max(0, (int)($item['items_total'] ?? 0)),
+            ];
+            if (count($out) >= 500) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    public static function groupSelectedWarehousesOffices($value): array
+    {
+        $groups = [];
+        foreach (self::normalizeSelectedWarehousesOffices($value) as $room) {
+            $groups[$room['campus']][] = $room;
+        }
+        return $groups;
+    }
+
+    /** صياغة المستودعات والمكاتب كنص لعنصر {warehouses_offices} */
+    public static function formatSelectedWarehousesOffices($value): string
+    {
+        $parts = [];
+        foreach (self::groupSelectedWarehousesOffices($value) as $campus => $rooms) {
+            $names = implode('، ', array_map(
+                fn($room) => $room['building'] !== '' ? $room['building'] . ' - ' . $room['name'] : $room['name'],
+                $rooms
+            ));
+            $parts[] = $campus !== '' ? $campus . ': ' . $names : $names;
+        }
+        return implode('؛ ', $parts);
+    }
+
+    /**
      * لقطة التذاكر المنجزة المختارة:
      * [{id, ticket_no, subject, closed_at, places:[{type,id,name,campus}], assignee}, ...]
      * تُحفظ كما كانت وقت الحفظ حتى تبقى الطباعة سليمة لو حُذفت التذكرة لاحقاً.
@@ -779,7 +863,7 @@ class OfficialReport
                 if (!is_array($place)) {
                     continue;
                 }
-                $placeType = in_array(($place['type'] ?? ''), ['lab', 'classroom'], true) ? (string)$place['type'] : '';
+                $placeType = in_array(($place['type'] ?? ''), ['lab', 'classroom', 'warehouse', 'office'], true) ? (string)$place['type'] : '';
                 $placeId = (int)($place['id'] ?? 0);
                 $placeName = mb_substr(trim((string)($place['name'] ?? '')), 0, 190);
                 $placeCampus = mb_substr(trim((string)($place['campus'] ?? '')), 0, 190);
@@ -791,7 +875,8 @@ class OfficialReport
                     continue;
                 }
                 $seenPlaces[$placeKey] = true;
-                $places[] = ['type' => $placeType, 'id' => $placeId, 'name' => $placeName, 'campus' => $placeCampus];
+                $places[] = ['type' => $placeType, 'id' => $placeId, 'name' => $placeName, 'campus' => $placeCampus,
+                             'building' => mb_substr(trim((string)($place['building'] ?? '')), 0, 190)];
             }
             $closedAt = trim((string)($item['closed_at'] ?? ''));
             $out[] = [
@@ -950,6 +1035,18 @@ class OfficialReport
                 $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
                     JOIN classrooms {$pl} ON {$pl}.id = {$tp}.place_id
                     WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type = 'classroom' AND {$match})";
+            }
+        }
+        if ($this->tableExists('ticket_places') && $this->tableExists('classrooms')) {
+            $tp = $prefix . '_tpw_tp';
+            $pl = $prefix . '_tpw';
+            $match = $this->placeMatchSql($pl, true, $binds, $prefix, 'tpw', $cleanLocs);
+            if ($match !== null) {
+                $typeMatch = $this->columnExists('classrooms', 'place_type')
+                    ? " AND {$pl}.place_type = {$tp}.place_type" : '';
+                $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tp}
+                    JOIN classrooms {$pl} ON {$pl}.id = {$tp}.place_id
+                    WHERE {$tp}.ticket_id = t.id AND {$tp}.place_type IN ('warehouse', 'office'){$typeMatch} AND {$match})";
             }
         }
         if ($this->columnExists('tickets', 'lab_id') && $this->tableExists('labs')) {
@@ -1145,7 +1242,7 @@ class OfficialReport
                     . ($hasRoomsTable ? ' cr.name AS classroom_name, cr.campus AS classroom_campus, cr.building AS classroom_building' : ' NULL AS classroom_name, NULL AS classroom_campus, NULL AS classroom_building')
                     . ' FROM ticket_places tp'
                     . ($hasLabsTable ? " LEFT JOIN labs lb ON tp.place_type = 'lab' AND lb.id = tp.place_id" : '')
-                    . ($hasRoomsTable ? " LEFT JOIN classrooms cr ON tp.place_type = 'classroom' AND cr.id = tp.place_id" : '')
+                    . ($hasRoomsTable ? " LEFT JOIN classrooms cr ON tp.place_type IN ('classroom', 'warehouse', 'office') AND cr.id = tp.place_id" : '')
                     . ' WHERE tp.ticket_id IN (' . implode(',', $placeholders) . ')'
                     . ' ORDER BY tp.ticket_id ASC, tp.place_type ASC, tp.place_id ASC';
                 $this->db->query($sql);
@@ -1161,7 +1258,7 @@ class OfficialReport
                     if ($type === 'lab') {
                         $name = trim((string)($placeRow->lab_name ?? ''));
                         $campus = trim((string)($placeRow->lab_campus ?? ''));
-                    } elseif ($type === 'classroom') {
+                    } elseif (in_array($type, ['classroom', 'warehouse', 'office'], true)) {
                         $name = trim((string)($placeRow->classroom_name ?? ''));
                         $building = trim((string)($placeRow->classroom_building ?? ''));
                         if ($building !== '' && $name !== '') {
@@ -1174,7 +1271,8 @@ class OfficialReport
                     if ($name === '') {
                         continue;
                     }
-                    $place = ['type' => $type, 'id' => (int)$placeRow->place_id, 'name' => $name, 'campus' => $campus];
+                    $place = ['type' => $type, 'id' => (int)$placeRow->place_id, 'name' => $name, 'campus' => $campus,
+                              'building' => trim((string)($placeRow->classroom_building ?? ''))];
                     $exists = false;
                     foreach ($tickets[$tid]['places'] as $existingPlace) {
                         if ($existingPlace['type'] === $place['type'] && (int)$existingPlace['id'] === $place['id']) {
@@ -1304,7 +1402,7 @@ class OfficialReport
             $parts = [];
             if ($this->tableExists('ticket_places')) {
                 $parts[] = "SELECT ticket_id, place_type, place_id FROM ticket_places
-                            WHERE place_type IN ('lab', 'classroom')";
+                            WHERE place_type IN ('lab', 'classroom', 'warehouse', 'office')";
             }
             if ($this->columnExists('tickets', 'lab_id')) {
                 $parts[] = "SELECT id AS ticket_id, 'lab' AS place_type, lab_id AS place_id
@@ -1325,7 +1423,9 @@ class OfficialReport
             $scope = $this->ticketScopeSql($binds, 'rb_fm', $hasAssets);
             $departmentSection = function_exists('departmentScopeSection')
                 ? departmentScopeSection() : null;
-            if ($departmentSection !== null) {
+            if ($departmentSection === 'warehouses_offices') {
+                $scope .= " AND p.place_type IN ('warehouse', 'office') ";
+            } elseif ($departmentSection !== null) {
                 $scope .= ' AND p.place_type = :dept_place_type ';
                 $binds[':dept_place_type'] = $departmentSection === 'labs' ? 'lab' : 'classroom';
             }
@@ -1339,7 +1439,7 @@ class OfficialReport
                 . ' JOIN tickets t ON t.id = p.ticket_id'
                 . ($hasAssets ? ' LEFT JOIN assets a ON a.id = t.asset_id' : '')
                 . ($hasLabsTable ? " LEFT JOIN labs lb ON p.place_type = 'lab' AND lb.id = p.place_id" : '')
-                . ($hasRoomsTable ? " LEFT JOIN classrooms cr ON p.place_type = 'classroom' AND cr.id = p.place_id" : '')
+                . ($hasRoomsTable ? " LEFT JOIN classrooms cr ON p.place_type IN ('classroom', 'warehouse', 'office') AND cr.id = p.place_id" : '')
                 . ' WHERE t.created_at >= :from_date' . $scope
                 . ' GROUP BY p.place_type, p.place_id, lab_name, lab_campus, classroom_name, classroom_campus, classroom_building'
                 . ' ORDER BY ticket_count DESC, last_at DESC LIMIT :lim';
@@ -1414,6 +1514,7 @@ class OfficialReport
             'labs'       => trim((string)$labs),
             'selected_labs' => json_encode(self::normalizeSelectedLabs($data['selected_labs'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'selected_classrooms' => json_encode(self::normalizeSelectedClassrooms($data['selected_classrooms'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
+            'selected_warehouses_offices' => json_encode(self::normalizeSelectedWarehousesOffices($data['selected_warehouses_offices'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'selected_tickets' => json_encode(self::normalizeSelectedTickets($data['selected_tickets'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'org_line'   => mb_substr(trim((string)($data['org_line'] ?? '')), 0, 190),
             'body'       => trim((string)($data['body'] ?? '')),
@@ -1425,7 +1526,7 @@ class OfficialReport
     private function bindData(array $d, bool $withCreator): void
     {
         foreach (['type', 'subject', 'semester', 'date_from', 'date_to',
-                  'campuses', 'labs', 'selected_labs', 'selected_classrooms', 'selected_tickets', 'org_line', 'body', 'team'] as $field) {
+                  'campuses', 'labs', 'selected_labs', 'selected_classrooms', 'selected_warehouses_offices', 'selected_tickets', 'org_line', 'body', 'team'] as $field) {
             $this->db->bind(':' . $field, $d[$field]);
         }
         if ($withCreator) {

@@ -28,7 +28,24 @@ class InspectionTour
     /** حالات تستاهل بلاغ صيانة */
     public const BAD_STATUSES = ['needs_maintenance', 'missing', 'damaged'];
 
-    public const PLACE_TYPES = ['classroom', 'lab', 'both'];
+    /** بنود فحص المستودع بالترتيب */
+    public const WAREHOUSE_ITEMS = [
+        'shelves', 'storage_cabinets', 'boxes', 'computer', 'printer',
+        'cleanliness', 'air_conditioning', 'lighting',
+    ];
+
+    /** بنود فحص المكتب بالترتيب */
+    public const OFFICE_ITEMS = [
+        'office_desk', 'office_chair', 'meeting_table', 'meeting_chairs',
+        'computer', 'printer', 'telephone', 'display_screen',
+        'cleanliness', 'air_conditioning', 'lighting',
+    ];
+
+    /** أنواع الجولة: both = قاعات+معامل (قديم)، وwarehouses_offices مستودعات ومكاتب */
+    public const PLACE_TYPES = ['classroom', 'lab', 'both', 'warehouses_offices'];
+
+    /** أنواع أماكن البنود */
+    public const ITEM_PLACE_TYPES = ['classroom', 'lab', 'warehouse', 'office'];
 
     public function __construct()
     {
@@ -116,10 +133,15 @@ class InspectionTour
         return in_array($status, self::STATUSES, true) ? $status : 'pending';
     }
 
-    /** بنود الفحص لنوع مكان واحد (classroom|lab) */
+    /** بنود الفحص لنوع مكان واحد (classroom|lab|warehouse|office) */
     public static function checklistFor(string $placeType): array
     {
-        return $placeType === 'lab' ? self::LAB_ITEMS : self::CLASSROOM_ITEMS;
+        return match ($placeType) {
+            'lab' => self::LAB_ITEMS,
+            'warehouse' => self::WAREHOUSE_ITEMS,
+            'office' => self::OFFICE_ITEMS,
+            default => self::CLASSROOM_ITEMS,
+        };
     }
 
     public static function itemLabel(string $itemKey): string
@@ -135,7 +157,7 @@ class InspectionTour
 
     /**
      * إنشاء جولة مع بنود فحص كل مكان فيها دفعة واحدة.
-     * $places: [['place_type'=>'classroom'|'lab','place_id'=>int,
+     * $places: [['place_type'=>'classroom'|'lab'|'warehouse'|'office','place_id'=>int,
      *            'place_name'=>string,'campus'=>string,'building'=>string], ...]
      * يعيد رقم الجولة أو 0 عند الفشل (بدون جولة نصف جاهزة).
      */
@@ -172,7 +194,7 @@ class InspectionTour
             foreach ($places as $place) {
                 $placeType = (string)($place['place_type'] ?? '');
                 $placeId = (int)($place['place_id'] ?? 0);
-                if (!in_array($placeType, ['classroom', 'lab'], true) || $placeId <= 0) {
+                if (!in_array($placeType, self::ITEM_PLACE_TYPES, true) || $placeId <= 0) {
                     continue;
                 }
                 $placeKey = $placeType . ':' . $placeId;
@@ -520,6 +542,10 @@ class InspectionTour
             }
         } catch (Throwable $e) {
             // جدول ربط الأماكن غير موجود: نجرّب عمود المكان القديم تحت
+        }
+        // المستودع/المكتب بلا عمود قديم، فلا بديل legacy لهما
+        if (!in_array($placeType, ['lab', 'classroom'], true)) {
+            return 0;
         }
         $legacyCol = $placeType === 'lab' ? 'lab_id' : 'classroom_id';
         try {

@@ -176,15 +176,28 @@ class MgmtController extends Controller
             . " WHEN LOWER(COALESCE(priority, '')) IN ('low', 'منخفضة', 'منخفض') THEN {$sla['low']}"
             . " ELSE {$sla['default']} END) HOUR))";
 
-        // جاهزية القاعات: عناصر التجهيز بس (بنود الجولة برا الحساب)
+        // عمود النوع ممكن ما يكون موجود بنسخة قديمة: بدونه الكل قاعات
+        $hasPlaceType = $this->rows("SHOW COLUMNS FROM classrooms LIKE 'place_type'") !== [];
+        $classroomCond = $hasPlaceType
+            ? "COALESCE(NULLIF(c.place_type, ''), 'classroom') = 'classroom'" : '1=1';
+        $placeCond = $hasPlaceType ? "c.place_type IN ('warehouse', 'office')" : '1=0';
+        // جاهزية القاعات: عناصر تجهيز القاعات بس، مو المستودعات/المكاتب
         $roomItems = $this->rows(
             "SELECT COUNT(*) AS total,
-                    COALESCE(SUM(CASE WHEN status = 'working' THEN 1 ELSE 0 END), 0) AS working,
-                    COALESCE(SUM(CASE WHEN status = 'needs_maintenance' THEN 1 ELSE 0 END), 0) AS maintenance,
-                    COALESCE(SUM(CASE WHEN status = 'missing' THEN 1 ELSE 0 END), 0) AS missing,
-                    COALESCE(SUM(CASE WHEN status = 'damaged' THEN 1 ELSE 0 END), 0) AS damaged
-             FROM classroom_items
-             WHERE item_type NOT IN ('cleanliness', 'air_conditioning', 'lighting')"
+                    COALESCE(SUM(CASE WHEN i.status = 'working' THEN 1 ELSE 0 END), 0) AS working,
+                    COALESCE(SUM(CASE WHEN i.status = 'needs_maintenance' THEN 1 ELSE 0 END), 0) AS maintenance,
+                    COALESCE(SUM(CASE WHEN i.status = 'missing' THEN 1 ELSE 0 END), 0) AS missing,
+                    COALESCE(SUM(CASE WHEN i.status = 'damaged' THEN 1 ELSE 0 END), 0) AS damaged
+             FROM classroom_items i
+             INNER JOIN classrooms c ON c.id = i.classroom_id
+             WHERE i.item_type NOT IN ('cleanliness', 'air_conditioning', 'lighting')
+               AND {$classroomCond}"
+        );
+        $placeItems = $this->rows(
+            "SELECT COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged') THEN 1 ELSE 0 END), 0) AS attention
+             FROM classroom_items i
+             INNER JOIN classrooms c ON c.id = i.classroom_id
+             WHERE {$placeCond}"
         );
         $ri = $roomItems[0] ?? null;
         $itemsTotal = $ri ? (int)$ri->total : 0;
@@ -196,6 +209,7 @@ class MgmtController extends Controller
                        SUM(CASE WHEN i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END) AS total,
                        SUM(CASE WHEN i.status = 'working' AND i.item_type NOT IN ('cleanliness','air_conditioning','lighting') THEN 1 ELSE 0 END) AS working
                 FROM classrooms c LEFT JOIN classroom_items i ON i.classroom_id = c.id
+                WHERE {$classroomCond}
                 GROUP BY c.id
              ) r WHERE r.total > 0 AND r.working * 100 >= r.total * 90"
         );
@@ -206,6 +220,10 @@ class MgmtController extends Controller
             foreach (ticketDepartments() as $dept) {
                 $deptLabels[mb_strtolower((string)$dept['code'])] = $lang === 'en' ? (string)$dept['en'] : (string)$dept['ar'];
             }
+        }
+        if (!isset($deptLabels['warehouses_offices'])) {
+            $deptLabels['warehouses_offices'] = $lang === 'en'
+                ? 'Warehouses & Offices' : 'قسم المستودعات والمكاتب';
         }
         $deptRows = $this->rows(
             "SELECT COALESCE(team, '') AS team,
@@ -247,12 +265,12 @@ class MgmtController extends Controller
             "SELECT tp.place_type,
                     CASE WHEN tp.place_type = 'lab' THEN l.name ELSE c.name END AS place_name,
                     CASE WHEN tp.place_type = 'lab' THEN l.campus ELSE c.campus END AS campus,
-                    CASE WHEN tp.place_type = 'classroom' THEN c.building ELSE '' END AS building,
+                    CASE WHEN tp.place_type = 'lab' THEN '' ELSE c.building END AS building,
                     COUNT(DISTINCT tp.ticket_id) AS cnt
              FROM ticket_places tp
              INNER JOIN tickets t ON t.id = tp.ticket_id
              LEFT JOIN labs l ON tp.place_type = 'lab' AND l.id = tp.place_id
-             LEFT JOIN classrooms c ON tp.place_type = 'classroom' AND c.id = tp.place_id
+             LEFT JOIN classrooms c ON tp.place_type IN ('classroom', 'warehouse', 'office') AND c.id = tp.place_id
              WHERE t.created_at >= DATE_SUB(NOW(), INTERVAL 90 DAY)
                AND (l.id IS NOT NULL OR c.id IS NOT NULL)
              GROUP BY tp.place_type, tp.place_id, place_name, campus, building
@@ -280,7 +298,10 @@ class MgmtController extends Controller
 
         return [
             'labs' => $this->scalar("SELECT COUNT(*) AS cnt FROM labs"),
-            'classrooms' => $this->scalar("SELECT COUNT(*) AS cnt FROM classrooms"),
+            'classrooms' => $this->scalar("SELECT COUNT(*) AS cnt FROM classrooms c WHERE {$classroomCond}"),
+            'warehouses' => $hasPlaceType ? $this->scalar("SELECT COUNT(*) AS cnt FROM classrooms WHERE place_type = 'warehouse'") : 0,
+            'offices' => $hasPlaceType ? $this->scalar("SELECT COUNT(*) AS cnt FROM classrooms WHERE place_type = 'office'") : 0,
+            'places_attention' => isset($placeItems[0]) ? (int)$placeItems[0]->attention : 0,
             'lab_devices' => $this->scalar("SELECT COALESCE(SUM(device_count), 0) AS cnt FROM lab_device_groups"),
             'assets' => $this->scalar("SELECT COUNT(*) AS cnt FROM assets"),
             'readiness' => $readiness,
@@ -302,6 +323,7 @@ class MgmtController extends Controller
             'bookings_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed'", [':today' => $todayRiyadh]),
             'bookings_labs_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'lab'", [':today' => $todayRiyadh]),
             'bookings_rooms_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'classroom'", [':today' => $todayRiyadh]),
+            'bookings_offices_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'office'", [':today' => $todayRiyadh]),
             'spare_low' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE {$spareLowSql}"),
             'spare_out' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE {$spareOutSql}"),
         ];

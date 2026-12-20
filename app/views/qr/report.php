@@ -12,6 +12,8 @@ $notice = (string)($data['notice'] ?? '');
 if (!empty($_GET['photo_failed'])) {
     $error = t('qr_msg_photo_failed');
 }
+$placeType = $room ? (string)($room->place_type ?? 'classroom') : 'classroom';
+$isPlace = $placeType !== 'classroom';
 $lang = function_exists('currentLang') ? currentLang() : 'ar';
 $dir = $lang === 'en' ? 'ltr' : 'rtl';
 $statusLabel = static function (string $status): string {
@@ -25,7 +27,7 @@ $statusLabel = static function (string $status): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= htmlspecialchars(t('qr_title'), ENT_QUOTES, 'UTF-8') ?></title>
+<title><?= htmlspecialchars(t($isPlace ? 'qr_title_place' : 'qr_title'), ENT_QUOTES, 'UTF-8') ?></title>
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f3f5fb;color:#17203a}
   .wrap{max-width:560px;margin:0 auto;padding:18px 14px 40px}
@@ -71,11 +73,15 @@ $statusLabel = static function (string $status): string {
         <?php if (trim((string)$room->building) !== ''): ?><?= htmlspecialchars((string)$room->building, ENT_QUOTES, 'UTF-8') ?> · <?php endif; ?>
         <?= htmlspecialchars((string)$room->campus, ENT_QUOTES, 'UTF-8') ?>
       </div>
+      <?php if (!$isPlace): ?>
       <p style="margin:12px 0 0">
         <span class="badge <?= (int)$room->readiness >= 90 ? 'ok' : ((int)$room->readiness >= 60 ? 'warn' : 'bad') ?>">
           <?= htmlspecialchars(t('qr_readiness', ['pct' => (int)$room->readiness]), ENT_QUOTES, 'UTF-8') ?>
         </span>
       </p>
+      <?php else: ?>
+      <p style="margin:12px 0 0"><span class="badge ok"><?= htmlspecialchars(t('places_type_' . $placeType), ENT_QUOTES, 'UTF-8') ?></span></p>
+      <?php endif; ?>
     </div>
 
     <?php if ($notice !== ''): ?><div class="alert alert-ok"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
@@ -83,7 +89,7 @@ $statusLabel = static function (string $status): string {
 
     <?php if (!empty($openTickets)): ?>
       <div class="alert alert-warn">
-        <strong><?= htmlspecialchars(t('qr_open_tickets_title'), ENT_QUOTES, 'UTF-8') ?></strong>
+        <strong><?= htmlspecialchars(t($isPlace ? 'qr_open_tickets_title_place' : 'qr_open_tickets_title'), ENT_QUOTES, 'UTF-8') ?></strong>
         <?php foreach ($openTickets as $ot): ?>
           <div>• <?= htmlspecialchars((string)$ot->subject, ENT_QUOTES, 'UTF-8') ?>
             <span class="small">(<?= htmlspecialchars($statusLabel((string)$ot->status), ENT_QUOTES, 'UTF-8') ?>)</span>
@@ -101,10 +107,10 @@ $statusLabel = static function (string $status): string {
     <?php elseif ($step === 'email' && $mode === 'whatsapp_demo'): ?>
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_email_title'), ENT_QUOTES, 'UTF-8') ?></h2>
-        <p class="muted"><?= htmlspecialchars(t('qr_whatsapp_hint'), ENT_QUOTES, 'UTF-8') ?></p>
+        <p class="muted"><?= htmlspecialchars(t($isPlace ? 'qr_whatsapp_hint_place' : 'qr_whatsapp_hint'), ENT_QUOTES, 'UTF-8') ?></p>
         <form method="POST" action="<?= url('qr/send_code') ?>">
           <?= csrf_field() ?>
-          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>"><input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
           <label for="whatsapp"><?= htmlspecialchars(t('qr_whatsapp_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="tel" id="whatsapp" name="whatsapp" required dir="ltr" autocomplete="tel" inputmode="tel"
                  placeholder="05xxxxxxxx" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
@@ -120,7 +126,7 @@ $statusLabel = static function (string $status): string {
         <p class="muted"><?= htmlspecialchars(t('qr_email_hint'), ENT_QUOTES, 'UTF-8') ?></p>
         <form method="POST" action="<?= url('qr/send_code') ?>">
           <?= csrf_field() ?>
-          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>"><input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
           <label for="email"><?= htmlspecialchars(t('qr_email_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="email" id="email" name="email" required dir="ltr" autocomplete="email"
                  placeholder="name@example.com" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
@@ -133,7 +139,7 @@ $statusLabel = static function (string $status): string {
         <p class="muted"><?= htmlspecialchars(t('qr_code_hint', ['email' => $email]), ENT_QUOTES, 'UTF-8') ?></p>
         <form method="POST" action="<?= url('qr/verify') ?>">
           <?= csrf_field() ?>
-          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>"><input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
           <label for="code"><?= htmlspecialchars(t('qr_code_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="text" id="code" name="code" required dir="ltr" inputmode="numeric"
                  autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="------">
@@ -141,7 +147,7 @@ $statusLabel = static function (string $status): string {
         </form>
         <form method="POST" action="<?= url('qr/send_code') ?>" style="margin-top:14px">
           <?= csrf_field() ?>
-          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>"><input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
           <input type="hidden" name="email" value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
           <button class="logout" type="submit"><?= htmlspecialchars(t('qr_resend_code'), ENT_QUOTES, 'UTF-8') ?></button>
         </form>
@@ -149,15 +155,15 @@ $statusLabel = static function (string $status): string {
     <?php elseif ($step === 'tickets'): ?>
       <div class="card">
         <h2><?= htmlspecialchars(t('qr_report_title'), ENT_QUOTES, 'UTF-8') ?></h2>
-        <p class="muted"><?= htmlspecialchars(t('qr_report_hint'), ENT_QUOTES, 'UTF-8') ?></p>
+        <p class="muted"><?= htmlspecialchars(t($isPlace ? 'qr_report_hint_place' : 'qr_report_hint'), ENT_QUOTES, 'UTF-8') ?></p>
         <form method="POST" action="<?= url('qr/create') ?>" enctype="multipart/form-data">
           <?= csrf_field() ?>
-          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+          <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>"><input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
           <label><?= htmlspecialchars(t('qr_problem_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <div class="problems">
-            <?php foreach ($problems as $key => $labelKey): ?>
+            <?php $firstProblem = true; foreach ($problems as $key => $labelKey): ?>
               <label>
-                <input type="radio" name="problem" value="<?= htmlspecialchars($key, ENT_QUOTES, 'UTF-8') ?>" <?= $key === 'projector' ? 'checked' : '' ?>>
+                <input type="radio" name="problem" value="<?= htmlspecialchars($key, ENT_QUOTES, 'UTF-8') ?>" <?= $firstProblem ? 'checked' : '' ?>><?php $firstProblem = false; ?>
                 <span><?= htmlspecialchars(t($labelKey), ENT_QUOTES, 'UTF-8') ?></span>
               </label>
             <?php endforeach; ?>

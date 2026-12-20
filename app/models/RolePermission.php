@@ -28,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '10';
+    private const SCHEMA_VERSION = '11';
 
     public function ensureTablesAndSeed(): void
     {
@@ -169,9 +169,12 @@ class RolePermission
             // 10) v10: دور المحاضر/الدكتور الجاهز (نطاق شخصي own)
             $lecturerRoleOk = $this->ensureLecturerRoleV10();
 
+            // 11) v11: وحدة المستودعات والمكاتب ودور مسؤولها الجاهز
+            $warehousesOfficesOk = $this->ensureWarehousesOfficesV11();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk || !$warehousesOfficesOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
@@ -758,6 +761,56 @@ class RolePermission
     }
 
     /**
+     * ترحيل v11: وحدة المستودعات والمكاتب (warehouses_offices) ودور
+     * «مسؤول مستودعات ومكاتب» الجاهز. المنح صريحة مرة واحدة بعلامة
+     * إنجاز وINSERT IGNORE، مو وراثة من القاعات: مسؤول القاعات
+     * والمعامل والمحاضر والموظف ما يأخذون شيئاً منها. المدير الأربع
+     * كلها، الفني عرض وتعديل، وأمين المخزن ومسؤول الجرد والمدقق عرض.
+     * دور مخصص سابق بنفس معرّف المسؤول لا تُمس صلاحياته.
+     */
+    private function ensureWarehousesOfficesV11(): bool
+    {
+        try {
+            if ($this->migrationDone('warehouses_offices_v11') || $this->priorSchemaVersion >= 11) {
+                return $this->markMigrationDone('warehouses_offices_v11');
+            }
+            $existing = $this->getRoleBySlug('warehouses_offices_manager');
+            if (!$existing) {
+                $this->db->query("INSERT IGNORE INTO `roles` (slug, name_ar, description, scope_mode, is_system)
+                                  VALUES ('warehouses_offices_manager', 'مسؤول مستودعات ومكاتب',
+                                          'إدارة المستودعات والمكاتب وتجهيزاتها وبلاغاتها وتقاريرها', 'all', 1)");
+                $this->db->execute();
+                $existing = $this->getRoleBySlug('warehouses_offices_manager');
+            }
+            $grants = [
+                'manager'       => ['warehouses_offices.view', 'warehouses_offices.create',
+                                    'warehouses_offices.edit', 'warehouses_offices.delete'],
+                'technician'    => ['warehouses_offices.view', 'warehouses_offices.edit'],
+                'storekeeper'   => ['warehouses_offices.view'],
+                'stock_auditor' => ['warehouses_offices.view'],
+                'auditor'       => ['warehouses_offices.view'],
+            ];
+            if ($existing && (int)($existing->is_system ?? 0) === 1) {
+                $grants['warehouses_offices_manager'] =
+                    self::defaultPermissionsFor('warehouses_offices_manager') ?? [];
+            }
+            foreach ($grants as $slug => $keys) {
+                foreach ($keys as $pk) {
+                    $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key) VALUES (:slug, :pk)");
+                    $this->db->bind(':slug', $slug);
+                    $this->db->bind(':pk', $pk);
+                    $this->db->execute();
+                }
+            }
+            self::$permCache = [];
+            return $this->markMigrationDone('warehouses_offices_v11');
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureWarehousesOfficesV11] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * صلاحيات كل دور جاهز الافتراضية (null = دور مخصص ما له افتراضي).
      * المدير شبه كامل: كل الصلاحيات إلا إدارة الأدوار نفسها.
      */
@@ -782,6 +835,15 @@ class RolePermission
                 'reports.view', 'reports.create', 'reports.export',
                 'locations.view',
             ],
+            // مسؤول مستودعات ومكاتب: 12 صلاحية (المستودعات والمكاتب 4
+            // + البلاغات 4 + التقارير 3 + عرض المواقع)
+            'warehouses_offices_manager' => [
+                'warehouses_offices.view', 'warehouses_offices.create',
+                'warehouses_offices.edit', 'warehouses_offices.delete',
+                'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
+                'reports.view', 'reports.create', 'reports.export',
+                'locations.view',
+            ],
             'technician' => [
                 'assets.view', 'assets.create', 'assets.edit', 'assets.assign',
                 'device_types.view', 'device_types.create', 'device_types.edit',
@@ -790,6 +852,7 @@ class RolePermission
                 'licenses.view', 'licenses.assign',
                 'labs.view', 'labs.edit',
                 'classrooms.view', 'classrooms.edit',
+                'warehouses_offices.view', 'warehouses_offices.edit',
                 'stocktake.view', 'stocktake.edit',
                 'reports.view', 'reports.create',
                 'locations.view',
@@ -799,18 +862,18 @@ class RolePermission
                 'device_types.view', 'device_types.create', 'device_types.edit',
                 'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit',
-                'labs.view', 'classrooms.view',
+                'labs.view', 'classrooms.view', 'warehouses_offices.view',
                 'locations.view',
             ],
             'stock_auditor' => [
                 'assets.view', 'device_types.view',
                 'spare_parts.view',
-                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view', 'classrooms.view',
+                'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view', 'classrooms.view', 'warehouses_offices.view',
                 'reports.view', 'reports.export', 'reports.actions',
                 'locations.view',
             ],
             'auditor' => [
-                'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view', 'classrooms.view',
+                'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view', 'classrooms.view', 'warehouses_offices.view',
                 'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
             ],
             'user' => [
@@ -830,7 +893,7 @@ class RolePermission
 
     public function seedDefaultRolePermissions(): void
     {
-        foreach (['superadmin', 'manager', 'labs_manager', 'classrooms_manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user', 'lecturer'] as $slug) {
+        foreach (['superadmin', 'manager', 'labs_manager', 'classrooms_manager', 'warehouses_offices_manager', 'technician', 'storekeeper', 'stock_auditor', 'auditor', 'user', 'lecturer'] as $slug) {
             $permList = self::defaultPermissionsFor($slug);
             if ($permList !== null) {
                 $this->replaceRolePermissions($slug, $permList);
@@ -907,6 +970,14 @@ class RolePermission
                 'icon'    => 'bi-door-open',
                 'hint'    => 'القاعات وعناصر تجهيزها وجاهزيتها، والتصدير يحتاج «تصدير Excel» من التقارير',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد قاعات', 'edit' => 'تعديل', 'delete' => 'حذف'],
+                'special' => [],
+                'danger'  => ['delete'],
+            ],
+            'warehouses_offices' => [
+                'label'   => 'المستودعات والمكاتب',
+                'icon'    => 'bi-box-seam',
+                'hint'    => 'المستودعات والمكاتب وعناصر تجهيزها وجاهزيتها، والتصدير يحتاج «تصدير Excel» من التقارير',
+                'crud'    => ['view' => 'عرض', 'create' => 'إضافة واستيراد مستودعات ومكاتب', 'edit' => 'تعديل', 'delete' => 'حذف'],
                 'special' => [],
                 'danger'  => ['delete'],
             ],
@@ -1023,6 +1094,7 @@ class RolePermission
             ['manager', 'مدير تقنية', 'إدارة العمليات اليومية والأصول والتراخيص والتقارير', 'all', 1],
             ['labs_manager', 'مسؤول معامل', 'إدارة المعامل وأنواع الأجهزة وجولاتها وبلاغاتها وتقاريرها', 'all', 1],
             ['classrooms_manager', 'مسؤول قاعات', 'إدارة القاعات الدراسية وجولاتها وبلاغات الباركود وتقاريرها', 'all', 1],
+            ['warehouses_offices_manager', 'مسؤول مستودعات ومكاتب', 'إدارة المستودعات والمكاتب وتجهيزاتها وبلاغاتها وتقاريرها', 'all', 1],
             ['technician', 'فني دعم', 'معالجة البلاغات وصيانة الأصول المحددة له', 'own', 1],
             ['storekeeper', 'أمين مخزن', 'إدارة قطع الغيار وحركات الصرف والتوريد', 'all', 1],
             ['stock_auditor', 'مسؤول جرد', 'فتح جلسات الجرد بالمسح واعتمادها، بدون صلاحية حذف', 'all', 1],
@@ -1363,6 +1435,7 @@ class RolePermission
         $slug = self::normalizeRoleSlug($roleSlug);
         if ($slug === 'classrooms_manager') return 'classrooms';
         if ($slug === 'labs_manager') return 'labs';
+        if ($slug === 'warehouses_offices_manager') return 'warehouses_offices';
         return null;
     }
 

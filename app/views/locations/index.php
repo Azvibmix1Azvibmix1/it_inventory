@@ -32,6 +32,7 @@ if (!is_array($locations) && !is_object($locations)) $locations = [];
 $flash  = $data['flash'] ?? null;
 $labInfo = $data['lab_info'] ?? [];
 $classroomInfo = $data['classroom_info'] ?? [];
+$placeInfo = $data['place_info'] ?? [];
 $errors = $data['errors'] ?? [];
 $canMerge = !empty($data['can_merge']);
 
@@ -50,7 +51,7 @@ foreach ($locations as $l) {
 }
 
 // ترتيب الأبناء: المباني أولاً ثم بقية الأنواع، وبالاسم طبيعياً
-$typeOrder = ['Building' => 0, 'Department' => 1, 'Lab' => 2, 'Classroom' => 3, 'Office' => 4, 'College' => 5, 'Other' => 6];
+$typeOrder = ['Building' => 0, 'Department' => 1, 'Lab' => 2, 'Classroom' => 3, 'Warehouse' => 4, 'Office' => 5, 'College' => 6, 'Other' => 7];
 foreach ($kids as $pid => $ids) {
   usort($ids, function ($a, $b) use ($byId, $typeOrder) {
     $ta = $typeOrder[trim((string)($byId[$a]->type ?? 'Other'))] ?? 6;
@@ -65,9 +66,9 @@ foreach ($kids as $pid => $ids) {
 $subCounts = [];
 $countSub = function (int $id, array $seen = []) use (&$countSub, &$kids, &$byId, &$subCounts): array {
   if (isset($subCounts[$id])) return $subCounts[$id];
-  if (isset($seen[$id])) return ['Building' => 0, 'Classroom' => 0, 'Lab' => 0, 'all' => 0];
+  if (isset($seen[$id])) return ['Building' => 0, 'Classroom' => 0, 'Lab' => 0, 'Warehouse' => 0, 'Office' => 0, 'all' => 0];
   $seen[$id] = true;
-  $out = ['Building' => 0, 'Classroom' => 0, 'Lab' => 0, 'all' => 0];
+  $out = ['Building' => 0, 'Classroom' => 0, 'Lab' => 0, 'Warehouse' => 0, 'Office' => 0, 'all' => 0];
   foreach (($kids[$id] ?? []) as $cid) {
     $cid = (int)$cid;
     if (isset($seen[$cid])) continue;
@@ -89,6 +90,7 @@ $typeLabels = [
   'Department' => t('locations_type_department'),
   'Lab'        => t('locations_type_lab'),
   'Classroom'  => t('locations_type_classroom'),
+  'Warehouse'  => t('locations_type_warehouse'),
   'Office'     => t('locations_type_office'),
   'Other'      => t('locations_type_other'),
 ];
@@ -99,7 +101,8 @@ $typeIcons = [
   'Department' => 'bi-diagram-3',
   'Lab'        => 'bi-pc-display',
   'Classroom'  => 'bi-door-open',
-  'Office'     => 'bi-door-open',
+  'Warehouse'  => 'bi-box-seam',
+  'Office'     => 'bi-briefcase',
   'Other'      => 'bi-geo-alt',
 ];
 
@@ -109,6 +112,7 @@ $typeBadges = [
   'Department' => 'ok',
   'Lab'        => 'info',
   'Classroom'  => 'ok',
+  'Warehouse'  => 'warn',
   'Office'     => 'muted',
   'Other'      => 'muted',
 ];
@@ -132,7 +136,7 @@ $canAddRoot = in_array($role, ['super_admin', 'manager'], true);
 
 // ===== Render tree node =====
 $renderNode = function (int $id, int $depth = 0) use (
-  &$renderNode, &$byId, &$kids, $typeLabels, $typeIcons, $typeBadges, $labInfo, $classroomInfo, $countSub
+  &$renderNode, &$byId, &$kids, $typeLabels, $typeIcons, $typeBadges, $labInfo, $classroomInfo, $placeInfo, $countSub
 ) {
   if (!isset($byId[$id])) return;
 
@@ -200,6 +204,12 @@ $renderNode = function (int $id, int $depth = 0) use (
             <?php if ($counts['Classroom'] > 0): ?>
               <span class="badgex ok"><i class="bi bi-door-open"></i> <?= t('locations_classrooms_count', ['count' => $counts['Classroom']]) ?></span>
             <?php endif; ?>
+            <?php if ($counts['Warehouse'] > 0): ?>
+              <span class="badgex warn"><i class="bi bi-box-seam"></i> <?= t('locations_warehouses_count', ['count' => $counts['Warehouse']]) ?></span>
+            <?php endif; ?>
+            <?php if ($counts['Office'] > 0): ?>
+              <span class="badgex muted"><i class="bi bi-briefcase"></i> <?= t('locations_offices_count', ['count' => $counts['Office']]) ?></span>
+            <?php endif; ?>
             <?php if ($counts['Lab'] > 0): ?>
               <span class="badgex info"><i class="bi bi-pc-display"></i> <?= t('locations_labs_count', ['count' => $counts['Lab']]) ?></span>
             <?php endif; ?>
@@ -208,6 +218,13 @@ $renderNode = function (int $id, int $depth = 0) use (
                  title="<?= t('locations_classroom_open') ?>">
                 <i class="bi bi-door-open"></i>
                 <?= t('locations_classroom_readiness', ['count' => (int)$classroomInfo[$id]['readiness']]) ?>
+              </a>
+            <?php endif; ?>
+            <?php if (!empty($placeInfo[$id])): ?>
+              <a class="badgex warn text-decoration-none" href="<?= h(buildUrl('places/show', ['id' => (int)$placeInfo[$id]['classroom_id']])) ?>"
+                 title="<?= t('locations_place_open') ?>">
+                <i class="bi <?= ($placeInfo[$id]['place_type'] ?? '') === 'office' ? 'bi-briefcase' : 'bi-box-seam' ?>"></i>
+                <?= t('places_type_' . (string)($placeInfo[$id]['place_type'] ?? 'warehouse')) ?> · <?= t('locations_place_items', ['count' => (int)$placeInfo[$id]['items_total']]) ?>
               </a>
             <?php endif; ?>
             <?php if (!empty($labInfo[$id])): ?>

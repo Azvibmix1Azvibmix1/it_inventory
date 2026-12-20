@@ -31,7 +31,7 @@ class BeneficiariesController extends Controller
             return true;
         }
         if (function_exists('departmentScopeSection')
-            && departmentScopeSection() === 'classrooms') {
+            && in_array(departmentScopeSection(), ['classrooms', 'warehouses_offices'], true)) {
             return true;
         }
         $role = function_exists('normalizedUserRole')
@@ -39,7 +39,7 @@ class BeneficiariesController extends Controller
             : (function_exists('currentRole')
                 ? currentRole()
                 : mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))));
-        return mb_strtolower(trim((string)$role)) === 'classrooms_manager';
+        return in_array(mb_strtolower(trim((string)$role)), ['classrooms_manager', 'warehouses_offices_manager'], true);
     }
 
     private function requireView(): void

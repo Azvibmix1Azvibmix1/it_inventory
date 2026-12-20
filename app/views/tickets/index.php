@@ -121,6 +121,7 @@ $assTo    = (string)($filters['assigned_to'] ?? ($_GET['assigned_to'] ?? ''));
 $placeTypeF = (string)($filters['place_type'] ?? '');
 $labIdF = (int)($filters['lab_id'] ?? 0);
 $roomIdF = (int)($filters['classroom_id'] ?? 0);
+$woIdF = (int)($filters['warehouse_office_id'] ?? 0);
 $followupF = !empty($filters['followup']);
 $followupDays = (int)($data['followup_days'] ?? 3);
 $followupCount = (int)($data['followup_count'] ?? 0);
@@ -132,6 +133,7 @@ $performance = is_array($data['performance'] ?? null) ? $data['performance'] : n
 $perfDays = (int)($performance['days'] ?? 30) === 7 ? 7 : 30;
 $labsList = is_array($data['labs'] ?? null) ? $data['labs'] : [];
 $roomsList = is_array($data['classrooms'] ?? null) ? $data['classrooms'] : [];
+$woList = is_array($data['warehouses_offices'] ?? null) ? $data['warehouses_offices'] : [];
 
 $teamsList = $data['teams'] ?? [];
 $usersList = $data['users'] ?? [];
@@ -202,7 +204,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         $printListParams = array_filter([
           'q' => $q, 'status' => $status, 'priority' => $priority, 'team' => $team,
           'assigned_to' => $assTo, 'place_type' => $placeTypeF,
-          'lab_id' => $labIdF ?: '', 'classroom_id' => $roomIdF ?: '',
+          'lab_id' => $labIdF ?: '', 'classroom_id' => $roomIdF ?: '', 'warehouse_office_id' => $woIdF ?: '',
           'followup' => $followupF ? '1' : '', 'urgent' => $urgentF, 'source' => $sourceF,
         ], fn($v) => $v !== '' && $v !== '0');
         $printListLabel = t('tickets_print_list');
@@ -403,6 +405,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           <option value=""><?= t('tickets_filter_all_places') ?></option>
           <option value="lab" <?= $placeTypeF === 'lab' ? 'selected' : '' ?>><?= t('tickets_place_lab') ?></option>
           <option value="classroom" <?= $placeTypeF === 'classroom' ? 'selected' : '' ?>><?= t('tickets_place_classroom') ?></option>
+          <option value="warehouses_offices" <?= in_array($placeTypeF, ['warehouses_offices', 'warehouse', 'office'], true) ? 'selected' : '' ?>><?= t('tickets_place_warehouses_offices') ?></option>
           <option value="general" <?= $placeTypeF === 'general' ? 'selected' : '' ?>><?= t('tickets_place_general') ?></option>
         </select>
         <select class="form-select select-soft" name="lab_id" aria-label="<?= t('tickets_filter_all_labs') ?>">
@@ -417,13 +420,21 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
             <option value="<?= (int)$room->id ?>" <?= $roomIdF === (int)$room->id ? 'selected' : '' ?>><?= h(trim((string)$room->campus) . (trim((string)($room->building ?? '')) !== '' ? ' - ' . trim((string)$room->building) : '') . ' - ' . trim((string)$room->name)) ?></option>
           <?php endforeach; ?>
         </select>
+        <?php if ($woList !== []): ?>
+        <select class="form-select select-soft" name="warehouse_office_id" aria-label="<?= t('tickets_filter_all_warehouses_offices') ?>">
+          <option value=""><?= t('tickets_filter_all_warehouses_offices') ?></option>
+          <?php foreach ($woList as $place): ?>
+            <option value="<?= (int)$place->id ?>" <?= $woIdF === (int)$place->id ? 'selected' : '' ?>><?= h(t('places_type_' . (string)($place->place_type ?? 'warehouse')) . ' — ' . trim((string)$place->campus) . (trim((string)($place->building ?? '')) !== '' ? ' - ' . trim((string)$place->building) : '') . ' - ' . trim((string)$place->name)) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <?php endif; ?>
 
         <div class="d-flex flex-wrap gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('tickets_apply') ?>
           </button>
           <a class="btn btn-light border btn-soft"
-             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'followup' => '', 'urgent' => '', 'p' => 1])) ?>">
+             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'warehouse_office_id' => '', 'followup' => '', 'urgent' => '', 'p' => 1])) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
           </a>
           <a class="btn <?= $followupF ? 'btn-warning' : 'btn-outline-warning' ?> btn-soft" data-tour="tickets-followup"
@@ -476,7 +487,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
               if ($rowPlaces !== []) {
                 $fp = $rowPlaces[0];
                 $placeLabel = (string)($fp->label ?? '');
-                $placeUrl = url((($fp->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show'), ['id' => (int)$fp->place_id]);
+                $placeUrl = url((($fp->place_type ?? '') === 'lab' ? 'labs/show' : (in_array(($fp->place_type ?? ''), ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show')), ['id' => (int)$fp->place_id]);
                 if (count($rowPlaces) > 1) {
                   $placeLabel .= ' ' . t('tickets_places_more', ['count' => count($rowPlaces) - 1])
                     . ' · ' . t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]);
@@ -665,7 +676,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                     <?php if ($rowPlaces !== []): ?>
                       <?php $firstPlace = $rowPlaces[0]; ?>
                       <div class="small mt-1">
-                        <a class="text-decoration-none" href="<?= h(url((($firstPlace->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show'), ['id' => (int)$firstPlace->place_id])) ?>"><i class="bi <?= ($firstPlace->place_type ?? '') === 'lab' ? 'bi-easel2' : 'bi-door-open' ?>"></i> <?= h($firstPlace->label ?? '') ?></a>
+                        <a class="text-decoration-none" href="<?= h(url((($firstPlace->place_type ?? '') === 'lab' ? 'labs/show' : (in_array(($firstPlace->place_type ?? ''), ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show')), ['id' => (int)$firstPlace->place_id])) ?>"><i class="bi <?= ($firstPlace->place_type ?? '') === 'lab' ? 'bi-easel2' : (($firstPlace->place_type ?? '') === 'office' ? 'bi-briefcase' : (($firstPlace->place_type ?? '') === 'warehouse' ? 'bi-box-seam' : 'bi-door-open')) ?>"></i> <?= h($firstPlace->label ?? '') ?></a>
                         <?php if (count($rowPlaces) > 1): ?>
                           <span class="badge bg-secondary"><?= t('tickets_places_more', ['count' => count($rowPlaces) - 1]) ?></span>
                           <span class="td-muted fw-bold"><?= t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]) ?></span>

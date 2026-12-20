@@ -231,7 +231,7 @@ class Report
                 array_map(fn($r) => (int)($r->id ?? 0), $rows), fn($v) => $v > 0
             )));
             $branches = [];
-            foreach ([['lab', 'labs'], ['classroom', 'classrooms']] as [$placeType, $placeTable]) {
+            foreach ([['lab', 'labs'], ['classroom', 'classrooms'], ['warehouse', 'classrooms'], ['office', 'classrooms']] as [$placeType, $placeTable]) {
                 if ($ticketIds !== []
                     && in_array('location_id', $this->getColumns($placeTable), true)) {
                     // قيد أرقام البلاغات داخل كل فرع، لا بعد UNION

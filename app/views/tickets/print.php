@@ -223,6 +223,7 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
     <a href="<?= h($backUrl) ?>"><?= h(t('tickets_print_back')) ?></a>
   </div>
   <div class="hint"><?= h(t('tickets_print_hint')) ?></div>
+  <?= localQrWarningHtml($ticketUrl) ?>
 </div>
 
 <div class="sheet">
@@ -325,7 +326,7 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
         ?>
         <tr>
           <td class="box-cell"><span class="check-box"><?= $isDone ? '&#10003;' : '' ?></span></td>
-          <td><?= h($placeType === 'lab' ? t('tickets_place_lab') : t('tickets_place_classroom')) ?></td>
+          <td><?= h($placeType === 'lab' ? t('tickets_place_lab') : (in_array($placeType, ['warehouse', 'office'], true) ? t('places_type_' . $placeType) : t('tickets_place_classroom'))) ?></td>
           <td><?= h(trim((string)($place->campus ?? '')) !== '' ? (string)$place->campus : '—') ?></td>
           <td><?= h(trim((string)($place->building ?? '')) !== '' ? (string)$place->building : '—') ?></td>
           <td class="place-name"><?= h($placeName) ?></td>

@@ -78,6 +78,7 @@ class LocationsController extends Controller
     // مزامنة المعامل والقاعات كموقع فرعي تحت مقرها (مرة واحدة بالطلب)
     $labInfo = [];
     $classroomInfo = [];
+    $placeInfo = [];
     try {
       if (class_exists('Lab')) {
         $labModel = new Lab();
@@ -96,6 +97,7 @@ class LocationsController extends Controller
           $classroomModel->syncAllLocations();
         }
         $classroomInfo = $classroomModel->classroomInfoByLocation();
+        $placeInfo = $classroomModel->classroomInfoByLocation(Classroom::WAREHOUSE_OFFICE_TYPES);
       }
     } catch (Throwable $e) {}
     $locations = $this->getScopedLocations();
@@ -103,11 +105,13 @@ class LocationsController extends Controller
     $visibleIds = array_map(fn($l) => (int)($l->id ?? 0), $locations);
     $labInfo = array_filter($labInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
     $classroomInfo = array_filter($classroomInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
+    $placeInfo = array_filter($placeInfo, fn($k) => in_array((int)$k, $visibleIds, true), ARRAY_FILTER_USE_KEY);
 
     $data = [
       'locations' => $locations,
       'lab_info'  => $labInfo,
       'classroom_info' => $classroomInfo,
+      'place_info' => $placeInfo,
       'name_ar'   => '',
       'name_en'   => '',
       'type'      => 'College',

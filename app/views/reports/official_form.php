@@ -13,6 +13,7 @@ $photos    = $data['photos'] ?? [];
 $campuses  = $data['campuses'] ?? [];
 $labs      = $data['labs'] ?? [];
 $classrooms = $data['classrooms'] ?? [];
+$places = $data['places'] ?? [];
 $users     = $data['users'] ?? [];
 $types     = $data['types'] ?? [];
 $templates = $data['templates'] ?? [];
@@ -166,6 +167,63 @@ foreach ($selectedClassrooms as $snapshotRoom) {
     ];
 }
 
+// المستودعات والمكاتب المختارة + لقطتها (نفس نمط القاعات، بدون جاهزية)
+$selectedPlaces = $field('selected_warehouses_offices_list', []);
+$selectedPlaces = is_array($selectedPlaces) ? $selectedPlaces : [];
+$selectedPlaceIds = [];
+foreach ($selectedPlaces as $snapshotPlace) {
+    $snapshotPlace = (array)$snapshotPlace;
+    if ((int)($snapshotPlace['id'] ?? 0) > 0) {
+        $selectedPlaceIds[] = (int)$snapshotPlace['id'];
+    }
+}
+if ($hasOldInput && array_key_exists('selected_warehouse_office_ids', $oldInput)) {
+    $selectedPlaceIds = array_values(array_unique(array_filter(
+        array_map('intval', (array)$oldInput['selected_warehouse_office_ids']),
+        fn($placeId) => $placeId > 0
+    )));
+}
+$placesByCampus = [];
+$knownPlaceIds = [];
+foreach ((array)$places as $place) {
+    $place = (array)$place;
+    $placeId = (int)($place['id'] ?? 0);
+    $placeName = trim((string)($place['name'] ?? ''));
+    $placeType = (string)($place['place_type'] ?? '');
+    if ($placeId <= 0 || $placeName === '' || !in_array($placeType, ['warehouse', 'office'], true)) {
+        continue;
+    }
+    $knownPlaceIds[] = $placeId;
+    $placesByCampus[trim((string)($place['campus'] ?? ''))][] = [
+        'id' => $placeId, 'name' => $placeName,
+        'campus' => trim((string)($place['campus'] ?? '')),
+        'building' => trim((string)($place['building'] ?? '')),
+        'place_type' => $placeType,
+        'capacity' => max(0, (int)($place['capacity'] ?? 0)),
+        'items_total' => max(0, (int)($place['items_total'] ?? 0)),
+        'missing' => false,
+    ];
+}
+foreach ($selectedPlaces as $snapshotPlace) {
+    $snapshotPlace = (array)$snapshotPlace;
+    $snapshotId = (int)($snapshotPlace['id'] ?? 0);
+    $snapshotName = trim((string)($snapshotPlace['name'] ?? ''));
+    $snapshotType = (string)($snapshotPlace['place_type'] ?? $snapshotPlace['type'] ?? '');
+    if ($snapshotId <= 0 || $snapshotName === '' || in_array($snapshotId, $knownPlaceIds, true)
+        || !in_array($snapshotType, ['warehouse', 'office'], true)) {
+        continue;
+    }
+    $snapshotCampus = trim((string)($snapshotPlace['campus'] ?? ''));
+    $placesByCampus[$snapshotCampus][] = [
+        'id' => $snapshotId, 'name' => $snapshotName, 'campus' => $snapshotCampus,
+        'building' => trim((string)($snapshotPlace['building'] ?? '')),
+        'place_type' => $snapshotType,
+        'capacity' => max(0, (int)($snapshotPlace['capacity'] ?? 0)),
+        'items_total' => max(0, (int)($snapshotPlace['items_total'] ?? 0)),
+        'missing' => true,
+    ];
+}
+
 $teamList  = $field('team_list', []);
 $teamList  = is_array($teamList) ? array_map('strval', $teamList) : [];
 $userNames = [];
@@ -230,6 +288,10 @@ if ($hasPrefill) {
     $selectedClassroomIds = array_values(array_unique(array_merge(
         $selectedClassroomIds,
         array_map('intval', (array)($prefill['classroom_ids'] ?? []))
+    )));
+    $selectedPlaceIds = array_values(array_unique(array_merge(
+        $selectedPlaceIds,
+        array_map('intval', (array)($prefill['warehouse_office_ids'] ?? []))
     )));
     $teamList = array_values(array_unique(array_merge(
         $teamList,
@@ -633,6 +695,95 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
           </div>
         <?php endif; ?>
       </div>
+      <div class="col-12">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <label class="form-label small fw-bold mb-0" for="officialPlacesSearch"><?= t('official_places') ?></label>
+          <span class="badge bg-primary-subtle text-primary-emphasis" id="officialPlacesCount"></span>
+        </div>
+        <div class="form-text mb-2"><?= t('official_places_hint') ?></div>
+        <?php if (empty($placesByCampus)): ?>
+          <div class="text-muted small mb-3"><?= t('official_no_places') ?></div>
+        <?php else: ?>
+          <div class="labs-picker" id="officialPlacesPickerWrap">
+            <div class="labs-picker-search">
+              <i class="bi bi-search" aria-hidden="true"></i>
+              <input type="search" id="officialPlacesSearch" class="form-control"
+                     placeholder="<?= h(t('official_places_placeholder')) ?>" autocomplete="off">
+            </div>
+            <div class="labs-picker-summary" id="officialPlacesSummary">
+              <div class="labs-picker-summary-main">
+                <span class="labs-picker-summary-text" id="officialPlacesSummaryText"></span>
+                <div id="officialPlacesChips" class="labs-picker-chips"></div>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline-secondary labs-picker-clear" id="officialPlacesClear">
+                <i class="bi bi-x-lg" aria-hidden="true"></i> <?= t('official_labs_clear_all') ?>
+              </button>
+            </div>
+            <div id="officialPlacesPicker" class="labs-picker-list">
+            <?php $placeCampusIndex = 0; ?>
+            <?php foreach ($placesByCampus as $campusName => $campusPlaces): ?>
+              <?php
+                $placeCampusIndex++;
+                $placeCampusSelected = 0;
+                foreach ($campusPlaces as $pl) {
+                    if (in_array((int)$pl['id'], $selectedPlaceIds, true)) { $placeCampusSelected++; }
+                }
+                $placeCampusOpen = $placeCampusSelected > 0;
+              ?>
+              <section class="official-place-campus labs-campus<?= $placeCampusOpen ? ' is-open' : '' ?>" data-campus="<?= h($campusName) ?>">
+                <div class="labs-campus-head">
+                  <button type="button" class="labs-campus-toggle" aria-expanded="<?= $placeCampusOpen ? 'true' : 'false' ?>"
+                          aria-controls="placesCampusBody<?= $placeCampusIndex ?>">
+                    <i class="bi bi-chevron-down labs-campus-chevron" aria-hidden="true"></i>
+                    <i class="bi bi-box-seam labs-campus-icon" aria-hidden="true"></i>
+                    <span class="labs-campus-name"><?= h($campusName !== '' ? $campusName : '—') ?></span>
+                    <span class="labs-campus-count"><?= h(str_replace('{count}', (string)count($campusPlaces), t('official_places_campus_count'))) ?></span>
+                    <span class="labs-campus-selected" data-selected-badge<?= $placeCampusSelected ? '' : ' hidden' ?>><?= h(str_replace('{count}', (string)$placeCampusSelected, t('official_labs_campus_selected'))) ?></span>
+                  </button>
+                  <label class="labs-select-all">
+                    <input class="form-check-input official-place-select-all" type="checkbox">
+                    <span><?= t('official_labs_select_all') ?></span>
+                  </label>
+                </div>
+                <div class="labs-campus-body" id="placesCampusBody<?= $placeCampusIndex ?>"<?= $placeCampusOpen ? '' : ' hidden' ?>>
+                  <div class="labs-grid">
+                  <?php foreach ($campusPlaces as $place): ?>
+                    <?php $placeChecked = in_array((int)$place['id'], $selectedPlaceIds, true); ?>
+                    <label class="official-place-item lab-card<?= $placeChecked ? ' is-selected' : '' ?>"
+                           data-search="<?= h(mb_strtolower($place['campus'] . ' ' . $place['building'] . ' ' . $place['name'] . ' ' . t('places_type_' . $place['place_type']))) ?>">
+                      <input class="form-check-input official-place-check" type="checkbox" name="selected_warehouse_office_ids[]"
+                             id="officialPlace<?= (int)$place['id'] ?>" value="<?= (int)$place['id'] ?>"
+                             data-name="<?= h($place['name']) ?>" data-campus="<?= h($place['campus']) ?>"
+                             data-building="<?= h($place['building']) ?>"
+                             data-place-type="<?= h($place['place_type']) ?>"
+                             data-type-label="<?= h(t('places_type_' . $place['place_type'])) ?>"
+                             data-items="<?= (int)$place['items_total'] ?>"
+                             <?= $placeChecked ? 'checked' : '' ?>>
+                      <span class="lab-card-main">
+                        <span class="lab-card-name"><?= h($place['building'] !== '' ? $place['building'] . ' - ' . $place['name'] : $place['name']) ?></span>
+                        <span class="lab-card-meta">
+                          <i class="bi <?= $place['place_type'] === 'office' ? 'bi-briefcase' : 'bi-box-seam' ?>" aria-hidden="true"></i>
+                          <?= h(t('places_type_' . $place['place_type'])) ?>
+                          <?php if (!empty($place['missing'])): ?>
+                            <span class="lab-card-snapshot"><?= t('official_lab_saved_snapshot') ?></span>
+                          <?php endif; ?>
+                        </span>
+                      </span>
+                      <span class="lab-card-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
+                    </label>
+                  <?php endforeach; ?>
+                  </div>
+                </div>
+              </section>
+            <?php endforeach; ?>
+            <div id="officialPlacesNoMatch" class="labs-picker-empty" hidden>
+              <i class="bi bi-search" aria-hidden="true"></i>
+              <span><?= t('official_no_matching_places') ?></span>
+            </div>
+            </div>
+          </div>
+        <?php endif; ?>
+      </div>
     </div>
   </div>
 
@@ -863,6 +1014,11 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
           <div id="officialPreviewClassrooms"></div>
         </section>
 
+        <section class="official-preview-section" id="officialPreviewPlacesSection">
+          <h6><?= t('official_wizard_preview_places') ?>:</h6>
+          <div id="officialPreviewPlaces"></div>
+        </section>
+
         <section class="official-preview-section" id="officialPreviewWorkSection">
           <h6><?= t('official_wizard_preview_work_details') ?>:</h6>
           <div id="officialPreviewWorkDetails"></div>
@@ -930,6 +1086,18 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     return Array.prototype.slice.call(document.querySelectorAll('.official-classroom-check:checked'));
   }
 
+  function selectedPlaceBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.official-place-check:checked'));
+  }
+
+  function placeLabel(box) {
+    var building = (box.getAttribute('data-building') || '').trim();
+    var name = box.getAttribute('data-name') || '';
+    var typeLabel = (box.getAttribute('data-type-label') || '').trim();
+    var label = building ? building + ' - ' + name : name;
+    return typeLabel ? label + ' (' + typeLabel + ')' : label;
+  }
+
   function classroomLabel(box) {
     var building = (box.getAttribute('data-building') || '').trim();
     var name = box.getAttribute('data-name') || '';
@@ -952,6 +1120,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       addName(box.getAttribute('data-campus'));
     });
     selectedClassroomBoxes().forEach(function (box) {
+      addName(box.getAttribute('data-campus'));
+    });
+    selectedPlaceBoxes().forEach(function (box) {
       addName(box.getAttribute('data-campus'));
     });
     fieldValue('officialCampusesExtra').split(/[,،;؛\n]+/).forEach(addName);
@@ -994,6 +1165,23 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     }).join('؛ ');
   }
 
+  function placesValue() {
+    var groups = [];
+    var byCampus = {};
+    selectedPlaceBoxes().forEach(function (box) {
+      var campus = (box.getAttribute('data-campus') || '').trim();
+      if (!byCampus[campus]) {
+        byCampus[campus] = [];
+        groups.push(campus);
+      }
+      byCampus[campus].push(placeLabel(box));
+    });
+    return groups.map(function (campus) {
+      var names = byCampus[campus].join('، ');
+      return campus ? campus + ': ' + names : names;
+    }).join('؛ ');
+  }
+
   // ---- منتقي المعامل: أكورديون مقرات + بحث + ملخص ثابت + شرائح ----
   var labsCountLabel = <?= json_encode(t('official_labs_selected'), JSON_UNESCAPED_UNICODE) ?>;
   var labsSummaryLabel = <?= json_encode(t('official_labs_summary'), JSON_UNESCAPED_UNICODE) ?>;
@@ -1002,6 +1190,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   var classroomsCountLabel = <?= json_encode(t('official_classrooms_selected'), JSON_UNESCAPED_UNICODE) ?>;
   var classroomsSummaryLabel = <?= json_encode(t('official_classrooms_summary'), JSON_UNESCAPED_UNICODE) ?>;
   var classroomsNoneLabel = <?= json_encode(t('official_classrooms_none_selected'), JSON_UNESCAPED_UNICODE) ?>;
+  var placesCountLabel = <?= json_encode(t('official_places_selected'), JSON_UNESCAPED_UNICODE) ?>;
+  var placesSummaryLabel = <?= json_encode(t('official_places_summary'), JSON_UNESCAPED_UNICODE) ?>;
+  var placesNoneLabel = <?= json_encode(t('official_places_none_selected'), JSON_UNESCAPED_UNICODE) ?>;
 
   // المقرات المعلّمة يدوياً تُتتبع لوحدها: إلغاء آخر معمل بمقر لا يلغي
   // تعليماً يدوياً، واختيار معمل يعلّم مقره تلقائياً دون أن يصبح يدوياً.
@@ -1014,7 +1205,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   if (manualCampusNames.size === 0) {
     // تقارير/مسودات قديمة بلا تتبع: مقر معلّم ولا معامل/قاعات محددة فيه = يدوي
     document.querySelectorAll('.campus-check:checked').forEach(function (box) {
-      var hasSelectedPlace = selectedLabBoxes().concat(selectedClassroomBoxes()).some(function (placeBox) {
+      var hasSelectedPlace = selectedLabBoxes().concat(selectedClassroomBoxes()).concat(selectedPlaceBoxes()).some(function (placeBox) {
         return (placeBox.getAttribute('data-campus') || '') === box.value;
       });
       if (!hasSelectedPlace) { manualCampusNames.add(box.value); }
@@ -1030,7 +1221,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (!campus) {
       return;
     }
-    var anySelected = selectedLabBoxes().concat(selectedClassroomBoxes()).some(function (box) {
+    var anySelected = selectedLabBoxes().concat(selectedClassroomBoxes()).concat(selectedPlaceBoxes()).some(function (box) {
       return (box.getAttribute('data-campus') || '') === campus;
     });
     document.querySelectorAll('.campus-check').forEach(function (box) {
@@ -1044,7 +1235,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   function syncAllCampusCheckboxes() {
     var campuses = new Set(manualCampusNames);
     document.querySelectorAll('.campus-check').forEach(function (box) { campuses.add(box.value); });
-    selectedLabBoxes().concat(selectedClassroomBoxes()).forEach(function (box) {
+    selectedLabBoxes().concat(selectedClassroomBoxes()).concat(selectedPlaceBoxes()).forEach(function (box) {
       var campus = (box.getAttribute('data-campus') || '').trim();
       if (campus) { campuses.add(campus); }
     });
@@ -1372,10 +1563,154 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     });
   }
 
-  // عند الفتح: المقرات = اليدوية + مقرات المعامل والقاعات المحددة
+
+  // ---- منتقي المستودعات والمكاتب: نفس نمط القاعات ----
+  function visiblePlaceBoxes(group) {
+    return Array.prototype.slice.call(
+      group.querySelectorAll('.official-place-item:not(.is-hidden) .official-place-check')
+    );
+  }
+
+  function refreshPlacesPicker() {
+    var selected = selectedPlaceBoxes();
+    var countEl = document.getElementById('officialPlacesCount');
+    if (countEl) {
+      countEl.textContent = placesCountLabel.replace('{count}', selected.length);
+    }
+    var campuses = [];
+    selected.forEach(function (box) {
+      var campus = (box.getAttribute('data-campus') || '').trim();
+      if (campus && campuses.indexOf(campus) === -1) { campuses.push(campus); }
+    });
+    var summaryText = document.getElementById('officialPlacesSummaryText');
+    if (summaryText) {
+      summaryText.textContent = selected.length === 0 ? placesNoneLabel : placesSummaryLabel
+        .replace('{places}', selected.length)
+        .replace('{campuses}', campuses.length);
+    }
+    var clearBtn = document.getElementById('officialPlacesClear');
+    if (clearBtn) { clearBtn.disabled = selected.length === 0; }
+    var summary = document.getElementById('officialPlacesSummary');
+    if (summary) { summary.classList.toggle('has-selection', selected.length > 0); }
+    var chips = document.getElementById('officialPlacesChips');
+    if (chips) {
+      chips.innerHTML = '';
+      selected.forEach(function (box) {
+        var chip = document.createElement('span');
+        chip.className = 'labs-chip';
+        var campus = (box.getAttribute('data-campus') || '').trim();
+        var text = document.createElement('span');
+        text.textContent = (campus ? campus + ' — ' : '') + placeLabel(box);
+        chip.appendChild(text);
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'labs-chip-remove';
+        remove.setAttribute('aria-label', '×');
+        remove.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+        remove.addEventListener('click', function () {
+          box.checked = false;
+          syncCampusCheckbox(campus);
+          refreshPlacesPicker();
+          saveDraft();
+        });
+        chip.appendChild(remove);
+        chips.appendChild(chip);
+      });
+    }
+    document.querySelectorAll('.official-place-check').forEach(function (box) {
+      var card = box.closest('.lab-card');
+      if (card) { card.classList.toggle('is-selected', box.checked); }
+    });
+    document.querySelectorAll('.official-place-campus').forEach(function (group) {
+      var allBoxes = Array.prototype.slice.call(group.querySelectorAll('.official-place-check'));
+      var selectedInCampus = allBoxes.filter(function (box) { return box.checked; }).length;
+      var badge = group.querySelector('[data-selected-badge]');
+      if (badge) {
+        badge.hidden = selectedInCampus === 0;
+        badge.textContent = campusSelectedLabel.replace('{count}', selectedInCampus);
+      }
+      group.classList.toggle('has-selection', selectedInCampus > 0);
+      var all = group.querySelector('.official-place-select-all');
+      if (!all) { return; }
+      var visible = visiblePlaceBoxes(group);
+      var checkedVisible = visible.filter(function (box) { return box.checked; }).length;
+      all.checked = visible.length > 0 && checkedVisible === visible.length;
+      all.indeterminate = checkedVisible > 0 && checkedVisible < visible.length;
+    });
+  }
+
+  document.querySelectorAll('.official-place-check').forEach(function (box) {
+    box.addEventListener('change', function () {
+      syncCampusCheckbox((box.getAttribute('data-campus') || '').trim());
+      refreshPlacesPicker();
+    });
+  });
+
+  document.querySelectorAll('.official-place-campus').forEach(function (group) {
+    var toggle = group.querySelector('.labs-campus-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        setCampusOpen(group, !group.classList.contains('is-open'));
+      });
+    }
+    var all = group.querySelector('.official-place-select-all');
+    if (all) {
+      all.addEventListener('change', function () {
+        visiblePlaceBoxes(group).forEach(function (box) { box.checked = all.checked; });
+        syncCampusCheckbox((group.getAttribute('data-campus') || '').trim());
+        if (all.checked) { setCampusOpen(group, true); }
+        refreshPlacesPicker();
+        saveDraft();
+      });
+    }
+  });
+
+  var placesClear = document.getElementById('officialPlacesClear');
+  if (placesClear) {
+    placesClear.addEventListener('click', function () {
+      var affected = [];
+      selectedPlaceBoxes().forEach(function (box) {
+        var campus = (box.getAttribute('data-campus') || '').trim();
+        if (campus && affected.indexOf(campus) === -1) { affected.push(campus); }
+        box.checked = false;
+      });
+      affected.forEach(syncCampusCheckbox);
+      refreshPlacesPicker();
+      saveDraft();
+    });
+  }
+
+  var placesSearch = document.getElementById('officialPlacesSearch');
+  if (placesSearch) {
+    placesSearch.addEventListener('input', function () {
+      var query = placesSearch.value.trim().toLowerCase();
+      var anyVisible = false;
+      document.querySelectorAll('.official-place-campus').forEach(function (group) {
+        var groupVisible = false;
+        group.querySelectorAll('.official-place-item').forEach(function (item) {
+          var match = query === '' || (item.getAttribute('data-search') || '').indexOf(query) !== -1;
+          item.classList.toggle('is-hidden', !match);
+          groupVisible = groupVisible || match;
+        });
+        group.classList.toggle('is-hidden', !groupVisible);
+        if (query !== '') {
+          if (groupVisible) { setCampusOpen(group, true); }
+        } else {
+          setCampusOpen(group, group.classList.contains('has-selection'));
+        }
+        anyVisible = anyVisible || groupVisible;
+      });
+      var noMatch = document.getElementById('officialPlacesNoMatch');
+      if (noMatch) { noMatch.hidden = anyVisible; }
+      refreshPlacesPicker();
+    });
+  }
+
+  // عند الفتح: المقرات = اليدوية + مقرات الأماكن المحددة
   syncAllCampusCheckboxes();
   refreshLabsPicker();
   refreshClassroomsPicker();
+  refreshPlacesPicker();
 
   // ---- منتقي التذاكر المنجزة: بحث + فترة + عدّاد + تعبئة تفاصيل العمل ----
   var ticketsCountLabel = <?= json_encode(t('official_tickets_selected'), JSON_UNESCAPED_UNICODE) ?>;
@@ -1483,6 +1818,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       '{campuses}': campusesValue(),
       '{labs}': labsValue(),
       '{classrooms}': classroomsValue(),
+      '{warehouses_offices}': placesValue(),
       '{date_from}': fieldValue('officialDateFrom'),
       '{date_to}': fieldValue('officialDateTo')
     };
@@ -1830,6 +2166,38 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       if (classroomsSection) { classroomsSection.hidden = roomGroups.length === 0; }
     }
 
+    var placesSection = document.getElementById('officialPreviewPlacesSection');
+    var placesBox = document.getElementById('officialPreviewPlaces');
+    if (placesBox) {
+      placesBox.innerHTML = '';
+      var placeGroups = [];
+      var placesByCampusJs = {};
+      selectedPlaceBoxes().forEach(function (box) {
+        var campus = (box.getAttribute('data-campus') || '').trim();
+        if (!placesByCampusJs[campus]) {
+          placesByCampusJs[campus] = [];
+          placeGroups.push(campus);
+        }
+        placesByCampusJs[campus].push(box);
+      });
+      placeGroups.forEach(function (campus) {
+        if (campus) {
+          var campusTitle = document.createElement('div');
+          campusTitle.className = 'official-preview-campus';
+          campusTitle.textContent = campus + ':';
+          placesBox.appendChild(campusTitle);
+        }
+        var list = document.createElement('ul');
+        placesByCampusJs[campus].forEach(function (box) {
+          var item = document.createElement('li');
+          item.textContent = placeLabel(box);
+          list.appendChild(item);
+        });
+        placesBox.appendChild(list);
+      });
+      if (placesSection) { placesSection.hidden = placeGroups.length === 0; }
+    }
+
     var workDetails = fieldValue('officialWorkDetails');
     var workSection = document.getElementById('officialPreviewWorkSection');
     if (workSection) { workSection.hidden = workDetails === ''; }
@@ -2019,7 +2387,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   if (wizardNextButton) {
     wizardNextButton.addEventListener('click', function () {
       if (!validateStep(currentStep, true)) { return; }
-      if (currentStep === 2 && selectedLabBoxes().length === 0 && selectedClassroomBoxes().length === 0 && !noLabsWarned) {
+      if (currentStep === 2 && selectedLabBoxes().length === 0 && selectedClassroomBoxes().length === 0 && selectedPlaceBoxes().length === 0 && !noLabsWarned) {
         noLabsWarned = true;
         wizardAlert(wizardLabels.noLabsWarning, 'warning');
         var nextLabel = document.getElementById('officialWizardNextLabel');
@@ -2061,6 +2429,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         manualCampuses: Array.from(manualCampusNames),
         labs: checkedValues('.official-lab-check'),
         classrooms: checkedValues('.official-classroom-check'),
+        places: checkedValues('.official-place-check'),
         tickets: checkedValues('.official-ticket-check'),
         teamUsers: checkedValues('.team-user-check'),
         savedAt: new Date().toISOString()
@@ -2090,6 +2459,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       syncAllCampusCheckboxes();
       refreshLabsPicker();
       refreshClassroomsPicker();
+      refreshPlacesPicker();
       refreshTicketsCount();
       filterTickets();
       saveDraft();
@@ -2122,6 +2492,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (Array.isArray(draft.classrooms)) {
       restoreChecks('.official-classroom-check', draft.classrooms);
     }
+    if (Array.isArray(draft.places)) {
+      restoreChecks('.official-place-check', draft.places);
+    }
     restoreChecks('.official-ticket-check', draft.tickets);
     restoreChecks('.team-user-check', draft.teamUsers);
     manualCampusNames = new Set(
@@ -2130,7 +2503,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         : Array.prototype.filter.call(
             document.querySelectorAll('.campus-check:checked'),
             function (box) {
-              return !selectedLabBoxes().concat(selectedClassroomBoxes()).some(function (placeBox) {
+              return !selectedLabBoxes().concat(selectedClassroomBoxes()).concat(selectedPlaceBoxes()).some(function (placeBox) {
                 return (placeBox.getAttribute('data-campus') || '') === box.value;
               });
             }
@@ -2145,8 +2518,13 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       var hasSelected = !!group.querySelector('.official-classroom-check:checked');
       if (hasSelected) { setCampusOpen(group, true); }
     });
+    document.querySelectorAll('.official-place-campus').forEach(function (group) {
+      var hasSelected = !!group.querySelector('.official-place-check:checked');
+      if (hasSelected) { setCampusOpen(group, true); }
+    });
     refreshLabsPicker();
     refreshClassroomsPicker();
+    refreshPlacesPicker();
     refreshTicketsCount();
     filterTickets();
     var notice = document.getElementById('officialWizardDraftNotice');
@@ -2182,7 +2560,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         noLabsWarned = false;
         var nextLabel = document.getElementById('officialWizardNextLabel');
         if (nextLabel && currentStep === 2) { nextLabel.textContent = wizardLabels.next; }
-        if (selectedLabBoxes().length > 0 || selectedClassroomBoxes().length > 0) { wizardAlert(''); }
+        if (selectedLabBoxes().length > 0 || selectedClassroomBoxes().length > 0 || selectedPlaceBoxes().length > 0) { wizardAlert(''); }
       }
       if (!event.target || event.target.type !== 'file') {
         scheduleDraftSave();

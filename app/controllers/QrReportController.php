@@ -37,6 +37,27 @@ class QrReportController extends Controller
         'other'     => 'qr_problem_other',
     ];
 
+    /** مشاكل عامة للمستودع/المكتب: بدون بروجكتر/سبورة/جاهزية قاعة */
+    public const PROBLEMS_PLACE = [
+        'equipment' => 'qr_problem_equipment',
+        'computer'  => 'qr_problem_computer_place',
+        'printer'   => 'qr_problem_printer',
+        'ac'        => 'qr_problem_ac',
+        'lighting'  => 'qr_problem_lighting',
+        'cleaning'  => 'qr_problem_cleaning',
+        'other'     => 'qr_problem_other',
+    ];
+
+    private function placeTypeOf($room): string
+    {
+        return $room ? Classroom::normalizePlaceType((string)($room->place_type ?? 'classroom')) : 'classroom';
+    }
+
+    private function problemsForRoom($room): array
+    {
+        return $this->placeTypeOf($room) === 'classroom' ? self::PROBLEMS : self::PROBLEMS_PLACE;
+    }
+
     public function __construct()
     {
         $this->reporterModel = new QrReporter();
@@ -47,7 +68,7 @@ class QrReportController extends Controller
 
     private function render(array $data): void
     {
-        $data['problems'] = self::PROBLEMS;
+        $data['problems'] = $this->problemsForRoom($data['room'] ?? null);
         require APPROOT . '/views/qr/report.php';
     }
 
@@ -89,7 +110,10 @@ class QrReportController extends Controller
             $this->render(['step' => 'not_found', 'room' => null]);
             exit;
         }
-        $room->readiness = Classroom::roomReadiness($room);
+        $room->place_type = $this->placeTypeOf($room);
+        // الجاهزية مفهوم قاعة بس؛ المستودع/المكتب بلاغ عام بدونها
+        $room->readiness = $room->place_type === 'classroom'
+            ? Classroom::roomReadiness($room) : null;
         return $room;
     }
 
@@ -113,7 +137,7 @@ class QrReportController extends Controller
         return array_merge([
             'step' => $step,
             'room' => $room,
-            'open_tickets' => $room ? $this->reporterModel->openTicketsForClassroom((int)$room->id) : [],
+            'open_tickets' => $room ? $this->reporterModel->openTicketsForPlace((int)$room->id, $this->placeTypeOf($room)) : [],
             'reporter' => $this->reporterSession(),
             'my_tickets' => [],
             'email' => '',
@@ -136,6 +160,8 @@ class QrReportController extends Controller
             }
             // مسح قاعة ثانية وهو متحقق: التذكرة الجديدة لهذي القاعة
             $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
+            $_SESSION['qr_reporter']['place_id'] = (int)$room->id;
+            $_SESSION['qr_reporter']['place_type'] = $this->placeTypeOf($room);
             $this->render($this->pageData($room, 'tickets', [
                 'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
             ]));
@@ -159,7 +185,7 @@ class QrReportController extends Controller
             redirect(url('qr/classroom', ['id' => '']) . (int)($_GET['id'] ?? 0));
             return;
         }
-        $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
+        $room = $this->roomOr404((int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? 0));
         verify_csrf(url('qr/classroom', ['id' => '']) . (int)$room->id);
 
         $mode = QrReporter::verificationMode();
@@ -220,6 +246,8 @@ class QrReportController extends Controller
                 'channel' => 'whatsapp_demo',
                 'name' => $name,
                 'classroom_id' => (int)$room->id,
+                'place_id' => (int)$room->id,
+                'place_type' => $this->placeTypeOf($room),
                 'verified_at' => time(),
                 'expires_at' => time() + 8 * 3600,
             ];
@@ -270,6 +298,8 @@ class QrReportController extends Controller
             'email' => $email,
             'channel' => $channel,
             'classroom_id' => (int)$room->id,
+            'place_id' => (int)$room->id,
+            'place_type' => $this->placeTypeOf($room),
         ];
         $this->render($this->pageData($room, 'code', [
             'email' => $email,
@@ -310,7 +340,7 @@ class QrReportController extends Controller
             redirect(url('qr/classroom', ['id' => '']) . (int)($_GET['id'] ?? 0));
             return;
         }
-        $room = $this->roomOr404((int)($_POST['classroom_id'] ?? 0));
+        $room = $this->roomOr404((int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? 0));
         verify_csrf(url('qr/classroom', ['id' => '']) . (int)$room->id);
 
         $pending = $_SESSION['qr_pending'] ?? null;
@@ -388,6 +418,8 @@ class QrReportController extends Controller
             'channel' => $channel,
             'name' => trim((string)($beneficiary->name ?? '')),
             'classroom_id' => (int)$room->id,
+            'place_id' => (int)$room->id,
+            'place_type' => $this->placeTypeOf($room),
             'verified_at' => time(),
             'expires_at' => time() + 8 * 3600,
         ];
@@ -402,7 +434,7 @@ class QrReportController extends Controller
             redirect(url('qr/classroom', ['id' => '']) . (int)($_GET['id'] ?? 0));
             return;
         }
-        $roomId = (int)($_GET['id'] ?? $reporter['classroom_id'] ?? 0);
+        $roomId = (int)($_GET['id'] ?? $reporter['place_id'] ?? $reporter['classroom_id'] ?? 0);
         $room = $this->roomOr404($roomId);
         [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
         if ($this->beneficiaryModel->isBlocked($wa, $em)) {
@@ -410,10 +442,12 @@ class QrReportController extends Controller
             return;
         }
         $_SESSION['qr_reporter']['classroom_id'] = (int)$room->id;
+        $_SESSION['qr_reporter']['place_id'] = (int)$room->id;
+        $_SESSION['qr_reporter']['place_type'] = $this->placeTypeOf($room);
         $this->render($this->pageData($room, 'tickets', [
             'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
             'notice' => trim((string)($_GET['done'] ?? '')) !== ''
-                ? t('qr_msg_ticket_created_no', ['no' => trim((string)$_GET['done'])])
+                ? t($this->placeTypeOf($room) === 'classroom' ? 'qr_msg_ticket_created_no' : 'qr_msg_ticket_created_no_place', ['no' => trim((string)$_GET['done'])])
                 : '',
         ]));
     }
@@ -423,14 +457,14 @@ class QrReportController extends Controller
     {
         $reporter = $this->reporterSession();
         if ($reporter === null) {
-            redirect(url('qr/classroom', ['id' => '']) . (int)($_POST['classroom_id'] ?? 0));
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? 0));
             return;
         }
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('qr/tickets'));
             return;
         }
-        $room = $this->roomOr404((int)($_POST['classroom_id'] ?? $reporter['classroom_id'] ?? 0));
+        $room = $this->roomOr404((int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? $reporter['place_id'] ?? $reporter['classroom_id'] ?? 0));
         verify_csrf(url('qr/tickets'));
         [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
         if ($this->beneficiaryModel->isBlocked($wa, $em)) {
@@ -456,13 +490,14 @@ class QrReportController extends Controller
             }
         }
 
+        $problems = $this->problemsForRoom($room);
         $problem = (string)($_POST['problem'] ?? '');
-        if (!isset(self::PROBLEMS[$problem])) {
+        if (!isset($problems[$problem])) {
             $problem = 'other';
         }
         $description = mb_substr(trim((string)($_POST['description'] ?? '')), 0, 2000);
         $phone = mb_substr(preg_replace('/[^0-9+]/', '', (string)($_POST['phone'] ?? '')) ?? '', 0, 50);
-        $problemLabel = t(self::PROBLEMS[$problem]);
+        $problemLabel = t($problems[$problem]);
         $roomLabel = trim((string)$room->campus . ' - ' . (string)$room->building . ' - ' . (string)$room->name, ' -');
 
         // صورة اختيارية: تحقق قبل إنشاء التذكرة حتى لا تضيع الصورة بصمت
@@ -503,19 +538,26 @@ class QrReportController extends Controller
         }
         $_SESSION['qr_reporter']['beneficiary_id'] = (int)$beneficiary->id;
 
+        $placeType = $this->placeTypeOf($room);
+        $isClassroom = $placeType === 'classroom';
         $ticketId = $this->ticketModel->add([
             'beneficiary_id' => (int)$beneficiary->id,
             'created_by' => $this->reporterModel->systemUserId(),
-            'classroom_id' => (int)$room->id,
-            'places' => [['type' => 'classroom', 'id' => (int)$room->id]],
+            // المستودع/المكتب ما يعبّي classroom_id أبداً
+            'classroom_id' => $isClassroom ? (int)$room->id : null,
+            'places' => [['type' => $placeType, 'id' => (int)$room->id]],
             'subject' => t('qr_ticket_subject', ['problem' => $problemLabel, 'room' => (string)$room->name]),
             'description' => $fullDescription,
             'contact_info' => $phone !== '' ? $phone : (string)$reporter['email'],
-            'team' => QrReporter::classroomsDepartmentCode(),
+            'team' => $isClassroom
+                ? QrReporter::classroomsDepartmentCode()
+                : QrReporter::warehousesOfficesDepartmentCode(),
             'priority' => 'Medium',
             'reporter_email' => $isWhatsapp ? '' : (string)$reporter['email'],
             'reporter_phone' => $phone,
-            'source' => $isWhatsapp ? 'qr_whatsapp_demo' : 'qr_classroom',
+            'source' => $isClassroom
+                ? ($isWhatsapp ? 'qr_whatsapp_demo' : 'qr_classroom')
+                : ($isWhatsapp ? 'qr_' . $placeType . '_whatsapp_demo' : 'qr_' . $placeType),
         ]);
         if (!is_int($ticketId) || $ticketId <= 0) {
             $this->render($this->pageData($room, 'tickets', [

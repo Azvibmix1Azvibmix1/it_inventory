@@ -91,9 +91,14 @@ class TicketsController extends Controller
             $users = $this->userModel->getUsers() ?: [];
             $section = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
             if ($section !== null) {
-                $otherRole = $section === 'classrooms' ? 'labs_manager' : 'classrooms_manager';
+                // مسؤول قسم لا يرى مسؤولي القسمين الآخرين بمنتقي الإسناد
+                $otherRoles = [];
+                foreach (['classrooms' => 'classrooms_manager', 'labs' => 'labs_manager',
+                          'warehouses_offices' => 'warehouses_offices_manager'] as $sec => $role) {
+                    if ($sec !== $section) $otherRoles[] = $role;
+                }
                 $users = array_values(array_filter($users, fn($u) =>
-                    mb_strtolower(trim((string)($u->role ?? ''))) !== $otherRole));
+                    !in_array(mb_strtolower(trim((string)($u->role ?? ''))), $otherRoles, true)));
             }
             return $users;
         }
@@ -938,8 +943,12 @@ class TicketsController extends Controller
             return null;
         }
         $role = mb_strtolower(trim((string)($user->role ?? '')));
-        return $role === 'classrooms_manager' ? 'classrooms'
-            : ($role === 'labs_manager' ? 'labs' : null);
+        return match ($role) {
+            'classrooms_manager' => 'classrooms',
+            'labs_manager' => 'labs',
+            'warehouses_offices_manager' => 'warehouses_offices',
+            default => null,
+        };
     }
 
     /** لا تُسند تذكرة قسم لمسؤول القسم الآخر؛ العامة يجوز إسنادها له. */
@@ -952,10 +961,10 @@ class TicketsController extends Controller
     }
 
 
-    /** المعامل والقاعات المتاحة للمنتقي (القاعات بنطاق المواقع مثل صفحتها) */
+    /** المعامل والقاعات والمستودعات/المكاتب المتاحة للمنتقي (بنطاق المواقع مثل صفحاتها) */
     private function getPlacesForForm(): array
     {
-        $labs = []; $rooms = [];
+        $labs = []; $rooms = []; $warehousesOffices = [];
         // كل قسم يظهر بمنتقي التذكرة بصلاحية عرضه بس:
         // مسؤول القاعات ما يشوف المعامل، ومسؤول المعامل ما يشوف القاعات
         if (!function_exists('can') || can('labs.view')) {
@@ -964,8 +973,10 @@ class TicketsController extends Controller
                 if (class_exists('Lab')) { $labModel = new Lab(); $labs = $labModel->getAll('', '', $labModel->allowedLocationIdsForCurrentUser()); }
             } catch (Throwable $e) { error_log('[Tickets labs] ' . $e->getMessage()); }
         }
-        if (function_exists('can') && !can('classrooms.view')) {
-            return ['labs' => $labs ?: [], 'classrooms' => []];
+        $canRooms = !function_exists('can') || can('classrooms.view');
+        $canWo = !function_exists('can') || can('warehouses_offices.view');
+        if (!$canRooms && !$canWo) {
+            return ['labs' => $labs ?: [], 'classrooms' => [], 'warehouses_offices' => []];
         }
         try {
             if (!class_exists('Classroom') && defined('APPROOT')) require_once APPROOT . '/models/Classroom.php';
@@ -984,49 +995,88 @@ class TicketsController extends Controller
                         $allowed = array_values(array_unique(array_merge(array_map('intval', $allowed), $extra)));
                     }
                 }
-                $rooms = (new Classroom())->getAll('', '', $allowed);
+                $classroomModel = new Classroom();
+                if ($canRooms) {
+                    $rooms = $classroomModel->getAll('', '', $allowed);
+                }
+                if ($canWo) {
+                    $warehousesOffices = $classroomModel->getAll('', '', $allowed,
+                        ['warehouse', 'office']);
+                }
             }
         } catch (Throwable $e) { error_log('[Tickets classrooms] ' . $e->getMessage()); }
-        return ['labs' => $labs ?: [], 'classrooms' => $rooms ?: []];
-    }
-
-    /** التحقق أن المعمل/القاعة المختارة موجودة فعلاً؛ يرجع [labId, classroomId, error] */
-    private function resolvePlace(string $placeType, int $labId, int $classroomId, array $places): array
-    {
-        if ($placeType === 'lab' || ($placeType === '' && $labId > 0)) {
-            foreach ($places['labs'] as $lab) if ((int)$lab->id === $labId) return [$labId, null, ''];
-            return [null, null, t('msg_ticket_place_invalid')];
-        }
-        if ($placeType === 'classroom' || ($placeType === '' && $classroomId > 0)) {
-            foreach ($places['classrooms'] as $room) if ((int)$room->id === $classroomId) return [null, $classroomId, ''];
-            return [null, null, t('msg_ticket_place_invalid')];
-        }
-        return [null, null, ''];
+        return ['labs' => $labs ?: [], 'classrooms' => $rooms ?: [],
+                'warehouses_offices' => $warehousesOffices ?: []];
     }
 
     /**
-     * التحقق من عدة أماكن مختارة (معامل وقاعات معاً) مقابل المتاح ضمن النطاق.
-     * يرجع [places, labIds, classroomIds, error] — أي مكان غير موجود/خارج النطاق = خطأ.
+     * التحقق أن المكان المختار موجود فعلاً ضمن المتاح؛
+     * يرجع [labId, classroomId, warehouseOfficePlace|null, error]
+     * والمستودع/المكتب بلا classroom_id (يبقى NULL).
      */
-    private function resolvePlaces(array $labIds, array $classroomIds, array $places): array
+    private function resolvePlace(string $placeType, int $labId, int $classroomId, array $places, int $warehouseOfficeId = 0): array
+    {
+        if ($placeType === 'lab' || ($placeType === '' && $labId > 0)) {
+            foreach ($places['labs'] as $lab) if ((int)$lab->id === $labId) return [$labId, null, null, ''];
+            return [null, null, null, t('msg_ticket_place_invalid')];
+        }
+        if ($placeType === 'classroom' || ($placeType === '' && $classroomId > 0)) {
+            foreach ($places['classrooms'] as $room) if ((int)$room->id === $classroomId) return [null, $classroomId, null, ''];
+            return [null, null, null, t('msg_ticket_place_invalid')];
+        }
+        if (in_array($placeType, ['warehouse', 'office', 'warehouses_offices'], true)
+            || ($placeType === '' && $warehouseOfficeId > 0)) {
+            foreach (($places['warehouses_offices'] ?? []) as $place) {
+                if ((int)$place->id === $warehouseOfficeId) {
+                    $type = (string)($place->place_type ?? '');
+                    if (in_array($type, ['warehouse', 'office'], true)) {
+                        return [null, null, ['type' => $type, 'id' => $warehouseOfficeId], ''];
+                    }
+                }
+            }
+            return [null, null, null, t('msg_ticket_place_invalid')];
+        }
+        return [null, null, null, ''];
+    }
+
+    /**
+     * التحقق من عدة أماكن مختارة (معامل وقاعات ومستودعات/مكاتب معاً)
+     * مقابل المتاح ضمن النطاق. يرجع
+     * [places, labIds, classroomIds, warehouseOfficeIds, error]
+     * — أي مكان غير موجود/خارج النطاق = خطأ. نوع المستودع/المكتب
+     * يؤخذ من الصف نفسه، لا من الطلب.
+     */
+    private function resolvePlaces(array $labIds, array $classroomIds, array $places, array $warehouseOfficeIds = []): array
     {
         $labIds = array_values(array_unique(array_filter(array_map('intval', $labIds), fn($v) => $v > 0)));
         $classroomIds = array_values(array_unique(array_filter(array_map('intval', $classroomIds), fn($v) => $v > 0)));
-        if (count($labIds) + count($classroomIds) > 200) {
-            return [[], $labIds, $classroomIds, t('msg_ticket_place_invalid')];
+        $warehouseOfficeIds = array_values(array_unique(array_filter(array_map('intval', $warehouseOfficeIds), fn($v) => $v > 0)));
+        if (count($labIds) + count($classroomIds) + count($warehouseOfficeIds) > 200) {
+            return [[], $labIds, $classroomIds, $warehouseOfficeIds, t('msg_ticket_place_invalid')];
         }
         $validLabs = array_map(fn($l) => (int)$l->id, $places['labs']);
         $validRooms = array_map(fn($r) => (int)$r->id, $places['classrooms']);
+        $woTypeById = [];
+        foreach (($places['warehouses_offices'] ?? []) as $place) {
+            $type = (string)($place->place_type ?? '');
+            if (in_array($type, ['warehouse', 'office'], true)) {
+                $woTypeById[(int)$place->id] = $type;
+            }
+        }
         foreach ($labIds as $id) {
-            if (!in_array($id, $validLabs, true)) return [[], $labIds, $classroomIds, t('msg_ticket_place_invalid')];
+            if (!in_array($id, $validLabs, true)) return [[], $labIds, $classroomIds, $warehouseOfficeIds, t('msg_ticket_place_invalid')];
         }
         foreach ($classroomIds as $id) {
-            if (!in_array($id, $validRooms, true)) return [[], $labIds, $classroomIds, t('msg_ticket_place_invalid')];
+            if (!in_array($id, $validRooms, true)) return [[], $labIds, $classroomIds, $warehouseOfficeIds, t('msg_ticket_place_invalid')];
+        }
+        foreach ($warehouseOfficeIds as $id) {
+            if (!isset($woTypeById[$id])) return [[], $labIds, $classroomIds, $warehouseOfficeIds, t('msg_ticket_place_invalid')];
         }
         $out = [];
         foreach ($labIds as $id) $out[] = ['type' => 'lab', 'id' => $id];
         foreach ($classroomIds as $id) $out[] = ['type' => 'classroom', 'id' => $id];
-        return [$out, $labIds, $classroomIds, ''];
+        foreach ($warehouseOfficeIds as $id) $out[] = ['type' => $woTypeById[$id], 'id' => $id];
+        return [$out, $labIds, $classroomIds, $warehouseOfficeIds, ''];
     }
 
     /** من يقدر يعلّم مكاناً كمنجز/قيد الانتظار (بعد التأكد من رؤية التذكرة) */
@@ -1229,7 +1279,8 @@ class TicketsController extends Controller
             'assigned_to' => (int)($_GET['assigned_to'] ?? 0),
             'lab_id'      => (int)($_GET['lab_id'] ?? 0),
             'classroom_id'=> (int)($_GET['classroom_id'] ?? 0),
-            'place_type'  => in_array(($_GET['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_GET['place_type'] : '',
+            'warehouse_office_id' => (int)($_GET['warehouse_office_id'] ?? 0),
+            'place_type'  => in_array(($_GET['place_type'] ?? ''), ['lab','classroom','warehouse','office','warehouses_offices','general'], true) ? (string)$_GET['place_type'] : '',
             'followup'    => (($_GET['followup'] ?? '') === '1') ? 1 : 0,
             'urgent'      => in_array(($_GET['urgent'] ?? ''), ['critical', 'overdue', 'unassigned'], true)
                 ? (string)$_GET['urgent'] : '',
@@ -1351,6 +1402,7 @@ class TicketsController extends Controller
         $this->view('tickets/index', [
             'labs'       => $places['labs'],
             'classrooms' => $places['classrooms'],
+            'warehouses_offices' => $places['warehouses_offices'] ?? [],
             'clear_draft'=> $clearDraft,
             'tickets'    => $tickets,
             'filters'    => $filters,
@@ -1440,6 +1492,7 @@ class TicketsController extends Controller
                     'users'                 => $this->getUsersForForm(),
                     'labs'                  => $places['labs'],
                     'classrooms'            => $places['classrooms'],
+                    'warehouses_offices'    => $places['warehouses_offices'] ?? [],
                     'team'                  => $this->firstDepartmentCode(),
                     'priority'              => 'Medium',
                     'asset_id'              => 0,
@@ -1449,6 +1502,7 @@ class TicketsController extends Controller
                     'places'                => [],
                     'selected_lab_ids'      => [],
                     'selected_classroom_ids'=> [],
+                    'selected_warehouse_office_ids' => [],
                     'subject'               => '',
                     'description'           => '',
                     'contact_info'          => '',
@@ -1487,12 +1541,13 @@ class TicketsController extends Controller
                 'requested_for_user_id' => $requestedFor,
                 'assigned_to'           => $assignedTo,
                 'asset_id'              => !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null,
-                'place_type'            => in_array(($_POST['place_type'] ?? ''), ['lab','classroom','general'], true) ? (string)$_POST['place_type'] : 'general',
+                'place_type'            => in_array(($_POST['place_type'] ?? ''), ['lab','classroom','warehouse','office','warehouses_offices','general'], true) ? (string)$_POST['place_type'] : 'general',
                 'lab_id'                => !empty($_POST['lab_id']) ? (int)$_POST['lab_id'] : null,
                 'classroom_id'          => !empty($_POST['classroom_id']) ? (int)$_POST['classroom_id'] : null,
                 'places'                => [],
                 'selected_lab_ids'      => [],
                 'selected_classroom_ids'=> [],
+                'selected_warehouse_office_ids' => [],
                 'team'                  => $this->sanitizeDepartmentForSection(
                     $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode()
                 ),
@@ -1514,9 +1569,12 @@ class TicketsController extends Controller
                 : (!empty($_POST['lab_id']) ? [(int)$_POST['lab_id']] : []);
             $postedRoomIds = is_array($_POST['classroom_ids'] ?? null) ? $_POST['classroom_ids']
                 : (!empty($_POST['classroom_id']) ? [(int)$_POST['classroom_id']] : []);
-            [$data['places'], $data['selected_lab_ids'], $data['selected_classroom_ids'], $data['place_err']] =
-                $this->resolvePlaces($postedLabIds, $postedRoomIds, $places);
-            // عمودا التوافق = أول معمل وأول قاعة
+            $postedWoIds = is_array($_POST['warehouse_office_ids'] ?? null) ? $_POST['warehouse_office_ids']
+                : (!empty($_POST['warehouse_office_id']) ? [(int)$_POST['warehouse_office_id']] : []);
+            [$data['places'], $data['selected_lab_ids'], $data['selected_classroom_ids'],
+             $data['selected_warehouse_office_ids'], $data['place_err']] =
+                $this->resolvePlaces($postedLabIds, $postedRoomIds, $places, $postedWoIds);
+            // عمودا التوافق = أول معمل وأول قاعة؛ المستودع/المكتب بلا عمود
             $data['lab_id'] = $data['selected_lab_ids'][0] ?? null;
             $data['classroom_id'] = $data['selected_classroom_ids'][0] ?? null;
             if ($data['places'] === [] && $data['place_err'] === '') {
@@ -1525,6 +1583,8 @@ class TicketsController extends Controller
                 $data['place_type'] = 'lab';
             } elseif ($data['selected_classroom_ids'] !== []) {
                 $data['place_type'] = 'classroom';
+            } elseif ($data['selected_warehouse_office_ids'] !== []) {
+                $data['place_type'] = 'warehouses_offices';
             }
             // قسم مخالف للمكان لا يُحفظ: مكانها معمل وقسمها قاعات (أو العكس)
             // يُصحَّح لقسم مكانها حتى تصل لمسؤول قسمها.
@@ -1532,6 +1592,7 @@ class TicketsController extends Controller
                 $placeSections = [];
                 if ($data['selected_lab_ids'] !== []) $placeSections[] = 'labs';
                 if ($data['selected_classroom_ids'] !== []) $placeSections[] = 'classrooms';
+                if ($data['selected_warehouse_office_ids'] !== []) $placeSections[] = 'warehouses_offices';
                 $data['team'] = departmentConsistentTicketTeam((string)$data['team'], $placeSections);
             }
             // أماكن مختارة = لا ربط أصل صامت باقٍ من تبويب «عام»
@@ -1611,6 +1672,7 @@ class TicketsController extends Controller
             $data['users']  = $this->getUsersForForm();
             $data['labs'] = $places['labs'];
             $data['classrooms'] = $places['classrooms'];
+            $data['warehouses_offices'] = $places['warehouses_offices'] ?? [];
             $data['start_step'] = $data['photo_err'] !== '' ? 3 : (($data['subject_err'] !== '' || $data['description_err'] !== '' || $data['contact_err'] !== '') ? 3 : 2);
             $data['prefilled'] = true;
             // إعادة تعبئة دقيقة لاختياري «فتح لصالح/إسناد» كما أُرسلا فعلاً
@@ -1622,19 +1684,23 @@ class TicketsController extends Controller
             return;
         }
 
-        // GET — تعبئة مسبقة من معمل/قاعة تفتح المعالج عند الخطوة المناسبة
+        // GET — تعبئة مسبقة من معمل/قاعة/مستودع/مكتب تفتح المعالج عند الخطوة المناسبة
         $places = $this->getPlacesForForm();
         $labId = (int)($_GET['lab_id'] ?? 0);
         $classroomId = (int)($_GET['classroom_id'] ?? 0);
-        $placeType = $labId > 0 ? 'lab' : ($classroomId > 0 ? 'classroom' : 'general');
-        [$labId, $classroomId, $placeErr] = $this->resolvePlace($placeType, $labId, $classroomId, $places);
-        if (!$labId && !$classroomId) $placeType = 'general';
+        $warehouseOfficeId = (int)($_GET['warehouse_office_id'] ?? $_GET['place_id'] ?? 0);
+        $placeType = $labId > 0 ? 'lab' : ($classroomId > 0 ? 'classroom'
+            : ($warehouseOfficeId > 0 ? 'warehouses_offices' : 'general'));
+        [$labId, $classroomId, $woPlace, $placeErr] = $this->resolvePlace(
+            $placeType, $labId, $classroomId, $places, $warehouseOfficeId);
+        if (!$labId && !$classroomId && !$woPlace) $placeType = 'general';
         $subject = mb_substr(trim((string)($_GET['subject'] ?? '')), 0, 190);
         $this->view('tickets/add', [
             'assets'                => $this->getAssetsForCurrentUser(),
             'users'                 => $this->getUsersForForm(),
             'labs'                  => $places['labs'],
             'classrooms'            => $places['classrooms'],
+            'warehouses_offices'    => $places['warehouses_offices'] ?? [],
             'team'                  => $this->firstDepartmentCode(),
             'priority'              => in_array(($_GET['priority'] ?? ''), ['Low','Medium','High','Critical'], true) ? (string)$_GET['priority'] : 'Medium',
             // تعبئة مسبقة بأصل خارج النطاق/غير موجود تُتجاهل بصمت
@@ -1646,6 +1712,7 @@ class TicketsController extends Controller
             'places'                => [],
             'selected_lab_ids'      => $labId ? [(int)$labId] : [],
             'selected_classroom_ids'=> $classroomId ? [(int)$classroomId] : [],
+            'selected_warehouse_office_ids' => $woPlace ? [(int)$woPlace['id']] : [],
             'subject'               => $subject,
             'description'           => mb_substr(trim((string)($_GET['description'] ?? '')), 0, 2000),
             'contact_info'          => '',
@@ -1656,8 +1723,8 @@ class TicketsController extends Controller
             'contact_err'           => '',
             'place_err'             => $placeErr,
             'photo_err'             => '',
-            'start_step'            => ($labId || $classroomId) ? ($subject !== '' ? 3 : 2) : 1,
-            'prefilled'             => (bool)($labId || $classroomId || $subject !== ''),
+            'start_step'            => ($labId || $classroomId || $woPlace) ? ($subject !== '' ? 3 : 2) : 1,
+            'prefilled'             => (bool)($labId || $classroomId || $woPlace || $subject !== ''),
             'upload_limits'         => $this->ticketUploadLimits(),
         ]);
     }
@@ -1825,7 +1892,8 @@ class TicketsController extends Controller
                 'label' => (string)($place->label ?? ''),
                 'type'  => (string)($place->place_type ?? ''),
                 'done'  => (($place->status ?? '') === 'done'),
-                'url'   => url((($place->place_type ?? '') === 'lab' ? 'labs/show' : 'classrooms/show'),
+                'url'   => url((($place->place_type ?? '') === 'lab' ? 'labs/show'
+                    : (in_array(($place->place_type ?? ''), ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show')),
                     ['id' => (int)($place->place_id ?? 0)]),
             ];
         }
@@ -2120,6 +2188,15 @@ class TicketsController extends Controller
             $postedAssignee = $postedAssigneeRaw === '' ? null : (int)$postedAssigneeRaw;
             if ($postedAssignee === 0) $postedAssignee = null;
             if ($postedAssignee !== null && $postedAssignee > 0) {
+                // أماكن المستودع/المكتب بجدول الربط بس، فلازم تنجاب قبل
+                // حكم القسم حتى لو المنفذ مدير مو مسؤول قسم
+                if (empty($ticket->places) && method_exists($this->ticketModel, 'getPlacesForTicket')) {
+                    try {
+                        $ticket->places = $this->ticketModel->getPlacesForTicket($ticketId);
+                    } catch (Throwable $e) {
+                        $ticket->places = [];
+                    }
+                }
                 $ticketSections = function_exists('departmentTicketSections')
                     ? departmentTicketSections($ticket) : [];
                 if (!$this->assigneeCanAccessSections($postedAssignee, $ticketSections)) {
@@ -2575,7 +2652,7 @@ class TicketsController extends Controller
         }
 
         $ticketId = (int)($_POST['ticket_id'] ?? 0);
-        $placeType = in_array(($_POST['place_type'] ?? ''), ['lab', 'classroom'], true) ? (string)$_POST['place_type'] : '';
+        $placeType = in_array(($_POST['place_type'] ?? ''), ['lab', 'classroom', 'warehouse', 'office'], true) ? (string)$_POST['place_type'] : '';
         $placeId = (int)($_POST['place_id'] ?? 0);
         $status = (($_POST['status'] ?? '') === 'done') ? 'done' : 'pending';
 
@@ -2649,13 +2726,16 @@ class TicketsController extends Controller
 
         $postedLabIds = is_array($_POST['lab_ids'] ?? null) ? $_POST['lab_ids'] : [];
         $postedRoomIds = is_array($_POST['classroom_ids'] ?? null) ? $_POST['classroom_ids'] : [];
+        $postedWoIds = is_array($_POST['warehouse_office_ids'] ?? null) ? $_POST['warehouse_office_ids'] : [];
         // أماكن خارج النطاق تُتجاهل بصمت هنا (التحذير لا يسرّب ولا يمنع)
         $available = $this->getPlacesForForm();
         $validLabs = array_map(fn($l) => (int)$l->id, $available['labs']);
         $validRooms = array_map(fn($r) => (int)$r->id, $available['classrooms']);
+        $validWo = array_map(fn($r) => (int)$r->id, $available['warehouses_offices'] ?? []);
         $postedLabIds = array_values(array_intersect(array_map('intval', $postedLabIds), $validLabs));
         $postedRoomIds = array_values(array_intersect(array_map('intval', $postedRoomIds), $validRooms));
-        [$places] = $this->resolvePlaces($postedLabIds, $postedRoomIds, $available);
+        $postedWoIds = array_values(array_intersect(array_map('intval', $postedWoIds), $validWo));
+        [$places] = $this->resolvePlaces($postedLabIds, $postedRoomIds, $available, $postedWoIds);
         if ($places === []) {
             echo json_encode(['ok' => true, 'duplicates' => []]);
             exit;

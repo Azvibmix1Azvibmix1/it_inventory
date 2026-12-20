@@ -198,6 +198,7 @@ class AssetsController extends Controller
       'spec_assets'     => $specAssets,
       'can_labs'        => !function_exists('can') || can('labs.view'),
       'can_classrooms'  => !function_exists('can') || can('classrooms.view'),
+      'can_places'      => !function_exists('can') || can('warehouses_offices.view'),
       'can_assets'      => !function_exists('can') || can('assets.view'),
       'shared_q'        => $q,
     ];
@@ -1073,7 +1074,7 @@ class AssetsController extends Controller
       $v = isset($src[$k]) && is_scalar($src[$k]) ? trim((string)$src[$k]) : '';
       if ($v !== '') $params[$k] = mb_substr($v, 0, 190);
     }
-    if (isset($params['cusage']) && !in_array($params['cusage'], ['labs', 'assets', 'classrooms', 'unused'], true)) {
+    if (isset($params['cusage']) && !in_array($params['cusage'], ['labs', 'assets', 'classrooms', 'places', 'unused'], true)) {
       unset($params['cusage']);
     }
     if (isset($params['ctier']) && !in_array($params['ctier'], ['modern', 'mid', 'old', 'unknown'], true)) {
@@ -1302,9 +1303,11 @@ class AssetsController extends Controller
       if ($usage === 'labs' && (int)($sp->devices_count ?? 0) <= 0) return false;
       if ($usage === 'assets' && (int)($sp->assets_count ?? 0) <= 0) return false;
       if ($usage === 'classrooms' && (int)($sp->classroom_devices ?? 0) <= 0) return false;
+      if ($usage === 'places' && (int)($sp->place_devices ?? 0) <= 0) return false;
       if ($usage === 'unused' && ((int)($sp->devices_count ?? 0) > 0
           || (int)($sp->assets_count ?? 0) > 0
-          || (int)($sp->classroom_devices ?? 0) > 0)) return false;
+          || (int)($sp->classroom_devices ?? 0) > 0
+          || (int)($sp->place_devices ?? 0) > 0)) return false;
       return true;
     }));
     return $this->sortSpecs($filtered, (string)($f['sort'] ?? 'name'));
@@ -1326,7 +1329,7 @@ class AssetsController extends Controller
           ? ($model->tierFor($sp)['score'] ?? -1) : -1,
         // نفس مجموع «أين يستخدم؟» المعروض: معامل + أصول + قاعات
         'usage' => (int)($sp->devices_count ?? 0) + (int)($sp->assets_count ?? 0)
-          + (int)($sp->classroom_devices ?? 0),
+          + (int)($sp->classroom_devices ?? 0) + (int)($sp->place_devices ?? 0),
         'ram'   => $this->ramSizeGb((string)($sp->ram ?? '')),
         default => 0,
       };
@@ -1433,6 +1436,7 @@ class AssetsController extends Controller
       'lab_locs' => $labLocs,
       'lab_loc_set' => is_array($labLocs) ? array_flip(array_map('intval', $labLocs)) : null,
       'can_classrooms' => !function_exists('can') || can('classrooms.view'),
+      'can_places' => !function_exists('can') || can('warehouses_offices.view'),
       'can_assets' => !function_exists('can') || can('assets.view'),
       'asset_locs' => $assetLocs,
       'asset_loc_set' => is_array($assetLocs) ? array_flip(array_map('intval', $assetLocs)) : null,
@@ -1573,20 +1577,23 @@ class AssetsController extends Controller
       if ($sid <= 0) continue;
       $labsDevices = max(0, (int)($sp->devices_count ?? 0));
       $roomDevices = max(0, (int)($sp->classroom_devices ?? 0));
+      $placeDevices = max(0, (int)($sp->place_devices ?? 0));
       $assetsCount = max(0, (int)($sp->assets_count ?? 0));
       $bySpec[$sid] = [
         'spec' => $sp,
         'totals' => [
           'labs' => $labsDevices,
           'classrooms' => $roomDevices,
+          'places' => $placeDevices,
           'assets' => $assetsCount,
-          'total' => $labsDevices + $roomDevices + $assetsCount,
+          'total' => $labsDevices + $roomDevices + $placeDevices + $assetsCount,
           'labs_places' => max(0, (int)($sp->labs_count ?? 0)),
           'rooms_places' => max(0, (int)($sp->classrooms_count ?? 0)),
+          'places_places' => max(0, (int)($sp->places_count ?? 0)),
           'groups' => max(0, (int)($sp->groups_count ?? 0)),
         ],
         'campuses' => [],
-        'visible' => ['labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0],
+        'visible' => ['labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0, 'total' => 0],
         'alerts' => [],
         'alert_kinds' => [],
         'override_assets' => [],
@@ -1604,9 +1611,9 @@ class AssetsController extends Controller
       if (!isset($dist['campuses'][$key])) {
         $dist['campuses'][$key] = [
           'key' => $key, 'name' => trim($campus),
-          'labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0,
-          'labs_places' => [], 'rooms_places' => [], 'assets_places' => 0,
-          'lab_place_ids' => [], 'room_place_ids' => [],
+          'labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0, 'total' => 0,
+          'labs_places' => [], 'rooms_places' => [], 'places_places' => [], 'assets_places' => 0,
+          'lab_place_ids' => [], 'room_place_ids' => [], 'place_place_ids' => [],
           'lab_rows' => [], 'room_rows' => [], 'asset_rows' => [],
         ];
       }
@@ -1652,29 +1659,38 @@ class AssetsController extends Controller
         $campus = $this->distributionCampusOfLocation((int)($r->location_id ?? 0), $locById);
       }
       $key = $campusEntry($bySpec[$sid], $campus);
-      $bySpec[$sid]['campuses'][$key]['classrooms'] += $qty;
+      $isPlace = in_array((string)($r->place_type ?? 'classroom'), ['warehouse', 'office'], true);
+      $bucket = $isPlace ? 'places' : 'classrooms';
+      $bySpec[$sid]['campuses'][$key][$bucket] += $qty;
       $bySpec[$sid]['campuses'][$key]['total'] += $qty;
       $roomId = (int)($r->classroom_id ?? 0);
-      $bySpec[$sid]['campuses'][$key]['rooms_places'][$roomId] = true;
-      $bySpec[$sid]['campuses'][$key]['room_place_ids'][$roomId] = true;
+      if ($isPlace) {
+        $bySpec[$sid]['campuses'][$key]['places_places'][$roomId] = true;
+        $bySpec[$sid]['campuses'][$key]['place_place_ids'][$roomId] = true;
+      } else {
+        $bySpec[$sid]['campuses'][$key]['rooms_places'][$roomId] = true;
+        $bySpec[$sid]['campuses'][$key]['room_place_ids'][$roomId] = true;
+      }
       if ($campus === '') $bySpec[$sid]['no_location'] += $qty;
-      $roomVisible = !empty($scope['can_classrooms']) && $this->distributionRoomVisible($r, $scope);
+      $roomVisible = !empty($scope[$isPlace ? 'can_places' : 'can_classrooms'])
+        && $this->distributionRoomVisible($r, $scope);
       // صف السيريال يدخل حساب التكرار دائماً (حتى لو التفاصيل خارج
       // صلاحية المستخدم) حتى ما يتغير الخصم حسب المستخدم. الكمية
       // صفر ما تمثل جهازاً فما تدخل ولا تخفي جهازاً حقيقياً.
       if ($qty > 0) {
         $bySpec[$sid]['serial_rows'][] = [
-          'kind' => 'classroom', 'campus_key' => $key, 'campus' => $campus, 'place_id' => $roomId,
+          'kind' => $isPlace ? 'place' : 'classroom', 'campus_key' => $key, 'campus' => $campus, 'place_id' => $roomId,
           'spec_id' => $sid, 'serial' => trim((string)($r->serial ?? '')),
           'label' => (string)($r->room_name ?? ''), 'visible' => $roomVisible,
           'asset_id' => 0, 'item_id' => (int)($r->item_id ?? 0), 'quantity' => $qty,
         ];
       }
       if (!$roomVisible) continue;
-      $bySpec[$sid]['visible']['classrooms'] += $qty;
+      $bySpec[$sid]['visible'][$bucket] += $qty;
       if (!isset($bySpec[$sid]['campuses'][$key]['room_rows'][$roomId])) {
         $bySpec[$sid]['campuses'][$key]['room_rows'][$roomId] = [
           'id' => $roomId,
+          'place_type' => (string)($r->place_type ?? 'classroom'),
           'name' => (string)($r->room_name ?? ''),
           'building' => trim((string)($r->building ?? '')),
           'devices' => 0,
@@ -1763,7 +1779,8 @@ class AssetsController extends Controller
       foreach ($dedup['extras'] as $extra) {
         $key = (string)($extra['campus_key'] ?? '');
         if (!isset($distDedup['campuses'][$key])) continue;
-        $kind = $extra['kind'] === 'classroom' ? 'classrooms' : 'assets';
+        $kind = $extra['kind'] === 'classroom' ? 'classrooms'
+          : ($extra['kind'] === 'place' ? 'places' : 'assets');
         $distDedup['campuses'][$key][$kind] =
           max(0, (int)$distDedup['campuses'][$key][$kind] - 1);
         $distDedup['campuses'][$key]['total'] =
@@ -1771,7 +1788,7 @@ class AssetsController extends Controller
         if (!empty($extra['visible'])) {
           $distDedup['visible'][$kind] = max(0, (int)$distDedup['visible'][$kind] - 1);
         }
-        if ($extra['kind'] === 'classroom') {
+        if (in_array($extra['kind'], ['classroom', 'place'], true)) {
           $roomId = (int)($extra['place_id'] ?? 0);
           if (isset($distDedup['campuses'][$key]['room_rows'][$roomId])) {
             $distDedup['campuses'][$key]['room_rows'][$roomId]['devices'] =
@@ -1797,8 +1814,8 @@ class AssetsController extends Controller
 
     $overview = [
       'types' => count($bySpec), 'total' => 0,
-      'labs' => 0, 'classrooms' => 0, 'assets' => 0,
-      'labs_places' => [], 'rooms_places' => [],
+      'labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0,
+      'labs_places' => [], 'rooms_places' => [], 'places_places' => [],
       'campuses' => [],
       'alert_counts' => ['concentration' => 0, 'noloc' => 0, 'override' => 0, 'unused' => 0],
       'duplicate_deduct' => 0,
@@ -1811,6 +1828,7 @@ class AssetsController extends Controller
       foreach ($campuses as &$c) {
         $c['labs_places'] = count($c['labs_places']);
         $c['rooms_places'] = count($c['rooms_places']);
+        $c['places_places'] = count($c['places_places'] ?? []);
         $c['room_rows'] = array_values($c['room_rows']);
         $c['share'] = $total > 0 ? (int)round($c['total'] * 100 / $total) : 0;
       }
@@ -1824,14 +1842,17 @@ class AssetsController extends Controller
       $dist['campuses'] = $campuses;
 
       $dist['visible']['total'] = $dist['visible']['labs']
-        + $dist['visible']['classrooms'] + $dist['visible']['assets'];
+        + $dist['visible']['classrooms'] + ($dist['visible']['places'] ?? 0)
+        + $dist['visible']['assets'];
       $dist['hidden'] = [
         'labs' => max(0, $dist['totals']['labs'] - $dist['visible']['labs']),
         'classrooms' => max(0, $dist['totals']['classrooms'] - $dist['visible']['classrooms']),
+        'places' => max(0, ($dist['totals']['places'] ?? 0) - ($dist['visible']['places'] ?? 0)),
         'assets' => max(0, $dist['totals']['assets'] - $dist['visible']['assets']),
       ];
       $dist['hidden']['total'] = $dist['hidden']['labs']
-        + $dist['hidden']['classrooms'] + $dist['hidden']['assets'];
+        + $dist['hidden']['classrooms'] + $dist['hidden']['places']
+        + $dist['hidden']['assets'];
 
       // أعلى مقر (غير فارغ) لتنبيه التركز
       foreach ($campuses as $c) {
@@ -1873,22 +1894,25 @@ class AssetsController extends Controller
       $overview['duplicate_deduct'] += (int)($dist['duplicate_deduct'] ?? 0);
       $overview['labs'] += $dist['totals']['labs'];
       $overview['classrooms'] += $dist['totals']['classrooms'];
+      $overview['places'] += $dist['totals']['places'] ?? 0;
       $overview['assets'] += $dist['totals']['assets'];
       foreach ($campuses as $c) {
         $key = $c['key'];
         if (!isset($overview['campuses'][$key])) {
           $overview['campuses'][$key] = [
             'key' => $key, 'name' => $c['name'],
-            'labs' => 0, 'classrooms' => 0, 'assets' => 0, 'total' => 0,
-            'labs_places' => 0, 'rooms_places' => 0, 'types' => 0,
+            'labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0, 'total' => 0,
+            'labs_places' => 0, 'rooms_places' => 0, 'places_places' => 0, 'types' => 0,
           ];
         }
         $overview['campuses'][$key]['labs'] += $c['labs'];
         $overview['campuses'][$key]['classrooms'] += $c['classrooms'];
+        $overview['campuses'][$key]['places'] += $c['places'] ?? 0;
         $overview['campuses'][$key]['assets'] += $c['assets'];
         $overview['campuses'][$key]['total'] += $c['total'];
         $overview['campuses'][$key]['labs_places'] += $c['labs_places'];
         $overview['campuses'][$key]['rooms_places'] += $c['rooms_places'];
+        $overview['campuses'][$key]['places_places'] += $c['places_places'] ?? 0;
         if ($c['total'] > 0) $overview['campuses'][$key]['types']++;
       }
     }
@@ -1902,11 +1926,16 @@ class AssetsController extends Controller
     }
     foreach ((array)$rows['classrooms'] as $r) {
       if (isset($bySpec[(int)($r->spec_id ?? 0)])) {
-        $overview['rooms_places'][(int)($r->classroom_id ?? 0)] = true;
+        if (in_array((string)($r->place_type ?? ''), ['warehouse', 'office'], true)) {
+          $overview['places_places'][(int)($r->classroom_id ?? 0)] = true;
+        } else {
+          $overview['rooms_places'][(int)($r->classroom_id ?? 0)] = true;
+        }
       }
     }
     $overview['labs_places'] = count($overview['labs_places']);
     $overview['rooms_places'] = count($overview['rooms_places']);
+    $overview['places_places'] = count($overview['places_places']);
 
     $ovCampuses = array_values($overview['campuses']);
     foreach ($ovCampuses as &$c) {
@@ -1962,6 +1991,7 @@ class AssetsController extends Controller
       'dist' => $dist,
       'can_labs' => !function_exists('can') || can('labs.view'),
       'can_classrooms' => !function_exists('can') || can('classrooms.view'),
+      'can_places' => !function_exists('can') || can('warehouses_offices.view'),
       'can_assets' => !function_exists('can') || can('assets.view'),
       'can_export' => !function_exists('can') || can('reports.export'),
       'compat_parts' => $this->compatPartsForSpec($id),
@@ -2035,6 +2065,7 @@ class AssetsController extends Controller
         'name' => (string)($sp->name ?? ''),
         'total' => max(0, (int)($sp->devices_count ?? 0))
           + max(0, (int)($sp->classroom_devices ?? 0))
+          + max(0, (int)($sp->place_devices ?? 0))
           + max(0, (int)($sp->assets_count ?? 0)),
       ];
     }
@@ -2047,6 +2078,7 @@ class AssetsController extends Controller
       'open_campus' => $openCampus,
       'can_labs' => !function_exists('can') || can('labs.view'),
       'can_classrooms' => !function_exists('can') || can('classrooms.view'),
+      'can_places' => !function_exists('can') || can('warehouses_offices.view'),
       'can_assets' => !function_exists('can') || can('assets.view'),
     ]);
   }
@@ -2070,10 +2102,10 @@ class AssetsController extends Controller
       if (!isset($campuses[$key])) {
         $campuses[$key] = [
           'key' => $key, 'name' => trim($name),
-          'labs' => 0, 'classrooms' => 0, 'assets' => 0,
+          'labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0,
           'raw' => 0, 'deduct' => 0, 'old' => 0, 'old_deduct' => 0,
-          'types' => [], 'lab_places' => [], 'room_places' => [],
-          'lab_place_ids' => [], 'room_place_ids' => [],
+          'types' => [], 'lab_places' => [], 'room_places' => [], 'place_places' => [],
+          'lab_place_ids' => [], 'room_place_ids' => [], 'place_place_ids' => [],
           'asset_rows' => [], 'hidden' => 0,
         ];
       }
@@ -2112,6 +2144,7 @@ class AssetsController extends Controller
         $key = $campusRef((string)($c['name'] ?? ''));
         $campuses[$key]['labs'] += (int)$c['labs'];
         $campuses[$key]['classrooms'] += (int)$c['classrooms'];
+        $campuses[$key]['places'] += (int)($c['places'] ?? 0);
         $campuses[$key]['assets'] += (int)$c['assets'];
         $campuses[$key]['raw'] += (int)$c['total'];
         if ($isOld) $campuses[$key]['old'] += (int)$c['total'];
@@ -2122,6 +2155,9 @@ class AssetsController extends Controller
         foreach (array_keys((array)($c['room_place_ids'] ?? [])) as $placeId) {
           $campuses[$key]['room_place_ids'][(int)$placeId] = true;
         }
+        foreach (array_keys((array)($c['place_place_ids'] ?? [])) as $placeId) {
+          $campuses[$key]['place_place_ids'][(int)$placeId] = true;
+        }
 
         foreach (($c['lab_rows'] ?? []) as $lab) {
           $pid = $placeRef($campuses[$key]['lab_places'], (int)$lab['id'], (string)$lab['name']);
@@ -2130,11 +2166,14 @@ class AssetsController extends Controller
           $addType($campuses[$key]['lab_places'][$pid], $sid, (int)$lab['devices']);
         }
         foreach (($c['room_rows'] ?? []) as $room) {
-          $pid = $placeRef($campuses[$key]['room_places'], (int)$room['id'],
+          $roomType = (string)($room['place_type'] ?? 'classroom');
+          $listKey = in_array($roomType, ['warehouse', 'office'], true) ? 'place_places' : 'room_places';
+          $pid = $placeRef($campuses[$key][$listKey], (int)$room['id'],
             (string)$room['name'], (string)($room['building'] ?? ''));
-          $campuses[$key]['room_places'][$pid]['total'] += (int)$room['devices'];
-          if ($isOld) $campuses[$key]['room_places'][$pid]['old'] += (int)$room['devices'];
-          $addType($campuses[$key]['room_places'][$pid], $sid, (int)$room['devices']);
+          $campuses[$key][$listKey][$pid]['place_type'] = $roomType;
+          $campuses[$key][$listKey][$pid]['total'] += (int)$room['devices'];
+          if ($isOld) $campuses[$key][$listKey][$pid]['old'] += (int)$room['devices'];
+          $addType($campuses[$key][$listKey][$pid], $sid, (int)$room['devices']);
         }
         foreach (($c['asset_rows'] ?? []) as $asset) {
           $asset['spec_id'] = $sid;
@@ -2640,6 +2679,7 @@ class AssetsController extends Controller
     foreach ($specs as $sp) {
       $netTotal += max(0, (int)($sp->devices_count ?? 0))
         + max(0, (int)($sp->classroom_devices ?? 0))
+        + max(0, (int)($sp->place_devices ?? 0))
         + max(0, (int)($sp->assets_count ?? 0));
       $duplicateTotal += max(0, (int)($sp->duplicate_deduct ?? 0));
     }
@@ -2768,6 +2808,8 @@ class AssetsController extends Controller
       if ((int)($usage['groups'] ?? 0) > 0) {
         // النوع مشتق من مجموعات المعامل: حذفه يعيده الـbackfill فوراً
         flash('asset_msg', t('specs_delete_in_labs'), 'alert alert-warning');
+      } elseif ((int)($usage['place_devices'] ?? 0) > 0 || (int)($usage['places'] ?? 0) > 0) {
+        flash('asset_msg', t('specs_delete_in_places'), 'alert alert-warning');
       } elseif ((int)($usage['classroom_devices'] ?? 0) > 0 || (int)($usage['classrooms'] ?? 0) > 0) {
         // نوع مستخدم بعناصر قاعات: الحذف يضيّع الربط، فيُمنع مثل المعامل
         flash('asset_msg', t('specs_delete_in_classrooms'), 'alert alert-warning');

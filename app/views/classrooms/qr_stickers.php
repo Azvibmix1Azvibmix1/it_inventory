@@ -1,7 +1,11 @@
 <?php
 // ملصقات باركود أبواب القاعات للطباعة (QR يتولد محلياً بدون إنترنت)
 $rooms = $data['rooms'] ?? [];
+$isPlaces = ($data['mode'] ?? 'classrooms') === 'places';
+$base     = (string)($data['route_base'] ?? 'classrooms');
 $lang = function_exists('currentLang') ? currentLang() : 'ar';
+$firstQrUrl = '';
+foreach ($rooms as $room) { $firstQrUrl = (string)($room->qr_url ?? ''); break; }
 ?>
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars($lang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= $lang === 'en' ? 'ltr' : 'rtl' ?>">
@@ -27,20 +31,24 @@ $lang = function_exists('currentLang') ? currentLang() : 'ar';
 <body>
 <div class="toolbar">
   <button type="button" onclick="window.print()"><?= htmlspecialchars(t('classrooms_qr_print'), ENT_QUOTES, 'UTF-8') ?></button>
-  <div class="hint"><?= htmlspecialchars(t('classrooms_qr_hint'), ENT_QUOTES, 'UTF-8') ?></div>
+  <div class="hint"><?= htmlspecialchars(t($isPlaces ? 'places_qr_hint' : 'classrooms_qr_hint'), ENT_QUOTES, 'UTF-8') ?></div>
+  <?= localQrWarningHtml($firstQrUrl) ?>
 </div>
 <?php if (empty($rooms)): ?>
-  <p><?= htmlspecialchars(t('classrooms_qr_empty'), ENT_QUOTES, 'UTF-8') ?></p>
+  <p><?= htmlspecialchars(t($isPlaces ? 'places_qr_empty' : 'classrooms_qr_empty'), ENT_QUOTES, 'UTF-8') ?></p>
 <?php else: ?>
 <div class="grid">
   <?php foreach ($rooms as $room): ?>
     <div class="sticker">
       <div class="room"><?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?></div>
+      <?php if ($isPlaces): ?>
+        <div class="place"><?= htmlspecialchars(Classroom::placeTypeLabel((string)($room->place_type ?? 'classroom')), ENT_QUOTES, 'UTF-8') ?></div>
+      <?php endif; ?>
       <div class="place">
         <?= htmlspecialchars(trim((string)$room->building . ' · ' . (string)$room->campus, ' ·'), ENT_QUOTES, 'UTF-8') ?>
       </div>
       <div class="qr" data-qr-url="<?= htmlspecialchars((string)$room->qr_url, ENT_QUOTES, 'UTF-8') ?>"></div>
-      <div class="call"><?= htmlspecialchars(t('classrooms_qr_call'), ENT_QUOTES, 'UTF-8') ?></div>
+      <div class="call"><?= htmlspecialchars(t($isPlaces ? 'places_qr_call' : 'classrooms_qr_call'), ENT_QUOTES, 'UTF-8') ?></div>
       <div class="sub"><?= htmlspecialchars(t('classrooms_qr_sub'), ENT_QUOTES, 'UTF-8') ?></div>
     </div>
   <?php endforeach; ?>

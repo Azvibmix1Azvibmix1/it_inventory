@@ -371,3 +371,173 @@ if (!function_exists('rewriteLegacyUrlsInOutput')) {
         return $html;
     }
 }
+
+if (!function_exists('qrEncodedUrlIsLocalOrPrivate')) {
+    /**
+     * هل الرابط اللي داخل QR على عنوان محلي/خاص/داخلي ما يوصل له
+     * جوال برّا هالجهاز أو الشبكة؟ (localhost، 127.x، عناوين الشبكة
+     * الداخلية مثل 192.168.x و10.x، نطاقات .local/.internal، اسم
+     * جهاز بدون نطاق، أو رابط نسبي بدون عنوان أصلاً.)
+     *
+     * هذي للتحذير قبل الطباعة بس، ومو بديل عن securityIsLocalHost()
+     * حق قرارات الأمان (HTTPS وغيره) — ما توسّعها ولا تغيّرها.
+     */
+    function qrEncodedUrlIsLocalOrPrivate(?string $encodedUrl): bool
+    {
+        $encodedUrl = trim((string) $encodedUrl);
+        if ($encodedUrl === '') {
+            return false; // ما فيه QR أصلاً
+        }
+
+        $host = parse_url($encodedUrl, PHP_URL_HOST);
+        if (!is_string($host) || trim($host) === '') {
+            // رابط نسبي داخل QR ما يفتح من كاميرا الجوال كرابط موقع
+            return true;
+        }
+        $host = rtrim(strtolower(trim($host, '[]')), '.');
+        if ($host === '') {
+            return true;
+        }
+
+        // فحص عنوان IPv4 كرقم 32 بت (يشمل الصيغ المختصرة مثل 127.1)
+        $isPrivateIpv4 = static function (int $ip): bool {
+            $a = ($ip >> 24) & 0xff;
+            $b = ($ip >> 16) & 0xff;
+            return $a === 0                              // 0.0.0.0/8
+                || $a === 10                             // 10.0.0.0/8
+                || $a === 127                            // 127.0.0.0/8
+                || ($a === 100 && $b >= 64 && $b <= 127) // 100.64.0.0/10
+                || ($a === 169 && $b === 254)            // 169.254.0.0/16
+                || ($a === 172 && $b >= 16 && $b <= 31)  // 172.16.0.0/12
+                || ($a === 192 && $b === 168)            // 192.168.0.0/16
+                || ($a === 198 && ($b === 18 || $b === 19)) // 198.18.0.0/15
+                || $a >= 240;                            // محجوز/بث
+        };
+
+        // IPv6: ::1 و:: والعناوين المحلية/الخاصة، والمدمج فيه IPv4
+        if (str_contains($host, ':')) {
+            // AF_INET6 من إضافة sockets ومو مضمونة على XAMPP،
+            // فبدونها نفحص الصيغة النصية بدل ما نطيح بخطأ
+            $packed = defined('AF_INET6') ? @inet_pton(AF_INET6, $host) : false;
+            if ($packed === false || strlen($packed) !== 16) {
+                if (preg_match('/^[0-9a-f:.]+$/', $host) !== 1) {
+                    return true; // عنوان مو مفهوم = مو عنوان استضافة عام
+                }
+                if (in_array($host, ['::', '::1'], true)
+                    || preg_match('/^f[cd][0-9a-f]{0,2}:/', $host) === 1
+                    || preg_match('/^fe[89ab][0-9a-f]:/', $host) === 1
+                    || preg_match('/^2001:0?db8:/', $host) === 1) {
+                    return true;
+                }
+                if (preg_match('/^::(?:ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/', $host, $m) === 1) {
+                    return $isPrivateIpv4(((int) $m[1] << 24) | ((int) $m[2] << 16)
+                        | ((int) $m[3] << 8) | (int) $m[4]);
+                }
+                if (preg_match('/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/', $host, $m) === 1) {
+                    return $isPrivateIpv4(((int) hexdec($m[1]) << 16) | (int) hexdec($m[2]));
+                }
+                return false;
+            }
+            $bytes = array_values(unpack('C16', $packed) ?: []);
+            $headZero = static fn(int $n): bool => array_slice($bytes, 0, $n) === array_fill(0, $n, 0);
+            if ($headZero(15) && $bytes[15] <= 1) {
+                return true; // :: و ::1
+            }
+            if (($bytes[0] & 0xfe) === 0xfc) {
+                return true; // fc00::/7 عناوين خاصة
+            }
+            if ($bytes[0] === 0xfe && ($bytes[1] & 0xc0) === 0x80) {
+                return true; // fe80::/10 رابط محلي
+            }
+            if ($bytes[0] === 0x20 && $bytes[1] === 0x01 && $bytes[2] === 0x0d && $bytes[3] === 0xb8) {
+                return true; // 2001:db8::/32 توثيق/محجوز
+            }
+            if ($headZero(10) && $bytes[10] === 0xff && $bytes[11] === 0xff) {
+                $v4 = ($bytes[12] << 24) | ($bytes[13] << 16) | ($bytes[14] << 8) | $bytes[15];
+                return $isPrivateIpv4($v4); // ::ffff:192.168.x.x
+            }
+            if ($headZero(12)) {
+                $v4 = ($bytes[12] << 24) | ($bytes[13] << 16) | ($bytes[14] << 8) | $bytes[15];
+                return $isPrivateIpv4($v4); // ::192.168.x.x
+            }
+            return false;
+        }
+
+        // IPv4 بصيغه: 192.168.1.5 أو 127.1 أو رقم واحد أو hex
+        if (preg_match('/^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$/', $host) === 1) {
+            $parts = array_map(
+                static fn(string $p): int => str_starts_with($p, '0x')
+                    ? (int) hexdec($p)
+                    : (preg_match('/^0[0-7]+$/', $p) === 1 ? (int) octdec($p) : (int) $p),
+                explode('.', $host)
+            );
+            $count = count($parts);
+            $lastMax = [1 => 0xffffffff, 2 => 0xffffff, 3 => 0xffff, 4 => 0xff][$count];
+            foreach ($parts as $i => $part) {
+                if ($part > ($i === $count - 1 ? $lastMax : 0xff)) {
+                    return true; // رقم مو عنوان عام صالح
+                }
+            }
+            $ip = $parts[$count - 1];
+            for ($i = 0; $i < $count - 1; $i++) {
+                $ip |= $parts[$i] << (24 - 8 * $i);
+            }
+            return $isPrivateIpv4($ip);
+        }
+
+        if ($host === 'localhost' || str_ends_with($host, '.localhost')) {
+            return true;
+        }
+        foreach (['.local', '.localdomain', '.internal', '.intranet', '.lan',
+                  '.home.arpa', '.home', '.corp', '.mail', '.test', '.example', '.invalid', '.arpa'] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                return true;
+            }
+        }
+        // اسم جهاز/شبكة داخلية بدون نطاق عام: xampp-pc، intranet
+        return !str_contains($host, '.');
+    }
+}
+
+if (!function_exists('localQrWarningHtml')) {
+    /**
+     * تحذير شاشة بس (ما ينطبع أبداً) يظهر فقط لو رابط الـ QR الفعلي
+     * محلي/خاص/داخلي، ويقول اطبع من الاستضافة. بدون رابط ($encodedUrl
+     * = null) يفحص عنوان الموقع الأساسي، ورابط فاضي = ما فيه QR فلا
+     * تحذير. على الاستضافة العامة يرجع نصاً فاضياً.
+     */
+    function localQrWarningHtml(?string $encodedUrl = null, string $extraClass = ''): string
+    {
+        $encodedUrl = $encodedUrl === null ? siteBaseUrl() : trim($encodedUrl);
+        if ($encodedUrl === '' || !qrEncodedUrlIsLocalOrPrivate($encodedUrl)) {
+            return '';
+        }
+
+        $host = parse_url($encodedUrl, PHP_URL_HOST);
+        $host = is_string($host) && trim($host) !== '' ? trim($host, '[]') : $encodedUrl;
+
+        $title = function_exists('t') ? t('qr_local_warning_title') : '';
+        if ($title === '' || $title === 'qr_local_warning_title') {
+            $title = 'انتبه: هالـ QR رابطه محلي';
+        }
+        $body = function_exists('t') ? t('qr_local_warning_body', ['host' => $host]) : '';
+        if ($body === '' || $body === 'qr_local_warning_body') {
+            $body = 'الرابط اللي داخل الباركود على عنوان محلي أو داخلي ({host})، '
+                . 'فما بيفتح من جوال برّا هالجهاز أو الشبكة. لا تطبع أو تلصق هالنسخة؛ '
+                . 'افتح الموقع من الاستضافة واطبع الـ QR من هناك.';
+            $body = str_replace('{host}', $host, $body);
+        }
+
+        $extraClass = trim((string) preg_replace('/[^A-Za-z0-9 _-]/', '', $extraClass));
+        $class = 'local-qr-warning no-print d-print-none' . ($extraClass !== '' ? ' ' . $extraClass : '');
+
+        return '<style>@media print{.local-qr-warning{display:none!important}}</style>'
+            . '<div class="' . htmlspecialchars($class, ENT_QUOTES, 'UTF-8') . '" role="alert"'
+            . ' style="background:#fff3cd;border:1.5px solid #d9a400;color:#664d03;'
+            . 'border-radius:10px;padding:10px 14px;margin:12px 0;line-height:1.7;'
+            . 'font-size:14px;text-align:start">'
+            . '<strong>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</strong> '
+            . htmlspecialchars($body, ENT_QUOTES, 'UTF-8')
+            . '</div>';
+    }
+}

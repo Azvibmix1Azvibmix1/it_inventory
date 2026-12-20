@@ -7,11 +7,12 @@ $stats         = $data['stats'] ?? ['tours' => 0, 'in_progress' => 0, 'completed
 $filters       = $data['filters'] ?? [];
 $supervisors   = $data['supervisors'] ?? [];
 $filterCampuses = $data['filter_campuses'] ?? [];
-$startOptions  = $data['start_options'] ?? ['classroom' => [], 'lab' => [], 'both' => []];
+$startOptions  = $data['start_options'] ?? ['classroom' => [], 'lab' => [], 'both' => [], 'warehouses_offices' => []];
 $canStartLab       = !empty($data['can_start_lab']);
 $canStartClassroom = !empty($data['can_start_classroom']);
-$canStart = $canStartLab || $canStartClassroom;
-$initialStartType = $canStartClassroom ? 'classroom' : 'lab';
+$canStartWo        = !empty($data['can_start_warehouses_offices']);
+$canStart = $canStartLab || $canStartClassroom || $canStartWo;
+$initialStartType = $canStartClassroom ? 'classroom' : ($canStartLab ? 'lab' : 'warehouses_offices');
 $initialCampuses = array_keys($startOptions[$initialStartType] ?? []);
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 ?>
@@ -73,6 +74,9 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
             <?php endif; ?>
             <?php if ($canStartClassroom && $canStartLab): ?>
               <option value="both"><?= t('inspections_type_both') ?></option>
+            <?php endif; ?>
+            <?php if ($canStartWo): ?>
+              <option value="warehouses_offices"><?= t('inspections_type_warehouses_offices') ?></option>
             <?php endif; ?>
           </select>
         </div>
@@ -224,7 +228,7 @@ $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
           <label class="form-label fw-bold" for="f-type"><?= t('inspections_type') ?></label>
           <select class="form-select" id="f-type" name="place_type">
             <option value=""><?= t('inspections_all_types') ?></option>
-            <?php foreach (['classroom', 'lab', 'both'] as $type): ?>
+            <?php foreach (['classroom', 'lab', 'both', 'warehouses_offices'] as $type): ?>
               <option value="<?= $type ?>" <?= ($filters['place_type'] ?? '') === $type ? 'selected' : '' ?>>
                 <?= t('inspections_type_' . $type) ?>
               </option>

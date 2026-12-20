@@ -3,9 +3,13 @@
 <?php
 $room      = $data['room'];
 $items     = $data['items'] ?? [];
-$canCreate = function_exists('can') ? can('classrooms.create') : false;
-$canEdit   = function_exists('can') ? can('classrooms.edit') : false;
-$canDelete = function_exists('can') ? can('classrooms.delete') : false;
+$isPlaces  = ($data['mode'] ?? 'classrooms') === 'places';
+$base      = (string)($data['route_base'] ?? 'classrooms');
+$permModule = (string)($data['perm_module'] ?? 'classrooms');
+$placeType = Classroom::normalizePlaceType((string)($room->place_type ?? 'classroom'));
+$canCreate = function_exists('can') ? can($permModule . '.create') : false;
+$canEdit   = function_exists('can') ? can($permModule . '.edit') : false;
+$canDelete = function_exists('can') ? can($permModule . '.delete') : false;
 $canTicket = function_exists('can') ? can('tickets.create') : false;
 $statusBadge = [
     'working'           => 'bg-success-subtle text-success',
@@ -25,12 +29,18 @@ $placeParts = array_filter([
 <div class="page-wrap">
   <div class="page-head">
     <div>
-      <h1 class="page-title"><i class="bi bi-door-open text-primary"></i>
-        <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?></h1>
+      <h1 class="page-title"><i class="bi <?= Classroom::placeTypeIcon($placeType) ?> text-primary"></i>
+        <?= htmlspecialchars((string)$room->name, ENT_QUOTES, 'UTF-8') ?>
+        <?php if ($isPlaces): ?>
+          <span class="badgex <?= $placeType === 'warehouse' ? 'warn' : 'info' ?> align-middle">
+            <i class="bi <?= Classroom::placeTypeIcon($placeType) ?>"></i>
+            <?= htmlspecialchars(Classroom::placeTypeLabel($placeType), ENT_QUOTES, 'UTF-8') ?>
+          </span>
+        <?php endif; ?></h1>
       <div class="page-sub">
         <?= htmlspecialchars(implode(' · ', $placeParts), ENT_QUOTES, 'UTF-8') ?>
         <?php if ((int)$room->capacity > 0): ?>
-          · <?= t('classrooms_capacity_value', ['count' => (int)$room->capacity]) ?>
+          · <?= t($isPlaces ? 'places_capacity_value' : 'classrooms_capacity_value', ['count' => (int)$room->capacity]) ?>
         <?php endif; ?>
         · <?= t('classrooms_room_totals', [
             'items' => (int)$room->items_total,
@@ -40,7 +50,7 @@ $placeParts = array_filter([
       <?php if (!empty($room->notes)): ?>
         <div class="small text-muted mt-1"><?= nl2br(htmlspecialchars((string)$room->notes, ENT_QUOTES, 'UTF-8')) ?></div>
       <?php endif; ?>
-      <div class="small text-muted mt-1"><?= t('classrooms_readiness_hint') ?></div>
+      <div class="small text-muted mt-1"><?= t($isPlaces ? 'places_readiness_hint' : 'classrooms_readiness_hint') ?></div>
       <?php if (Classroom::roomReadinessTotal($room) > 0): ?>
         <div class="progress mt-2" style="height:8px;max-width:420px">
           <div class="progress-bar <?= (int)$room->readiness >= 90 ? 'bg-success' : ((int)$room->readiness >= 60 ? 'bg-warning' : 'bg-danger') ?>"
@@ -50,19 +60,19 @@ $placeParts = array_filter([
       <?php endif; ?>
     </div>
     <div class="page-actions">
-      <a href="<?= url('classrooms/index') ?>" class="btn btn-light border">
-        <i class="bi bi-arrow-right"></i> <?= t('classrooms_back') ?>
+      <a href="<?= url($base . '/index') ?>" class="btn btn-light border">
+        <i class="bi bi-arrow-right"></i> <?= t($isPlaces ? 'places_back' : 'classrooms_back') ?>
       </a>
-      <a href="<?= url('classrooms/qr_stickers', ['id' => (int)$room->id]) ?>" target="_blank" rel="noopener" class="btn btn-light border">
+      <a href="<?= url($base . '/qr_stickers', ['id' => (int)$room->id]) ?>" target="_blank" rel="noopener" class="btn btn-light border">
         <i class="bi bi-qr-code"></i> <?= t('classrooms_qr_stickers') ?>
       </a>
       <?php if ($canTicket): ?>
-        <a href="<?= url('classrooms/ticket', ['classroom_id' => (int)$room->id]) ?>" class="btn btn-outline-warning">
-          <i class="bi bi-ticket-perforated"></i> <?= t('classrooms_ticket_room') ?>
+        <a href="<?= url($base . '/ticket', ['classroom_id' => (int)$room->id]) ?>" class="btn btn-outline-warning">
+          <i class="bi bi-ticket-perforated"></i> <?= t($isPlaces ? 'places_ticket_room' : 'classrooms_ticket_room') ?>
         </a>
       <?php endif; ?>
       <?php if ($canCreate): ?>
-        <form method="POST" action="<?= url('classrooms/item_template') ?>" class="d-inline">
+        <form method="POST" action="<?= url($base . '/item_template') ?>" class="d-inline">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
           <button type="submit" class="btn btn-outline-primary">
@@ -93,7 +103,7 @@ $placeParts = array_filter([
           <?php if (empty($items)): ?>
             <tr><td colspan="6" class="text-center py-5 text-muted">
               <i class="bi bi-ui-checks fs-1 d-block mb-2 opacity-50"></i>
-              <?= t('classrooms_items_empty') ?>
+              <?= t($isPlaces ? 'places_items_empty' : 'classrooms_items_empty') ?>
             </td></tr>
           <?php else: ?>
             <?php foreach ($items as $item): ?>
@@ -106,7 +116,7 @@ $placeParts = array_filter([
                 </td>
                 <td class="text-center text-nowrap">
                   <?php if ($canEdit): ?>
-                    <form method="POST" action="<?= url('classrooms/item_adjust') ?>" class="d-inline">
+                    <form method="POST" action="<?= url($base . '/item_adjust') ?>" class="d-inline">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
                       <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
@@ -116,7 +126,7 @@ $placeParts = array_filter([
                   <?php endif; ?>
                   <span class="badge bg-info-subtle text-info border fs-6"><?= (int)$item->quantity ?></span>
                   <?php if ($canEdit): ?>
-                    <form method="POST" action="<?= url('classrooms/item_adjust') ?>" class="d-inline">
+                    <form method="POST" action="<?= url($base . '/item_adjust') ?>" class="d-inline">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
                       <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
@@ -127,7 +137,7 @@ $placeParts = array_filter([
                 </td>
                 <td>
                   <?php if ($canEdit): ?>
-                    <form method="POST" action="<?= url('classrooms/item_status') ?>" class="d-inline">
+                    <form method="POST" action="<?= url($base . '/item_status') ?>" class="d-inline">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
                       <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
@@ -154,7 +164,7 @@ $placeParts = array_filter([
                 <td dir="ltr" class="text-start"><?= htmlspecialchars((string)($item->serial ?: '-'), ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="text-center text-nowrap no-print">
                   <?php if ($canTicket && (string)$item->status !== 'working'): ?>
-                    <a href="<?= url('classrooms/ticket', ['item_id' => (int)$item->id]) ?>"
+                    <a href="<?= url($base . '/ticket', ['item_id' => (int)$item->id]) ?>"
                        class="btn btn-sm btn-outline-warning" title="<?= t('classrooms_ticket_item') ?>">
                       <i class="bi bi-ticket-perforated"></i>
                     </a>
@@ -174,8 +184,8 @@ $placeParts = array_filter([
                     </button>
                   <?php endif; ?>
                   <?php if ($canDelete): ?>
-                    <form method="POST" action="<?= url('classrooms/item_delete') ?>" class="d-inline"
-                          onsubmit="return confirm(<?= htmlspecialchars(json_encode(t('classrooms_item_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+                    <form method="POST" action="<?= url($base . '/item_delete') ?>" class="d-inline"
+                          onsubmit="return confirm(<?= htmlspecialchars(json_encode(t($isPlaces ? 'places_item_delete_confirm' : 'classrooms_item_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="item_id" value="<?= (int)$item->id ?>">
                       <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
@@ -197,7 +207,7 @@ $placeParts = array_filter([
 <?php if ($canCreate || $canEdit): ?>
 <div class="modal fade" id="itemFormModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form method="POST" action="<?= url('classrooms/item_save') ?>" class="modal-content">
+    <form method="POST" action="<?= url($base . '/item_save') ?>" class="modal-content">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="item_id" id="itemFormId" value="0">
       <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
@@ -209,7 +219,7 @@ $placeParts = array_filter([
         <div class="mb-3">
           <label class="form-label fw-bold"><?= t('classrooms_item') ?> *</label>
           <select name="item_type" id="itemFormType" class="form-select" required>
-            <?php foreach (Classroom::ITEM_TYPES as $type): ?>
+            <?php foreach (Classroom::itemTypesFor($placeType) as $type): ?>
               <option value="<?= $type ?>"><?= t('classrooms_item_' . $type) ?></option>
             <?php endforeach; ?>
             <option value="__custom"><?= t('classrooms_item_custom') ?></option>
@@ -285,7 +295,7 @@ $placeParts = array_filter([
   document.getElementById('itemFormModal')?.addEventListener('show.bs.modal', function (e) {
     var b = e.relatedTarget;
     var isEdit = b && b.dataset.itemId;
-    var presetTypes = <?= json_encode(Classroom::ITEM_TYPES) ?>;
+    var presetTypes = <?= json_encode(Classroom::itemTypesFor($placeType)) ?>;
     document.getElementById('itemFormId').value = isEdit ? b.dataset.itemId : 0;
     if (isEdit && presetTypes.indexOf(b.dataset.itemType) === -1) {
       typeSelect.value = '__custom';

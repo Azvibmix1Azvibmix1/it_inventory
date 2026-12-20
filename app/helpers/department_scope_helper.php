@@ -1,14 +1,15 @@
 <?php
 
 /**
- * عزل مسؤولي القاعات والمعامل.
+ * عزل مسؤولي القاعات والمعامل والمستودعات والمكاتب.
  *
  * القاعدة ثابتة وبسيطة:
  * - مسؤول القاعات يرى تذاكر/تقارير القاعات فقط.
  * - مسؤول المعامل يرى تذاكر/تقارير المعامل فقط.
+ * - مسؤول المستودعات والمكاتب يرى تذاكر/تقارير المستودعات والمكاتب فقط.
  * - التذكرة العامة بلا مكان/قسم خاص لا يراها مسؤول قسم إلا إذا أنشأها
  *   أو طُلبت له أو أُسندت إليه. التقرير العام بلا أماكن لا يراه إلا منشئه.
- * - السجل المختلط (معامل + قاعات) لا يفتحه أي مسؤول قسم؛ يبقى للمشرف
+ * - السجل المختلط (أكثر من قسم) لا يفتحه أي مسؤول قسم؛ يبقى للمشرف
  *   العام والمدير حتى لا تتسرب تفاصيل القسم الآخر.
  * - مكان التذكرة هو المرجع: تذكرة مكانها معمل وقسمها قاعات (أو العكس)
  *   تخص مسؤول المعامل وحده، ولا يغيّر قسمها/مصدرها هذا الحكم. القسم
@@ -32,14 +33,50 @@ if (!function_exists('departmentScopeSection')) {
         if ($role === 'labs_manager') {
             return 'labs';
         }
+        if ($role === 'warehouses_offices_manager') {
+            return 'warehouses_offices';
+        }
         return null;
     }
 }
 
+if (!function_exists('departmentScopeSections')) {
+    /** كل أقسام العزل الثلاثة. */
+    function departmentScopeSections(): array
+    {
+        return ['classrooms', 'labs', 'warehouses_offices'];
+    }
+}
+
+if (!function_exists('departmentScopeOtherSections')) {
+    /** بقية الأقسام غير قسم المستخدم (اثنان). */
+    function departmentScopeOtherSections(string $section): array
+    {
+        return array_values(array_filter(
+            departmentScopeSections(),
+            fn($v) => $v !== $section
+        ));
+    }
+}
+
 if (!function_exists('departmentScopeOtherSection')) {
+    /** توافق قديم: أول قسم آخر (لا يكفي وحده للعزل الثلاثي). */
     function departmentScopeOtherSection(string $section): string
     {
-        return $section === 'classrooms' ? 'labs' : 'classrooms';
+        return departmentScopeOtherSections($section)[0] ?? 'classrooms';
+    }
+}
+
+if (!function_exists('departmentScopeSectionForPlaceType')) {
+    /** قسم نوع مكان التذكرة/الجولة/التقرير، أو null لغير المعروف. */
+    function departmentScopeSectionForPlaceType(string $type): ?string
+    {
+        return match (mb_strtolower(trim($type))) {
+            'lab' => 'labs',
+            'classroom' => 'classrooms',
+            'warehouse', 'office', 'warehouses_offices' => 'warehouses_offices',
+            default => null,
+        };
     }
 }
 
@@ -57,7 +94,7 @@ if (!function_exists('departmentScopeField')) {
 }
 
 if (!function_exists('departmentScopeTextSection')) {
-    /** تصنيف نص قسم/كود إلى قاعات أو معامل، أو null إن كان قسماً عاماً. */
+    /** تصنيف نص قسم/كود إلى قاعات/معامل/مستودعات ومكاتب، أو null إن كان قسماً عاماً. */
     function departmentScopeTextSection(string $text): ?string
     {
         $text = trim($text);
@@ -65,6 +102,11 @@ if (!function_exists('departmentScopeTextSection')) {
             return null;
         }
         $lower = mb_strtolower($text);
+        if (str_contains($text, 'مستودع') || str_contains($text, 'مكاتب')
+            || str_contains($text, 'مكتب')
+            || preg_match('/(^|[^a-z])(warehouses?|offices?|warehouses_offices)([^a-z]|$)/', $lower)) {
+            return 'warehouses_offices';
+        }
         if (str_contains($text, 'قاعات') || str_contains($text, 'قاعة')
             || preg_match('/(^|[^a-z])classrooms?([^a-z]|$)/', $lower)) {
             return 'classrooms';
@@ -113,10 +155,9 @@ if (!function_exists('departmentTicketPlaceSections')) {
             foreach ($places as $place) {
                 $type = (string)(departmentScopeField($place, 'type')
                     ?? departmentScopeField($place, 'place_type') ?? '');
-                if ($type === 'lab') {
-                    $sections['labs'] = true;
-                } elseif ($type === 'classroom') {
-                    $sections['classrooms'] = true;
+                $placeSection = departmentScopeSectionForPlaceType($type);
+                if ($placeSection !== null) {
+                    $sections[$placeSection] = true;
                 }
             }
         }
@@ -153,14 +194,19 @@ if (!function_exists('departmentTicketSections')) {
         }
 
         $source = mb_strtolower(trim((string)(departmentScopeField($ticket, 'source') ?? '')));
-        if (str_starts_with($source, 'qr_') || str_contains($source, 'classroom')) {
+        if (str_contains($source, 'warehouse') || str_contains($source, 'office')) {
+            $sections['warehouses_offices'] = true;
+        } elseif (str_starts_with($source, 'qr_') || str_contains($source, 'classroom')) {
+            // بلاغات باركود القاعات القديمة (qr_classroom/qr_whatsapp_demo)
             $sections['classrooms'] = true;
         }
 
-        // حقول المبلّغ والمستفيد لا تُستخدم إلا لبلاغات باركود القاعات.
+        // حقول المبلّغ والمستفيد: بلاغ باركود بلا مكان/قسم يخص القاعات
+        // افتراضياً (السلوك القديم)، إلا إذا دلّ مصدره/قسمه على قسم آخر.
         $reporter = trim((string)(departmentScopeField($ticket, 'reporter_email') ?? ''))
             . trim((string)(departmentScopeField($ticket, 'reporter_phone') ?? ''));
-        if ($reporter !== '' || (int)(departmentScopeField($ticket, 'beneficiary_id') ?? 0) > 0) {
+        if (($reporter !== '' || (int)(departmentScopeField($ticket, 'beneficiary_id') ?? 0) > 0)
+            && $sections === []) {
             $sections['classrooms'] = true;
         }
 
@@ -202,7 +248,11 @@ if (!function_exists('departmentScopeDepartmentCodes')) {
     /** أكواد الأقسام المهيأة التابعة لقسم معين. */
     function departmentScopeDepartmentCodes(string $section): array
     {
-        $codes = $section === 'classrooms' ? ['classrooms', 'classroom'] : ['labs', 'lab'];
+        $codes = match ($section) {
+            'classrooms' => ['classrooms', 'classroom'],
+            'warehouses_offices' => ['warehouses_offices', 'warehouse', 'office', 'warehouses', 'offices'],
+            default => ['labs', 'lab'],
+        };
         if (function_exists('ticketDepartments')) {
             foreach (ticketDepartments() as $dept) {
                 $code = trim((string)($dept['code'] ?? ''));
@@ -241,7 +291,7 @@ if (!function_exists('departmentConsistentTicketTeam')) {
     {
         $placeSections = array_values(array_unique(array_filter(
             $placeSections,
-            fn($v) => in_array($v, ['labs', 'classrooms'], true)
+            fn($v) => in_array($v, departmentScopeSections(), true)
         )));
         if (count($placeSections) !== 1) {
             return $team;
@@ -289,11 +339,20 @@ if (!function_exists('departmentTicketScopeSql')) {
         ): string {
             $conds = [];
             if ($hasPlaces) {
-                $key = ':' . $prefix . '_' . $name . '_place';
-                $binds[$key] = $name === 'labs' ? 'lab' : 'classroom';
+                $types = match ($name) {
+                    'labs' => ['lab'],
+                    'warehouses_offices' => ['warehouse', 'office'],
+                    default => ['classroom'],
+                };
+                $placeholders = [];
+                foreach ($types as $i => $type) {
+                    $key = ':' . $prefix . '_' . $name . '_place' . $i;
+                    $binds[$key] = $type;
+                    $placeholders[] = $key;
+                }
                 $conds[] = "EXISTS (SELECT 1 FROM ticket_places {$prefix}_{$name}_tp"
                     . " WHERE {$prefix}_{$name}_tp.ticket_id = {$alias}.id"
-                    . " AND {$prefix}_{$name}_tp.place_type = {$key})";
+                    . " AND {$prefix}_{$name}_tp.place_type IN (" . implode(',', $placeholders) . '))';
             }
             if ($name === 'labs' && $hasLab) {
                 $conds[] = "{$alias}.lab_id IS NOT NULL";
@@ -317,9 +376,11 @@ if (!function_exists('departmentTicketScopeSql')) {
                     $binds[$key] = $code;
                 }
                 $teamConds = ["LOWER(COALESCE({$alias}.team, '')) IN (" . implode(',', $placeholders) . ')'];
-                $patterns = $name === 'classrooms'
-                    ? ['%قاعات%', '%قاعة%', '%classroom%']
-                    : ['%معامل%', '%معمل%'];
+                $patterns = match ($name) {
+                    'classrooms' => ['%قاعات%', '%قاعة%', '%classroom%'],
+                    'warehouses_offices' => ['%مستودع%', '%مكاتب%', '%مكتب%', '%warehouse%', '%office%'],
+                    default => ['%معامل%', '%معمل%'],
+                };
                 foreach ($patterns as $i => $pattern) {
                     $key = ':' . $prefix . '_' . $name . '_team_like' . $i;
                     $teamConds[] = "LOWER(COALESCE({$alias}.team, '')) LIKE {$key}";
@@ -327,20 +388,25 @@ if (!function_exists('departmentTicketScopeSql')) {
                 }
                 $conds[] = '(' . implode(' OR ', $teamConds) . ')';
             }
+            if ($name === 'warehouses_offices' && $hasSource) {
+                foreach (['%warehouse%', '%office%'] as $i => $pattern) {
+                    $key = ':' . $prefix . '_warehouses_offices_source' . $i;
+                    $conds[] = "LOWER(COALESCE({$alias}.source, '')) LIKE {$key}";
+                    $binds[$key] = $pattern;
+                }
+            }
             if ($name === 'classrooms') {
                 if ($hasSource) {
-                    $conds[] = "LEFT(LOWER(COALESCE({$alias}.source, '')), 3) = 'qr_'";
+                    // qr_ القديم للقاعات، ما عدا مصدر مستودع/مكتب صريح
+                    $conds[] = "(LEFT(LOWER(COALESCE({$alias}.source, '')), 3) = 'qr_'"
+                        . " AND LOWER(COALESCE({$alias}.source, '')) NOT LIKE '%warehouse%'"
+                        . " AND LOWER(COALESCE({$alias}.source, '')) NOT LIKE '%office%')";
                     $key = ':' . $prefix . '_classrooms_source';
                     $conds[] = "LOWER(COALESCE({$alias}.source, '')) LIKE {$key}";
                     $binds[$key] = '%classroom%';
                 }
-                if ($hasReporter) {
-                    $conds[] = "(COALESCE({$alias}.reporter_email, '') <> ''"
-                        . " OR COALESCE({$alias}.reporter_phone, '') <> '')";
-                }
-                if ($hasBeneficiary) {
-                    $conds[] = "{$alias}.beneficiary_id IS NOT NULL";
-                }
+                // المبلّغ/المستفيد إشارة ضعيفة منفصلة أدناه: تخص القاعات
+                // فقط إن لم توجد إشارة قسم/مصدر صريحة لأي قسم.
             }
             return $conds === [] ? '1=0' : '(' . implode(' OR ', $conds) . ')';
         };
@@ -356,16 +422,32 @@ if (!function_exists('departmentTicketScopeSql')) {
             $ownParts[] = "{$alias}.{$column} = {$key}";
         }
         $ownExpr = ($uid > 0 && $ownParts !== []) ? '(' . implode(' OR ', $ownParts) . ')' : '1=0';
-        $otherSection = departmentScopeOtherSection($section);
+        $otherSections = departmentScopeOtherSections($section);
         $myPlace = $placeExpr($section);
-        $otherPlace = $placeExpr($otherSection);
+        $otherPlaces = array_map($placeExpr, $otherSections);
+        $notOtherPlace = implode(' AND ', array_map(fn($e) => "NOT {$e}", $otherPlaces));
+        $noPlace = "(NOT {$myPlace} AND {$notOtherPlace})";
         $mySignal = $signalExpr($section);
-        $otherSignal = $signalExpr($otherSection);
-        $noPlace = "(NOT {$myPlace} AND NOT {$otherPlace})";
+        $otherSignals = array_map($signalExpr, $otherSections);
+        $notOtherSignal = implode(' AND ', array_map(fn($e) => "NOT {$e}", $otherSignals));
+        // إشارة المبلّغ/المستفيد الضعيفة (باركود بلا قسم/مصدر صريح)
+        $weakParts = [];
+        if ($hasReporter) {
+            $weakParts[] = "(COALESCE({$alias}.reporter_email, '') <> ''"
+                . " OR COALESCE({$alias}.reporter_phone, '') <> '')";
+        }
+        if ($hasBeneficiary) {
+            $weakParts[] = "{$alias}.beneficiary_id IS NOT NULL";
+        }
+        $weakSignal = $weakParts === [] ? '1=0' : '(' . implode(' OR ', $weakParts) . ')';
+        $noStrongSignal = "(NOT {$mySignal} AND {$notOtherSignal})";
+        $weakForMe = $section === 'classrooms'
+            ? "({$noStrongSignal} AND {$weakSignal})" : '1=0';
 
-        return " AND (({$myPlace} AND NOT {$otherPlace})"
-            . " OR ({$noPlace} AND {$mySignal} AND NOT {$otherSignal})"
-            . " OR ({$noPlace} AND NOT {$mySignal} AND NOT {$otherSignal} AND {$ownExpr})) ";
+        return " AND (({$myPlace} AND {$notOtherPlace})"
+            . " OR ({$noPlace} AND {$mySignal} AND {$notOtherSignal})"
+            . " OR ({$noPlace} AND {$weakForMe})"
+            . " OR ({$noPlace} AND {$noStrongSignal} AND NOT {$weakSignal} AND {$ownExpr})) ";
     }
 }
 
@@ -401,6 +483,13 @@ if (!function_exists('departmentOfficialReportSections')) {
         if ($rooms !== []) {
             $sections['classrooms'] = true;
         }
+        $places = departmentScopeField($report, 'selected_warehouses_offices_list');
+        if (!is_array($places)) {
+            $places = $decode(departmentScopeField($report, 'selected_warehouses_offices'));
+        }
+        if ($places !== []) {
+            $sections['warehouses_offices'] = true;
+        }
         $tickets = departmentScopeField($report, 'selected_tickets_list');
         if (!is_array($tickets)) {
             $tickets = $decode(departmentScopeField($report, 'selected_tickets'));
@@ -409,10 +498,9 @@ if (!function_exists('departmentOfficialReportSections')) {
             foreach ((array)(departmentScopeField($ticket, 'places') ?? []) as $place) {
                 $type = (string)(departmentScopeField($place, 'type')
                     ?? departmentScopeField($place, 'place_type') ?? '');
-                if ($type === 'lab') {
-                    $sections['labs'] = true;
-                } elseif ($type === 'classroom') {
-                    $sections['classrooms'] = true;
+                $placeSection = departmentScopeSectionForPlaceType($type);
+                if ($placeSection !== null) {
+                    $sections[$placeSection] = true;
                 }
             }
         }
@@ -424,7 +512,7 @@ if (!function_exists('departmentOfficialReportScopeTier')) {
     /**
      * مستوى نطاق التقارير الرسمية للمستخدم الحالي:
      * - all: المدير/المشرف العام، كل التقارير.
-     * - section: مسؤول قاعات/معامل، عزل القسم القائم.
+     * - section: مسؤول قاعات/معامل/مستودعات ومكاتب، عزل القسم القائم.
      * - own: البقية (فني، مدقق، أمين مخزن، دور مخصص...)،
      *   تقاريرهم التي أنشأوها بس مهما كانت صلاحية reports.create.
      */
@@ -516,14 +604,24 @@ if (!function_exists('departmentOfficialReportScopeSql')) {
             }
             return '(' . implode(' OR ', $conds) . ')';
         };
-        $hasLabs = '(' . $jsonList('selected_labs') . ' OR ' . $ticketPlace('lab') . ')';
-        $hasClassrooms = '(' . $jsonList('selected_classrooms') . ' OR ' . $ticketPlace('classroom') . ')';
-        $mine = $section === 'labs' ? $hasLabs : $hasClassrooms;
-        $other = $section === 'labs' ? $hasClassrooms : $hasLabs;
+        $hasBySection = [
+            'labs' => '(' . $jsonList('selected_labs') . ' OR ' . $ticketPlace('lab') . ')',
+            'classrooms' => '(' . $jsonList('selected_classrooms') . ' OR ' . $ticketPlace('classroom') . ')',
+            // العمود ينشئه OfficialReport::ensureTables قبل الاستعلامات؛
+            // وبلاغات مستودع/مكتب المختارة تُكشف من لقطة التذاكر أيضاً
+            'warehouses_offices' => '(' . $jsonList('selected_warehouses_offices')
+                . ' OR ' . $ticketPlace('warehouse') . ' OR ' . $ticketPlace('office') . ')',
+        ];
+        $mine = $hasBySection[$section] ?? '1=0';
+        $others = [];
+        foreach (departmentScopeOtherSections((string)$section) as $otherSection) {
+            $others[] = 'NOT ' . $hasBySection[$otherSection];
+        }
+        $other = '(' . implode(' AND ', $others) . ')';
         $uidKey = ':' . $prefix . '_uid';
         $binds[$uidKey] = (int)($_SESSION['user_id'] ?? 0);
         $own = (int)($_SESSION['user_id'] ?? 0) > 0 ? "{$alias}.created_by = {$uidKey}" : '1=0';
-        return " AND (({$mine} AND NOT {$other})"
-            . " OR (NOT {$mine} AND NOT {$other} AND {$own})) ";
+        return " AND (({$mine} AND {$other})"
+            . " OR (NOT {$mine} AND {$other} AND {$own})) ";
     }
 }

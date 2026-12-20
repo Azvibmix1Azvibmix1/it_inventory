@@ -100,6 +100,14 @@ $spareAttention = (int)($st['spare_low'] ?? 0) + (int)($st['spare_out'] ?? 0);
       <div class="sub"><?= $h($tt('mgmt_ready_rooms', ['count' => $num('ready_rooms')])) ?></div>
     </div>
     <div class="card">
+      <div class="label"><?= $h($tt('mgmt_places')) ?></div>
+      <div class="value"><?= number_format((int)($st['warehouses'] ?? 0) + (int)($st['offices'] ?? 0)) ?></div>
+      <div class="sub"><?= $h($tt('mgmt_places_split', [
+          'warehouses' => $num('warehouses'), 'offices' => $num('offices'),
+          'attention' => $num('places_attention'),
+      ])) ?></div>
+    </div>
+    <div class="card">
       <div class="label"><?= $h($tt('mgmt_devices')) ?></div>
       <div class="split">
         <div class="part"><strong><?= $num('lab_devices') ?></strong><span><?= $h($tt('mgmt_devices_lab')) ?></span></div>
@@ -133,6 +141,7 @@ $spareAttention = (int)($st['spare_low'] ?? 0) + (int)($st['spare_out'] ?? 0);
       <div class="sub"><?= $h($tt('mgmt_bookings_split', [
           'labs' => $num('bookings_labs_today'),
           'rooms' => $num('bookings_rooms_today'),
+          'offices' => $num('bookings_offices_today'),
       ])) ?></div>
     </div>
     <div class="card <?= $spareAttention > 0 ? 'warn' : '' ?>">
@@ -185,7 +194,7 @@ $spareAttention = (int)($st['spare_low'] ?? 0) + (int)($st['spare_out'] ?? 0);
           <tr>
             <td>
               <?= $h($place['name']) ?>
-              <span class="place-sub">(<?= $h($tt($place['type'] === 'lab' ? 'mgmt_place_lab' : 'mgmt_place_classroom')) ?>)</span>
+              <span class="place-sub">(<?= $h($tt('mgmt_place_' . (in_array($place['type'], ['lab', 'warehouse', 'office'], true) ? $place['type'] : 'classroom'))) ?>)</span>
               <?php $where = trim($place['campus'] . ($place['building'] !== '' ? ' — ' . $place['building'] : '')); ?>
               <?php if ($where !== '') { ?><div class="place-sub"><?= $h($where) ?></div><?php } ?>
             </td>

@@ -269,7 +269,7 @@ class NotificationCenter
             $conds[] = 'EXISTS (SELECT 1 FROM assets sla_a WHERE sla_a.id = t.asset_id'
                 . ' AND sla_a.location_id IN (' . $inList('aloc') . '))';
         }
-        foreach ([['lab', 'labs', 'lab_id'], ['classroom', 'classrooms', 'classroom_id']] as [$type, $table, $legacyCol]) {
+        foreach ([['lab', 'labs', 'lab_id'], ['classroom', 'classrooms', 'classroom_id'], ['warehouse', 'classrooms', ''], ['office', 'classrooms', '']] as [$type, $table, $legacyCol]) {
             if (!in_array('location_id', $this->scopeTableColumns($table), true)) {
                 continue;
             }

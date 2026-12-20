@@ -180,6 +180,9 @@ if (!function_exists('ticketDepartmentLabel')) {
             'network'     => 'tickets_team_network',
             'security'    => 'tickets_team_security',
             'electricity' => 'tickets_team_electricity',
+            'classrooms'  => 'tickets_team_classrooms',
+            'labs'        => 'tickets_team_labs',
+            'warehouses_offices' => 'tickets_team_warehouses_offices',
         ];
         $key = $legacy[mb_strtolower($code)] ?? null;
         if ($key !== null && function_exists('t')) {

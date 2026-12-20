@@ -88,6 +88,18 @@ class SearchController extends Controller
             }
         }
 
+        // 4ب) المستودعات والمكاتب (warehouses_offices.view بس، نفس النطاق)
+        if ($canCheck('warehouses_offices.view')) {
+            $places = $this->searchPlaces($q);
+            if (!empty($places)) {
+                $groups[] = [
+                    'title' => function_exists('t') ? t('places_title') : 'المستودعات والمكاتب',
+                    'icon' => 'bi-box-seam',
+                    'items' => $places,
+                ];
+            }
+        }
+
         // 5) قطع الغيار
         if ($canCheck('spare_parts.view')) {
             $parts = $this->searchSpareParts($q);
@@ -263,20 +275,33 @@ class SearchController extends Controller
             }
             $unlinkedCond = $hasUnlinked
                 ? " AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)" : "";
-            $roomsCount = $hasClassroomSpec
-                ? "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
-                      FROM classroom_items ci
-                      WHERE ci.spec_id = ds.id{$unlinkedCond})"
-                : "0";
+            $hasPlaceType = false;
+            try {
+                $this->db->query("SHOW COLUMNS FROM `classrooms` LIKE 'place_type'");
+                $hasPlaceType = (bool)$this->db->single();
+            } catch (Throwable $e) {
+                $hasPlaceType = false;
+            }
+            $mkCount = function (string $typeCond) use ($hasClassroomSpec, $hasPlaceType, $unlinkedCond): string {
+                if (!$hasClassroomSpec) return "0";
+                $join = $hasPlaceType ? " JOIN classrooms cr ON cr.id = ci.classroom_id" : "";
+                return "(SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
+                      FROM classroom_items ci{$join}
+                      WHERE ci.spec_id = ds.id{$unlinkedCond} AND {$typeCond})";
+            };
+            $roomsCount = $mkCount($hasPlaceType
+                ? "COALESCE(NULLIF(cr.place_type,''),'classroom') = 'classroom'" : "1=1");
+            $placesCount = $hasPlaceType ? $mkCount("cr.place_type IN ('warehouse','office')") : "0";
             $kw = Database::likeContains($q);
             $this->db->query("SELECT ds.id, ds.name, ds.brand,
                     (SELECT COALESCE(SUM(g.device_count),0) FROM lab_device_groups g
                       WHERE g.spec_id = ds.id) AS labs_devices,
                     {$roomsCount} AS classroom_devices,
+                    {$placesCount} AS place_devices,
                     (SELECT COUNT(*) FROM assets a WHERE a.spec_id = ds.id) AS assets_count,
                     ((SELECT COALESCE(SUM(g2.device_count),0) FROM lab_device_groups g2
                        WHERE g2.spec_id = ds.id)
-                     + {$roomsCount}
+                     + {$roomsCount} + {$placesCount}
                      + (SELECT COUNT(*) FROM assets a2 WHERE a2.spec_id = ds.id)) AS total_devices
                   FROM device_specs ds
                   WHERE ds.name LIKE :q1 OR ds.brand LIKE :q2 OR ds.type LIKE :q3
@@ -312,13 +337,15 @@ class SearchController extends Controller
                             'asset_id' => (int)$a->id, 'item_id' => 0, 'quantity' => 1];
                     }
                     if ($hasClassroomSpec) {
-                        $this->db->query("SELECT id, spec_id, serial, quantity FROM classroom_items
-                                          WHERE spec_id IN (" . implode(',', $specPlaceholders('spec_c')) . "){$unlinkedCond}");
+                        $ptSel = $hasPlaceType ? ", cr.place_type AS place_type" : ", 'classroom' AS place_type";
+                        $ptJoin = $hasPlaceType ? " LEFT JOIN classrooms cr ON cr.id = ci.classroom_id" : "";
+                        $this->db->query("SELECT ci.id, ci.spec_id, ci.serial, ci.quantity{$ptSel} FROM classroom_items ci{$ptJoin}
+                                          WHERE ci.spec_id IN (" . implode(',', $specPlaceholders('spec_c')) . "){$unlinkedCond}");
                         foreach ($specIds as $i => $sid) {
                             $this->db->bind(':spec_c' . $i, $sid);
                         }
                         foreach ($this->db->resultSet() ?: [] as $ci) {
-                            $occurrences[] = ['kind' => 'classroom', 'spec_id' => (int)$ci->spec_id,
+                            $occurrences[] = ['kind' => in_array((string)($ci->place_type ?? ''), ['warehouse', 'office'], true) ? 'place' : 'classroom', 'spec_id' => (int)$ci->spec_id,
                                 'serial' => trim((string)($ci->serial ?? '')),
                                 'asset_id' => 0, 'item_id' => (int)$ci->id,
                                 'quantity' => max(0, (int)$ci->quantity)];
@@ -341,15 +368,18 @@ class SearchController extends Controller
                 $labs = max(0, (int)($sp->labs_devices ?? 0));
                 $rooms = max(0, (int)($sp->classroom_devices ?? 0)
                     - (int)($deductBySpec[(int)$sp->id]['classroom'] ?? 0));
+                $places = max(0, (int)($sp->place_devices ?? 0)
+                    - (int)($deductBySpec[(int)$sp->id]['place'] ?? 0));
                 $assets = max(0, (int)($sp->assets_count ?? 0)
                     - (int)($deductBySpec[(int)$sp->id]['asset'] ?? 0));
                 $deduct = (int)($deductBySpec[(int)$sp->id]['classroom'] ?? 0)
+                    + (int)($deductBySpec[(int)$sp->id]['place'] ?? 0)
                     + (int)($deductBySpec[(int)$sp->id]['asset'] ?? 0);
-                $total = $labs + $rooms + $assets;
+                $total = $labs + $rooms + $places + $assets;
                 $subtitle = function_exists('t')
                     ? t($deduct > 0 ? 'dist_search_summary_dup' : 'dist_search_summary', [
                         'total' => $total, 'labs' => $labs,
-                        'classrooms' => $rooms, 'assets' => $assets,
+                        'classrooms' => $rooms, 'places' => $places, 'assets' => $assets,
                         'count' => $deduct,
                       ])
                     : "المجموع {$total}: معامل {$labs} · قاعات {$rooms} · أصول {$assets}";
@@ -474,6 +504,34 @@ class SearchController extends Controller
                     'subtitle' => implode(' · ', $parts),
                     'badge' => $badge,
                     'url' => url('classrooms/show', ['id' => (int)$room->id]),
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $items;
+    }
+
+    /** مستودعات ومكاتب بنفس بحث ونطاق صفحة الأماكن، بدون جاهزية قاعة */
+    private function searchPlaces(string $q): array
+    {
+        $items = [];
+        if (!class_exists('Classroom')) {
+            return $items;
+        }
+        try {
+            $roomModel = new Classroom();
+            $rows = array_slice($roomModel->getAll(
+                $q, '', $this->classroomsAllowedLocs(), Classroom::WAREHOUSE_OFFICE_TYPES
+            ), 0, 6);
+            foreach ($rows as $room) {
+                $parts = array_values(array_filter([
+                    trim((string)($room->campus ?? '')),
+                    trim((string)($room->building ?? '')),
+                ], fn($v) => $v !== ''));
+                $items[] = [
+                    'title' => (string)($room->name ?? ''),
+                    'subtitle' => implode(' · ', $parts),
+                    'badge' => Classroom::placeTypeLabel((string)($room->place_type ?? 'warehouse')),
+                    'url' => url('places/show', ['id' => (int)$room->id]),
                 ];
             }
         } catch (Throwable $e) {}
@@ -763,6 +821,7 @@ class SearchController extends Controller
                 'manager'       => 'مدير تقنية',
                 'labs_manager'       => 'مسؤول معامل',
                 'classrooms_manager' => 'مسؤول قاعات',
+                'warehouses_offices_manager' => 'مسؤول مستودعات ومكاتب',
                 'lecturer'       => 'محاضر / دكتور',
                 'technician'    => 'فني دعم',
                 'storekeeper'   => 'أمين مخزن',

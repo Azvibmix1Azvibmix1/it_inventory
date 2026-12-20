@@ -10,7 +10,7 @@ $options = $data['entity_options'] ?? [];
 $editing = $data['editing'] ?? null;
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $categories = ['general', 'document', 'photo', 'contract', 'invoice', 'certificate', 'other'];
-$entityTypes = ['general', 'asset', 'lab', 'classroom', 'user'];
+$entityTypes = ['general', 'asset', 'lab', 'classroom', 'warehouse', 'office', 'user'];
 $sources = ['manual', 'official_report', 'official_photo', 'ticket', 'avatar', 'logo'];
 $kindIcon = ['image' => 'bi-file-earmark-image', 'pdf' => 'bi-file-earmark-pdf',
     'sheet' => 'bi-file-earmark-spreadsheet', 'doc' => 'bi-file-earmark-text',
@@ -100,7 +100,7 @@ $formEntityId = $editing ? (int)($editing->entity_id ?? 0) : 0;
           <label class="form-label fw-bold" for="ar-eid"><?= t('archive_choose_entity') ?></label>
           <select class="form-select form-select-lg" id="ar-eid" name="entity_id">
             <option value="0"><?= t('archive_no_entity') ?></option>
-            <?php foreach (['asset', 'lab', 'classroom', 'user'] as $etype): ?>
+            <?php foreach (['asset', 'lab', 'classroom', 'warehouse', 'office', 'user'] as $etype): ?>
               <?php foreach (($options[$etype] ?? []) as $opt): ?>
                 <option value="<?= (int)$opt['id'] ?>" data-etype="<?= $etype ?>"
                         <?= ($formEntity === $etype && $formEntityId === (int)$opt['id']) ? 'selected' : '' ?>>

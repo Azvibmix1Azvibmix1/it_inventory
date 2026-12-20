@@ -1,10 +1,12 @@
 <?php
 $byCampus = $data['by_campus'] ?? [];
+$isPlaces = ($data['mode'] ?? 'classrooms') === 'places';
+$base     = (string)($data['route_base'] ?? 'classrooms');
 $totals   = $data['totals'] ?? ['rooms' => 0, 'items' => 0, 'working' => 0,
                                 'attention' => 0, 'readiness' => 0];
 $filters  = $data['filters'] ?? [];
 $currentUserName = $_SESSION['user_name'] ?? t('reports_system_user');
-$reportRef = 'UJ-CLS-' . date('Ymd');
+$reportRef = ($isPlaces ? 'UJ-WOF-' : 'UJ-CLS-') . date('Ymd');
 $lang = function_exists('currentLang') ? currentLang() : 'ar';
 $dir  = function_exists('langDir') ? langDir() : 'rtl';
 $filterParts = [];
@@ -17,14 +19,14 @@ if (!empty($filters['readiness'])) {
 if (!empty($filters['q'])) {
     $filterParts[] = t('classrooms_search') . ': ' . $filters['q'];
 }
-$filterLabel = $filterParts ? implode(' · ', $filterParts) : t('classrooms_print_all');
+$filterLabel = $filterParts ? implode(' · ', $filterParts) : t($isPlaces ? 'places_print_all' : 'classrooms_print_all');
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars($lang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= htmlspecialchars($dir, ENT_QUOTES, 'UTF-8') ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= htmlspecialchars(t('classrooms_print_title'), ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars($reportRef, ENT_QUOTES, 'UTF-8') ?></title>
+<title><?= htmlspecialchars(t($isPlaces ? 'places_print_title' : 'classrooms_print_title'), ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars($reportRef, ENT_QUOTES, 'UTF-8') ?></title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
   @page {
@@ -86,7 +88,7 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t('classrooms_prin
 <body>
 
 <div class="toolbar no-print">
-  <a href="<?= url('classrooms/index') ?>">&#8592; <?= htmlspecialchars(t('classrooms_back'), ENT_QUOTES, 'UTF-8') ?></a>
+  <a href="<?= url($base . '/index') ?>">&#8592; <?= htmlspecialchars(t($isPlaces ? 'places_back' : 'classrooms_back'), ENT_QUOTES, 'UTF-8') ?></a>
   <button type="button" onclick="window.print()"><?= htmlspecialchars(t('reports_print_now'), ENT_QUOTES, 'UTF-8') ?></button>
 </div>
 
@@ -110,25 +112,26 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t('classrooms_prin
     </div>
   </div>
 
-  <h1><?= htmlspecialchars(t('classrooms_print_title'), ENT_QUOTES, 'UTF-8') ?></h1>
+  <h1><?= htmlspecialchars(t($isPlaces ? 'places_print_title' : 'classrooms_print_title'), ENT_QUOTES, 'UTF-8') ?></h1>
 
   <div class="stats">
-    <div class="stat"><div class="label"><?= htmlspecialchars(t('classrooms_kpi_rooms'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['rooms'] ?></div></div>
+    <div class="stat"><div class="label"><?= htmlspecialchars(t($isPlaces ? 'places_kpi_rooms' : 'classrooms_kpi_rooms'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['rooms'] ?></div></div>
     <div class="stat"><div class="label"><?= htmlspecialchars(t('classrooms_kpi_ready'), ENT_QUOTES, 'UTF-8') ?></div><div class="value" dir="ltr"><?= (int)$totals['readiness'] ?>%</div></div>
     <div class="stat"><div class="label"><?= htmlspecialchars(t('classrooms_items'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['items'] ?></div></div>
-    <div class="stat"><div class="label"><?= htmlspecialchars(t('classrooms_print_attention_rooms'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['attention'] ?></div></div>
+    <div class="stat"><div class="label"><?= htmlspecialchars(t($isPlaces ? 'places_print_attention_rooms' : 'classrooms_print_attention_rooms'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['attention'] ?></div></div>
   </div>
 
   <?php if (empty($byCampus)): ?>
-    <p class="empty"><?= htmlspecialchars(t('classrooms_empty'), ENT_QUOTES, 'UTF-8') ?></p>
+    <p class="empty"><?= htmlspecialchars(t($isPlaces ? 'places_empty' : 'classrooms_empty'), ENT_QUOTES, 'UTF-8') ?></p>
   <?php else: ?>
     <?php foreach ($byCampus as $campusName => $block): ?>
       <h2><?= htmlspecialchars((string)$campusName, ENT_QUOTES, 'UTF-8') ?></h2>
       <?php foreach (($block['rooms'] ?? []) as $room): ?>
         <h3>
           <?= htmlspecialchars(trim(($room['building'] !== '' ? $room['building'] . ' - ' : '') . $room['name']), ENT_QUOTES, 'UTF-8') ?>
+          <?php if ($isPlaces): ?>· <?= htmlspecialchars(Classroom::placeTypeLabel((string)($room['place_type'] ?? 'classroom')), ENT_QUOTES, 'UTF-8') ?><?php endif; ?>
           <?php if ((int)$room['capacity'] > 0): ?>
-            · <?= htmlspecialchars(t('classrooms_capacity_value', ['count' => (int)$room['capacity']]), ENT_QUOTES, 'UTF-8') ?>
+            · <?= htmlspecialchars(t($isPlaces ? 'places_capacity_value' : 'classrooms_capacity_value', ['count' => (int)$room['capacity']]), ENT_QUOTES, 'UTF-8') ?>
           <?php endif; ?>
           · <?= htmlspecialchars(t('classrooms_readiness'), ENT_QUOTES, 'UTF-8') ?>
           <span dir="ltr"><?= (int)$room['readiness'] ?>%</span>
@@ -144,7 +147,7 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t('classrooms_prin
           </tr></thead>
           <tbody>
             <?php if (empty($room['items'])): ?>
-              <tr><td colspan="6" class="empty"><?= htmlspecialchars(t('classrooms_items_empty'), ENT_QUOTES, 'UTF-8') ?></td></tr>
+              <tr><td colspan="6" class="empty"><?= htmlspecialchars(t($isPlaces ? 'places_items_empty' : 'classrooms_items_empty'), ENT_QUOTES, 'UTF-8') ?></td></tr>
             <?php else: ?>
               <?php foreach ($room['items'] as $item): ?>
                 <tr>
