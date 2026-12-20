@@ -617,19 +617,38 @@ class SparePartsController extends Controller
     // منتقي الفلتر: مستودعات ومكاتب بس، ورابط قديم بموقع غيرها
     // يظهر معلّماً ومختاراً حتى يقدر المستخدم يمسح الفلتر بوعي.
     $locations = $this->getScopedLocations($locationId > 0 ? $locationId : null);
-    $sort      = trim((string)($_GET['sort'] ?? 'name')); // name, qty, location, status
+    $sort      = trim((string)($_GET['sort'] ?? 'name')); // name, code, category, qty, min, location, status, updated
     $dir       = strtolower(trim((string)($_GET['dir'] ?? 'asc'))) === 'desc' ? 'desc' : 'asc';
 
     usort($parts, function ($a, $b) use ($sort, $dir) {
       $cmp = 0;
 
-      if ($sort === 'qty') {
+      if ($sort === 'code') {
+        $cmp = strnatcasecmp((string)($a->part_number ?? ''), (string)($b->part_number ?? ''));
+      } elseif ($sort === 'category') {
+        $cmp = strcmp(
+          t('parts_cat_' . (string)($a->category_key ?? 'other')),
+          t('parts_cat_' . (string)($b->category_key ?? 'other'))
+        );
+      } elseif ($sort === 'qty') {
         $cmp = ((int)($a->quantity ?? 0)) <=> ((int)($b->quantity ?? 0));
+      } elseif ($sort === 'min') {
+        $cmp = ((int)($a->min_quantity ?? 0)) <=> ((int)($b->min_quantity ?? 0));
       } elseif ($sort === 'location') {
-        $cmp = strcmp((string)($a->location_name ?? ''), (string)($b->location_name ?? ''));
+        $cmp = strcmp((string)($a->location_label ?? ''), (string)($b->location_label ?? ''));
         if ($cmp === 0) {
           $cmp = ((int)($a->location_id ?? 0)) <=> ((int)($b->location_id ?? 0));
         }
+      } elseif ($sort === 'updated') {
+        $updatedTs = static function ($part): int {
+          $latest = 0;
+          foreach ([$part->updated_at ?? '', $part->last_movement_at ?? '', $part->created_at ?? ''] as $candidate) {
+            $ts = is_numeric($candidate) ? (int)$candidate : strtotime((string)$candidate);
+            if ($ts && $ts > $latest) $latest = $ts;
+          }
+          return $latest;
+        };
+        $cmp = $updatedTs($a) <=> $updatedTs($b);
       } elseif ($sort === 'status') {
         $qa = (int)($a->quantity ?? 0);
         $ma = (int)($a->min_quantity ?? 0);
