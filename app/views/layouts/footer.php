@@ -26,6 +26,27 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 <?php } ?>
 
 <script>
+// المودالات تُنقل لنهاية body: خلفية Bootstrap المعتمة تُضاف على body
+// (z-index 1050)، فلو بقي المودال داخل حاوية تصنع سياق تكديس
+// (.app-content سابقًا) غطّته الخلفية وصار غامقًا وغير قابل للضغط.
+// النقل يحفظ النماذج والمستمعين والأهداف كما هي (appendChild ينقل العقدة).
+(function () {
+  function moveModalsToBody() {
+    document.querySelectorAll('.modal').forEach(function (modal) {
+      if (modal.parentElement !== document.body) {
+        document.body.appendChild(modal);
+      }
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', moveModalsToBody);
+  } else {
+    moveModalsToBody();
+  }
+})();
+</script>
+
+<script>
 (function () {
   const body = document.body;
   const panel = document.querySelector('.app-panel');

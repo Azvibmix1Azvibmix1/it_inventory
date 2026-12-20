@@ -3381,9 +3381,12 @@ main.site-content, .page-wrap {
   }
 }
 
-/* حماية محتوى الاستضافة: المحتوى الرئيسي فوق طبقة الخلفية دائماً
-   وظاهر بدون تحويل/شفافية، مهما كانت حالة القائمة أو الجولة. */
-.app-content { position: relative; z-index: 1; }
+/* حماية محتوى الاستضافة: المحتوى الرئيسي ظاهر دائماً بدون
+   تحويل/شفافية، مهما كانت حالة القائمة أو الجولة.
+   بدون z-index هنا عمدًا: أي قيمة تصنع سياق تكديس يحبس المودالات
+   (z-index 1055) داخل المحتوى، فتغطيها خلفية Bootstrap المعتمة
+   (z-index 1050 على body) وتصير النافذة غامقة وغير قابلة للضغط. */
+.app-content { position: relative; }
 main.site-content, .page-wrap {
   display: block !important;
   visibility: visible !important;
