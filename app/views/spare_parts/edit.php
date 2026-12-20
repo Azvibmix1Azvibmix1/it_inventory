@@ -69,18 +69,19 @@ $selectedLoc = (int)($data['location_id'] ?? 0);
 
           <div class="col-12 col-md-6">
             <label class="form-label fw-bold"><?= t('parts_location') ?></label>
-            <select class="form-select select-soft" name="location_id">
+            <select class="form-select select-soft <?= !empty($data['location_err']) ? 'is-invalid' : '' ?>" name="location_id">
               <option value=""><?= t('parts_unspecified_option') ?></option>
-              <?php foreach ($locations as $loc): ?>
-                <?php
-                  $lid   = (int)($loc->id ?? 0);
-                  $label = (string)($loc->name_ar ?? $loc->name_en ?? (t('parts_location_fallback', ['id' => $lid])));
-                ?>
-                <option value="<?= $lid ?>" <?= ($selectedLoc === $lid) ? 'selected' : '' ?>>
-                  <?= h($label) ?>
-                </option>
-              <?php endforeach; ?>
+              <?php require APPROOT . '/views/spare_parts/_location_options.php'; ?>
             </select>
+            <?php if (!empty($data['location_err'])): ?>
+              <div class="invalid-feedback d-block"><?= h($data['location_err']) ?></div>
+            <?php endif; ?>
+            <div class="help">
+              <?= t('parts_location_warehouses_offices_hint') ?>
+              <?php if (!empty($data['legacy_location'])): ?>
+                <?= t('parts_location_legacy_warning') ?>
+              <?php endif; ?>
+            </div>
           </div>
 
           <div class="col-6 col-md-3">

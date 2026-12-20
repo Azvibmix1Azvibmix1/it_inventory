@@ -9,6 +9,10 @@ class SparePartsController extends Controller
 {
   private $spareModel;
   private $locationModel;
+  private $locationRowsCache = null;
+  private $linkedPlacesCache = null;
+  private $warehouseOfficeOptionsCache = null;
+  private $buildingScopePlaceIdsCache = null;
 
   public function __construct()
   {
@@ -24,44 +28,296 @@ class SparePartsController extends Controller
     $this->locationModel = $this->model('Location');
   }
 
+  /** كل عقد المواقع مرة واحدة بالطلب، لبناء المسار وفحص النوع. */
+  private function allLocationRows(): array
+  {
+    if ($this->locationRowsCache !== null) {
+      return $this->locationRowsCache;
+    }
+    try {
+      $rows = method_exists($this->locationModel, 'getAll')
+        ? ($this->locationModel->getAll() ?: []) : [];
+    } catch (Throwable $e) {
+      $rows = [];
+    }
+    $this->locationRowsCache = is_array($rows) ? $rows : [];
+    return $this->locationRowsCache;
+  }
+
+  private function locationRowById(int $locId)
+  {
+    foreach ($this->allLocationRows() as $row) {
+      if ((int)($row->id ?? 0) === $locId) {
+        return $row;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * الأماكن المرتبطة بعقدة موقع: [location_id => مكان].
+   * لو العقدة مشتركة بالغلط، أول مكان هو صاحبها مثل مزامنة الأماكن،
+   * ونوعه هو الحاسم؛ كذا عقدة قاعة ما تمر كمستودع لمجرد اسم نوعها.
+   */
+  private function linkedPlacesByLocation(): array
+  {
+    if ($this->linkedPlacesCache !== null) {
+      return $this->linkedPlacesCache;
+    }
+    $out = [];
+    try {
+      if (class_exists('Classroom')) {
+        $roomModel = new Classroom();
+        $places = method_exists($roomModel, 'getAllPlacesForImport')
+          ? ($roomModel->getAllPlacesForImport() ?: []) : [];
+        foreach ((array)$places as $place) {
+          $locId = (int)($place->location_id ?? 0);
+          if ($locId > 0 && !isset($out[$locId])) {
+            $out[$locId] = $place;
+          }
+        }
+      }
+    } catch (Throwable $e) {
+      $out = [];
+    }
+    $this->linkedPlacesCache = $out;
+    return $out;
+  }
+
+  private function localizedLocationName($row): string
+  {
+    if (!$row) {
+      return '';
+    }
+    $isAr = !function_exists('currentLang') || currentLang() === 'ar';
+    $name = trim((string)($isAr
+      ? ($row->name_ar ?? ($row->name_en ?? ($row->name ?? '')))
+      : ($row->name_en ?? ($row->name_ar ?? ($row->name ?? '')))));
+    return $name;
+  }
+
+  /**
+   * مسار الموقع الكامل: مقر ← مبنى ← مكان.
+   * بيانات المكان المرتبط تكمل المقر/المبنى لو عقدة الموقع قديمة
+   * أو أباؤها ناقصين، واسم المكان يننظف من بادئة مبناه حتى ما يتكرر.
+   */
+  private function locationPathParts(int $locId): array
+  {
+    $row = $this->locationRowById($locId);
+    if (!$row) {
+      return [];
+    }
+    $byId = [];
+    foreach ($this->allLocationRows() as $loc) {
+      $byId[(int)($loc->id ?? 0)] = $loc;
+    }
+
+    $ancestors = [];
+    $seen = [$locId => true];
+    $parentId = (int)($row->parent_id ?? 0);
+    while ($parentId > 0 && isset($byId[$parentId]) && !isset($seen[$parentId])) {
+      $seen[$parentId] = true;
+      array_unshift($ancestors, $this->localizedLocationName($byId[$parentId]));
+      $parentId = (int)($byId[$parentId]->parent_id ?? 0);
+    }
+    $ancestors = array_values(array_filter(array_map('trim', $ancestors), fn($v) => $v !== ''));
+
+    $place = $this->linkedPlacesByLocation()[$locId] ?? null;
+    $campus = trim((string)($place->campus ?? ''));
+    $building = trim((string)($place->building ?? ''));
+    $placeName = trim((string)($place->name ?? ''));
+    if ($place && class_exists('Classroom')
+        && method_exists('Classroom', 'normalizeIdentity')) {
+      [$building, $placeName] = Classroom::normalizeIdentity($building, $placeName);
+    }
+    if ($placeName === '') {
+      $placeName = $this->localizedLocationName($row);
+      if ($building !== '' && class_exists('Location')
+          && method_exists('Location', 'parseBuildingPrefix')) {
+        [$parsedBuilding, $parsedName] = Location::parseBuildingPrefix($placeName);
+        if ($parsedBuilding !== '' && $parsedName !== ''
+            && Location::buildingKey($parsedBuilding) === Location::buildingKey($building)) {
+          $placeName = $parsedName;
+        }
+      }
+    }
+    if ($placeName === '') {
+      $placeName = t('parts_location_fallback', ['id' => $locId]);
+    }
+
+    // عقدة مكان بلا أباء: المقر والمبنى من سجل المكان نفسه.
+    if ($ancestors === []) {
+      $ancestors = array_values(array_filter([$campus, $building], fn($v) => $v !== ''));
+    } elseif (count($ancestors) === 1 && $building !== ''
+        && !in_array($building, $ancestors, true)) {
+      // أب واحد بس (المقر غالباً) والمبنى معروف من سجل المكان.
+      $ancestors[] = $building;
+    }
+
+    $parts = [];
+    foreach (array_merge($ancestors, [$placeName]) as $part) {
+      $part = trim((string)$part);
+      if ($part !== '' && end($parts) !== $part) {
+        $parts[] = $part;
+      }
+    }
+    return $parts;
+  }
+
+  /** نوع مكان التخزين الصالح لقطعة غيار، أو '' لو مو مستودع/مكتب. */
+  private function warehouseOfficeType(int $locId): string
+  {
+    if ($locId <= 0) {
+      return '';
+    }
+    $place = $this->linkedPlacesByLocation()[$locId] ?? null;
+    if ($place) {
+      $type = mb_strtolower(trim((string)($place->place_type ?? '')));
+      return in_array($type, ['warehouse', 'office'], true) ? $type : '';
+    }
+    $row = $this->locationRowById($locId);
+    $nodeType = mb_strtolower(trim((string)($row->type ?? '')));
+    if ($nodeType === 'warehouse') return 'warehouse';
+    if ($nodeType === 'office') return 'office';
+    return '';
+  }
+
+  private function isWarehouseOfficeLocation(?int $locId): bool
+  {
+    return $locId !== null && $locId > 0
+      && $this->warehouseOfficeType($locId) !== '';
+  }
+
+  /**
+   * كل خيارات المستودعات والمكاتب (قبل نطاق المستخدم):
+   * عقد W/O + أماكن مرتبطة، بدون تكرار، مجمعة مقر/مبنى
+   * واسمها الكامل مقر ← مبنى ← نوع + مكان.
+   */
+  private function warehouseOfficeOptions(): array
+  {
+    if ($this->warehouseOfficeOptionsCache !== null) {
+      return $this->warehouseOfficeOptionsCache;
+    }
+    $options = [];
+    foreach ($this->allLocationRows() as $row) {
+      $locId = (int)($row->id ?? 0);
+      $type = $this->warehouseOfficeType($locId);
+      if ($locId <= 0 || $type === '') {
+        continue;
+      }
+      $path = $this->locationPathParts($locId);
+      $placeName = (string)(end($path) ?: t('parts_location_fallback', ['id' => $locId]));
+      $typeLabel = function_exists('t') ? t('places_type_' . $type) : $type;
+      $labelParts = $path;
+      $labelParts[count($labelParts) - 1] = $typeLabel . ' ' . $placeName;
+      $groupParts = array_slice($path, 0, -1);
+      $option = clone $row;
+      $option->picker_type = $type;
+      $option->picker_group = $groupParts !== []
+        ? implode(' — ', $groupParts) : t('parts_location_group_other');
+      $option->picker_label = implode(' ← ', $labelParts);
+      $option->picker_legacy = false;
+      $option->picker_disabled = false;
+      $options[$locId] = $option;
+    }
+
+    // مساران متطابقان تماماً (عقد مكررة) يميزهما المعرف بدل اختيار أعمى.
+    $labelCounts = [];
+    foreach ($options as $option) {
+      $labelCounts[$option->picker_label] = ($labelCounts[$option->picker_label] ?? 0) + 1;
+    }
+    foreach ($options as $locId => $option) {
+      if (($labelCounts[$option->picker_label] ?? 0) > 1) {
+        $option->picker_label .= ' (#' . $locId . ')';
+      }
+    }
+
+    $options = array_values($options);
+    usort($options, function ($a, $b) {
+      $cmp = strnatcasecmp((string)$a->picker_group, (string)$b->picker_group);
+      if ($cmp !== 0) return $cmp;
+      $cmp = strcmp((string)$a->picker_type, (string)$b->picker_type);
+      return $cmp !== 0 ? $cmp
+        : strnatcasecmp((string)$a->picker_label, (string)$b->picker_label);
+    });
+    $this->warehouseOfficeOptionsCache = $options;
+    return $options;
+  }
+
+  /** خيار موقع قديم غير مستودع/مكتب، معلّم بوضوح. */
+  private function legacyLocationOption(int $locId, bool $disabled = false)
+  {
+    $row = $this->locationRowById($locId);
+    if (!$row || $this->isWarehouseOfficeLocation($locId)) {
+      return null;
+    }
+    $path = $this->locationPathParts($locId);
+    $option = clone $row;
+    $option->picker_type = 'legacy';
+    $option->picker_group = t('parts_location_legacy_group');
+    $option->picker_label = implode(' ← ', $path)
+      . ' — ' . t('parts_location_legacy_suffix');
+    $option->picker_legacy = true;
+    $option->picker_disabled = $disabled;
+    return $option;
+  }
+
   private function resolveLocationName(?int $locId): ?string
   {
     if (!$locId || $locId <= 0) {
       return null;
     }
-    try {
-      if (method_exists($this->locationModel, 'getLocationById')) {
-        $loc = $this->locationModel->getLocationById($locId);
-        if ($loc) {
-          return (string)($loc->name_ar ?? $loc->name ?? "#{$locId}");
-        }
+    foreach ($this->warehouseOfficeOptions() as $option) {
+      if ((int)$option->id === $locId) {
+        return (string)$option->picker_label;
       }
-      $all = $this->locationModel->getAll();
-      foreach ($all as $l) {
-        if ((int)($l->id ?? 0) === $locId) {
-          return (string)($l->name_ar ?? $l->name ?? "#{$locId}");
-        }
-      }
-    } catch (Throwable $e) {}
-    return "#{$locId}";
+    }
+    $legacy = $this->legacyLocationOption($locId);
+    if ($legacy) {
+      return (string)$legacy->picker_label;
+    }
+    $path = $this->locationPathParts($locId);
+    return $path !== [] ? implode(' ← ', $path) : "#{$locId}";
   }
 
-  private function getScopedLocations(): array
+  /**
+   * خيارات منتقي موقع القطعة: مستودعات ومكاتب ضمن النطاق بس.
+   * $legacyLocationId موقع القطعة الحالي القديم يبقى ظاهراً معلّماً
+   * ليقدر يبقيه أو يمسحه، و$attemptedInvalidId محاولة مرفوضة تظهر
+   * معطلة للتوضيح ولا يمكن اختيارها من جديد.
+   */
+  private function getScopedLocations(?int $legacyLocationId = null, ?int $attemptedInvalidId = null): array
   {
-    $all = method_exists($this->locationModel, 'getAll') ? ($this->locationModel->getAll() ?: []) : [];
-    $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    $options = array_values(array_filter(
+      $this->warehouseOfficeOptions(),
+      fn($loc) => $this->locationInScope((int)$loc->id)
+    ));
 
-    if (is_array($allowedLocs) && !empty($allowedLocs)) {
-      $clean = array_map('intval', $allowedLocs);
-      return array_values(array_filter($all, fn($l) => in_array((int)($l->id ?? 0), $clean, true)));
+    $extraIds = [];
+    if ($legacyLocationId !== null && $legacyLocationId > 0) {
+      $extraIds[$legacyLocationId] = false;
     }
-
-    return $all;
+    if ($attemptedInvalidId !== null && $attemptedInvalidId > 0
+        && !isset($extraIds[$attemptedInvalidId])) {
+      $extraIds[$attemptedInvalidId] = true;
+    }
+    foreach ($extraIds as $locId => $disabled) {
+      if (!$this->locationInScope($locId)) {
+        continue;
+      }
+      $legacy = $this->legacyLocationOption($locId, $disabled);
+      if ($legacy) {
+        array_unshift($options, $legacy);
+      }
+    }
+    return $options;
   }
 
   /**
    * نطاق مواقع القطع مثل القائمة: كل المواقع/«عهدتي فقط» بلا تقييد،
    * ومواقع محددة تقصر على مواقعها + القطع بلا موقع (تظهر بالقائمة).
+   * مستودع/مكتب داخل مبنى هو جذر النطاق يدخل حتى لو عقدته ليست
+   * فرعاً مباشراً لعقدة المبنى بالشجرة القديمة.
    */
   private function locationInScope(?int $locId): bool
   {
@@ -72,7 +328,47 @@ class SparePartsController extends Controller
     if (!is_array($allowedLocs) || $allowedLocs === []) {
       return true;
     }
-    return in_array($locId, array_map('intval', $allowedLocs), true);
+    $allowed = array_map('intval', $allowedLocs);
+    if (in_array($locId, $allowed, true)) {
+      return true;
+    }
+    if ($this->buildingScopePlaceIdsCache === null) {
+      $this->buildingScopePlaceIdsCache = [];
+      try {
+        if (class_exists('Classroom')) {
+          $roomModel = new Classroom();
+          if (method_exists($roomModel, 'classroomLocationIdsForBuildingScope')) {
+            $this->buildingScopePlaceIdsCache = array_map(
+              'intval',
+              $roomModel->classroomLocationIdsForBuildingScope(
+                $allowed, ['warehouse', 'office']
+              ) ?: []
+            );
+          }
+        }
+      } catch (Throwable $e) {
+        $this->buildingScopePlaceIdsCache = [];
+      }
+    }
+    return in_array($locId, $this->buildingScopePlaceIdsCache, true);
+  }
+
+  /**
+   * تحقق خادم لموقع قطعة جديد/منقول: فاضي أو مستودع/مكتب ضمن النطاق.
+   * موقع القطعة الحالي نفسه مستثنى بالتعديل/الحركة حتى لو قديم،
+   * لكن تغييره لأي موقع قديم ثاني مرفوض.
+   */
+  private function spareLocationAllowed(?int $locId, ?int $existingLocationId = null): bool
+  {
+    if (!$locId || $locId <= 0) {
+      return true;
+    }
+    if ($existingLocationId !== null && $existingLocationId > 0
+        && $locId === $existingLocationId) {
+      return $this->locationInScope($locId);
+    }
+    return $this->isWarehouseOfficeLocation($locId)
+      && $this->locationInScope($locId);
   }
 
   private function partInScope($part): bool
@@ -225,6 +521,9 @@ class SparePartsController extends Controller
     foreach ($allParts as $part) {
       $pid = (int)($part->id ?? 0);
       $this->enrichPartSpecs($part);
+      $part->location_label = $this->resolveLocationName((int)($part->location_id ?? 0) ?: null);
+      $part->location_is_legacy = (int)($part->location_id ?? 0) > 0
+        && !$this->isWarehouseOfficeLocation((int)$part->location_id);
       $part->last_movement_at = (string)($movementStats[$pid]['last_movement_at'] ?? '');
       $part->last_delta       = $movementStats[$pid]['last_delta'] ?? null;
       $part->monthly_out      = (int)($movementStats[$pid]['monthly_out'] ?? 0);
@@ -315,8 +614,9 @@ class SparePartsController extends Controller
       }
     }
 
-    // مواقع (للقائمة المنسدلة حسب النطاق)
-    $locations = $this->getScopedLocations();
+    // منتقي الفلتر: مستودعات ومكاتب بس، ورابط قديم بموقع غيرها
+    // يظهر معلّماً ومختاراً حتى يقدر المستخدم يمسح الفلتر بوعي.
+    $locations = $this->getScopedLocations($locationId > 0 ? $locationId : null);
     $sort      = trim((string)($_GET['sort'] ?? 'name')); // name, qty, location, status
     $dir       = strtolower(trim((string)($_GET['dir'] ?? 'asc'))) === 'desc' ? 'desc' : 'asc';
 
@@ -435,13 +735,9 @@ class SparePartsController extends Controller
       $status = $qty <= 0
         ? t('parts_status_out_label')
         : ($qty <= $min ? t('parts_status_low_label') : t('parts_status_ok'));
-      $isAr = !function_exists('currentLang') || currentLang() === 'ar';
-      $locName = trim((string)($isAr
-        ? ($part->location_name_ar ?? ($part->location_name_en ?? ''))
-        : ($part->location_name_en ?? ($part->location_name_ar ?? ''))));
-      if ($locName === '' && !empty($part->location_id)) {
-        $locName = (string)($this->resolveLocationName((int)$part->location_id) ?? '');
-      }
+      // التصدير بالمسار الكامل، والقديم معلّم؛ عنوان العمود وترتيبه ثابتان
+      // حتى يبقى الملف مفهوماً ومتوافقاً مع أي استيراد/مطابقة خارجية.
+      $locName = (string)($this->resolveLocationName((int)($part->location_id ?? 0) ?: null) ?? '');
       $rows[] = [
         (string)($part->name ?? ''),
         (string)($part->part_number ?? ''),
@@ -523,6 +819,8 @@ class SparePartsController extends Controller
       ? $this->spareModel->getMovementStats() : [];
     $this->enrichPartSpecs($part);
     $part->location_name    = $this->resolveLocationName((int)($part->location_id ?? 0) ?: null);
+    $part->location_is_legacy = (int)($part->location_id ?? 0) > 0
+      && !$this->isWarehouseOfficeLocation((int)$part->location_id);
     $part->monthly_out      = (int)($stats[$id]['monthly_out'] ?? 0);
     $part->last_movement_at = (string)($stats[$id]['last_movement_at'] ?? '');
     $part->last_delta       = $stats[$id]['last_delta'] ?? null;
@@ -597,8 +895,6 @@ class SparePartsController extends Controller
       requireCan('spare_parts.create', 'spareparts/index');
     }
 
-    $locations = $this->getScopedLocations();
-
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (function_exists('verify_csrf')) {
         verify_csrf(url('spareparts/index'));
@@ -613,8 +909,9 @@ class SparePartsController extends Controller
         'min_quantity' => $minQuantity ?? $minRaw,
         'location_id'  => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
         'description'  => trim((string)($_POST['description'] ?? '')),
-        'locations'    => $locations,
+        'locations'    => [],
         'name_err'     => '',
+        'location_err' => '',
         'qty_err'      => ($quantity === null || $minQuantity === null)
           ? t('parts_qty_invalid') : '',
       ];
@@ -625,11 +922,21 @@ class SparePartsController extends Controller
       if (empty($data['name'])) {
         $data['name_err'] = t('msg_part_name_required');
       }
-      if (!$this->locationInScope($data['location_id'])) {
-        $this->denyOutOfScope();
+      if (!$this->spareLocationAllowed($data['location_id'])) {
+        // برا النطاق ما نكشف وجوده؛ داخل النطاق بس مو مستودع/مكتب
+        // نرجع النموذج برسالة واضحة وخيار معطّل معلّم.
+        if ($data['location_id'] && !$this->locationInScope($data['location_id'])) {
+          $this->denyOutOfScope();
+        }
+        $data['location_err'] = t('parts_location_invalid_warehouse_office');
       }
+      $data['locations'] = $this->getScopedLocations(
+        null,
+        $data['location_err'] !== '' ? $data['location_id'] : null
+      );
 
-      if (empty($data['name_err']) && empty($data['qty_err'])) {
+      if (empty($data['name_err']) && empty($data['qty_err'])
+          && empty($data['location_err'])) {
         if ($this->spareModel->add($data)) {
           if (class_exists('ActionLog')) {
             $initQty   = (int)$data['quantity'];
@@ -658,8 +965,12 @@ class SparePartsController extends Controller
       return;
     }
 
-    // GET
+    // GET: تعبئة من صفحة مستودع/مكتب بس؛ رابط موقع قديم ما يختار شيئاً.
     $prefillLoc = (int)($_GET['location_id'] ?? 0);
+    if (!$this->spareLocationAllowed($prefillLoc > 0 ? $prefillLoc : null)) {
+      $prefillLoc = 0;
+    }
+    $locations = $this->getScopedLocations();
 
     $data = [
       'name'         => '',
@@ -671,7 +982,8 @@ class SparePartsController extends Controller
       'category'     => '',
       'specs'        => [],
       'locations'    => $locations,
-      'name_err'     => ''
+      'name_err'     => '',
+      'location_err' => '',
     ];
 
     $this->view('spare_parts/add', $data);
@@ -692,8 +1004,6 @@ class SparePartsController extends Controller
       return;
     }
 
-    $locations = $this->getScopedLocations();
-
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (function_exists('verify_csrf')) {
         verify_csrf(url('spareparts/index'));
@@ -707,6 +1017,7 @@ class SparePartsController extends Controller
         $this->denyOutOfScope();
       }
       $oldQty = (int)($oldPart->quantity ?? 0);
+      $oldLocationId = (int)($oldPart->location_id ?? 0) ?: null;
 
       [$quantity, $quantityRaw] = $this->quantityFromPost('quantity');
       [$minQuantity, $minRaw] = $this->quantityFromPost('min_quantity', true);
@@ -718,8 +1029,11 @@ class SparePartsController extends Controller
         'min_quantity' => $minQuantity ?? $minRaw,
         'location_id'  => !empty($_POST['location_id']) ? (int)$_POST['location_id'] : null,
         'description'  => trim((string)($_POST['description'] ?? '')),
-        'locations'    => $locations,
+        'locations'    => [],
         'name_err'     => '',
+        'location_err' => '',
+        'legacy_location' => $oldLocationId !== null
+          && !$this->isWarehouseOfficeLocation($oldLocationId),
         'qty_err'      => ($quantity === null || $minQuantity === null)
           ? t('parts_qty_invalid') : '',
       ];
@@ -727,10 +1041,20 @@ class SparePartsController extends Controller
         $data['name'], $data['part_number'], $data['description']
       );
 
-      if (!$this->locationInScope($data['location_id'])) {
-        $this->denyOutOfScope();
+      // إبقاء موقعها الحالي القديم أو مسحه مسموح؛ أي موقع جديد
+      // لازم مستودع/مكتب ضمن النطاق.
+      if (!$this->spareLocationAllowed($data['location_id'], $oldLocationId)) {
+        if ($data['location_id'] && !$this->locationInScope($data['location_id'])) {
+          $this->denyOutOfScope();
+        }
+        $data['location_err'] = t('parts_location_invalid_warehouse_office');
       }
-      if (empty($data['name']) || !empty($data['qty_err'])) {
+      $data['locations'] = $this->getScopedLocations(
+        $oldLocationId,
+        $data['location_err'] !== '' ? $data['location_id'] : null
+      );
+      if (empty($data['name']) || !empty($data['qty_err'])
+          || !empty($data['location_err'])) {
         if (empty($data['name'])) {
           $data['name_err'] = t('msg_part_name_required');
         }
@@ -799,8 +1123,11 @@ class SparePartsController extends Controller
       'category_guessed' => $storedCategory === '',
       'specs'            => class_exists('SparePart')
         ? SparePart::decodeSpecs($part->specs ?? null) : [],
-      'locations'        => $locations,
-      'name_err'         => ''
+      'locations'        => $this->getScopedLocations((int)($part->location_id ?? 0) ?: null),
+      'legacy_location'  => (int)($part->location_id ?? 0) > 0
+        && !$this->isWarehouseOfficeLocation((int)$part->location_id),
+      'name_err'         => '',
+      'location_err'     => '',
     ];
 
     $this->view('spare_parts/edit', $data);
@@ -930,13 +1257,18 @@ class SparePartsController extends Controller
       ? $this->spareModel->getPartById($id)
       : null;
 
-    if (!$this->partInScope($part) || !$this->locationInScope($locationId ?: null)) {
-      flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
+    $partLocId = (int)($part->location_id ?? 0);
+    if (!$this->partInScope($part)
+        || !$this->spareLocationAllowed($locationId ?: null, $partLocId ?: null)) {
+      flash('part_message',
+        $locationId > 0 && $this->locationInScope($locationId)
+          ? t('parts_location_invalid_warehouse_office')
+          : t('msg_part_not_found'),
+        'alert alert-danger');
       $back();
       return;
     }
 
-    $partLocId = (int)($part->location_id ?? 0);
     $oldQty    = (int)($part->quantity ?? 0);
 
     // صرف أكبر من الرصيد ينرفض من هنا برسالة واضحة، والموديل
@@ -1021,8 +1353,12 @@ class SparePartsController extends Controller
     }
 
     $part = method_exists($this->spareModel, 'getPartById') ? $this->spareModel->getPartById($id) : null;
-    if (!$this->partInScope($part) || !$this->locationInScope($toLocationId)) {
-      flash('part_message', t('msg_part_not_found'), 'alert alert-danger');
+    if (!$this->partInScope($part) || !$this->spareLocationAllowed($toLocationId)) {
+      flash('part_message',
+        $this->locationInScope($toLocationId)
+          ? t('parts_location_invalid_warehouse_office')
+          : t('msg_part_not_found'),
+        'alert alert-danger');
       redirect($returnTo ?: url('spareParts/index'));
       return;
     }
@@ -1280,6 +1616,18 @@ class SparePartsController extends Controller
       foreach ($items as $item) {
         $item->category_key = class_exists('SparePart')
           ? (SparePart::normalizeCategory($item->category ?? '') ?: 'other') : 'other';
+        // مسار كامل بدل اسم مبنى مكرر؛ اللقطة القديمة تبقى لو انحذف الموقع
+        $snapshotLabel = $this->resolveLocationName((int)($item->location_id ?? 0) ?: null);
+        if ($snapshotLabel !== null) {
+          $item->location_name = $snapshotLabel;
+        }
+        $currentLabel = $this->resolveLocationName((int)($item->current_location_id ?? 0) ?: null);
+        if ($currentLabel !== null) {
+          $item->current_location_name = $currentLabel;
+        }
+      }
+      if ((int)($session->location_id ?? 0) > 0) {
+        $session->filter_location_name = $this->resolveLocationName((int)$session->location_id);
       }
       $this->view('spare_parts/stocktake', [
         'session' => $session,
@@ -1297,6 +1645,11 @@ class SparePartsController extends Controller
     $sessions = array_values(array_filter(
       $sessions, fn($s) => $this->stocktakeSessionAccessible($s)
     ));
+    foreach ($sessions as $row) {
+      if ((int)($row->location_id ?? 0) > 0) {
+        $row->filter_location_name = $this->resolveLocationName((int)$row->location_id);
+      }
+    }
     $this->view('spare_parts/stocktake', [
       'session' => null,
       'items' => [],
@@ -1322,7 +1675,12 @@ class SparePartsController extends Controller
     $category = class_exists('SparePart')
       ? SparePart::normalizeCategory($_POST['category'] ?? '') : '';
     $locationFilter = (int)($_POST['location_id'] ?? 0); // 0 الكل، -1 بلا موقع
-    if ($locationFilter > 0 && !$this->locationInScope($locationFilter)) {
+    if ($locationFilter > 0 && !$this->spareLocationAllowed($locationFilter)) {
+      if ($this->locationInScope($locationFilter)) {
+        flash('part_message', t('parts_location_invalid_warehouse_office'), 'alert alert-danger');
+        redirect($this->stocktakeUrl());
+        return;
+      }
       $this->denyStocktake();
     }
     $note = trim((string)($_POST['note'] ?? ''));
@@ -1718,7 +2076,8 @@ class SparePartsController extends Controller
         'date'     => $m->date ?? ($ts ? date('Y-m-d', $ts) : '-'),
         'time'     => $m->time ?? ($ts ? date('H:i:s', $ts) : '-'),
         'move'     => $moveLabel,
-        'location' => (string)($m->location ?? $m->location_name ?? $m->location_name_ar ?? '-'),
+        'location' => (string)($this->resolveLocationName((int)($m->location_id ?? 0) ?: null)
+          ?? $m->location ?? $m->location_name ?? $m->location_name_ar ?? '-'),
         'user'     => (string)($m->user ?? $m->user_name ?? '-'),
         'note'     => (string)($m->note ?? '-'),
       ];

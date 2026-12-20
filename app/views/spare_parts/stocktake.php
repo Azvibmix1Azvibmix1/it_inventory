@@ -131,12 +131,7 @@ $progressPct = $summary['total'] > 0
               <select id="stocktakeLocation" name="location_id" class="form-select select-soft">
                 <option value="0"><?= t('parts_all_locations') ?></option>
                 <option value="-1"><?= t('parts_stocktake_no_location') ?></option>
-                <?php foreach ($locations as $loc): ?>
-                  <?php $lid = (int)($loc->id ?? 0); ?>
-                  <option value="<?= $lid ?>">
-                    <?= h((string)($loc->name_ar ?? $loc->name_en ?? t('parts_location_fallback', ['id' => $lid]))) ?>
-                  </option>
-                <?php endforeach; ?>
+                <?php $selectedLoc = 0; require APPROOT . '/views/spare_parts/_location_options.php'; ?>
               </select>
             </div>
             <div class="stocktake-start-note">
