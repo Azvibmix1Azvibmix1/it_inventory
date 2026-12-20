@@ -36,6 +36,85 @@ if (!function_exists('normalizedUserRole')) {
     }
 }
 
+if (!function_exists('roleDisplayName')) {
+    /**
+     * اسم الدور للعرض بس: عربي/مترجم بدون slug إنجليزي بين قوسين.
+     * القيمة المخزنة ما تتغير؛ والأدوار المخصصة تستخدم name_ar بعد
+     * تنظيف أي slug ملحق به، أو تجيبه من جدول الأدوار عند الحاجة.
+     */
+    function roleDisplayName($role, ?string $nameAr = null): string
+    {
+        if (is_object($role)) {
+            $nameAr = $nameAr ?? (isset($role->name_ar) ? (string)$role->name_ar : null);
+            $role = $role->slug ?? $role->role ?? 'user';
+        } elseif (is_array($role)) {
+            $nameAr = $nameAr ?? (isset($role['name_ar']) ? (string)$role['name_ar'] : null);
+            $role = $role['slug'] ?? $role['role'] ?? 'user';
+        }
+
+        $slug = rbacRolePermissionAvailable()
+            ? RolePermission::normalizeRoleSlug((string)$role)
+            : mb_strtolower(trim((string)$role));
+        if ($slug === 'super_admin') {
+            $slug = 'superadmin';
+        }
+        if ($slug === '') {
+            $slug = 'user';
+        }
+
+        $presetKeys = [
+            'superadmin' => 'users_role_super_general',
+            'admin' => 'users_role_super_admin',
+            'manager' => 'users_role_manager_it',
+            'labs_manager' => 'users_role_labs_manager',
+            'classrooms_manager' => 'users_role_classrooms_manager',
+            'warehouses_offices_manager' => 'users_role_warehouses_offices_manager',
+            'lecturer' => 'users_role_lecturer',
+            'technician' => 'users_role_technician',
+            'storekeeper' => 'users_role_storekeeper',
+            'stock_auditor' => 'users_role_stock_auditor',
+            'auditor' => 'users_role_auditor',
+            'user' => 'users_role_user_fallback',
+            'employee' => 'users_role_user_fallback',
+        ];
+        if (isset($presetKeys[$slug]) && function_exists('t')) {
+            $label = t($presetKeys[$slug]);
+            if ($label !== $presetKeys[$slug] && trim($label) !== '') {
+                return trim($label);
+            }
+        }
+
+        $cleanName = static function (?string $name) use ($slug): string {
+            $name = trim((string)$name);
+            // شيل slug/الاسم الإنجليزي الملحق بين قوسين، مثل:
+            // «مسؤول جديد (custom_role)» أو «مشرف عام (Super Admin)».
+            while (preg_match('/\s*\([A-Za-z][A-Za-z0-9_ -]*\)\s*$/u', $name) === 1) {
+                $name = trim((string)preg_replace('/\s*\([A-Za-z][A-Za-z0-9_ -]*\)\s*$/u', '', $name));
+            }
+            return mb_strtolower($name) === $slug ? '' : $name;
+        };
+
+        $label = $cleanName($nameAr);
+        if ($label !== '') {
+            return $label;
+        }
+
+        static $dbLabels = [];
+        if (!array_key_exists($slug, $dbLabels)) {
+            $dbLabels[$slug] = '';
+            if (rbacRolePermissionAvailable()) {
+                try {
+                    $row = (new RolePermission())->getRoleBySlug($slug);
+                    $dbLabels[$slug] = $cleanName(isset($row->name_ar) ? (string)$row->name_ar : null);
+                } catch (Throwable $e) {
+                    $dbLabels[$slug] = '';
+                }
+            }
+        }
+        return $dbLabels[$slug] !== '' ? $dbLabels[$slug] : $slug;
+    }
+}
+
 if (!function_exists('isLecturer')) {
     /** دور المحاضر/الدكتور: بلاغات وحجوزات شخصية بس */
     function isLecturer(): bool

@@ -51,24 +51,7 @@ $isEn         = function_exists('currentLang') && currentLang() === 'en';
 $urlRoot      = defined('URLROOT') ? rtrim(URLROOT, '/') : '.';
 
 // اسم الدور بلغة الواجهة
-$rolePresetKeys = [
-  'superadmin'    => 'users_role_super_general',
-  'manager'       => 'users_role_manager_it',
-  'labs_manager'       => 'users_role_labs_manager',
-  'classrooms_manager' => 'users_role_classrooms_manager',
-  'warehouses_offices_manager' => 'users_role_warehouses_offices_manager',
-  'lecturer'       => 'users_role_lecturer',
-  'technician'    => 'users_role_technician',
-  'storekeeper'   => 'users_role_storekeeper',
-  'stock_auditor' => 'users_role_stock_auditor',
-  'auditor'       => 'users_role_auditor',
-  'user'          => 'users_role_user_fallback',
-];
-$roleLabel = $quickRoleOptions[$targetRole]
-  ?? (isset($rolePresetKeys[$targetRole]) ? t($rolePresetKeys[$targetRole]) : $targetRole);
-if ($roleLabel === ($rolePresetKeys[$targetRole] ?? '')) {
-  $roleLabel = $targetRole;
-}
+$roleLabel = roleDisplayName($targetRole, $quickRoleOptions[$targetRole] ?? null);
 
 // الصورة الشخصية أو الحرف الأول (avatarUrl يتحقق من وجود
 // الملف ويبني الرابط بـ assetUrl() بدل URLROOT الخام)
