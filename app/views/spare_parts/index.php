@@ -10,19 +10,41 @@ if (!function_exists('h')) {
   }
 }
 
+
+if (!function_exists('spareFilterParams')) {
+  function spareFilterParams(array $f, array $overrides = []): array {
+    $params = [
+      'q'              => (string)($f['q'] ?? ''),
+      'category'       => (string)($f['category'] ?? ''),
+      'location_id'    => (int)($f['location_id'] ?? 0),
+      'status'         => (string)($f['status'] ?? ''),
+      'qty_min'        => $f['qty_min'] ?? null,
+      'qty_max'        => $f['qty_max'] ?? null,
+      'below_min'      => !empty($f['below_min']) ? 1 : 0,
+      'updated_from'   => (string)($f['updated_from'] ?? ''),
+      'updated_to'     => (string)($f['updated_to'] ?? ''),
+      'compat_spec_id' => (int)($f['compat_spec_id'] ?? 0),
+      'sort'           => (string)($f['sort'] ?? 'name'),
+      'dir'            => (string)($f['dir'] ?? 'asc'),
+    ];
+    foreach ($overrides as $key => $value) {
+      $params[$key] = $value;
+    }
+    return array_filter($params, function ($v, $k) {
+      if ($v === '' || $v === null) return false;
+      // صفر الكمية حد صالح، بينما صفر الموقع/التوافق/تحت الحد يعني بلا فلتر
+      if ($v === 0 && in_array($k, ['location_id', 'below_min', 'compat_spec_id'], true)) return false;
+      return true;
+    }, ARRAY_FILTER_USE_BOTH);
+  }
+}
+
 if (!function_exists('spareSortUrl')) {
   function spareSortUrl(string $key, array $f): string {
     $sort    = $f['sort'] ?? 'name';
     $dir     = $f['dir'] ?? 'asc';
     $nextDir = ($sort === $key && $dir === 'asc') ? 'desc' : 'asc';
-    $params = [
-      'q'           => $f['q'] ?? '',
-      'location_id' => (int)($f['location_id'] ?? 0),
-      'status'      => $f['status'] ?? '',
-      'sort'        => $key,
-      'dir'         => $nextDir,
-    ];
-    return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
+    return url('spareparts/index', spareFilterParams($f, ['sort' => $key, 'dir' => $nextDir]));
   }
 }
 
@@ -37,15 +59,7 @@ if (!function_exists('spareSortIcon')) {
 
 if (!function_exists('sparePageUrl')) {
   function sparePageUrl(int $p, array $f): string {
-    $params = [
-      'q'           => $f['q'] ?? '',
-      'location_id' => (int)($f['location_id'] ?? 0),
-      'status'      => $f['status'] ?? '',
-      'sort'        => $f['sort'] ?? 'name',
-      'dir'         => $f['dir'] ?? 'asc',
-      'p'           => $p,
-    ];
-    return url('spareparts/index', array_filter($params, fn($v) => $v !== '' && $v !== 0));
+    return url('spareparts/index', spareFilterParams($f, ['p' => $p]));
   }
 }
 
@@ -260,10 +274,7 @@ $spareSavedView = function_exists('preferenceCookieValue')
 $spareInitialView = $printMode ? 'table'
   : ($spareSavedView === 'cards' ? 'cards' : 'table');
 
-$paramsBase = [
-  'q' => $q, 'location_id' => $selectedLoc, 'status' => $status,
-  'sort' => $currSort, 'dir' => $currDir,
-];
+$paramsBase = spareFilterParams($f);
 $printUrl  = url('spareparts/print', $paramsBase);
 $exportUrl = url('spareparts/export', $paramsBase);
 $addUrl    = url('spareparts/add');
@@ -285,6 +296,62 @@ if ($stats === null) {
 $alerts = is_array($data['alerts'] ?? null) ? $data['alerts'] : [];
 $alertCount = (int)($data['alert_count'] ?? count($alerts));
 $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
+$filterCounts = is_array($data['filter_counts'] ?? null) ? $data['filter_counts'] : [];
+$categoryCounts = is_array($filterCounts['categories'] ?? null) ? $filterCounts['categories'] : [];
+$statusCounts = is_array($filterCounts['statuses'] ?? null) ? $filterCounts['statuses'] : [];
+$compatOptions = is_array($data['compat_options'] ?? null) ? $data['compat_options'] : [];
+$canCompatFilter = !empty($data['can_compat_filter']);
+$selectedCategory = (string)($f['category'] ?? '');
+$qtyMin = $f['qty_min'] ?? null;
+$qtyMax = $f['qty_max'] ?? null;
+$belowMin = !empty($f['below_min']);
+$updatedFrom = (string)($f['updated_from'] ?? '');
+$updatedTo = (string)($f['updated_to'] ?? '');
+$selectedCompat = (int)($f['compat_spec_id'] ?? 0);
+$advancedActive = $qtyMin !== null || $qtyMax !== null || $belowMin
+  || $updatedFrom !== '' || $updatedTo !== '' || $selectedCompat > 0;
+$categoryKeys = class_exists('SparePart') ? SparePart::CATEGORIES : array_keys($categoryCounts);
+$statusLabels = [
+  'ok' => t('parts_table_status_available'),
+  'low' => t('parts_table_status_low'),
+  'out' => t('parts_table_status_out'),
+  'attention' => t('parts_status_attention'),
+];
+$locationLabels = [];
+foreach ((array)($data['locations'] ?? []) as $locOption) {
+  $locationLabels[(int)($locOption->id ?? 0)] = (string)($locOption->picker_label ?? '');
+}
+$compatLabels = [];
+foreach ($compatOptions as $compatOption) {
+  $compatLabels[(int)($compatOption['id'] ?? 0)] = (string)($compatOption['label'] ?? '');
+}
+$activeChips = [];
+$addChip = function (string $label, array $remove) use (&$activeChips, $f): void {
+  $activeChips[] = [
+    'label' => $label,
+    'url' => url('spareparts/index', spareFilterParams($f, $remove)),
+  ];
+};
+if ($q !== '') $addChip(t('parts_filter_search_chip', ['q' => $q]), ['q' => '']);
+if ($selectedCategory !== '') $addChip(spareCategoryLabel($selectedCategory), ['category' => '']);
+if ($selectedLoc > 0) $addChip($locationLabels[$selectedLoc] ?? t('parts_location_fallback', ['id' => $selectedLoc]), ['location_id' => 0]);
+if ($status !== '') $addChip($statusLabels[$status] ?? $status, ['status' => '']);
+if ($qtyMin !== null && $qtyMax !== null) {
+  $addChip(t('parts_filter_qty_range', ['from' => $qtyMin, 'to' => $qtyMax]), ['qty_min' => null, 'qty_max' => null]);
+} elseif ($qtyMin !== null) {
+  $addChip(t('parts_filter_qty_from', ['from' => $qtyMin]), ['qty_min' => null]);
+} elseif ($qtyMax !== null) {
+  $addChip(t('parts_filter_qty_to', ['to' => $qtyMax]), ['qty_max' => null]);
+}
+if ($belowMin) $addChip(t('parts_filter_below_min'), ['below_min' => 0]);
+if ($updatedFrom !== '' && $updatedTo !== '') {
+  $addChip(t('parts_filter_updated_range', ['from' => $updatedFrom, 'to' => $updatedTo]), ['updated_from' => '', 'updated_to' => '']);
+} elseif ($updatedFrom !== '') {
+  $addChip(t('parts_filter_updated_from_chip', ['from' => $updatedFrom]), ['updated_from' => '']);
+} elseif ($updatedTo !== '') {
+  $addChip(t('parts_filter_updated_to_chip', ['to' => $updatedTo]), ['updated_to' => '']);
+}
+if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $selectedCompat), ['compat_spec_id' => 0]);
 ?>
 
 <div class="page-wrap">
@@ -407,33 +474,130 @@ $returnTo = (string)($_SERVER['REQUEST_URI'] ?? url('spareparts/index'));
     </div>
   <?php endif; ?>
 
-  <!-- البحث والفلترة -->
-  <div class="cardx mb-3 no-print">
+  <!-- البحث والفلترة: الأساسي ظاهر والزيادة مطوية -->
+  <div class="cardx mb-3 no-print spare-filters-card">
     <div class="cardx-body">
-      <div class="cardx-title">
-        <i class="bi bi-funnel text-primary ms-1"></i> <?= t('parts_search_filter') ?>
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+        <div class="cardx-title mb-0">
+          <i class="bi bi-funnel text-primary ms-1"></i> <?= t('parts_search_filter') ?>
+        </div>
+        <span class="td-muted small fw-bold">
+          <?= h(t('parts_records_count', ['count' => $filteredCount])) ?>
+          / <?= (int)($filterCounts['total'] ?? $stats['total']) ?>
+        </span>
       </div>
-      <form method="get" action="<?= url('spareparts/index') ?>" class="filters">
-        <input type="text" name="q" class="form-control input-soft"
-               value="<?= h($q) ?>" placeholder="<?= h(t('parts_search_placeholder')) ?>">
-        <select name="location_id" class="form-select select-soft">
-          <option value="0"><?= t('parts_all_locations') ?></option>
-          <?php $locations = $data['locations'] ?? []; require APPROOT . '/views/spare_parts/_location_options.php'; ?>
-        </select>
-        <select name="status" class="form-select select-soft">
-          <option value="" <?= $status === '' ? 'selected' : '' ?>><?= t('parts_all_statuses') ?></option>
-          <option value="attention" <?= $status === 'attention' ? 'selected' : '' ?>><?= t('parts_status_attention') ?></option>
-          <option value="ok" <?= $status === 'ok' ? 'selected' : '' ?>><?= t('parts_status_ok') ?></option>
-          <option value="low" <?= $status === 'low' ? 'selected' : '' ?>><?= t('parts_status_low') ?></option>
-          <option value="out" <?= $status === 'out' ? 'selected' : '' ?>><?= t('parts_status_out_filter') ?></option>
-        </select>
-        <div class="d-flex gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
+
+      <?php if ($activeChips !== []): ?>
+        <div class="spare-active-filters" aria-label="<?= h(t('parts_filter_active')) ?>">
+          <span class="spare-active-filters-label"><?= t('parts_filter_active') ?>:</span>
+          <?php foreach ($activeChips as $chip): ?>
+            <a class="spare-filter-chip" href="<?= h($chip['url']) ?>"
+               title="<?= h(t('parts_filter_remove')) ?>" aria-label="<?= h(t('parts_filter_remove') . ': ' . $chip['label']) ?>">
+              <span><?= h($chip['label']) ?></span><i class="bi bi-x-lg" aria-hidden="true"></i>
+            </a>
+          <?php endforeach; ?>
+          <a class="spare-filter-clear" href="<?= url('spareparts/index', spareFilterParams([], ['sort' => $currSort, 'dir' => $currDir])) ?>">
+            <?= t('parts_clear_filters') ?>
+          </a>
+        </div>
+      <?php endif; ?>
+
+      <form method="get" action="<?= url('spareparts/index') ?>" class="spare-filters-form">
+        <input type="hidden" name="sort" value="<?= h($currSort) ?>">
+        <input type="hidden" name="dir" value="<?= h($currDir) ?>">
+        <div class="spare-filters-main">
+          <label class="spare-filter-field spare-filter-search">
+            <span><?= t('parts_filter_search') ?></span>
+            <input type="search" name="q" class="form-control input-soft"
+                   value="<?= h($q) ?>" placeholder="<?= h(t('parts_search_placeholder')) ?>">
+          </label>
+          <label class="spare-filter-field">
+            <span><?= t('parts_filter_category') ?></span>
+            <select name="category" class="form-select select-soft">
+              <option value=""><?= t('parts_filter_all_categories') ?> <?= h(t('parts_filter_count', ['count' => (int)($filterCounts['total'] ?? $stats['total'])])) ?></option>
+              <?php foreach ($categoryKeys as $catKey): ?>
+                <option value="<?= h($catKey) ?>" <?= $selectedCategory === $catKey ? 'selected' : '' ?>>
+                  <?= h(spareCategoryLabel((string)$catKey)) ?> <?= h(t('parts_filter_count', ['count' => (int)($categoryCounts[$catKey] ?? 0)])) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label class="spare-filter-field">
+            <span><?= t('parts_filter_location') ?></span>
+            <select name="location_id" class="form-select select-soft">
+              <option value="0"><?= t('parts_all_locations') ?> <?= h(t('parts_filter_count', ['count' => (int)($filterCounts['total'] ?? $stats['total'])])) ?></option>
+              <?php $locations = $data['locations'] ?? []; require APPROOT . '/views/spare_parts/_location_options.php'; ?>
+            </select>
+          </label>
+          <label class="spare-filter-field">
+            <span><?= t('parts_filter_status') ?></span>
+            <select name="status" class="form-select select-soft">
+              <option value="" <?= $status === '' ? 'selected' : '' ?>><?= t('parts_all_statuses') ?> <?= h(t('parts_filter_count', ['count' => (int)($filterCounts['total'] ?? $stats['total'])])) ?></option>
+              <?php foreach ($statusLabels as $statusKey => $statusLabel): ?>
+                <option value="<?= h($statusKey) ?>" <?= $status === $statusKey ? 'selected' : '' ?>>
+                  <?= h($statusLabel) ?> <?= h(t('parts_filter_count', ['count' => (int)($statusCounts[$statusKey] ?? 0)])) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+        </div>
+
+        <div class="collapse spare-filters-advanced<?= $advancedActive ? ' show' : '' ?>" id="spareAdvancedFilters">
+          <div class="spare-filters-advanced-grid">
+            <label class="spare-filter-field">
+              <span><?= t('parts_filter_qty_min') ?></span>
+              <input type="number" name="qty_min" class="form-control input-soft" min="0" step="1" inputmode="numeric"
+                     value="<?= $qtyMin === null ? '' : h($qtyMin) ?>">
+            </label>
+            <label class="spare-filter-field">
+              <span><?= t('parts_filter_qty_max') ?></span>
+              <input type="number" name="qty_max" class="form-control input-soft" min="0" step="1" inputmode="numeric"
+                     value="<?= $qtyMax === null ? '' : h($qtyMax) ?>">
+            </label>
+            <label class="spare-filter-field">
+              <span><?= t('parts_filter_updated_from') ?></span>
+              <input type="date" name="updated_from" class="form-control input-soft" value="<?= h($updatedFrom) ?>">
+            </label>
+            <label class="spare-filter-field">
+              <span><?= t('parts_filter_updated_to') ?></span>
+              <input type="date" name="updated_to" class="form-control input-soft" value="<?= h($updatedTo) ?>">
+            </label>
+            <?php if ($canCompatFilter): ?>
+              <label class="spare-filter-field spare-filter-compat">
+                <span><?= t('parts_filter_compat') ?></span>
+                <select name="compat_spec_id" class="form-select select-soft">
+                  <option value="0"><?= t('parts_filter_all_compat') ?></option>
+                  <?php foreach ($compatOptions as $compatOption): ?>
+                    <option value="<?= (int)($compatOption['id'] ?? 0) ?>"
+                            <?= $selectedCompat === (int)($compatOption['id'] ?? 0) ? 'selected' : '' ?>>
+                      <?= h((string)($compatOption['label'] ?? '')) ?> <?= h(t('parts_filter_count', ['count' => (int)($compatOption['count'] ?? 0)])) ?>
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </label>
+            <?php endif; ?>
+            <label class="spare-filter-check">
+              <input type="checkbox" name="below_min" value="1" class="form-check-input" <?= $belowMin ? 'checked' : '' ?>>
+              <span><?= t('parts_filter_below_min') ?></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="spare-filters-actions">
           <button type="submit" class="btn btn-primary btn-soft">
             <i class="bi bi-search ms-1"></i> <?= t('parts_apply') ?>
           </button>
-          <a class="btn btn-light border btn-soft" href="<?= url('spareparts/index') ?>">
-            <i class="bi bi-x-circle ms-1"></i> <?= t('parts_clear_filters') ?>
-          </a>
+          <button type="button" class="btn btn-light border btn-soft spare-advanced-toggle"
+                  data-bs-toggle="collapse" data-bs-target="#spareAdvancedFilters"
+                  aria-expanded="<?= $advancedActive ? 'true' : 'false' ?>" aria-controls="spareAdvancedFilters">
+            <i class="bi bi-sliders ms-1"></i> <?= t('parts_filter_advanced') ?>
+            <i class="bi bi-chevron-down spare-advanced-chevron" aria-hidden="true"></i>
+          </button>
+          <?php if ($activeChips !== []): ?>
+            <a class="btn btn-light border btn-soft" href="<?= url('spareparts/index', spareFilterParams([], ['sort' => $currSort, 'dir' => $currDir])) ?>">
+              <i class="bi bi-x-circle ms-1"></i> <?= t('parts_clear_filters') ?>
+            </a>
+          <?php endif; ?>
         </div>
       </form>
     </div>
