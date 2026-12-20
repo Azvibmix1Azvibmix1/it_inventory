@@ -91,6 +91,15 @@ $workDetails = trim((string)$field('labs'));
 // لقطة التذاكر المنجزة المسحوبة للتقرير (تبقى حتى لو حُذفت التذكرة)
 $selectedTickets = $field('selected_tickets_list', []);
 $selectedTickets = is_array($selectedTickets) ? $selectedTickets : [];
+$allSelectedTicketsClosed = $selectedTickets !== [];
+foreach ($selectedTickets as $snapshotTicket) {
+    $snapshotTicket = (array)$snapshotTicket;
+    $status = trim((string)($snapshotTicket['status'] ?? ''));
+    $closed = class_exists('Ticket')
+        ? Ticket::isClosedStatus($status)
+        : in_array($status, ['Closed', 'Resolved', 'مغلقة', 'مغلق', 'مقفلة', 'تم الحل', 'انحلّت'], true);
+    if (!$closed) { $allSelectedTicketsClosed = false; break; }
+}
 
 $paragraphs = $body === '' ? [] : preg_split('/\R{2,}/', $body);
 
@@ -275,7 +284,7 @@ if ($dateFrom !== '' && $dateTo !== '') {
 
   <?php if (!empty($selectedTickets)): ?>
     <div class="scope">
-      <div class="scope-title">أعمال منجزة من التذاكر:</div>
+      <div class="scope-title"><?= $allSelectedTicketsClosed ? 'أعمال منجزة من التذاكر:' : 'البلاغات المشمولة بالتقرير:' ?></div>
       <ul>
         <?php foreach ($selectedTickets as $snapshotTicket): ?>
           <?php
@@ -289,9 +298,13 @@ if ($dateFrom !== '' && $dateTo !== '') {
                     $ticketPlaces[] = $placeCampus !== '' ? $placeCampus . ' — ' . $placeName : $placeName;
                 }
             }
+            $ticketStatus = trim((string)($snapshotTicket['status'] ?? ''));
+            $ticketClosed = class_exists('Ticket')
+                ? Ticket::isClosedStatus($ticketStatus)
+                : in_array($ticketStatus, ['Closed', 'Resolved', 'مغلقة', 'مغلق', 'مقفلة', 'تم الحل', 'انحلّت'], true);
             $ticketMeta = array_filter([
                 implode('، ', $ticketPlaces),
-                trim((string)($snapshotTicket['closed_at'] ?? '')),
+                $ticketClosed ? trim((string)($snapshotTicket['closed_at'] ?? '')) : ($ticketStatus !== '' ? 'الحالة: ' . $ticketStatus : ''),
                 trim((string)($snapshotTicket['assignee'] ?? '')),
             ], fn($part) => $part !== '');
           ?>

@@ -218,12 +218,14 @@ class MgmtController extends Controller
         $deptLabels = [];
         if (function_exists('ticketDepartments')) {
             foreach (ticketDepartments() as $dept) {
-                $deptLabels[mb_strtolower((string)$dept['code'])] = $lang === 'en' ? (string)$dept['en'] : (string)$dept['ar'];
+                $deptLabel = $lang === 'en' ? (string)$dept['en'] : (string)$dept['ar'];
+                $deptLabels[mb_strtolower((string)$dept['code'])] = function_exists('renamedTicketDepartmentLabel')
+                    ? renamedTicketDepartmentLabel((string)$dept['code'], $deptLabel, $lang) : $deptLabel;
             }
         }
         if (!isset($deptLabels['warehouses_offices'])) {
             $deptLabels['warehouses_offices'] = $lang === 'en'
-                ? 'Warehouses & Offices' : 'قسم المستودعات والمكاتب';
+                ? 'Warehouses & Offices' : 'فريق المستودعات والمكاتب';
         }
         $deptRows = $this->rows(
             "SELECT COALESCE(team, '') AS team,

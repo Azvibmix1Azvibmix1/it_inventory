@@ -32,18 +32,15 @@ $rowField = function ($row, array $keys, $default = '') {
 };
 // اسم الفريق للعرض فقط: القيم المخزّنة ما تتغير
 $departmentDisplay = function (string $code, string $label): string {
-    $codeKey = mb_strtolower(trim($code));
-    if (in_array($codeKey, ['classrooms', 'classroom', 'rooms'], true)) {
-        return t('tickets_team_classrooms');
+    $label = trim($label);
+    if ($label === '' && function_exists('ticketDepartmentLabel')) {
+        $label = ticketDepartmentLabel($code);
     }
-    if (in_array($codeKey, ['labs', 'lab'], true)) {
-        return t('tickets_team_labs');
+    // الاسم المخصص يبقى؛ التبديل للافتراضي القديم بس
+    if (function_exists('renamedTicketDepartmentLabel')) {
+        return renamedTicketDepartmentLabel($code, $label, function_exists('currentLang') ? currentLang() : 'ar');
     }
-    return str_replace(
-        ['قسم القاعات', 'قسم المعامل'],
-        [t('tickets_team_classrooms'), t('tickets_team_labs')],
-        $label
-    );
+    return $label;
 };
 ?>
 <!doctype html>

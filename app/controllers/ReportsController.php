@@ -113,6 +113,25 @@ class ReportsController extends Controller
         return $rows;
     }
 
+    /** حجب مسؤولي لقطات/صفوف التقرير الرسمي بنفس قاعدة الشاشة */
+    private function maskOfficialTicketAssignees(array $tickets): array
+    {
+        if ($this->canSeeAssigneeNames()) {
+            return $tickets;
+        }
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        foreach ($tickets as &$ticket) {
+            if (!is_array($ticket)) continue;
+            $assigneeId = (int)($ticket['assignee_id'] ?? 0);
+            if ($me > 0 && $assigneeId === $me) continue;
+            $ticket['assignee'] = trim((string)($ticket['assignee'] ?? '')) !== ''
+                ? t('tickets_assignee_generic') : '';
+            $ticket['assignee_id'] = 0;
+        }
+        unset($ticket);
+        return $tickets;
+    }
+
     private function applyScopeToReportData(array $reportData, array $scopedLocations, bool $maskAssignees = true): array
     {
         $allowedLocs = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
@@ -130,7 +149,7 @@ class ReportsController extends Controller
             : array_values(array_filter($rawRows, function ($row) use ($cleanIds, $uid) {
             $isOwn = false;
             if ($uid > 0) {
-                foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id'] as $ownerKey) {
+                foreach (['created_by', 'user_id', 'assigned_to', 'requested_for_user_id', 'manager_escalated_to'] as $ownerKey) {
                     if ((int)($this->extractField($row, $ownerKey) ?? 0) === $uid) {
                         $isOwn = true;
                         break;
@@ -242,7 +261,7 @@ class ReportsController extends Controller
      * تجهيز فلاتر التقرير من GET أو POST (تحويل رسمي) مع التحقق من
      * عدم تجاوز الموقع المحدد لنطاق الدور. مفاتيح الواجهة:
      * location_id, status, priority, department, assigned_to,
-     * date_from, date_to, q, selected_ids (CSV، حد 500).
+     * date_from, date_to, q, selected_ids (CSV؛ الطباعة/Excel حتى 10000، والتقرير الرسمي 500).
      * assigned_to: '' الكل | 'unassigned'/'0' بدون مسؤول | رقم مسؤول.
      * غير المخول يشوف أسماء المسؤولين ما يقدر يفلتر إلا بنفسه/بدون.
      */
@@ -276,7 +295,7 @@ class ReportsController extends Controller
             $assignedTo = '';
         }
 
-        $selectedIds = $this->parseReportSelectedIds($source['selected_ids'] ?? '');
+        $selectedIds = $this->parseReportSelectedIds($source['selected_ids'] ?? '', 10000);
 
         return [
             'location_id'          => $locFilter,
@@ -407,7 +426,7 @@ class ReportsController extends Controller
             'departments' => $options['departments'],
             'canCreateOfficial' => $this->canCreateOfficial(),
             'canExport' => $this->canExportReports(),
-            'selectedIds' => $this->parseReportSelectedIds($filters['selected_ids']),
+            'selectedIds' => $this->parseReportSelectedIds($filters['selected_ids'], 10000),
         ]);
     }
 
@@ -836,12 +855,12 @@ class ReportsController extends Controller
                     return [];
                 }
                 $out = [];
-                foreach (array_slice($value, 0, 500, true) as $key => $item) {
+                foreach (array_slice($value, 0, 10000, true) as $key => $item) {
                     $out[$key] = $clean($item, $depth + 1);
                 }
                 return $out;
             }
-            return mb_substr((string)$value, 0, 100000);
+            return mb_substr((string)$value, 0, 1000000);
         };
         $data = [];
         foreach ($fields as $field) {
@@ -1156,14 +1175,16 @@ class ReportsController extends Controller
             return;
         }
 
-        // 501 عشان نكشف التجاوز بدل ما نقصّه بصمت
         $selectedIds = $this->parseReportSelectedIds(
-            $_POST['selected_ticket_ids'] ?? [], 501
+            $_POST['selected_ticket_ids'] ?? [], 10000
         );
         if ($selectedIds === [] && isset($_POST['selected_ids'])) {
-            $selectedIds = $this->parseReportSelectedIds($_POST['selected_ids'], 501);
+            $selectedIds = $this->parseReportSelectedIds($_POST['selected_ids'], 10000);
         }
         if (count($selectedIds) > 500) {
+            // التحديد كامل يرجع بالرابط، ما يضيع بسبب الخطأ
+            $filters['selected_ids'] = implode(',', $selectedIds);
+            $backUrl = url('reports/index', $this->publicReportFilters($filters, true));
             flash('reports_msg', 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ قلّل التحديد وحاول مرة ثانية.', 'alert alert-danger');
             redirect($backUrl);
             return;
@@ -1391,18 +1412,11 @@ class ReportsController extends Controller
                 ))
             );
         }
-        // حجب اسم مسؤول غيرك عن غير المخولين بقائمة النموذج بعد
-        if (!$this->canSeeAssigneeNames()) {
-            $me = (int)($_SESSION['user_id'] ?? 0);
-            foreach ($completedTickets as &$ticketRow) {
-                if ((int)($ticketRow['assignee_id'] ?? 0) !== $me) {
-                    $ticketRow['assignee'] = (int)($ticketRow['assignee_id'] ?? 0) > 0
-                        ? t('tickets_assignee_generic')
-                        : t('tickets_unassigned');
-                    $ticketRow['assignee_id'] = 0;
-                }
-            }
-            unset($ticketRow);
+        $completedTickets = $this->maskOfficialTicketAssignees($completedTickets);
+        if ($report && isset($report->selected_tickets_list) && is_array($report->selected_tickets_list)) {
+            $report->selected_tickets_list = $this->maskOfficialTicketAssignees(
+                $report->selected_tickets_list
+            );
         }
 
         $this->view('reports/official_form', [
@@ -1503,7 +1517,7 @@ class ReportsController extends Controller
         $semester = mb_substr(trim((string)($_POST['semester'] ?? '')), 0, 100);
         // تفاصيل العمل نص حر مستقل عن اختيار المعامل (labs للتوافق مع النماذج القديمة)
         // حد واسع: تفاصيل عمل 500 بلاغ ما تنقص بصمت عند الحفظ
-        $workDetails = mb_substr(trim((string)($_POST['work_details'] ?? $_POST['labs'] ?? '')), 0, 30000);
+        $workDetails = mb_substr(trim((string)($_POST['work_details'] ?? $_POST['labs'] ?? '')), 0, 1000000);
 
         // المعامل المختارة من المسجلة: لقطة (id/الاسم/المقر/الأجهزة) وقت الحفظ
         $selectedLabIds = [];
@@ -1638,7 +1652,11 @@ class ReportsController extends Controller
         // ما لا يراه المستخدم يُسقط، إلا إن كان بلقطة التقرير
         // المحفوظة وبقي محدداً بالنموذج (تذكرة حُذفت مثلاً): تبقى
         // لقطته حتى لا تضيع الطباعة، ويقدر يلغي تحديده لحذفها.
-        $postedTicketIds = $this->officialParseTicketIds($_POST['selected_ticket_ids'] ?? []);
+        $postedTicketIds = $this->officialParseTicketIds($_POST['selected_ticket_ids'] ?? [], 10000);
+        if (count($postedTicketIds) > 500) {
+            $this->officialSaveError($id, 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ قلّل التحديد وحاول مرة ثانية.');
+            return;
+        }
         $freshTickets = [];
         if (!empty($postedTicketIds)) {
             foreach ($model->getTicketsForOfficialReport($postedTicketIds, 500) as $ticket) {
@@ -1659,13 +1677,15 @@ class ReportsController extends Controller
             }
         }
         $selectedTickets = OfficialReport::normalizeSelectedTickets(
-            array_merge(array_values($freshTickets), $preservedTickets)
+            $this->maskOfficialTicketAssignees(
+                array_merge(array_values($freshTickets), $preservedTickets)
+            )
         );
         if ($workDetails === '' && !empty($selectedTickets)) {
             $workDetails = mb_substr(
                 implode("\n", $this->officialTicketWorkLines($selectedTickets)),
                 0,
-                30000
+                1000000
             );
         }
 
@@ -1687,8 +1707,18 @@ class ReportsController extends Controller
                 $body = '';
             }
             if ($body !== '' && !empty($selectedTickets)) {
-                $body .= "\n\nوقد شملت الأعمال المنجزة من التذاكر ما يلي:\n"
-                    . implode("\n", $this->officialTicketWorkLines($selectedTickets));
+                $allTicketsClosed = true;
+                foreach ($selectedTickets as $selectedTicket) {
+                    $closed = class_exists('Ticket')
+                        ? Ticket::isClosedStatus($selectedTicket['status'] ?? '')
+                        : in_array(trim((string)($selectedTicket['status'] ?? '')),
+                            OfficialReport::COMPLETED_TICKET_STATUSES, true);
+                    if (!$closed) { $allTicketsClosed = false; break; }
+                }
+                $body .= $allTicketsClosed
+                    ? "\n\nوقد شملت الأعمال المنجزة من التذاكر ما يلي:\n"
+                    : "\n\nوقد شمل التقرير البلاغات التالية بحالاتها الموضحة:\n";
+                $body .= implode("\n", $this->officialTicketWorkLines($selectedTickets));
             }
         }
 
@@ -2129,6 +2159,11 @@ class ReportsController extends Controller
         }
 
         $photos = $model->getPhotos($id);
+        if (isset($report->selected_tickets_list) && is_array($report->selected_tickets_list)) {
+            $report->selected_tickets_list = $this->maskOfficialTicketAssignees(
+                $report->selected_tickets_list
+            );
+        }
 
         $this->view('reports/official_print', [
             'report' => $report,

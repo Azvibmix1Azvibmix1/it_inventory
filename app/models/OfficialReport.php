@@ -923,6 +923,7 @@ class OfficialReport
                 'department_label' => $departmentLabel,
                 'places' => $places,
                 'assignee' => mb_substr(trim((string)($item['assignee'] ?? '')), 0, 190),
+                'assignee_id' => max(0, (int)($item['assignee_id'] ?? 0)),
             ];
             if (count($out) >= 500) {
                 break;
@@ -1124,6 +1125,7 @@ class OfficialReport
                 'reporter' => $this->columnExists('tickets', 'reporter_email')
                     && $this->columnExists('tickets', 'reporter_phone'),
                 'beneficiary_id' => $this->columnExists('tickets', 'beneficiary_id'),
+                'manager_escalated' => $this->columnExists('tickets', 'manager_escalated_to'),
                 'owner_columns' => array_values(array_filter(
                     ['created_by', 'requested_for_user_id', 'assigned_to'],
                     fn($col) => $this->columnExists('tickets', $col)
@@ -1141,7 +1143,7 @@ class OfficialReport
             return ' AND 1=0 ';
         }
         $ownParts = [];
-        foreach (['created_by', 'requested_for_user_id', 'assigned_to'] as $i => $col) {
+        foreach (['created_by', 'requested_for_user_id', 'assigned_to', 'manager_escalated_to'] as $i => $col) {
             if ($this->columnExists('tickets', $col)) {
                 $key = ':' . $prefix . '_u' . $i;
                 $binds[$key] = $uid;

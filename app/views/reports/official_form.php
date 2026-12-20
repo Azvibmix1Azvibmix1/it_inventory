@@ -385,6 +385,19 @@ foreach ($savedTickets as $savedTicket) {
     ];
 }
 
+// تحديد محفوظ/راجع من خطأ وما ظهر بالقائمة: صف قابل لإلغاء التحديد
+// حتى ما يضيع بصمت ولا يعلق المستخدم فوق حد 500 بدون طريقة تقليل
+foreach ($selectedTicketIds as $selectedTicketId) {
+    $selectedTicketId = (int)$selectedTicketId;
+    if ($selectedTicketId <= 0 || in_array($selectedTicketId, $knownTicketIds, true)) continue;
+    $knownTicketIds[] = $selectedTicketId;
+    $ticketRows[] = [
+        'id' => $selectedTicketId, 'ticket_no' => '', 'subject' => '#' . $selectedTicketId,
+        'status' => '', 'status_label' => '', 'created_at' => '', 'closed_at' => '',
+        'places_text' => '', 'assignee' => '', 'attachment_count' => 0, 'snapshot' => true,
+    ];
+}
+
 $wizardSteps = [
     1 => ['label' => t('official_wizard_step_basic'), 'icon' => 'bi-info-circle'],
     2 => ['label' => t('official_wizard_step_scope'), 'icon' => 'bi-geo-alt'],
