@@ -645,10 +645,191 @@ class Classroom
 
     public function delete(int $id): bool
     {
-        // العناصر تُحذف تلقائياً عبر ON DELETE CASCADE
-        $this->db->query("DELETE FROM classrooms WHERE id = :id");
-        $this->db->bind(':id', $id);
-        return (bool)$this->db->execute();
+        $result = $this->deleteWithLinks($id);
+        return !empty($result['ok']);
+    }
+
+    private function deleteTableExists(string $table): bool
+    {
+        try {
+            $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl LIMIT 1");
+            $this->db->bind(':tbl', $table);
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function deleteColumnExists(string $table, string $column): bool
+    {
+        try {
+            $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl
+                                AND COLUMN_NAME = :col LIMIT 1");
+            $this->db->bind(':tbl', $table);
+            $this->db->bind(':col', $column);
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function deleteExec(string $sql, array $binds = []): int
+    {
+        $this->db->query($sql);
+        foreach ($binds as $key => $value) $this->db->bind($key, $value);
+        $this->db->execute();
+        return max(0, (int)$this->db->rowCount());
+    }
+
+    /**
+     * حذف قاعة/مستودع/مكتب بمعاملة واحدة مع روابطه.
+     * العناصر تنحذف، وروابط البلاغات الحالية تنفك، وسجلات الحجوزات
+     * والجولات والتقارير التاريخية تبقى بلقطة الاسم. الحجز المستقبلي
+     * المؤكد يمنع الحذف حتى يُلغى، بدل حذفه بصمت.
+     * $expectedTypes يمنع حذف نوع من مسار نوع ثانٍ.
+     */
+    public function deleteWithLinks(int $id, ?array $expectedTypes = null): array
+    {
+        if ($id <= 0) return ['ok' => false, 'reason' => 'not_found'];
+        $types = $expectedTypes === null ? self::PLACE_TYPES : self::normalizePlaceTypes($expectedTypes);
+        if ($types === []) return ['ok' => false, 'reason' => 'not_found'];
+
+        $started = false;
+        try {
+            $this->db->beginTransaction();
+            $started = true;
+            $this->db->query("SELECT * FROM classrooms WHERE id = :id LIMIT 1 FOR UPDATE");
+            $this->db->bind(':id', $id);
+            $room = $this->db->single();
+            if (!$room) {
+                $this->db->rollBack();
+                return ['ok' => false, 'reason' => 'not_found'];
+            }
+            $type = self::normalizePlaceType((string)($room->place_type ?? 'classroom'));
+            if (!in_array($type, $types, true)) {
+                $this->db->rollBack();
+                return ['ok' => false, 'reason' => 'not_found', 'room' => $room];
+            }
+            $locId = (int)($room->location_id ?? 0);
+            $counts = [];
+
+            if ($this->deleteTableExists('bookings')) {
+                $this->db->query("SELECT COUNT(*) AS cnt FROM bookings
+                                  WHERE place_type = :type AND place_id = :id
+                                    AND status = 'confirmed'
+                                    AND (booking_date > CURDATE()
+                                         OR (booking_date = CURDATE() AND end_time > CURTIME()))");
+                $this->db->bind(':type', $type);
+                $this->db->bind(':id', $id);
+                $future = (int)($this->db->single()->cnt ?? 0);
+                if ($future > 0) {
+                    $this->db->rollBack();
+                    return ['ok' => false, 'reason' => 'future_bookings',
+                            'count' => $future, 'room' => $room];
+                }
+            }
+
+            if ($this->deleteTableExists('ticket_places')) {
+                $counts['ticket_places'] = $this->deleteExec(
+                    "DELETE FROM ticket_places WHERE place_type = :type AND place_id = :id",
+                    [':type' => $type, ':id' => $id]);
+            }
+            if ($type === 'classroom' && $this->deleteColumnExists('tickets', 'classroom_id')) {
+                $counts['tickets'] = $this->deleteExec(
+                    "UPDATE tickets SET classroom_id = NULL WHERE classroom_id = :id",
+                    [':id' => $id]);
+            }
+            if ($this->deleteTableExists('inspection_items')) {
+                // بنود جولة ما انفحصت بعد تنشال؛ المفحوصة تبقى تاريخاً بلقطة الاسم
+                $counts['inspection_items'] = $this->deleteExec(
+                    "DELETE FROM inspection_items
+                     WHERE place_type = :type AND place_id = :id AND status = 'pending'",
+                    [':type' => $type, ':id' => $id]);
+            }
+            if ($this->deleteTableExists('archive_items')) {
+                $counts['archive_items'] = $this->deleteExec(
+                    "UPDATE archive_items SET entity_id = NULL
+                     WHERE entity_type = :type AND entity_id = :id",
+                    [':type' => $type, ':id' => $id]);
+            }
+            if ($this->deleteColumnExists('beneficiaries', 'last_classroom_id')) {
+                $counts['beneficiaries'] = $this->deleteExec(
+                    "UPDATE beneficiaries SET last_classroom_id = NULL WHERE last_classroom_id = :id",
+                    [':id' => $id]);
+            }
+            if ($this->deleteColumnExists('qr_verification_codes', 'classroom_id')) {
+                $counts['qr_codes'] = $this->deleteExec(
+                    "UPDATE qr_verification_codes SET classroom_id = 0 WHERE classroom_id = :id",
+                    [':id' => $id]);
+            }
+            $reportField = $type === 'classroom' ? 'selected_classrooms' : 'selected_warehouses_offices';
+            if ($this->deleteColumnExists('official_reports', $reportField)) {
+                $this->db->query("SELECT id, {$reportField} AS selected FROM official_reports
+                                  WHERE {$reportField} LIKE :needle");
+                $this->db->bind(':needle', '%' . $id . '%');
+                $reports = $this->db->resultSet() ?: [];
+                $changed = 0;
+                foreach ($reports as $report) {
+                    $selected = json_decode((string)($report->selected ?? ''), true);
+                    if (!is_array($selected)) continue;
+                    $kept = array_values(array_filter($selected, function ($entry) use ($id, $type) {
+                        if (is_array($entry)) {
+                            $entryId = (int)($entry['id'] ?? $entry['place_id'] ?? 0);
+                            $entryType = (string)($entry['type'] ?? $entry['place_type'] ?? '');
+                            return !($entryId === $id && ($entryType === '' || $entryType === $type));
+                        }
+                        return (int)$entry !== $id;
+                    }));
+                    if ($kept === $selected) continue;
+                    $changed += $this->deleteExec(
+                        "UPDATE official_reports SET {$reportField} = :selected WHERE id = :rid",
+                        [':selected' => json_encode($kept, JSON_UNESCAPED_UNICODE) ?: '[]',
+                         ':rid' => (int)$report->id]);
+                }
+                $counts['official_reports'] = $changed;
+            }
+
+            $counts['items'] = $this->deleteExec(
+                "DELETE FROM classroom_items WHERE classroom_id = :id", [':id' => $id]);
+            $deleted = $this->deleteExec(
+                "DELETE FROM classrooms WHERE id = :id AND place_type = :type",
+                [':id' => $id, ':type' => $type]);
+            if ($deleted < 1) {
+                $this->db->rollBack();
+                return ['ok' => false, 'reason' => 'not_found', 'room' => $room];
+            }
+            // عقدة الموقع تنحذف بنفس المعاملة إن ما عاد مربوطة بشيء؛
+            // كذا ما ترجع بالمزامنة لأن سجل المكان نفسه انحذف
+            $locDeleted = $locId > 0 ? $this->deleteSyncedLocation($locId) : false;
+            $this->db->commit();
+            return ['ok' => true, 'room' => $room, 'location_id' => $locId,
+                    'location_deleted' => $locDeleted, 'counts' => $counts];
+        } catch (Throwable $e) {
+            if ($started) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
+            error_log('[Classroom::deleteWithLinks] ' . $e->getMessage());
+            return ['ok' => false, 'reason' => 'error'];
+        }
+    }
+
+    /** سجل مستودع/مكتب مربوط بعقدة موقع (لحذفه من صفحة المواقع) */
+    public function placeByLocationId(int $locId)
+    {
+        if ($locId <= 0) return null;
+        try {
+            [$condition, $params] = $this->placeTypeCondition(self::WAREHOUSE_OFFICE_TYPES, 'c');
+            $this->db->query("SELECT c.* FROM classrooms c
+                              WHERE c.location_id = :loc AND {$condition}
+                              ORDER BY c.id ASC LIMIT 1");
+            $this->db->bind(':loc', $locId);
+            foreach ($params as $key => $value) $this->db->bind($key, $value);
+            return $this->db->single() ?: null;
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     // ---------- مزامنة القاعات مع صفحة المواقع ----------

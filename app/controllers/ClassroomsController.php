@@ -931,14 +931,20 @@ class ClassroomsController extends Controller
         if (!$room) {
             return;
         }
-        $locId = (int)($room->location_id ?? 0);
-        if ($this->roomModel->delete($id)) {
-            $locDeleted = $this->roomModel->deleteSyncedLocation($locId ?: null);
+        $result = $this->roomModel->deleteWithLinks($id, $this->modePlaceTypes());
+        if (!empty($result['ok'])) {
+            $locDeleted = !empty($result['location_deleted']);
             $this->log('delete', $id, (string)$room->name,
                 'حذف ' . Classroom::placeTypeLabel((string)($room->place_type ?? 'classroom'))
-                . ' وعناصره (' . (string)$room->campus . ')'
+                . ' وعناصره وفك روابطه (' . (string)$room->campus . ')'
                 . ($locDeleted ? ' — وانحذف موقعه معه' : ' — وبقّينا موقعه لأنه مربوط بأشياء ثانية'));
             flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_deleted' : 'msg_classrooms_deleted'));
+        } elseif (($result['reason'] ?? '') === 'future_bookings') {
+            flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_delete_future_bookings' : 'msg_classrooms_delete_future_bookings', [
+                'count' => (int)($result['count'] ?? 0),
+            ]), 'alert alert-danger');
+        } else {
+            flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_delete_failed' : 'msg_classrooms_delete_failed'), 'alert alert-danger');
         }
         redirect(url($this->routeBase() . '/index'));
     }

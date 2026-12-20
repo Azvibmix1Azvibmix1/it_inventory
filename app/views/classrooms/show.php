@@ -71,6 +71,16 @@ $placeParts = array_filter([
           <i class="bi bi-ticket-perforated"></i> <?= t($isPlaces ? 'places_ticket_room' : 'classrooms_ticket_room') ?>
         </a>
       <?php endif; ?>
+      <?php if ($canDelete): ?>
+        <form method="POST" action="<?= url($base . '/delete') ?>" class="d-inline"
+              onsubmit="return confirm(<?= htmlspecialchars(json_encode(t($isPlaces ? 'places_delete_confirm' : 'classrooms_delete_confirm'), JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>)">
+          <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+          <input type="hidden" name="id" value="<?= (int)$room->id ?>">
+          <button type="submit" class="btn btn-outline-danger">
+            <i class="bi bi-trash"></i> <?= t('classrooms_delete') ?>
+          </button>
+        </form>
+      <?php endif; ?>
       <?php if ($canCreate): ?>
         <form method="POST" action="<?= url($base . '/item_template') ?>" class="d-inline">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>

@@ -460,6 +460,49 @@ class LocationsController extends Controller
 
     $loc = $this->locationModel->getLocationById($id);
 
+    // عقدة مستودع/مكتب مربوطة بسجل مكان: حذف العقدة وحدها ما يكفي،
+    // المزامنة بترجعها. نحذف سجل المكان وروابطه وعقدته بمعاملة وحدة،
+    // وبصلاحية حذف المستودعات والمكاتب فوق صلاحية حذف المواقع.
+    if ($loc && in_array(trim((string)($loc->type ?? '')), ['Warehouse', 'Office'], true)
+        && class_exists('Classroom')) {
+      $roomModel = new Classroom();
+      $place = $roomModel->placeByLocationId($id);
+      if ($place) {
+        if (!function_exists('can') || !can('warehouses_offices.delete')) {
+          flash('access_denied', t('msg_places_delete_no_permission'), 'alert alert-danger');
+          redirect(url('locations/index'));
+          return;
+        }
+        $result = $roomModel->deleteWithLinks((int)$place->id, Classroom::WAREHOUSE_OFFICE_TYPES);
+        if (!empty($result['ok'])) {
+          if (method_exists($this->locationModel, 'audit')) {
+            $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'delete_location', 'Deleted with place');
+          }
+          if (class_exists('ActionLog')) {
+            ActionLog::record([
+              'module'      => 'warehouses_offices',
+              'action_type' => 'delete',
+              'item_id'     => (int)$place->id,
+              'item_name'   => (string)$place->name,
+              'note'        => 'حذف ' . Classroom::placeTypeLabel((string)$place->place_type)
+                . ' وعناصره وفك روابطه من صفحة المواقع'
+                . (!empty($result['location_deleted']) ? ' — وانحذف موقعه معه' : ' — وبقّينا موقعه لأنه مربوط بأشياء ثانية'),
+            ]);
+          }
+          flash('location_msg', t(!empty($result['location_deleted'])
+            ? 'msg_places_deleted' : 'msg_places_deleted_location_kept'));
+        } elseif (($result['reason'] ?? '') === 'future_bookings') {
+          flash('location_msg', t('msg_places_delete_future_bookings', [
+            'count' => (int)($result['count'] ?? 0),
+          ]), 'alert alert-danger');
+        } else {
+          flash('location_msg', t('msg_places_delete_failed'), 'alert alert-danger');
+        }
+        redirect(url('locations/index'));
+        return;
+      }
+    }
+
     if ($this->locationModel->delete($id)) {
       if (method_exists($this->locationModel, 'audit')) {
         $this->locationModel->audit($id, $_SESSION['user_id'] ?? null, 'delete_location', 'Deleted');
