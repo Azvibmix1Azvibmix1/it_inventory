@@ -563,7 +563,8 @@ public function getSpareStocksByLocation($locationId)
   // دمج موقعين: نقل الشجرة والمراجع، ودمج الأبناء بنفس الاسم
   // ============================================================
 
-  private ?array $mergeSchema = null;
+  private static ?array $mergeSchemaCache = null;
+  private ?array $duplicateLabIdentitiesCache = null;
 
   private function mergeIdent(string $name): string
   {
@@ -575,7 +576,10 @@ public function getSpareStocksByLocation($locationId)
 
   private function mergeSchema(): array
   {
-    if ($this->mergeSchema !== null) return $this->mergeSchema;
+    // كاش على مستوى الطلب: إنشاء Location جديد لكل صف استيراد كان
+    // يعيد استعلام INFORMATION_SCHEMA الثقيل عشرات المرات ويعلّق
+    // المعاينة. المخطط ما يتغير أثناء الطلب الواحد.
+    if (self::$mergeSchemaCache !== null) return self::$mergeSchemaCache;
     $this->db->query("SELECT c.TABLE_NAME AS tbl, c.COLUMN_NAME AS col
                       FROM INFORMATION_SCHEMA.COLUMNS c
                       JOIN INFORMATION_SCHEMA.TABLES t
@@ -586,7 +590,7 @@ public function getSpareStocksByLocation($locationId)
     foreach ($this->db->resultSet() ?: [] as $row) {
       $schema[(string)$row->tbl][(string)$row->col] = true;
     }
-    return $this->mergeSchema = $schema;
+    return self::$mergeSchemaCache = $schema;
   }
 
   private function mergeTableExists(string $table): bool
@@ -1699,9 +1703,13 @@ public function getSpareStocksByLocation($locationId)
   /** شجرة مواقع بخرائط أب/جذر/مبنى لهوية المعامل والقاعات */
   private function duplicatePlaceTree(bool $lock = false): array
   {
-    $rows = $this->mergeTableExists('locations')
-      ? $this->mergeRows("SELECT * FROM locations ORDER BY id ASC" . ($lock ? " FOR UPDATE" : ""))
-      : [];
+    // بلا فحص INFORMATION_SCHEMA: محاولة مباشرة بأعمدة الهوية بس
+    try {
+      $rows = $this->mergeRows("SELECT id, name_ar, type, parent_id FROM locations ORDER BY id ASC" . ($lock ? " FOR UPDATE" : ""));
+    } catch (Throwable $e) {
+      if ($lock) throw $e;
+      return [];
+    }
     $byId = [];
     foreach ($rows as $row) $byId[(int)$row->id] = $row;
     return $byId;
@@ -1776,13 +1784,33 @@ public function getSpareStocksByLocation($locationId)
   /** كل المعامل بهوياتها، لفحص الاستيراد والتنظيف من مصدر واحد */
   private function duplicateLabIdentities(bool $lock = false): array
   {
-    if (!$this->mergeTableExists('labs')) return [];
+    // معاينة الاستيراد تسأل عن كل قاعة: الهويات تنجلب مرة وحدة
+    // بنفس الطلب، بدل SELECT لكل صف. القفل (التنظيف) يتجاوز
+    // الكاش دائماً حتى يقرأ أحدث حالة داخل المعاملة.
+    if (!$lock && $this->duplicateLabIdentitiesCache !== null) {
+      return $this->duplicateLabIdentitiesCache;
+    }
     $byId = $this->duplicatePlaceTree($lock);
     $out = [];
-    foreach ($this->mergeRows("SELECT * FROM labs ORDER BY id ASC" . ($lock ? " FOR UPDATE" : "")) as $row) {
+    try {
+      $rows = $this->mergeRows(
+        "SELECT id, name, campus, location_id, capacity, notes FROM labs ORDER BY id ASC"
+        . ($lock ? " FOR UPDATE" : ""));
+    } catch (Throwable $e) {
+      if ($lock) throw $e;
+      return $this->duplicateLabIdentitiesCache = [];
+    }
+    foreach ($rows as $row) {
       $out[] = $this->duplicatePlaceIdentity($row, 'lab', $byId);
     }
+    if (!$lock) $this->duplicateLabIdentitiesCache = $out;
     return $out;
+  }
+
+  /** إبطال كاش هويات المعامل بعد إنشاء/تعديل معمل بنفس الطلب */
+  public function clearDuplicateLabCache(): void
+  {
+    $this->duplicateLabIdentitiesCache = null;
   }
 
   /** معامل تطابق مقراً ومبنى ورقم مكان (قد تكون أكثر من واحد) */
