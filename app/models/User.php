@@ -67,48 +67,98 @@ class User
         return $this->register($data);
     }
 
-    // تسجيل الدخول
-    public function login($email, $password)
+    /**
+     * مرشحو الدخول لمعرّف واحد: لو فيه @ نفضّل الإيميل المطابق،
+     * ولو ما فيه نفضّل اليوزر. الرجوع للعمود الثاني يصير بس إذا
+     * الأول ما له أي حساب، فلو المعرّف إيميل موظف ويوزر موظف ثاني
+     * ما يدخل الثاني بكلمة مروره. المقارنة بدون حساسية لحالة الأحرف.
+     */
+    private function findLoginCandidates(string $identifier): array
     {
-        $this->db->query('SELECT * FROM users WHERE email = :email LIMIT 1');
-        $this->db->bind(':email', $email);
-        $row = $this->db->single();
+        $identifier = trim($identifier);
+        if ($identifier === '') return [];
+        $columns = str_contains($identifier, '@')
+            ? ['email', 'username']
+            : ['username', 'email'];
+        $needle = mb_strtolower($identifier, 'UTF-8');
+        foreach ($columns as $column) {
+            $this->db->query(
+                "SELECT * FROM users
+                 WHERE LOWER(TRIM(COALESCE({$column}, ''))) = :identifier
+                 ORDER BY id ASC LIMIT 5"
+            );
+            $this->db->bind(':identifier', $needle);
+            $rows = $this->db->resultSet() ?: [];
+            if ($rows) return $rows;
+        }
+        return [];
+    }
 
-        if (!$row) {
+    /**
+     * مفتاح قفل محاولات الدخول: إيميل الحساب نفسه لو المعرّف معروف،
+     * عشان التبديل بين اليوزر والإيميل ما يصفّر عدّاد القفل ولا
+     * يضاعف المحاولات. المعرّف غير المعروف يبقى مثل ما انكتب.
+     */
+    public function loginLockoutKey(string $identifier): string
+    {
+        $identifier = trim($identifier);
+        try {
+            $candidates = $this->findLoginCandidates($identifier);
+            $email = trim((string)($candidates[0]->email ?? ''));
+            if ($email !== '') {
+                return mb_strtolower($email, 'UTF-8');
+            }
+        } catch (Throwable $e) {
+            error_log('[User::loginLockoutKey] ' . $e->getMessage());
+        }
+        return mb_strtolower($identifier, 'UTF-8');
+    }
+
+    // تسجيل الدخول باليوزر أو الإيميل
+    public function login($identifier, $password)
+    {
+        $candidates = $this->findLoginCandidates((string)$identifier);
+
+        if (!$candidates) {
             // تحقق وهمي بنفس كلفة bcrypt عشان زمن الرد ما يفضح
-            // هل البريد مسجل أو لا (النتيجة تُهمل دائماً)
+            // هل اليوزر/الإيميل مسجل أو لا (النتيجة تُهمل دائماً)
             password_verify((string)$password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30qvAtA.ztMG');
             return false;
         }
 
-        // كلمة المرور أولاً، وبعدها حالة الحساب: قبل كذا كان الحساب
-        // المعلق/الموقف ينكشف لأي أحد يعرف البريد بدون كلمة مرور
-        $stored = (string)($row->password ?? '');
-        $isHash = $stored !== '' && password_get_info($stored)['algo'] !== null;
-        $passwordOk = $isHash
-            ? password_verify((string)$password, $stored)
-            : ($stored !== '' && hash_equals($stored, (string)$password));
-        if (!$passwordOk) return false;
+        $matchedStatus = null;
+        foreach ($candidates as $row) {
+            // كلمة المرور أولاً، وبعدها حالة الحساب: قبل كذا كان الحساب
+            // المعلق/الموقف ينكشف لأي أحد يعرف المعرّف بدون كلمة مرور
+            $stored = (string)($row->password ?? '');
+            $isHash = $stored !== '' && password_get_info($stored)['algo'] !== null;
+            $passwordOk = $isHash
+                ? password_verify((string)$password, $stored)
+                : ($stored !== '' && hash_equals($stored, (string)$password));
+            if (!$passwordOk) continue;
 
-        // ترقية التجزئة عند الحاجة: قيمة قديمة نصية أو خوارزمية/كلفة
-        // أقدم من PASSWORD_DEFAULT الحالي تنعاد تجزئتها بصمت بعد نجاح
-        // التحقق، فما يبقى نص صريح ولا تجزئة ضعيفة بالجدول
-        if (!$isHash || password_needs_rehash($stored, PASSWORD_DEFAULT)) {
-            try {
-                $this->db->query('UPDATE users SET password = :password WHERE id = :id');
-                $this->db->bind(':password', password_hash((string)$password, PASSWORD_DEFAULT));
-                $this->db->bind(':id', (int)$row->id);
-                $this->db->execute();
-            } catch (Throwable $e) {
-                error_log('[User::login rehash] ' . $e->getMessage());
+            // ترقية التجزئة عند الحاجة: قيمة قديمة نصية أو خوارزمية/كلفة
+            // أقدم من PASSWORD_DEFAULT الحالي تنعاد تجزئتها بصمت بعد نجاح
+            // التحقق، فما يبقى نص صريح ولا تجزئة ضعيفة بالجدول
+            if (!$isHash || password_needs_rehash($stored, PASSWORD_DEFAULT)) {
+                try {
+                    $this->db->query('UPDATE users SET password = :password WHERE id = :id');
+                    $this->db->bind(':password', password_hash((string)$password, PASSWORD_DEFAULT));
+                    $this->db->bind(':id', (int)$row->id);
+                    $this->db->execute();
+                } catch (Throwable $e) {
+                    error_log('[User::login rehash] ' . $e->getMessage());
+                }
             }
+
+            $active = isset($row->is_active) ? (int)$row->is_active : 1;
+            if ($active === 1) return $row;
+            // يوزر مكرر قديماً: حساب نشط بنفس كلمة المرور يتقدم على
+            // معلّق/موقّف، فما نرجع الحالة إلا بعد فحص باقي المرشحين
+            $matchedStatus ??= ($active === 2 ? 'pending' : 'inactive');
         }
 
-        $active = isset($row->is_active) ? (int)$row->is_active : 1;
-        if ($active === 2) return 'pending';
-        if ($active !== 1) return 'inactive';
-
-        return $row;
+        return $matchedStatus ?? false;
     }
 
     // جلب طلبات التسجيل المعلقة

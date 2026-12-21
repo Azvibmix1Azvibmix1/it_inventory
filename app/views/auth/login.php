@@ -12,8 +12,8 @@ if (!function_exists('h')) {
 $data        = $data ?? [];
 if (!is_array($data)) $data = [];
 
-$emailVal    = (string)($data['email'] ?? '');
-$emailErr    = (string)($data['email_err'] ?? '');
+$identifierVal = (string)($data['identifier'] ?? ($data['email'] ?? ''));
+$identifierErr = (string)($data['identifier_err'] ?? ($data['email_err'] ?? ''));
 $passwordErr = (string)($data['password_err'] ?? '');
 ?>
 
@@ -50,19 +50,22 @@ $passwordErr = (string)($data['password_err'] ?? '');
     <form action="<?= url('login') ?>" method="post" autocomplete="on">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
 
-      <!-- البريد الإلكتروني -->
+      <!-- اليوزر أو الإيميل -->
       <div class="mb-3">
-        <label class="auth-label" for="loginEmail"><?= t('login.email') ?></label>
-        <input type="email"
-               id="loginEmail"
-               name="email"
-               class="form-control auth-input ltr-input <?= $emailErr !== '' ? 'is-invalid' : '' ?>"
-               placeholder="name@uj.edu.sa"
-               value="<?= h($emailVal) ?>"
+        <label class="auth-label" for="loginIdentifier"><?= t('login.identifier') ?></label>
+        <input type="text"
+               id="loginIdentifier"
+               name="identifier"
+               class="form-control auth-input ltr-input <?= $identifierErr !== '' ? 'is-invalid' : '' ?>"
+               placeholder="<?= h(t('login.identifier_placeholder')) ?>"
+               value="<?= h($identifierVal) ?>"
+               autocomplete="username"
+               autocapitalize="none"
+               spellcheck="false"
                required
                autofocus>
-        <?php if ($emailErr !== ''): ?>
-          <div class="invalid-feedback d-block"><?= h($emailErr) ?></div>
+        <?php if ($identifierErr !== ''): ?>
+          <div class="invalid-feedback d-block"><?= h($identifierErr) ?></div>
         <?php endif; ?>
       </div>
 
@@ -75,6 +78,7 @@ $passwordErr = (string)($data['password_err'] ?? '');
                  name="password"
                  class="form-control auth-input ltr-input <?= $passwordErr !== '' ? 'is-invalid' : '' ?>"
                  placeholder="••••••••••••"
+                 autocomplete="current-password"
                  required>
           <button class="auth-pass-eye"
                   type="button"

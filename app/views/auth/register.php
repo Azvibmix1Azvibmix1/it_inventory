@@ -88,6 +88,8 @@ if (!is_array($data)) $data = [];
                value="<?= h($data['username'] ?? '') ?>">
         <?php if (!empty($data['username_err'])): ?>
           <div class="invalid-feedback d-block"><?= h($data['username_err']) ?></div>
+        <?php else: ?>
+          <div class="form-text"><?= t('auth_username_login_help') ?></div>
         <?php endif; ?>
       </div>
 
