@@ -448,8 +448,9 @@ class ReportsController extends Controller
         } elseif (function_exists('requirePermission')) {
             requirePermission('reports.export', 'reports/index');
         }
-        $source = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? $_POST : $_GET;
-        if ($source === $_POST && function_exists('verify_csrf')) {
+        $isPost = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST');
+        $source = $isPost ? $_POST : $_GET;
+        if ($isPost && function_exists('verify_csrf')) {
             verify_csrf(url('reports/index'));
         }
         if (empty($source['selected_ids']) && !empty($source['selected_ticket_ids'])) {
@@ -475,8 +476,9 @@ class ReportsController extends Controller
             requirePermission('reports.export', 'reports/index');
         }
 
-        $source = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? $_POST : $_GET;
-        if ($source === $_POST && function_exists('verify_csrf')) {
+        $isPost = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST');
+        $source = $isPost ? $_POST : $_GET;
+        if ($isPost && function_exists('verify_csrf')) {
             verify_csrf(url('reports/index'));
         }
         if (empty($source['selected_ids']) && !empty($source['selected_ticket_ids'])) {
