@@ -101,6 +101,15 @@ foreach ($selectedTickets as $snapshotTicket) {
     if (!$closed) { $allSelectedTicketsClosed = false; break; }
 }
 
+if ($selectedTickets !== [] && !$allSelectedTicketsClosed) {
+    if ($subject === 'أعمال منجزة من التذاكر') {
+        $subject = 'تقرير بلاغات';
+    } elseif (str_starts_with($subject, 'أعمال منجزة من بلاغات ')) {
+        $subject = 'تقرير بلاغات ' . substr($subject, strlen('أعمال منجزة من بلاغات '));
+    }
+    $body = str_replace('وقد شملت الأعمال المنجزة من التذاكر ما يلي:', 'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:', $body);
+    $workDetails = str_replace('وقد شملت الأعمال المنجزة من التذاكر ما يلي:', 'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:', $workDetails);
+}
 $paragraphs = $body === '' ? [] : preg_split('/\R{2,}/', $body);
 
 $metaParts = [];

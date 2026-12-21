@@ -900,7 +900,7 @@ class OfficialReport
             $createdAt = trim((string)($item['created_at'] ?? ''));
             $department = mb_substr(trim((string)($item['department'] ?? '')), 0, 100);
             $departmentLabel = mb_substr(trim((string)($item['department_label'] ?? '')), 0, 190);
-            if ($departmentLabel === '' && $department !== ''
+            if (($departmentLabel === '' || $departmentLabel === $department) && $department !== ''
                 && function_exists('ticketDepartmentLabel')) {
                 $departmentLabel = ticketDepartmentLabel($department);
             }

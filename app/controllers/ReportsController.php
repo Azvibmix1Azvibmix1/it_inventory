@@ -413,6 +413,16 @@ class ReportsController extends Controller
     public function index()
     {
         $filters    = $this->buildScopedFilters();
+        // تحديد ضخم رجع من خطأ «أكثر من 500» محفوظ بالجلسة بدل الرابط
+        // حتى ما يصير الرابط أطول من حد الخادم (414).
+        if (($filters['selected_ids'] ?? '') === ''
+            && !empty($_SESSION['reports_selected_ids_restore'])
+            && is_array($_SESSION['reports_selected_ids_restore'])) {
+            $filters['selected_ids'] = implode(',', $this->parseReportSelectedIds(
+                $_SESSION['reports_selected_ids_restore'], 10000
+            ));
+        }
+        unset($_SESSION['reports_selected_ids_restore']);
         $locations  = $this->getScopedLocationsList();
         $reportData = $this->prepareReportData($filters, $locations);
         $options    = $this->reportFilterOptions($filters, $locations);
@@ -438,7 +448,14 @@ class ReportsController extends Controller
         } elseif (function_exists('requirePermission')) {
             requirePermission('reports.export', 'reports/index');
         }
-        $filters    = $this->buildScopedFilters();
+        $source = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? $_POST : $_GET;
+        if ($source === $_POST && function_exists('verify_csrf')) {
+            verify_csrf(url('reports/index'));
+        }
+        if (empty($source['selected_ids']) && !empty($source['selected_ticket_ids'])) {
+            $source['selected_ids'] = $source['selected_ticket_ids'];
+        }
+        $filters    = $this->buildScopedFilters($source);
         $locations  = $this->getScopedLocationsList();
         // نفس فلاتر الصفحة وتحديدها بالضبط، وملخص من الصفوف النهائية
         $reportData = $this->prepareReportData($filters, $locations);
@@ -458,7 +475,14 @@ class ReportsController extends Controller
             requirePermission('reports.export', 'reports/index');
         }
 
-        $filters    = $this->buildScopedFilters();
+        $source = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? $_POST : $_GET;
+        if ($source === $_POST && function_exists('verify_csrf')) {
+            verify_csrf(url('reports/index'));
+        }
+        if (empty($source['selected_ids']) && !empty($source['selected_ticket_ids'])) {
+            $source['selected_ids'] = $source['selected_ticket_ids'];
+        }
+        $filters    = $this->buildScopedFilters($source);
         $locations  = $this->getScopedLocationsList();
         // نفس فلاتر الصفحة وتحديدها بالضبط
         $reportData = $this->prepareReportData($filters, $locations);
@@ -1163,12 +1187,14 @@ class ReportsController extends Controller
         }
 
         $filters = $this->buildScopedFilters($_POST);
-        $backUrl = url('reports/index', $this->publicReportFilters($filters, true));
+        $backFilters = $this->publicReportFilters($filters, true);
+        unset($backFilters['selected_ids']); // التحديد الضخم ما يرجع بالرابط
+        $backUrl = url('reports/index', $backFilters);
         if (function_exists('verify_csrf')) {
             verify_csrf($backUrl);
         }
         if (function_exists('requireCan')) {
-            requireCan('reports.create', 'reports/index', $this->publicReportFilters($filters, true));
+            requireCan('reports.create', 'reports/index', $backFilters);
         } elseif (!$this->canCreateOfficial()) {
             flash('reports_msg', 'عذراً، ما عندك صلاحية إنشاء تقرير رسمي.', 'alert alert-danger');
             redirect($backUrl);
@@ -1182,9 +1208,8 @@ class ReportsController extends Controller
             $selectedIds = $this->parseReportSelectedIds($_POST['selected_ids'], 10000);
         }
         if (count($selectedIds) > 500) {
-            // التحديد كامل يرجع بالرابط، ما يضيع بسبب الخطأ
-            $filters['selected_ids'] = implode(',', $selectedIds);
-            $backUrl = url('reports/index', $this->publicReportFilters($filters, true));
+            // التحديد كامل يرجع بالجلسة، ما يضيع ولا يطوّل الرابط (414)
+            $_SESSION['reports_selected_ids_restore'] = $selectedIds;
             flash('reports_msg', 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ قلّل التحديد وحاول مرة ثانية.', 'alert alert-danger');
             redirect($backUrl);
             return;
@@ -1676,10 +1701,10 @@ class ReportsController extends Controller
                 }
             }
         }
+        // اللقطة المخزنة تحتفظ باسم المسؤول الحقيقي؛ الحجب للعرض
+        // والطباعة حسب صلاحية المشاهد، لا يُكتب فوق البيانات.
         $selectedTickets = OfficialReport::normalizeSelectedTickets(
-            $this->maskOfficialTicketAssignees(
-                array_merge(array_values($freshTickets), $preservedTickets)
-            )
+            array_merge(array_values($freshTickets), $preservedTickets)
         );
         if ($workDetails === '' && !empty($selectedTickets)) {
             $workDetails = mb_substr(
@@ -1689,7 +1714,39 @@ class ReportsController extends Controller
             );
         }
 
+        // عنوان/نص مولّد قديم «أعمال منجزة» ما يبقى إذا صار بين
+        // البلاغات مفتوح؛ النص المخصص المختلف ما يُلمس.
+        if (!empty($selectedTickets)) {
+            $hasOpenTicket = false;
+            foreach ($selectedTickets as $selectedTicket) {
+                $closed = class_exists('Ticket')
+                    ? Ticket::isClosedStatus($selectedTicket['status'] ?? '')
+                    : in_array(trim((string)($selectedTicket['status'] ?? '')),
+                        OfficialReport::COMPLETED_TICKET_STATUSES, true);
+                if (!$closed) { $hasOpenTicket = true; break; }
+            }
+            if ($hasOpenTicket) {
+                if ($subject === 'أعمال منجزة من التذاكر') {
+                    $subject = 'تقرير بلاغات';
+                } elseif (str_starts_with($subject, 'أعمال منجزة من بلاغات ')) {
+                    $subject = 'تقرير بلاغات ' . substr($subject, strlen('أعمال منجزة من بلاغات '));
+                }
+                $workDetails = str_replace(
+                    'وقد شملت الأعمال المنجزة من التذاكر ما يلي:',
+                    'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:',
+                    $workDetails
+                );
+            }
+        }
+
         $body = trim((string)($_POST['body'] ?? ''));
+        if (!empty($selectedTickets) && ($hasOpenTicket ?? false)) {
+            $body = str_replace(
+                'وقد شملت الأعمال المنجزة من التذاكر ما يلي:',
+                'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:',
+                $body
+            );
+        }
         if ($body === '') {
             try {
                 $body = (string)$model->templateBody($type, [

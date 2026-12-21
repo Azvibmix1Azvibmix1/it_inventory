@@ -241,6 +241,12 @@ class MgmtController extends Controller
             if ((int)$row->open_cnt === 0 && (int)$row->overdue_cnt === 0) {
                 continue; // قسم 0/0 ما يفيد الإدارة، نخفيه
             }
+            if (!isset($deptLabels[$code]) && function_exists('ticketDepartmentLabel')) {
+                $legacyLabel = ticketDepartmentLabel($code);
+                if ($legacyLabel !== $code && $legacyLabel !== '—') {
+                    $deptLabels[$code] = $legacyLabel;
+                }
+            }
             if (isset($deptLabels[$code])) {
                 $departments[] = [
                     'label' => $deptLabels[$code],

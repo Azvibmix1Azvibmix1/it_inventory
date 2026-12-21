@@ -727,6 +727,9 @@ class SettingsController extends Controller
             }
             $code = mb_substr((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', trim((string)$rawCode)), 0, 50);
             $ar   = mb_substr(trim((string)($namesAr[$i] ?? '')), 0, 120);
+            // الاسم الجديد للعرض بس: حفظ الإعدادات ما يكتبه فوق القديم
+            if (mb_strtolower($code) === 'classrooms' && $ar === 'فريق القاعات') $ar = 'قسم القاعات';
+            if (mb_strtolower($code) === 'labs' && $ar === 'فريق المعامل') $ar = 'قسم المعامل';
             $en   = mb_substr(trim((string)($namesEn[$i] ?? '')), 0, 120);
             if ($code === '' || ($ar === '' && $en === '')) {
                 continue;
@@ -747,6 +750,8 @@ class SettingsController extends Controller
 
         // قسم جديد (اختياري)
         $newAr   = mb_substr(trim((string)($_POST['new_dept_ar'] ?? '')), 0, 120);
+        if (mb_strtolower(trim((string)($_POST['new_dept_code'] ?? ''))) === 'classrooms' && $newAr === 'فريق القاعات') $newAr = 'قسم القاعات';
+        if (mb_strtolower(trim((string)($_POST['new_dept_code'] ?? ''))) === 'labs' && $newAr === 'فريق المعامل') $newAr = 'قسم المعامل';
         $newEn   = mb_substr(trim((string)($_POST['new_dept_en'] ?? '')), 0, 120);
         $newCode = trim((string)($_POST['new_dept_code'] ?? ''));
         if ($newAr !== '' || $newEn !== '' || $newCode !== '') {

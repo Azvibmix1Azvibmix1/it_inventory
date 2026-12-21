@@ -366,6 +366,7 @@ foreach ($savedTickets as $savedTicket) {
         || trim((string)($savedTicket['subject'] ?? '')) === '') {
         continue;
     }
+    $knownTicketIds[] = $ticketId;
     $savedClosedAt = (string)($savedTicket['closed_at'] ?? '');
     $savedStatusRaw = (string)($savedTicket['status_raw'] ?? $savedTicket['status'] ?? '');
     $ticketRows[] = [

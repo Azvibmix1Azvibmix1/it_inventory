@@ -1665,7 +1665,7 @@ class TicketsController extends Controller
                             'action_type' => 'create',
                             'item_id'     => 0,
                             'item_name'   => 'بلاغ جديد: ' . $data['subject'],
-                            'note'        => 'الأولوية: ' . $data['priority'] . ' | القسم: ' . $data['team']
+                            'note'        => 'الأولوية: ' . $data['priority'] . ' | القسم: ' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$data['team']) : $data['team'])
                                 . (!empty($data['places']) ? ' | الأماكن: ' . count($data['places']) : ''),
                         ]);
                     }
@@ -2512,7 +2512,7 @@ class TicketsController extends Controller
                 'user_id'         => (int)($_SESSION['user_id'] ?? 0),
                 'old_status'      => $oldStatus,
                 'new_status'      => 'Escalated',
-                'comment'         => ($comment !== '') ? $comment : ('تصعّد البلاغ إلى: ' . $team),
+                'comment'         => ($comment !== '') ? $comment : ('تصعّد البلاغ إلى: ' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team)),
                 'old_assignee_id' => $assigneeId,
                 'new_assignee_id' => $assigneeId,
                 'is_internal'     => 0,
@@ -2530,7 +2530,7 @@ class TicketsController extends Controller
                 'item_id'     => $ticketId,
                 'item_name'   => "تصعيد بلاغ #{$ticketId}: {$subj}",
                 'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                'note'        => "تصعيد البلاغ لقسم ({$team})" . ($comment !== '' ? " — {$comment}" : ''),
+                'note'        => 'تصعيد البلاغ لقسم (' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team) . ')' . ($comment !== '' ? " — {$comment}" : ''),
             ]);
         }
 

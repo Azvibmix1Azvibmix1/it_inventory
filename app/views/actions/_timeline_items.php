@@ -40,7 +40,7 @@ $lastDay = null;
               <span><i class="bi bi-geo-alt ms-1"></i><?= $h($row->location_name) ?></span>
             <?php endif; ?>
             <?php if (!empty($row->note)): ?>
-              <span><?= $h($row->note) ?></span>
+              <span><?= $h(function_exists('normalizeTicketDepartmentCodesInText') ? normalizeTicketDepartmentCodesInText((string)$row->note) : $row->note) ?></span>
             <?php endif; ?>
           </div>
         <?php endif; ?>
