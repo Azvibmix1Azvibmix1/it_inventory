@@ -42,6 +42,26 @@ class AuthController extends Controller
     return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
   }
 
+  /** مفتاح القفل بصيغة وحدة وطول يناسب عمود login_attempts.email */
+  private function normalizeLoginAttemptKey(string $key): string
+  {
+    $key = mb_strtolower(trim($key), 'UTF-8');
+    return mb_strlen($key, 'UTF-8') > 190 ? 'sha256:' . hash('sha256', $key) : $key;
+  }
+
+  /**
+   * الدخول باليوزر أو الإيميل، لكن القفل على الحساب نفسه:
+   * المعرّف المعروف يتحول لإيميل حسابه، فالتبديل بين الطريقتين
+   * ما يفتح عدّاد محاولات جديد.
+   */
+  private function loginLockoutKey(string $identifier): string
+  {
+    $key = method_exists($this->userModel, 'loginLockoutKey')
+      ? $this->userModel->loginLockoutKey($identifier)
+      : $identifier;
+    return $this->normalizeLoginAttemptKey((string)$key);
+  }
+
   private function ensureLoginAttemptsTable($db): void
   {
     static $done = false;
@@ -102,10 +122,10 @@ class AuthController extends Controller
   }
 
   /** الدقائق المتبقية للقفل، أو 0 إن لم يكن مقفلاً */
-  private function lockoutRemainingMinutes(string $email): int
+  private function lockoutRemainingMinutes(string $lockoutKey): int
   {
     [$max] = $this->lockoutSettings();
-    if ($max <= 0 || $email === '') return 0;
+    if ($max <= 0 || $lockoutKey === '') return 0;
     // رشّ كلمات مرور على حسابات كثيرة من عنوان واحد: 100 فشل
     // بـ15 دقيقة من نفس العنوان يوقف محاولاته لباقي النافذة.
     // الحد عالي عمداً عشان شبكة الجامعة المشتركة (NAT) ما تنقفل
@@ -120,7 +140,7 @@ class AuthController extends Controller
       $db = new Database();
       $this->ensureLoginAttemptsTable($db);
       $db->query("SELECT locked_until FROM login_attempts WHERE email = :email AND ip_address = :ip LIMIT 1");
-      $db->bind(':email', mb_strtolower($email));
+      $db->bind(':email', $this->normalizeLoginAttemptKey($lockoutKey));
       $db->bind(':ip', $this->clientIp());
       $row = $db->single();
       if ($row && !empty($row->locked_until)) {
@@ -135,10 +155,10 @@ class AuthController extends Controller
     return 0;
   }
 
-  private function recordFailedLogin(string $email): void
+  private function recordFailedLogin(string $lockoutKey): void
   {
     [$max, $minutes] = $this->lockoutSettings();
-    if ($max <= 0 || $email === '') return;
+    if ($max <= 0 || $lockoutKey === '') return;
     // عدّاد الرشّ من العنوان (يشمل الحسابات غير الموجودة)
     if (function_exists('rateLimitHit')) {
       rateLimitHit('login_ip_fail', $this->clientIp(), 100, 900);
@@ -146,7 +166,7 @@ class AuthController extends Controller
     try {
       $db = new Database();
       $this->ensureLoginAttemptsTable($db);
-      $emailKey = mb_strtolower($email);
+      $emailKey = $this->normalizeLoginAttemptKey($lockoutKey);
       $ip = $this->clientIp();
 
       // زيادة ذرّية واحدة بدل قراءة-ثم-كتابة تتسابق مع طلبات متوازية.
@@ -204,7 +224,7 @@ class AuthController extends Controller
           'action_type' => 'update',
           'item_id'     => 0,
           'item_name'   => 'قفل محاولات الدخول',
-          'note'        => 'وقفنا محاولات الدخول مؤقتاً (' . $lockMinutes . ' دقيقة) للبريد: ' . $emailKey . ' من العنوان: ' . $ip,
+          'note'        => 'وقفنا محاولات الدخول مؤقتاً (' . $lockMinutes . ' دقيقة) لحساب/معرّف الدخول: ' . $emailKey . ' من العنوان: ' . $ip,
         ]);
       }
     } catch (Throwable $e) {
@@ -212,14 +232,14 @@ class AuthController extends Controller
     }
   }
 
-  private function clearFailedLogins(string $email): void
+  private function clearFailedLogins(string $lockoutKey): void
   {
-    if ($email === '') return;
+    if ($lockoutKey === '') return;
     try {
       $db = new Database();
       $this->ensureLoginAttemptsTable($db);
       $db->query("DELETE FROM login_attempts WHERE email = :email AND ip_address = :ip");
-      $db->bind(':email', mb_strtolower($email));
+      $db->bind(':email', $this->normalizeLoginAttemptKey($lockoutKey));
       $db->bind(':ip', $this->clientIp());
       $db->execute();
     } catch (Throwable $e) {
@@ -284,22 +304,27 @@ class AuthController extends Controller
       }
 
       $data = [
-        'email'        => trim((string)($_POST['email'] ?? '')),
-        'password'     => (string)($_POST['password'] ?? ''),
-        'email_err'    => '',
-        'password_err' => '',
+        // identifier هو الحقل الجديد، وemail يبقى مقبولاً من أي
+        // نموذج/رابط قديم يرسل اسم الحقل السابق
+        'identifier'     => trim((string)($_POST['identifier'] ?? ($_POST['email'] ?? ''))),
+        'password'       => (string)($_POST['password'] ?? ''),
+        'identifier_err' => '',
+        'password_err'   => '',
       ];
 
-      if ($data['email'] === '') {
-        $data['email_err'] = t('msg_user_email_enter');
+      if ($data['identifier'] === '') {
+        $data['identifier_err'] = t('msg_auth_identifier_enter');
       }
 
       if ($data['password'] === '') {
         $data['password_err'] = t('msg_user_password_enter');
       }
 
-      $lockedMinutes = ($data['email'] !== '' && $data['password'] !== '')
-        ? $this->lockoutRemainingMinutes($data['email'])
+      $lockoutKey = $data['identifier'] !== ''
+        ? $this->loginLockoutKey($data['identifier'])
+        : '';
+      $lockedMinutes = ($data['identifier'] !== '' && $data['password'] !== '')
+        ? $this->lockoutRemainingMinutes($lockoutKey)
         : 0;
       if ($lockedMinutes > 0) {
         $data['password_err'] = t('msg_auth_locked', ['minutes' => $lockedMinutes]);
@@ -307,12 +332,12 @@ class AuthController extends Controller
         return;
       }
 
-      // ما نميّز «البريد مو مسجل» عن «كلمة المرور غلط»: التمييز
-      // يخلّي أي أحد يجمع قائمة بريد الموظفين من صفحة الدخول.
+      // ما نميّز «اليوزر/البريد مو مسجل» عن «كلمة المرور غلط»: التمييز
+      // يخلّي أي أحد يجمع قائمة حسابات الموظفين من صفحة الدخول.
       // الفشل ينحسب بنفس الطريقة للحساب الموجود وغير الموجود.
 
-      if ($data['email_err'] === '' && $data['password_err'] === '') {
-        $loggedInUser = $this->userModel->login($data['email'], $data['password']);
+      if ($data['identifier_err'] === '' && $data['password_err'] === '') {
+        $loggedInUser = $this->userModel->login($data['identifier'], $data['password']);
 
         if ($loggedInUser === 'pending') {
           $data['password_err'] = t('msg_auth_pending');
@@ -336,13 +361,13 @@ class AuthController extends Controller
               return;
             }
           }
-          $this->clearFailedLogins($data['email']);
+          $this->clearFailedLogins($lockoutKey);
           $this->createUserSession($loggedInUser);
           return;
         }
 
-        $this->recordFailedLogin($data['email']);
-        $lockedNow = $this->lockoutRemainingMinutes($data['email']);
+        $this->recordFailedLogin($lockoutKey);
+        $lockedNow = $this->lockoutRemainingMinutes($lockoutKey);
         $data['password_err'] = $lockedNow > 0
           ? t('msg_auth_locked', ['minutes' => $lockedNow])
           : t('msg_auth_credentials_wrong');
@@ -354,10 +379,10 @@ class AuthController extends Controller
 
     // GET
     $data = [
-      'email'        => '',
-      'password'     => '',
-      'email_err'    => '',
-      'password_err' => '',
+      'identifier'     => '',
+      'password'       => '',
+      'identifier_err' => '',
+      'password_err'   => '',
     ];
     $this->viewLogin($data);
   }
