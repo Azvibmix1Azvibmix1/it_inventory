@@ -3952,7 +3952,7 @@ return [
     'bookings_updated_alert_title' => 'انعدّل حجزك: {place}',
     'bookings_maint_title' => 'حجوزات تحتاج انتباهك ({count})',
     'bookings_maint_hint' => 'انفتح بلاغ صيانة على مكان هالحجوزات، فممكن ما تكون جاهزة بوقتها. انقل حجزك لبديل بضغطة وحدة أو الغيه.',
-    'bookings_maint_badge' => 'عليه صيانة',
+    'bookings_maint_badge' => '⚠ تحت الصيانة',
     'bookings_maint_tickets' => 'بلاغات صيانة مفتوحة: {tickets}',
     'bookings_maint_alternatives' => 'بدائل بنفس الوقت',
     'bookings_maint_no_alternatives' => 'ما لقينا مكان فاضي بنفس الوقت، جرّب أقرب وقت ثاني تحت.',

@@ -4756,6 +4756,9 @@ body.print-landscape {
   gap: 4px;
   background: #B45309 !important;
   color: #FFFFFF !important;
+  border: 1px solid #92400E;
+  opacity: 1 !important;
+  visibility: visible !important;
   font-weight: 800;
   white-space: normal;
   vertical-align: middle;
