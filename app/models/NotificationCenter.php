@@ -97,6 +97,12 @@ class NotificationCenter
             $alerts = array_merge($alerts, $this->checkTicketsFollowup($forDigest));
         }
 
+        // حجوزاتي المتأثرة بصيانة + إلغاء/نقل من غيري: جرس صاحب
+        // الحجز بس، مو ملخص البريد الإداري (فيه أسماء أصحاب حجوزات)
+        if (!$forDigest && (int)($_SESSION['user_id'] ?? 0) > 0) {
+            $alerts = array_merge($alerts, $this->checkBookingMaintenance());
+        }
+
         if (($this->settings['notify_warranty'] ?? '1') === '1'
             && $this->canSeeAlerts('assets.view', $forDigest)) {
             $days = max(1, (int)($this->settings['warranty_days'] ?? 30));
@@ -560,6 +566,86 @@ class NotificationCenter
         return $out;
     }
 
+
+    /**
+     * حجوزات المستخدم المتأثرة ببلاغ صيانة مفتوح على مكانها،
+     * وإشعارات إلغاء/نقل حجز له من غيره. المفتاح ثابت لكل حجز
+     * فحالة القراءة ما تتكرر، وبدون عنوان البلاغ أو تفاصيله.
+     */
+    private function checkBookingMaintenance(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) {
+            return $out;
+        }
+        try {
+            if (!class_exists('BookingMaintenance') && defined('APPROOT')
+                && is_file(APPROOT . '/models/BookingMaintenance.php')) {
+                require_once APPROOT . '/models/BookingMaintenance.php';
+            }
+            if (!class_exists('BookingMaintenance')) {
+                return $out;
+            }
+            $model = new BookingMaintenance();
+            foreach ($model->affectedForUser($uid, 10) as $b) {
+                $place = trim(implode(' - ', array_filter([
+                    trim((string)($b->campus ?? '')),
+                    trim((string)($b->building ?? '')),
+                    trim((string)($b->place_name ?? '')),
+                ], fn($v) => $v !== '')));
+                $out[] = [
+                    'key'      => 'booking_maint_' . (int)$b->id . '_' . (int)($b->first_ticket_id ?? 0),
+                    'category' => function_exists('t') ? t('bookings_maint_category') : 'صيانة على مكان حجزك',
+                    'level'    => 'warning',
+                    'icon'     => 'bi-tools',
+                    'title'    => function_exists('t')
+                        ? t('bookings_maint_alert_title', ['place' => $place])
+                        : 'صيانة على مكان حجزك: ' . $place,
+                    'message'  => function_exists('t')
+                        ? t('bookings_maint_alert_message', [
+                            'title' => (string)($b->title ?? ''),
+                            'date' => (string)($b->booking_date ?? ''),
+                            'from' => substr((string)($b->start_time ?? ''), 0, 5),
+                            'to' => substr((string)($b->end_time ?? ''), 0, 5),
+                            'count' => (int)($b->ticket_count ?? 1),
+                        ])
+                        : (string)($b->title ?? ''),
+                    'url'      => url('bookings/index', ['mine' => 1]) . '#booking-maintenance-' . (int)$b->id,
+                ];
+            }
+            foreach ($model->noticesForUser($uid, 10) as $b) {
+                $kind = (string)($b->kind ?? '');
+                $place = trim(implode(' - ', array_filter([
+                    trim((string)($b->campus ?? '')),
+                    trim((string)($b->building ?? '')),
+                    trim((string)($b->place_name ?? '')),
+                ], fn($v) => $v !== '')));
+                $out[] = [
+                    'key'      => 'booking_' . $kind . '_' . (int)($b->alert_id ?? 0),
+                    'category' => function_exists('t') ? t('bookings_maint_category') : 'حجوزاتك',
+                    'level'    => $kind === 'cancelled' ? 'danger' : 'info',
+                    'icon'     => $kind === 'cancelled' ? 'bi-calendar-x' : 'bi-calendar-check',
+                    'title'    => function_exists('t')
+                        ? t($kind === 'cancelled' ? 'bookings_cancelled_alert_title' : 'bookings_moved_alert_title',
+                            ['place' => $place])
+                        : $place,
+                    'message'  => function_exists('t')
+                        ? t('bookings_maint_alert_message', [
+                            'title' => (string)($b->title ?? ''),
+                            'date' => (string)($b->booking_date ?? ''),
+                            'from' => substr((string)($b->start_time ?? ''), 0, 5),
+                            'to' => substr((string)($b->end_time ?? ''), 0, 5),
+                            'count' => 0,
+                        ])
+                        : (string)($b->title ?? ''),
+                    'url'      => url('bookings/index', ['mine' => 1]),
+                ];
+            }
+        } catch (Throwable $e) {
+        }
+        return $out;
+    }
 
     /** إنشاء جدول حالة القراءة إن لم يوجد */
     private function ensureReadsTable(): void

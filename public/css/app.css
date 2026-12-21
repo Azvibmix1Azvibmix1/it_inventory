@@ -4732,6 +4732,50 @@ body.theme-dark .spare-qty-value.is-danger { color: #FCA5A5; }
 body.print-landscape {
   page: list-landscape;
 }
+/* تنبيه صيانة الحجوزات: إبراز واضح بالوضعين الفاتح والليلي */
+.booking-maint-panel {
+  border: 1px solid rgba(217, 119, 6, 0.55);
+  background: linear-gradient(0deg, rgba(245, 158, 11, 0.10), rgba(245, 158, 11, 0.10)), var(--card);
+  color: var(--text);
+}
+.booking-maint-card {
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--text);
+}
+.booking-alt {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-sub);
+  color: var(--text);
+}
+.booking-maint-badge {
+  background: #B45309;
+  color: #FFFFFF;
+  white-space: normal;
+}
+.booking-alt-chip {
+  background: rgba(22, 163, 74, 0.16);
+  color: var(--text);
+  border: 1px solid rgba(22, 163, 74, 0.45);
+}
+.booking-affected {
+  border-color: rgba(217, 119, 6, 0.75) !important;
+  box-shadow: inset 4px 0 0 rgba(217, 119, 6, 0.85);
+}
+.booking-affected-row > td {
+  background: rgba(245, 158, 11, 0.12) !important;
+}
+.booking-place-warning {
+  border-color: rgba(217, 119, 6, 0.55);
+}
+@media (max-width: 767.98px) {
+  .booking-maint-card .btn,
+  .booking-alt form,
+  .booking-alt form .btn { width: 100%; }
+}
+
 @media print {
   /* ألوان فاتحة دائماً حتى لو الواجهة بالوضع الليلي */
   :root, [data-theme="dark"], body.theme-dark {

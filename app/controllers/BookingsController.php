@@ -1,6 +1,6 @@
 <?php
 
-foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary'] as $bookingClass) {
+foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary', 'BookingMaintenance', 'QrReporter'] as $bookingClass) {
     if (!class_exists($bookingClass) && defined('APPROOT')
         && is_file(APPROOT . '/models/' . $bookingClass . '.php')) {
         require_once APPROOT . '/models/' . $bookingClass . '.php';
@@ -234,9 +234,14 @@ class BookingsController extends Controller
                         continue;
                     }
                     $campus = trim((string)($lab->campus ?? ''));
+                    $labBuilding = class_exists('Lab') ? Lab::normalizeIdentity((string)$lab->name)[0] : '';
                     $places['lab'][$campus][] = [
                         'type' => 'lab', 'id' => (int)$lab->id,
-                        'name' => (string)$lab->name, 'campus' => $campus, 'building' => '',
+                        'name' => (string)$lab->name, 'campus' => $campus,
+                        'building' => $labBuilding,
+                        'capacity' => (int)($lab->devices_total ?? 0),
+                        'readiness' => (int)($lab->devices_total ?? 0) > 0 ? 100 : 0,
+                        'equipment' => [], 'open_tickets' => 0,
                     ];
                 }
             }
@@ -251,6 +256,9 @@ class BookingsController extends Controller
                         'type' => 'classroom', 'id' => (int)$room->id,
                         'name' => (string)$room->name, 'campus' => $campus,
                         'building' => trim((string)($room->building ?? '')),
+                        'capacity' => (int)($room->capacity ?? 0),
+                        'readiness' => class_exists('Classroom') ? Classroom::roomReadiness($room) : 0,
+                        'equipment' => [], 'open_tickets' => 0,
                     ];
                 }
             }
@@ -267,13 +275,340 @@ class BookingsController extends Controller
                         'type' => 'office', 'id' => (int)$office->id,
                         'name' => (string)$office->name, 'campus' => $campus,
                         'building' => trim((string)($office->building ?? '')),
+                        'capacity' => (int)($office->capacity ?? 0),
+                        'readiness' => class_exists('Classroom') ? Classroom::roomReadiness($office) : 0,
+                        'equipment' => [], 'open_tickets' => 0,
                     ];
                 }
             }
         } catch (Throwable $e) {
             error_log('[BookingsController::visiblePlaces offices] ' . $e->getMessage());
         }
+        $this->enrichPlaces($places);
         return $this->placesCache = $places;
+    }
+
+    /**
+     * تجهيزات الأماكن وبلاغاتها المفتوحة دفعة وحدة (بدون N+1):
+     * للبدائل المشابهة ولتحذير الحجز على مكان عليه صيانة.
+     */
+    private function enrichPlaces(array &$places): void
+    {
+        try {
+            $labIds = [];
+            $roomIds = [];
+            foreach ($places as $type => $byCampus) {
+                foreach ($byCampus as $campusPlaces) {
+                    foreach ($campusPlaces as $place) {
+                        if ($type === 'lab') {
+                            $labIds[] = (int)$place['id'];
+                        } else {
+                            $roomIds[] = (int)$place['id'];
+                        }
+                    }
+                }
+            }
+            $equipment = [];
+            if ($labIds !== []) {
+                foreach ($this->labModel->getGroupsForLabs($labIds) as $labId => $groups) {
+                    foreach ((array)$groups as $group) {
+                        $label = trim((string)($group->device_type ?? ''));
+                        if ($label !== '' && (int)($group->device_count ?? 0) > 0) {
+                            $equipment['lab:' . (int)$labId][$label] = true;
+                        }
+                    }
+                }
+            }
+            if ($roomIds !== []) {
+                foreach ($this->roomModel->getItemsForClassrooms($roomIds) as $roomId => $items) {
+                    foreach ((array)$items as $item) {
+                        $itemType = trim((string)($item->item_type ?? ''));
+                        if ($itemType === '' || (string)($item->status ?? '') !== 'working'
+                            || (class_exists('Classroom') && Classroom::isTourOnlyItem($itemType))) {
+                            continue;
+                        }
+                        $label = class_exists('Classroom')
+                            ? Classroom::itemTypeLabel($itemType) : $itemType;
+                        // المفتاح الأصلي للمقارنة، والتسمية للعرض
+                        $equipment['room:' . (int)$roomId][$itemType] = $label;
+                    }
+                }
+            }
+            $openCounts = $this->maintenanceModel()->openTicketCounts();
+            foreach ($places as $type => $byCampus) {
+                foreach ($byCampus as $campus => $campusPlaces) {
+                    foreach ($campusPlaces as $i => $place) {
+                        $key = $type . ':' . (int)$place['id'];
+                        $eqKey = $type === 'lab' ? $key : 'room:' . (int)$place['id'];
+                        $places[$type][$campus][$i]['equipment'] = $equipment[$eqKey] ?? [];
+                        $places[$type][$campus][$i]['open_tickets'] = (int)($openCounts[$key] ?? 0);
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::enrichPlaces] ' . $e->getMessage());
+        }
+    }
+
+    private function maintenanceModel(): BookingMaintenance
+    {
+        static $model = null;
+        if ($model === null) {
+            $model = new BookingMaintenance();
+        }
+        return $model;
+    }
+
+    /**
+     * تحذير واضح قبل الحجز: بلاغات مفتوحة على المكان أو جاهزيته
+     * ناقصة. تحذير بس، ما يمنع الحجز.
+     */
+    private function placeHealthWarning(array $place): string
+    {
+        $parts = [];
+        $open = (int)($place['open_tickets'] ?? 0);
+        if ($open > 0) {
+            $parts[] = t('bookings_warn_open_tickets', ['count' => $open]);
+        }
+        $readiness = (int)($place['readiness'] ?? 0);
+        if ($readiness < 100) {
+            $parts[] = t('bookings_warn_readiness', ['percent' => $readiness]);
+        }
+        return $parts === [] ? '' : t('bookings_warn_place', [
+            'place' => (string)$place['name'],
+            'details' => implode(' ', $parts),
+        ]);
+    }
+
+    /** بعد حفظ حجز بمكان عليه صيانة: بلّغ صاحبه (المفتاح يمنع التكرار) */
+    private function notifyIfAffected(array $bookingIds): void
+    {
+        try {
+            $affected = $this->maintenanceModel()->affectedForBookings($bookingIds);
+            $ticketIds = [];
+            foreach ($affected as $info) {
+                foreach ((array)($info['tickets'] ?? []) as $ticketId) {
+                    $ticketIds[(int)$ticketId] = true;
+                }
+            }
+            foreach (array_keys($ticketIds) as $ticketId) {
+                $this->maintenanceModel()->syncTicket($ticketId);
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::notifyIfAffected] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * كل الأماكن البديلة المرشحة: نفس النوع، مرئية لي، ما عليها
+     * بلاغ مفتوح. الترتيب: نفس المبنى ثم المقر، سعة قريبة،
+     * جاهزية، وتجهيزات مشابهة لمكان الحجز الأصلي.
+     */
+    private function candidatePlacesFor($booking): array
+    {
+        $type = (string)$booking->place_type;
+        $origin = $this->visiblePlace($type, (int)$booking->place_id);
+        $candidates = [];
+        foreach ($this->visiblePlaces()[$type] ?? [] as $campusPlaces) {
+            foreach ($campusPlaces as $place) {
+                if ((int)$place['id'] === (int)$booking->place_id
+                    || (int)($place['open_tickets'] ?? 0) > 0) {
+                    continue;
+                }
+                $place['score'] = $this->alternativeScore($booking, $origin, $place);
+                $candidates[] = $place;
+            }
+        }
+        usort($candidates, fn($a, $b) => ($b['score'] <=> $a['score'])
+            ?: strcmp((string)$a['name'], (string)$b['name']));
+        return $candidates;
+    }
+
+    /** بدائل فاضية بنفس وقت الحجز بالضبط */
+    private function alternativesFor($booking, array $candidates): array
+    {
+        $busy = $this->bookingModel->busyPlaceKeys(
+            (string)$booking->booking_date,
+            (string)$booking->start_time,
+            (string)$booking->end_time,
+            (int)$booking->id
+        );
+        return array_values(array_filter(
+            $candidates,
+            fn($place) => !isset($busy[(string)$booking->place_type . ':' . (int)$place['id']])
+        ));
+    }
+
+    private function alternativeScore($booking, ?array $origin, array $place): float
+    {
+        $score = 0.0;
+        $originBuilding = trim((string)($origin['building'] ?? $booking->building ?? ''));
+        $originCampus = trim((string)($origin['campus'] ?? $booking->campus ?? ''));
+        if ($originBuilding !== '' && trim((string)$place['building']) === $originBuilding
+            && trim((string)$place['campus']) === $originCampus) {
+            $score += 40;
+        } elseif ($originCampus !== '' && trim((string)$place['campus']) === $originCampus) {
+            $score += 25;
+        }
+        $originCapacity = (int)($origin['capacity'] ?? 0);
+        $capacity = (int)($place['capacity'] ?? 0);
+        if ($originCapacity > 0 && $capacity > 0) {
+            $score += max(0, 20 - (abs($capacity - $originCapacity) / max($capacity, $originCapacity)) * 20);
+            if ($capacity >= $originCapacity) {
+                $score += 5;
+            }
+        }
+        $score += ((int)($place['readiness'] ?? 0)) / 100 * 15;
+        $originEquipment = array_keys((array)($origin['equipment'] ?? []));
+        $equipment = array_keys((array)($place['equipment'] ?? []));
+        if ($originEquipment !== [] && $equipment !== []) {
+            $overlap = count(array_intersect($originEquipment, $equipment));
+            $score += ($overlap / count($originEquipment)) * 20;
+        }
+        return $score;
+    }
+
+    /**
+     * أقرب أوقات ثانية فاضية بأماكن بديلة (نفس اليوم واليوم اللي
+     * بعده)، بنفس مدة الحجز، مرتبة بالأقرب لوقته الأصلي.
+     */
+    private function nearestTimesFor($booking, array $candidates, array $sameTimeAlternatives): array
+    {
+        $top = array_slice($candidates, 0, 8);
+        if ($top === []) {
+            return [];
+        }
+        $duration = max(30, (int)round(
+            (strtotime((string)$booking->end_time) - strtotime((string)$booking->start_time)) / 60
+        ));
+        $dates = [
+            (string)$booking->booking_date,
+            date('Y-m-d', strtotime('+1 day', strtotime((string)$booking->booking_date))),
+        ];
+        $busyByPlaceDate = [];
+        foreach ($this->bookingModel->confirmedOnDates($dates) as $row) {
+            if ((string)$row->place_type !== (string)$booking->place_type) {
+                continue;
+            }
+            $busyByPlaceDate[(int)$row->place_id . '|' . (string)$row->booking_date][] = [
+                substr((string)$row->start_time, 0, 5),
+                substr((string)$row->end_time, 0, 5),
+            ];
+        }
+        $shown = [];
+        foreach ($sameTimeAlternatives as $alt) {
+            $shown[(int)$alt['id'] . '|' . (string)$booking->booking_date
+                . '|' . substr((string)$booking->start_time, 0, 5)] = true;
+        }
+        $originTs = strtotime((string)$booking->booking_date . ' ' . (string)$booking->start_time);
+        $options = [];
+        foreach ($top as $place) {
+            foreach ($dates as $date) {
+                // من ٦ الصباح لين ١٠ الليل، كل نص ساعة
+                for ($startMin = 360; $startMin + $duration <= 1320; $startMin += 30) {
+                    $start = sprintf('%02d:%02d', intdiv($startMin, 60), $startMin % 60);
+                    $endMin = $startMin + $duration;
+                    $end = sprintf('%02d:%02d', intdiv($endMin, 60), $endMin % 60);
+                    $key = (int)$place['id'] . '|' . $date . '|' . $start;
+                    if (isset($shown[$key])) {
+                        continue;
+                    }
+                    $startTs = strtotime($date . ' ' . $start);
+                    if ($startTs <= time()) {
+                        continue;
+                    }
+                    $conflict = false;
+                    foreach ($busyByPlaceDate[(int)$place['id'] . '|' . $date] ?? [] as [$busyStart, $busyEnd]) {
+                        if ($start < $busyEnd && $end > $busyStart) {
+                            $conflict = true;
+                            break;
+                        }
+                    }
+                    if ($conflict) {
+                        continue;
+                    }
+                    $options[] = [
+                        'place' => $place, 'date' => $date,
+                        'start' => $start, 'end' => $end,
+                        'distance' => abs($startTs - $originTs),
+                    ];
+                }
+            }
+        }
+        usort($options, fn($a, $b) => ($a['distance'] <=> $b['distance'])
+            ?: ($b['place']['score'] <=> $a['place']['score']));
+        // تنويع بسيط: ما نكرر نفس المكان بكل الاقتراحات
+        $picked = [];
+        $perPlace = [];
+        foreach ($options as $option) {
+            $placeId = (int)$option['place']['id'];
+            if (($perPlace[$placeId] ?? 0) >= 2) {
+                continue;
+            }
+            $perPlace[$placeId] = ($perPlace[$placeId] ?? 0) + 1;
+            $picked[] = $option;
+            if (count($picked) >= 3) {
+                break;
+            }
+        }
+        return $picked;
+    }
+
+    /**
+     * زر واتساب للطاقم يبلّغ صاحب الحجز المتأثر (بدون API).
+     * رقم المستفيد بس لمن عنده users.edit أو مشرف عام، ورقم
+     * الموظف للطاقم اللي يقدر يعدّل نوع المكان، والمحاضر لا.
+     * الرقم نفسه ما ينعرض، بس رابط wa.me.
+     */
+    private function whatsappUrlFor($booking): string
+    {
+        if ($this->isLecturer() || !$this->canEditType((string)$booking->place_type)) {
+            return '';
+        }
+        $me = $this->currentUserId();
+        $phone = '';
+        $name = trim((string)($booking->booked_by_name ?? ''));
+        try {
+            $beneficiaryId = (int)($booking->beneficiary_id ?? 0);
+            $targetUserId = (int)($booking->booked_by_user_id ?? 0);
+            if ($beneficiaryId > 0
+                && ((function_exists('can') && can('users.edit'))
+                    || (function_exists('isSuperAdmin') && isSuperAdmin()))) {
+                $beneficiary = class_exists('Beneficiary')
+                    ? (new Beneficiary())->getById($beneficiaryId) : null;
+                $phone = trim((string)($beneficiary->whatsapp ?? ''));
+                if (trim((string)($beneficiary->name ?? '')) !== '') {
+                    $name = trim((string)$beneficiary->name);
+                }
+            }
+            if ($phone === '' && $targetUserId > 0 && $targetUserId !== $me) {
+                $user = class_exists('User') ? (new User())->getUserById($targetUserId) : null;
+                $phone = trim((string)($user->phone ?? ''));
+                if (trim((string)($user->name ?? '')) !== '') {
+                    $name = trim((string)$user->name);
+                }
+            }
+        } catch (Throwable $e) {
+            return '';
+        }
+        if ($phone === '' || !class_exists('QrReporter')) {
+            return '';
+        }
+        $digits = ltrim(QrReporter::normalizeWhatsapp($phone), '+');
+        if ($digits === '') {
+            return '';
+        }
+        $place = $this->placeLabel($booking);
+        return 'https://wa.me/' . $digits . '?text=' . rawurlencode(t('bookings_maint_whatsapp_msg', [
+            'name' => $name,
+            'place' => $place,
+            'date' => (string)$booking->booking_date,
+            'from' => substr((string)$booking->start_time, 0, 5),
+            'to' => substr((string)$booking->end_time, 0, 5),
+            'link' => function_exists('absoluteUrl')
+                ? absoluteUrl('bookings/index', ['mine' => 1])
+                : url('bookings/index', ['mine' => 1]),
+        ]));
     }
 
     /** مكان واحد من قائمة المرئي، أو null لو برا الصلاحية/النطاق */
@@ -503,7 +838,8 @@ class BookingsController extends Controller
             'place_id'          => $placeId,
             'place_name'        => (string)$place['name'],
             'campus'            => (string)$place['campus'],
-            'building'          => (string)$place['building'],
+            // مبنى المعمل داخل اسمه أصلاً، فما نكرره باللقطة
+            'building'          => $type === 'lab' ? '' : (string)$place['building'],
             'title'             => $title,
             'purpose'           => mb_substr(trim((string)($_POST['purpose'] ?? '')), 0, 255),
             'booked_by_user_id' => $bookedByUserId,
@@ -614,6 +950,38 @@ class BookingsController extends Controller
             $bookings[] = $booking;
         }
 
+        // حجوزات متأثرة بصيانة: إبراز بالقائمة، وقسم انتباه ببدائل
+        // وإجراءات لحجوزاتي واللي أقدر أديرها (المحاضر حجوزاته بس
+        // أصلاً من bookingVisible، ومسؤول القسم نطاقه بس)
+        $affected = [];
+        $attention = [];
+        try {
+            $affected = $this->maintenanceModel()->affectedForBookings(
+                array_map(fn($b) => (int)$b->id, $bookings));
+            foreach ($bookings as $booking) {
+                $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
+                // طاقم القسم يشوف المتأثر بعد عشان يبلّغ صاحبه واتساب،
+                // والنقل/الإلغاء يبقى لصاحبه أو المدير (can_manage)
+                $isSectionStaff = !$this->isLecturer()
+                    && $this->canEditType((string)$booking->place_type);
+                if ($booking->maintenance_tickets > 0
+                    && ($booking->is_mine || $booking->can_manage || $isSectionStaff)
+                    && count($attention) < 20) {
+                    $candidates = $this->candidatePlacesFor($booking);
+                    $sameTime = array_slice($this->alternativesFor($booking, $candidates), 0, 3);
+                    $attention[] = [
+                        'booking' => $booking,
+                        'tickets' => (array)($affected[(int)$booking->id]['tickets'] ?? []),
+                        'alternatives' => $sameTime,
+                        'nearest_times' => $this->nearestTimesFor($booking, $candidates, $sameTime),
+                        'whatsapp_url' => $this->whatsappUrlFor($booking),
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::index maintenance] ' . $e->getMessage());
+        }
+
         $places = $this->visiblePlaces();
         $campuses = [];
         foreach ($places as $byCampus) {
@@ -664,6 +1032,7 @@ class BookingsController extends Controller
             'booked_for'      => $this->bookedForOptions(),
             'editing'         => $editing,
             'current_user_name' => $this->currentUserName(),
+            'maintenance_attention' => $attention,
         ]);
     }
 
@@ -689,6 +1058,11 @@ class BookingsController extends Controller
         }
         $data['recurrence_group'] = $weeks > 1
             ? 'bk-' . $this->currentUserId() . '-' . bin2hex(random_bytes(8)) : '';
+        $healthWarning = '';
+        $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
+        if ($chosenPlace !== null) {
+            $healthWarning = $this->placeHealthWarning($chosenPlace);
+        }
         $result = $this->bookingModel->createSeries($data, $dates);
         if (!$result['ok']) {
             if (!empty($result['conflict'])) {
@@ -706,9 +1080,16 @@ class BookingsController extends Controller
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5)
             . ($weeks > 1 ? ' × ' . $weeks : ''));
-        flash('bookings_msg', $weeks > 1
+        // حجز بمكان عليه صيانة: صاحبه يوصله تنبيه (لو الحجز لغيري)
+        $this->notifyIfAffected(array_map('intval', (array)($result['ids'] ?? [])));
+        $createdMsg = $weeks > 1
             ? t('bookings_created_series', ['count' => $weeks])
-            : t('bookings_created'), 'alert alert-success');
+            : t('bookings_created');
+        if ($healthWarning !== '') {
+            $createdMsg .= ' ' . $healthWarning . ' ' . t('bookings_warn_allowed');
+        }
+        flash('bookings_msg', $createdMsg,
+            $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
         redirect(url('bookings/index', ['week' => $data['booking_date']]));
     }
 
@@ -742,10 +1123,17 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['edit' => $id]));
             return;
         }
+        $this->maintenanceModel()->resolveBookingAlerts($id);
+        $this->notifyIfAffected([$id]);
         $this->log('update', $id, $data['title'] . ' — ' . $data['place_name'],
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')');
-        flash('bookings_msg', t('bookings_updated'), 'alert alert-success');
+        $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
+        $healthWarning = $chosenPlace !== null && $data['status'] === 'confirmed'
+            ? $this->placeHealthWarning($chosenPlace) : '';
+        flash('bookings_msg', t('bookings_updated')
+            . ($healthWarning !== '' ? ' ' . $healthWarning . ' ' . t('bookings_warn_allowed') : ''),
+            $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
         redirect(url('bookings/index', ['week' => $data['booking_date']]));
     }
 
@@ -765,8 +1153,116 @@ class BookingsController extends Controller
             $this->log('delete', $id, $this->bookingTitle($booking),
                 (string)$booking->booking_date . ' ' . substr((string)$booking->start_time, 0, 5)
                 . '-' . substr((string)$booking->end_time, 0, 5));
-            flash('bookings_msg', t('bookings_cancelled'), 'alert alert-success');
+            // إلغاء مع إشعار: صاحب الحجز يوصله جرس وبريد لو غيره لغاه
+            $this->maintenanceModel()->resolveBookingAlerts($id);
+            $this->maintenanceModel()->notifyBookingChange($booking, 'cancelled', $this->currentUserId());
+            $notifiedOther = (int)($booking->booked_by_user_id ?? 0) > 0
+                && (int)$booking->booked_by_user_id !== $this->currentUserId()
+                || (int)($booking->beneficiary_id ?? 0) > 0;
+            flash('bookings_msg', t('bookings_cancelled')
+                . ($notifiedOther ? ' ' . t('bookings_cancel_notified') : ''),
+                'alert alert-success');
         }
         redirect(url('bookings/index', ['week' => (string)$booking->booking_date]));
+    }
+
+    /**
+     * نقل حجز متأثر (أو أي حجز أقدر أديره) لبديل بضغطة وحدة:
+     * نفس النوع، مكان مرئي لي، وفحص تعارض داخل معاملة النقل.
+     * صاحب الحجز يوصله إشعار لو غيره نقله.
+     */
+    public function move()
+    {
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
+        if (!$booking || !$this->bookingVisible($booking) || !$this->canManage($booking)
+            || (string)$booking->status !== 'confirmed') {
+            flash('bookings_msg', t('bookings_not_found'), 'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]));
+            return;
+        }
+        $placeValue = trim((string)($_POST['place'] ?? ''));
+        $type = '';
+        $placeId = 0;
+        if (preg_match('/^(lab|classroom|office):(\d+)$/', $placeValue, $m)) {
+            $type = $m[1];
+            $placeId = (int)$m[2];
+        }
+        $date = $this->validDate((string)($_POST['booking_date'] ?? ''));
+        $start = $this->validTime((string)($_POST['start_time'] ?? ''));
+        $end = $this->validTime((string)($_POST['end_time'] ?? ''));
+        // النقل لنفس النوع بس: بديل مشابه وبنفس صلاحية القسم
+        if ($type === '' || $type !== (string)$booking->place_type
+            || !$this->canCreateType($type)
+            || $date === '' || $start === '' || $end === '' || $end <= $start) {
+            flash('bookings_msg', t('bookings_err_place'), 'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]));
+            return;
+        }
+        $place = $this->visiblePlace($type, $placeId);
+        if ($place === null) {
+            flash('bookings_msg', t('bookings_err_place_scope'), 'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]));
+            return;
+        }
+        if ($placeId === (int)$booking->place_id && $date === (string)$booking->booking_date
+            && $start === substr((string)$booking->start_time, 0, 5)) {
+            flash('bookings_msg', t('bookings_move_same'), 'alert alert-warning');
+            redirect(url('bookings/index', ['mine' => 1]));
+            return;
+        }
+        $expected = [
+            'place_type' => (string)$booking->place_type,
+            'place_id' => (int)$booking->place_id,
+            'booking_date' => (string)$booking->booking_date,
+            'start_time' => (string)$booking->start_time,
+            'end_time' => (string)$booking->end_time,
+        ];
+        $result = $this->bookingModel->moveBooking($id, [
+            'place_type' => $type,
+            'place_id' => $placeId,
+            'place_name' => (string)$place['name'],
+            'campus' => (string)$place['campus'],
+            'building' => $type === 'lab' ? '' : (string)$place['building'],
+            'booking_date' => $date,
+            'start_time' => $start . ':00',
+            'end_time' => $end . ':00',
+        ], $expected);
+        if (!$result['ok']) {
+            if (!empty($result['conflict'])) {
+                flash('bookings_msg', $this->conflictMessage($result['conflict'], $date),
+                    'alert alert-danger');
+            } elseif (!empty($result['stale'])) {
+                flash('bookings_msg', t('bookings_move_stale'), 'alert alert-warning');
+            } else {
+                flash('bookings_msg', t(!empty($result['place_gone'])
+                    ? 'bookings_err_place_gone' : 'bookings_err_save'), 'alert alert-danger');
+            }
+            redirect(url('bookings/index', ['mine' => 1]));
+            return;
+        }
+        $moved = $this->bookingModel->getById($id) ?: $booking;
+        $this->log('update', $id, $this->bookingTitle($moved),
+            t('bookings_moved_log', [
+                'from' => $this->placeLabel($booking),
+                'to' => $this->placeLabel($moved),
+                'date' => $date,
+                'from_time' => $start,
+                'to_time' => $end,
+            ]));
+        $this->maintenanceModel()->resolveBookingAlerts($id);
+        $this->maintenanceModel()->notifyBookingChange($moved, 'moved', $this->currentUserId());
+        // لو المكان الجديد عليه صيانة بعد: تنبيه جديد وتحذير واضح
+        $this->notifyIfAffected([$id]);
+        $healthWarning = $this->placeHealthWarning($place);
+        flash('bookings_msg', t('bookings_moved', [
+                'place' => (string)$place['name'], 'date' => $date,
+                'from' => $start, 'to' => $end,
+            ]) . ($healthWarning !== '' ? ' ' . $healthWarning : ''),
+            $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
+        redirect(url('bookings/index', ['week' => $date]));
     }
 }
