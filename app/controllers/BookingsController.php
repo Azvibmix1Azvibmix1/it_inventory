@@ -953,45 +953,67 @@ class BookingsController extends Controller
             $bookings[] = $booking;
         }
 
-        // حجوزات متأثرة بصيانة: إبراز بالقائمة، وقسم انتباه ببدائل
-        // وإجراءات لحجوزاتي واللي أقدر أديرها (المحاضر حجوزاته بس
-        // أصلاً من bookingVisible، ومسؤول القسم نطاقه بس)
+        // حجوزات متأثرة بصيانة: الشارة لكل حجز مرئي متأثر أياً كان
+        // صاحبه، وقسم انتباه ببدائل لصاحبه/مديره/طاقم قسمه. تعيين
+        // الشارات أولاً وبمعزل عن البريد والبدائل: خطأ بأي خطوة
+        // جانبية ما يخفي شارة بقية الحجوزات.
         $affected = [];
         $attention = [];
+        foreach ($bookings as $booking) {
+            $booking->maintenance_tickets = 0;
+        }
         try {
-            // صفحة الحجوزات فرصة لإعادة محاولة بريد تنبيه مستحق
-            $this->maintenanceModel()->processDueEmails(5);
             $affected = $this->maintenanceModel()->affectedForBookings(
                 array_map(fn($b) => (int)$b->id, $bookings));
-            if ($affected !== []) {
-                // بلاغ/حجز سبق تفعيل التنبيه أو تغيّرت هوية مكانه:
-                // المزامنة تنشئ صف التنبيه وترسل بريده مرة وحدة
-                // (dedupe)، والشارة واللوحة تحت من الحساب المباشر.
-                $this->safeMaintenance(
-                    fn($m) => $m->syncBookings(array_map('intval', array_keys($affected)), 0));
-            }
-            foreach ($bookings as $booking) {
-                $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
-                // طاقم القسم يشوف المتأثر بعد عشان يبلّغ صاحبه واتساب،
-                // والنقل/الإلغاء يبقى لصاحبه أو المدير (can_manage)
-                $isSectionStaff = !$this->isLecturer()
-                    && $this->canEditType((string)$booking->place_type);
-                if ($booking->maintenance_tickets > 0
-                    && ($booking->is_mine || $booking->can_manage || $isSectionStaff)
-                    && count($attention) < 20) {
-                    $candidates = $this->candidatePlacesFor($booking);
-                    $sameTime = array_slice($this->alternativesFor($booking, $candidates), 0, 3);
-                    $attention[] = [
-                        'booking' => $booking,
-                        'tickets' => (array)($affected[(int)$booking->id]['tickets'] ?? []),
-                        'alternatives' => $sameTime,
-                        'nearest_times' => $this->nearestTimesFor($booking, $candidates, $sameTime),
-                        'whatsapp_url' => $this->whatsappUrlFor($booking),
-                    ];
-                }
-            }
         } catch (Throwable $e) {
-            error_log('[BookingsController::index maintenance] ' . $e->getMessage());
+            error_log('[BookingsController::index maintenance affected] ' . $e->getMessage());
+        }
+        foreach ($bookings as $booking) {
+            $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
+        }
+        if ($affected !== []) {
+            // بلاغ/حجز سبق تفعيل التنبيه أو تغيّرت هوية مكانه:
+            // المزامنة تنشئ صف التنبيه وترسل بريده مرة وحدة (dedupe)
+            $this->safeMaintenance(
+                fn($m) => $m->syncBookings(array_map('intval', array_keys($affected)), 0));
+        }
+        // صفحة الحجوزات فرصة لإعادة محاولة بريد تنبيه مستحق، بمعزل
+        $this->safeMaintenance(fn($m) => $m->processDueEmails(5));
+        foreach ($bookings as $booking) {
+            if ((int)$booking->maintenance_tickets <= 0 || count($attention) >= 20) {
+                continue;
+            }
+            // طاقم القسم والمدير يشوفون المتأثر بعد عشان يبلّغون
+            // صاحبه، والنقل/الإلغاء يبقى لصاحبه أو المدير (can_manage)
+            $isSectionStaff = !$this->isLecturer()
+                && $this->canEditType((string)$booking->place_type);
+            if (!($booking->is_mine || $booking->can_manage || $isSectionStaff
+                || $this->isManagerOrSuper())) {
+                continue;
+            }
+            $alternatives = [];
+            $nearestTimes = [];
+            $whatsappUrl = '';
+            try {
+                $candidates = $this->candidatePlacesFor($booking);
+                $alternatives = array_slice($this->alternativesFor($booking, $candidates), 0, 3);
+                $nearestTimes = $this->nearestTimesFor($booking, $candidates, $alternatives);
+            } catch (Throwable $e) {
+                error_log('[BookingsController::index maintenance alternatives] '
+                    . $e->getMessage());
+            }
+            try {
+                $whatsappUrl = $this->whatsappUrlFor($booking);
+            } catch (Throwable $e) {
+                $whatsappUrl = '';
+            }
+            $attention[] = [
+                'booking' => $booking,
+                'tickets' => (array)($affected[(int)$booking->id]['tickets'] ?? []),
+                'alternatives' => $alternatives,
+                'nearest_times' => $nearestTimes,
+                'whatsapp_url' => $whatsappUrl,
+            ];
         }
 
         $places = $this->visiblePlaces();
