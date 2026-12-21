@@ -4,8 +4,19 @@
  * تنبيه صيانة الحجوزات: إذا انفتح بلاغ على مكان محجوز (قاعة/معمل/مكتب)
  * وحجزه جاي أو شغال الحين، صاحب الحجز يوصله تنبيه بالجرس (محسوب من
  * الحالة مثل بقية تنبيهات الجرس) وبريد إذا SMTP مهيأ، وزر واتساب
- * للطاقم من صفحة الحجوزات. الإيميل ما يتكرر لنفس البلاغ والحجز:
- * مفتاح فريد dedupe_key بجدول booking_maintenance_alerts.
+ * للطاقم من صفحة الحجوزات.
+ *
+ * البريد له حالة محفوظة بكل صف تنبيه (email_status):
+ * pending/sending/sent/suppressed/failed مع عدد المحاولات وموعد
+ * إعادة المحاولة وقفل مؤقت (lease) ولقطة JSON لتفاصيل الحجز وقت
+ * الحدث. فشل الإرسال أو غياب SMTP ما يضيّع التنبيه: إعادة المحاولة
+ * تتم انتهازياً مع الجرس وصفحة الحجوزات ومزامنة البلاغات وأحداث
+ * التغيير، بتأخير متزايد، وتنبيه الصيانة يتحقق قبل الإرسال إنه لسه
+ * ساري (الحجز مؤكد وجاي والبلاغ مفتوح على نفس المكان).
+ * تنبيه الصيانة واحد لكل بلاغ وحجز ومستلم (dedupe_key) فتعديل الحجز
+ * بدون تغيير مكانه/وقته ما يعيد الإيميل، أما إلغاء/نقل/تعديل الحجز
+ * فكل حدث فعلي له صف ومفتاح فريد خاص فيه، فتكرار نفس النقل أو
+ * الإلغاء لاحقاً (بعد إعادة تأكيد مثلاً) يبلّغ من جديد.
  * ما نرسل عنوان البلاغ ولا وصفه ولا تعليقاته الداخلية بأي تنبيه —
  * بس المكان ووقت الحجز ورقم البلاغ ورابط الحجوزات.
  */
@@ -14,6 +25,12 @@ class BookingMaintenance
     private $db;
     private static bool $schemaChecked = false;
     private static ?array $ticketSchema = null;
+    private static bool $dueProcessed = false;
+
+    /** أقصى محاولات بريد قبل ما يصير الفشل نهائياً */
+    private const EMAIL_MAX_ATTEMPTS = 8;
+    /** تأخير إعادة المحاولة بالدقائق حسب رقم المحاولة الفاشلة */
+    private const EMAIL_BACKOFF_MINUTES = [5, 15, 60, 240, 720, 1440, 1440, 1440];
 
     public function __construct()
     {
@@ -27,8 +44,10 @@ class BookingMaintenance
             return;
         }
         self::$schemaChecked = true;
+        // مفتاح جلسة مرقّم بالإصدار: جلسة قديمة تقول «الجدول جاهز»
+        // ما تمنع ترحيل الأعمدة الجديدة بعد التحديث
         if (!$force && session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_booking_maint_schema_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_booking_maint_schema_v2_checked'] ?? 0)) < 3600) {
             return;
         }
         try {
@@ -42,22 +61,105 @@ class BookingMaintenance
                 `place_id` INT UNSIGNED NOT NULL DEFAULT 0,
                 `owner_user_id` INT UNSIGNED NULL,
                 `beneficiary_id` INT UNSIGNED NULL,
+                `actor_user_id` INT UNSIGNED NULL,
                 `status` VARCHAR(20) NOT NULL DEFAULT 'active',
+                `email_status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+                `email_attempts` INT UNSIGNED NOT NULL DEFAULT 0,
+                `email_next_retry_at` DATETIME NULL,
+                `email_last_attempt_at` DATETIME NULL,
+                `email_lease_until` DATETIME NULL,
+                `email_lease_token` VARCHAR(32) NOT NULL DEFAULT '',
+                `email_snapshot` MEDIUMTEXT NULL,
+                `email_error` VARCHAR(255) NOT NULL DEFAULT '',
                 `email_sent_at` DATETIME NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 UNIQUE KEY `uq_bm_dedupe` (`dedupe_key`),
                 KEY `idx_bm_owner` (`owner_user_id`, `status`),
                 KEY `idx_bm_booking` (`booking_id`, `status`),
-                KEY `idx_bm_ticket` (`ticket_id`, `status`)
+                KEY `idx_bm_ticket` (`ticket_id`, `status`),
+                KEY `idx_bm_email_due` (`email_status`, `email_next_retry_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            $this->migrateEmailColumns();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_booking_maint_schema_checked'] = time();
+                $_SESSION['_booking_maint_schema_v2_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::ensureTables] ' . $e->getMessage());
         }
+    }
+
+    /**
+     * ترحيل جدول موجود من قبل أعمدة حالة البريد: إضافة الناقص بس،
+     * وتعبئة الحالة من email_sent_at والوضع الحالي مرة وحدة وقت
+     * الإضافة — المرسل يبقى مرسلاً، والمسكّر بلا بريد يُكتم،
+     * والنشط بلا بريد يصير pending عشان يتحاول إرساله (أحداث
+     * الإلغاء/النقل القديمة فوق ٣٠ يوم تُكتم بدل إيميل متأخر جداً).
+     */
+    private function migrateEmailColumns(): void
+    {
+        $columns = [
+            'actor_user_id' => 'INT UNSIGNED NULL',
+            'email_status' => "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+            'email_attempts' => 'INT UNSIGNED NOT NULL DEFAULT 0',
+            'email_next_retry_at' => 'DATETIME NULL',
+            'email_last_attempt_at' => 'DATETIME NULL',
+            'email_lease_until' => 'DATETIME NULL',
+            'email_lease_token' => "VARCHAR(32) NOT NULL DEFAULT ''",
+            'email_snapshot' => 'MEDIUMTEXT NULL',
+            'email_error' => "VARCHAR(255) NOT NULL DEFAULT ''",
+        ];
+        $this->db->query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                          WHERE TABLE_SCHEMA = DATABASE()
+                            AND TABLE_NAME = 'booking_maintenance_alerts'");
+        $existing = [];
+        foreach ($this->db->resultSet() ?: [] as $row) {
+            $existing[(string)$row->COLUMN_NAME] = true;
+        }
+        $addedEmailStatus = false;
+        foreach ($columns as $name => $definition) {
+            if (isset($existing[$name])) {
+                continue;
+            }
+            try {
+                $this->db->query("ALTER TABLE `booking_maintenance_alerts`
+                                  ADD COLUMN `{$name}` {$definition}");
+                $this->db->execute();
+                if ($name === 'email_status') {
+                    $addedEmailStatus = true;
+                }
+            } catch (Throwable $e) {
+                // عمود انضاف بطلب متزامن: مو خطأ
+                error_log('[BookingMaintenance::migrateEmailColumns] ' . $e->getMessage());
+            }
+        }
+        try {
+            $this->db->query("ALTER TABLE `booking_maintenance_alerts`
+                              ADD KEY `idx_bm_email_due` (`email_status`, `email_next_retry_at`)");
+            $this->db->execute();
+        } catch (Throwable $e) {
+            // الفهرس موجود أصلاً غالباً
+        }
+        if (!$addedEmailStatus) {
+            return;
+        }
+        $this->db->query("UPDATE booking_maintenance_alerts
+                          SET email_status = 'sent', email_attempts = 1
+                          WHERE email_sent_at IS NOT NULL");
+        $this->db->execute();
+        $this->db->query("UPDATE booking_maintenance_alerts
+                          SET email_status = 'suppressed'
+                          WHERE email_sent_at IS NULL
+                            AND (status <> 'active'
+                                 OR (kind <> 'maintenance'
+                                     AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)))");
+        $this->db->execute();
+        $this->db->query("UPDATE booking_maintenance_alerts
+                          SET email_status = 'pending', email_next_retry_at = NOW()
+                          WHERE email_sent_at IS NULL AND status = 'active'
+                            AND email_status = 'pending'");
+        $this->db->execute();
     }
 
     /** مخطط البلاغات المتاح: جدول الأماكن وعمودا التوافق */
@@ -239,18 +341,21 @@ class BookingMaintenance
         }
     }
 
-    /** إشعارات إلغاء/نقل وصلتني من غيري (آخر ٣٠ يوم) للجرس */
+    /** إشعارات إلغاء/نقل/تعديل وصلتني من غيري (آخر ٣٠ يوم) للجرس */
     public function noticesForUser(int $userId, int $limit = 10, bool $retry = true): array
     {
         if ($userId <= 0) {
             return [];
         }
+        // الجرس يمر بكل صفحة: فرصة لإعادة محاولة بريد مستحق
+        // (مرة وحدة بالطلب وبحد صغير، والقفل يمنع التكرار)
+        $this->processDueEmails(5);
         try {
             $this->db->query("SELECT a.id AS alert_id, a.kind, a.created_at AS alert_at, b.*
                               FROM booking_maintenance_alerts a
                               JOIN bookings b ON b.id = a.booking_id
                               WHERE a.owner_user_id = :uid AND a.status = 'active'
-                                AND a.kind IN ('cancelled', 'moved')
+                                AND a.kind IN ('cancelled', 'moved', 'updated')
                                 AND a.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                               ORDER BY a.created_at DESC
                               LIMIT " . max(1, min(25, $limit)));
@@ -269,9 +374,11 @@ class BookingMaintenance
 
     /**
      * مزامنة تنبيهات بلاغ: انفتح/رجع انفتح/مكان رجع pending يبلّغ
-     * أصحاب الحجوزات المتأثرة (بريد مرة وحدة لكل بلاغ وحجز)،
-     * وانقفل البلاغ أو خلص مكان يسكّر تنبيهاته. ما يوقف إنشاء
-     * البلاغ أبداً لو فشل التنبيه.
+     * أصحاب الحجوزات المتأثرة (بريد مرة وحدة لكل بلاغ وحجز ومستلم
+     * بكل فترة تأثر)، وانقفل البلاغ أو خلص مكان يسكّر تنبيهاته
+     * ويكتم بريدها اللي ما انرسل. الفاعل هنا ما يُكتم: فتح البلاغ
+     * نفسه حدث جديد على أصحاب الحجوزات ولو كان واحد منهم.
+     * ما يوقف إنشاء البلاغ أبداً لو فشل التنبيه.
      */
     public function syncTicket(int $ticketId): void
     {
@@ -308,21 +415,73 @@ class BookingMaintenance
                 return;
             }
             $bookings = $this->affectedBookingsForPlaces($places);
-            $fresh = [];
+            $freshIds = [];
             foreach ($bookings as $booking) {
                 foreach ($this->recipients($booking) as $recipient) {
                     $key = 'maint:' . $ticketId . ':' . (int)$booking->id . ':'
                         . ($recipient['user_id'] > 0 ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id']);
-                    if ($this->claimAlert($key, 'maintenance', $ticketId, $booking, $recipient)) {
-                        $fresh[] = ['booking' => $booking, 'recipient' => $recipient, 'key' => $key];
+                    $alertId = $this->claimMaintenanceAlert($key, $ticketId, $booking, $recipient, 0, false);
+                    if ($alertId > 0) {
+                        $freshIds[] = $alertId;
                     }
                 }
             }
-            if ($fresh !== []) {
-                $this->emailFresh($fresh, 'maintenance', $ticketId);
-            }
+            // الجديد يُرسل الحين، والمستحق من قبل يتحاول معه
+            $this->processDueEmails(20, $freshIds);
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::syncTicket] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * مزامنة تنبيهات صيانة حجوزات بعينها بعد إنشائها أو تعديلها أو
+     * نقلها: تنبيه بلاغ ما عاد يأثر (انقفل/المكان تغيّر/الحجز انلغى
+     * أو خلص وقته) يسكّر، وبلاغ يأثر الحين ينحجز له تنبيه لو ما فيه
+     * نشط. التنبيه النشط المرسل ما ينعاد إرساله مهما تعدّل الحجز،
+     * واللي بريده فشل قبل يتحاول من جديد لو استحق.
+     * كتم الفاعل محصور بهالسياق وبس لهالحجوزات: اللي أنشأ/نقل حجزاً
+     * لمكان عليه صيانة شاف التحذير بنفسه فما يوصله بريد عن نفسه،
+     * وبقية أصحاب الحجز (المحجوز له/المستفيد) يبلَّغون عادي.
+     */
+    public function syncBookings(array $bookingIds, int $actorUserId = 0): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $bookingIds), fn($v) => $v > 0)));
+        if ($ids === []) {
+            return;
+        }
+        try {
+            $holders = [];
+            foreach ($ids as $i => $id) {
+                $holders[] = ':bid' . $i;
+            }
+            $this->db->query('SELECT * FROM bookings WHERE id IN ('
+                . implode(',', $holders) . ')');
+            foreach ($ids as $i => $id) {
+                $this->db->bind(':bid' . $i, $id);
+            }
+            $bookings = $this->db->resultSet() ?: [];
+            $affected = $this->affectedForBookings($ids);
+            $freshIds = [];
+            foreach ($bookings as $booking) {
+                $ticketIds = array_map('intval', (array)($affected[(int)$booking->id]['tickets'] ?? []));
+                $this->resolveStaleBookingAlerts($booking, $ticketIds);
+                foreach ($ticketIds as $ticketId) {
+                    foreach ($this->recipients($booking) as $recipient) {
+                        $key = 'maint:' . $ticketId . ':' . (int)$booking->id . ':'
+                            . ($recipient['user_id'] > 0 ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id']);
+                        $suppressActor = $actorUserId > 0
+                            && $recipient['user_id'] === $actorUserId;
+                        $alertId = $this->claimMaintenanceAlert(
+                            $key, $ticketId, $booking, $recipient, $actorUserId, $suppressActor);
+                        if ($alertId > 0) {
+                            $freshIds[] = $alertId;
+                        }
+                    }
+                }
+            }
+            $this->processDueEmails(20, $freshIds);
+        } catch (Throwable $e) {
+            error_log('[BookingMaintenance::syncBookings] ' . $e->getMessage());
         }
     }
 
@@ -435,83 +594,120 @@ class BookingMaintenance
         return array_values($out);
     }
 
-    /**
-     * حجز صف تنبيه جديد أو إعادة تفعيل مسكّر. يرجع true بس لو هذا
-     * أول تنبيه نشط لهالمفتاح (فالإيميل ما يتكرر)، وfalse لو موجود.
-     */
-    private function claimAlert(string $key, string $kind, int $ticketId, $booking, array $recipient, bool $retry = true): bool
+    /** لقطة تفاصيل الحجز وقت الحدث، عشان البريد وإعادته ما يعتمدون على حالته بعدين */
+    private function bookingSnapshot($booking, string $kind, int $ticketId): string
     {
+        $snapshot = [
+            'kind' => $kind,
+            'ticket_id' => $ticketId,
+            'booking_id' => (int)($booking->id ?? 0),
+            'title' => (string)($booking->title ?? ''),
+            'place_type' => (string)($booking->place_type ?? ''),
+            'place_id' => (int)($booking->place_id ?? 0),
+            'place_name' => (string)($booking->place_name ?? ''),
+            'campus' => (string)($booking->campus ?? ''),
+            'building' => (string)($booking->building ?? ''),
+            'booking_date' => (string)($booking->booking_date ?? ''),
+            'start_time' => (string)($booking->start_time ?? ''),
+            'end_time' => (string)($booking->end_time ?? ''),
+            'status' => (string)($booking->status ?? ''),
+            'event_at' => date('Y-m-d H:i:s'),
+        ];
+        return (string)json_encode($snapshot, JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * حجز تنبيه صيانة: جديد أو إعادة تفعيل مسكّر (فترة تأثر جديدة:
+     * بلاغ رجع انفتح أو حجز رجع لمكان متأثر) ترجع برقم الصف وبريد
+     * جديد، ونشط موجود يرجع 0 — بريده المرسل ما ينعاد، والفاشل
+     * يبقى بموعد إعادته، وتتحدث لقطته لو تغيّرت تفاصيل الحجز.
+     */
+    private function claimMaintenanceAlert(string $key, int $ticketId, $booking, array $recipient,
+                                           int $actorUserId, bool $suppressEmail, bool $retry = true): int
+    {
+        $snapshot = $this->bookingSnapshot($booking, 'maintenance', $ticketId);
         try {
-            $this->db->query('SELECT id, status FROM booking_maintenance_alerts
+            $this->db->query('SELECT id, status, email_status FROM booking_maintenance_alerts
                               WHERE dedupe_key = :k LIMIT 1');
             $this->db->bind(':k', $key);
             $existing = $this->db->single();
             if ($existing) {
                 if ((string)$existing->status === 'active') {
-                    return false;
+                    if (in_array((string)$existing->email_status, ['pending', 'failed'], true)) {
+                        $this->db->query('UPDATE booking_maintenance_alerts
+                                          SET email_snapshot = :snap, place_type = :pt, place_id = :pid
+                                          WHERE id = :id AND status = \'active\'');
+                        $this->db->bind(':snap', $snapshot);
+                        $this->db->bind(':pt', (string)$booking->place_type);
+                        $this->db->bind(':pid', (int)$booking->place_id);
+                        $this->db->bind(':id', (int)$existing->id);
+                        $this->db->execute();
+                    }
+                    return 0;
                 }
                 $this->db->query("UPDATE booking_maintenance_alerts
-                                  SET status = 'active', email_sent_at = NULL,
-                                      place_type = :pt, place_id = :pid
+                                  SET status = 'active', kind = 'maintenance',
+                                      ticket_id = :tid, place_type = :pt, place_id = :pid,
+                                      actor_user_id = :actor,
+                                      email_status = :email_status, email_attempts = 0,
+                                      email_next_retry_at = NOW(), email_last_attempt_at = NULL,
+                                      email_lease_until = NULL, email_lease_token = '',
+                                      email_snapshot = :snap, email_error = '',
+                                      email_sent_at = NULL, created_at = NOW()
                                   WHERE id = :id AND status <> 'active'");
+                $this->db->bind(':tid', $ticketId);
                 $this->db->bind(':pt', (string)$booking->place_type);
                 $this->db->bind(':pid', (int)$booking->place_id);
+                $this->db->bind(':actor', $actorUserId > 0 ? $actorUserId : null);
+                $this->db->bind(':email_status', $suppressEmail ? 'suppressed' : 'pending');
+                $this->db->bind(':snap', $snapshot);
                 $this->db->bind(':id', (int)$existing->id);
                 $this->db->execute();
-                return $this->db->rowCount() > 0;
+                return $this->db->rowCount() > 0 ? (int)$existing->id : 0;
             }
             $this->db->query("INSERT IGNORE INTO booking_maintenance_alerts
                 (dedupe_key, kind, ticket_id, booking_id, place_type, place_id,
-                 owner_user_id, beneficiary_id, status)
-                VALUES (:k, :kind, :tid, :bid, :pt, :pid, :uid, :ben, 'active')");
+                 owner_user_id, beneficiary_id, actor_user_id, status,
+                 email_status, email_next_retry_at, email_snapshot)
+                VALUES (:k, 'maintenance', :tid, :bid, :pt, :pid, :uid, :ben, :actor,
+                        'active', :email_status, NOW(), :snap)");
             $this->db->bind(':k', $key);
-            $this->db->bind(':kind', $kind);
             $this->db->bind(':tid', $ticketId);
             $this->db->bind(':bid', (int)$booking->id);
             $this->db->bind(':pt', (string)$booking->place_type);
             $this->db->bind(':pid', (int)$booking->place_id);
             $this->db->bind(':uid', $recipient['user_id'] > 0 ? $recipient['user_id'] : null);
             $this->db->bind(':ben', $recipient['beneficiary_id'] > 0 ? $recipient['beneficiary_id'] : null);
+            $this->db->bind(':actor', $actorUserId > 0 ? $actorUserId : null);
+            $this->db->bind(':email_status', $suppressEmail ? 'suppressed' : 'pending');
+            $this->db->bind(':snap', $snapshot);
             $this->db->execute();
-            return $this->db->rowCount() > 0;
+            return $this->db->rowCount() > 0 ? (int)$this->db->lastInsertId() : 0;
         } catch (Throwable $e) {
             if ($retry) {
                 $this->ensureTables(true);
-                return $this->claimAlert($key, $kind, $ticketId, $booking, $recipient, false);
+                return $this->claimMaintenanceAlert($key, $ticketId, $booking, $recipient,
+                    $actorUserId, $suppressEmail, false);
             }
-            error_log('[BookingMaintenance::claimAlert] ' . $e->getMessage());
-            return false;
+            error_log('[BookingMaintenance::claimMaintenanceAlert] ' . $e->getMessage());
+            return 0;
         }
     }
 
-    public function resolveTicketAlerts(int $ticketId): void
+    /**
+     * تسكير تنبيهات مطابقة وكتم بريدها اللي ما انرسل بعد، عشان
+     * إعادة محاولة متأخرة ما ترسل تنبيه صار بلا معنى.
+     */
+    private function resolveWhere(string $where, array $binds): void
     {
         try {
-            $this->db->query("UPDATE booking_maintenance_alerts SET status = 'resolved'
-                              WHERE ticket_id = :tid AND kind = 'maintenance' AND status = 'active'");
-            $this->db->bind(':tid', $ticketId);
-            $this->db->execute();
-        } catch (Throwable $e) {
-        }
-    }
-
-    private function resolveStaleTicketAlerts(int $ticketId, array $places): void
-    {
-        try {
-            if ($places === []) {
-                $this->resolveTicketAlerts($ticketId);
-                return;
-            }
-            $conds = [];
-            $binds = [':tid' => $ticketId];
-            foreach ($places as $i => $place) {
-                $conds[] = "(place_type = :pt{$i} AND place_id = :pid{$i})";
-                $binds[':pt' . $i] = $place['type'];
-                $binds[':pid' . $i] = $place['id'];
-            }
-            $this->db->query("UPDATE booking_maintenance_alerts SET status = 'resolved'
-                              WHERE ticket_id = :tid AND kind = 'maintenance' AND status = 'active'
-                                AND NOT (" . implode(' OR ', $conds) . ')');
+            $this->db->query("UPDATE booking_maintenance_alerts
+                              SET status = 'resolved',
+                                  email_status = IF(email_status IN ('sent', 'suppressed'),
+                                                    email_status, 'suppressed'),
+                                  email_next_retry_at = NULL,
+                                  email_lease_until = NULL, email_lease_token = ''
+                              WHERE status = 'active' AND ({$where})");
             foreach ($binds as $k => $v) {
                 $this->db->bind($k, $v);
             }
@@ -520,49 +716,440 @@ class BookingMaintenance
         }
     }
 
-    /** تسكير تنبيهات صيانة حجز اننقل أو انلغى */
+    public function resolveTicketAlerts(int $ticketId): void
+    {
+        $this->resolveWhere("ticket_id = :tid AND kind = 'maintenance'", [':tid' => $ticketId]);
+    }
+
+    private function resolveStaleTicketAlerts(int $ticketId, array $places): void
+    {
+        if ($places === []) {
+            $this->resolveTicketAlerts($ticketId);
+            return;
+        }
+        $conds = [];
+        $binds = [':tid' => $ticketId];
+        foreach ($places as $i => $place) {
+            $conds[] = "(place_type = :pt{$i} AND place_id = :pid{$i})";
+            $binds[':pt' . $i] = $place['type'];
+            $binds[':pid' . $i] = $place['id'];
+        }
+        $this->resolveWhere(
+            "ticket_id = :tid AND kind = 'maintenance' AND NOT (" . implode(' OR ', $conds) . ')',
+            $binds);
+    }
+
+    /** تسكير تنبيهات صيانة حجز ما عادت بلاغاتها تأثر عليه أو تغيّر مكانه */
+    private function resolveStaleBookingAlerts($booking, array $currentTicketIds): void
+    {
+        $binds = [
+            ':bid' => (int)$booking->id,
+            ':pt' => (string)$booking->place_type,
+            ':pid' => (int)$booking->place_id,
+        ];
+        $ticketCond = '';
+        if ($currentTicketIds !== []) {
+            $holders = [];
+            foreach ($currentTicketIds as $i => $ticketId) {
+                $holders[] = ':tid' . $i;
+                $binds[':tid' . $i] = $ticketId;
+            }
+            $ticketCond = ' OR ticket_id NOT IN (' . implode(',', $holders) . ')';
+        }
+        $this->resolveWhere(
+            "booking_id = :bid AND kind = 'maintenance'"
+            . " AND (place_type <> :pt OR place_id <> :pid{$ticketCond})",
+            $binds);
+        if ($currentTicketIds === []) {
+            // ما فيه بلاغ يأثر الحين: كل تنبيهات صيانته تسكّر
+            $this->resolveWhere("booking_id = :bid AND kind = 'maintenance'",
+                [':bid' => (int)$booking->id]);
+        }
+    }
+
+    /** تسكير تنبيهات صيانة حجز انلغى أو انشال */
     public function resolveBookingAlerts(int $bookingId): void
     {
+        $this->resolveWhere("booking_id = :bid AND kind = 'maintenance'",
+            [':bid' => $bookingId]);
+    }
+
+    /**
+     * إشعار أصحاب الحجز إن غيرهم لغاه أو نقله أو عدّله: جرس + بريد.
+     * كل حدث فعلي صف مستقل بمفتاح فريد، فإلغاء بعد إعادة تأكيد أو
+     * نقل لنفس المكان والوقت مرة ثانية لاحقاً يبلّغ من جديد، بينما
+     * منع التكرار بنفس الطلب مسؤولية الانتقال نفسه (إلغاء ذري،
+     * ومقارنة قبل/بعد بالتعديل). المستلمون أصحاب الحجز قبل التغيير
+     * وبعده (لو تغيّر المحجوز له) ما عدا الفاعل نفسه.
+     * يرجع عدد المستلمين اللي انحجز لهم إشعار.
+     */
+    public function notifyBookingChange($booking, string $kind, int $actorUserId,
+                                        $beforeBooking = null): int
+    {
+        if (!in_array($kind, ['cancelled', 'moved', 'updated'], true) || !$booking) {
+            return 0;
+        }
         try {
-            $this->db->query("UPDATE booking_maintenance_alerts SET status = 'resolved'
-                              WHERE booking_id = :bid AND kind = 'maintenance' AND status = 'active'");
-            $this->db->bind(':bid', $bookingId);
-            $this->db->execute();
+            $recipients = [];
+            foreach ([$beforeBooking, $booking] as $source) {
+                if (!$source) {
+                    continue;
+                }
+                foreach ($this->recipients($source) as $recipient) {
+                    $id = $recipient['user_id'] > 0
+                        ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id'];
+                    $recipients[$id] = $recipient;
+                }
+            }
+            $snapshot = $this->bookingSnapshot($booking, $kind, 0);
+            $freshIds = [];
+            foreach ($recipients as $recipient) {
+                if ($recipient['user_id'] > 0 && $recipient['user_id'] === $actorUserId) {
+                    continue;
+                }
+                $key = $kind . ':' . (int)$booking->id . ':'
+                    . ($recipient['user_id'] > 0 ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id'])
+                    . ':' . bin2hex(random_bytes(8));
+                for ($attempt = 0; $attempt < 2; $attempt++) {
+                try {
+                    $this->db->query("INSERT INTO booking_maintenance_alerts
+                        (dedupe_key, kind, ticket_id, booking_id, place_type, place_id,
+                         owner_user_id, beneficiary_id, actor_user_id, status,
+                         email_status, email_next_retry_at, email_snapshot)
+                        VALUES (:k, :kind, 0, :bid, :pt, :pid, :uid, :ben, :actor,
+                                'active', 'pending', NOW(), :snap)");
+                    $this->db->bind(':k', $key);
+                    $this->db->bind(':kind', $kind);
+                    $this->db->bind(':bid', (int)$booking->id);
+                    $this->db->bind(':pt', (string)$booking->place_type);
+                    $this->db->bind(':pid', (int)$booking->place_id);
+                    $this->db->bind(':uid', $recipient['user_id'] > 0 ? $recipient['user_id'] : null);
+                    $this->db->bind(':ben', $recipient['beneficiary_id'] > 0 ? $recipient['beneficiary_id'] : null);
+                    $this->db->bind(':actor', $actorUserId > 0 ? $actorUserId : null);
+                    $this->db->bind(':snap', $snapshot);
+                    $this->db->execute();
+                    $freshIds[] = (int)$this->db->lastInsertId();
+                    break;
+                } catch (Throwable $e) {
+                    error_log('[BookingMaintenance::notifyBookingChange insert] ' . $e->getMessage());
+                    if ($attempt === 0) {
+                        // أعمدة ناقصة بجدول قديم: رحّل وحاول مرة ثانية
+                        $this->ensureTables(true);
+                        continue;
+                    }
+                }
+                }
+            }
+            if ($freshIds !== []) {
+                $this->processDueEmails(20, $freshIds);
+            }
+            return count($freshIds);
         } catch (Throwable $e) {
+            error_log('[BookingMaintenance::notifyBookingChange] ' . $e->getMessage());
+            return 0;
         }
     }
 
     /**
-     * إشعار صاحب الحجز إن غيره لغاه أو نقله: جرس + بريد، مرة وحدة
-     * لكل حدث. الفاعل نفسه ما يوصله إشعار عن شغله.
+     * إرسال بريد التنبيهات المستحقة وإعادة محاولة الفاشل منها.
+     * كل صف يُقفل ذرياً بقفل مؤقت (lease) قبل الإرسال فطلبان
+     * متزامنان ما يرسلون نفس البريد مرتين، وقفل منتهي (طلب مات
+     * منتصف الإرسال) يرجع قابلاً للمحاولة. غياب SMTP ما يحرق
+     * محاولة: الصف يبقى pending لين تتهيأ الإعدادات.
+     * $forceIds صفوف حدث توه صار تُرسل فوراً ولو مرّت إعادة
+     * المحاولة الانتهازية بهالطلب أصلاً.
      */
-    public function notifyBookingChange($booking, string $kind, int $actorUserId): void
+    public function processDueEmails(int $limit = 10, array $forceIds = [], bool $retry = true): void
     {
-        if (!in_array($kind, ['cancelled', 'moved'], true) || !$booking) {
+        $forceIds = array_values(array_unique(array_filter(array_map('intval', $forceIds), fn($v) => $v > 0)));
+        if ($forceIds === [] && self::$dueProcessed) {
             return;
         }
+        self::$dueProcessed = true;
         try {
-            $eventKey = $kind === 'cancelled'
-                ? 'cancelled'
-                : 'moved:' . (string)$booking->place_type . ':' . (int)$booking->place_id
-                    . ':' . (string)$booking->booking_date
-                    . ':' . substr((string)$booking->start_time, 0, 5);
-            $fresh = [];
-            foreach ($this->recipients($booking) as $recipient) {
-                if ($recipient['user_id'] > 0 && $recipient['user_id'] === $actorUserId) {
-                    continue;
+            if (!$this->smtpConfigured()) {
+                return;
+            }
+            $limit = max(1, min(50, $limit));
+            $binds = [':max_attempts' => self::EMAIL_MAX_ATTEMPTS];
+            $forceCond = '';
+            if ($forceIds !== []) {
+                $holders = [];
+                foreach ($forceIds as $i => $id) {
+                    $holders[] = ':fid' . $i;
+                    $binds[':fid' . $i] = $id;
                 }
-                $key = $eventKey . ':' . (int)$booking->id . ':'
-                    . ($recipient['user_id'] > 0 ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id']);
-                if ($this->claimAlert($key, $kind, 0, $booking, $recipient)) {
-                    $fresh[] = ['booking' => $booking, 'recipient' => $recipient, 'key' => $key];
+                $forceCond = ' OR id IN (' . implode(',', $holders) . ')';
+            }
+            $this->db->query("SELECT * FROM booking_maintenance_alerts
+                              WHERE status = 'active'
+                                AND email_sent_at IS NULL
+                                AND email_attempts < :max_attempts
+                                AND (
+                                    (email_status IN ('pending', 'failed')
+                                     AND (email_next_retry_at IS NULL OR email_next_retry_at <= NOW()))
+                                    OR (email_status = 'sending'
+                                        AND (email_lease_until IS NULL OR email_lease_until < NOW()))
+                                    {$forceCond}
+                                )
+                                AND email_status IN ('pending', 'failed', 'sending')
+                              ORDER BY COALESCE(email_next_retry_at, created_at) ASC, id ASC
+                              LIMIT {$limit}");
+            foreach ($binds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
+            $candidates = $this->db->resultSet() ?: [];
+            $claimed = [];
+            foreach ($candidates as $alert) {
+                $token = bin2hex(random_bytes(8));
+                $this->db->query("UPDATE booking_maintenance_alerts
+                                  SET email_status = 'sending', email_lease_token = :token,
+                                      email_lease_until = DATE_ADD(NOW(), INTERVAL 5 MINUTE),
+                                      email_attempts = email_attempts + 1,
+                                      email_last_attempt_at = NOW()
+                                  WHERE id = :id AND status = 'active'
+                                    AND email_sent_at IS NULL
+                                    AND email_attempts < :max_attempts
+                                    AND (email_status IN ('pending', 'failed')
+                                         OR (email_status = 'sending'
+                                             AND (email_lease_until IS NULL OR email_lease_until < NOW())))");
+                $this->db->bind(':token', $token);
+                $this->db->bind(':id', (int)$alert->id);
+                $this->db->bind(':max_attempts', self::EMAIL_MAX_ATTEMPTS);
+                $this->db->execute();
+                if ($this->db->rowCount() > 0) {
+                    $alert->email_lease_token = $token;
+                    $alert->email_attempts = (int)$alert->email_attempts + 1;
+                    $claimed[] = $alert;
                 }
             }
-            if ($fresh !== []) {
-                $this->emailFresh($fresh, $kind, 0);
+            if ($claimed !== []) {
+                $this->sendClaimedEmails($claimed);
             }
         } catch (Throwable $e) {
-            error_log('[BookingMaintenance::notifyBookingChange] ' . $e->getMessage());
+            error_log('[BookingMaintenance::processDueEmails] ' . $e->getMessage());
+            if ($retry) {
+                // أعمدة ناقصة بجدول قديم وكاش الجلسة منع الترحيل:
+                // رحّل وحاول مرة وحدة (الصفوف المقفولة بقفل ساري
+                // ما تنعاد مطالبتها)
+                $this->ensureTables(true);
+                self::$dueProcessed = false;
+                $this->processDueEmails($limit, $forceIds, false);
+            }
+        }
+    }
+
+    /** إنهاء محاولة صف مقفول: نجاح/فشل بتأخير/كتم، بشرط رمز القفل */
+    private function finishEmailAttempt($alert, string $outcome, string $error = ''): void
+    {
+        try {
+            if ($outcome === 'sent') {
+                $this->db->query("UPDATE booking_maintenance_alerts
+                                  SET email_status = 'sent', email_sent_at = NOW(),
+                                      email_next_retry_at = NULL, email_lease_until = NULL,
+                                      email_lease_token = '', email_error = ''
+                                  WHERE id = :id AND email_status = 'sending'
+                                    AND email_lease_token = :token");
+            } elseif ($outcome === 'suppressed') {
+                $this->db->query("UPDATE booking_maintenance_alerts
+                                  SET email_status = 'suppressed',
+                                      email_next_retry_at = NULL, email_lease_until = NULL,
+                                      email_lease_token = '', email_error = :error
+                                  WHERE id = :id AND email_status = 'sending'
+                                    AND email_lease_token = :token");
+                $this->db->bind(':error', mb_substr($error, 0, 255));
+            } else {
+                $attempts = (int)$alert->email_attempts;
+                $exhausted = $attempts >= self::EMAIL_MAX_ATTEMPTS;
+                $backoff = self::EMAIL_BACKOFF_MINUTES[
+                    min($attempts - 1, count(self::EMAIL_BACKOFF_MINUTES) - 1)] ?? 1440;
+                $this->db->query("UPDATE booking_maintenance_alerts
+                                  SET email_status = 'failed',
+                                      email_next_retry_at = " . ($exhausted
+                                          ? 'NULL'
+                                          : "DATE_ADD(NOW(), INTERVAL {$backoff} MINUTE)") . ",
+                                      email_lease_until = NULL, email_lease_token = '',
+                                      email_error = :error
+                                  WHERE id = :id AND email_status = 'sending'
+                                    AND email_lease_token = :token");
+                $this->db->bind(':error', mb_substr($error !== '' ? $error : 'SMTP send failed', 0, 255));
+            }
+            $this->db->bind(':id', (int)$alert->id);
+            $this->db->bind(':token', (string)$alert->email_lease_token);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[BookingMaintenance::finishEmailAttempt] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * تجهيز صف مقفول للإرسال أو كتمه لو صار بلا معنى:
+     * صيانة لازم الحجز لسه مؤكد وجاي وبنفس المكان والبلاغ لسه
+     * مفتوح عليه (والمحتوى من الحجز الحالي)، وأحداث الإلغاء/النقل/
+     * التعديل وقائع تاريخية تنرسل من لقطتها ولو تغيّر الحجز بعدها.
+     * يرجع ['kind','ticket_id','booking'=>array,'recipient'=>array] أو null.
+     */
+    private function prepareEmailItem($alert): ?array
+    {
+        $kind = (string)$alert->kind;
+        $recipient = [
+            'user_id' => (int)($alert->owner_user_id ?? 0),
+            'beneficiary_id' => (int)($alert->beneficiary_id ?? 0),
+        ];
+        $snapshot = json_decode((string)($alert->email_snapshot ?? ''), true);
+        if (!is_array($snapshot)) {
+            $snapshot = null;
+        }
+        if ($kind === 'maintenance') {
+            // تحقق مباشر من الحجز والبلاغ: خطأ قاعدة عابر يرمي
+            // استثناء فيتجدول الصف لإعادة محاولة، بدل ما ينسكّر
+            // تنبيه ساري بالغلط
+            $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', (int)$alert->booking_id);
+            $booking = $this->db->single();
+            $schema = $this->ticketSchema();
+            $cols = 'id, status'
+                . ($schema['lab_id'] ? ', lab_id' : ', NULL AS lab_id')
+                . ($schema['classroom_id'] ? ', classroom_id' : ', NULL AS classroom_id');
+            $this->db->query("SELECT {$cols} FROM tickets WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', (int)$alert->ticket_id);
+            $ticket = $this->db->single();
+            if (!class_exists('Ticket') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Ticket.php')) {
+                require_once APPROOT . '/models/Ticket.php';
+            }
+            $ticketClosed = !$ticket || (class_exists('Ticket')
+                ? Ticket::isClosedStatus($ticket->status ?? '')
+                : in_array(mb_strtolower(trim((string)($ticket->status ?? ''))),
+                    ['closed', 'resolved'], true));
+            $placeStillPending = false;
+            if (!$ticketClosed) {
+                foreach ($this->pendingPlaces($ticket) as $place) {
+                    if ($place['type'] === (string)$alert->place_type
+                        && $place['id'] === (int)$alert->place_id) {
+                        $placeStillPending = true;
+                        break;
+                    }
+                }
+            }
+            if (!$booking || $ticketClosed || !$placeStillPending
+                || (string)$booking->status !== 'confirmed'
+                || (string)$booking->place_type !== (string)$alert->place_type
+                || (int)$booking->place_id !== (int)$alert->place_id
+                || strtotime((string)$booking->booking_date . ' ' . (string)$booking->end_time) <= time()) {
+                // البلاغ انقفل/خلص مكانه أو الحجز انلغى/اننقل/خلص وقته
+                $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
+                return null;
+            }
+            $snapshot = json_decode($this->bookingSnapshot($booking, $kind, (int)$alert->ticket_id), true);
+        } elseif ($snapshot === null) {
+            // صف قديم قبل اللقطات: التفاصيل الحالية أقرب المتاح
+            $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', (int)$alert->booking_id);
+            $booking = $this->db->single();
+            if (!$booking) {
+                $this->finishEmailAttempt($alert, 'suppressed', 'booking gone, no snapshot');
+                return null;
+            }
+            $snapshot = json_decode($this->bookingSnapshot($booking, $kind, 0), true);
+        }
+        $contact = $this->recipientContact($recipient);
+        if ($contact['email'] === '' || !filter_var($contact['email'], FILTER_VALIDATE_EMAIL)) {
+            $this->finishEmailAttempt($alert, 'suppressed', 'no valid recipient email');
+            return null;
+        }
+        return [
+            'alert' => $alert,
+            'kind' => $kind,
+            'ticket_id' => (int)$alert->ticket_id,
+            'booking' => $snapshot,
+            'recipient' => $recipient,
+            'contact' => $contact,
+        ];
+    }
+
+    /**
+     * بريد واحد لكل مستلم يجمع حجوزاته المتأثرة بنفس البلاغ،
+     * وأحداث الإلغاء/النقل/التعديل كل حدث بريده الخاص. فشل البريد
+     * ما يلغي تنبيه الجرس، ويتجدول لإعادة محاولة بتأخير متزايد.
+     */
+    private function sendClaimedEmails(array $claimed): void
+    {
+        $groups = [];
+        foreach ($claimed as $alert) {
+            try {
+                $item = $this->prepareEmailItem($alert);
+            } catch (Throwable $e) {
+                error_log('[BookingMaintenance::prepareEmailItem] ' . $e->getMessage());
+                $this->finishEmailAttempt($alert, 'failed', 'prepare failed');
+                continue;
+            }
+            if ($item === null) {
+                continue;
+            }
+            $r = $item['recipient'];
+            $recipientKey = $r['user_id'] > 0 ? 'u' . $r['user_id'] : 'b' . $r['beneficiary_id'];
+            $groupKey = $item['kind'] === 'maintenance'
+                ? $recipientKey . '|maintenance|' . $item['ticket_id']
+                : $recipientKey . '|' . $item['kind'] . '|' . (int)$alert->id;
+            $groups[$groupKey]['kind'] = $item['kind'];
+            $groups[$groupKey]['ticket_id'] = $item['ticket_id'];
+            $groups[$groupKey]['contact'] = $item['contact'];
+            $groups[$groupKey]['items'][] = $item;
+        }
+        $link = function_exists('absoluteUrl')
+            ? absoluteUrl('bookings/index', ['mine' => 1])
+            : (function_exists('url') ? url('bookings/index', ['mine' => 1]) : '');
+        foreach ($groups as $group) {
+            $kind = $group['kind'];
+            $contact = $group['contact'];
+            $lines = '';
+            foreach ($group['items'] as $item) {
+                $b = $item['booking'];
+                $place = trim(implode(' - ', array_filter([
+                    trim((string)($b['campus'] ?? '')),
+                    trim((string)($b['building'] ?? '')),
+                    trim((string)($b['place_name'] ?? '')),
+                ], fn($v) => $v !== '')));
+                $lines .= '<li><strong>' . htmlspecialchars((string)($b['title'] ?? ''), ENT_QUOTES, 'UTF-8')
+                    . '</strong> — ' . htmlspecialchars($place, ENT_QUOTES, 'UTF-8')
+                    . ' — <span dir="ltr">' . htmlspecialchars((string)($b['booking_date'] ?? ''), ENT_QUOTES, 'UTF-8')
+                    . ' ' . htmlspecialchars(substr((string)($b['start_time'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8')
+                    . '–' . htmlspecialchars(substr((string)($b['end_time'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8')
+                    . '</span></li>';
+            }
+            $intro = match ($kind) {
+                'cancelled' => 'انلغى حجزك اللي تحت، فالمكان صار متاح لغيرك بنفس الوقت.',
+                'moved' => 'اننقل حجزك لمكان/وقت ثاني، وهذي تفاصيله الجديدة:',
+                'updated' => 'انعدّل حجزك اللي تحت، وهذي تفاصيله بعد التعديل:',
+                default => 'انفتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
+                    . ' على مكان حجزك، فممكن ما يكون جاهز بوقت حجزك. '
+                    . 'افتح حجوزاتك وبتلقى بدائل بنفس الوقت تقدر تنقل حجزك لها بضغطة وحدة، أو تلغي الحجز.',
+            };
+            $subject = match ($kind) {
+                'cancelled' => 'انلغى حجزك — رَفد',
+                'moved' => 'اننقل حجزك — رَفد',
+                'updated' => 'تعديل على حجزك — رَفد',
+                default => 'تنبيه صيانة على مكان حجزك — رَفد',
+            };
+            $name = $contact['name'] !== ''
+                ? 'حياك ' . htmlspecialchars($contact['name'], ENT_QUOTES, 'UTF-8') . '،' : 'حياك،';
+            $html = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;'>"
+                . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
+                . '<ul>' . $lines . '</ul>'
+                . ($link !== '' ? "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8')
+                    . "'>افتح حجوزاتي وشوف البدائل</a></p>" : '')
+                . '</div>';
+            try {
+                $result = send_html_email($contact['email'], $subject, $html);
+                $ok = is_array($result) ? !empty($result['ok']) : (bool)$result;
+            } catch (Throwable $e) {
+                $ok = false;
+            }
+            foreach ($group['items'] as $item) {
+                $this->finishEmailAttempt($item['alert'], $ok ? 'sent' : 'failed',
+                    $ok ? '' : 'SMTP send failed');
+            }
         }
     }
 
@@ -607,85 +1194,5 @@ class BookingMaintenance
         } catch (Throwable $e) {
         }
         return ['name' => '', 'email' => ''];
-    }
-
-    /**
-     * بريد واحد لكل مستلم يجمع حجوزاته المتأثرة، وينعلم email_sent_at
-     * بس بعد نجاح الإرسال. فشل البريد ما يلغي تنبيه الجرس.
-     */
-    private function emailFresh(array $fresh, string $kind, int $ticketId): void
-    {
-        if (!$this->smtpConfigured()) {
-            return;
-        }
-        $byRecipient = [];
-        foreach ($fresh as $item) {
-            $r = $item['recipient'];
-            $id = $r['user_id'] > 0 ? 'u' . $r['user_id'] : 'b' . $r['beneficiary_id'];
-            $byRecipient[$id]['recipient'] = $r;
-            $byRecipient[$id]['items'][] = $item;
-        }
-        $link = function_exists('absoluteUrl')
-            ? absoluteUrl('bookings/index', ['mine' => 1])
-            : (function_exists('url') ? url('bookings/index', ['mine' => 1]) : '');
-        foreach ($byRecipient as $group) {
-            $contact = $this->recipientContact($group['recipient']);
-            if ($contact['email'] === '' || !filter_var($contact['email'], FILTER_VALIDATE_EMAIL)) {
-                continue;
-            }
-            $lines = '';
-            foreach ($group['items'] as $item) {
-                $b = $item['booking'];
-                $place = trim(implode(' - ', array_filter([
-                    trim((string)($b->campus ?? '')),
-                    trim((string)($b->building ?? '')),
-                    trim((string)($b->place_name ?? '')),
-                ], fn($v) => $v !== '')));
-                $lines .= '<li><strong>' . htmlspecialchars((string)$b->title, ENT_QUOTES, 'UTF-8')
-                    . '</strong> — ' . htmlspecialchars($place, ENT_QUOTES, 'UTF-8')
-                    . ' — <span dir="ltr">' . htmlspecialchars((string)$b->booking_date, ENT_QUOTES, 'UTF-8')
-                    . ' ' . htmlspecialchars(substr((string)$b->start_time, 0, 5), ENT_QUOTES, 'UTF-8')
-                    . '–' . htmlspecialchars(substr((string)$b->end_time, 0, 5), ENT_QUOTES, 'UTF-8')
-                    . '</span></li>';
-            }
-            $intro = match ($kind) {
-                'cancelled' => 'انلغى حجزك اللي تحت، فالمكان صار متاح لغيرك بنفس الوقت.',
-                'moved' => 'اننقل حجزك لمكان/وقت ثاني، وهذي تفاصيله الجديدة:',
-                default => 'انفتح بلاغ صيانة' . ($ticketId > 0 ? ' رقم #' . $ticketId : '')
-                    . ' على مكان حجزك، فممكن ما يكون جاهز بوقت حجزك. '
-                    . 'افتح حجوزاتك وبتلقى بدائل بنفس الوقت تقدر تنقل حجزك لها بضغطة وحدة، أو تلغي الحجز.',
-            };
-            $subject = match ($kind) {
-                'cancelled' => 'انلغى حجزك — رَفد',
-                'moved' => 'اننقل حجزك — رَفد',
-                default => 'تنبيه صيانة على مكان حجزك — رَفد',
-            };
-            $name = $contact['name'] !== ''
-                ? 'حياك ' . htmlspecialchars($contact['name'], ENT_QUOTES, 'UTF-8') . '،' : 'حياك،';
-            $html = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;'>"
-                . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
-                . '<ul>' . $lines . '</ul>'
-                . ($link !== '' ? "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8')
-                    . "'>افتح حجوزاتي وشوف البدائل</a></p>" : '')
-                . '</div>';
-            try {
-                $result = send_html_email($contact['email'], $subject, $html);
-                $ok = is_array($result) ? !empty($result['ok']) : (bool)$result;
-            } catch (Throwable $e) {
-                $ok = false;
-            }
-            if (!$ok) {
-                continue;
-            }
-            foreach ($group['items'] as $item) {
-                try {
-                    $this->db->query('UPDATE booking_maintenance_alerts
-                                      SET email_sent_at = NOW() WHERE dedupe_key = :k');
-                    $this->db->bind(':k', $item['key']);
-                    $this->db->execute();
-                } catch (Throwable $e) {
-                }
-            }
-        }
     }
 }

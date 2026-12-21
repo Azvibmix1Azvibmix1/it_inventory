@@ -376,12 +376,19 @@ class Booking
         }
     }
 
+    /**
+     * إلغاء ذري: يرجع true بس لو هالطلب هو اللي نقل الحجز فعلياً
+     * لملغي، فإشعار الإلغاء ما يتكرر بضغطة مكررة أو طلب متزامن،
+     * وإلغاء لاحق بعد إعادة تأكيد يرجع true من جديد.
+     */
     public function cancel(int $id): bool
     {
         try {
-            $this->db->query("UPDATE bookings SET status = 'cancelled' WHERE id = :id");
+            $this->db->query("UPDATE bookings SET status = 'cancelled'
+                              WHERE id = :id AND status <> 'cancelled'");
             $this->db->bind(':id', $id);
-            return (bool)$this->db->execute();
+            $this->db->execute();
+            return $this->db->rowCount() > 0;
         } catch (Throwable $e) {
             error_log('[Booking::cancel] ' . $e->getMessage());
             return false;

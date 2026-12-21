@@ -556,6 +556,13 @@ class UsersController extends Controller
                 $data['email_err'] = t('msg_user_email_exists');
             }
 
+            // يوزر مأخوذ (ولو تولّد من البريد) ينرفض هنا برسالة على
+            // الحقل، ما ينحفظ بلاحقة صامتة ما يعرفها الموظف
+            if ($data['username_err'] === '' && $data['username'] !== ''
+                && $this->userModel->usernameExists($data['username'])) {
+                $data['username_err'] = t('msg_user_username_exists');
+            }
+
             if ($data['password'] !== '' && strlen($data['password']) < 6) {
                 $data['password_err'] = t('msg_user_password_min6');
             }
@@ -951,6 +958,12 @@ class UsersController extends Controller
 
             if ($data['email_err'] === '' && $this->userModel->emailExistsForOtherUser($data['email'], $id)) {
                 $data['email_err'] = t('msg_user_email_exists_other');
+            }
+
+            // يوزر مأخوذ من موظف ثاني ما ينحفظ (بقاء يوزره هو مستثنى)
+            if ($data['username_err'] === ''
+                && $this->userModel->usernameExistsForOtherUser($data['username'], $id)) {
+                $data['username_err'] = t('msg_user_username_exists_other');
             }
 
             if (!in_array($data['role'], $validSlugs, true)) {

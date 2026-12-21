@@ -390,23 +390,16 @@ class BookingsController extends Controller
         ]);
     }
 
-    /** بعد حفظ حجز بمكان عليه صيانة: بلّغ صاحبه (المفتاح يمنع التكرار) */
-    private function notifyIfAffected(array $bookingIds): void
+    /**
+     * بعد إنشاء/تعديل/نقل حجوزات: مزامنة تنبيهات صيانتها لهالحجوزات
+     * بس. أنا الفاعل شفت تحذير المكان بنفسي فما يوصلني بريد عن
+     * حجزي، وبقية أصحابه يبلَّغون، والتنبيه المرسل قبل ما ينعاد
+     * مهما تعدّل الحجز بدون تغيير مكانه أو وقته.
+     */
+    private function syncBookingMaintenance(array $bookingIds): void
     {
-        try {
-            $affected = $this->maintenanceModel()->affectedForBookings($bookingIds);
-            $ticketIds = [];
-            foreach ($affected as $info) {
-                foreach ((array)($info['tickets'] ?? []) as $ticketId) {
-                    $ticketIds[(int)$ticketId] = true;
-                }
-            }
-            foreach (array_keys($ticketIds) as $ticketId) {
-                $this->maintenanceModel()->syncTicket($ticketId);
-            }
-        } catch (Throwable $e) {
-            error_log('[BookingsController::notifyIfAffected] ' . $e->getMessage());
-        }
+        $this->safeMaintenance(
+            fn($m) => $m->syncBookings($bookingIds, $this->currentUserId()));
     }
 
     /**
@@ -966,6 +959,8 @@ class BookingsController extends Controller
         $affected = [];
         $attention = [];
         try {
+            // صفحة الحجوزات فرصة لإعادة محاولة بريد تنبيه مستحق
+            $this->maintenanceModel()->processDueEmails(5);
             $affected = $this->maintenanceModel()->affectedForBookings(
                 array_map(fn($b) => (int)$b->id, $bookings));
             foreach ($bookings as $booking) {
@@ -1090,8 +1085,9 @@ class BookingsController extends Controller
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5)
             . ($weeks > 1 ? ' × ' . $weeks : ''));
-        // حجز بمكان عليه صيانة: صاحبه يوصله تنبيه (لو الحجز لغيري)
-        $this->notifyIfAffected(array_map('intval', (array)($result['ids'] ?? [])));
+        // حجز بمكان عليه صيانة: أصحابه غيري يوصلهم تنبيه، وأنا
+        // شفت التحذير قبل الحفظ فما يوصلني بريد عن نفسي
+        $this->syncBookingMaintenance(array_map('intval', (array)($result['ids'] ?? [])));
         $createdMsg = $weeks > 1
             ? t('bookings_created_series', ['count' => $weeks])
             : t('bookings_created');
@@ -1133,8 +1129,41 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['edit' => $id]));
             return;
         }
-        $this->safeMaintenance(fn($m) => $m->resolveBookingAlerts($id));
-        $this->notifyIfAffected([$id]);
+        // إشعار أصحاب الحجز غيري حسب الانتقال الفعلي قبل/بعد:
+        // إلغاء، أو نقل مكان/تاريخ/وقت، أو تعديل بقية التفاصيل
+        // (عنوان/غرض/ملاحظات/محجوز له/إعادة تأكيد). حفظ بدون
+        // تغيير ما يبلّغ أحد، وتكرار نفس النقل أو الإلغاء بحدث
+        // لاحق فعلي يبلّغ من جديد.
+        $after = $this->bookingModel->getById($id) ?: $booking;
+        $placeTimeChanged = (string)$booking->place_type !== (string)$after->place_type
+            || (int)$booking->place_id !== (int)$after->place_id
+            || (string)$booking->booking_date !== (string)$after->booking_date
+            || substr((string)$booking->start_time, 0, 5) !== substr((string)$after->start_time, 0, 5)
+            || substr((string)$booking->end_time, 0, 5) !== substr((string)$after->end_time, 0, 5);
+        $statusChanged = (string)$booking->status !== (string)$after->status;
+        $detailsChanged = (string)($booking->title ?? '') !== (string)($after->title ?? '')
+            || (string)($booking->purpose ?? '') !== (string)($after->purpose ?? '')
+            || trim((string)($booking->notes ?? '')) !== trim((string)($after->notes ?? ''))
+            || (int)($booking->booked_by_user_id ?? 0) !== (int)($after->booked_by_user_id ?? 0)
+            || (int)($booking->beneficiary_id ?? 0) !== (int)($after->beneficiary_id ?? 0)
+            || (string)($booking->booked_by_name ?? '') !== (string)($after->booked_by_name ?? '');
+        $changeKind = '';
+        if ((string)$booking->status !== 'cancelled' && (string)$after->status === 'cancelled') {
+            $changeKind = 'cancelled';
+        } elseif ($placeTimeChanged && (string)$after->status === 'confirmed') {
+            $changeKind = 'moved';
+        } elseif (($statusChanged || $detailsChanged)
+            && (string)$after->status === 'confirmed') {
+            $changeKind = 'updated';
+        }
+        if ($changeKind !== '') {
+            $this->safeMaintenance(fn($m) => $m->notifyBookingChange(
+                $after, $changeKind, $this->currentUserId(), $booking));
+        }
+        // مزامنة صيانة الحجز بمكانه وحالته بعد التعديل: تنبيه ما
+        // عاد يأثر يسكّر، ومتأثر جديد يبلّغ أصحابه غيري، والمرسل
+        // قبل ما ينعاد لو التعديل ما غيّر المكان أو الوقت
+        $this->syncBookingMaintenance([$id]);
         $this->log('update', $id, $data['title'] . ' — ' . $data['place_name'],
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')');
@@ -1159,14 +1188,20 @@ class BookingsController extends Controller
             redirect(url('bookings/index'));
             return;
         }
-        if ((string)$booking->status !== 'cancelled' && $this->bookingModel->cancel($id)) {
+        // الإلغاء ذري بالموديل: الانتقال الفعلي بس يبلّغ، وضغطة
+        // مكررة أو طلب متزامن على حجز ملغي أصلاً ما يعيد الإشعار،
+        // وإلغاء جديد بعد إعادة تأكيد يبلّغ من جديد
+        if ($this->bookingModel->cancel($id)) {
             $this->log('delete', $id, $this->bookingTitle($booking),
                 (string)$booking->booking_date . ' ' . substr((string)$booking->start_time, 0, 5)
                 . '-' . substr((string)$booking->end_time, 0, 5));
-            // إلغاء مع إشعار: صاحب الحجز يوصله جرس وبريد لو غيره لغاه
-            $this->safeMaintenance(function ($m) use ($id, $booking) {
+            $cancelled = $this->bookingModel->getById($id) ?: $booking;
+            // إلغاء مع إشعار: أصحاب الحجز غيري يوصلهم جرس وبريد،
+            // وتنبيهات صيانته تسكّر ويُكتم بريدها اللي ما انرسل
+            $this->safeMaintenance(function ($m) use ($id, $cancelled, $booking) {
                 $m->resolveBookingAlerts($id);
-                $m->notifyBookingChange($booking, 'cancelled', $this->currentUserId());
+                $m->notifyBookingChange($cancelled, 'cancelled',
+                    $this->currentUserId(), $booking);
             });
             $notifiedOther = (int)($booking->booked_by_user_id ?? 0) > 0
                 && (int)$booking->booked_by_user_id !== $this->currentUserId()
@@ -1265,12 +1300,12 @@ class BookingsController extends Controller
                 'from_time' => $start,
                 'to_time' => $end,
             ]));
-        $this->safeMaintenance(function ($m) use ($id, $moved) {
-            $m->resolveBookingAlerts($id);
-            $m->notifyBookingChange($moved, 'moved', $this->currentUserId());
-        });
-        // لو المكان الجديد عليه صيانة بعد: تنبيه جديد وتحذير واضح
-        $this->notifyIfAffected([$id]);
+        $this->safeMaintenance(fn($m) => $m->notifyBookingChange(
+            $moved, 'moved', $this->currentUserId(), $booking));
+        // مزامنة صيانة المكان الجديد: تنبيه المكان القديم يسكّر،
+        // ولو الجديد عليه صيانة يبلّغ أصحاب الحجز غيري، ونفس
+        // البلاغ والمكان (تغيير وقت النهاية بس) ما يعيد الإيميل
+        $this->syncBookingMaintenance([$id]);
         $healthWarning = $this->placeHealthWarning($place);
         flash('bookings_msg', t('bookings_moved', [
                 'place' => (string)$place['name'], 'date' => $date,
