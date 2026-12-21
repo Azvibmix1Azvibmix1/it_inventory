@@ -359,6 +359,16 @@ class BookingsController extends Controller
         return $model;
     }
 
+    /** تنبيه الصيانة ما يوقف الحجز أبداً لو فشل لأي سبب */
+    private function safeMaintenance(callable $fn): void
+    {
+        try {
+            $fn($this->maintenanceModel());
+        } catch (Throwable $e) {
+            error_log('[BookingsController::safeMaintenance] ' . $e->getMessage());
+        }
+    }
+
     /**
      * تحذير واضح قبل الحجز: بلاغات مفتوحة على المكان أو جاهزيته
      * ناقصة. تحذير بس، ما يمنع الحجز.
@@ -1123,7 +1133,7 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['edit' => $id]));
             return;
         }
-        $this->maintenanceModel()->resolveBookingAlerts($id);
+        $this->safeMaintenance(fn($m) => $m->resolveBookingAlerts($id));
         $this->notifyIfAffected([$id]);
         $this->log('update', $id, $data['title'] . ' — ' . $data['place_name'],
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
@@ -1154,8 +1164,10 @@ class BookingsController extends Controller
                 (string)$booking->booking_date . ' ' . substr((string)$booking->start_time, 0, 5)
                 . '-' . substr((string)$booking->end_time, 0, 5));
             // إلغاء مع إشعار: صاحب الحجز يوصله جرس وبريد لو غيره لغاه
-            $this->maintenanceModel()->resolveBookingAlerts($id);
-            $this->maintenanceModel()->notifyBookingChange($booking, 'cancelled', $this->currentUserId());
+            $this->safeMaintenance(function ($m) use ($id, $booking) {
+                $m->resolveBookingAlerts($id);
+                $m->notifyBookingChange($booking, 'cancelled', $this->currentUserId());
+            });
             $notifiedOther = (int)($booking->booked_by_user_id ?? 0) > 0
                 && (int)$booking->booked_by_user_id !== $this->currentUserId()
                 || (int)($booking->beneficiary_id ?? 0) > 0;
@@ -1253,8 +1265,10 @@ class BookingsController extends Controller
                 'from_time' => $start,
                 'to_time' => $end,
             ]));
-        $this->maintenanceModel()->resolveBookingAlerts($id);
-        $this->maintenanceModel()->notifyBookingChange($moved, 'moved', $this->currentUserId());
+        $this->safeMaintenance(function ($m) use ($id, $moved) {
+            $m->resolveBookingAlerts($id);
+            $m->notifyBookingChange($moved, 'moved', $this->currentUserId());
+        });
         // لو المكان الجديد عليه صيانة بعد: تنبيه جديد وتحذير واضح
         $this->notifyIfAffected([$id]);
         $healthWarning = $this->placeHealthWarning($place);
