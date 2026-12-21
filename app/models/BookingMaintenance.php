@@ -21,13 +21,13 @@ class BookingMaintenance
         $this->ensureTables();
     }
 
-    public function ensureTables(): void
+    public function ensureTables(bool $force = false): void
     {
-        if (self::$schemaChecked) {
+        if (self::$schemaChecked && !$force) {
             return;
         }
         self::$schemaChecked = true;
-        if (session_status() === PHP_SESSION_ACTIVE
+        if (!$force && session_status() === PHP_SESSION_ACTIVE
             && (time() - (int)($_SESSION['_booking_maint_schema_checked'] ?? 0)) < 3600) {
             return;
         }
@@ -240,7 +240,7 @@ class BookingMaintenance
     }
 
     /** إشعارات إلغاء/نقل وصلتني من غيري (آخر ٣٠ يوم) للجرس */
-    public function noticesForUser(int $userId, int $limit = 10): array
+    public function noticesForUser(int $userId, int $limit = 10, bool $retry = true): array
     {
         if ($userId <= 0) {
             return [];
@@ -257,6 +257,12 @@ class BookingMaintenance
             $this->db->bind(':uid', $userId);
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
+            // الجدول اختياري: لو انحذف/اتصفّرت القاعدة وكاش الجلسة
+            // يقول إنه موجود، أنشئه وحاول مرة وحدة بدل الصمت ساعة
+            if ($retry) {
+                $this->ensureTables(true);
+                return $this->noticesForUser($userId, $limit, false);
+            }
             return [];
         }
     }
@@ -433,7 +439,7 @@ class BookingMaintenance
      * حجز صف تنبيه جديد أو إعادة تفعيل مسكّر. يرجع true بس لو هذا
      * أول تنبيه نشط لهالمفتاح (فالإيميل ما يتكرر)، وfalse لو موجود.
      */
-    private function claimAlert(string $key, string $kind, int $ticketId, $booking, array $recipient): bool
+    private function claimAlert(string $key, string $kind, int $ticketId, $booking, array $recipient, bool $retry = true): bool
     {
         try {
             $this->db->query('SELECT id, status FROM booking_maintenance_alerts
@@ -469,6 +475,10 @@ class BookingMaintenance
             $this->db->execute();
             return $this->db->rowCount() > 0;
         } catch (Throwable $e) {
+            if ($retry) {
+                $this->ensureTables(true);
+                return $this->claimAlert($key, $kind, $ticketId, $booking, $recipient, false);
+            }
             error_log('[BookingMaintenance::claimAlert] ' . $e->getMessage());
             return false;
         }
@@ -635,7 +645,7 @@ class BookingMaintenance
                     . '</strong> — ' . htmlspecialchars($place, ENT_QUOTES, 'UTF-8')
                     . ' — <span dir="ltr">' . htmlspecialchars((string)$b->booking_date, ENT_QUOTES, 'UTF-8')
                     . ' ' . htmlspecialchars(substr((string)$b->start_time, 0, 5), ENT_QUOTES, 'UTF-8')
-                    . '–' . htmlspecialchars(substr((string)$b->end_time, ENT_QUOTES, 'UTF-8')
+                    . '–' . htmlspecialchars(substr((string)$b->end_time, 0, 5), ENT_QUOTES, 'UTF-8')
                     . '</span></li>';
             }
             $intro = match ($kind) {
