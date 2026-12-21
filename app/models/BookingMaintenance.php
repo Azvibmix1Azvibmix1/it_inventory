@@ -1104,34 +1104,55 @@ class BookingMaintenance
         return $out;
     }
 
-    /**
-     * حجز ساري وجاي للشارة: مو ملغي (بأي صيغة قديمة/عربية) وتاريخه
-     * اليوم أو بعده بتوقيت PHP. ما نعتمد NOW() بقاعدة البيانات ولا
-     * status='confirmed' حرفياً: اختلاف توقيت/صيغة كان يخفي الشارة
-     * عن حجز ظاهر مؤكد بالواجهة.
-     */
-    private function isActiveFutureBooking($booking): bool
+    /** تاريخ الحجز بصيغة Y-m-d أو '' لو غير صالح */
+    private function bookingDate($booking): string
     {
-        $status = mb_strtolower(trim((string)($booking->status ?? '')));
-        if (in_array($status, ['cancelled', 'canceled', 'ملغي', 'ملغى', 'ملغية'], true)) {
-            return false;
-        }
         $rawDate = trim((string)($booking->booking_date ?? ''));
         $date = substr($rawDate, 0, 10);
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
             $ts = strtotime($rawDate);
             $date = $ts === false ? '' : date('Y-m-d', $ts);
         }
-        return $date !== '' && $date >= date('Y-m-d');
+        return $date;
+    }
+
+    /**
+     * حجز ساري: مو ملغي (بأي صيغة قديمة/عربية) وتاريخه صالح.
+     * ما نعتمد status='confirmed' حرفياً: اختلاف صيغة كان يخفي
+     * الشارة عن حجز ظاهر مؤكد بالواجهة.
+     */
+    private function isActiveBooking($booking): bool
+    {
+        $status = mb_strtolower(trim((string)($booking->status ?? '')));
+        if (in_array($status, ['cancelled', 'canceled', 'ملغي', 'ملغى', 'ملغية'], true)) {
+            return false;
+        }
+        return $this->bookingDate($booking) !== '';
+    }
+
+    /**
+     * حجز ساري وجاي للتنبيهات: تاريخه اليوم أو بعده بتوقيت PHP.
+     * ما نعتمد NOW() بقاعدة البيانات. الشارة وحدها ما تستخدم هالشرط
+     * (شوف affectedForBookings): حجز أمس المؤكد على مكان لسه تحت
+     * الصيانة لازم تبقى شارته ظاهرة، أما الجرس والبريد وقسم
+     * الانتباه فبس للجاي.
+     */
+    private function isActiveFutureBooking($booking): bool
+    {
+        return $this->isActiveBooking($booking)
+            && $this->bookingDate($booking) >= date('Y-m-d');
     }
 
     /**
      * الحجوزات المتأثرة بصيانة من قائمة معرّفات:
      * [booking_id => ['tickets' => [ids], 'count' => n]]
-     * مؤكد ولسه ما خلص وقته، ومكانه (أو مكافئه المكرر) عليه بلاغ
-     * مفتوح ما خلص.
+     * مؤكد ومكانه (أو مكافئه المكرر) عليه بلاغ مفتوح ما خلص.
+     * افتراضياً بس الجاي (للجرس والبريد والمزامنة)، وبـ$includePast
+     * يشمل اللي مرّ يومه بعد — للشارة بصفحة الحجوزات بس، عشان ما
+     * تختفي عن حجز مؤكد لمجرد إن اليوم اللي بعده جاء والبلاغ لسه
+     * مفتوح. الملغي مستبعد بالحالتين.
      */
-    public function affectedForBookings(array $bookingIds): array
+    public function affectedForBookings(array $bookingIds, bool $includePast = false): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $bookingIds), fn($v) => $v > 0)));
         if ($ids === []) {
@@ -1150,7 +1171,9 @@ class BookingMaintenance
             }
             $bookings = array_values(array_filter(
                 $this->db->resultSet() ?: [],
-                fn($b) => $this->isActiveFutureBooking($b)));
+                fn($b) => $includePast
+                    ? $this->isActiveBooking($b)
+                    : $this->isActiveFutureBooking($b)));
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::affectedForBookings] ' . $e->getMessage());
             return [];

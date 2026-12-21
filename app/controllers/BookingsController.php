@@ -963,24 +963,36 @@ class BookingsController extends Controller
             $booking->maintenance_tickets = 0;
         }
         try {
+            // الشارة تشمل حجزاً مرّ يومه والبلاغ لسه مفتوح: شرط
+            // «اليوم أو بعده» كان يخفيها من اليوم اللي بعد الحجز
             $affected = $this->maintenanceModel()->affectedForBookings(
-                array_map(fn($b) => (int)$b->id, $bookings));
+                array_map(fn($b) => (int)$b->id, $bookings), true);
         } catch (Throwable $e) {
             error_log('[BookingsController::index maintenance affected] ' . $e->getMessage());
         }
         foreach ($bookings as $booking) {
             $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
         }
-        if ($affected !== []) {
+        // المزامنة والبريد وقسم الانتباه بس للحجز الجاي: اللي مرّ
+        // يومه شارته تظهر، بس ما ينحجز له تنبيه ولا بدائل نقل
+        $futureAffectedIds = [];
+        foreach ($bookings as $booking) {
+            if ((int)$booking->maintenance_tickets > 0
+                && substr((string)$booking->booking_date, 0, 10) >= $today) {
+                $futureAffectedIds[] = (int)$booking->id;
+            }
+        }
+        if ($futureAffectedIds !== []) {
             // بلاغ/حجز سبق تفعيل التنبيه أو تغيّرت هوية مكانه:
             // المزامنة تنشئ صف التنبيه وترسل بريده مرة وحدة (dedupe)
             $this->safeMaintenance(
-                fn($m) => $m->syncBookings(array_map('intval', array_keys($affected)), 0));
+                fn($m) => $m->syncBookings($futureAffectedIds, 0));
         }
         // صفحة الحجوزات فرصة لإعادة محاولة بريد تنبيه مستحق، بمعزل
         $this->safeMaintenance(fn($m) => $m->processDueEmails(5));
         foreach ($bookings as $booking) {
-            if ((int)$booking->maintenance_tickets <= 0 || count($attention) >= 20) {
+            if ((int)$booking->maintenance_tickets <= 0 || count($attention) >= 20
+                || substr((string)$booking->booking_date, 0, 10) < $today) {
                 continue;
             }
             // طاقم القسم والمدير يشوفون المتأثر بعد عشان يبلّغون
