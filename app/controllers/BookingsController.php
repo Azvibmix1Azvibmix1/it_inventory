@@ -963,6 +963,13 @@ class BookingsController extends Controller
             $this->maintenanceModel()->processDueEmails(5);
             $affected = $this->maintenanceModel()->affectedForBookings(
                 array_map(fn($b) => (int)$b->id, $bookings));
+            if ($affected !== []) {
+                // بلاغ/حجز سبق تفعيل التنبيه أو تغيّرت هوية مكانه:
+                // المزامنة تنشئ صف التنبيه وترسل بريده مرة وحدة
+                // (dedupe)، والشارة واللوحة تحت من الحساب المباشر.
+                $this->safeMaintenance(
+                    fn($m) => $m->syncBookings(array_map('intval', array_keys($affected)), 0));
+            }
             foreach ($bookings as $booking) {
                 $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
                 // طاقم القسم يشوف المتأثر بعد عشان يبلّغ صاحبه واتساب،
