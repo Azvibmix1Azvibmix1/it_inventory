@@ -769,6 +769,8 @@ class Ticket
             $this->db->bind(':id', $ticketId);
             $this->db->execute();
             if ($ownTx) $this->db->commit();
+            // مكان خلص أو رجع pending: حدّث تنبيهات أصحاب الحجوزات
+            $this->syncBookingMaintenance($ticketId);
 
             foreach ($this->getPlacesForTicket($ticketId) as $p) {
                 if ($p->place_type === $effectiveType && $p->place_id === $placeId) {
@@ -1885,6 +1887,22 @@ class Ticket
         return $this->db->resultSet();
     }
 
+    /** تنبيه أصحاب الحجوزات المتأثرة بصيانة هالبلاغ (ما يوقف البلاغ لو فشل) */
+    private function syncBookingMaintenance(int $ticketId): void
+    {
+        try {
+            if (!class_exists('BookingMaintenance') && defined('APPROOT')
+                && is_file(APPROOT . '/models/BookingMaintenance.php')) {
+                require_once APPROOT . '/models/BookingMaintenance.php';
+            }
+            if (class_exists('BookingMaintenance')) {
+                (new BookingMaintenance())->syncTicket($ticketId);
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::syncBookingMaintenance] ' . $e->getMessage());
+        }
+    }
+
     /** يرجع رقم التذكرة الجديدة أو false */
     public function add($data)
     {
@@ -1985,6 +2003,7 @@ class Ticket
                 $this->db->execute();
             } catch (Throwable $e) { /* ticket_no اختياري ببعض النسخ */ }
             $this->insertTicketPlaces($id, $places);
+            $this->syncBookingMaintenance($id);
             return $id;
         }
         return true;
@@ -2059,7 +2078,12 @@ class Ticket
 
         $this->db->bind(':status', $status);
         $this->db->bind(':id', (int)$id);
-        return $this->db->execute();
+        $done = $this->db->execute();
+        if ($done) {
+            // رجع انفتح: بلّغ أصحاب الحجوزات، وانقفل: سكّر تنبيهاتهم
+            $this->syncBookingMaintenance((int)$id);
+        }
+        return $done;
     }
 
     /**
@@ -2097,7 +2121,11 @@ class Ticket
         }
         $this->db->bind(':status', $canonical);
         $this->db->bind(':id', (int)$id);
-        return (bool)$this->db->execute();
+        $done = (bool)$this->db->execute();
+        if ($done) {
+            $this->syncBookingMaintenance((int)$id);
+        }
+        return $done;
     }
 
     public function updateTeam($id, $team, $status = null)
@@ -2137,7 +2165,11 @@ class Ticket
         }
         $this->db->bind(':team', $team);
         $this->db->bind(':id', (int)$id);
-        return $this->db->execute();
+        $done = $this->db->execute();
+        if ($done && $canonical !== null) {
+            $this->syncBookingMaintenance((int)$id);
+        }
+        return $done;
     }
 
     public function updateAssignedTo($id, $assigned_to)

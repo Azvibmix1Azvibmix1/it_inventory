@@ -387,4 +387,147 @@ class Booking
             return false;
         }
     }
+
+    /**
+     * أماكن محجوزة بوقت معين دفعة وحدة (للبدائل بدون استعلام لكل مكان):
+     * ['lab:1' => true, ...] للحجوزات المؤكدة المتداخلة.
+     */
+    public function busyPlaceKeys(string $date, string $startTime, string $endTime, int $excludeId = 0): array
+    {
+        try {
+            $this->db->query("SELECT DISTINCT place_type, place_id FROM bookings
+                WHERE booking_date = :d AND status = 'confirmed'
+                  AND start_time < :end_time AND end_time > :start_time
+                  AND id <> :exclude_id");
+            $this->db->bind(':d', $date);
+            $this->db->bind(':end_time', $endTime);
+            $this->db->bind(':start_time', $startTime);
+            $this->db->bind(':exclude_id', $excludeId);
+            $out = [];
+            foreach ($this->db->resultSet() ?: [] as $row) {
+                $out[(string)$row->place_type . ':' . (int)$row->place_id] = true;
+            }
+            return $out;
+        } catch (Throwable $e) {
+            error_log('[Booking::busyPlaceKeys] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** حجوزات مؤكدة لأماكن بيومين (لحساب أقرب وقت فاضي للبدائل) */
+    public function confirmedOnDates(array $dates): array
+    {
+        $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
+        if ($dates === []) {
+            return [];
+        }
+        $holders = [];
+        foreach ($dates as $i => $date) {
+            $holders[] = ':d' . $i;
+        }
+        try {
+            $this->db->query("SELECT place_type, place_id, booking_date, start_time, end_time
+                FROM bookings
+                WHERE status = 'confirmed' AND booking_date IN (" . implode(',', $holders) . ")
+                ORDER BY booking_date ASC, start_time ASC LIMIT 2000");
+            foreach ($dates as $i => $date) {
+                $this->db->bind(':d' . $i, $date);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Booking::confirmedOnDates] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * نقل حجز لمكان/وقت ثاني بضغطة وحدة، بأمان من التعارض:
+     * قفل صف الحجز نفسه ثم صف المكان الجديد، والتحقق إن الحجز لسه
+     * مؤكد وبنفس مكانه ووقته اللي انعرضت البدائل على أساسه
+     * ($expected)، وبعدها فحص التعارض والتحديث — كلها بمعاملة وحدة.
+     * نقلين بنفس اللحظة: الثاني ينتظر القفل ثم يلقى الحجز تغيّر فيوقف.
+     */
+    public function moveBooking(int $id, array $data, array $expected): array
+    {
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            // قفل المكان أول مثل create/update، بعدها صف الحجز:
+            // ترتيب ثابت يمنع deadlock مع تعديل بنفس اللحظة
+            if (!$this->lockPlace((string)$data['place_type'], (int)$data['place_id'])) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => null, 'error' => true, 'place_gone' => true];
+            }
+            $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1 FOR UPDATE');
+            $this->db->bind(':id', $id);
+            $current = $this->db->single();
+            $stale = !$current
+                || (string)$current->status !== 'confirmed'
+                || (string)$current->place_type !== (string)($expected['place_type'] ?? '')
+                || (int)$current->place_id !== (int)($expected['place_id'] ?? 0)
+                || (string)$current->booking_date !== (string)($expected['booking_date'] ?? '')
+                || substr((string)$current->start_time, 0, 5) !== substr((string)($expected['start_time'] ?? ''), 0, 5)
+                || substr((string)$current->end_time, 0, 5) !== substr((string)($expected['end_time'] ?? ''), 0, 5);
+            if ($stale) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => null, 'stale' => true];
+            }
+            $conflict = $this->findConflict(
+                (string)$data['place_type'],
+                (int)$data['place_id'],
+                (string)$data['booking_date'],
+                (string)$data['start_time'],
+                (string)$data['end_time'],
+                $id
+            );
+            if ($conflict) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => $conflict];
+            }
+            $this->db->query("UPDATE bookings SET
+                place_type = :place_type, place_id = :place_id, place_name = :place_name,
+                campus = :campus, building = :building,
+                booking_date = :booking_date, start_time = :start_time, end_time = :end_time
+                WHERE id = :id AND status = 'confirmed'");
+            $this->db->bind(':place_type', self::normalizePlaceType((string)$data['place_type']));
+            $this->db->bind(':place_id', (int)$data['place_id']);
+            $this->db->bind(':place_name', mb_substr(trim((string)($data['place_name'] ?? '')), 0, 190));
+            $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
+            $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+            $this->db->bind(':booking_date', (string)$data['booking_date']);
+            $this->db->bind(':start_time', (string)$data['start_time']);
+            $this->db->bind(':end_time', (string)$data['end_time']);
+            $this->db->bind(':id', $id);
+            $this->db->execute();
+            $moved = $this->db->rowCount() > 0;
+            if ($ownTx) {
+                if ($moved) {
+                    $this->db->commit();
+                } else {
+                    $this->db->rollBack();
+                }
+            }
+            return $moved
+                ? ['ok' => true, 'conflict' => null]
+                : ['ok' => false, 'conflict' => null, 'stale' => true];
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try {
+                    $this->db->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            error_log('[Booking::moveBooking] ' . $e->getMessage());
+            return ['ok' => false, 'conflict' => null, 'error' => true];
+        }
+    }
 }
