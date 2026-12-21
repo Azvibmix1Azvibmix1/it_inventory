@@ -432,6 +432,10 @@ class AuthController extends Controller
 
       if ($data['username'] !== '' && !preg_match('/^[a-zA-Z0-9._-]{3,30}$/', $data['username'])) {
         $data['username_err'] = t('msg_auth_username_format');
+      } elseif ($data['username'] !== '' && $this->userModel->usernameExists($data['username'])) {
+        // يوزر مأخوذ ينرفض برسالة واضحة، ما ينحفظ بلاحقة صامتة
+        // فيفشل دخوله بعد التفعيل باليوزر اللي كتبه بنفسه
+        $data['username_err'] = t('msg_auth_username_exists');
       }
 
       if ($data['password'] === '') {

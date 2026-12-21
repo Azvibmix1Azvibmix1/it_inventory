@@ -9,29 +9,71 @@ class User
         $this->db = new Database;
     }
 
-    // التحقق من تكرار اسم المستخدم
-    public function usernameExists(string $username): bool
+    /**
+     * التحقق من تكرار اسم المستخدم بدون حساسية لحالة الأحرف
+     * (نفس مقارنة الدخول باليوزر)، مع استثناء حساب عند التعديل
+     * عشان بقاء اليوزر مثل ما هو ما يعتبر تكراراً مع نفسه.
+     * يشمل طلبات التسجيل المعلقة، فاليوزر المحجوز بطلب ما ينأخذ.
+     */
+    public function usernameExists(string $username, int $excludeId = 0): bool
     {
-        $this->db->query('SELECT id FROM users WHERE username = :username LIMIT 1');
-        $this->db->bind(':username', $username);
+        $username = trim($username);
+        if ($username === '') {
+            return false;
+        }
+        $this->db->query(
+            "SELECT id FROM users
+             WHERE LOWER(TRIM(COALESCE(username, ''))) = :username
+               AND id <> :exclude_id
+             LIMIT 1"
+        );
+        $this->db->bind(':username', mb_strtolower($username, 'UTF-8'));
+        $this->db->bind(':exclude_id', $excludeId);
         $this->db->single();
         return $this->db->rowCount() > 0;
+    }
+
+    public function usernameExistsForOtherUser($username, $excludeId): bool
+    {
+        return $this->usernameExists((string)$username, (int)$excludeId);
     }
 
     // إنشاء مستخدم (يدعم النشط = 1 أو طلب بانتظار الموافقة = 2)
     public function register($data)
     {
-        if (!isset($data['username']) || trim((string)$data['username']) === '') {
+        $usernameProvided = isset($data['username']) && trim((string)$data['username']) !== '';
+        if ($usernameProvided) {
+            $data['username'] = trim((string)$data['username']);
+        } else {
             $email = trim((string)($data['email'] ?? ''));
             $base  = $email !== '' ? (strstr($email, '@', true) ?: '') : '';
             $base  = preg_replace('/[^a-zA-Z0-9._-]/', '', (string)$base);
             $data['username'] = $base ?: ('user_' . time());
         }
 
-        // ضمان عدم تكرار اسم المستخدم تلقائياً لو تكرر
-        $baseUser = $data['username'];
-        if ($this->usernameExists($baseUser)) {
-            $data['username'] = $baseUser . '_' . random_int(100, 999);
+        if ($this->usernameExists($data['username'])) {
+            if ($usernameProvided) {
+                // يوزر مكتوب صراحة ومأخوذ: نرفض بدل ما نضيف لاحقة
+                // بصمت، وإلا حاول صاحبه يدخل باليوزر اللي كتبه وفشل.
+                // المتحكم يتحقق قبلها ويعرض رسالة واضحة على الحقل،
+                // وهذا حد النموذج لأي مسار/سباق ثاني.
+                return false;
+            }
+            // اليوزر المتولد تلقائياً (ما كتبه أحد) يبقى على سلوكه:
+            // لاحقة عشوائية لين نلقى صيغة فاضية.
+            $baseUser = $data['username'];
+            $unique = false;
+            for ($attempt = 0; $attempt < 10; $attempt++) {
+                $candidate = $baseUser . '_' . random_int(100, 999);
+                if (!$this->usernameExists($candidate)) {
+                    $data['username'] = $candidate;
+                    $unique = true;
+                    break;
+                }
+            }
+            if (!$unique) {
+                return false;
+            }
         }
 
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
@@ -368,6 +410,12 @@ class User
     {
         $userId = (int)($data['id'] ?? 0);
         $old = $userId > 0 ? $this->getUserById($userId) : null;
+        // حد النموذج: يوزر مأخوذ من حساب ثاني ما ينحفظ من أي مسار
+        // (المتحكم يتحقق قبلها ويعرض رسالة واضحة على الحقل).
+        if (trim((string)($data['username'] ?? '')) !== ''
+            && $this->usernameExists((string)$data['username'], $userId)) {
+            return false;
+        }
         // حد النموذج مثل الإنشاء: مدير غير صالح ما ينحفظ من أي مسار
         if (array_key_exists('manager_id', $data) && !empty($data['manager_id'])
             && !$this->isValidDirectManager($userId, (int)$data['manager_id'])) {

@@ -625,10 +625,14 @@ class NotificationCenter
                     'key'      => 'booking_' . $kind . '_' . (int)($b->alert_id ?? 0),
                     'category' => function_exists('t') ? t('bookings_maint_category') : 'حجوزاتك',
                     'level'    => $kind === 'cancelled' ? 'danger' : 'info',
-                    'icon'     => $kind === 'cancelled' ? 'bi-calendar-x' : 'bi-calendar-check',
+                    'icon'     => $kind === 'cancelled' ? 'bi-calendar-x'
+                        : ($kind === 'updated' ? 'bi-pencil-square' : 'bi-calendar-check'),
                     'title'    => function_exists('t')
-                        ? t($kind === 'cancelled' ? 'bookings_cancelled_alert_title' : 'bookings_moved_alert_title',
-                            ['place' => $place])
+                        ? t(match ($kind) {
+                                'cancelled' => 'bookings_cancelled_alert_title',
+                                'updated' => 'bookings_updated_alert_title',
+                                default => 'bookings_moved_alert_title',
+                            }, ['place' => $place])
                         : $place,
                     'message'  => function_exists('t')
                         ? t('bookings_maint_alert_message', [
