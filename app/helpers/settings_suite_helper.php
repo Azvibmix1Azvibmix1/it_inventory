@@ -196,7 +196,17 @@ if (!function_exists('ticketDepartmentLabel')) {
                 );
             }
         }
-        // أكواد قديمة غير موجودة بالقائمة الحالية (تذاكر سابقة)
+        // أكواد قديمة غير موجودة بالقائمة الحالية (تذاكر سابقة)،
+        // بصيغها المختلفة (مسافات/شرطات/حروف كبيرة)
+        $arabicLegacy = [
+            'قسم القاعات' => 'tickets_team_classrooms',
+            'قسم المعامل' => 'tickets_team_labs',
+            'قسم المستودعات والمكاتب' => 'tickets_team_warehouses_offices',
+        ];
+        if (isset($arabicLegacy[$code]) && function_exists('t')) {
+            return t($arabicLegacy[$code]);
+        }
+        $legacyCode = str_replace([' ', '-'], '_', mb_strtolower($code));
         $legacy = [
             'field_it'    => 'tickets_team_field_it',
             'maintenance' => 'tickets_team_maintenance',
@@ -210,12 +220,42 @@ if (!function_exists('ticketDepartmentLabel')) {
             'classrooms'  => 'tickets_team_classrooms',
             'labs'        => 'tickets_team_labs',
             'warehouses_offices' => 'tickets_team_warehouses_offices',
+            'cybersecurity' => 'tickets_team_cybersecurity',
+            'cyber_security' => 'tickets_team_cybersecurity',
+            'it_field' => 'tickets_team_it_field',
+            'field_support' => 'tickets_team_field_it',
+            'it_support' => 'tickets_team_it_support',
+            'electricity_maintenance' => 'tickets_team_electricity_maintenance',
+            'classrooms_team' => 'tickets_team_classrooms',
+            'labs_team' => 'tickets_team_labs',
+            'warehouse_office' => 'tickets_team_warehouses_offices',
+            'warehouses' => 'tickets_team_warehouses_offices',
+            'offices' => 'tickets_team_warehouses_offices',
+            'classroom' => 'tickets_team_classrooms',
+            'lab' => 'tickets_team_labs',
+            'warehouse' => 'tickets_team_warehouses_offices',
+            'office' => 'tickets_team_warehouses_offices',
         ];
-        $key = $legacy[mb_strtolower($code)] ?? null;
+        $key = $legacy[$legacyCode] ?? null;
         if ($key !== null && function_exists('t')) {
             return renamedTicketDepartmentLabel($code, t($key), $lang);
         }
         return $code;
+    }
+}
+
+if (!function_exists('normalizeTicketDepartmentCodesInText')) {
+    /** ملاحظات تاريخية كتبت كود القسم خاماً: تسميته للعرض بس */
+    function normalizeTicketDepartmentCodesInText(string $text): string
+    {
+        return (string)preg_replace_callback(
+            '/(القسم:\s*|لقسم\s*\(|إلى:\s*)([A-Za-z][A-Za-z0-9_-]*)/u',
+            function ($m) {
+                $label = ticketDepartmentLabel($m[2]);
+                return $m[1] . ($label !== $m[2] ? $label : $m[2]);
+            },
+            $text
+        );
     }
 }
 

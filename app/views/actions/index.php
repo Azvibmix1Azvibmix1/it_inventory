@@ -231,7 +231,7 @@ $actionLabels = [
                     <?= (int)$row->qty_before ?> ➔ <?= (int)$row->qty_after ?>
                   </span>
                 <?php } ?>
-                <span><?= htmlspecialchars((string)($row->note ?? '-'), ENT_QUOTES, 'UTF-8') ?></span>
+                <span><?= htmlspecialchars(function_exists('normalizeTicketDepartmentCodesInText') ? normalizeTicketDepartmentCodesInText((string)($row->note ?? '-')) : (string)($row->note ?? '-'), ENT_QUOTES, 'UTF-8') ?></span>
               </td>
               <td class="text-center">
                 <?php if ($hasDiff) { ?>

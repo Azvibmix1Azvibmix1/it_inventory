@@ -418,7 +418,7 @@ class QrReporter
 
     /**
      * كود قسم القاعات: يبحث عن قسم موجود اسمه فيه «قاعات»،
-     * وإن ما وجد يضيف «فريق القاعات» لأقسام التذاكر بالإعدادات.
+     * وإن ما وجد يضيف «قسم القاعات» (ينعرض فريق القاعات) لأقسام التذاكر بالإعدادات.
      */
     /** كود قسم المستودعات والمكاتب، بنفس منطق قسم القاعات. */
     public static function warehousesOfficesDepartmentCode(): string
@@ -460,7 +460,7 @@ class QrReporter
                 return $code;
             }
         }
-        $departments[] = ['code' => 'classrooms', 'ar' => 'فريق القاعات', 'en' => 'Classrooms'];
+        $departments[] = ['code' => 'classrooms', 'ar' => 'قسم القاعات', 'en' => 'Classrooms'];
         try {
             if (class_exists('Setting')) {
                 (new Setting())->setMany([

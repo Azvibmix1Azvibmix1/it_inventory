@@ -36,17 +36,7 @@ $selectedIds = array_values(array_unique(array_filter(
     fn($v) => $v > 0
 )));
 
-$exportBaseUrl = url('reports/export', $linkFilters);
-$printBaseUrl  = url('reports/print', $linkFilters);
-$withSelected = function (string $base) use ($selectedIds): string {
-    if ($selectedIds === []) {
-        return $base;
-    }
-    return $base . (str_contains($base, '?') ? '&' : '?')
-        . 'selected_ids=' . implode(',', $selectedIds);
-};
-$exportUrl = $withSelected($exportBaseUrl);
-$printUrl  = $withSelected($printBaseUrl);
+// الطباعة وExcel بـPOST: تحديد آلاف البلاغات بالرابط كان يفشل 414
 
 $periodLabel = t('reports_period_all');
 if ($filterValues['date_from'] !== '' && $filterValues['date_to'] !== '') {
@@ -73,7 +63,7 @@ $rowField = function ($row, array $keys, $default = '') {
 // تنعرض «فريق القاعات/المعامل» حتى لو جت من إعدادات قديمة
 $departmentDisplay = function (string $code, string $label): string {
     $label = trim($label);
-    if ($label === '' && function_exists('ticketDepartmentLabel')) {
+    if (($label === '' || $label === trim($code)) && function_exists('ticketDepartmentLabel')) {
         $label = ticketDepartmentLabel($code);
     }
     // الاسم المخصص يبقى؛ التبديل للافتراضي القديم بس
@@ -206,16 +196,22 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 
   <?php if ($canExport): ?>
   <div class="d-flex flex-wrap gap-2">
-    <a href="<?= $esc($exportUrl) ?>" id="reportsExportLink"
-       data-base-href="<?= $esc($exportBaseUrl) ?>"
-       class="btn btn-outline-success" style="border-radius: 12px;">
-      <i class="bi bi-file-earmark-excel me-1"></i> <?= t('reports_export_excel') ?>
-    </a>
-    <a href="<?= $esc($printUrl) ?>" id="reportsPrintLink"
-       data-base-href="<?= $esc($printBaseUrl) ?>"
-       target="_blank" rel="noopener" class="btn btn-primary" style="border-radius: 12px;">
-      <i class="bi bi-printer me-1"></i> <?= t('reports_print') ?>
-    </a>
+    <?php foreach ([
+        ['reports/export', 'reportsExportForm', 'btn-outline-success', 'bi-file-earmark-excel', 'reports_export_excel', ''],
+        ['reports/print', 'reportsPrintForm', 'btn-primary', 'bi-printer', 'reports_print', ' target="_blank" rel="noopener"'],
+    ] as [$formAction, $formId, $formClass, $formIcon, $formLabel, $formTarget]): ?>
+    <form method="POST" action="<?= url($formAction) ?>" id="<?= $formId ?>" class="m-0"<?= $formTarget ?>>
+      <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+      <?php foreach ($filterKeys as $filterKey): ?>
+        <input type="hidden" name="<?= $esc($filterKey) ?>" value="<?= $esc($filterValues[$filterKey]) ?>">
+      <?php endforeach; ?>
+      <input type="hidden" class="reports-selected-input" name="selected_ids"
+             value="<?= $esc(implode(',', $selectedIds)) ?>">
+      <button type="submit" class="btn <?= $formClass ?>" style="border-radius: 12px;">
+        <i class="bi <?= $formIcon ?> me-1"></i> <?= t($formLabel) ?>
+      </button>
+    </form>
+    <?php endforeach; ?>
   </div>
   <?php endif; ?>
 </div>
@@ -338,11 +334,8 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         <?php foreach ($filterKeys as $filterKey): ?>
           <input type="hidden" name="<?= $esc($filterKey) ?>" value="<?= $esc($filterValues[$filterKey]) ?>">
         <?php endforeach; ?>
-        <span id="reportsOfficialSelectedInputs">
-          <?php foreach ($selectedIds as $selectedId): ?>
-            <input type="hidden" name="selected_ticket_ids[]" value="<?= (int)$selectedId ?>">
-          <?php endforeach; ?>
-        </span>
+        <input type="hidden" id="reportsOfficialSelectedInputs" name="selected_ids"
+               value="<?= $esc(implode(',', $selectedIds)) ?>">
         <button type="submit" class="btn btn-sm btn-success" id="reportsOfficialBtn" style="border-radius: 10px;">
           <i class="bi bi-file-earmark-text me-1"></i><span id="reportsOfficialBtnLabel"></span>
         </button>
@@ -521,9 +514,8 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
   var officialBtnLabel = document.getElementById('reportsOfficialBtnLabel');
   var officialInputs = document.getElementById('reportsOfficialSelectedInputs');
   var sheet = document.getElementById('reportsSheet');
-  var links = ['reportsExportLink', 'reportsPrintLink']
-    .map(function (id) { return document.getElementById(id); })
-    .filter(function (link) { return !!link; });
+  var selectedInputs = Array.prototype.slice.call(
+    document.querySelectorAll('.reports-selected-input'));
 
   function fill(template, count) {
     return template.replace('{count}', String(count));
@@ -570,22 +562,9 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         ? fill(labels.createSelected, ids.length)
         : fill(labels.createFiltered, boxes.length);
     }
-    if (officialInputs) {
-      officialInputs.innerHTML = '';
-      ids.forEach(function (id) {
-        var input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = 'selected_ticket_ids[]';
-        input.value = id;
-        officialInputs.appendChild(input);
-      });
-    }
-    links.forEach(function (link) {
-      var base = link.getAttribute('data-base-href') || link.href;
-      link.href = hasSelection
-        ? base + (base.indexOf('?') === -1 ? '?' : '&') + 'selected_ids=' + ids.join(',')
-        : base;
-    });
+    // حقل CSV واحد: آلاف الحقول المنفصلة تتجاوز max_input_vars
+    if (officialInputs) { officialInputs.value = ids.join(','); }
+    selectedInputs.forEach(function (input) { input.value = ids.join(','); });
   }
 
   boxes.forEach(function (box) { box.addEventListener('change', refresh); });

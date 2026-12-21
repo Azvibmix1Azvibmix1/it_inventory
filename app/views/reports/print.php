@@ -33,7 +33,7 @@ $rowField = function ($row, array $keys, $default = '') {
 // اسم الفريق للعرض فقط: القيم المخزّنة ما تتغير
 $departmentDisplay = function (string $code, string $label): string {
     $label = trim($label);
-    if ($label === '' && function_exists('ticketDepartmentLabel')) {
+    if (($label === '' || $label === trim($code)) && function_exists('ticketDepartmentLabel')) {
         $label = ticketDepartmentLabel($code);
     }
     // الاسم المخصص يبقى؛ التبديل للافتراضي القديم بس
