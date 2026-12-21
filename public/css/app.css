@@ -4751,9 +4751,14 @@ body.print-landscape {
   color: var(--text);
 }
 .booking-maint-badge {
-  background: #B45309;
-  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #B45309 !important;
+  color: #FFFFFF !important;
+  font-weight: 800;
   white-space: normal;
+  vertical-align: middle;
 }
 .booking-alt-chip {
   background: rgba(22, 163, 74, 0.16);

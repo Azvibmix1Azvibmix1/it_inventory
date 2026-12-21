@@ -28,6 +28,7 @@ class BookingMaintenance
     private static bool $dueProcessed = false;
     private static ?array $equivalentPlaces = null;
     private static ?array $placeIdentities = null;
+    private static ?array $locationRows = null;
 
     /** أقصى محاولات بريد قبل ما يصير الفشل نهائياً */
     private const EMAIL_MAX_ATTEMPTS = 8;
@@ -170,17 +171,28 @@ class BookingMaintenance
         if (self::$ticketSchema !== null) {
             return self::$ticketSchema;
         }
-        $schema = ['places' => false, 'lab_id' => false, 'classroom_id' => false, 'classrooms' => false];
+        $schema = ['places' => false, 'lab_id' => false, 'classroom_id' => false,
+            'classrooms' => false, 'location_id' => false, 'place_status' => false,
+            'classroom_place_type' => false];
         try {
             $this->db->query("SHOW TABLES LIKE 'ticket_places'");
             $schema['places'] = (bool)$this->db->single();
             $this->db->query("SHOW TABLES LIKE 'classrooms'");
             $schema['classrooms'] = (bool)$this->db->single();
-            $this->db->query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets'
-                                AND COLUMN_NAME IN ('lab_id', 'classroom_id')");
+            $this->db->query("SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE()
+                                AND ((TABLE_NAME = 'tickets'
+                                      AND COLUMN_NAME IN ('lab_id', 'classroom_id', 'location_id'))
+                                     OR (TABLE_NAME = 'ticket_places' AND COLUMN_NAME = 'status')
+                                     OR (TABLE_NAME = 'classrooms' AND COLUMN_NAME = 'place_type'))");
             foreach ($this->db->resultSet() ?: [] as $row) {
-                $schema[(string)$row->COLUMN_NAME] = true;
+                if ((string)$row->TABLE_NAME === 'tickets') {
+                    $schema[(string)$row->COLUMN_NAME] = true;
+                } elseif ((string)$row->TABLE_NAME === 'ticket_places') {
+                    $schema['place_status'] = true;
+                } elseif ((string)$row->TABLE_NAME === 'classrooms') {
+                    $schema['classroom_place_type'] = true;
+                }
             }
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::ticketSchema] ' . $e->getMessage());
@@ -200,10 +212,13 @@ class BookingMaintenance
     }
 
     /**
-     * أماكن البلاغات المفتوحة اللي لسه ما خلصت (pending) كنص SQL فرعي:
-     * (place_type, place_id, ticket_id). نوع القاعة/المكتب الفعلي من
-     * صف المكان نفسه، والمستودع يطلع برا (ما ينحجز). البلاغ القديم
-     * بلا صفوف ربط يمشي بعمودي lab_id/classroom_id.
+     * أماكن البلاغات المفتوحة اللي لسه ما خلصت كنص SQL فرعي:
+     * (place_type, place_id, ticket_id). ما نرمي أي مصدر ربط قديم:
+     * صف الربط ولو نوعه الفعلي مستودع/warehouses_offices/general،
+     * وعمودا lab_id/classroom_id ولو فيه صفوف ربط لأماكن ثانية،
+     * وlocation_id القديم. المطابقة بعدها بالهوية/اللقطة، فالمستودع
+     * الحقيقي (STORE بلا رقم) ما يلتصق بمعمل، أما نسخة «قاعة 1»
+     * المعاد تصنيفها فتأثر حجز «مبنى 8 - معمل 1».
      */
     private function openPlacesSql(): ?string
     {
@@ -211,40 +226,54 @@ class BookingMaintenance
         $open = $this->openSql('t');
         $parts = [];
         if ($schema['places']) {
-            $familyType = $schema['classrooms']
+            $hasActualType = $schema['classrooms'] && $schema['classroom_place_type'];
+            $familyType = $hasActualType
                 ? "CASE WHEN LOWER(TRIM(tp.place_type)) IN ('lab', 'labs') THEN 'lab'"
                   . " ELSE COALESCE(NULLIF(LOWER(TRIM(c.place_type)), ''),"
                   . " LOWER(TRIM(tp.place_type))) END"
                 : "CASE WHEN LOWER(TRIM(tp.place_type)) IN ('lab', 'labs') THEN 'lab'"
                   . " ELSE LOWER(TRIM(tp.place_type)) END";
-            $join = $schema['classrooms']
+            $join = $hasActualType
                 ? "LEFT JOIN classrooms c ON LOWER(TRIM(tp.place_type)) NOT IN ('lab', 'labs')"
                   . " AND c.id = tp.place_id"
                 : '';
+            $statusCond = $schema['place_status']
+                ? " AND LOWER(TRIM(COALESCE(tp.status, 'pending'))) <> 'done'" : '';
             $parts[] = "SELECT {$familyType} AS place_type, tp.place_id AS place_id, t.id AS ticket_id
                         FROM tickets t
-                        JOIN ticket_places tp ON tp.ticket_id = t.id
-                          AND LOWER(TRIM(COALESCE(tp.status, 'pending'))) <> 'done'
+                        JOIN ticket_places tp ON tp.ticket_id = t.id{$statusCond}
                         {$join}
                         WHERE {$open}";
         }
-        $noPlaces = $schema['places']
-            ? " AND NOT EXISTS (SELECT 1 FROM ticket_places tp0 WHERE tp0.ticket_id = t.id)"
-            : '';
         if ($schema['lab_id']) {
+            $notJunction = $schema['places']
+                ? " AND NOT EXISTS (SELECT 1 FROM ticket_places tp0 WHERE tp0.ticket_id = t.id"
+                  . " AND LOWER(TRIM(tp0.place_type)) IN ('lab', 'labs') AND tp0.place_id = t.lab_id)"
+                : '';
             $parts[] = "SELECT 'lab' AS place_type, t.lab_id AS place_id, t.id AS ticket_id
                         FROM tickets t
-                        WHERE {$open} AND COALESCE(t.lab_id, 0) > 0{$noPlaces}";
+                        WHERE {$open} AND COALESCE(t.lab_id, 0) > 0{$notJunction}";
         }
         if ($schema['classroom_id']) {
-            $typeExpr = $schema['classrooms']
+            $hasActualType = $schema['classrooms'] && $schema['classroom_place_type'];
+            $typeExpr = $hasActualType
                 ? "COALESCE(NULLIF(LOWER(TRIM(c.place_type)), ''), 'classroom')"
                 : "'classroom'";
-            $join = $schema['classrooms']
+            $join = $hasActualType
                 ? 'LEFT JOIN classrooms c ON c.id = t.classroom_id' : '';
+            $notJunction = $schema['places']
+                ? " AND NOT EXISTS (SELECT 1 FROM ticket_places tp0 WHERE tp0.ticket_id = t.id"
+                  . " AND LOWER(TRIM(tp0.place_type)) NOT IN ('lab', 'labs')"
+                  . " AND tp0.place_id = t.classroom_id)"
+                : '';
             $parts[] = "SELECT {$typeExpr} AS place_type, t.classroom_id AS place_id, t.id AS ticket_id
                         FROM tickets t {$join}
-                        WHERE {$open} AND COALESCE(t.classroom_id, 0) > 0{$noPlaces}";
+                        WHERE {$open} AND COALESCE(t.classroom_id, 0) > 0{$notJunction}";
+        }
+        if ($schema['location_id']) {
+            $parts[] = "SELECT 'location' AS place_type, t.location_id AS place_id, t.id AS ticket_id
+                        FROM tickets t
+                        WHERE {$open} AND COALESCE(t.location_id, 0) > 0";
         }
         if ($parts === []) {
             return null;
@@ -291,12 +320,14 @@ class BookingMaintenance
                 // عقدة مكان واحدة قد تشير لها نسختان، لكن عقدة مبنى/
                 // مقر مشتركة لا تجمع كل أماكنها: نقيّدها برقم المكان
                 // أو اسمه النظيف حتى لا تلتصق أماكن مختلفة.
+                $locFamily = in_array((string)$identity['type'],
+                    ['lab', 'classroom', 'warehouse'], true) ? 'room' : (string)$identity['type'];
                 $locDiscriminator = $identity['number'] !== null
-                    ? 'n' . (int)$identity['number']
+                    ? $locFamily . '|n' . (int)$identity['number']
                     : 'name' . (class_exists('Location')
                         ? Location::normalizeMergeName((string)$identity['clean_name'])
                         : mb_strtolower(trim((string)$identity['clean_name'])));
-                $byLocation[(int)$identity['location_id'] . '|' . $locDiscriminator][] = $key;
+                $byLocation[(int)$identity['location_id'] . '|' . $locFamily . '|' . $locDiscriminator][] = $key;
             }
             foreach ((array)$identity['signatures'] as $signature) {
                 $bySignature[$signature][] = $key;
@@ -321,7 +352,32 @@ class BookingMaintenance
         return self::$equivalentPlaces = $out;
     }
 
-    /** هويات الأماكن القابلة للحجز من المعامل والقاعات والمكاتب وشجرة المواقع */
+    /** شجرة المواقع كما هي، بأي أعمدة متاحة بالنسخة الحالية */
+    private function locationRows(): array
+    {
+        if (self::$locationRows !== null) {
+            return self::$locationRows;
+        }
+        $locations = [];
+        try {
+            $this->db->query('SELECT * FROM locations ORDER BY id ASC');
+            foreach ($this->db->resultSet() ?: [] as $row) {
+                if ((int)($row->id ?? 0) > 0) {
+                    $locations[(int)$row->id] = $row;
+                }
+            }
+        } catch (Throwable $e) {
+            $locations = [];
+        }
+        return self::$locationRows = $locations;
+    }
+
+    /**
+     * هويات الأماكن من المعامل وصفوف classrooms كلها (قاعة/مكتب/
+     * مستودع) وشجرة المواقع. SELECT * عمداً: عمود ناقص بنسخة قديمة
+     * (campus/location_id/place_type) ما يطيّح الهويات كلها ويخفي
+     * الشارة، والحقول الغائبة تنقرأ كفارغة وتكملها الشجرة/الاسم.
+     */
     private function placeIdentities(): array
     {
         if (self::$placeIdentities !== null) {
@@ -331,107 +387,160 @@ class BookingMaintenance
             && is_file(APPROOT . '/models/Location.php')) {
             require_once APPROOT . '/models/Location.php';
         }
-        $locations = [];
-        try {
-            $this->db->query('SELECT id, name_ar, type, parent_id FROM locations ORDER BY id ASC');
-            foreach ($this->db->resultSet() ?: [] as $row) {
-                $locations[(int)$row->id] = $row;
-            }
-        } catch (Throwable $e) {
-            $locations = [];
-        }
+        $locations = $this->locationRows();
         $identities = [];
         try {
-            $this->db->query('SELECT id, name, campus, location_id FROM labs ORDER BY id ASC');
+            $this->db->query('SELECT * FROM labs ORDER BY id ASC');
             foreach ($this->db->resultSet() ?: [] as $row) {
-                $identity = $this->placeIdentity('lab', $row, $locations);
-                $identities['lab:' . (int)$row->id] = $identity;
+                if ((int)($row->id ?? 0) > 0) {
+                    $identities['lab:' . (int)$row->id] =
+                        $this->placeIdentity('lab', $row, $locations);
+                }
             }
         } catch (Throwable $e) {
         }
         try {
-            $this->db->query('SELECT id, name, campus, building, place_type, location_id FROM classrooms ORDER BY id ASC');
+            $this->db->query('SELECT * FROM classrooms ORDER BY id ASC');
             foreach ($this->db->resultSet() ?: [] as $row) {
-                $type = mb_strtolower(trim((string)($row->place_type ?? 'classroom')));
-                if (!in_array($type, ['classroom', 'office'], true)) {
+                if ((int)($row->id ?? 0) <= 0) {
                     continue;
                 }
-                $identity = $this->placeIdentity($type, $row, $locations);
-                $identities[$type . ':' . (int)$row->id] = $identity;
+                $type = $this->normalizeSourceType((string)($row->place_type ?? 'classroom'));
+                if (!in_array($type, ['classroom', 'office', 'warehouse'], true)) {
+                    $type = 'classroom';
+                }
+                $identities[$type . ':' . (int)$row->id] =
+                    $this->placeIdentity($type, $row, $locations);
             }
         } catch (Throwable $e) {
-            // جدول قديم بلا place_type/location_id: جرّب الأعمدة الأساسية
-            try {
-                $this->db->query('SELECT id, name, campus, building FROM classrooms ORDER BY id ASC');
-                foreach ($this->db->resultSet() ?: [] as $row) {
-                    $row->place_type = 'classroom';
-                    $row->location_id = null;
-                    $identities['classroom:' . (int)$row->id] =
-                        $this->placeIdentity('classroom', $row, $locations);
-                }
-            } catch (Throwable $ignored) {
-            }
         }
         return self::$placeIdentities = $identities;
+    }
+
+    /**
+     * تفكيك اسم مكان بأي ترتيب عربي: «المقر الرئيسي عسفان - مبنى 8 -
+     * معمل 1» و«معمل 1 - مبنى 8» و«مبنى 8 - قاعة رقم ١» كلها تعطي
+     * نفس المقر والمبنى والرقم. المقر/المبنى الممرران يغلبان،
+     * والمستخرج من الاسم يكمّل الناقص بس.
+     */
+    private function parsedPlaceParts(string $name, string $campus = '', string $building = ''): array
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
+        $text = strtr($text, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+            '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+        if (trim($building) === '') {
+            if (class_exists('Location')) {
+                [$prefixBuilding] = Location::parseBuildingPrefix($text);
+                $building = $prefixBuilding;
+            }
+            if ($building === ''
+                && (preg_match('/(?:مبان[يى]|مبن[يى])\s*[-]?\s*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)/u', $text, $m)
+                    || preg_match('/\b(?:bld|building|bldg)[\s\-_]*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)/iu', $text, $m))) {
+                $building = 'مبنى ' . $m[1];
+            }
+        }
+        if (trim($campus) === '') {
+            $key = class_exists('Location') ? Location::normalizeMergeName($text)
+                : mb_strtolower($text);
+            if (str_contains(' ' . $key . ' ', ' عسفان ') || str_contains($key, 'asfan')) {
+                $campus = 'المقر الرئيسي عسفان';
+            } elseif (str_contains(' ' . $key . ' ', ' طالبات ')
+                || str_contains(' ' . $key . ' ', ' فيصليه ')) {
+                $campus = 'المقر الرئيسي طالبات';
+            }
+        }
+        $number = null;
+        if (preg_match('/(?:قاعة|قاعه|معمل|مختبر|مكتب|classroom|room|lab|laboratory|office)\s*(?:رقم|no\.?|#)?\s*0*(\d+)/iu', $text, $m)) {
+            $number = (int)$m[1] > 0 ? (int)$m[1] : null;
+        } elseif (class_exists('Location')) {
+            $number = Location::placeRoomNumber($text);
+        }
+        // اسم نظيف للمقارنة: بلا مقر ومبنى وفواصل، وبصيغة موحدة للرقم
+        $clean = $text;
+        $clean = preg_replace('/(?:مبان[يى]|مبن[يى])\s*[-]?\s*[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/u', ' ', $clean) ?? $clean;
+        $clean = preg_replace('/\b(?:bld|building|bldg)[\s\-_]*[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/iu', ' ', $clean) ?? $clean;
+        $clean = preg_replace('/المقر\s+الرئيسي\s+(?:عسفان|طالبات)/u', ' ', $clean) ?? $clean;
+        $clean = trim(preg_replace('/[\s\-–—:،,|]+/u', ' ', $clean) ?? $clean);
+        if ($number !== null
+            && preg_match('/^(?:قاعة|قاعه|معمل|مختبر|مكتب|classroom|room|lab|laboratory|office)\s*(?:رقم|no\.?|#)?\s*0*\d+$/iu', $clean)) {
+            $clean = 'room ' . $number;
+        }
+        return [
+            'campus' => trim($campus),
+            'building' => trim($building),
+            'number' => $number,
+            'clean_name' => $clean !== '' ? $clean : $text,
+        ];
     }
 
     private function placeIdentity(string $type, $row, array $locations): array
     {
         $name = trim((string)($row->name ?? ''));
         $campus = trim((string)($row->campus ?? ''));
-        $building = $type === 'lab' ? '' : trim((string)($row->building ?? ''));
-        $prefixBuilding = '';
-        $cleanName = $name;
-        if (class_exists('Location')) {
-            [$prefixBuilding, $cleanName] = Location::parseBuildingPrefix($name);
-        }
-        if ($building === '') {
-            $building = $prefixBuilding;
-        }
+        $building = trim((string)($row->building ?? ''));
         $locationId = (int)($row->location_id ?? 0);
         $locationType = $locationId > 0 && isset($locations[$locationId])
             ? (string)($locations[$locationId]->type ?? '') : '';
+        $ancestorIds = [];
         $current = $locationId;
         $guard = 0;
         while ($current > 0 && isset($locations[$current]) && $guard++ < 100) {
             $node = $locations[$current];
-            if ($building === '' && (string)($node->type ?? '') === 'Building') {
-                $building = trim((string)($node->name_ar ?? ''));
+            $ancestorIds[] = $current;
+            $nodeName = trim((string)($node->name_ar ?? $node->name ?? ''));
+            $nodeParts = $this->parsedPlaceParts($nodeName);
+            if ($building === '' && ((string)($node->type ?? '') === 'Building'
+                || $nodeParts['building'] !== '')) {
+                $building = $nodeParts['building'] !== '' ? $nodeParts['building'] : $nodeName;
+            }
+            if ($campus === '' && $nodeParts['campus'] !== '') {
+                $campus = $nodeParts['campus'];
             }
             if ((int)($node->parent_id ?? 0) === 0) {
                 if ($campus === '') {
-                    $campus = trim((string)($node->name_ar ?? ''));
+                    $campus = $nodeName;
                 }
                 break;
             }
             $current = (int)$node->parent_id;
         }
-        $number = class_exists('Location') ? Location::placeRoomNumber($name) : null;
+        $parts = $this->parsedPlaceParts($name, $campus, $building);
+        $campus = $parts['campus'];
+        $building = $parts['building'];
+        $number = $parts['number'];
+        if ($number === null && $locationId > 0 && isset($locations[$locationId])) {
+            $nodeName = trim((string)($locations[$locationId]->name_ar
+                ?? $locations[$locationId]->name ?? ''));
+            $number = $this->parsedPlaceParts($nodeName)['number'];
+        }
         $campusKey = $this->campusKey($campus);
         $buildingKey = class_exists('Location') && $building !== ''
             ? Location::buildingKey($building)
             : mb_strtolower(trim($building));
         $signatures = [];
         if ($campusKey !== '' && $buildingKey !== '' && $number !== null) {
-            // معمل/قاعة بنفس الرقم والمبنى والمقر: نسخة مكررة واحدة
-            // بهوية النظام، فتوقيع مشترك. المكتب ما يدخل بهالتوقيع
+            // معمل/قاعة/نسخة مستودع معاد تصنيفها بنفس الرقم والمبنى
+            // والمقر: مكان فيزيائي واحد. المكتب ما يدخل بهالتوقيع
             // حتى ما يلتصق بقاعة/معمل بنفس الرقم صدفة.
-            if (in_array($type, ['lab', 'classroom'], true)) {
+            if (in_array($type, ['lab', 'classroom', 'warehouse'], true)) {
                 $signatures[] = 'room|' . $campusKey . '|' . $buildingKey . '|' . $number;
             }
             $signatures[] = $type . '|' . $campusKey . '|' . $buildingKey . '|' . $number;
         }
         $cleanKey = class_exists('Location')
-            ? Location::normalizeMergeName($cleanName)
-            : mb_strtolower(trim($cleanName));
+            ? Location::normalizeMergeName((string)$parts['clean_name'])
+            : mb_strtolower(trim((string)$parts['clean_name']));
         if ($campusKey !== '' && $buildingKey !== '' && $cleanKey !== '') {
             $signatures[] = $type . '-name|' . $campusKey . '|' . $buildingKey . '|' . $cleanKey;
+            if (in_array($type, ['lab', 'classroom', 'warehouse'], true)) {
+                $signatures[] = 'room-name|' . $campusKey . '|' . $buildingKey . '|' . $cleanKey;
+            }
         }
         return [
             'type' => $type,
             'id' => (int)$row->id,
             'name' => $name,
-            'clean_name' => $cleanName,
+            'clean_name' => (string)$parts['clean_name'],
             'campus' => $campus,
             'campus_key' => $campusKey,
             'building' => $building,
@@ -439,6 +548,7 @@ class BookingMaintenance
             'number' => $number,
             'location_id' => $locationId,
             'location_type' => $locationType,
+            'ancestor_ids' => $ancestorIds,
             'signatures' => array_values(array_unique($signatures)),
         ];
     }
@@ -474,9 +584,27 @@ class BookingMaintenance
         $equivalents = $this->equivalentPlaces();
         $out = [];
         foreach ($places as $place) {
-            $type = $this->normalizeBookableType((string)($place['type'] ?? ''));
+            $type = $this->normalizeSourceType((string)($place['type'] ?? ''));
             $id = (int)($place['id'] ?? 0);
             if ($type === null || $id <= 0) {
+                continue;
+            }
+            if ($type === 'location') {
+                $out['location:' . $id] = ['type' => 'location', 'id' => $id];
+                continue;
+            }
+            if ($type === 'warehouses_offices' || $type === 'general') {
+                // عائلة بلا نوع محدد: الهوية الموجودة بنفس المعرف تحددها
+                $resolved = $this->sourcePlaceKeys((object)[
+                    'place_type' => $type, 'place_id' => $id]);
+                foreach ($resolved as $key) {
+                    [$rType, $rId] = explode(':', $key, 2);
+                    $out[$key] = ['type' => $rType, 'id' => (int)$rId];
+                    foreach ((array)($equivalents[$key] ?? []) as $equivalent) {
+                        [$eqType, $eqId] = explode(':', $equivalent, 2);
+                        $out[$equivalent] = ['type' => $eqType, 'id' => (int)$eqId];
+                    }
+                }
                 continue;
             }
             $key = $type . ':' . $id;
@@ -496,11 +624,66 @@ class BookingMaintenance
             'lab' => 'lab', 'labs' => 'lab',
             'classroom' => 'classroom', 'classrooms' => 'classroom', 'room' => 'classroom',
             'office' => 'office', 'offices' => 'office',
+            'معمل' => 'lab', 'مختبر' => 'lab',
+            'قاعة' => 'classroom', 'قاعه' => 'classroom',
+            'مكتب' => 'office',
         ];
         return $map[$type] ?? null;
     }
 
-    /** صفوف أماكن البلاغات المفتوحة pending: place_type/place_id/ticket_id */
+    /** نوع مصدر بلاغ، ويشمل صيغاً قديمة ما تنحجز بنفسها */
+    private function normalizeSourceType(string $type): ?string
+    {
+        $type = mb_strtolower(trim($type));
+        $map = [
+            'lab' => 'lab', 'labs' => 'lab',
+            'classroom' => 'classroom', 'classrooms' => 'classroom', 'room' => 'classroom',
+            'office' => 'office', 'offices' => 'office',
+            'warehouse' => 'warehouse', 'warehouses' => 'warehouse',
+            'warehouses_offices' => 'warehouses_offices',
+            'warehouse_office' => 'warehouses_offices',
+            'general' => 'general', 'location' => 'location',
+            'معمل' => 'lab', 'مختبر' => 'lab',
+            'قاعة' => 'classroom', 'قاعه' => 'classroom',
+            'مكتب' => 'office', 'مستودع' => 'warehouse', 'عام' => 'general',
+        ];
+        return $map[$type] ?? null;
+    }
+
+    /**
+     * مفاتيح هوية صف بلاغ: النوع المخزن/الفعلي أولاً، ولو كان
+     * warehouses_offices/general أو الهوية غائبة بهالنوع جرّب بقية
+     * أنواع نفس المعرف (صفوف classrooms فضاء معرفات واحد).
+     */
+    private function sourcePlaceKeys($row): array
+    {
+        $type = $this->normalizeSourceType((string)($row->place_type ?? ''));
+        $id = (int)($row->place_id ?? 0);
+        if ($type === null || $type === 'location' || $id <= 0) {
+            return [];
+        }
+        $identities = $this->placeIdentities();
+        if (isset($identities[$type . ':' . $id])) {
+            return [$type . ':' . $id];
+        }
+        $candidates = $type === 'general'
+            ? ['classroom', 'office', 'warehouse', 'lab']
+            : ($type === 'lab' ? ['lab', 'classroom', 'office', 'warehouse']
+                : ['classroom', 'office', 'warehouse', 'lab']);
+        $keys = [];
+        foreach ($candidates as $candidate) {
+            if (isset($identities[$candidate . ':' . $id])) {
+                $keys[] = $candidate . ':' . $id;
+            }
+        }
+        if ($keys !== []) {
+            return $keys;
+        }
+        return in_array($type, ['lab', 'classroom', 'office', 'warehouse'], true)
+            ? [$type . ':' . $id] : [];
+    }
+
+    /** صفوف أماكن البلاغات المفتوحة: place_type/place_id/ticket_id */
     private function openPlaceRows(): array
     {
         $sub = $this->openPlacesSql();
@@ -510,7 +693,7 @@ class BookingMaintenance
         try {
             $this->db->query("SELECT place_type, place_id, ticket_id
                               FROM {$sub} x
-                              WHERE place_type IN ('lab', 'classroom', 'office') AND place_id > 0");
+                              WHERE place_id > 0");
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::openPlaceRows] ' . $e->getMessage());
@@ -523,20 +706,21 @@ class BookingMaintenance
     {
         $map = [];
         foreach ($this->openPlaceRows() as $row) {
-            $type = $this->normalizeBookableType((string)$row->place_type);
-            if ($type === null) {
-                continue;
-            }
-            foreach ($this->expandPlaces([['type' => $type, 'id' => (int)$row->place_id]]) as $place) {
-                $map[$place['type'] . ':' . $place['id']][(int)$row->ticket_id] = true;
+            foreach ($this->sourcePlaceKeys($row) as $key) {
+                [$type, $id] = explode(':', $key, 2);
+                foreach ($this->expandPlaces([['type' => $type, 'id' => (int)$id]]) as $place) {
+                    $map[$place['type'] . ':' . $place['id']][(int)$row->ticket_id] = true;
+                }
             }
         }
         return $map;
     }
 
     /**
-     * مطابقة لقطة حجز (النوع/الاسم/المقر/المبنى المحفوظة وقت الحجز)
-     * بهوية مكان بلاغ، لو تغيّر معرّف المكان أو اندمج بعد الحجز.
+     * مطابقة لقطة حجز بهوية مكان بلاغ لو تغيّر المعرف أو اندمج.
+     * المقر والمبنى: لو الاثنين موجودين بالطرفين لازم يطابقون،
+     * ولو واحد ناقص من طرف يكفي الثاني مع نفس الرقم — هوية قديمة
+     * بلا مقر ما تخفي الشارة. الرقم أو الاسم النظيف لازم يطابق.
      */
     private function bookingSnapshotMatchesPlace($booking, array $identity): bool
     {
@@ -544,45 +728,136 @@ class BookingMaintenance
         if ($bookingType === null) {
             return false;
         }
-        $sameFamily = $bookingType === $identity['type']
+        $identityType = (string)($identity['type'] ?? '');
+        $sameFamily = $bookingType === $identityType
             || (in_array($bookingType, ['lab', 'classroom'], true)
-                && in_array($identity['type'], ['lab', 'classroom'], true));
+                && in_array($identityType, ['lab', 'classroom', 'warehouse'], true))
+            || ($bookingType === 'office' && $identityType === 'warehouse');
         if (!$sameFamily) {
             return false;
         }
-        $campusKey = $this->campusKey((string)($booking->campus ?? ''));
-        if ($campusKey === '' || $campusKey !== (string)$identity['campus_key']) {
+        $parts = $this->parsedPlaceParts(
+            (string)($booking->place_name ?? ''),
+            (string)($booking->campus ?? ''),
+            (string)($booking->building ?? ''));
+        $campusKey = $this->campusKey((string)$parts['campus']);
+        $identityCampusKey = (string)($identity['campus_key'] ?? '');
+        $buildingKey = class_exists('Location') && $parts['building'] !== ''
+            ? Location::buildingKey((string)$parts['building'])
+            : mb_strtolower(trim((string)$parts['building']));
+        $identityBuildingKey = (string)($identity['building_key'] ?? '');
+        $campusMatch = $campusKey !== '' && $campusKey === $identityCampusKey;
+        $buildingMatch = $buildingKey !== '' && $buildingKey === $identityBuildingKey;
+        if (($campusKey !== '' && $identityCampusKey !== '' && !$campusMatch)
+            || ($buildingKey !== '' && $identityBuildingKey !== '' && !$buildingMatch)
+            || (!$campusMatch && !$buildingMatch)) {
             return false;
         }
-        $placeName = trim((string)($booking->place_name ?? ''));
-        $building = trim((string)($booking->building ?? ''));
-        $cleanName = $placeName;
-        if (class_exists('Location')) {
-            [$prefixBuilding, $cleanName] = Location::parseBuildingPrefix($placeName);
-            if ($building === '') {
-                $building = $prefixBuilding;
-            }
-        }
-        $buildingKey = class_exists('Location') && $building !== ''
-            ? Location::buildingKey($building)
-            : mb_strtolower(trim($building));
-        if ($buildingKey === '' || $buildingKey !== (string)$identity['building_key']) {
-            return false;
-        }
-        $number = class_exists('Location') ? Location::placeRoomNumber($placeName) : null;
-        if ($number !== null && $identity['number'] !== null) {
-            return $number === (int)$identity['number'];
+        if ($parts['number'] !== null && ($identity['number'] ?? null) !== null) {
+            return (int)$parts['number'] === (int)$identity['number'];
         }
         $cleanKey = class_exists('Location')
-            ? Location::normalizeMergeName($cleanName)
-            : mb_strtolower(trim($cleanName));
+            ? Location::normalizeMergeName((string)$parts['clean_name'])
+            : mb_strtolower(trim((string)$parts['clean_name']));
         $identityCleanKey = class_exists('Location')
-            ? Location::normalizeMergeName((string)$identity['clean_name'])
-            : mb_strtolower(trim((string)$identity['clean_name']));
+            ? Location::normalizeMergeName((string)($identity['clean_name'] ?? ''))
+            : mb_strtolower(trim((string)($identity['clean_name'] ?? '')));
         return $cleanKey !== '' && $cleanKey === $identityCleanKey;
     }
 
-    /** أرقام بلاغات مفتوحة تأثر حجزاً بمعرّفه أو مكافئاته أو لقطته */
+    /** هوية عقدة موقع ومسارها: مقر/مبنى/رقم/اسم نظيف/أسلاف */
+    private function locationIdentity(int $locationId): ?array
+    {
+        $locations = $this->locationRows();
+        if ($locationId <= 0 || !isset($locations[$locationId])) {
+            return null;
+        }
+        $campus = '';
+        $building = '';
+        $ancestorIds = [];
+        $current = $locationId;
+        $guard = 0;
+        while ($current > 0 && isset($locations[$current]) && $guard++ < 100) {
+            $node = $locations[$current];
+            $ancestorIds[] = $current;
+            $nodeName = trim((string)($node->name_ar ?? $node->name ?? ''));
+            $nodeParts = $this->parsedPlaceParts($nodeName);
+            if ($building === '' && ((string)($node->type ?? '') === 'Building'
+                || $nodeParts['building'] !== '')) {
+                $building = $nodeParts['building'] !== '' ? $nodeParts['building'] : $nodeName;
+            }
+            if ($campus === '' && $nodeParts['campus'] !== '') {
+                $campus = $nodeParts['campus'];
+            }
+            if ((int)($node->parent_id ?? 0) === 0) {
+                if ($campus === '') {
+                    $campus = $nodeName;
+                }
+                break;
+            }
+            $current = (int)$node->parent_id;
+        }
+        $node = $locations[$locationId];
+        $nodeName = trim((string)($node->name_ar ?? $node->name ?? ''));
+        $parts = $this->parsedPlaceParts($nodeName, $campus, $building);
+        return [
+            'type' => 'location',
+            'id' => $locationId,
+            'name' => $nodeName,
+            'clean_name' => (string)$parts['clean_name'],
+            'campus_key' => $this->campusKey((string)$parts['campus']),
+            'building_key' => class_exists('Location') && $parts['building'] !== ''
+                ? Location::buildingKey((string)$parts['building'])
+                : mb_strtolower(trim((string)$parts['building'])),
+            'number' => $parts['number'],
+            'ancestor_ids' => $ancestorIds,
+        ];
+    }
+
+    /** حجز يطابق بلاغاً مربوطاً بعقدة موقع بس */
+    private function bookingMatchesLocation($booking, int $locationId): bool
+    {
+        $identity = $this->locationIdentity($locationId);
+        if ($identity === null) {
+            return false;
+        }
+        $type = $this->normalizeBookableType((string)($booking->place_type ?? ''));
+        $bookingParts = $this->parsedPlaceParts(
+            (string)($booking->place_name ?? ''),
+            (string)($booking->campus ?? ''),
+            (string)($booking->building ?? ''));
+        if ($bookingParts['number'] !== null && $identity['number'] !== null
+            && (int)$bookingParts['number'] !== (int)$identity['number']) {
+            return false;
+        }
+        $bookingIdentity = $type !== null
+            ? ($this->placeIdentities()[$type . ':' . (int)($booking->place_id ?? 0)] ?? null)
+            : null;
+        if ($bookingIdentity !== null) {
+            $bookingAncestors = array_map('intval', (array)($bookingIdentity['ancestor_ids'] ?? []));
+            if (in_array($locationId, $bookingAncestors, true)
+                && ($identity['number'] !== null
+                    || (int)($bookingIdentity['location_id'] ?? 0) === $locationId)) {
+                return true;
+            }
+            if ((int)($bookingIdentity['location_id'] ?? 0) > 0
+                && in_array((int)$bookingIdentity['location_id'],
+                    array_map('intval', (array)$identity['ancestor_ids']), true)) {
+                return true;
+            }
+        }
+        // لقطة الحجز ضد مسار العقدة، بنفس قواعد نقص المقر/المبنى.
+        // عقدة مبنى بلا رقم ما تطابق كل أماكن المبنى: الرقم/الاسم لازم.
+        if ($identity['number'] === null
+            && in_array($identity['clean_name'], ['', 'room'], true)) {
+            return false;
+        }
+        $probe = $identity;
+        $probe['type'] = $type ?? 'lab';
+        return $this->bookingSnapshotMatchesPlace($booking, $probe);
+    }
+
+    /** أرقام بلاغات مفتوحة تأثر حجزاً بمعرّفه أو مكافئاته أو لقطته أو موقعه */
     private function ticketIdsForBooking($booking, array $byPlace, array $openRows): array
     {
         $type = $this->normalizeBookableType((string)($booking->place_type ?? ''));
@@ -592,16 +867,20 @@ class BookingMaintenance
                 $ticketIds[(int)$ticketId] = true;
             }
         }
-        if ($ticketIds === []) {
-            $identities = $this->placeIdentities();
-            foreach ($openRows as $row) {
-                $rowType = $this->normalizeBookableType((string)$row->place_type);
-                if ($rowType === null) {
-                    continue;
+        $identities = $this->placeIdentities();
+        foreach ($openRows as $row) {
+            $rowType = $this->normalizeSourceType((string)($row->place_type ?? ''));
+            if ($rowType === 'location') {
+                if ($this->bookingMatchesLocation($booking, (int)$row->place_id)) {
+                    $ticketIds[(int)$row->ticket_id] = true;
                 }
-                $identity = $identities[$rowType . ':' . (int)$row->place_id] ?? null;
+                continue;
+            }
+            foreach ($this->sourcePlaceKeys($row) as $key) {
+                $identity = $identities[$key] ?? null;
                 if ($identity !== null && $this->bookingSnapshotMatchesPlace($booking, $identity)) {
                     $ticketIds[(int)$row->ticket_id] = true;
+                    break;
                 }
             }
         }
@@ -618,6 +897,27 @@ class BookingMaintenance
             $out[$key] = count($ticketIds);
         }
         return $out;
+    }
+
+    /**
+     * حجز ساري وجاي للشارة: مو ملغي (بأي صيغة قديمة/عربية) وتاريخه
+     * اليوم أو بعده بتوقيت PHP. ما نعتمد NOW() بقاعدة البيانات ولا
+     * status='confirmed' حرفياً: اختلاف توقيت/صيغة كان يخفي الشارة
+     * عن حجز ظاهر مؤكد بالواجهة.
+     */
+    private function isActiveFutureBooking($booking): bool
+    {
+        $status = mb_strtolower(trim((string)($booking->status ?? '')));
+        if (in_array($status, ['cancelled', 'canceled', 'ملغي', 'ملغى', 'ملغية'], true)) {
+            return false;
+        }
+        $rawDate = trim((string)($booking->booking_date ?? ''));
+        $date = substr($rawDate, 0, 10);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            $ts = strtotime($rawDate);
+            $date = $ts === false ? '' : date('Y-m-d', $ts);
+        }
+        return $date !== '' && $date >= date('Y-m-d');
     }
 
     /**
@@ -639,13 +939,13 @@ class BookingMaintenance
         try {
             $this->db->query("SELECT * FROM bookings
                               WHERE id IN (" . implode(',', $holders) . ")
-                                AND status = 'confirmed'
-                                AND CONCAT(booking_date, ' ', end_time) > NOW()
                               ORDER BY booking_date ASC, start_time ASC");
             foreach ($ids as $i => $id) {
                 $this->db->bind(':bid' . $i, $id);
             }
-            $bookings = $this->db->resultSet() ?: [];
+            $bookings = array_values(array_filter(
+                $this->db->resultSet() ?: [],
+                fn($b) => $this->isActiveFutureBooking($b)));
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::affectedForBookings] ' . $e->getMessage());
             return [];
@@ -659,12 +959,11 @@ class BookingMaintenance
         }
         $byPlace = [];
         foreach ($openRows as $row) {
-            $type = $this->normalizeBookableType((string)$row->place_type);
-            if ($type === null) {
-                continue;
-            }
-            foreach ($this->expandPlaces([['type' => $type, 'id' => (int)$row->place_id]]) as $place) {
-                $byPlace[$place['type'] . ':' . $place['id']][(int)$row->ticket_id] = true;
+            foreach ($this->sourcePlaceKeys($row) as $key) {
+                [$type, $id] = explode(':', $key, 2);
+                foreach ($this->expandPlaces([['type' => $type, 'id' => (int)$id]]) as $place) {
+                    $byPlace[$place['type'] . ':' . $place['id']][(int)$row->ticket_id] = true;
+                }
             }
         }
         $out = [];
@@ -685,14 +984,14 @@ class BookingMaintenance
         }
         try {
             $this->db->query("SELECT * FROM bookings
-                              WHERE status = 'confirmed'
-                                AND CONCAT(booking_date, ' ', end_time) > NOW()
-                                AND (booked_by_user_id = :uid OR created_by = :uid2)
+                              WHERE (booked_by_user_id = :uid OR created_by = :uid2)
                               ORDER BY booking_date ASC, start_time ASC
                               LIMIT 200");
             $this->db->bind(':uid', $userId);
             $this->db->bind(':uid2', $userId);
-            $bookings = $this->db->resultSet() ?: [];
+            $bookings = array_values(array_filter(
+                $this->db->resultSet() ?: [],
+                fn($b) => $this->isActiveFutureBooking($b)));
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::affectedForUser] ' . $e->getMessage());
             return [];
@@ -766,7 +1065,8 @@ class BookingMaintenance
             $schema = $this->ticketSchema();
             $cols = 'id, status'
                 . ($schema['lab_id'] ? ', lab_id' : ', NULL AS lab_id')
-                . ($schema['classroom_id'] ? ', classroom_id' : ', NULL AS classroom_id');
+                . ($schema['classroom_id'] ? ', classroom_id' : ', NULL AS classroom_id')
+                . ($schema['location_id'] ? ', location_id' : ', NULL AS location_id');
             $this->db->query("SELECT {$cols} FROM tickets WHERE id = :id LIMIT 1");
             $this->db->bind(':id', $ticketId);
             $ticket = $this->db->single();
@@ -786,12 +1086,15 @@ class BookingMaintenance
             }
 
             $places = $this->pendingPlaces($ticket);
-            // مكان خلص (done) أو انشال: تنبيهاته تسكّر
-            $this->resolveStaleTicketAlerts($ticketId, $places);
             if ($places === []) {
+                $this->resolveTicketAlerts($ticketId);
                 return;
             }
             $bookings = $this->affectedBookingsForPlaces($places);
+            // مكان خلص/انشال: تنبيهاته تسكّر، بس حجز لسه متأثر
+            // بلقطته/موقعه ما ينسكّر ويرجع يتنشط ويعيد البريد كل مزامنة
+            $this->resolveStaleTicketAlerts($ticketId, $places,
+                array_map(fn($b) => (int)$b->id, $bookings));
             $freshIds = [];
             foreach ($bookings as $booking) {
                 foreach ($this->recipients($booking) as $recipient) {
@@ -862,71 +1165,93 @@ class BookingMaintenance
         }
     }
 
-    /** أماكن البلاغ اللي لسه تحت الصيانة، بأنواعها القابلة للحجز بس */
+    /** أماكن البلاغ اللي لسه تحت الصيانة، بكل مصادر الربط القديمة */
     private function pendingPlaces($ticket): array
     {
         $schema = $this->ticketSchema();
         $places = [];
+        $doneFamilies = [];
+        $junctionRows = 0;
         if ($schema['places']) {
             try {
-                $this->db->query("SELECT place_type, place_id, status FROM ticket_places
+                $statusCol = $schema['place_status'] ? 'status' : "'pending' AS status";
+                $this->db->query("SELECT place_type, place_id, {$statusCol} FROM ticket_places
                                   WHERE ticket_id = :tid");
                 $this->db->bind(':tid', (int)$ticket->id);
                 $rows = $this->db->resultSet() ?: [];
+                $junctionRows = count($rows);
                 foreach ($rows as $row) {
+                    $family = $this->normalizeSourceType((string)$row->place_type) === 'lab'
+                        ? 'lab' : 'room';
                     if (mb_strtolower(trim((string)($row->status ?? 'pending'))) === 'done') {
+                        $doneFamilies[$family . ':' . (int)$row->place_id] = true;
                         continue;
                     }
                     $type = $this->actualPlaceType((string)$row->place_type, (int)$row->place_id);
                     if ($type !== null) {
-                        $places[$type . ':' . (int)$row->place_id] = ['type' => $type, 'id' => (int)$row->place_id];
+                        $places[$type . ':' . (int)$row->place_id] =
+                            ['type' => $type, 'id' => (int)$row->place_id];
                     }
-                }
-                if ($rows !== []) {
-                    return $this->expandPlaces(array_values($places));
                 }
             } catch (Throwable $e) {
             }
         }
-        if ((int)($ticket->lab_id ?? 0) > 0) {
-            $places['lab:' . (int)$ticket->lab_id] = ['type' => 'lab', 'id' => (int)$ticket->lab_id];
+        if ((int)($ticket->lab_id ?? 0) > 0
+            && !isset($doneFamilies['lab:' . (int)$ticket->lab_id])) {
+            $places['lab:' . (int)$ticket->lab_id] =
+                ['type' => 'lab', 'id' => (int)$ticket->lab_id];
         }
-        if ((int)($ticket->classroom_id ?? 0) > 0) {
+        if ((int)($ticket->classroom_id ?? 0) > 0
+            && !isset($doneFamilies['room:' . (int)$ticket->classroom_id])) {
             $type = $this->actualPlaceType('classroom', (int)$ticket->classroom_id);
             if ($type !== null) {
-                $places[$type . ':' . (int)$ticket->classroom_id] = ['type' => $type, 'id' => (int)$ticket->classroom_id];
+                $places[$type . ':' . (int)$ticket->classroom_id] =
+                    ['type' => $type, 'id' => (int)$ticket->classroom_id];
             }
+        }
+        // ربط الموقع القديم: بس لو ما فيه صفوف ربط أصلاً أو فيه مكان
+        // لسه pending، حتى ما يرجّع مكاناً علّمه الطاقم إنه خلص
+        if ((int)($ticket->location_id ?? 0) > 0
+            && ($junctionRows === 0 || $places !== [])) {
+            $places['location:' . (int)$ticket->location_id] =
+                ['type' => 'location', 'id' => (int)$ticket->location_id];
         }
         return $this->expandPlaces(array_values($places));
     }
 
-    /** النوع الفعلي القابل للحجز، أو null للمستودع/المجهول */
+    /**
+     * النوع الفعلي لمصدر البلاغ. المستودع يرجع warehouse كمصدر
+     * مطابقة (نسخة معاد تصنيفها قد تكون المعمل نفسه)، وgeneral/
+     * warehouses_offices تنحل من هوية نفس المعرف.
+     */
     private function actualPlaceType(string $type, int $placeId): ?string
     {
-        $type = mb_strtolower(trim($type));
-        if (in_array($type, ['lab', 'labs'], true)) {
+        $type = $this->normalizeSourceType($type);
+        if ($type === 'lab') {
             return 'lab';
         }
-        if (!in_array($type, ['classroom', 'classrooms', 'room', 'office', 'offices',
-            'warehouse', 'warehouses', 'warehouses_offices', 'warehouse_office'], true)) {
+        if ($type === null || $type === 'location') {
             return null;
         }
-        if ($this->ticketSchema()['classrooms']) {
+        $schema = $this->ticketSchema();
+        if ($schema['classrooms'] && $schema['classroom_place_type']) {
             try {
                 $this->db->query('SELECT place_type FROM classrooms WHERE id = :id LIMIT 1');
                 $this->db->bind(':id', $placeId);
                 $row = $this->db->single();
-                $actual = mb_strtolower(trim((string)($row->place_type ?? '')));
-                if (in_array($actual, ['classroom', 'office'], true)) {
+                $actual = $this->normalizeSourceType((string)($row->place_type ?? ''));
+                if (in_array($actual, ['classroom', 'office', 'warehouse'], true)) {
                     return $actual;
-                }
-                if ($actual === 'warehouse') {
-                    return null;
                 }
             } catch (Throwable $e) {
             }
         }
-        return $type === 'office' || $type === 'offices' ? 'office' : 'classroom';
+        if (in_array($type, ['classroom', 'office', 'warehouse'], true)) {
+            return $type;
+        }
+        $keys = $this->sourcePlaceKeys((object)[
+            'place_type' => $type, 'place_id' => $placeId]);
+        return $keys !== [] ? explode(':', $keys[0], 2)[0] : null;
     }
 
     private function affectedBookingsForPlaces(array $places): array
@@ -944,11 +1269,11 @@ class BookingMaintenance
             // أو بلقطة الاسم/المقر/المبنى لو تغيّر معرّف المكان بعد
             // الحجز. الحد واسع والحجوزات الجاية محدودة بطبيعتها.
             $this->db->query("SELECT * FROM bookings
-                              WHERE status = 'confirmed'
-                                AND CONCAT(booking_date, ' ', end_time) > NOW()
                               ORDER BY booking_date ASC, start_time ASC
                               LIMIT 2000");
-            $bookings = $this->db->resultSet() ?: [];
+            $bookings = array_values(array_filter(
+                $this->db->resultSet() ?: [],
+                fn($b) => $this->isActiveFutureBooking($b)));
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::affectedBookings] ' . $e->getMessage());
             return [];
@@ -962,6 +1287,13 @@ class BookingMaintenance
                 continue;
             }
             foreach ($places as $place) {
+                if (($place['type'] ?? '') === 'location') {
+                    if ($this->bookingMatchesLocation($booking, (int)$place['id'])) {
+                        $out[] = $booking;
+                        break;
+                    }
+                    continue;
+                }
                 $identity = $identities[$place['type'] . ':' . $place['id']] ?? null;
                 if ($identity !== null && $this->bookingSnapshotMatchesPlace($booking, $identity)) {
                     $out[] = $booking;
@@ -1118,7 +1450,7 @@ class BookingMaintenance
         $this->resolveWhere("ticket_id = :tid AND kind = 'maintenance'", [':tid' => $ticketId]);
     }
 
-    private function resolveStaleTicketAlerts(int $ticketId, array $places): void
+    private function resolveStaleTicketAlerts(int $ticketId, array $places, array $affectedBookingIds = []): void
     {
         if ($places === []) {
             $this->resolveTicketAlerts($ticketId);
@@ -1130,6 +1462,12 @@ class BookingMaintenance
             $conds[] = "(place_type = :pt{$i} AND place_id = :pid{$i})";
             $binds[':pt' . $i] = $place['type'];
             $binds[':pid' . $i] = $place['id'];
+        }
+        foreach (array_values(array_unique(array_map('intval', $affectedBookingIds))) as $i => $bid) {
+            if ($bid > 0) {
+                $conds[] = "booking_id = :keep_bid{$i}";
+                $binds[':keep_bid' . $i] = $bid;
+            }
         }
         $this->resolveWhere(
             "ticket_id = :tid AND kind = 'maintenance' AND NOT (" . implode(' OR ', $conds) . ')',
