@@ -209,8 +209,12 @@ $bookingCard = function ($booking, bool $compact = false) use (
           </div>
         <?php endif; ?>
       </dl>
-      <?php if (!empty($booking->can_manage) || isset($attentionIds[(int)$booking->id]) || !empty($booking->reminder_whatsapp_url)): ?>
-        <div class="booking-card__actions no-print">
+      <div class="booking-card__actions no-print">
+        <button type="button" class="btn btn-sm btn-outline-secondary booking-history-btn"
+                data-booking-id="<?= (int)$booking->id ?>"
+                data-bs-toggle="modal" data-bs-target="#booking-history-modal">
+          <i class="bi bi-clock-history" aria-hidden="true"></i> <?= t('bookings_history') ?>
+        </button>
           <?php if (isset($attentionIds[(int)$booking->id])): ?>
             <a class="btn btn-sm btn-warning" href="#booking-maintenance-<?= (int)$booking->id ?>">
               <i class="bi bi-arrow-left-right"></i> <?= t('bookings_view_alternatives') ?>
@@ -254,8 +258,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <?php endif; ?>
             <?php endif; ?>
           <?php endif; ?>
-        </div>
-      <?php endif; ?>
+      </div>
     </article>
     <?php
     return (string)ob_get_clean();
@@ -481,6 +484,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <div class="small text-muted mt-2"><?= t('bookings_maint_ask_staff') ?></div>
             <?php endif; ?>
             <div class="d-flex flex-wrap gap-2 mt-3">
+              <button type="button" class="btn btn-outline-secondary booking-history-btn"
+                      data-booking-id="<?= (int)$booking->id ?>"
+                      data-bs-toggle="modal" data-bs-target="#booking-history-modal">
+                <i class="bi bi-clock-history" aria-hidden="true"></i> <?= t('bookings_history') ?>
+              </button>
               <?php if (!empty($item['whatsapp_url'])): ?>
                 <a class="btn btn-success" target="_blank" rel="noopener noreferrer"
                    href="<?= $h($item['whatsapp_url']) ?>">
@@ -1158,6 +1166,34 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
+</div>
+
+<!-- سجل تعديلات الحجز: نافذة واحدة مشتركة لكل البطاقات -->
+<div class="modal fade" id="booking-history-modal" tabindex="-1"
+     aria-labelledby="booking-history-modal-title" aria-hidden="true"
+     data-history-url="<?= $h(url('bookings/history')) ?>"
+     data-loading-label="<?= $h(t('bookings_history_loading')) ?>"
+     data-error-label="<?= $h(t('bookings_history_error')) ?>"
+     data-empty-label="<?= $h(t('bookings_history_empty')) ?>">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content booking-history-modal">
+      <div class="modal-header">
+        <h5 class="modal-title" id="booking-history-modal-title">
+          <i class="bi bi-clock-history" aria-hidden="true"></i>
+          <?= t('bookings_history_title') ?>
+          <span class="booking-history-subtitle" id="booking-history-subtitle"></span>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"
+                aria-label="<?= $h(t('bookings_history_close')) ?>"></button>
+      </div>
+      <div class="modal-body" id="booking-history-body" aria-live="polite"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light border" data-bs-dismiss="modal">
+          <?= t('bookings_history_close') ?>
+        </button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -1842,6 +1878,130 @@ $bookingCard = function ($booking, bool $compact = false) use (
     if (text !== '' && !window.confirm(text + '\n' + labels.warnConfirm)) {
       event.preventDefault();
     }
+  });
+})();
+</script>
+
+<script>
+// سجل تعديلات الحجز: جلب عند فتح النافذة وعرضه كخط زمني.
+// كل النصوص القادمة من الخادم تُعرض بـ textContent فقط،
+// فلا تُفسَّر عناوين الحجوزات أو أسماء الأشخاص كـ HTML أبداً.
+(function () {
+  var modal = document.getElementById('booking-history-modal');
+  var body = document.getElementById('booking-history-body');
+  var subtitle = document.getElementById('booking-history-subtitle');
+  if (!modal || !body) return;
+  var requestToken = 0;
+  var icons = {
+    created: 'bi-calendar-plus',
+    edited: 'bi-pencil',
+    moved: 'bi-arrow-left-right',
+    cancelled: 'bi-x-circle',
+    reconfirmed: 'bi-check-circle',
+    waitlist_claimed: 'bi-hourglass-split'
+  };
+
+  function message(text, className) {
+    body.textContent = '';
+    var div = document.createElement('div');
+    div.className = className;
+    div.textContent = text;
+    body.appendChild(div);
+  }
+
+  function render(data) {
+    body.textContent = '';
+    if (subtitle) {
+      var parts = [data.title, data.place].filter(function (v) { return !!v; });
+      subtitle.textContent = parts.length ? '— ' + parts.join(' · ') : '';
+    }
+    var events = Array.isArray(data.events) ? data.events : [];
+    if (!events.length) {
+      message(modal.dataset.emptyLabel || '', 'text-muted text-center py-3');
+      return;
+    }
+    var list = document.createElement('ol');
+    list.className = 'booking-history-timeline';
+    events.forEach(function (event) {
+      var item = document.createElement('li');
+      item.className = 'booking-history-event booking-history-event--'
+        + (icons[event.event_type] ? event.event_type : 'edited');
+
+      var head = document.createElement('div');
+      head.className = 'booking-history-event__head';
+      var icon = document.createElement('i');
+      icon.className = 'bi ' + (icons[event.event_type] || icons.edited);
+      icon.setAttribute('aria-hidden', 'true');
+      var label = document.createElement('strong');
+      label.textContent = event.label || '';
+      head.appendChild(icon);
+      head.appendChild(label);
+      item.appendChild(head);
+
+      if (event.meta) {
+        var meta = document.createElement('div');
+        meta.className = 'booking-history-event__meta';
+        meta.textContent = event.meta;
+        item.appendChild(meta);
+      }
+
+      var changes = Array.isArray(event.changes) ? event.changes : [];
+      if (changes.length) {
+        var changeList = document.createElement('ul');
+        changeList.className = 'booking-history-changes';
+        changes.forEach(function (change) {
+          var row = document.createElement('li');
+          var field = document.createElement('span');
+          field.className = 'booking-history-changes__field';
+          field.textContent = (change.label || '') + ': ';
+          var text = document.createElement('span');
+          text.textContent = change.text || '';
+          row.appendChild(field);
+          row.appendChild(text);
+          changeList.appendChild(row);
+        });
+        item.appendChild(changeList);
+      }
+
+      if (event.legacy_note) {
+        var note = document.createElement('div');
+        note.className = 'booking-history-event__legacy';
+        note.textContent = event.legacy_note;
+        item.appendChild(note);
+      }
+      list.appendChild(item);
+    });
+    body.appendChild(list);
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest
+      ? event.target.closest('.booking-history-btn') : null;
+    if (!button) return;
+    var bookingId = button.getAttribute('data-booking-id') || '';
+    var token = ++requestToken;
+    if (subtitle) subtitle.textContent = '';
+    message(modal.dataset.loadingLabel || '', 'text-muted text-center py-3');
+    var url = (modal.dataset.historyUrl || '')
+      + '?id=' + encodeURIComponent(bookingId);
+    fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      return response.json().then(function (data) {
+        if (!response.ok || !data || data.ok !== true) {
+          throw new Error('history');
+        }
+        return data;
+      });
+    }).then(function (data) {
+      if (token === requestToken) render(data);
+    }).catch(function () {
+      if (token === requestToken) {
+        message(modal.dataset.errorLabel || '',
+          'alert alert-danger mb-0');
+      }
+    });
   });
 })();
 </script>

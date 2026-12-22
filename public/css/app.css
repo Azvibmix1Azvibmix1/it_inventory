@@ -5391,3 +5391,69 @@ body.print-landscape {
   .booking-waitlist-card form,
   .booking-waitlist-card form .btn { width: 100%; }
 }
+
+/* سجل تعديلات الحجز: خط زمني داخل نافذة، بخصائص منطقية
+   ليعمل بالعربية والإنجليزية، وبمتغيرات الألوان للوضع الليلي */
+.booking-history-modal {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.booking-history-modal .modal-header,
+.booking-history-modal .modal-footer { border-color: var(--border); }
+.booking-history-subtitle {
+  display: block; margin-top: 2px;
+  color: var(--muted); font-size: .85rem; font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.booking-history-timeline {
+  list-style: none; margin: 0; padding: 0;
+  position: relative;
+}
+.booking-history-timeline::before {
+  content: ""; position: absolute; top: 8px; bottom: 8px;
+  inset-inline-start: 11px; width: 2px;
+  background: var(--border-strong);
+}
+.booking-history-event {
+  position: relative;
+  padding-inline-start: 38px;
+  padding-bottom: 18px;
+}
+.booking-history-event:last-child { padding-bottom: 2px; }
+.booking-history-event::before {
+  content: ""; position: absolute; top: 4px;
+  inset-inline-start: 5px; width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 3px solid var(--bs-primary, #0d6efd);
+}
+.booking-history-event--cancelled::before { border-color: #dc3545; }
+.booking-history-event--reconfirmed::before,
+.booking-history-event--waitlist_claimed::before { border-color: #16a34a; }
+.booking-history-event--moved::before { border-color: #d97706; }
+.booking-history-event__head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: .98rem;
+}
+.booking-history-event__head .bi { color: var(--icon); }
+.booking-history-event__meta {
+  color: var(--muted); font-size: .84rem; font-weight: 700;
+  margin-top: 2px; overflow-wrap: anywhere;
+}
+.booking-history-changes {
+  list-style: none; margin: 8px 0 0; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-sub);
+  display: grid; gap: 6px;
+  font-size: .9rem; overflow-wrap: anywhere;
+}
+.booking-history-changes__field { color: var(--muted); font-weight: 800; }
+.booking-history-event__legacy {
+  margin-top: 8px; color: var(--muted);
+  font-size: .88rem; overflow-wrap: anywhere;
+}
+@media (max-width: 767.98px) {
+  .booking-history-event { padding-inline-start: 32px; }
+  .booking-history-changes { padding: 8px 10px; font-size: .86rem; }
+}
