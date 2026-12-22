@@ -396,6 +396,46 @@ class Booking
     }
 
     /**
+     * فترات الحجز المؤكدة لمكان واحد في تواريخ محددة، للتوفر فقط.
+     * لا تُرجع أسماء الحاجزين أو عناوين الحجوزات؛ فالمحاضر مثلاً
+     * يحتاج معرفة أن الوقت مشغول دون رؤية حجوزات غيره.
+     */
+    public function confirmedTimesForPlaceDates(
+        string $placeType,
+        int $placeId,
+        array $dates,
+        int $excludeId = 0
+    ): array {
+        $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
+        if ($placeId <= 0 || $dates === []) {
+            return [];
+        }
+        $dates = array_slice($dates, 0, 16);
+        $holders = [];
+        foreach ($dates as $i => $date) {
+            $holders[] = ':d' . $i;
+        }
+        try {
+            $this->db->query("SELECT booking_date, start_time, end_time
+                FROM bookings
+                WHERE place_type = :pt AND place_id = :pid
+                  AND status = 'confirmed' AND id <> :exclude_id
+                  AND booking_date IN (" . implode(',', $holders) . ")
+                ORDER BY booking_date ASC, start_time ASC, end_time ASC LIMIT 500");
+            $this->db->bind(':pt', self::normalizePlaceType($placeType));
+            $this->db->bind(':pid', $placeId);
+            $this->db->bind(':exclude_id', $excludeId);
+            foreach ($dates as $i => $date) {
+                $this->db->bind(':d' . $i, $date);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Booking::confirmedTimesForPlaceDates] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
      * أماكن محجوزة بوقت معين دفعة وحدة (للبدائل بدون استعلام لكل مكان):
      * ['lab:1' => true, ...] للحجوزات المؤكدة المتداخلة.
      */

@@ -971,6 +971,137 @@ class BookingsController extends Controller
 
     // ---------- الصفحات ----------
 
+    private function availabilityJson(array $payload, int $status = 200): void
+    {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /**
+     * معلومات المكان وتوفره بعد اختياره مع التاريخ.
+     * الاستجابة لا تحمل أسماء الحاجزين أو عناوين حجوزاتهم، والمكان
+     * لا يظهر إلا إذا كان ضمن صلاحية الإنشاء ونطاق مواقع المستخدم.
+     * عند التعديل يُستثنى الحجز نفسه حتى لا يظهر وقته محجوزاً على صاحبه.
+     */
+    public function availability(): void
+    {
+        $placeValue = trim((string)($_GET['place'] ?? ''));
+        $type = '';
+        $placeId = 0;
+        if (preg_match('/^(lab|classroom|office):(\d+)$/', $placeValue, $m)) {
+            $type = $m[1];
+            $placeId = (int)$m[2];
+        }
+        $date = $this->validDate((string)($_GET['date'] ?? ''));
+        if ($type === '' || $placeId <= 0 || $date === '') {
+            $this->availabilityJson([
+                'ok' => false,
+                'message' => t('bookings_availability_invalid'),
+            ], 422);
+        }
+
+        $excludeId = max(0, (int)($_GET['exclude_id'] ?? 0));
+        $editing = null;
+        if ($excludeId > 0) {
+            $candidate = $this->bookingModel->getById($excludeId);
+            if (!$candidate || !$this->bookingVisible($candidate)
+                || !$this->canManage($candidate)) {
+                $this->availabilityJson([
+                    'ok' => false,
+                    'message' => t('bookings_not_found'),
+                ], 403);
+            }
+            $editing = $candidate;
+        }
+        if (!$this->canCreateType($type)) {
+            $this->availabilityJson([
+                'ok' => false,
+                'message' => t('bookings_no_permission'),
+            ], 403);
+        }
+        $place = $this->visiblePlace($type, $placeId);
+        if ($place === null) {
+            $this->availabilityJson([
+                'ok' => false,
+                'message' => t('bookings_err_place_scope'),
+            ], 403);
+        }
+
+        $weeks = 1;
+        if (!$editing && !empty($_GET['repeat_weekly'])) {
+            $weeks = max(2, min(16, (int)($_GET['repeat_weeks'] ?? 4)));
+        }
+        $dates = [];
+        for ($i = 0; $i < $weeks; $i++) {
+            $dates[] = date('Y-m-d', strtotime('+' . ($i * 7) . ' days', strtotime($date)));
+        }
+
+        $busyByDate = array_fill_keys($dates, []);
+        $rows = $this->bookingModel->confirmedTimesForPlaceDates(
+            $type, $placeId, $dates, $excludeId);
+        foreach ($rows as $row) {
+            $rowDate = substr((string)($row->booking_date ?? ''), 0, 10);
+            $start = substr((string)($row->start_time ?? ''), 0, 5);
+            $end = substr((string)($row->end_time ?? ''), 0, 5);
+            if (!isset($busyByDate[$rowDate])
+                || $this->validTime($start) === '' || $this->validTime($end) === ''
+                || $end <= $start) {
+                continue;
+            }
+            $busyByDate[$rowDate][] = ['start' => $start, 'end' => $end];
+        }
+        // دمج الفترات المتداخلة أو المتجاورة لعرض نظيف دون تكرار.
+        foreach ($busyByDate as $busyDate => $intervals) {
+            usort($intervals, fn($a, $b) => [$a['start'], $a['end']] <=> [$b['start'], $b['end']]);
+            $merged = [];
+            foreach ($intervals as $interval) {
+                $last = count($merged) - 1;
+                if ($last >= 0 && $interval['start'] <= $merged[$last]['end']) {
+                    if ($interval['end'] > $merged[$last]['end']) {
+                        $merged[$last]['end'] = $interval['end'];
+                    }
+                } else {
+                    $merged[] = $interval;
+                }
+            }
+            $busyByDate[$busyDate] = $merged;
+        }
+
+        $equipment = [];
+        foreach ((array)($place['equipment'] ?? []) as $key => $value) {
+            $label = trim($value === true ? (string)$key : (string)$value);
+            if ($label !== '') {
+                $equipment[$label] = true;
+            }
+        }
+        $typeLabel = t($type === 'lab'
+            ? 'bookings_type_lab'
+            : ($type === 'office' ? 'bookings_type_office' : 'bookings_type_classroom'));
+
+        $this->availabilityJson([
+            'ok' => true,
+            'place' => [
+                'value' => $type . ':' . $placeId,
+                'type' => $type,
+                'type_label' => $typeLabel,
+                'name' => (string)$place['name'],
+                'campus' => trim((string)($place['campus'] ?? '')),
+                'building' => trim((string)($place['building'] ?? '')),
+                'capacity' => max(0, (int)($place['capacity'] ?? 0)),
+                'readiness' => max(0, min(100, (int)($place['readiness'] ?? 0))),
+                'equipment' => array_slice(array_keys($equipment), 0, 12),
+                'open_tickets' => max(0, (int)($place['open_tickets'] ?? 0)),
+                'warning' => $this->placeHealthWarning($place),
+            ],
+            'dates' => $dates,
+            'busy' => $busyByDate,
+        ]);
+    }
+
     public function index()
     {
         $today = date('Y-m-d');
