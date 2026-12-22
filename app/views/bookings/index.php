@@ -7,6 +7,7 @@ $filters    = $data['filters'] ?? [];
 $places     = $data['places'] ?? ['lab' => [], 'classroom' => [], 'office' => []];
 $campuses   = $data['campuses'] ?? [];
 $editing    = $data['editing'] ?? null;
+$editingApproverOnly = !empty($data['editing_approver_only']);
 $canCreateLab       = !empty($data['can_create_lab']);
 $canCreateClassroom = !empty($data['can_create_classroom']);
 $canCreateOffice = !empty($data['can_create_office']);
@@ -182,7 +183,8 @@ $pickerAttrs = function (string $placeholder) use ($h): string {
         . ' data-picker-none="' . $h(t('bookings_place_search_none')) . '"'
         . ' data-picker-recent="' . $h(t('bookings_place_search_recent')) . '"'
         . ' data-picker-hint="' . $h(t('bookings_place_search_hint')) . '"'
-        . ' data-picker-required="' . $h(t('bookings_place_search_required')) . '"';
+        . ' data-picker-required="' . $h(t('bookings_place_search_required')) . '"'
+        . ' data-picker-mismatch="' . $h(t('bookings_place_search_mismatch')) . '"';
 };
 // أزرار نسخ الحجز وإضافته إلى التقويم لبطاقة واحدة
 $bookingExtraActions = function ($booking, string $btnClass = 'btn-sm') use ($h): string {
@@ -257,7 +259,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <dd><?= t('bookings_pending_hold') ?></dd>
           </div>
         <?php endif; ?>
-        <?php if (trim((string)($booking->approval_reason ?? '')) !== ''
+        <?php if (!empty($booking->can_see_private)
+            && trim((string)($booking->approval_reason ?? '')) !== ''
             && in_array((string)$booking->status, ['confirmed', 'rejected'], true)): ?>
           <div>
             <dt><i class="bi bi-clipboard-check" aria-hidden="true"></i> <?= t('bookings_status') ?></dt>
@@ -274,13 +277,15 @@ $bookingCard = function ($booking, bool $compact = false) use (
             </dd>
           </div>
         <?php endif; ?>
-        <?php if (trim((string)($booking->purpose ?? '')) !== ''): ?>
+        <?php if (!empty($booking->can_see_private)
+            && trim((string)($booking->purpose ?? '')) !== ''): ?>
           <div>
             <dt><i class="bi bi-bullseye" aria-hidden="true"></i> <?= t('bookings_purpose') ?></dt>
             <dd><?= $h($booking->purpose) ?></dd>
           </div>
         <?php endif; ?>
-        <?php if (trim((string)($booking->notes ?? '')) !== ''): ?>
+        <?php if (!empty($booking->can_see_private)
+            && trim((string)($booking->notes ?? '')) !== ''): ?>
           <div>
             <dt><i class="bi bi-sticky" aria-hidden="true"></i> <?= t('bookings_notes') ?></dt>
             <dd><?= $h($booking->notes) ?></dd>
@@ -516,10 +521,12 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <?php if (trim((string)$booking->building) !== ''): ?>· <?= $h($booking->building) ?><?php endif; ?>
               · <?= t('bookings_booker') ?>: <?= $h($booking->booked_by_name) ?>
             </div>
-            <?php if (trim((string)($booking->purpose ?? '')) !== ''): ?>
+            <?php if (!empty($booking->can_see_private)
+                && trim((string)($booking->purpose ?? '')) !== ''): ?>
               <div class="small mt-1"><span class="fw-bold"><?= t('bookings_purpose') ?>:</span> <?= $h($booking->purpose) ?></div>
             <?php endif; ?>
-            <?php if (trim((string)($booking->notes ?? '')) !== ''): ?>
+            <?php if (!empty($booking->can_see_private)
+                && trim((string)($booking->notes ?? '')) !== ''): ?>
               <div class="small mt-1"><span class="fw-bold"><?= t('bookings_notes') ?>:</span> <?= $h($booking->notes) ?></div>
             <?php endif; ?>
             <?php if (!empty($item['tickets'])): ?>
@@ -867,18 +874,20 @@ $bookingCard = function ($booking, bool $compact = false) use (
           <div class="col-6 col-md-3">
             <label class="form-label fw-bold" for="bk-status"><?= t('bookings_status') ?></label>
             <select class="form-select form-select-lg" id="bk-status" name="status">
-              <?php if ($formStatus === 'pending'): ?>
+              <?php if ($formStatus === 'pending' || $editingApproverOnly): ?>
                 <option value="pending" selected><?= t('bookings_status_pending') ?></option>
               <?php endif; ?>
-              <?php if ($formStatus === 'rejected'): ?>
-                <option value="rejected" selected><?= t('bookings_status_rejected') ?></option>
+              <?php if (!$editingApproverOnly): ?>
+                <?php if ($formStatus === 'rejected'): ?>
+                  <option value="rejected" selected><?= t('bookings_status_rejected') ?></option>
+                <?php endif; ?>
+                <option value="confirmed" <?= $formStatus === 'confirmed' ? 'selected' : '' ?>>
+                  <?= t('bookings_status_confirmed') ?>
+                </option>
+                <option value="cancelled" <?= $formStatus === 'cancelled' ? 'selected' : '' ?>>
+                  <?= t('bookings_status_cancelled') ?>
+                </option>
               <?php endif; ?>
-              <option value="confirmed" <?= $formStatus === 'confirmed' ? 'selected' : '' ?>>
-                <?= t('bookings_status_confirmed') ?>
-              </option>
-              <option value="cancelled" <?= $formStatus === 'cancelled' ? 'selected' : '' ?>>
-                <?= t('bookings_status_cancelled') ?>
-              </option>
             </select>
           </div>
           <div class="col-12 col-md-9 d-flex align-items-end gap-2">
@@ -1714,27 +1723,27 @@ $bookingCard = function ($booking, bool $compact = false) use (
       select.form.addEventListener('reset', function () {
         window.setTimeout(function () { closeList(true); syncInput(); }, 0);
       });
-      if (!wasRequired) {
-        // نص بحث لم يُختر منه مكان لا يُبقي اختياراً سابقاً صامتاً
-        select.form.addEventListener('submit', function () {
-          var item = selectedItem();
-          if (item && normalize(input.value) !== item.nameNorm) {
-            select.value = '';
-          }
-        }, true);
-      }
-      if (wasRequired) {
-        select.form.addEventListener('submit', function (event) {
-          if (!select.value) {
-            event.preventDefault();
-            event.stopPropagation();
-            input.setCustomValidity(select.dataset.pickerRequired || '');
-            input.focus();
-            openList();
-            if (input.reportValidity) input.reportValidity();
-          }
-        }, true);
-      }
+      // نص بحث لا يطابق المكان المختار لا يحجز مكاناً مخفياً
+      // مختلفاً عما هو مكتوب: في الفلاتر يُمسح الاختيار، وفي
+      // نموذج الحجز الإلزامي يُمنع الإرسال برسالة واضحة
+      select.form.addEventListener('submit', function (event) {
+        var item = selectedItem();
+        var mismatch = !!item && normalize(input.value) !== item.nameNorm;
+        if (!wasRequired) {
+          if (mismatch) select.value = '';
+          return;
+        }
+        if (!select.value || mismatch) {
+          event.preventDefault();
+          event.stopPropagation();
+          input.setCustomValidity(mismatch
+            ? (select.dataset.pickerMismatch || '')
+            : (select.dataset.pickerRequired || ''));
+          input.focus();
+          openList();
+          if (input.reportValidity) input.reportValidity();
+        }
+      }, true);
     }
     syncInput();
   }
