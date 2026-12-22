@@ -3,6 +3,9 @@
 <?php
 $days = $data['days'] ?? [];
 $isWeekRange = !empty($data['is_week_range']);
+// الأيام الفارغة لا تظهر في الطباعة: أسبوع بلا حجوزات يعرض رسالة واحدة فقط.
+$nonEmptyDays = array_filter($days, fn($dayBookings) => !empty($dayBookings));
+$totalBookings = array_sum(array_map('count', $nonEmptyDays));
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $weekdayKeys = ['bookings_day_sun', 'bookings_day_mon', 'bookings_day_tue',
     'bookings_day_wed', 'bookings_day_thu', 'bookings_day_fri', 'bookings_day_sat'];
@@ -94,19 +97,16 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
     </div>
   </div>
 
-  <?php if (empty($days)): ?>
-    <div class="cardx p-4 text-center text-muted"><?= t('bookings_empty') ?></div>
+  <?php if ($totalBookings === 0): ?>
+    <div class="cardx p-4 text-center text-muted"><?= t('bookings_print_empty') ?></div>
   <?php elseif ($isWeekRange): ?>
-    <div class="booking-print-week">
-      <?php foreach ($days as $date => $dayBookings): ?>
+    <div class="booking-print-week" style="--print-days: <?= max(1, min(7, count($nonEmptyDays))) ?>">
+      <?php foreach ($nonEmptyDays as $date => $dayBookings): ?>
         <section class="booking-print-day">
           <h2 class="booking-print-day__head">
             <?= $h($dayName((string)$date)) ?>
             <span dir="ltr"><?= $h($date) ?></span>
           </h2>
-          <?php if (empty($dayBookings)): ?>
-            <div class="small text-muted"><?= t('bookings_day_empty') ?></div>
-          <?php endif; ?>
           <?php foreach ($dayBookings as $booking): ?>
             <?= $bookingLine($booking) ?>
           <?php endforeach; ?>
@@ -114,7 +114,7 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
       <?php endforeach; ?>
     </div>
   <?php else: ?>
-    <?php foreach ($days as $date => $dayBookings): ?>
+    <?php foreach ($nonEmptyDays as $date => $dayBookings): ?>
       <section class="booking-print-day booking-print-day--grouped">
         <h2 class="booking-print-day__head">
           <?= $h($dayName((string)$date)) ?>

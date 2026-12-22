@@ -5618,7 +5618,7 @@ body.print-landscape {
 
 /* طباعة جدول الحجوزات A4 عرضي */
 .booking-print-week {
-  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(var(--print-days, 7), minmax(0, 1fr));
   gap: 10px; align-items: start;
 }
 .booking-print-day {
@@ -5654,7 +5654,7 @@ body.print-landscape {
   .booking-print-week, .booking-print-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media print {
-  .booking-print-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+  .booking-print-week { grid-template-columns: repeat(var(--print-days, 7), minmax(0, 1fr)); gap: 6px; }
   .booking-print-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .booking-print-day { break-inside: auto; box-shadow: none; padding: 7px; }
   .booking-print-day--grouped { break-inside: auto; }
