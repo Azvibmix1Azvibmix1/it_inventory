@@ -1513,10 +1513,10 @@ class DeviceSpec
                     'action_type' => 'update',
                     'item_id'     => 0,
                     'item_name'   => 'أنواع الأجهزة ومواصفاتها',
-                    'note'        => 'وحّدنا صيغ المواصفات: '
-                        . "أنواع تحدّثت {$counts['cards_updated']}، أنواع اندمجت {$counts['cards_merged']}، "
-                        . "مجموعات تحدّثت {$counts['groups_updated']}، مجموعات اندمجت {$counts['groups_merged']}، "
-                        . "أصول تحدّثت {$counts['assets_updated']}، روابط تغيّر توجيهها {$counts['links_repointed']}",
+                    'note'        => 'تم توحيد صيغ المواصفات: '
+                        . "أنواع تم تحديثها {$counts['cards_updated']}، أنواع تم دمجها {$counts['cards_merged']}، "
+                        . "مجموعات تم تحديثها {$counts['groups_updated']}، مجموعات تم دمجها {$counts['groups_merged']}، "
+                        . "أصول تم تحديثها {$counts['assets_updated']}، روابط تم تغيير توجيهها {$counts['links_repointed']}",
                     'after_data'  => $counts,
                 ]);
             }
@@ -2134,7 +2134,7 @@ class DeviceSpec
             'old'     => ['cls' => 'danger', 'icon' => 'bi-hourglass-split'],
             'unknown' => ['cls' => 'muted',  'icon' => 'bi-question-circle'],
         ][$info['tier']];
-        $fallback = ['modern' => 'حديث', 'mid' => 'متوسط', 'old' => 'قديم', 'unknown' => 'ما نعرف قوته'];
+        $fallback = ['modern' => 'حديث', 'mid' => 'متوسط', 'old' => 'قديم', 'unknown' => 'قوة غير معروفة'];
         $label = function_exists('t') ? t('specs_tier_' . $info['tier']) : $fallback[$info['tier']];
         $title = '';
         if ($info['score'] !== null) {

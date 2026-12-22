@@ -332,7 +332,7 @@ class AssetsController extends Controller
             $created  = $this->assetModel->getAssetById((int)$newId);
             $finalTag = $created->asset_tag ?? ($data['asset_tag'] ?? '');
 
-            $details = "انضاف جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
+            $details = "تمت إضافة جهاز | Tag={$finalTag} | Type={$data['type']} | LocationID={$locationId}";
             $this->logAssetAction((int)$newId, 'create', $details);
 
             redirect(url('assets/show', ['id' => '']) . (int)$newId);
@@ -681,7 +681,7 @@ class AssetsController extends Controller
         redirect(url('assets/index'));
         return;
       } else {
-        die('صار خطأ وحنا نعدّل الجهاز');
+        die('حدث خطأ أثناء تعديل الجهاز');
       }
     }
 
@@ -755,7 +755,7 @@ class AssetsController extends Controller
     if ($this->assetModel->delete($id)) {
       $tag     = (string)($asset->asset_tag ?? '');
       $type    = (string)($asset->type ?? '');
-      $details = "انحذف جهاز نهائياً | Tag: {$tag} | النوع: {$type}";
+      $details = "تم حذف جهاز نهائياً | Tag: {$tag} | النوع: {$type}";
       $this->logAssetAction((int)$id, 'delete', $details, $asset);
 
       flash('asset_msg', t('msg_asset_deleted'));
@@ -961,7 +961,7 @@ class AssetsController extends Controller
 
     if ($ok) {
       $empName = $this->getUserDisplayName($userId);
-      $details = "انسلّم الجهاز للموظف: {$empName} | AssetID={$assetId} | UserID={$userId}";
+      $details = "تم تسليم الجهاز إلى الموظف: {$empName} | AssetID={$assetId} | UserID={$userId}";
       $this->logAssetAction($assetId, 'assign', $details);
 
       flash('asset_msg', t('msg_asset_assigned'));
@@ -1038,7 +1038,7 @@ class AssetsController extends Controller
     ]);
 
     if ($ok) {
-      $details = "انخلت العهدة وانلغى تسليم الجهاز{$prevUser}";
+      $details = "تم إخلاء العهدة وإلغاء تسليم الجهاز{$prevUser}";
       $this->logAssetAction($assetId, 'unassign', $details, $oldAsset);
 
       flash('asset_msg', t('msg_asset_unassigned'));
@@ -2714,9 +2714,9 @@ class AssetsController extends Controller
   {
     $headers = $this->censusExportLib()
       ? CensusExcelExport::headers()
-      : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
-         'مزود الطاقة', 'النظام', 'الانترنت', 'العدد الاجهزة', 'نوع الشاشة',
-         'العدد الشاشات', 'التطوير', 'الويندوز', 'البرامج والتحديثات'];
+      : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'بطاقة الرسوميات', 'الذاكرة العشوائية', 'التخزين',
+         'مزود الطاقة', 'النظام', 'الإنترنت', 'عدد الأجهزة', 'نوع الشاشة',
+         'عدد الشاشات', 'التطوير', 'نظام ويندوز', 'البرامج والتحديثات'];
     $rows = [array_merge($headers, [t('specs_export_campuses')])];
     foreach (array_slice($sheets, 1) as $sheet) {
       foreach (array_slice((array)($sheet['rows'] ?? []), 1) as $row) {
@@ -3400,7 +3400,7 @@ class AssetsController extends Controller
     }
 
     if (empty($changes)) {
-      return "انحفظ التعديل بدون تغييرات واضحة";
+      return "تم حفظ التعديل دون تغييرات واضحة";
     }
     return implode(" | ", $changes);
   }

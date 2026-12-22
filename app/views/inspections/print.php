@@ -102,7 +102,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
 <body>
 
 <div class="toolbar no-print">
-  <a href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>">&#8592; رجوع للجولة</a>
+  <a href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>">&#8592; العودة إلى الجولة</a>
   <button type="button" onclick="window.print()">طباعة</button>
 </div>
 <div class="no-print" style="max-width:297mm;margin:0 auto;padding:0 6mm"><?= localQrWarningHtml($entryUrl) ?></div>
@@ -120,7 +120,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
     </div>
     <div class="meta">
       <div><strong>المرجع:</strong> <?= $h($reportRef) ?></div>
-      <div><strong>الحالة:</strong> <?= (string)$tour->status === 'completed' ? 'منتهية' : 'جارية' ?></div>
+      <div><strong>الحالة:</strong> <?= (string)$tour->status === 'completed' ? 'مكتملة' : 'قيد التنفيذ' ?></div>
     </div>
   </div>
 
@@ -142,13 +142,13 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   <div class="entry-qr">
     <div class="qr" data-qr-url="<?= $h($entryUrl) ?>"></div>
     <div>
-      <div class="entry-title">بعد ما تخلّص الجولة: امسح الباركود وادخل النتائج بالموقع</div>
-      <div>بيفتح لك نفس الجولة للإدخال السريع بعد تسجيل الدخول.</div>
+      <div class="entry-title">بعد إتمام الجولة: امسح رمز الاستجابة السريعة وأدخل النتائج في الموقع</div>
+      <div>سيُفتح لك رابط الجولة نفسها للإدخال السريع بعد تسجيل الدخول.</div>
     </div>
   </div>
 
   <?php if (empty($classroomGroups) && empty($labPlaces) && empty($warehousePlaces) && empty($officePlaces)): ?>
-    <p class="empty">ما فيه أماكن بهالجولة تقدر تشوفها.</p>
+    <p class="empty">لا توجد أماكن في هذه الجولة يمكنك عرضها.</p>
   <?php endif; ?>
 
   <?php foreach ($classroomGroups as $building => $places): ?>

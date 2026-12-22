@@ -195,8 +195,8 @@ class Report
             $statusCol ? "t.`{$statusCol}` AS status"   : "'-' AS status",
             $prioCol   ? "t.`{$prioCol}` AS priority"   : "'normal' AS priority",
             $dateCol   ? "t.`{$dateCol}` AS created_at" : "'' AS created_at",
-            ($locCol && $locNameCol)   ? "COALESCE(l.`{$locNameCol}`, 'مو محدد') AS location_name" : "'مو محدد' AS location_name",
-            ($userCol && $userNameCol) ? "COALESCE(u.`{$userNameCol}`, 'مو معروف') AS creator_name" : "'مو معروف' AS creator_name",
+            ($locCol && $locNameCol)   ? "COALESCE(l.`{$locNameCol}`, 'غير محدد') AS location_name" : "'غير محدد' AS location_name",
+            ($userCol && $userNameCol) ? "COALESCE(u.`{$userNameCol}`, 'غير معروف') AS creator_name" : "'غير معروف' AS creator_name",
             ($hasAssignee && $userNameCol) ? "au.`{$userNameCol}` AS assignee_name" : "NULL AS assignee_name",
         ];
         $select = array_merge($select, $ownerSelect);
@@ -453,9 +453,9 @@ class Report
                 'subject'  => $r->subject ?? '-',
                 // المكان الفعلي أولاً، وموقع البلاغ احتياطاً بس
                 'location' => $placesText !== '' ? $placesText
-                    : ($locationName !== '' ? $locationName : 'مو محدد'),
+                    : ($locationName !== '' ? $locationName : 'غير محدد'),
                 'places_text' => $placesText,
-                'creator'  => $r->creator_name ?? 'مو معروف',
+                'creator'  => $r->creator_name ?? 'غير معروف',
                 'assignee' => trim((string)($r->assignee_name ?? '')),
                 'assignee_id' => isset($r->assigned_to) ? (int)$r->assigned_to : 0,
                 'department' => $department,
@@ -581,10 +581,10 @@ class Report
         $canonical = class_exists('Ticket') ? Ticket::normalizeStatus($st) : null;
         $map = [
             'Open'        => 'مفتوحة',
-            'In Progress' => 'جاري الشغل عليها',
-            'Escalated'   => 'مصعّد لقسم ثاني',
-            'Resolved'    => 'انحلّت',
-            'Closed'      => 'مقفلة',
+            'In Progress' => 'قيد المعالجة',
+            'Escalated'   => 'مصعّد إلى قسم آخر',
+            'Resolved'    => 'تم الحل',
+            'Closed'      => 'مغلقة',
         ];
         if ($canonical !== null && isset($map[$canonical])) {
             return $map[$canonical];

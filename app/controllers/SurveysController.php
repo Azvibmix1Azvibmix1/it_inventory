@@ -103,7 +103,7 @@ class SurveysController extends Controller
                 'invalid' => !$survey,
                 'survey'  => $survey,
                 'token'   => $token,
-                'error'   => 'اختار تقييم من 1 إلى 5 نجوم.',
+                'error'   => 'يرجى اختيار تقييم من 1 إلى 5 نجوم.',
             ]);
             return;
         }
@@ -125,7 +125,7 @@ class SurveysController extends Controller
             'invalid' => false,
             'survey'  => $survey,
             'token'   => $token,
-            'error'   => 'ما قدرنا نحفظ التقييم، حاول مرة ثانية.',
+            'error'   => 'تعذّر حفظ التقييم، يرجى المحاولة مرة أخرى.',
         ]);
     }
 

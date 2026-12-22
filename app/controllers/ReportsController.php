@@ -1020,8 +1020,8 @@ class ReportsController extends Controller
                 ? Ticket::normalizeStatus($statusRaw) : null;
             if ($statusRaw !== '' && !in_array($canonical, ['Resolved', 'Closed'], true)) {
                 $statusLabels = [
-                    'Open' => 'مفتوحة', 'In Progress' => 'جاري الشغل عليها',
-                    'Escalated' => 'مصعّد لقسم ثاني',
+                    'Open' => 'مفتوحة', 'In Progress' => 'قيد المعالجة',
+                    'Escalated' => 'مصعّد إلى قسم آخر',
                 ];
                 $line .= ' — الحالة: ' . ($statusLabels[$canonical] ?? $statusRaw);
             }
@@ -1198,7 +1198,7 @@ class ReportsController extends Controller
         if (function_exists('requireCan')) {
             requireCan('reports.create', 'reports/index', $backFilters);
         } elseif (!$this->canCreateOfficial()) {
-            flash('reports_msg', 'عذراً، ما عندك صلاحية إنشاء تقرير رسمي.', 'alert alert-danger');
+            flash('reports_msg', 'عذراً، ليست لديك صلاحية إنشاء تقرير رسمي.', 'alert alert-danger');
             redirect($backUrl);
             return;
         }
@@ -1212,7 +1212,7 @@ class ReportsController extends Controller
         if (count($selectedIds) > 500) {
             // التحديد كامل يرجع بالجلسة، ما يضيع ولا يطوّل الرابط (414)
             $_SESSION['reports_selected_ids_restore'] = $selectedIds;
-            flash('reports_msg', 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ قلّل التحديد وحاول مرة ثانية.', 'alert alert-danger');
+            flash('reports_msg', 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ يرجى تقليل التحديد والمحاولة مرة أخرى.', 'alert alert-danger');
             redirect($backUrl);
             return;
         }
@@ -1237,7 +1237,7 @@ class ReportsController extends Controller
             $reportData = $this->prepareReportData($filters, $locations);
             $rows = $reportData['rows'] ?? [];
             if (count($rows) > 500) {
-                flash('reports_msg', 'البلاغات المطابقة للفلاتر أكثر من 500، وهو الحد الأقصى للتقرير الرسمي الواحد؛ ضيّق الفلاتر وحاول مرة ثانية.', 'alert alert-danger');
+                flash('reports_msg', 'البلاغات المطابقة للفلاتر أكثر من 500، وهو الحد الأقصى للتقرير الرسمي الواحد؛ يرجى تضييق عوامل التصفية والمحاولة مرة أخرى.', 'alert alert-danger');
                 redirect($backUrl);
                 return;
             }
@@ -1256,7 +1256,7 @@ class ReportsController extends Controller
         }
 
         if ($ids === []) {
-            flash('reports_msg', 'ما فيه بلاغات محددة أو مطابقة للفلاتر عشان تتحول لتقرير رسمي.', 'alert alert-danger');
+            flash('reports_msg', 'لا توجد بلاغات محددة أو مطابقة لعوامل التصفية لتحويلها إلى تقرير رسمي.', 'alert alert-danger');
             redirect($backUrl);
             return;
         }
@@ -1681,7 +1681,7 @@ class ReportsController extends Controller
         // لقطته حتى لا تضيع الطباعة، ويقدر يلغي تحديده لحذفها.
         $postedTicketIds = $this->officialParseTicketIds($_POST['selected_ticket_ids'] ?? [], 10000);
         if (count($postedTicketIds) > 500) {
-            $this->officialSaveError($id, 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ قلّل التحديد وحاول مرة ثانية.');
+            $this->officialSaveError($id, 'الحد الأقصى 500 بلاغ للتقرير الرسمي الواحد؛ يرجى تقليل التحديد والمحاولة مرة أخرى.');
             return;
         }
         $freshTickets = [];
@@ -2065,7 +2065,7 @@ class ReportsController extends Controller
             $isUpdate ? 'update' : 'create',
             $reportId,
             $subject,
-            ($isUpdate ? 'تعدّل تقرير رسمي' : 'اننشئ تقرير رسمي')
+            ($isUpdate ? 'تم تعديل تقرير رسمي' : 'تم إنشاء تقرير رسمي')
                 . (!empty($selectedTickets) ? ' — بلاغات منجزة: ' . count($selectedTickets) : '')
         );
 
@@ -2112,7 +2112,7 @@ class ReportsController extends Controller
             }
         }
 
-        $this->officialLog('delete', $id, $subject, 'انحذف تقرير رسمي');
+        $this->officialLog('delete', $id, $subject, 'تم حذف تقرير رسمي');
         flash('official_msg', t('official_deleted'), 'alert alert-success');
         redirect(url('reports/official'));
     }
@@ -2149,7 +2149,7 @@ class ReportsController extends Controller
             'create',
             $newId,
             (string)($this->extractField($report, 'subject') ?? ''),
-            'اننسخ تقرير رسمي #' . $id
+            'تم نسخ تقرير رسمي #' . $id
         );
         flash('official_msg', t('official_duplicated'), 'alert alert-success');
         redirect(url('reports/official_form', ['id' => $newId]));

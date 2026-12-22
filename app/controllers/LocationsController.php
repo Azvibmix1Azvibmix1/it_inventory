@@ -214,7 +214,7 @@ class LocationsController extends Controller
       return;
     }
 
-    die('صار خطأ بقاعدة البيانات وحنا نضيف الموقع، حاول مرة ثانية');
+    die('حدث خطأ في قاعدة البيانات أثناء إضافة الموقع، يرجى المحاولة مرة أخرى');
   }
 
   public function edit($id = null)
@@ -497,7 +497,7 @@ class LocationsController extends Controller
               'item_name'   => (string)$place->name,
               'note'        => 'حذف ' . Classroom::placeTypeLabel((string)$place->place_type)
                 . ' وعناصره وفك روابطه من صفحة المواقع'
-                . (!empty($result['location_deleted']) ? ' — وانحذف موقعه معه' : ' — وبقّينا موقعه لأنه مربوط بأشياء ثانية'),
+                . (!empty($result['location_deleted']) ? ' — وتم حذف موقعه معه' : ' — وتم الإبقاء على موقعه لارتباطه بعناصر أخرى'),
             ]);
           }
           flash('location_msg', t(!empty($result['location_deleted'])
@@ -524,7 +524,7 @@ class LocationsController extends Controller
           'action_type' => 'delete',
           'item_id'     => $id,
           'item_name'   => 'موقع: ' . ($loc->name_ar ?? "#{$id}"),
-          'note'        => 'انحذف الموقع من النظام',
+          'note'        => 'تم حذف الموقع من النظام',
         ]);
       }
       flash('location_msg', t('msg_location_deleted'));

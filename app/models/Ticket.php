@@ -56,7 +56,7 @@ class Ticket
             'escalated' => 'Escalated',
             'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
             'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
-            'مصعّد لقسم ثاني' => 'Escalated',
+            'مصعّد لقسم ثاني' => 'Escalated', 'مصعّد إلى قسم آخر' => 'Escalated',
         ];
         return $map[$key] ?? null;
     }
@@ -71,7 +71,7 @@ class Ticket
                 'جاري الشغل عليه (in progress)'],
             'Resolved' => ['Resolved', 'resolved', 'تم الحل', 'انحل', 'انحلّت', 'انحلت', 'محلول', 'محلولة', 'انحل (resolved)'],
             'Closed' => ['Closed', 'closed', 'مغلق', 'مغلقة', 'مقفل', 'مقفلة', 'مقفل (closed)'],
-            'Escalated' => ['Escalated', 'escalated', 'مصعّد', 'مصعد', 'مصعّدة', 'مصعدة', 'مصعّد لقسم ثاني'],
+            'Escalated' => ['Escalated', 'escalated', 'مصعّد', 'مصعد', 'مصعّدة', 'مصعدة', 'مصعّد لقسم ثاني', 'مصعّد إلى قسم آخر'],
         ];
         return $variants[$canonical] ?? [$canonical];
     }
@@ -2304,7 +2304,7 @@ class Ticket
                             'manager' => (string)($t->manager_name ?? ''),
                             'assignee' => (string)($t->assignee_name ?? ''),
                         ])
-                        : 'تصعّد البلاغ للمدير المباشر بسبب التأخر.';
+                        : 'تم تصعيد البلاغ إلى المدير المباشر بسبب التأخر.';
                     $internalCol = self::$hasUpdateInternalColumn ? ', is_internal' : '';
                     $internalVal = self::$hasUpdateInternalColumn ? ', 1' : '';
                     $this->db->query("INSERT INTO ticket_updates

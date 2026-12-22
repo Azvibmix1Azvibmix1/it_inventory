@@ -84,7 +84,7 @@ $priorityLabels = [
     <?php
       $cappedText = t('tickets_print_list_capped', ['shown' => $shown, 'total' => $total]);
       if (strpos($cappedText, 'tickets_print_list_capped') === 0) {
-          $cappedText = 'نعرض أول ' . $shown . ' بلاغ من ' . $total . ' حتى ما تثقل الطباعة. ضيّق الفلاتر لو تبغى الباقي.';
+          $cappedText = 'يُعرض أول ' . $shown . ' بلاغ من أصل ' . $total . ' بلاغًا تجنبًا لإثقال الطباعة. يُرجى تضييق عوامل التصفية لعرض البقية.';
       }
     ?>
     <div class="capped"><?= h($cappedText) ?></div>

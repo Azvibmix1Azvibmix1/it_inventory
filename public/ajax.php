@@ -11,12 +11,12 @@ require_once dirname(__DIR__) . '/app/helpers/department_scope_helper.php';
 
 if (!isLoggedIn()) {
     http_response_code(401);
-    echo "<div class='list-group-item text-danger'>سجّل دخولك أول</div>";
+    echo "<div class='list-group-item text-danger'>يرجى تسجيل الدخول أولاً</div>";
     exit;
 }
 if (!function_exists('can') || !can('assets.view')) {
     http_response_code(403);
-    echo "<div class='list-group-item text-danger'>ما عندك صلاحية تشوف الأصول</div>";
+    echo "<div class='list-group-item text-danger'>ليست لديك صلاحية لعرض الأصول</div>";
     exit;
 }
 
@@ -26,7 +26,7 @@ $postToken    = (string)($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST'
     || $sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
     http_response_code(403);
-    echo "<div class='list-group-item text-danger'>الطلب مو صالح، حدّث الصفحة وحاول مرة ثانية</div>";
+    echo "<div class='list-group-item text-danger'>الطلب غير صالح، يرجى تحديث الصفحة والمحاولة مرة أخرى</div>";
     exit;
 }
 
@@ -36,7 +36,7 @@ if (function_exists('rateLimitHit')) {
     if (!$rateResult['allowed']) {
         http_response_code(429);
         header('Retry-After: ' . max(1, (int)$rateResult['retry_after']));
-        echo "<div class='list-group-item text-muted'>طلبات بحث كثيرة، انتظر شوي وحاول مرة ثانية</div>";
+        echo "<div class='list-group-item text-muted'>طلبات بحث كثيرة، يرجى الانتظار قليلاً والمحاولة مرة أخرى</div>";
         exit;
     }
 }
@@ -92,6 +92,6 @@ if (isset($_POST['query'])) {
             echo "</a>";
         }
     } else {
-        echo "<div class='list-group-item text-muted'>ما فيه نتائج...</div>";
+        echo "<div class='list-group-item text-muted'>لا توجد نتائج...</div>";
     }
 }

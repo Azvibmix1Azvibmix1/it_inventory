@@ -2155,26 +2155,26 @@ class BookingMaintenance
                     . '</span></li>';
             }
             $intro = match ($kind) {
-                'cancelled' => 'انلغى حجزك اللي تحت، فالمكان صار متاح لغيرك بنفس الوقت.',
-                'moved' => 'اننقل حجزك لمكان/وقت ثاني، وهذي تفاصيله الجديدة:',
-                'updated' => 'انعدّل حجزك اللي تحت، وهذي تفاصيله بعد التعديل:',
-                default => 'انفتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
-                    . ' على مكان حجزك، فممكن ما يكون جاهز بوقت حجزك. '
-                    . 'افتح حجوزاتك وبتلقى بدائل بنفس الوقت تقدر تنقل حجزك لها بضغطة وحدة، أو تلغي الحجز.',
+                'cancelled' => 'تم إلغاء حجزك الموضح أدناه، وأصبح المكان متاحاً لغيرك في الوقت نفسه.',
+                'moved' => 'تم نقل حجزك إلى مكان/وقت آخر، وفيما يلي تفاصيله الجديدة:',
+                'updated' => 'تم تعديل حجزك الموضح أدناه، وفيما يلي تفاصيله بعد التعديل:',
+                default => 'تم فتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
+                    . ' على مكان حجزك، فقد لا يكون جاهزاً وقت حجزك. '
+                    . 'يمكنك فتح حجوزاتك لعرض بدائل في الوقت نفسه ونقل حجزك إليها بنقرة واحدة، أو إلغاء الحجز.',
             };
             $subject = match ($kind) {
-                'cancelled' => 'انلغى حجزك — رَفد',
-                'moved' => 'اننقل حجزك — رَفد',
+                'cancelled' => 'تم إلغاء حجزك — رَفد',
+                'moved' => 'تم نقل حجزك — رَفد',
                 'updated' => 'تعديل على حجزك — رَفد',
                 default => 'تنبيه صيانة على مكان حجزك — رَفد',
             };
             $name = $contact['name'] !== ''
-                ? 'حياك ' . htmlspecialchars($contact['name'], ENT_QUOTES, 'UTF-8') . '،' : 'حياك،';
+                ? 'مرحباً بك ' . htmlspecialchars($contact['name'], ENT_QUOTES, 'UTF-8') . '،' : 'مرحباً بك،';
             $html = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;'>"
                 . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
                 . '<ul>' . $lines . '</ul>'
                 . ($link !== '' ? "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8')
-                    . "'>افتح حجوزاتي وشوف البدائل</a></p>" : '')
+                    . "'>عرض حجوزاتي والبدائل المتاحة</a></p>" : '')
                 . '</div>';
             try {
                 $result = send_html_email($contact['email'], $subject, $html);

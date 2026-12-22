@@ -1192,7 +1192,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var box = document.createElement('div');
   box.setAttribute('role', 'alert');
   box.style.cssText = 'margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif';
-  box.innerHTML = '<strong>المحتوى ما وصل كامل</strong><br>حدّث الصفحة، وإذا استمرت المشكلة كلّم مسؤول النظام.'
+  box.innerHTML = '<strong>لم يصل المحتوى كاملًا</strong><br>يُرجى تحديث الصفحة، وإذا استمرت المشكلة فتواصل مع مسؤول النظام.'
     + '<br><button type="button" style="margin-top:10px;padding:6px 14px;border-radius:8px;border:1px solid #842029;background:#fff;color:#842029;cursor:pointer" onclick="location.reload()">تحديث الصفحة</button>';
   main.appendChild(box);
 });

@@ -518,13 +518,13 @@ if (!function_exists('localQrWarningHtml')) {
 
         $title = function_exists('t') ? t('qr_local_warning_title') : '';
         if ($title === '' || $title === 'qr_local_warning_title') {
-            $title = 'انتبه: هالـ QR رابطه محلي';
+            $title = 'تنبيه: رابط رمز QR هذا محلي';
         }
         $body = function_exists('t') ? t('qr_local_warning_body', ['host' => $host]) : '';
         if ($body === '' || $body === 'qr_local_warning_body') {
-            $body = 'الرابط اللي داخل الباركود على عنوان محلي أو داخلي ({host})، '
-                . 'فما بيفتح من جوال برّا هالجهاز أو الشبكة. لا تطبع أو تلصق هالنسخة؛ '
-                . 'افتح الموقع من الاستضافة واطبع الـ QR من هناك.';
+            $body = 'يشير الرابط الموجود داخل الباركود إلى عنوان محلي أو داخلي ({host})، '
+                . 'فلن يفتح من هاتف خارج هذا الجهاز أو الشبكة. لا تطبع هذه النسخة أو تلصقها؛ '
+                . 'افتح الموقع من الاستضافة واطبع رمز QR من هناك.';
             $body = str_replace('{host}', $host, $body);
         }
 

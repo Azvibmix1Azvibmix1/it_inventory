@@ -208,7 +208,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           'followup' => $followupF ? '1' : '', 'urgent' => $urgentF, 'source' => $sourceF,
         ], fn($v) => $v !== '' && $v !== '0');
         $printListLabel = t('tickets_print_list');
-        if ($printListLabel === 'tickets_print_list') $printListLabel = 'اطبع كل البلاغات';
+        if ($printListLabel === 'tickets_print_list') $printListLabel = 'طباعة جميع البلاغات';
       ?>
       <?php if ($canExportTickets): ?>
       <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"

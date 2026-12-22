@@ -71,7 +71,7 @@ register_shutdown_function(static function (): void {
       . ' in ' . (string)$err['file'] . ':' . (int)$err['line'], ENT_QUOTES, 'UTF-8') . '</small>';
   }
   echo '<div style="margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif">'
-    . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.' . $detail
+    . '<strong>حدث خطأ غير متوقع</strong><br>يرجى المحاولة مرة أخرى أو التواصل مع مسؤول النظام.' . $detail
     . '</div>';
   @flush();
 });
@@ -84,7 +84,7 @@ set_exception_handler(static function (Throwable $e): void {
   foreach (headers_list() as $header) {
     if (stripos($header, 'Content-Type:') === 0
         && stripos($header, 'text/html') === false) {
-      echo json_encode(['ok' => false, 'message' => 'صار خطأ مو متوقع'], JSON_UNESCAPED_UNICODE);
+      echo json_encode(['ok' => false, 'message' => 'حدث خطأ غير متوقع'], JSON_UNESCAPED_UNICODE);
       return;
     }
     if (stripos($header, 'Content-Disposition:') === 0) {
@@ -103,7 +103,7 @@ set_exception_handler(static function (Throwable $e): void {
       . ' in ' . $e->getFile() . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8') . '</small>';
   }
   echo '<div style="margin:20px;padding:16px;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:12px;font-family:sans-serif">'
-    . '<strong>صار خطأ مو متوقع</strong><br>حاول مرة ثانية أو كلّم مسؤول النظام.' . $detail
+    . '<strong>حدث خطأ غير متوقع</strong><br>يرجى المحاولة مرة أخرى أو التواصل مع مسؤول النظام.' . $detail
     . '</div>';
   @flush();
 });
@@ -214,12 +214,12 @@ if (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator'])) {
       header('Content-Type: application/json; charset=utf-8', true, 403);
       echo json_encode([
         'ok'      => false,
-        'message' => 'وضع المعاينة للقراءة بس: ما تقدر تنفّذ تعديلات وأنت تعاين حساب موظف.',
+        'message' => 'وضع المعاينة للقراءة فقط: لا يمكن تنفيذ تعديلات أثناء معاينة حساب موظف.',
       ], JSON_UNESCAPED_UNICODE);
       exit;
     }
 
-    flash('app_msg', 'وضع المعاينة للقراءة بس: ما تقدر تضيف أو تعدّل أو تحذف بيانات وأنت تعاين حساب موظف. خلّص المعاينة أول.', 'alert alert-warning');
+    flash('app_msg', 'وضع المعاينة للقراءة فقط: لا يمكن إضافة بيانات أو تعديلها أو حذفها أثناء معاينة حساب موظف. يرجى إنهاء المعاينة أولاً.', 'alert alert-warning');
     $back = !empty($_SERVER['HTTP_REFERER']) ? (string)$_SERVER['HTTP_REFERER'] : url('dashboard/index');
     redirect($back);
     exit;
@@ -311,7 +311,7 @@ try {
         } else {
           session_start();
         }
-        flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تسجّل خروجك من نفسه بسبب الخمول.', 'alert alert-warning');
+        flash('auth_error', function_exists('t') ? t('msg_session_idle_logout') : 'تم تسجيل خروجك تلقائياً بسبب الخمول.', 'alert alert-warning');
         redirect(url('login'));
         exit;
       }
@@ -429,7 +429,7 @@ function render_not_found(string $routeKey): void {
     || preg_match('#^(api|search|notifications|session)/#', $routeKey);
   $title = function_exists('t') ? t('error_404_title') : 'error_404_title';
   if ($title === 'error_404_title') {
-    $title = 'الصفحة مو موجودة';
+    $title = 'الصفحة غير موجودة';
   }
   if ($isAjax) {
     header('Content-Type: application/json; charset=utf-8', true, 404);
@@ -448,7 +448,7 @@ function render_not_found(string $routeKey): void {
     . '</title><body style="font-family:sans-serif;text-align:center;padding:60px 20px;">'
     . '<h1>404</h1><p>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</p>'
     . '<p><a href="' . htmlspecialchars(function_exists('url') ? url('dashboard/index') : '/', ENT_QUOTES, 'UTF-8') . '">'
-    . htmlspecialchars(function_exists('t') ? t('nav.back_dashboard') : 'رجوع للوحة المتابعة', ENT_QUOTES, 'UTF-8')
+    . htmlspecialchars(function_exists('t') ? t('nav.back_dashboard') : 'العودة إلى لوحة المتابعة', ENT_QUOTES, 'UTF-8')
     . '</a></p></body></html>';
 }
 
@@ -798,7 +798,7 @@ if (($routeKey === 'licenses' || str_starts_with($routeKey, 'licenses/'))
   $disabledFeatureModule = 'archive';
 }
 if ($disabledFeatureModule !== null) {
-  flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذي الميزة موقفة الحين.', 'alert alert-warning');
+  flash('access_denied', function_exists('t') ? t('msg_feature_disabled') : 'هذه الميزة موقوفة حالياً.', 'alert alert-warning');
   redirect(url('dashboard/index'));
   exit;
 }
@@ -831,7 +831,7 @@ if (function_exists('rateLimitHit')) {
       $retryAfter = max(1, (int)$rateResult['retry_after']);
       $rateMessage = function_exists('t')
         ? t('msg_rate_limited', ['minutes' => rateLimitRetryMinutes($retryAfter)])
-        : 'طلبات كثيرة بوقت قصير، حاول بعد شوي.';
+        : 'طلبات كثيرة في وقت قصير، يرجى المحاولة بعد قليل.';
       header('Retry-After: ' . $retryAfter);
       if ($routeKey === 'search/global') {
         header('Content-Type: application/json; charset=utf-8', true, 429);
@@ -917,7 +917,7 @@ try {
       $c,
       'print_list',
       'assets/index',
-      'ميزة الطباعة مو موجودة داخل AssetsController (print_list).'
+      'ميزة الطباعة غير موجودة في AssetsController (print_list).'
     );
     exit;
   }
@@ -928,7 +928,7 @@ try {
       $c,
       'print_labels',
       'assets/index',
-      'ميزة الملصقات مو موجودة داخل AssetsController (print_labels).'
+      'ميزة الملصقات غير موجودة في AssetsController (print_labels).'
     );
     exit;
   }
@@ -1014,8 +1014,8 @@ try {
     . ' in ' . $e->getFile() . ':' . $e->getLine());
   // Friendly error message (and keep debug info if in dev)
   if (defined('APP_ENV') && constant('APP_ENV') === 'production') {
-    echo "<h3>صار خطأ مو متوقع</h3>";
-    echo "<p>حاول مرة ثانية أو كلّم مسؤول النظام.</p>";
+    echo "<h3>حدث خطأ غير متوقع</h3>";
+    echo "<p>يرجى المحاولة مرة أخرى أو التواصل مع مسؤول النظام.</p>";
   } else {
     echo "<h3>Router Error</h3>";
     echo "<pre>" . htmlspecialchars($e->getMessage()) . "</pre>";

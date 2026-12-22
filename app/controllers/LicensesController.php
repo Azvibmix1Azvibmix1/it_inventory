@@ -124,7 +124,7 @@ class LicensesController extends Controller
                         'action_type' => 'create',
                         'item_id'     => $newId,
                         'item_name'   => 'ترخيص: ' . $data['name'],
-                        'note'        => "انضاف ترخيص برنامج بعدد ({$data['total_seats']}) مقعد" . ($data['expiry_date'] ? " — ينتهي {$data['expiry_date']}" : ''),
+                        'note'        => "تمت إضافة ترخيص برنامج بعدد ({$data['total_seats']}) مقعد" . ($data['expiry_date'] ? " — ينتهي {$data['expiry_date']}" : ''),
                     ]);
                 }
                 flash('license_msg', t('msg_license_added'));
@@ -183,7 +183,7 @@ class LicensesController extends Controller
                         'action_type' => 'update',
                         'item_id'     => $id,
                         'item_name'   => 'ترخيص: ' . $data['name'],
-                        'note'        => "تحدّثت بيانات الترخيص (المقاعد: {$data['total_seats']})",
+                        'note'        => "تم تحديث بيانات الترخيص (المقاعد: {$data['total_seats']})",
                     ]);
                 }
                 flash('license_msg', t('msg_license_updated'));
@@ -269,7 +269,7 @@ class LicensesController extends Controller
                 'item_id'     => $licenseId,
                 'item_name'   => 'ترخيص: ' . ($lic->name ?? "#{$licenseId}"),
                 'location_id' => !empty($asset->location_id) ? (int)$asset->location_id : null,
-                'note'        => "تفعّل مقعد ترخيص على الجهاز [{$aTag}]",
+                'note'        => "تم تفعيل مقعد ترخيص على الجهاز [{$aTag}]",
             ]);
         }
 
@@ -330,7 +330,7 @@ class LicensesController extends Controller
                     'item_id'     => $licenseId,
                     'item_name'   => 'ترخيص: ' . ($lic->name ?? "#{$licenseId}"),
                     'location_id' => !empty($remAsset->location_id) ? (int)$remAsset->location_id : null,
-                    'note'        => "انفك ربط الترخيص من الجهاز [{$aTag}] ورجع المقعد",
+                    'note'        => "تم فك ربط الترخيص من الجهاز [{$aTag}] وعاد المقعد",
                 ]);
             }
             flash('license_msg', t('msg_license_unlinked'));
@@ -366,7 +366,7 @@ class LicensesController extends Controller
                     'action_type' => 'delete',
                     'item_id'     => $id,
                     'item_name'   => 'ترخيص: ' . ($lic->name ?? "#{$id}"),
-                    'note'        => 'انحذف ترخيص البرنامج وكل ارتباطاته',
+                    'note'        => 'تم حذف ترخيص البرنامج وجميع ارتباطاته',
                 ]);
             }
             flash('license_msg', t('msg_license_deleted'));

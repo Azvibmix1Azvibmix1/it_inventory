@@ -186,10 +186,10 @@ class NotificationCenter
                     'category' => 'قطع الغيار',
                     'level'    => $isOut ? 'danger' : 'warning',
                     'icon'     => $isOut ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill',
-                    'title'    => $isOut ? 'خلصت قطعة غيار: ' . $p->name : 'قطعة قرب تخلص: ' . $p->name,
+                    'title'    => $isOut ? 'نفدت قطعة غيار: ' . $p->name : 'قطعة أوشكت على النفاد: ' . $p->name,
                     'message'  => $isOut
                         ? "الكمية الحالية 0 (والحد الأدنى {$min})"
-                        : "المتوفر {$qty} بس (والحد الأدنى {$min})",
+                        : "المتوفر {$qty} فقط (والحد الأدنى {$min})",
                     'url'      => url('spareparts/index', ['status' => '']) . ($isOut ? 'out' : 'low'),
                 ];
             }
@@ -410,8 +410,8 @@ class NotificationCenter
                     'category' => 'بلاغات SLA',
                     'level'    => $exceeded ? 'danger' : 'warning',
                     'icon'     => 'bi-alarm-fill',
-                    'title'    => ($exceeded ? 'بلاغ تأخر عن وقته: #' : 'قرب يخلص وقت SLA: بلاغ #') . $t->id,
-                    'message'  => ($t->subj ?? '') . " — صار له {$elapsed} ساعة (والحد {$slaHours} ساعة)",
+                    'title'    => ($exceeded ? 'بلاغ تجاوز الوقت المستهدف: #' : 'أوشك وقت SLA على الانتهاء: بلاغ #') . $t->id,
+                    'message'  => ($t->subj ?? '') . " — مرّت {$elapsed} ساعة (والحد الأقصى {$slaHours} ساعة)",
                     'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
@@ -455,7 +455,7 @@ class NotificationCenter
                     'icon'     => 'bi-arrow-up-right-circle-fill',
                     'title'    => function_exists('t')
                         ? t('tickets_manager_escalated_alert_title', ['id' => (int)$t->id])
-                        : 'بلاغ متأخر تصعّد لك: #' . (int)$t->id,
+                        : 'بلاغ متأخر تم تصعيده إليك: #' . (int)$t->id,
                     'message'  => function_exists('t')
                         ? t('tickets_manager_escalated_alert_message', [
                             'subject' => (string)($t->subject ?? ''),
@@ -505,7 +505,7 @@ class NotificationCenter
                     'message'  => trim((string)($t->subject ?? '')) . ' — '
                         . (function_exists('t')
                             ? t('tickets_followup_alert_message', ['days' => $stale])
-                            : "ما تحدّث من {$stale} يوم"),
+                            : "لم يتم تحديثه منذ {$stale} يوم"),
                     'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
@@ -555,10 +555,10 @@ class NotificationCenter
                     'category' => 'ضمان الأجهزة',
                     'level'    => $isExpired ? 'danger' : 'warning',
                     'icon'     => 'bi-shield-exclamation',
-                    'title'    => ($isExpired ? 'ضمان منتهي: ' : 'ضمان قرب ينتهي: ') . $name . $tag,
+                    'title'    => ($isExpired ? 'ضمان منتهٍ: ' : 'ضمان أوشك على الانتهاء: ') . $name . $tag,
                     'message'  => $isExpired
                         ? "انتهى الضمان بتاريخ {$a->warranty_expiry}"
-                        : "باقي {$left} يوم (وينتهي {$a->warranty_expiry})",
+                        : "المتبقي {$left} يوم (وينتهي {$a->warranty_expiry})",
                     'url'      => url('assets/show', ['id' => '']) . (int)$a->id,
                 ];
             }
@@ -596,12 +596,12 @@ class NotificationCenter
                 ], fn($v) => $v !== '')));
                 $out[] = [
                     'key'      => 'booking_maint_' . (int)$b->id . '_' . (int)($b->first_ticket_id ?? 0),
-                    'category' => function_exists('t') ? t('bookings_maint_category') : 'صيانة على مكان حجزك',
+                    'category' => function_exists('t') ? t('bookings_maint_category') : 'صيانة في مكان حجزك',
                     'level'    => 'warning',
                     'icon'     => 'bi-tools',
                     'title'    => function_exists('t')
                         ? t('bookings_maint_alert_title', ['place' => $place])
-                        : 'صيانة على مكان حجزك: ' . $place,
+                        : 'صيانة في مكان حجزك: ' . $place,
                     'message'  => function_exists('t')
                         ? t('bookings_maint_alert_message', [
                             'title' => (string)($b->title ?? ''),
@@ -725,26 +725,26 @@ class NotificationCenter
     public function sendEmailDigest(bool $forceManual = false): array
     {
         if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_center_off') : 'التنبيهات موقفة الحين من الإعدادات.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_center_off') : 'التنبيهات موقوفة حالياً من الإعدادات.')];
         }
         if (!$forceManual && ($this->settings['notify_email_enabled'] ?? '0') !== '1') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_off') : 'إرسال التنبيهات بالإيميل موقف الحين.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_off') : 'إرسال التنبيهات بالبريد الإلكتروني موقوف حالياً.')];
         }
 
         $to = trim((string)($this->settings['notify_email_to'] ?? ''));
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_invalid_setting') : 'دخّل إيميل صحيح بالإعدادات أول.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_invalid_setting') : 'يرجى إدخال بريد إلكتروني صحيح في الإعدادات أولاً.')];
         }
 
         // منع التكرار في نفس اليوم للإرسال التلقائي
         $today = date('Y-m-d');
         if (!$forceManual && ($this->settings['notify_email_last_sent'] ?? '') === $today) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_digest_already_sent') : 'ملخص اليوم انرسل من قبل.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_digest_already_sent') : 'تم إرسال ملخص اليوم سابقاً.')];
         }
 
         $alerts = $this->getActiveAlerts(true);
         if (empty($alerts)) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_no_alerts_to_send') : 'ما فيه تنبيهات شغالة الحين عشان نرسلها.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_no_alerts_to_send') : 'لا توجد تنبيهات مفعّلة حالياً لإرسالها.')];
         }
 
         $mailFile = defined('APPROOT') ? APPROOT . '/helpers/mail_helper.php' : '';
@@ -764,8 +764,8 @@ class NotificationCenter
 
         $subject = 'تنبيهات نظام الأصول والعهد — جامعة جدة (' . count($alerts) . ' تنبيه)';
         $body = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.7;'>
-            <h3>ملخص التنبيهات الشغالة الحين</h3>
-            <p>فيه الحين <strong>" . count($alerts) . "</strong> تنبيه يحتاج متابعة بالنظام:</p>
+            <h3>ملخص التنبيهات المفعّلة حالياً</h3>
+            <p>يوجد حالياً <strong>" . count($alerts) . "</strong> تنبيه يحتاج إلى متابعة في النظام:</p>
             <table style='border-collapse:collapse;width:100%;text-align:right;'>
               <thead>
                 <tr style='background:#f1f5f9;'>
@@ -789,9 +789,9 @@ class NotificationCenter
 
         if ($sent) {
             (new Setting())->setMany(['notify_email_last_sent' => $today]);
-            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_notif_digest_sent', ['count' => count($alerts), 'to' => $to]) : "انرسل ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to}، تمام.")];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_notif_digest_sent', ['count' => count($alerts), 'to' => $to]) : "تم إرسال ملخص التنبيهات (" . count($alerts) . " تنبيه) إلى {$to}.")];
         }
 
-        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_send_failed') : 'ما قدرنا نرسل الإيميل، تأكد من إعدادات SMTP في mail_helper.php.')];
+        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_notif_email_send_failed') : 'تعذّر إرسال البريد الإلكتروني، يرجى التحقق من إعدادات SMTP في mail_helper.php.')];
     }
 }

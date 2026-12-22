@@ -7,7 +7,7 @@ class ApiController extends Controller
 public function __construct()
   {
     if (!function_exists('isLoggedIn') || !isLoggedIn()) {
-      $this->json(['ok' => false, 'message' => 'مو مصرح - سجّل دخولك أول'], 401);
+      $this->json(['ok' => false, 'message' => 'غير مصرح به — يرجى تسجيل الدخول أولاً'], 401);
     }
 
     if (function_exists('syncSessionRole')) {
@@ -21,7 +21,7 @@ public function __construct()
         || can('locations.view') || can('import.create');
     }
     if (!$canUse) {
-      $this->json(['ok' => false, 'message' => 'مو مصرح'], 403);
+      $this->json(['ok' => false, 'message' => 'غير مصرح به'], 403);
     }
 
     $this->locationModel = $this->model('Location');
@@ -273,7 +273,7 @@ public function __construct()
   public function location_path(): void
   {
     $id = (int)($_GET['id'] ?? 0);
-    if ($id <= 0) $this->json(['ok' => false, 'message' => 'المعرّف مو صالح'], 400);
+    if ($id <= 0) $this->json(['ok' => false, 'message' => 'المعرّف غير صالح'], 400);
 
     $all = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
     if (!is_array($all)) $all = [];
@@ -290,11 +290,11 @@ public function __construct()
         : $rbacIds;
     }
     if (is_array($allowedIds) && !in_array($id, $allowedIds, true)) {
-      $this->json(['ok' => false, 'message' => 'مو مصرح'], 403);
+      $this->json(['ok' => false, 'message' => 'غير مصرح به'], 403);
     }
 
     $path = $this->buildPath($id, $byId);
-    if ($path === '') $this->json(['ok' => false, 'message' => 'الموقع مو موجود'], 404);
+    if ($path === '') $this->json(['ok' => false, 'message' => 'الموقع غير موجود'], 404);
 
     $this->json(['ok' => true, 'id' => $id, 'path' => $path]);
   }

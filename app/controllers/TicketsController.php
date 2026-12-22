@@ -656,7 +656,7 @@ class TicketsController extends Controller
         $escalateDeptByUpdateId = [];
         foreach ($actionRows as $action) {
             $note = trim((string)($action->note ?? ''));
-            if (preg_match('/^تصعيد البلاغ لقسم \(([^)]+)\)/u', $note, $m)) {
+            if (preg_match('/^تصعيد البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
                 $matched = $findUpdate($action, static fn($u) =>
                     mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
                 if ($matched !== null) {
@@ -739,11 +739,11 @@ class TicketsController extends Controller
             }
 
             if ($comment !== '') {
-                if (preg_match('/^خلص المكان:\s*(.+)$/u', $comment, $m)) {
+                if (preg_match('/^(?:خلص المكان|تم إنجاز المكان):\s*(.+)$/u', $comment, $m)) {
                     $add('bi-geo-alt-fill', t('tickets_activity_place_done', [
                         'actor' => $actor, 'place' => trim($m[1]),
                     ]), $date, $internal);
-                } elseif (preg_match('/^رجع المكان للي لسا ما خلص:\s*(.+)$/u', $comment, $m)) {
+                } elseif (preg_match('/^(?:رجع المكان للي لسا ما خلص|أُعيد المكان إلى قائمة غير المنجزة):\s*(.+)$/u', $comment, $m)) {
                     $add('bi-geo-alt', t('tickets_activity_place_pending', [
                         'actor' => $actor, 'place' => trim($m[1]),
                     ]), $date, $internal);
@@ -836,7 +836,7 @@ class TicketsController extends Controller
                 continue;
             }
 
-            if (preg_match('/^تصعيد البلاغ لقسم \(([^)]+)\)/u', $note, $m)) {
+            if (preg_match('/^تصعيد البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
                 $matched = $findUpdate($action, static fn($u) =>
                     mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
                 if ($matched === null) {
@@ -850,9 +850,9 @@ class TicketsController extends Controller
                 continue;
             }
 
-            if (preg_match('/^خلص المكان:\s*(.+)$/u', $note, $m)
-                || preg_match('/^رجع المكان للي لسا ما خلص:\s*(.+)$/u', $note, $m)) {
-                $placeDone = str_starts_with($note, 'خلص المكان');
+            if (preg_match('/^(?:خلص المكان|تم إنجاز المكان):\s*(.+)$/u', $note, $m)
+                || preg_match('/^(?:رجع المكان للي لسا ما خلص|أُعيد المكان إلى قائمة غير المنجزة):\s*(.+)$/u', $note, $m)) {
+                $placeDone = str_starts_with($note, 'خلص المكان') || str_starts_with($note, 'تم إنجاز المكان');
                 $matched = $findUpdate($action, static fn($u) =>
                     trim((string)($u->comment ?? '')) === $note);
                 if ($matched === null) {
@@ -1681,7 +1681,7 @@ class TicketsController extends Controller
                     }
                     exit;
                 }
-                die('صار خطأ بقاعدة البيانات وحنا نضيف البلاغ، حاول مرة ثانية');
+                die('حدث خطأ في قاعدة البيانات أثناء إضافة البلاغ، يرجى المحاولة مرة أخرى');
             }
 
             $data['assets'] = $this->getAssetsForCurrentUser();
@@ -2530,7 +2530,7 @@ class TicketsController extends Controller
                 'item_id'     => $ticketId,
                 'item_name'   => "تصعيد بلاغ #{$ticketId}: {$subj}",
                 'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                'note'        => 'تصعيد البلاغ لقسم (' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team) . ')' . ($comment !== '' ? " — {$comment}" : ''),
+                'note'        => 'تصعيد البلاغ إلى قسم (' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team) . ')' . ($comment !== '' ? " — {$comment}" : ''),
             ]);
         }
 
@@ -2715,7 +2715,7 @@ class TicketsController extends Controller
         }
 
         $placeLabel = (string)($place->label ?? ('#' . (int)($place->place_id ?? $placeId)));
-        $note = ($status === 'done' ? 'خلص المكان: ' : 'رجع المكان للي لسا ما خلص: ') . $placeLabel;
+        $note = ($status === 'done' ? 'تم إنجاز المكان: ' : 'أُعيد المكان إلى قائمة غير المنجزة: ') . $placeLabel;
         // التعليم انحفظ خلاص: فشل سجل النشاط ما يقلبه خطأ بالعرض
         try {
             if (method_exists($this->ticketModel, 'addUpdate')) {

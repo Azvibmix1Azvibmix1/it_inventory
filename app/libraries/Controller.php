@@ -45,7 +45,7 @@ class Controller {
 
         if (!isLoggedIn()) {
             if (function_exists('flash')) {
-                flash('auth_error', 'سجّل دخولك أول');
+                flash('auth_error', 'يرجى تسجيل الدخول أولاً');
             }
             if (function_exists('redirect')) {
                 redirect(url('login'));
@@ -69,7 +69,7 @@ class Controller {
 
         if ($userRole === null || !in_array($userRole, $roles, true)) {
             if (function_exists('flash')) {
-                flash('auth_error', 'ما عندك صلاحية تدخل هالصفحة');
+                flash('auth_error', 'ليست لديك صلاحية لدخول هذه الصفحة');
             }
             if (function_exists('redirect')) {
                 redirect(url('dashboard/index'));

@@ -579,7 +579,7 @@ class UsersController extends Controller
                     exit;
                 }
 
-                die('صار خطأ وحنا نتصل بقاعدة البيانات');
+                die('حدث خطأ أثناء الاتصال بقاعدة البيانات');
             }
 
             $this->view('users/add', $data);
@@ -1088,7 +1088,7 @@ class UsersController extends Controller
                     exit;
                 }
 
-                die('صار خطأ ما');
+                die('حدث خطأ');
             }
 
             $data['roles_list'] = $rolesList;
@@ -1387,7 +1387,7 @@ class UsersController extends Controller
             exit;
         }
 
-        die('صار خطأ وحنا نحدّث الحالة');
+        die('حدث خطأ أثناء تحديث الحالة');
     }
 
     // عرض طلبات التسجيل المعلقة

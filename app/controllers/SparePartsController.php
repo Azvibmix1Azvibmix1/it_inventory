@@ -1075,7 +1075,7 @@ class SparePartsController extends Controller
               'qty_before'    => 0,
               'qty_change'    => $initQty,
               'qty_after'     => $initQty,
-              'note'          => $data['description'] !== '' ? $data['description'] : 'انضافت قطعة غيار جديدة للمخزون',
+              'note'          => $data['description'] !== '' ? $data['description'] : 'تمت إضافة قطعة غيار جديدة إلى المخزون',
             ]);
           }
 
@@ -1083,7 +1083,7 @@ class SparePartsController extends Controller
           redirect(url('SpareParts/index'));
           return;
         }
-        die('صار خطأ بقاعدة البيانات');
+        die('حدث خطأ في قاعدة البيانات');
       }
 
       $this->view('spare_parts/add', $data);
@@ -1194,7 +1194,7 @@ class SparePartsController extends Controller
 
         // لو تغيّرت الكمية نسجلها في حركات القطعة + صفحة الإجراءات
         if ($diff !== 0 && method_exists($this->spareModel, 'addMovement')) {
-          $this->spareModel->addMovement($id, $data['location_id'], $diff, 'تعدّلت الكمية من صفحة التعديل', $createdBy);
+          $this->spareModel->addMovement($id, $data['location_id'], $diff, 'تم تعديل الكمية من صفحة التعديل', $createdBy);
         }
 
         if (class_exists('ActionLog')) {
@@ -1209,7 +1209,7 @@ class SparePartsController extends Controller
             'qty_before'    => $diff !== 0 ? $oldQty : null,
             'qty_change'    => $diff !== 0 ? $diff : null,
             'qty_after'     => $diff !== 0 ? $newQty : null,
-            'note'          => $diff !== 0 ? 'تعدّلت كمية القطعة من صفحة التعديل' : 'تعدّلت بيانات القطعة',
+            'note'          => $diff !== 0 ? 'تم تعديل كمية القطعة من صفحة التعديل' : 'تم تعديل بيانات القطعة',
           ]);
         }
 
@@ -1218,7 +1218,7 @@ class SparePartsController extends Controller
         return;
       }
 
-      die('صار خطأ بقاعدة البيانات');
+      die('حدث خطأ في قاعدة البيانات');
     }
 
     // GET
@@ -1305,7 +1305,7 @@ class SparePartsController extends Controller
           'qty_before'    => $pQty,
           'qty_change'    => -$pQty,
           'qty_after'     => 0,
-          'note'          => 'انحذفت قطعة الغيار من المخزون',
+          'note'          => 'تم حذف قطعة الغيار من المخزون',
         ]);
       }
 
@@ -1505,7 +1505,7 @@ class SparePartsController extends Controller
 
     if ($ok) {
       $createdBy = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-      $fromName  = $this->resolveLocationName($fromLocId) ?? 'مو محدد';
+      $fromName  = $this->resolveLocationName($fromLocId) ?? 'غير محدد';
       $toName    = $this->resolveLocationName($toLocationId) ?? "#{$toLocationId}";
       $curQty    = (int)($part->quantity ?? 0);
 
@@ -1593,7 +1593,7 @@ class SparePartsController extends Controller
         'location_id' => !empty($part->location_id) ? (int)$part->location_id : null,
         'note'        => $add
           ? 'ارتبطت القطعة بنوع جهاز متوافق #' . $specId
-          : 'انفك ربط القطعة عن نوع الجهاز #' . $specId,
+          : 'تم فك ربط القطعة عن نوع الجهاز #' . $specId,
       ]);
     }
     flash(
@@ -1867,7 +1867,7 @@ class SparePartsController extends Controller
         'item_name' => 'جرد مخزون قطع الغيار #' . $sessionId,
         'location_id' => $locationFilter > 0 ? $locationFilter : null,
         'location_name' => $locationFilter > 0 ? $this->resolveLocationName($locationFilter) : null,
-        'note' => 'انبدأ جرد فيه (' . count($scoped) . ') قطعة'
+        'note' => 'بدأ جرد يشمل (' . count($scoped) . ') قطعة'
           . ($note !== '' ? ' — ' . $note : ''),
       ]);
     }
@@ -2085,10 +2085,10 @@ class SparePartsController extends Controller
         'item_id' => $sessionId,
         'item_name' => 'جرد مخزون قطع الغيار #' . $sessionId,
         'location_id' => (int)($session->location_id ?? 0) > 0 ? (int)$session->location_id : null,
-        'note' => 'انتهى الجرد واتطبقت التسويات: مطابق (' . (int)($summary['matched'] ?? 0)
+        'note' => 'انتهى الجرد وتم تطبيق التسويات: مطابق (' . (int)($summary['matched'] ?? 0)
           . ')، ناقص (' . (int)($summary['short'] ?? 0)
           . ')، زائد (' . (int)($summary['over'] ?? 0)
-          . ')، ما انعد (' . (int)($summary['uncounted'] ?? 0) . ')',
+          . ')، لم يتم عدّ (' . (int)($summary['uncounted'] ?? 0) . ')',
       ]);
     }
     flash('part_message', t('parts_stocktake_finished', [

@@ -200,20 +200,20 @@ class License
     {
         $lic = $this->getById($licenseId);
         if (!$lic) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_not_found') : 'هالترخيص مو موجود')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_not_found') : 'هذا الترخيص غير موجود')];
         }
 
         $used  = (int)($lic->used_seats ?? 0);
         $total = (int)($lic->total_seats ?? 1);
         if ($used >= $total) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_seats_full', ['used' => $used, 'total' => $total]) : "مقاعد الترخيص كلها مستخدمة ({$used}/{$total})، فك مقعد من جهاز ثاني أول")];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_seats_full', ['used' => $used, 'total' => $total]) : "جميع مقاعد الترخيص مستخدمة ({$used}/{$total})، يرجى تحرير مقعد من جهاز آخر أولاً")];
         }
 
         $this->db->query("SELECT id FROM license_assignments WHERE license_id = :lid AND asset_id = :aid LIMIT 1");
         $this->db->bind(':lid', $licenseId);
         $this->db->bind(':aid', $assetId);
         if ($this->db->single()) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_device_already_linked') : 'هالجهاز مربوط بنفس الترخيص من قبل')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_device_already_linked') : 'هذا الجهاز مرتبط بالترخيص نفسه سابقاً')];
         }
 
         $this->db->query("INSERT INTO license_assignments (license_id, asset_id, assigned_by)
@@ -223,9 +223,9 @@ class License
         $this->db->bind(':uid', ($userId && $userId > 0) ? $userId : null);
 
         if ($this->db->execute()) {
-            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_license_linked') : 'انربط الترخيص بالجهاز، تمام')];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_license_linked') : 'تم ربط الترخيص بالجهاز')];
         }
-        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_link_failed') : 'ما قدرنا نربط الترخيص بالجهاز')];
+        return ['ok' => false, 'message' => (function_exists('t') ? t('msg_license_link_failed') : 'تعذّر ربط الترخيص بالجهاز')];
     }
 
     public function unassign(int $assignmentId)

@@ -224,7 +224,7 @@ class AuthController extends Controller
           'action_type' => 'update',
           'item_id'     => 0,
           'item_name'   => 'قفل محاولات الدخول',
-          'note'        => 'وقفنا محاولات الدخول مؤقتاً (' . $lockMinutes . ' دقيقة) لحساب/معرّف الدخول: ' . $emailKey . ' من العنوان: ' . $ip,
+          'note'        => 'تم إيقاف محاولات الدخول مؤقتاً (' . $lockMinutes . ' دقيقة) لحساب/معرّف الدخول: ' . $emailKey . ' من العنوان: ' . $ip,
         ]);
       }
     } catch (Throwable $e) {

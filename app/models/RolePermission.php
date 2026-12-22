@@ -741,7 +741,7 @@ class RolePermission
             $existing = $this->getRoleBySlug('lecturer');
             if (!$existing) {
                 $this->db->query("INSERT IGNORE INTO `roles` (slug, name_ar, description, scope_mode, is_system)
-                                  VALUES ('lecturer', 'محاضر / دكتور', 'يرفع ويتابع بلاغاته ويحجز المعامل والقاعات لنفسه بس', 'own', 1)");
+                                  VALUES ('lecturer', 'محاضر / دكتور', 'يرفع بلاغاته ويتابعها ويحجز المعامل والقاعات لنفسه فقط', 'own', 1)");
                 $this->db->execute();
                 $existing = $this->getRoleBySlug('lecturer');
             }
@@ -991,7 +991,7 @@ class RolePermission
             'import' => [
                 'label'   => 'الاستيراد الجماعي',
                 'icon'    => 'bi-file-earmark-spreadsheet',
-                'hint'    => 'استيراد الأصول من Excel؛ الحفظ ينشئ أصول وأنواع أجهزة',
+                'hint'    => 'استيراد الأصول من Excel؛ الحفظ ينشئ أصولاً وأنواع أجهزة',
                 'crud'    => ['view' => 'عرض', 'create' => 'رفع ومعاينة'],
                 'special' => ['commit' => 'حفظ الاستيراد'],
                 'danger'  => ['commit'],
@@ -1005,7 +1005,7 @@ class RolePermission
                 'danger'  => ['delete'],
             ],
             'users' => [
-                'label'   => 'الموظفين',
+                'label'   => 'الموظفون',
                 'icon'    => 'bi-people',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'تعطيل وتفعيل'],
                 'special' => ['requests' => 'طلبات التسجيل (قبول ورفض)'],
@@ -1098,9 +1098,9 @@ class RolePermission
             ['technician', 'فني دعم', 'معالجة البلاغات وصيانة الأصول المحددة له', 'own', 1],
             ['storekeeper', 'أمين مخزن', 'إدارة قطع الغيار وحركات الصرف والتوريد', 'all', 1],
             ['stock_auditor', 'مسؤول جرد', 'فتح جلسات الجرد بالمسح واعتمادها، بدون صلاحية حذف', 'all', 1],
-            ['auditor', 'مدقق', 'اطلاع بس على كل البيانات والتقارير وسجل الحركات', 'all', 1],
-            ['user', 'موظف مستفيد', 'يشوف عهدته الشخصية ويرفع ويتابع بلاغاته بس', 'own', 1],
-            ['lecturer', 'محاضر / دكتور', 'يرفع ويتابع بلاغاته ويحجز المعامل والقاعات لنفسه بس', 'own', 1],
+            ['auditor', 'مدقق', 'اطلاع فقط على جميع البيانات والتقارير وسجل الحركات', 'all', 1],
+            ['user', 'موظف مستفيد', 'يعرض عهدته الشخصية ويرفع بلاغاته ويتابعها فقط', 'own', 1],
+            ['lecturer', 'محاضر / دكتور', 'يرفع بلاغاته ويتابعها ويحجز المعامل والقاعات لنفسه فقط', 'own', 1],
         ];
 
         foreach ($presets as [$slug, $name, $desc, $scope, $sys]) {
@@ -1111,6 +1111,22 @@ class RolePermission
             $this->db->bind(':desc', $desc);
             $this->db->bind(':scope', $scope);
             $this->db->bind(':sys', $sys);
+            $this->db->execute();
+        }
+
+        // تحديث أوصاف الأدوار الجاهزة القديمة إلى الصياغة الرسمية،
+        // بشرط مطابقة النص القديم حرفياً حتى لا تُمس أوصاف مخصصة.
+        $formalDescriptions = [
+            ['auditor', 'اطلاع بس على كل البيانات والتقارير وسجل الحركات', 'اطلاع فقط على جميع البيانات والتقارير وسجل الحركات'],
+            ['user', 'يشوف عهدته الشخصية ويرفع ويتابع بلاغاته بس', 'يعرض عهدته الشخصية ويرفع بلاغاته ويتابعها فقط'],
+            ['lecturer', 'يرفع ويتابع بلاغاته ويحجز المعامل والقاعات لنفسه بس', 'يرفع بلاغاته ويتابعها ويحجز المعامل والقاعات لنفسه فقط'],
+        ];
+        foreach ($formalDescriptions as [$slug, $oldDesc, $newDesc]) {
+            $this->db->query("UPDATE `roles` SET description = :new_desc
+                              WHERE slug = :slug AND is_system = 1 AND description = :old_desc");
+            $this->db->bind(':new_desc', $newDesc);
+            $this->db->bind(':slug', $slug);
+            $this->db->bind(':old_desc', $oldDesc);
             $this->db->execute();
         }
 
@@ -1523,7 +1539,7 @@ class RolePermission
     {
         $nameAr = trim($nameAr);
         if ($nameAr === '') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_name_enter') : 'اكتب اسم الدور')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_name_enter') : 'يرجى إدخال اسم الدور')];
         }
 
         $slug = 'role_' . substr(bin2hex(random_bytes(4)), 0, 8);
@@ -1548,7 +1564,7 @@ class RolePermission
             }
         }
 
-        return ['ok' => true, 'slug' => $slug, 'message' => (function_exists('t') ? t('msg_role_created', ['name' => $nameAr]) : "اننشئ الدور ({$nameAr})، تمام")];
+        return ['ok' => true, 'slug' => $slug, 'message' => (function_exists('t') ? t('msg_role_created', ['name' => $nameAr]) : "تم إنشاء الدور ({$nameAr})")];
     }
 
     public function deleteRole(string $slug): array
@@ -1556,16 +1572,16 @@ class RolePermission
         $slug = self::normalizeRoleSlug($slug);
         $role = $this->getRoleBySlug($slug);
         if (!$role) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_not_found_simple') : 'الدور مو موجود')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_not_found_simple') : 'الدور غير موجود')];
         }
         if ((int)($role->is_system ?? 0) === 1 || $slug === 'superadmin') {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_core') : 'ما تقدر تحذف الأدوار الأساسية بالنظام')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_core') : 'لا يمكن حذف الأدوار الأساسية في النظام')];
         }
 
         $this->db->query("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(role,'')) COLLATE utf8mb4_general_ci = :slug");
         $this->db->bind(':slug', $slug);
         if ((int)($this->db->single()->cnt ?? 0) > 0) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_has_users') : 'ما تقدر تحذف الدور لأن فيه موظفين مرتبطين به الحين')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_delete_has_users') : 'لا يمكن حذف الدور لارتباط موظفين به حالياً')];
         }
 
         $this->db->query("DELETE FROM role_permissions WHERE role_slug = :slug");
@@ -1580,7 +1596,7 @@ class RolePermission
         $this->db->bind(':slug', $slug);
         $this->db->execute();
 
-        return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_deleted') : 'انحذف الدور، تمام')];
+        return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_deleted') : 'تم حذف الدور')];
     }
 
     /**
@@ -1653,17 +1669,17 @@ class RolePermission
         $reason  = trim($reason);
 
         if ($userId <= 0 || !in_array($permKey, self::allPermissionKeys(), true)) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_invalid_data') : 'بيانات الموظف أو مفتاح الصلاحية مو صحيحة')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_invalid_data') : 'بيانات الموظف أو مفتاح الصلاحية غير صحيحة')];
         }
 
         $formattedExpiry = null;
         if ($expiresAt !== null && trim($expiresAt) !== '') {
             $ts = strtotime(str_replace('T', ' ', trim($expiresAt)));
             if ($ts === false) {
-                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_format') : 'صيغة تاريخ الانتهاء مو صحيحة')];
+                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_format') : 'صيغة تاريخ الانتهاء غير صحيحة')];
             }
             if ($ts <= time()) {
-                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_future') : 'تاريخ انتهاء الصلاحية الخاصة لازم يكون بالمستقبل')];
+                return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_expiry_future') : 'يجب أن يكون تاريخ انتهاء الصلاحية الخاصة في المستقبل')];
             }
             $formattedExpiry = date('Y-m-d H:i:s', $ts);
         }
@@ -1685,9 +1701,9 @@ class RolePermission
             $this->db->bind(':gby', $grantedBy > 0 ? $grantedBy : null);
             $this->db->execute();
 
-            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_override_saved') : 'انحفظت الصلاحية الخاصة.')];
+            return ['ok' => true, 'message' => (function_exists('t') ? t('msg_role_override_saved') : 'تم حفظ الصلاحية الخاصة.')];
         } catch (Throwable $e) {
-            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_save_failed') : 'ما قدرنا نحفظ الصلاحية الخاصة.')];
+            return ['ok' => false, 'message' => (function_exists('t') ? t('msg_role_override_save_failed') : 'تعذّر حفظ الصلاحية الخاصة.')];
         }
     }
 

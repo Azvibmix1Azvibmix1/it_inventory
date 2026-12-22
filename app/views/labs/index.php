@@ -41,7 +41,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
       <?php $exportParams = array_filter(['q' => $q, 'campus' => $campus], fn($v) => $v !== ''); ?>
       <?php
         $labsPrintLabel = t('labs_print');
-        if ($labsPrintLabel === 'labs_print') $labsPrintLabel = 'اطبع كشف المعامل';
+        if ($labsPrintLabel === 'labs_print') $labsPrintLabel = 'طباعة كشف المعامل';
       ?>
       <?php if (!function_exists('can') || can('reports.export')): ?>
       <a href="<?= htmlspecialchars(url('labs/print', $exportParams), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="btn btn-light border">

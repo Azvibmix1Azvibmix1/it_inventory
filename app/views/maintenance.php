@@ -6,11 +6,11 @@ $mntSite  = function_exists('siteName') ? siteName() : 'رَفد';
 $mntOrg   = function_exists('orgName') ? orgName() : '';
 $mntLogo  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
 $mntLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
-$mntTitle = function_exists('t') ? t('maintenance_title') : 'الموقع تحت الصيانة';
+$mntTitle = function_exists('t') ? t('maintenance_title') : 'الموقع قيد الصيانة';
 $mntMsg   = function_exists('maintenanceMessage') ? maintenanceMessage() : '';
 $mntLogin = function_exists('t') ? t('maintenance_login_link') : 'تسجيل دخول المشرف';
 $mntOther = $mntLang === 'en' ? 'ar' : 'en';
-$mntOtherLabel = $mntLang === 'en' ? 'عربي' : 'EN';
+$mntOtherLabel = $mntLang === 'en' ? 'العربية' : 'EN';
 // رابط مطلق من جذر الموقع: الرابط النسبي index.php ينكسر إذا ظهرت
 // صفحة الصيانة على رابط عميق مثل /settings/index
 $mntLoginUrl = function_exists('url') ? url('login') : '/login';
