@@ -154,10 +154,53 @@ class Booking
         }
     }
 
+    /** تطبيع معرّف مستثنى واحد أو مجموعة معرّفات مستثناة من فحص التعارض. */
+    private static function normalizeExcludeIds($excludeId): array
+    {
+        $ids = [];
+        foreach ((array)$excludeId as $id) {
+            $id = (int)$id;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        return array_values($ids);
+    }
+
+    /**
+     * حجوزات السلسلة من تاريخ محدد فصاعداً (هذا التاريخ وما بعده)،
+     * مرتبة بالتاريخ ثم الوقت. مجموعة فارغة تعني أنه لا توجد سلسلة.
+     */
+    public function getSeries(string $group, string $fromDate): array
+    {
+        $group = trim($group);
+        if ($group === '') {
+            return [];
+        }
+        $fromDate = substr(trim($fromDate), 0, 10);
+        try {
+            $sql = 'SELECT * FROM bookings WHERE recurrence_group = :group';
+            if ($fromDate !== '') {
+                $sql .= ' AND booking_date >= :from_date';
+            }
+            $sql .= ' ORDER BY booking_date ASC, start_time ASC, id ASC LIMIT 500';
+            $this->db->query($sql);
+            $this->db->bind(':group', $group);
+            if ($fromDate !== '') {
+                $this->db->bind(':from_date', $fromDate);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Booking::getSeries] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     /**
      * أول حجز مؤكد يتعارض مع الوقت المطلوب لنفس المكان، أو null.
      * التداخل: بداية الموجود قبل نهاية المطلوب ونهايته بعد بدايته،
      * فحجز ينتهي 10:00 وحجز يبدأ 10:00 ما يتعارضون.
+     * الاستثناء يقبل معرّفاً واحداً أو مصفوفة معرّفات (سلسلة كاملة).
      */
     public function findConflict(
         string $placeType,
@@ -165,28 +208,38 @@ class Booking
         string $date,
         string $startTime,
         string $endTime,
-        int $excludeId = 0
+        $excludeId = 0
     ) {
+        $excludeIds = self::normalizeExcludeIds($excludeId);
+        $excludeSql = '';
+        if ($excludeIds !== []) {
+            $holders = [];
+            foreach ($excludeIds as $i => $id) {
+                $holders[] = ':exclude_id_' . $i;
+            }
+            $excludeSql = ' AND id NOT IN (' . implode(',', $holders) . ')';
+        }
         try {
             $this->db->query("SELECT * FROM bookings
                 WHERE place_type = :pt AND place_id = :pid
                   AND booking_date = :d AND status = 'confirmed'
-                  AND start_time < :end_time AND end_time > :start_time
-                  AND id <> :exclude_id
+                  AND start_time < :end_time AND end_time > :start_time"
+                . $excludeSql . "
                 ORDER BY start_time ASC LIMIT 1");
             $this->db->bind(':pt', self::normalizePlaceType($placeType));
             $this->db->bind(':pid', $placeId);
             $this->db->bind(':d', $date);
             $this->db->bind(':end_time', $endTime);
             $this->db->bind(':start_time', $startTime);
-            $this->db->bind(':exclude_id', $excludeId);
+            foreach ($excludeIds as $i => $id) {
+                $this->db->bind(':exclude_id_' . $i, $id);
+            }
             return $this->db->single() ?: null;
         } catch (Throwable $e) {
             error_log('[Booking::findConflict] ' . $e->getMessage());
             return null;
         }
     }
-
 
     /**
      * قفل صف المكان داخل المعاملة مع إعادة التحقق بعد القفل:
@@ -264,15 +317,19 @@ class Booking
     }
 
     /**
-     * إنشاء حجز واحد أو سلسلة أسبوعية دفعة واحدة.
-     * يفحص التعارض لكل تاريخ داخل نفس المعاملة، ولو تعارض أي تاريخ
-     * ما ينحفظ شي ويرجع ['ok'=>false,'conflict'=>row,'date'=>...].
+     * إنشاء حجز واحد أو سلسلة دفعة واحدة (الكل أو لا شيء).
+     * يفحص التعارض لكل تاريخ داخل نفس المعاملة ويجمع كل التعارضات،
+     * ولو تعارض أي تاريخ ما ينحفظ شيء. النتيجة تحمل conflicts كاملة
+     * ([['date'=>..., 'conflict'=>row], ...]) إضافة إلى conflict/date
+     * لأول تعارض حفاظاً على التوافق مع الاستدعاءات السابقة.
      */
     public function createSeries(array $data, array $dates): array
     {
         $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
+        sort($dates);
         if ($dates === []) {
-            return ['ok' => false, 'conflict' => null, 'date' => '', 'ids' => []];
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'date' => '', 'ids' => []];
         }
         $pdo = $this->db->getConnection();
         $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
@@ -284,9 +341,11 @@ class Booking
                 if ($ownTx && $pdo->inTransaction()) {
                     $this->db->rollBack();
                 }
-                return ['ok' => false, 'conflict' => null, 'date' => '',
-                        'ids' => [], 'error' => true, 'place_gone' => true];
+                return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                        'date' => '', 'ids' => [], 'error' => true,
+                        'place_gone' => true];
             }
+            $conflicts = [];
             foreach ($dates as $date) {
                 $conflict = $this->findConflict(
                     (string)$data['place_type'],
@@ -296,11 +355,17 @@ class Booking
                     (string)$data['end_time']
                 );
                 if ($conflict) {
-                    if ($ownTx && $pdo->inTransaction()) {
-                        $this->db->rollBack();
-                    }
-                    return ['ok' => false, 'conflict' => $conflict, 'date' => $date, 'ids' => []];
+                    $conflicts[] = ['date' => $date, 'conflict' => $conflict];
                 }
+            }
+            if ($conflicts !== []) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false,
+                        'conflict' => $conflicts[0]['conflict'],
+                        'conflicts' => $conflicts,
+                        'date' => $conflicts[0]['date'], 'ids' => []];
             }
             $ids = [];
             foreach ($dates as $date) {
@@ -311,7 +376,8 @@ class Booking
             if ($ownTx) {
                 $this->db->commit();
             }
-            return ['ok' => true, 'conflict' => null, 'date' => '', 'ids' => $ids];
+            return ['ok' => true, 'conflict' => null, 'conflicts' => [],
+                    'date' => '', 'ids' => $ids];
         } catch (Throwable $e) {
             if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
                 try {
@@ -320,7 +386,8 @@ class Booking
                 }
             }
             error_log('[Booking::createSeries] ' . $e->getMessage());
-            return ['ok' => false, 'conflict' => null, 'date' => '', 'ids' => [], 'error' => true];
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'date' => '', 'ids' => [], 'error' => true];
         }
     }
 
@@ -336,8 +403,8 @@ class Booking
             if ($ownTx && $pdo->inTransaction()) {
                 $this->db->rollBack();
             }
-            return ['ok' => false, 'conflict' => null, 'error' => true,
-                    'place_gone' => true];
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'error' => true, 'place_gone' => true];
         }
         if (self::normalizeStatus((string)($data['status'] ?? 'confirmed')) === 'confirmed') {
             $conflict = $this->findConflict(
@@ -352,7 +419,10 @@ class Booking
                 if ($ownTx && $pdo->inTransaction()) {
                     $this->db->rollBack();
                 }
-                return ['ok' => false, 'conflict' => $conflict];
+                return ['ok' => false, 'conflict' => $conflict,
+                        'conflicts' => [['date' => (string)$data['booking_date'],
+                                          'conflict' => $conflict]],
+                        'date' => (string)$data['booking_date']];
             }
         }
         try {
@@ -371,7 +441,7 @@ class Booking
             if ($ownTx) {
                 $this->db->commit();
             }
-            return ['ok' => true, 'conflict' => null];
+            return ['ok' => true, 'conflict' => null, 'conflicts' => []];
         } catch (Throwable $e) {
             if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
                 try {
@@ -380,7 +450,158 @@ class Booking
                 }
             }
             error_log('[Booking::update] ' . $e->getMessage());
-            return ['ok' => false, 'conflict' => null, 'error' => true];
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'error' => true];
+        }
+    }
+
+    /**
+     * تعديل سلسلة كاملة دفعة واحدة (الكل أو لا شيء).
+     * $rowsById: [booking_id => data] بنفس صيغة بيانات update()،
+     * وتاريخ كل صف هو تاريخه بعد الإزاحة. فحص التعارض يستثني كل
+     * معرّفات السلسلة نفسها ويجمع كل التعارضات الخارجية، إضافة إلى
+     * أي تعارض داخلي لو انتهى حجزان من السلسلة لنفس المكان والوقت.
+     * created_by وrecurrence_group لا يتغيران.
+     */
+    public function updateSeries(array $rowsById): array
+    {
+        $rows = [];
+        foreach ($rowsById as $id => $data) {
+            $id = (int)$id;
+            if ($id > 0 && is_array($data)) {
+                $rows[$id] = $data;
+            }
+        }
+        if ($rows === []) {
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'date' => '', 'ids' => [], 'error' => true];
+        }
+        $ids = array_keys($rows);
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            // قفل أماكن الوجهة بترتيب ثابت قبل فحص التعارض والتحديث
+            $places = [];
+            foreach ($rows as $data) {
+                $type = self::normalizePlaceType((string)($data['place_type'] ?? ''));
+                $places[$type . ':' . (int)($data['place_id'] ?? 0)] =
+                    [$type, (int)($data['place_id'] ?? 0)];
+            }
+            ksort($places);
+            foreach ($places as [$placeType, $placeId]) {
+                if (!$this->lockPlace($placeType, $placeId)) {
+                    if ($ownTx && $pdo->inTransaction()) {
+                        $this->db->rollBack();
+                    }
+                    return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                            'date' => '', 'ids' => $ids, 'error' => true,
+                            'place_gone' => true];
+                }
+            }
+            // ترتيب الفحص بالتاريخ لتكون رسائل التعارض متسلسلة
+            $checkOrder = $ids;
+            usort($checkOrder, fn($a, $b) =>
+                [(string)($rows[$a]['booking_date'] ?? ''), $a]
+                <=> [(string)($rows[$b]['booking_date'] ?? ''), $b]);
+            $conflicts = [];
+            $confirmed = [];
+            foreach ($checkOrder as $id) {
+                $data = $rows[$id];
+                if (self::normalizeStatus((string)($data['status'] ?? 'confirmed'))
+                    !== 'confirmed') {
+                    continue;
+                }
+                $confirmed[$id] = $data;
+                $conflict = $this->findConflict(
+                    (string)$data['place_type'],
+                    (int)$data['place_id'],
+                    (string)$data['booking_date'],
+                    (string)$data['start_time'],
+                    (string)$data['end_time'],
+                    $ids
+                );
+                if ($conflict) {
+                    $conflicts[] = ['date' => (string)$data['booking_date'],
+                                    'conflict' => $conflict];
+                }
+            }
+            // تعارض داخلي: حجزان مؤكدان من السلسلة نفسها بالمكان والوقت نفسيهما
+            $confirmedIds = array_keys($confirmed);
+            foreach ($confirmedIds as $i => $id) {
+                $data = $confirmed[$id];
+                for ($j = $i + 1; $j < count($confirmedIds); $j++) {
+                    $other = $confirmed[$confirmedIds[$j]];
+                    if (self::normalizePlaceType((string)$data['place_type'])
+                            !== self::normalizePlaceType((string)$other['place_type'])
+                        || (int)$data['place_id'] !== (int)$other['place_id']
+                        || (string)$data['booking_date'] !== (string)$other['booking_date']
+                        || (string)$data['start_time'] >= (string)$other['end_time']
+                        || (string)$data['end_time'] <= (string)$other['start_time']) {
+                        continue;
+                    }
+                    $conflicts[] = [
+                        'date' => (string)$data['booking_date'],
+                        'conflict' => (object)[
+                            'id' => $confirmedIds[$j],
+                            'place_type' => (string)$other['place_type'],
+                            'place_id' => (int)$other['place_id'],
+                            'place_name' => (string)($other['place_name'] ?? ''),
+                            'campus' => (string)($other['campus'] ?? ''),
+                            'building' => (string)($other['building'] ?? ''),
+                            'title' => (string)($other['title'] ?? ''),
+                            'booked_by_name' => (string)($other['booked_by_name'] ?? ''),
+                            'booking_date' => (string)$other['booking_date'],
+                            'start_time' => (string)$other['start_time'],
+                            'end_time' => (string)$other['end_time'],
+                            'status' => 'confirmed',
+                        ],
+                    ];
+                    break;
+                }
+            }
+            if ($conflicts !== []) {
+                usort($conflicts, fn($a, $b) => $a['date'] <=> $b['date']);
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false,
+                        'conflict' => $conflicts[0]['conflict'],
+                        'conflicts' => $conflicts,
+                        'date' => $conflicts[0]['date'], 'ids' => $ids];
+            }
+            $updateOrder = $ids;
+            sort($updateOrder);
+            foreach ($updateOrder as $id) {
+                $this->db->query("UPDATE bookings SET
+                    place_type = :place_type, place_id = :place_id, place_name = :place_name,
+                    campus = :campus, building = :building, title = :title, purpose = :purpose,
+                    booked_by_user_id = :booked_by_user_id, beneficiary_id = :beneficiary_id,
+                    booked_by_name = :booked_by_name, booking_date = :booking_date,
+                    start_time = :start_time, end_time = :end_time, status = :status,
+                    notes = :notes
+                    WHERE id = :id");
+                $this->bindBooking($rows[$id], false);
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+            }
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            return ['ok' => true, 'conflict' => null, 'conflicts' => [],
+                    'date' => '', 'ids' => $ids];
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try {
+                    $this->db->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            error_log('[Booking::updateSeries] ' . $e->getMessage());
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'date' => '', 'ids' => $ids, 'error' => true];
         }
     }
 
@@ -404,6 +625,50 @@ class Booking
     }
 
     /**
+     * إلغاء سلسلة دفعة واحدة بمعاملة واحدة. يرجع معرّفات الحجوزات
+     * التي انتقلت فعلياً إلى ملغي في هذا الطلب فقط، حتى لا تتكرر
+     * إشعارات حجوزات كانت ملغية أصلاً أو ألغاها طلب متزامن.
+     */
+    public function cancelSeries(array $ids): array
+    {
+        $ids = self::normalizeExcludeIds($ids);
+        sort($ids);
+        if ($ids === []) {
+            return [];
+        }
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            $changed = [];
+            foreach ($ids as $id) {
+                $this->db->query("UPDATE bookings SET status = 'cancelled'
+                                  WHERE id = :id AND status <> 'cancelled'");
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+                if ($this->db->rowCount() > 0) {
+                    $changed[] = $id;
+                }
+            }
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            return $changed;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try {
+                    $this->db->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            error_log('[Booking::cancelSeries] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
      * فترات الحجز المؤكدة لمكان واحد في تواريخ محددة، للتوفر فقط.
      * لا تُرجع أسماء الحاجزين أو عناوين الحجوزات؛ فالمحاضر مثلاً
      * يحتاج معرفة أن الوقت مشغول دون رؤية حجوزات غيره.
@@ -412,27 +677,40 @@ class Booking
         string $placeType,
         int $placeId,
         array $dates,
-        int $excludeId = 0
+        $excludeId = 0
     ): array {
         $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
+        sort($dates);
         if ($placeId <= 0 || $dates === []) {
             return [];
         }
-        $dates = array_slice($dates, 0, 16);
+        // أقصى سلسلة 112 حجزاً (16 أسبوعاً × 7 أيام)
+        $dates = array_slice($dates, 0, 112);
         $holders = [];
         foreach ($dates as $i => $date) {
             $holders[] = ':d' . $i;
+        }
+        $excludeIds = self::normalizeExcludeIds($excludeId);
+        $excludeSql = '';
+        if ($excludeIds !== []) {
+            $excludeHolders = [];
+            foreach ($excludeIds as $i => $id) {
+                $excludeHolders[] = ':exclude_id_' . $i;
+            }
+            $excludeSql = ' AND id NOT IN (' . implode(',', $excludeHolders) . ')';
         }
         try {
             $this->db->query("SELECT booking_date, start_time, end_time
                 FROM bookings
                 WHERE place_type = :pt AND place_id = :pid
-                  AND status = 'confirmed' AND id <> :exclude_id
+                  AND status = 'confirmed'" . $excludeSql . "
                   AND booking_date IN (" . implode(',', $holders) . ")
-                ORDER BY booking_date ASC, start_time ASC, end_time ASC LIMIT 500");
+                ORDER BY booking_date ASC, start_time ASC, end_time ASC LIMIT 5000");
             $this->db->bind(':pt', self::normalizePlaceType($placeType));
             $this->db->bind(':pid', $placeId);
-            $this->db->bind(':exclude_id', $excludeId);
+            foreach ($excludeIds as $i => $id) {
+                $this->db->bind(':exclude_id_' . $i, $id);
+            }
             foreach ($dates as $i => $date) {
                 $this->db->bind(':d' . $i, $date);
             }

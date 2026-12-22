@@ -31,10 +31,10 @@ if ($editing) {
         $editFor = 'beneficiary:' . (int)$editing->beneficiary_id;
     }
 }
-$dayName = function (string $date): string {
-    $names = ['bookings_day_sun', 'bookings_day_mon', 'bookings_day_tue',
-        'bookings_day_wed', 'bookings_day_thu', 'bookings_day_fri', 'bookings_day_sat'];
-    return t($names[(int)date('w', strtotime($date))]);
+$weekdayKeys = ['bookings_day_sun', 'bookings_day_mon', 'bookings_day_tue',
+    'bookings_day_wed', 'bookings_day_thu', 'bookings_day_fri', 'bookings_day_sat'];
+$dayName = function (string $date) use ($weekdayKeys): string {
+    return t($weekdayKeys[(int)date('w', strtotime($date))]);
 };
 $statusBadge = function ($booking) {
     return (string)$booking->status === 'cancelled'
@@ -80,8 +80,45 @@ $selectedFor = $formValue('booked_for', $editFor);
 $formBookedByName = $formValue('booked_by_name',
     $editing && $editFor === '' ? $editing->booked_by_name : '');
 $formStatus = $formValue('status', $editing->status ?? 'confirmed');
+$formDate = $formValue('booking_date', $editing->booking_date
+    ?? (($filters['date_from'] ?? '') !== '' ? $filters['date_from'] : $today));
 $repeatChecked = $formValue('repeat_weekly') !== '';
 $repeatWeeks = max(2, min(16, (int)$formValue('repeat_weeks', '4')));
+// أيام التكرار: من الإدخال السابق/المُعبأ مسبقاً (سلسلة مفصولة بفواصل)،
+// وإلا يوم تاريخ الحجز نفسه. وجود المفتاح فارغاً في الإدخال السابق يعني
+// أن المستخدم ألغى تحديد جميع الأيام، فلا يُستبدل بالافتراضي
+$repeatDaysRaw = null;
+if (array_key_exists('repeat_days', $oldInput)) {
+    $repeatDaysRaw = $oldInput['repeat_days'];
+} elseif (array_key_exists('repeat_days', $prefill)
+    && (is_array($prefill['repeat_days'])
+        ? $prefill['repeat_days'] !== []
+        : (string)$prefill['repeat_days'] !== '')) {
+    $repeatDaysRaw = $prefill['repeat_days'];
+}
+if ($repeatDaysRaw === null) {
+    $anchorTime = strtotime($formDate) ?: strtotime($today);
+    $repeatDays = [(int)date('w', $anchorTime)];
+} else {
+    $repeatDays = [];
+    foreach ((array)(is_array($repeatDaysRaw)
+        ? $repeatDaysRaw : explode(',', (string)$repeatDaysRaw)) as $day) {
+        $day = trim((string)$day);
+        if ($day !== '' && ctype_digit($day) && (int)$day <= 6) {
+            $repeatDays[(int)$day] = (int)$day;
+        }
+    }
+    $repeatDays = array_values($repeatDays);
+    sort($repeatDays);
+}
+$repeatEndMode = $formValue('repeat_end_mode', 'weeks') === 'until' ? 'until' : 'weeks';
+$repeatUntil = $formValue('repeat_until');
+$repeatUntilMax = strtotime($formDate)
+    ? date('Y-m-d', strtotime($formDate . ' +111 days')) : '';
+$editingSeriesCount = (int)($data['editing_series_count'] ?? 0);
+$editingInSeries = $editing && !empty($editing->recurrence_group)
+    && $editingSeriesCount > 1;
+$editScope = $formValue('edit_scope', 'single') === 'series' ? 'series' : 'single';
 $attentionIds = [];
 foreach ($maintenanceAttention as $attentionItem) {
     if (!empty($attentionItem['booking']->id)) {
@@ -191,14 +228,30 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <i class="bi bi-pencil"></i> <?= t('bookings_edit') ?>
             </a>
             <?php if ($booking->status !== 'cancelled'): ?>
-              <form method="POST" action="<?= url('bookings/cancel') ?>"
-                    onsubmit="return confirm(<?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
-                <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
-                <button type="submit" class="btn btn-sm btn-outline-danger">
-                  <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
-                </button>
-              </form>
+              <?php if (!empty($booking->recurrence_group)): ?>
+                <form method="POST" action="<?= url('bookings/cancel') ?>" class="booking-cancel-form"
+                      onsubmit="return confirm(this.cancel_scope.value === 'series' ? <?= $h(json_encode(t('bookings_cancel_series_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?> : <?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
+                  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                  <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+                  <select class="form-select form-select-sm booking-cancel-scope" name="cancel_scope"
+                          aria-label="<?= $h(t('bookings_cancel_scope')) ?>">
+                    <option value="single" selected><?= t('bookings_cancel_scope_single') ?></option>
+                    <option value="series"><?= t('bookings_cancel_scope_series') ?></option>
+                  </select>
+                  <button type="submit" class="btn btn-sm btn-outline-danger">
+                    <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
+                  </button>
+                </form>
+              <?php else: ?>
+                <form method="POST" action="<?= url('bookings/cancel') ?>"
+                      onsubmit="return confirm(<?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
+                  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                  <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">
+                    <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
+                  </button>
+                </form>
+              <?php endif; ?>
             <?php endif; ?>
           <?php endif; ?>
         </div>
@@ -362,14 +415,30 @@ $bookingCard = function ($booking, bool $compact = false) use (
                 </a>
               <?php endif; ?>
               <?php if (!empty($booking->can_manage)): ?>
-                <form method="POST" action="<?= url('bookings/cancel') ?>"
-                      onsubmit="return confirm(<?= $h(json_encode(t('bookings_maint_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
-                  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                  <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
-                  <button type="submit" class="btn btn-outline-danger">
-                    <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
-                  </button>
-                </form>
+                <?php if (!empty($booking->recurrence_group)): ?>
+                  <form method="POST" action="<?= url('bookings/cancel') ?>" class="booking-cancel-form"
+                        onsubmit="return confirm(this.cancel_scope.value === 'series' ? <?= $h(json_encode(t('bookings_maint_cancel_series_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?> : <?= $h(json_encode(t('bookings_maint_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
+                    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                    <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+                    <select class="form-select booking-cancel-scope" name="cancel_scope"
+                            aria-label="<?= $h(t('bookings_cancel_scope')) ?>">
+                      <option value="single" selected><?= t('bookings_cancel_scope_single') ?></option>
+                      <option value="series"><?= t('bookings_cancel_scope_series') ?></option>
+                    </select>
+                    <button type="submit" class="btn btn-outline-danger">
+                      <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
+                    </button>
+                  </form>
+                <?php else: ?>
+                  <form method="POST" action="<?= url('bookings/cancel') ?>"
+                        onsubmit="return confirm(<?= $h(json_encode(t('bookings_maint_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
+                    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                    <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+                    <button type="submit" class="btn btn-outline-danger">
+                      <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
+                    </button>
+                  </form>
+                <?php endif; ?>
               <?php endif; ?>
             </div>
           </div>
@@ -450,7 +519,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <div class="col-6 col-md-3">
           <label class="form-label fw-bold" for="bk-date"><?= t('bookings_date') ?></label>
           <input type="date" class="form-control form-control-lg" id="bk-date" name="booking_date" required
-                 value="<?= $h($formValue('booking_date', $editing->booking_date ?? (($filters['date_from'] ?? '') !== '' ? $filters['date_from'] : $today))) ?>">
+                 value="<?= $h($formDate) ?>">
         </div>
         <div class="col-6 col-md-2">
           <label class="form-label fw-bold" for="bk-start"><?= t('bookings_start') ?></label>
@@ -499,9 +568,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                 <div>
                   <h6><?= t('bookings_availability_title') ?></h6>
                   <div class="small text-muted"><?= t('bookings_availability_hint') ?></div>
-                  <?php if (!$editing): ?>
-                    <div class="small text-muted" id="bk-repeat-hint" hidden><?= t('bookings_repeat_availability_hint') ?></div>
-                  <?php endif; ?>
+                  <div class="small text-muted" id="bk-repeat-hint" hidden><?= t('bookings_repeat_availability_hint') ?></div>
                 </div>
                 <div class="booking-slot-legend" aria-hidden="true">
                   <span><i class="booking-slot-dot booking-slot-dot--available"></i><?= t('bookings_slot_available') ?></span>
@@ -549,6 +616,29 @@ $bookingCard = function ($booking, bool $compact = false) use (
                  placeholder="<?= $h(t('bookings_notes_placeholder')) ?>">
         </div>
         <?php if ($editing): ?>
+          <?php if ($editingInSeries): ?>
+            <div class="col-12">
+              <fieldset class="booking-scope-panel">
+                <legend class="form-label fw-bold mb-1"><?= t('bookings_edit_scope') ?></legend>
+                <div class="small text-muted mb-2"><?= t('bookings_edit_series_hint') ?></div>
+                <div class="booking-scope-options">
+                  <label class="booking-scope-option">
+                    <input class="form-check-input" type="radio" name="edit_scope" value="single"
+                           <?= $editScope === 'single' ? 'checked' : '' ?>>
+                    <span><?= t('bookings_edit_scope_single') ?></span>
+                  </label>
+                  <label class="booking-scope-option">
+                    <input class="form-check-input" type="radio" name="edit_scope" value="series"
+                           <?= $editScope === 'series' ? 'checked' : '' ?>>
+                    <span><?= t('bookings_edit_scope_series') ?></span>
+                  </label>
+                </div>
+                <div class="small text-muted mt-2" id="bk-edit-scope-hint"
+                     data-single-hint="<?= $h(t('bookings_edit_one_hint')) ?>"
+                     data-series-hint="<?= $h(t('bookings_edit_scope_hint_series')) ?>"><?= $editScope === 'series' ? t('bookings_edit_scope_hint_series') : t('bookings_edit_one_hint') ?></div>
+              </fieldset>
+            </div>
+          <?php endif; ?>
           <div class="col-6 col-md-3">
             <label class="form-label fw-bold" for="bk-status"><?= t('bookings_status') ?></label>
             <select class="form-select form-select-lg" id="bk-status" name="status">
@@ -567,20 +657,76 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <a href="<?= url('bookings/index', ['week' => $editing->booking_date]) ?>"
                class="btn btn-light border btn-lg"><?= t('bookings_cancel_edit') ?></a>
           </div>
-          <div class="col-12 small text-muted"><?= t('bookings_edit_one_hint') ?></div>
+          <?php if (!$editingInSeries): ?>
+            <div class="col-12 small text-muted"><?= t('bookings_edit_one_hint') ?></div>
+          <?php endif; ?>
         <?php else: ?>
-          <div class="col-12 col-md-5 d-flex align-items-end gap-3 flex-wrap">
-            <div class="form-check form-switch fs-6">
-              <input class="form-check-input" type="checkbox" id="bk-repeat" name="repeat_weekly" value="1" <?= $repeatChecked ? 'checked' : '' ?>>
-              <label class="form-check-label fw-bold" for="bk-repeat"><?= t('bookings_repeat_weekly') ?></label>
-            </div>
-            <div>
-              <label class="form-label fw-bold mb-1" for="bk-weeks"><?= t('bookings_repeat_weeks') ?></label>
-              <input type="number" class="form-control" id="bk-weeks" name="repeat_weeks"
-                     min="2" max="16" value="<?= $repeatWeeks ?>" style="width:110px">
-            </div>
+          <div class="col-12">
+            <section class="booking-repeat-panel" id="bk-repeat-panel">
+              <div class="booking-repeat-panel__head">
+                <div class="form-check form-switch fs-6 mb-0">
+                  <input class="form-check-input" type="checkbox" id="bk-repeat" name="repeat_weekly" value="1" <?= $repeatChecked ? 'checked' : '' ?>>
+                  <label class="form-check-label fw-bold" for="bk-repeat"><?= t('bookings_repeat_weekly') ?></label>
+                </div>
+                <input type="hidden" name="repeat_days_present" value="1">
+                <div class="small text-muted"><?= t('bookings_repeat_hint') ?></div>
+              </div>
+              <div class="booking-repeat-panel__details" id="bk-repeat-details" <?= $repeatChecked ? '' : 'hidden' ?>>
+                <fieldset>
+                  <legend class="form-label fw-bold mb-1"><?= t('bookings_repeat_days') ?></legend>
+                  <div class="small text-muted mb-2"><?= t('bookings_repeat_days_hint') ?></div>
+                  <div class="booking-repeat-days">
+                    <?php foreach ($weekdayKeys as $dayIndex => $dayKey): ?>
+                      <label class="booking-day-chip">
+                        <input type="checkbox" name="repeat_days[]" value="<?= $dayIndex ?>"
+                               <?= in_array($dayIndex, $repeatDays, true) ? 'checked' : '' ?>>
+                        <span><?= t($dayKey) ?></span>
+                      </label>
+                    <?php endforeach; ?>
+                  </div>
+                </fieldset>
+                <fieldset class="mt-3">
+                  <legend class="form-label fw-bold mb-2"><?= t('bookings_repeat_end') ?></legend>
+                  <div class="booking-scope-options">
+                    <label class="booking-scope-option">
+                      <input class="form-check-input" type="radio" name="repeat_end_mode" value="weeks"
+                             <?= $repeatEndMode === 'weeks' ? 'checked' : '' ?>>
+                      <span><?= t('bookings_repeat_end_weeks') ?></span>
+                    </label>
+                    <label class="booking-scope-option">
+                      <input class="form-check-input" type="radio" name="repeat_end_mode" value="until"
+                             <?= $repeatEndMode === 'until' ? 'checked' : '' ?>>
+                      <span><?= t('bookings_repeat_end_until') ?></span>
+                    </label>
+                  </div>
+                </fieldset>
+                <div class="booking-repeat-end-fields mt-3">
+                  <div id="bk-repeat-weeks-wrap" <?= $repeatEndMode === 'weeks' ? '' : 'hidden' ?>>
+                    <label class="form-label fw-bold mb-1" for="bk-weeks"><?= t('bookings_repeat_weeks') ?></label>
+                    <input type="number" class="form-control booking-repeat-weeks" id="bk-weeks" name="repeat_weeks"
+                           min="2" max="16" step="1" value="<?= $repeatWeeks ?>">
+                  </div>
+                  <div id="bk-repeat-until-wrap" <?= $repeatEndMode === 'until' ? '' : 'hidden' ?>>
+                    <label class="form-label fw-bold mb-1" for="bk-repeat-until"><?= t('bookings_repeat_until') ?></label>
+                    <input type="date" class="form-control booking-repeat-until" id="bk-repeat-until" name="repeat_until"
+                           value="<?= $h($repeatUntil) ?>"
+                           <?php if (strtotime($formDate)): ?>min="<?= $h($formDate) ?>" max="<?= $h($repeatUntilMax) ?>"<?php endif; ?>>
+                    <div class="small text-muted mt-1"><?= t('bookings_repeat_until_hint') ?></div>
+                  </div>
+                </div>
+                <div class="booking-repeat-preview" id="bk-repeat-preview" aria-live="polite">
+                  <div class="booking-repeat-preview__head">
+                    <span class="fw-bold"><?= t('bookings_repeat_preview') ?></span>
+                    <span class="booking-repeat-preview__count" id="bk-repeat-preview-count"></span>
+                  </div>
+                  <div class="small text-muted"><?= t('bookings_repeat_preview_dates') ?></div>
+                  <div class="booking-repeat-preview__dates" id="bk-repeat-preview-dates"></div>
+                  <div class="booking-repeat-error" id="bk-repeat-error" role="alert" hidden></div>
+                </div>
+              </div>
+            </section>
           </div>
-          <div class="col-12 col-md-7 d-flex align-items-end gap-2">
+          <div class="col-12 d-flex align-items-end gap-2">
             <button type="submit" class="btn btn-primary btn-lg flex-fill" id="bk-submit">
               <i class="bi bi-calendar-plus"></i> <?= t('bookings_create') ?>
             </button>
@@ -1021,6 +1167,20 @@ $bookingCard = function ($booking, bool $compact = false) use (
   var statusInput = document.getElementById('bk-status');
   var repeatInput = document.getElementById('bk-repeat');
   var weeksInput = document.getElementById('bk-weeks');
+  var repeatDetails = document.getElementById('bk-repeat-details');
+  var repeatDayInputs = Array.prototype.slice.call(
+    document.querySelectorAll('input[name="repeat_days[]"]'));
+  var repeatEndInputs = Array.prototype.slice.call(
+    document.querySelectorAll('input[name="repeat_end_mode"]'));
+  var repeatUntilInput = document.getElementById('bk-repeat-until');
+  var repeatWeeksWrap = document.getElementById('bk-repeat-weeks-wrap');
+  var repeatUntilWrap = document.getElementById('bk-repeat-until-wrap');
+  var repeatPreviewCount = document.getElementById('bk-repeat-preview-count');
+  var repeatPreviewDates = document.getElementById('bk-repeat-preview-dates');
+  var repeatError = document.getElementById('bk-repeat-error');
+  var editScopeInputs = Array.prototype.slice.call(
+    document.querySelectorAll('input[name="edit_scope"]'));
+  var editScopeHint = document.getElementById('bk-edit-scope-hint');
   var submitButton = document.getElementById('bk-submit');
   var availabilityEmpty = document.getElementById('bk-availability-empty');
   var availabilityContent = document.getElementById('bk-availability-content');
@@ -1049,13 +1209,22 @@ $bookingCard = function ($booking, bool $compact = false) use (
     timeOrder: <?= json_encode(t('bookings_err_time_order'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     conflict: <?= json_encode(t('bookings_time_conflict'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     timeAvailable: <?= json_encode(t('bookings_time_available'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-    warnConfirm: <?= json_encode(t('bookings_warn_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+    warnConfirm: <?= json_encode(t('bookings_warn_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    repeatPreviewCount: <?= json_encode(t('bookings_repeat_preview_count'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    repeatPreviewDate: <?= json_encode(t('bookings_repeat_preview_date'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    errRepeatDays: <?= json_encode(t('bookings_err_repeat_days'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    errRepeatUntil: <?= json_encode(t('bookings_err_repeat_until'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    errRepeatCount: <?= json_encode(t('bookings_err_repeat_count'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    dayNames: <?= json_encode(array_map(fn($key) => t($key), $weekdayKeys), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
   };
   var availability = null;
   var availabilityFailed = false;
   var availabilityStale = false;
   var requestSequence = 0;
   var fetchTimer = null;
+  var repeatValid = true;
+  var repeatErrorText = '';
+  var previousAnchorWeekday = null;
 
   if (!select || !form || !dateInput || !startInput || !endInput) return;
 
@@ -1063,6 +1232,140 @@ $bookingCard = function ($booking, bool $compact = false) use (
     return String(template || '').replace(/\{(\w+)\}/g, function (_, key) {
       return values && values[key] !== undefined ? String(values[key]) : '';
     });
+  }
+  function parseDate(value) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+    if (!match) return null;
+    var date = new Date(parseInt(match[1], 10),
+      parseInt(match[2], 10) - 1, parseInt(match[3], 10));
+    return date.getFullYear() === parseInt(match[1], 10)
+      && date.getMonth() === parseInt(match[2], 10) - 1
+      && date.getDate() === parseInt(match[3], 10) ? date : null;
+  }
+  function dateText(date) {
+    return date.getFullYear() + '-'
+      + String(date.getMonth() + 1).padStart(2, '0') + '-'
+      + String(date.getDate()).padStart(2, '0');
+  }
+  function addDays(date, days) {
+    var next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    next.setDate(next.getDate() + days);
+    return next;
+  }
+  function selectedRepeatDays() {
+    return repeatDayInputs.filter(function (input) { return input.checked; })
+      .map(function (input) { return parseInt(input.value, 10); })
+      .sort(function (a, b) { return a - b; });
+  }
+  function repeatEndMode() {
+    var checked = repeatEndInputs.filter(function (input) {
+      return input.checked;
+    })[0];
+    return checked && checked.value === 'until' ? 'until' : 'weeks';
+  }
+  function editScopeIsSeries() {
+    return editScopeInputs.some(function (input) {
+      return input.checked && input.value === 'series';
+    });
+  }
+  function syncRepeatHint() {
+    if (repeatHint) {
+      repeatHint.hidden = !((repeatInput && repeatInput.checked)
+        || editScopeIsSeries());
+    }
+  }
+  // مواعيد التكرار: من تاريخ الحجز شاملاً، إما ضمن عدد الأسابيع
+  // (أقل من البدء + الأسابيع × 7 أيام) أو حتى تاريخ الانتهاء شاملاً
+  // وبحد أقصى البدء + 111 يوماً، ولا بد من موعدين على الأقل
+  function repeatOccurrences() {
+    var result = { dates: [], error: '' };
+    if (!repeatInput || !repeatInput.checked) return result;
+    var start = parseDate(dateInput.value);
+    var days = selectedRepeatDays();
+    if (!days.length) {
+      result.error = labels.errRepeatDays;
+      return result;
+    }
+    if (!start) {
+      result.error = labels.errRepeatCount;
+      return result;
+    }
+    var endExclusive = null;
+    if (repeatEndMode() === 'until') {
+      var until = parseDate(repeatUntilInput ? repeatUntilInput.value : '');
+      if (!until || until < start || until > addDays(start, 111)) {
+        result.error = labels.errRepeatUntil;
+        return result;
+      }
+      endExclusive = addDays(until, 1);
+    } else {
+      var weeks = weeksInput ? parseInt(weeksInput.value, 10) : NaN;
+      if (!weeks || weeks < 2 || weeks > 16
+          || !/^\d+$/.test(String(weeksInput.value).trim())) {
+        result.error = labels.errRepeatCount;
+        return result;
+      }
+      endExclusive = addDays(start, weeks * 7);
+    }
+    for (var date = start; date < endExclusive; date = addDays(date, 1)) {
+      if (days.indexOf(date.getDay()) !== -1) result.dates.push(date);
+    }
+    if (result.dates.length < 2) result.error = labels.errRepeatCount;
+    return result;
+  }
+  function renderRepeatPreview() {
+    var repeating = !!(repeatInput && repeatInput.checked);
+    if (repeatDetails) repeatDetails.hidden = !repeating;
+    var untilMode = repeatEndMode() === 'until';
+    if (repeatWeeksWrap) repeatWeeksWrap.hidden = untilMode;
+    if (repeatUntilWrap) repeatUntilWrap.hidden = !untilMode;
+    var start = parseDate(dateInput.value);
+    if (repeatUntilInput && start) {
+      repeatUntilInput.min = dateText(start);
+      repeatUntilInput.max = dateText(addDays(start, 111));
+    }
+    var occurrences = repeatOccurrences();
+    repeatErrorText = occurrences.error;
+    repeatValid = !repeating || !occurrences.error;
+    if (repeatPreviewCount) {
+      repeatPreviewCount.textContent = fill(labels.repeatPreviewCount, {
+        count: occurrences.dates.length
+      });
+    }
+    if (repeatPreviewDates) {
+      repeatPreviewDates.innerHTML = '';
+      occurrences.dates.forEach(function (date) {
+        var chip = document.createElement('span');
+        chip.className = 'booking-repeat-date-chip';
+        chip.textContent = fill(labels.repeatPreviewDate, {
+          day: labels.dayNames[date.getDay()], date: dateText(date)
+        });
+        repeatPreviewDates.appendChild(chip);
+      });
+    }
+    if (repeatError) {
+      repeatError.textContent = occurrences.error;
+      repeatError.hidden = !occurrences.error;
+    }
+    syncRepeatHint();
+    refreshFeedback();
+    return repeatValid;
+  }
+  // تغيير تاريخ الحجز: إذا كان اليوم المختار الوحيد هو يوم التاريخ
+  // السابق، ينتقل الاختيار إلى يوم التاريخ الجديد
+  function shiftRepeatDayWithDate() {
+    var start = parseDate(dateInput.value);
+    if (!start) return;
+    var weekday = start.getDay();
+    if (previousAnchorWeekday !== null && weekday !== previousAnchorWeekday) {
+      var selected = selectedRepeatDays();
+      if (selected.length === 1 && selected[0] === previousAnchorWeekday) {
+        repeatDayInputs.forEach(function (input) {
+          input.checked = parseInt(input.value, 10) === weekday;
+        });
+      }
+    }
+    previousAnchorWeekday = weekday;
   }
   function minutes(value) {
     var match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
@@ -1109,7 +1412,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     if (!feedback) return null;
     feedback.className = 'booking-time-feedback';
     feedback.textContent = '';
-    if (submitButton) submitButton.disabled = false;
+    if (submitButton) submitButton.disabled = !repeatValid;
     startInput.classList.remove('is-invalid');
     endInput.classList.remove('is-invalid');
     if (!availability || availabilityFailed || availabilityStale) return null;
@@ -1262,7 +1565,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     if (availabilityContent) availabilityContent.hidden = true;
     if (availabilityEmpty) availabilityEmpty.hidden = false;
     setStatus('', false);
-    if (submitButton) submitButton.disabled = false;
+    if (submitButton) submitButton.disabled = !repeatValid;
     if (feedback) {
       feedback.className = 'booking-time-feedback';
       feedback.textContent = '';
@@ -1275,7 +1578,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     // سابق، فلا يعطّل الحفظ ولا يؤكده حتى يصل الرد الجديد،
     // وفحص الخادم عند الحفظ باقٍ كما هو
     availabilityStale = true;
-    if (submitButton) submitButton.disabled = false;
+    if (submitButton) submitButton.disabled = !repeatValid;
     if (feedback) {
       feedback.className = 'booking-time-feedback';
       feedback.textContent = '';
@@ -1285,7 +1588,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     if (select.value && dateInput.value) {
       if (availabilityEmpty) availabilityEmpty.hidden = true;
       setStatus(labels.loading, false);
-      if (repeatHint) repeatHint.hidden = !(repeatInput && repeatInput.checked);
+      syncRepeatHint();
     }
   }
   function loadAvailability() {
@@ -1305,7 +1608,13 @@ $bookingCard = function ($booking, bool $compact = false) use (
     params.set('exclude_id', form.dataset.excludeId || '0');
     if (repeatInput && repeatInput.checked) {
       params.set('repeat_weekly', '1');
+      params.set('repeat_days', selectedRepeatDays().join(','));
+      params.set('repeat_end_mode', repeatEndMode());
       params.set('repeat_weeks', weeksInput ? weeksInput.value : '4');
+      params.set('repeat_until', repeatUntilInput ? repeatUntilInput.value : '');
+    }
+    if (editScopeIsSeries()) {
+      params.set('exclude_series', '1');
     }
     var separator = form.dataset.availabilityUrl.indexOf('?') === -1 ? '?' : '&';
     fetch(form.dataset.availabilityUrl + separator + params.toString(), {
@@ -1345,7 +1654,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       // رسالة الخادم وحدها تظهر؛ أخطاء الشبكة/JSON رسالتها
       // إنجليزية من المتصفح فتُستبدل بالرسالة العامة
       setStatus(error && error.fromServer ? error.message : labels.error, true);
-      if (submitButton) submitButton.disabled = false;
+      if (submitButton) submitButton.disabled = !repeatValid;
     });
   }
   function scheduleAvailability() {
@@ -1354,14 +1663,44 @@ $bookingCard = function ($booking, bool $compact = false) use (
     fetchTimer = window.setTimeout(loadAvailability, 180);
   }
 
-  select.addEventListener('change', scheduleAvailability);
-  dateInput.addEventListener('change', scheduleAvailability);
-  dateInput.addEventListener('input', scheduleAvailability);
-  if (repeatInput) repeatInput.addEventListener('change', scheduleAvailability);
-  if (weeksInput) {
-    weeksInput.addEventListener('change', scheduleAvailability);
-    weeksInput.addEventListener('input', scheduleAvailability);
+  function onRepeatChange() {
+    renderRepeatPreview();
+    scheduleAvailability();
   }
+  select.addEventListener('change', scheduleAvailability);
+  ['change', 'input'].forEach(function (eventName) {
+    dateInput.addEventListener(eventName, function () {
+      shiftRepeatDayWithDate();
+      renderRepeatPreview();
+      scheduleAvailability();
+    });
+  });
+  if (repeatInput) repeatInput.addEventListener('change', onRepeatChange);
+  repeatDayInputs.forEach(function (input) {
+    input.addEventListener('change', onRepeatChange);
+  });
+  repeatEndInputs.forEach(function (input) {
+    input.addEventListener('change', onRepeatChange);
+  });
+  if (repeatUntilInput) {
+    repeatUntilInput.addEventListener('change', onRepeatChange);
+    repeatUntilInput.addEventListener('input', onRepeatChange);
+  }
+  if (weeksInput) {
+    weeksInput.addEventListener('change', onRepeatChange);
+    weeksInput.addEventListener('input', onRepeatChange);
+  }
+  editScopeInputs.forEach(function (input) {
+    input.addEventListener('change', function () {
+      if (editScopeHint) {
+        editScopeHint.textContent = editScopeIsSeries()
+          ? editScopeHint.dataset.seriesHint
+          : editScopeHint.dataset.singleHint;
+      }
+      syncRepeatHint();
+      scheduleAvailability();
+    });
+  });
   [startInput, endInput].forEach(function (input) {
     ['change', 'input'].forEach(function (eventName) {
       input.addEventListener(eventName, function () {
@@ -1380,10 +1719,28 @@ $bookingCard = function ($booking, bool $compact = false) use (
     collapse.addEventListener('shown.bs.collapse', scheduleAvailability);
   }
   form.addEventListener('reset', function () {
-    window.setTimeout(scheduleAvailability, 0);
+    window.setTimeout(function () {
+      previousAnchorWeekday = null;
+      shiftRepeatDayWithDate();
+      renderRepeatPreview();
+      scheduleAvailability();
+    }, 0);
   });
+  shiftRepeatDayWithDate();
+  renderRepeatPreview();
   loadAvailability();
   form.addEventListener('submit', function (event) {
+    if (!renderRepeatPreview()) {
+      event.preventDefault();
+      if (repeatError) {
+        repeatError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      var focusTarget = repeatErrorText === labels.errRepeatUntil
+        ? repeatUntilInput
+        : (repeatDayInputs[0] || weeksInput);
+      if (focusTarget) focusTarget.focus({ preventScroll: true });
+      return;
+    }
     if (refreshFeedback()) {
       event.preventDefault();
       if (feedback) feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });

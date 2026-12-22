@@ -702,6 +702,209 @@ class BookingsController extends Controller
         ]);
     }
 
+    /** رسالة تعارضات مجمعة: أول ثلاثة بالاسم، ثم عدد الباقي. */
+    private function conflictsMessage(array $conflicts): string
+    {
+        $messages = [];
+        foreach (array_slice($conflicts, 0, 3) as $entry) {
+            $conflict = is_array($entry) ? ($entry['conflict'] ?? null) : $entry;
+            $date = is_array($entry)
+                ? (string)($entry['date'] ?? ($conflict->booking_date ?? ''))
+                : (string)($conflict->booking_date ?? '');
+            if ($conflict) {
+                $messages[] = $this->conflictMessage($conflict, $date);
+            }
+        }
+        if (count($conflicts) > 3) {
+            $messages[] = t('bookings_conflicts_more',
+                ['count' => count($conflicts) - 3]);
+        }
+        return implode(' ', $messages);
+    }
+
+    /** إزاحة تاريخ بعدد أيام (سالب أو موجب) بصيغة Y-m-d. */
+    private function shiftDate(string $date, int $days): string
+    {
+        $dt = new DateTimeImmutable($date . ' UTC');
+        return $dt->modify(($days >= 0 ? '+' : '') . $days . ' days')
+            ->format('Y-m-d');
+    }
+
+    /** الفرق بالأيام من تاريخ إلى آخر (موجب إذا كان الثاني لاحقاً). */
+    private function dateDeltaDays(string $from, string $to): int
+    {
+        $a = new DateTimeImmutable($from . ' UTC');
+        $b = new DateTimeImmutable($to . ' UTC');
+        return (int)$a->diff($b)->format('%r%a');
+    }
+
+    /**
+     * قراءة معاملات التكرار من POST أو GET بصيغة موحدة:
+     * repeat_weekly، وrepeat_days مصفوفة أو سلسلة مفصولة بفواصل
+     * (0 الأحد إلى 6 السبت)، وrepeat_days_present=1 تعني أن النموذج
+     * أرسل اختيار الأيام صراحة (حتى لو فارغاً)، وrepeat_end_mode
+     * weeks|until، وrepeat_weeks من 2 إلى 16، وrepeat_until بصيغة Y-m-d.
+     * غياب الأيام تماماً هو الصيغة القديمة: يوم تاريخ الحجز نفسه.
+     */
+    private function repeatParams(array $source): array
+    {
+        $scalar = fn(string $key): string => isset($source[$key])
+            && is_scalar($source[$key]) ? trim((string)$source[$key]) : '';
+        $explicitDays = array_key_exists('repeat_days', $source)
+            || !empty($source['repeat_days_present']);
+        $days = [];
+        $daysInvalid = false;
+        if (array_key_exists('repeat_days', $source)) {
+            $values = is_array($source['repeat_days'])
+                ? $source['repeat_days'] : [$source['repeat_days']];
+            foreach ($values as $value) {
+                if (!is_scalar($value)) {
+                    $daysInvalid = true;
+                    continue;
+                }
+                foreach (explode(',', (string)$value) as $token) {
+                    $token = trim($token);
+                    if ($token === '') {
+                        continue;
+                    }
+                    if (!preg_match('/^[0-6]$/', $token)) {
+                        $daysInvalid = true;
+                        continue;
+                    }
+                    $days[(int)$token] = (int)$token;
+                }
+            }
+            $days = array_values($days);
+            sort($days);
+        }
+        $endMode = $scalar('repeat_end_mode');
+        if (!in_array($endMode, ['weeks', 'until'], true)) {
+            $endMode = 'weeks';
+        }
+        $weeksRaw = $scalar('repeat_weeks');
+        return [
+            'weekly' => !empty($source['repeat_weekly']),
+            'days' => $days,
+            'days_explicit' => $explicitDays,
+            'days_invalid' => $daysInvalid,
+            'end_mode' => $endMode,
+            'weeks' => max(2, min(16, (int)($weeksRaw !== '' ? $weeksRaw : 4))),
+            'until' => $scalar('repeat_until'),
+        ];
+    }
+
+    /**
+     * تواريخ حجوزات التكرار: من تاريخ الحجز فصاعداً، بالأيام المختارة،
+     * ضمن أسابيع×7 يوماً أو حتى repeat_until بحد أقصى تاريخ البدء+111
+     * يوماً. الناتج من حجزين إلى 112 حجزاً. يرجع [dates, errorKey].
+     */
+    private function repeatDates(string $anchor, array $params): array
+    {
+        if (empty($params['weekly'])) {
+            return [[$anchor], ''];
+        }
+        if (!empty($params['days_explicit'])) {
+            $days = (array)($params['days'] ?? []);
+            if (!empty($params['days_invalid']) || $days === []) {
+                return [[], 'bookings_err_repeat_days'];
+            }
+        } else {
+            // الصيغة القديمة: التكرار الأسبوعي بيوم تاريخ الحجز نفسه
+            $days = [(int)date('w', strtotime($anchor))];
+        }
+        if (($params['end_mode'] ?? 'weeks') === 'until') {
+            $until = $this->validDate((string)($params['until'] ?? ''));
+            if ($until === '' || $until < $anchor
+                || $until > $this->shiftDate($anchor, 111)) {
+                return [[], 'bookings_err_repeat_until'];
+            }
+            $spanDays = $this->dateDeltaDays($anchor, $until);
+        } else {
+            $weeks = max(2, min(16, (int)($params['weeks'] ?? 4)));
+            $spanDays = $weeks * 7 - 1;
+        }
+        $dates = [];
+        for ($offset = 0; $offset <= $spanDays; $offset++) {
+            $date = $this->shiftDate($anchor, $offset);
+            if (in_array((int)date('w', strtotime($date)), $days, true)) {
+                $dates[] = $date;
+            }
+        }
+        if (count($dates) < 2 || count($dates) > 112) {
+            return [[], 'bookings_err_repeat_count'];
+        }
+        return [$dates, ''];
+    }
+
+    /**
+     * حجوزات السلسلة من هذا الحجز فصاعداً بعد التحقق أن كلها مرئية
+     * وقابلة للإدارة من المستخدم الحالي. يرجع null إذا تعذّر أي منها
+     * (عزل الأقسام وصلاحيات المحاضر تبقى كما هي لكل حجز)، ومصفوفة
+     * فيها الحجز وحده إذا لم يكن ضمن سلسلة.
+     */
+    private function seriesOccurrences($booking): ?array
+    {
+        $group = trim((string)($booking->recurrence_group ?? ''));
+        if ($group === '') {
+            return [$booking];
+        }
+        $rows = $this->bookingModel->getSeries(
+            $group, substr((string)$booking->booking_date, 0, 10));
+        $found = false;
+        foreach ($rows as $row) {
+            if ((int)$row->id === (int)$booking->id) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            $rows[] = $booking;
+            usort($rows, fn($a, $b) =>
+                [(string)$a->booking_date, (string)$a->start_time, (int)$a->id]
+                <=> [(string)$b->booking_date, (string)$b->start_time, (int)$b->id]);
+        }
+        foreach ($rows as $row) {
+            if (!$this->bookingVisible($row) || !$this->canManage($row)) {
+                return null;
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * إشعار أصحاب الحجز غيري حسب الانتقال الفعلي قبل/بعد: إلغاء، أو
+     * نقل مكان/تاريخ/وقت، أو تعديل بقية التفاصيل (عنوان/غرض/ملاحظات/
+     * محجوز له/إعادة تأكيد). حفظ بدون تغيير لا يبلّغ أحداً.
+     */
+    private function notifyBookingActualChange($before, $after): void
+    {
+        $placeTimeChanged = (string)$before->place_type !== (string)$after->place_type
+            || (int)$before->place_id !== (int)$after->place_id
+            || (string)$before->booking_date !== (string)$after->booking_date
+            || substr((string)$before->start_time, 0, 5) !== substr((string)$after->start_time, 0, 5)
+            || substr((string)$before->end_time, 0, 5) !== substr((string)$after->end_time, 0, 5);
+        $statusChanged = (string)$before->status !== (string)$after->status;
+        $detailsChanged = (string)($before->title ?? '') !== (string)($after->title ?? '')
+            || (string)($before->purpose ?? '') !== (string)($after->purpose ?? '')
+            || trim((string)($before->notes ?? '')) !== trim((string)($after->notes ?? ''))
+            || (int)($before->booked_by_user_id ?? 0) !== (int)($after->booked_by_user_id ?? 0)
+            || (int)($before->beneficiary_id ?? 0) !== (int)($after->beneficiary_id ?? 0)
+            || (string)($before->booked_by_name ?? '') !== (string)($after->booked_by_name ?? '');
+        $changeKind = '';
+        if ((string)$before->status !== 'cancelled' && (string)$after->status === 'cancelled') {
+            $changeKind = 'cancelled';
+        } elseif ($placeTimeChanged && (string)$after->status === 'confirmed') {
+            $changeKind = 'moved';
+        } elseif (($statusChanged || $detailsChanged)
+            && (string)$after->status === 'confirmed') {
+            $changeKind = 'updated';
+        }
+        if ($changeKind !== '') {
+            $this->safeMaintenance(fn($m) => $m->notifyBookingChange(
+                $after, $changeKind, $this->currentUserId(), $before));
+        }
+    }
+
     /** $backUrl رابط جاهز من url()، مو اسم مسار */
     private function requirePostCsrf(string $backUrl = ''): bool
     {
@@ -751,6 +954,18 @@ class BookingsController extends Controller
             $value = $_POST[$field] ?? '';
             $old[$field] = is_scalar($value) ? mb_substr((string)$value, 0, 1000) : '';
         }
+        $repeat = $this->repeatParams($_POST);
+        // repeat_days مصفوفة أعداد صحيحة (0 الأحد إلى 6 السبت)،
+        // وrepeat_days_csv الصيغة نفسها مفصولة بفواصل عند الحاجة
+        $old['repeat_days'] = $repeat['days'];
+        $old['repeat_days_csv'] = implode(',', $repeat['days']);
+        $old['repeat_days_present'] = $repeat['days_explicit'] ? '1' : '';
+        $old['repeat_end_mode'] = $repeat['end_mode'];
+        $old['repeat_until'] = mb_substr($repeat['until'], 0, 10);
+        $old['edit_scope'] = (($_POST['edit_scope'] ?? '') === 'series')
+            ? 'series' : 'single';
+        $old['cancel_scope'] = (($_POST['cancel_scope'] ?? '') === 'series')
+            ? 'series' : 'single';
         $_SESSION['booking_old_input'] = $old;
     }
 
@@ -771,12 +986,15 @@ class BookingsController extends Controller
         // لا تُقرأ قيمتاهما كتعبئة إلا مع new أو حقل تعبئة صريح آخر.
         $keys = ['new', 'booking_date', 'start_time', 'end_time',
             'title', 'purpose', 'booked_for', 'booked_by_name', 'notes',
-            'repeat_weekly', 'repeat_weeks'];
+            'repeat_weekly', 'repeat_weeks', 'repeat_days',
+            'repeat_days_present', 'repeat_end_mode', 'repeat_until',
+            'edit_scope'];
         $queryValue = fn(string $key): string => isset($_GET[$key]) && is_scalar($_GET[$key])
             ? trim((string)$_GET[$key]) : '';
         $hasPrefill = false;
         foreach ($keys as $key) {
-            if ($queryValue($key) !== '') {
+            if ($queryValue($key) !== ''
+                || (isset($_GET[$key]) && is_array($_GET[$key]) && $_GET[$key] !== [])) {
                 $hasPrefill = true;
                 break;
             }
@@ -796,6 +1014,7 @@ class BookingsController extends Controller
         $date = $this->validDate($queryValue('booking_date') !== '' ? $queryValue('booking_date') : $queryValue('date'));
         $start = $this->validTime($queryValue('start_time'));
         $end = $this->validTime($queryValue('end_time'));
+        $repeat = $this->repeatParams($_GET);
 
         return [
             'place' => $place,
@@ -807,8 +1026,15 @@ class BookingsController extends Controller
             'booked_for' => $bookedFor,
             'booked_by_name' => mb_substr($queryValue('booked_by_name'), 0, 190),
             'notes' => mb_substr($queryValue('notes'), 0, 1000),
-            'repeat_weekly' => $queryValue('repeat_weekly') !== '' ? '1' : '',
+            'repeat_weekly' => !empty($_GET['repeat_weekly']) ? '1' : '',
             'repeat_weeks' => (string)max(2, min(16, (int)($queryValue('repeat_weeks') !== '' ? $queryValue('repeat_weeks') : 4))),
+            'repeat_days' => $repeat['days'],
+            'repeat_days_csv' => implode(',', $repeat['days']),
+            'repeat_days_present' => $repeat['days_explicit'] ? '1' : '',
+            'repeat_end_mode' => $repeat['end_mode'],
+            'repeat_until' => $this->validDate($repeat['until']),
+            'edit_scope' => $queryValue('edit_scope') === 'series'
+                ? 'series' : 'single',
         ];
     }
 
@@ -1007,6 +1233,11 @@ class BookingsController extends Controller
         }
 
         $excludeId = max(0, (int)($_GET['exclude_id'] ?? 0));
+        // exclude_series=1 (أو edit_scope=series): استثناء هذا الحجز
+        // وحجوزات سلسلته التالية، وتواريخ التوفر هي تواريخ السلسلة
+        // مزاحة بفرق التاريخ المطلوب عن تاريخ الحجز الأصلي
+        $excludeSeries = !empty($_GET['exclude_series'])
+            || (($_GET['edit_scope'] ?? '') === 'series');
         $editing = null;
         if ($excludeId > 0) {
             $candidate = $this->bookingModel->getById($excludeId);
@@ -1018,6 +1249,12 @@ class BookingsController extends Controller
                 ], 403);
             }
             $editing = $candidate;
+        } elseif ($excludeSeries) {
+            $this->availabilityJson([
+                'ok' => false,
+                'error' => 'bookings_series_scope_denied',
+                'message' => t('bookings_series_scope_denied'),
+            ], 403);
         }
         if (!$this->canCreateType($type)) {
             $this->availabilityJson([
@@ -1033,18 +1270,45 @@ class BookingsController extends Controller
             ], 403);
         }
 
-        $weeks = 1;
-        if (!$editing && !empty($_GET['repeat_weekly'])) {
-            $weeks = max(2, min(16, (int)($_GET['repeat_weeks'] ?? 4)));
-        }
-        $dates = [];
-        for ($i = 0; $i < $weeks; $i++) {
-            $dates[] = date('Y-m-d', strtotime('+' . ($i * 7) . ' days', strtotime($date)));
+        $excludeIds = $excludeId > 0 ? [$excludeId] : [];
+        if ($editing && $excludeSeries) {
+            $series = $this->seriesOccurrences($editing);
+            if ($series === null) {
+                $this->availabilityJson([
+                    'ok' => false,
+                    'error' => 'bookings_series_scope_denied',
+                    'message' => t('bookings_series_scope_denied'),
+                ], 403);
+            }
+            $delta = $this->dateDeltaDays(
+                substr((string)$editing->booking_date, 0, 10), $date);
+            $dates = [];
+            $excludeIds = [];
+            foreach ($series as $occurrence) {
+                $dates[] = $this->shiftDate(
+                    substr((string)$occurrence->booking_date, 0, 10), $delta);
+                $excludeIds[] = (int)$occurrence->id;
+            }
+            $dates = array_values(array_unique($dates));
+            sort($dates);
+        } elseif ($editing) {
+            $dates = [$date];
+        } else {
+            // إنشاء: معاملات التكرار نفسها المقبولة في نموذج الحجز
+            [$dates, $repeatError] = $this->repeatDates(
+                $date, $this->repeatParams($_GET));
+            if ($repeatError !== '') {
+                $this->availabilityJson([
+                    'ok' => false,
+                    'error' => $repeatError,
+                    'message' => t($repeatError),
+                ], 422);
+            }
         }
 
         $busyByDate = array_fill_keys($dates, []);
         $rows = $this->bookingModel->confirmedTimesForPlaceDates(
-            $type, $placeId, $dates, $excludeId);
+            $type, $placeId, $dates, $excludeIds);
         foreach ($rows as $row) {
             $rowDate = substr((string)($row->booking_date ?? ''), 0, 10);
             $start = substr((string)($row->start_time ?? ''), 0, 5);
@@ -1125,6 +1389,7 @@ class BookingsController extends Controller
                 'warning' => $warning,
             ],
             'dates' => $dates,
+            'count' => count($dates),
             'busy' => $busyByDate,
         ]);
     }
@@ -1471,6 +1736,14 @@ class BookingsController extends Controller
                 $editing = $candidate;
             }
         }
+        // عدد حجوزات السلسلة من هذا الحجز فصاعداً لعرض خيار تعديل
+        // السلسلة: صفر بدون تعديل، وواحد إذا لم يكن ضمن سلسلة أو
+        // تعذّرت إدارة أي حجز تالٍ، والعدد الكامل إذا كانت كلها قابلة
+        $editingSeriesCount = 0;
+        if ($editing) {
+            $series = $this->seriesOccurrences($editing);
+            $editingSeriesCount = $series === null ? 1 : max(1, count($series));
+        }
 
         $weekDays = [];
         for ($i = 0; $i < 7; $i++) {
@@ -1527,6 +1800,7 @@ class BookingsController extends Controller
             'can_create_office'    => $this->canCreateType('office'),
             'booked_for'      => $this->bookedForOptions(),
             'editing'         => $editing,
+            'editing_series_count' => $editingSeriesCount,
             'current_user_name' => $this->currentUserName(),
             'maintenance_attention' => $attention,
             'booking_old_input' => $bookingOldInput,
@@ -1547,16 +1821,17 @@ class BookingsController extends Controller
             redirect(url('bookings/index'));
             return;
         }
-        // تكرار أسبوعي بسيط: نفس اليوم والوقت لعدد أسابيع
-        $weeks = 1;
-        if (!empty($_POST['repeat_weekly'])) {
-            $weeks = max(2, min(16, (int)($_POST['repeat_weeks'] ?? 4)));
+        // تكرار بأيام مختارة من الأسبوع، أو الصيغة القديمة عند غياب
+        // الأيام: يوم تاريخ الحجز نفسه لعدد الأسابيع المحدد
+        [$dates, $repeatError] = $this->repeatDates(
+            $data['booking_date'], $this->repeatParams($_POST));
+        if ($repeatError !== '') {
+            $this->rememberBookingInput();
+            flash('bookings_msg', t($repeatError), 'alert alert-danger');
+            redirect(url('bookings/index', ['week' => $data['booking_date']]));
+            return;
         }
-        $dates = [];
-        for ($i = 0; $i < $weeks; $i++) {
-            $dates[] = date('Y-m-d', strtotime('+' . ($i * 7) . ' days', strtotime($data['booking_date'])));
-        }
-        $data['recurrence_group'] = $weeks > 1
+        $data['recurrence_group'] = count($dates) > 1
             ? 'bk-' . $this->currentUserId() . '-' . bin2hex(random_bytes(8)) : '';
         $healthWarning = '';
         $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
@@ -1566,7 +1841,12 @@ class BookingsController extends Controller
         $result = $this->bookingModel->createSeries($data, $dates);
         if (!$result['ok']) {
             $this->rememberBookingInput();
-            if (!empty($result['conflict'])) {
+            if (!empty($result['conflicts'])) {
+                // كل التعارضات مجموعة: أول ثلاثة بالاسم وعدد الباقي،
+                // ولا يُحفظ أي حجز من السلسلة
+                flash('bookings_msg', $this->conflictsMessage($result['conflicts']),
+                    'alert alert-danger');
+            } elseif (!empty($result['conflict'])) {
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $result['date']),
                     'alert alert-danger');
             } else {
@@ -1581,12 +1861,12 @@ class BookingsController extends Controller
         $this->log('create', (int)($result['ids'][0] ?? 0), $label,
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5)
-            . ($weeks > 1 ? ' × ' . $weeks : ''));
+            . (count($dates) > 1 ? ' × ' . count($dates) : ''));
         // حجز بمكان عليه صيانة: أصحابه غيري يوصلهم تنبيه، وأنا
         // شفت التحذير قبل الحفظ فما يوصلني بريد عن نفسي
         $this->syncBookingMaintenance(array_map('intval', (array)($result['ids'] ?? [])));
-        $createdMsg = $weeks > 1
-            ? t('bookings_created_series', ['count' => $weeks])
+        $createdMsg = count($dates) > 1
+            ? t('bookings_created_series', ['count' => count($dates)])
             : t('bookings_created');
         if ($healthWarning !== '') {
             $createdMsg .= ' ' . $healthWarning . ' ' . t('bookings_warn_allowed');
@@ -1608,11 +1888,91 @@ class BookingsController extends Controller
             redirect(url('bookings/index'));
             return;
         }
+        // edit_scope=series: هذا الحجز وحجوزات سلسلته التالية، بشرط
+        // أن تكون كلها مرئية وقابلة للإدارة؛ وبدون مجموعة تكرار
+        // يبقى التعديل على الحجز وحده كما كان
+        $series = null;
+        if ((($_POST['edit_scope'] ?? '') === 'series')
+            && trim((string)($booking->recurrence_group ?? '')) !== '') {
+            $series = $this->seriesOccurrences($booking);
+            if ($series === null) {
+                $this->rememberBookingInput();
+                flash('bookings_msg', t('bookings_series_scope_denied'),
+                    'alert alert-danger');
+                redirect(url('bookings/index', ['edit' => $id]));
+                return;
+            }
+        }
         [$data, $errorKey] = $this->readBookingInput($booking);
         if ($errorKey !== '') {
             $this->rememberBookingInput();
             flash('bookings_msg', t($errorKey), 'alert alert-danger');
             redirect(url('bookings/index', ['edit' => $id]));
+            return;
+        }
+        if ($series !== null) {
+            // إزاحة كل حجز تالٍ بالفرق نفسه بين تاريخ هذا الحجز
+            // الأصلي والتاريخ المرسل، وتطبيق المكان والوقت والتفاصيل
+            // والحالة المرسلة على السلسلة كلها دفعة واحدة
+            $delta = $this->dateDeltaDays(
+                substr((string)$booking->booking_date, 0, 10),
+                $data['booking_date']);
+            $rowsById = [];
+            foreach ($series as $occurrence) {
+                $row = $data;
+                $row['booking_date'] = $this->shiftDate(
+                    substr((string)$occurrence->booking_date, 0, 10), $delta);
+                $rowsById[(int)$occurrence->id] = $row;
+            }
+            $result = $this->bookingModel->updateSeries($rowsById);
+            if (!$result['ok']) {
+                $this->rememberBookingInput();
+                if (!empty($result['conflicts'])) {
+                    flash('bookings_msg',
+                        $this->conflictsMessage($result['conflicts']),
+                        'alert alert-danger');
+                } elseif (!empty($result['conflict'])) {
+                    flash('bookings_msg', $this->conflictMessage(
+                        $result['conflict'], (string)($result['date'] ?? $data['booking_date'])),
+                        'alert alert-danger');
+                } else {
+                    flash('bookings_msg', t(!empty($result['place_gone'])
+                        ? 'bookings_err_place_gone' : 'bookings_err_save'),
+                        'alert alert-danger');
+                }
+                redirect(url('bookings/index', ['edit' => $id]));
+                return;
+            }
+            unset($_SESSION['booking_old_input']);
+            $seriesIds = array_map('intval', array_keys($rowsById));
+            $afterById = [];
+            $minDate = min(array_column($rowsById, 'booking_date'));
+            foreach ($this->bookingModel->getSeries(
+                (string)$booking->recurrence_group, $minDate) as $row) {
+                if (isset($rowsById[(int)$row->id])) {
+                    $afterById[(int)$row->id] = $row;
+                }
+            }
+            // إشعار كل حجز تغيّر فعلياً، ومزامنة صيانة السلسلة كلها
+            foreach ($series as $occurrence) {
+                $after = $afterById[(int)$occurrence->id]
+                    ?? $this->bookingModel->getById((int)$occurrence->id)
+                    ?: $occurrence;
+                $this->notifyBookingActualChange($occurrence, $after);
+            }
+            $this->syncBookingMaintenance($seriesIds);
+            $this->log('update', $id, $data['title'] . ' — ' . $data['place_name'],
+                $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
+                . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')'
+                . ' × ' . count($seriesIds));
+            $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
+            $healthWarning = $chosenPlace !== null && $data['status'] === 'confirmed'
+                ? $this->placeHealthWarning($chosenPlace) : '';
+            flash('bookings_msg',
+                t('bookings_updated_series', ['count' => count($seriesIds)])
+                . ($healthWarning !== '' ? ' ' . $healthWarning . ' ' . t('bookings_warn_allowed') : ''),
+                $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
+            redirect(url('bookings/index', ['week' => $data['booking_date']]));
             return;
         }
         $result = $this->bookingModel->update($id, $data);
@@ -1629,37 +1989,8 @@ class BookingsController extends Controller
             return;
         }
         unset($_SESSION['booking_old_input']);
-        // إشعار أصحاب الحجز غيري حسب الانتقال الفعلي قبل/بعد:
-        // إلغاء، أو نقل مكان/تاريخ/وقت، أو تعديل بقية التفاصيل
-        // (عنوان/غرض/ملاحظات/محجوز له/إعادة تأكيد). حفظ بدون
-        // تغيير ما يبلّغ أحد، وتكرار نفس النقل أو الإلغاء بحدث
-        // لاحق فعلي يبلّغ من جديد.
         $after = $this->bookingModel->getById($id) ?: $booking;
-        $placeTimeChanged = (string)$booking->place_type !== (string)$after->place_type
-            || (int)$booking->place_id !== (int)$after->place_id
-            || (string)$booking->booking_date !== (string)$after->booking_date
-            || substr((string)$booking->start_time, 0, 5) !== substr((string)$after->start_time, 0, 5)
-            || substr((string)$booking->end_time, 0, 5) !== substr((string)$after->end_time, 0, 5);
-        $statusChanged = (string)$booking->status !== (string)$after->status;
-        $detailsChanged = (string)($booking->title ?? '') !== (string)($after->title ?? '')
-            || (string)($booking->purpose ?? '') !== (string)($after->purpose ?? '')
-            || trim((string)($booking->notes ?? '')) !== trim((string)($after->notes ?? ''))
-            || (int)($booking->booked_by_user_id ?? 0) !== (int)($after->booked_by_user_id ?? 0)
-            || (int)($booking->beneficiary_id ?? 0) !== (int)($after->beneficiary_id ?? 0)
-            || (string)($booking->booked_by_name ?? '') !== (string)($after->booked_by_name ?? '');
-        $changeKind = '';
-        if ((string)$booking->status !== 'cancelled' && (string)$after->status === 'cancelled') {
-            $changeKind = 'cancelled';
-        } elseif ($placeTimeChanged && (string)$after->status === 'confirmed') {
-            $changeKind = 'moved';
-        } elseif (($statusChanged || $detailsChanged)
-            && (string)$after->status === 'confirmed') {
-            $changeKind = 'updated';
-        }
-        if ($changeKind !== '') {
-            $this->safeMaintenance(fn($m) => $m->notifyBookingChange(
-                $after, $changeKind, $this->currentUserId(), $booking));
-        }
+        $this->notifyBookingActualChange($booking, $after);
         // مزامنة صيانة الحجز بمكانه وحالته بعد التعديل: تنبيه ما
         // عاد يأثر يسكّر، ومتأثر جديد يبلّغ أصحابه غيري، والمرسل
         // قبل ما ينعاد لو التعديل ما غيّر المكان أو الوقت
@@ -1686,6 +2017,65 @@ class BookingsController extends Controller
         if (!$booking || !$this->bookingVisible($booking) || !$this->canManage($booking)) {
             flash('bookings_msg', t('bookings_not_found'), 'alert alert-danger');
             redirect(url('bookings/index'));
+            return;
+        }
+        // cancel_scope=series: هذا الحجز وحجوزات سلسلته التالية،
+        // بشرط أن تكون كلها مرئية وقابلة للإدارة؛ وبدون مجموعة
+        // تكرار يبقى الإلغاء على الحجز وحده كما كان
+        if ((($_POST['cancel_scope'] ?? '') === 'series')
+            && trim((string)($booking->recurrence_group ?? '')) !== '') {
+            $series = $this->seriesOccurrences($booking);
+            if ($series === null) {
+                flash('bookings_msg', t('bookings_series_scope_denied'),
+                    'alert alert-danger');
+                redirect(url('bookings/index',
+                    ['week' => (string)$booking->booking_date]));
+                return;
+            }
+            $beforeById = [];
+            foreach ($series as $occurrence) {
+                $beforeById[(int)$occurrence->id] = $occurrence;
+            }
+            // إلغاء ذري للمؤكدة منها: المتغيّرة فعلياً فقط تُبلَّغ
+            $changedIds = $this->bookingModel->cancelSeries(
+                array_map('intval', array_keys($beforeById)));
+            if ($changedIds !== []) {
+                $afterById = [];
+                foreach ($this->bookingModel->getSeries(
+                    (string)$booking->recurrence_group,
+                    substr((string)$booking->booking_date, 0, 10)) as $row) {
+                    $afterById[(int)$row->id] = $row;
+                }
+                $notifiedOther = false;
+                foreach ($changedIds as $changedId) {
+                    $before = $beforeById[$changedId] ?? $booking;
+                    $cancelled = $afterById[$changedId]
+                        ?? $this->bookingModel->getById($changedId)
+                        ?: $before;
+                    // إغلاق تنبيهات صيانته وإشعار أصحابه غيري، لكل
+                    // حجز انتقل فعلياً إلى ملغي في هذا الطلب
+                    $this->safeMaintenance(function ($m) use ($changedId, $cancelled, $before) {
+                        $m->resolveBookingAlerts($changedId);
+                        $m->notifyBookingChange($cancelled, 'cancelled',
+                            $this->currentUserId(), $before);
+                    });
+                    if (((int)($before->booked_by_user_id ?? 0) > 0
+                            && (int)$before->booked_by_user_id !== $this->currentUserId())
+                        || (int)($before->beneficiary_id ?? 0) > 0) {
+                        $notifiedOther = true;
+                    }
+                }
+                $this->log('delete', $id, $this->bookingTitle($booking),
+                    (string)$booking->booking_date . ' '
+                    . substr((string)$booking->start_time, 0, 5)
+                    . '-' . substr((string)$booking->end_time, 0, 5)
+                    . ' × ' . count($changedIds));
+                flash('bookings_msg',
+                    t('bookings_cancelled_series', ['count' => count($changedIds)])
+                    . ($notifiedOther ? ' ' . t('bookings_cancel_notified') : ''),
+                    'alert alert-success');
+            }
+            redirect(url('bookings/index', ['week' => (string)$booking->booking_date]));
             return;
         }
         // الإلغاء ذري بالموديل: الانتقال الفعلي بس يبلّغ، وضغطة
