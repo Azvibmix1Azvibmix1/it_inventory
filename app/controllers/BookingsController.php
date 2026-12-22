@@ -420,6 +420,13 @@ class BookingsController extends Controller
     /** إدارة الحجز: صاحبه أو المدير، بصلاحية تعديل نوعه أو محاضر صاحبه */
     private function canManage($booking): bool
     {
+        // صاحب طلب مكتب قديم يدير طلبه (إلغاء، أو تعديل/نقل إلى
+        // معمل أو قاعة) حتى لو ما عنده صلاحية مكاتب أصلاً، مثل
+        // محاضر حُجز له مكتب قبل إزالة المكاتب من الطلبات
+        if ((string)$booking->place_type === 'office'
+            && $this->isMine($booking)) {
+            return true;
+        }
         if ($this->isLecturer()) {
             return $this->isMine($booking) && $this->canViewType((string)$booking->place_type);
         }
@@ -1321,6 +1328,12 @@ class BookingsController extends Controller
     private function bookingVisible($booking): bool
     {
         $type = (string)$booking->place_type;
+        // صاحب طلب مكتب قديم يشوف طلبه للإلغاء والسجل حتى لو ما
+        // عنده عرض مكاتب (محاضر مثلاً حُجز له قبل الإزالة)،
+        // وتنبيهاته وتذكيراته تربط بصفحة طلباته فلا تصل لفراغ
+        if ($type === 'office' && $this->isMine($booking)) {
+            return true;
+        }
         if (!$this->canViewType($type)) {
             return false;
         }
@@ -4215,7 +4228,8 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['mine' => 1]));
             return;
         }
-        if ($placeId === (int)$booking->place_id && $date === (string)$booking->booking_date
+        if ($type === (string)$booking->place_type
+            && $placeId === (int)$booking->place_id && $date === (string)$booking->booking_date
             && $start === substr((string)$booking->start_time, 0, 5)) {
             flash('bookings_msg', t('bookings_move_same'), 'alert alert-warning');
             redirect(url('bookings/index', ['mine' => 1]));
