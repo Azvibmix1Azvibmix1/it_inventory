@@ -3163,8 +3163,12 @@ class BookingsController extends Controller
             $affected = $this->maintenanceModel()->affectedForBookings(
                 array_map(fn($b) => (int)$b->id, $bookings), true);
             foreach ($bookings as $booking) {
-                $booking->maintenance_tickets =
-                    (int)($affected[(int)$booking->id]['count'] ?? 0);
+                // احتياط مستقل: عدد بلاغات المكان الظاهر نفسه، حتى لو
+                // اختلف معرف الربط عن معرف الحجز أو فشل مسار آخر
+                $placeOpen = (int)($placeInfo[(string)$booking->place_type
+                    . ':' . (int)$booking->place_id]['open_tickets'] ?? 0);
+                $booking->maintenance_tickets = max($placeOpen,
+                    (int)($affected[(int)$booking->id]['count'] ?? 0));
             }
         } catch (Throwable $e) {
             error_log('[BookingsController::bookingListContext maintenance] '
@@ -3502,7 +3506,11 @@ class BookingsController extends Controller
             error_log('[BookingsController::index maintenance affected] ' . $e->getMessage());
         }
         foreach (array_merge($bookings, $countBookings) as $booking) {
-            $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
+            // لا يمسح الحساب الثاني شارة أثبتها سياق القائمة لو فشل
+            // أو رجع ناقصاً: الشارة تأخذ الأعلى من المسارين
+            $booking->maintenance_tickets = max(
+                (int)($booking->maintenance_tickets ?? 0),
+                (int)($affected[(int)$booking->id]['count'] ?? 0));
         }
 
         $quickCounts = [
