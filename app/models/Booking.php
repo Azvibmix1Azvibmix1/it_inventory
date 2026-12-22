@@ -11,7 +11,9 @@ class Booking
     private static bool $schemaChecked = false;
 
     public const PLACE_TYPES = ['lab', 'classroom', 'office']; // المستودع مستثنى عمداً
-    public const STATUSES = ['confirmed', 'cancelled'];
+    public const STATUSES = ['pending', 'confirmed', 'rejected', 'cancelled'];
+    /** الحالات التي تحجز الوقت وتمنع تعارضاً آخر (المعلّق يحجز مؤقتاً). */
+    public const HOLDING_STATUSES = ['pending', 'confirmed'];
 
     public function __construct()
     {
@@ -26,7 +28,7 @@ class Booking
         }
         self::$schemaChecked = true;
         if (session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_booking_schema_v3_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_booking_schema_v4_checked'] ?? 0)) < 3600) {
             return;
         }
         try {
@@ -47,6 +49,11 @@ class Booking
                 `start_time` TIME NOT NULL,
                 `end_time` TIME NOT NULL,
                 `status` VARCHAR(20) NOT NULL DEFAULT 'confirmed',
+                `approval_reason` VARCHAR(500) NOT NULL DEFAULT '',
+                `approval_by` INT UNSIGNED NULL,
+                `approval_by_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `approval_at` DATETIME NULL,
+                `approval_requested_at` DATETIME NULL,
                 `recurrence_group` VARCHAR(64) NOT NULL DEFAULT '',
                 `notes` TEXT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -91,6 +98,26 @@ class Booking
                 KEY `idx_waitlist_offer_expiry` (`status`, `offer_expires_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            // أعمدة الاعتماد للحجوزات القائمة قبل نظام الموافقات
+            foreach ([
+                'approval_reason' => "VARCHAR(500) NOT NULL DEFAULT ''",
+                'approval_by' => 'INT UNSIGNED NULL',
+                'approval_by_name' => "VARCHAR(190) NOT NULL DEFAULT ''",
+                'approval_at' => 'DATETIME NULL',
+                'approval_requested_at' => 'DATETIME NULL',
+            ] as $col => $definition) {
+                try {
+                    $this->db->query("SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bookings'
+                          AND COLUMN_NAME = :col");
+                    $this->db->bind(':col', $col);
+                    if ((int)($this->db->single()->cnt ?? 0) === 0) {
+                        $this->db->query("ALTER TABLE `bookings` ADD COLUMN `{$col}` {$definition}");
+                        $this->db->execute();
+                    }
+                } catch (Throwable $ignored) {
+                }
+            }
             // سجل تعديلات كل حجز: من فعل ماذا ومتى، مع لقطة قبل/بعد
             // للحقول الظاهرة فقط (الملاحظات والغرض لا يُحفظان هنا أبداً).
             // source_action_id يربط الأحداث المستوردة من سجل الإجراءات
@@ -112,7 +139,7 @@ class Booking
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_booking_schema_v3_checked'] = time();
+                $_SESSION['_booking_schema_v4_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[Booking::ensureTables] ' . $e->getMessage());
@@ -274,7 +301,7 @@ class Booking
         try {
             $this->db->query("SELECT * FROM bookings
                 WHERE place_type = :pt AND place_id = :pid
-                  AND booking_date = :d AND status = 'confirmed'
+                  AND booking_date = :d AND status IN ('pending', 'confirmed')
                   AND start_time < :end_time AND end_time > :start_time"
                 . $excludeSql . "
                 ORDER BY start_time ASC LIMIT 1");
@@ -347,6 +374,16 @@ class Booking
         $this->db->bind(':start_time', (string)$data['start_time']);
         $this->db->bind(':end_time', (string)$data['end_time']);
         $this->db->bind(':status', self::normalizeStatus((string)($data['status'] ?? 'confirmed')));
+        $this->db->bind(':approval_reason', mb_substr(trim((string)($data['approval_reason'] ?? '')), 0, 500));
+        $approvalBy = (int)($data['approval_by'] ?? 0);
+        $this->db->bind(':approval_by', $approvalBy > 0 ? $approvalBy : null);
+        $this->db->bind(':approval_by_name', mb_substr(trim((string)($data['approval_by_name'] ?? '')), 0, 190));
+        $approvalAt = trim((string)($data['approval_at'] ?? ''));
+        $this->db->bind(':approval_at', $approvalAt !== '' && strtotime($approvalAt) !== false
+            ? date('Y-m-d H:i:s', strtotime($approvalAt)) : null);
+        $requestedAt = trim((string)($data['approval_requested_at'] ?? ''));
+        $this->db->bind(':approval_requested_at', $requestedAt !== '' && strtotime($requestedAt) !== false
+            ? date('Y-m-d H:i:s', strtotime($requestedAt)) : null);
         if ($withCreateFields) {
             $this->db->bind(':recurrence_group', mb_substr(trim((string)($data['recurrence_group'] ?? '')), 0, 64));
         }
@@ -359,10 +396,14 @@ class Booking
         $this->db->query("INSERT INTO bookings
             (place_type, place_id, place_name, campus, building, title, purpose,
              booked_by_user_id, beneficiary_id, booked_by_name, created_by,
-             booking_date, start_time, end_time, status, recurrence_group, notes)
+             booking_date, start_time, end_time, status, approval_reason,
+             approval_by, approval_by_name, approval_at, approval_requested_at,
+             recurrence_group, notes)
             VALUES (:place_type, :place_id, :place_name, :campus, :building, :title, :purpose,
              :booked_by_user_id, :beneficiary_id, :booked_by_name, :created_by,
-             :booking_date, :start_time, :end_time, :status, :recurrence_group, :notes)");
+             :booking_date, :start_time, :end_time, :status, :approval_reason,
+             :approval_by, :approval_by_name, :approval_at, :approval_requested_at,
+             :recurrence_group, :notes)");
         $this->bindBooking($data);
         $this->db->execute();
         return (int)$this->db->lastInsertId();
@@ -375,7 +416,7 @@ class Booking
      * ([['date'=>..., 'conflict'=>row], ...]) إضافة إلى conflict/date
      * لأول تعارض حفاظاً على التوافق مع الاستدعاءات السابقة.
      */
-    public function createSeries(array $data, array $dates): array
+    public function createSeries(array $data, array $dates, array $statusesByDate = []): array
     {
         $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
         sort($dates);
@@ -433,6 +474,20 @@ class Booking
             foreach ($dates as $date) {
                 $row = $data;
                 $row['booking_date'] = $date;
+                if (isset($statusesByDate[$date])) {
+                    $row['status'] = self::normalizeStatus((string)$statusesByDate[$date]);
+                    if ($row['status'] === 'pending') {
+                        if (trim((string)($row['approval_requested_at'] ?? '')) === '') {
+                            $row['approval_requested_at'] = date('Y-m-d H:i:s');
+                        }
+                    } else {
+                        $row['approval_requested_at'] = '';
+                        $row['approval_reason'] = '';
+                        $row['approval_by'] = 0;
+                        $row['approval_by_name'] = '';
+                        $row['approval_at'] = '';
+                    }
+                }
                 $ids[] = $this->insertOne($row);
             }
             if ($ownTx) {
@@ -468,7 +523,7 @@ class Booking
             return ['ok' => false, 'conflict' => null, 'conflicts' => [],
                     'error' => true, 'place_gone' => true];
         }
-        if (self::normalizeStatus((string)($data['status'] ?? 'confirmed')) === 'confirmed') {
+        if (in_array(self::normalizeStatus((string)($data['status'] ?? 'confirmed')), self::HOLDING_STATUSES, true)) {
             $conflict = $this->findConflict(
                 (string)$data['place_type'],
                 (int)$data['place_id'],
@@ -505,7 +560,9 @@ class Booking
                 booked_by_user_id = :booked_by_user_id, beneficiary_id = :beneficiary_id,
                 booked_by_name = :booked_by_name, booking_date = :booking_date,
                 start_time = :start_time, end_time = :end_time, status = :status,
-                notes = :notes
+                approval_reason = :approval_reason, approval_by = :approval_by,
+                approval_by_name = :approval_by_name, approval_at = :approval_at,
+                approval_requested_at = :approval_requested_at, notes = :notes
                 WHERE id = :id");
             // created_by وrecurrence_group ما يتغيرون بالتعديل
             $this->bindBooking($data, false);
@@ -583,8 +640,8 @@ class Booking
             $confirmed = [];
             foreach ($checkOrder as $id) {
                 $data = $rows[$id];
-                if (self::normalizeStatus((string)($data['status'] ?? 'confirmed'))
-                    !== 'confirmed') {
+                if (!in_array(self::normalizeStatus((string)($data['status'] ?? 'confirmed')),
+                    self::HOLDING_STATUSES, true)) {
                     continue;
                 }
                 $confirmed[$id] = $data;
@@ -639,7 +696,7 @@ class Booking
                             'booking_date' => (string)$other['booking_date'],
                             'start_time' => (string)$other['start_time'],
                             'end_time' => (string)$other['end_time'],
-                            'status' => 'confirmed',
+                            'status' => (string)($other['status'] ?? 'confirmed'),
                         ],
                     ];
                     break;
@@ -664,7 +721,9 @@ class Booking
                     booked_by_user_id = :booked_by_user_id, beneficiary_id = :beneficiary_id,
                     booked_by_name = :booked_by_name, booking_date = :booking_date,
                     start_time = :start_time, end_time = :end_time, status = :status,
-                    notes = :notes
+                    approval_reason = :approval_reason, approval_by = :approval_by,
+                    approval_by_name = :approval_by_name, approval_at = :approval_at,
+                    approval_requested_at = :approval_requested_at, notes = :notes
                     WHERE id = :id");
                 $this->bindBooking($rows[$id], false);
                 $this->db->bind(':id', $id);
@@ -697,7 +756,8 @@ class Booking
     {
         try {
             $this->db->query("UPDATE bookings SET status = 'cancelled'
-                              WHERE id = :id AND status <> 'cancelled'");
+                              WHERE id = :id
+                                AND status IN ('pending', 'confirmed')");
             $this->db->bind(':id', $id);
             $this->db->execute();
             return $this->db->rowCount() > 0;
@@ -728,7 +788,8 @@ class Booking
             $changed = [];
             foreach ($ids as $id) {
                 $this->db->query("UPDATE bookings SET status = 'cancelled'
-                                  WHERE id = :id AND status <> 'cancelled'");
+                                  WHERE id = :id
+                                    AND status IN ('pending', 'confirmed')");
                 $this->db->bind(':id', $id);
                 $this->db->execute();
                 if ($this->db->rowCount() > 0) {
@@ -751,11 +812,70 @@ class Booking
         }
     }
 
+    /**
+     * قرار اعتماد ذري لحجز واحد أو سلسلة: المعلّق فقط ينتقل إلى
+     * مؤكد أو مرفوض، فقراران متزامنان لا يكرران الإشعار ولا
+     * يقلبان قراراً سبقهما. يرجع معرّفات ما تغيّر فعلياً.
+     */
+    public function decideApproval(
+        array $ids,
+        bool $approve,
+        int $actorUserId,
+        string $actorName,
+        string $reason = ''
+    ): array {
+        $ids = self::normalizeExcludeIds($ids);
+        sort($ids);
+        if ($ids === []) {
+            return [];
+        }
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            $changed = [];
+            foreach ($ids as $id) {
+                $this->db->query("UPDATE bookings SET
+                        status = :status, approval_reason = :reason,
+                        approval_by = :actor, approval_by_name = :actor_name,
+                        approval_at = NOW()
+                    WHERE id = :id AND status = 'pending'");
+                $this->db->bind(':status', $approve ? 'confirmed' : 'rejected');
+                $this->db->bind(':reason',
+                    mb_substr(trim($reason), 0, 500));
+                $this->db->bind(':actor',
+                    $actorUserId > 0 ? $actorUserId : null);
+                $this->db->bind(':actor_name',
+                    mb_substr(trim($actorName), 0, 190));
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+                if ($this->db->rowCount() > 0) {
+                    $changed[] = $id;
+                }
+            }
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            return $changed;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try {
+                    $this->db->rollBack();
+                } catch (Throwable $ignored) {
+                }
+            }
+            error_log('[Booking::decideApproval] ' . $e->getMessage());
+            return [];
+        }
+    }
 
     // ---------- سجل تعديلات الحجز ----------
 
     public const HISTORY_EVENTS = ['created', 'edited', 'moved',
-        'cancelled', 'reconfirmed', 'waitlist_claimed'];
+        'cancelled', 'reconfirmed', 'waitlist_claimed',
+        'approval_requested', 'approved', 'rejected'];
 
     /**
      * لقطة الحقول الظاهرة فقط من صف حجز أو مصفوفة بيانات:
@@ -1504,7 +1624,7 @@ class Booking
      * تأكيد الوقت المعروض بنقرة واحدة داخل معاملة تقفل المكان
      * وصف الانتظار وتعيد فحص التعارض والعرض والمهلة.
      */
-    public function claimWaitlist(int $id, int $userId): array
+    public function claimWaitlist(int $id, int $userId, string $bookingStatus = 'confirmed'): array
     {
         $result = ['ok' => false, 'booking_id' => 0, 'entry' => null,
                    'conflict' => null, 'error' => ''];
@@ -1587,7 +1707,9 @@ class Booking
                 'booking_date' => substr((string)$row->booking_date, 0, 10),
                 'start_time' => (string)$row->start_time,
                 'end_time' => (string)$row->end_time,
-                'status' => 'confirmed',
+                'status' => self::normalizeStatus($bookingStatus),
+                'approval_requested_at' => self::normalizeStatus($bookingStatus) === 'pending'
+                    ? date('Y-m-d H:i:s') : '',
                 'recurrence_group' => '',
                 'notes' => (string)($row->notes ?? ''),
             ]);
@@ -1663,7 +1785,7 @@ class Booking
                     SELECT booking_date, start_time, end_time
                     FROM bookings
                     WHERE place_type = :pt AND place_id = :pid
-                      AND status = 'confirmed'" . $excludeSql . "
+                      AND status IN ('pending', 'confirmed')" . $excludeSql . "
                       AND booking_date IN (" . implode(',', $holders) . ")
                     UNION ALL
                     SELECT booking_date, start_time, end_time
@@ -1700,7 +1822,7 @@ class Booking
     {
         try {
             $this->db->query("SELECT DISTINCT place_type, place_id FROM bookings
-                WHERE booking_date = :d AND status = 'confirmed'
+                WHERE booking_date = :d AND status IN ('pending', 'confirmed')
                   AND start_time < :end_time AND end_time > :start_time
                   AND id <> :exclude_id");
             $this->db->bind(':d', $date);
@@ -1732,7 +1854,7 @@ class Booking
         try {
             $this->db->query("SELECT place_type, place_id, booking_date, start_time, end_time
                 FROM bookings
-                WHERE status = 'confirmed' AND booking_date IN (" . implode(',', $holders) . ")
+                WHERE status IN ('pending', 'confirmed') AND booking_date IN (" . implode(',', $holders) . ")
                 ORDER BY booking_date ASC, start_time ASC LIMIT 2000");
             foreach ($dates as $i => $date) {
                 $this->db->bind(':d' . $i, $date);
@@ -1771,7 +1893,7 @@ class Booking
             $this->db->bind(':id', $id);
             $current = $this->db->single();
             $stale = !$current
-                || (string)$current->status !== 'confirmed'
+                || !in_array((string)$current->status, self::HOLDING_STATUSES, true)
                 || (string)$current->place_type !== (string)($expected['place_type'] ?? '')
                 || (int)$current->place_id !== (int)($expected['place_id'] ?? 0)
                 || (string)$current->booking_date !== (string)($expected['booking_date'] ?? '')
@@ -1810,8 +1932,12 @@ class Booking
             $this->db->query("UPDATE bookings SET
                 place_type = :place_type, place_id = :place_id, place_name = :place_name,
                 campus = :campus, building = :building,
-                booking_date = :booking_date, start_time = :start_time, end_time = :end_time
-                WHERE id = :id AND status = 'confirmed'");
+                booking_date = :booking_date, start_time = :start_time, end_time = :end_time,
+                status = :status, approval_reason = :approval_reason,
+                approval_by = :approval_by, approval_by_name = :approval_by_name,
+                approval_at = :approval_at,
+                approval_requested_at = :approval_requested_at
+                WHERE id = :id AND status IN ('pending', 'confirmed')");
             $this->db->bind(':place_type', self::normalizePlaceType((string)$data['place_type']));
             $this->db->bind(':place_id', (int)$data['place_id']);
             $this->db->bind(':place_name', mb_substr(trim((string)($data['place_name'] ?? '')), 0, 190));
@@ -1820,6 +1946,25 @@ class Booking
             $this->db->bind(':booking_date', (string)$data['booking_date']);
             $this->db->bind(':start_time', (string)$data['start_time']);
             $this->db->bind(':end_time', (string)$data['end_time']);
+            $moveStatus = self::normalizeStatus((string)($data['status'] ?? $current->status));
+            if (!in_array($moveStatus, self::HOLDING_STATUSES, true)) {
+                $moveStatus = (string)$current->status;
+            }
+            $this->db->bind(':status', $moveStatus);
+            $this->db->bind(':approval_reason',
+                mb_substr(trim((string)($data['approval_reason'] ?? $current->approval_reason ?? '')), 0, 500));
+            $approvalBy = (int)($data['approval_by'] ?? $current->approval_by ?? 0);
+            $this->db->bind(':approval_by', $approvalBy > 0 ? $approvalBy : null);
+            $this->db->bind(':approval_by_name',
+                mb_substr(trim((string)($data['approval_by_name'] ?? $current->approval_by_name ?? '')), 0, 190));
+            $approvalAt = trim((string)($data['approval_at'] ?? $current->approval_at ?? ''));
+            $this->db->bind(':approval_at',
+                $approvalAt !== '' && strtotime($approvalAt) !== false
+                    ? date('Y-m-d H:i:s', strtotime($approvalAt)) : null);
+            $requestedAt = trim((string)($data['approval_requested_at'] ?? $current->approval_requested_at ?? ''));
+            $this->db->bind(':approval_requested_at',
+                $requestedAt !== '' && strtotime($requestedAt) !== false
+                    ? date('Y-m-d H:i:s', strtotime($requestedAt)) : null);
             $this->db->bind(':id', $id);
             $this->db->execute();
             $moved = $this->db->rowCount() > 0;

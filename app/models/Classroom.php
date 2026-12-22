@@ -702,7 +702,7 @@ class Classroom
         if (!$this->deleteTableExists('bookings')) return;
         $this->db->query("SELECT COUNT(*) AS cnt FROM bookings
                           WHERE place_type = :type AND place_id = :id
-                            AND status = 'confirmed'
+                            AND status IN ('pending', 'confirmed')
                             AND (booking_date > CURDATE()
                                  OR (booking_date = CURDATE() AND end_time > CURTIME()))");
         $this->db->bind(':type', $oldType);
@@ -971,7 +971,7 @@ class Classroom
             if ($this->deleteTableExists('bookings')) {
                 $this->db->query("SELECT COUNT(*) AS cnt FROM bookings
                                   WHERE place_type = :type AND place_id = :id
-                                    AND status = 'confirmed'
+                                    AND status IN ('pending', 'confirmed')
                                     AND (booking_date > CURDATE()
                                          OR (booking_date = CURDATE() AND end_time > CURTIME()))");
                 $this->db->bind(':type', $type);

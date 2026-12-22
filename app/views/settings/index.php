@@ -323,6 +323,53 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <?php } ?>
 </div>
 
+<!-- بطاقة موافقة الحجوزات -->
+<div class="cardx p-4 mb-4">
+  <div class="mb-3">
+    <h6 class="fw-bold mb-1"><i class="bi bi-calendar-check text-primary ms-2"></i><?= t('settings_booking_approval_title') ?></h6>
+    <div class="text-muted small"><?= t('settings_booking_approval_desc') ?></div>
+  </div>
+  <?php if (!empty($data['can_booking_approval_settings'])) { ?>
+  <?php $approvalTypes = array_filter(array_map('trim', explode(',', (string)($s['booking_approval_place_types'] ?? '')))); ?>
+  <form method="POST" action="<?= url('settings/booking_approval_save') ?>">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+    <div class="border rounded p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-start mb-3">
+        <div>
+          <div class="fw-bold small"><?= t('settings_booking_approval_enabled') ?></div>
+          <div class="text-muted small"><?= t('settings_booking_approval_hold') ?></div>
+        </div>
+        <div class="form-check form-switch fs-5">
+          <input class="form-check-input" type="checkbox" role="switch" name="booking_approval_enabled" value="1"
+                 <?= (($s['booking_approval_enabled'] ?? '1') === '1') ? 'checked' : '' ?>>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="d-block small mb-2"><input type="checkbox" name="booking_approval_lecturer" value="1" <?= (($s['booking_approval_lecturer'] ?? '1') === '1') ? 'checked' : '' ?>> <?= t('settings_booking_approval_lecturer') ?></label>
+          <label class="d-block small mb-2"><input type="checkbox" name="booking_approval_weekend" value="1" <?= (($s['booking_approval_weekend'] ?? '1') === '1') ? 'checked' : '' ?>> <?= t('settings_booking_approval_weekend') ?></label>
+          <label class="d-block small"><input type="checkbox" name="booking_approval_evening" value="1" <?= (($s['booking_approval_evening'] ?? '1') === '1') ? 'checked' : '' ?>> <?= t('settings_booking_approval_evening') ?></label>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold"><?= t('settings_booking_approval_evening_hour') ?></label>
+          <input type="number" name="booking_approval_evening_hour" class="form-control mb-3" min="0" max="23"
+                 value="<?= max(0, min(23, (int)($s['booking_approval_evening_hour'] ?? 17))) ?>">
+          <div class="form-label small fw-bold"><?= t('settings_booking_approval_place_types') ?></div>
+          <?php foreach (['lab' => 'bookings_type_lab', 'classroom' => 'bookings_type_classroom', 'office' => 'bookings_type_office'] as $type => $labelKey) { ?>
+            <label class="d-inline-block small me-3"><input type="checkbox" name="booking_approval_place_types[]" value="<?= $type ?>" <?= in_array($type, $approvalTypes, true) ? 'checked' : '' ?>> <?= t($labelKey) ?></label>
+          <?php } ?>
+        </div>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">
+      <i class="bi bi-check2-circle ms-1"></i> <?= t('settings_booking_approval_save') ?>
+    </button>
+  </form>
+  <?php } else { ?>
+  <div class="small text-muted"><?= t('settings_booking_approval_title') ?>: <?= (($s['booking_approval_enabled'] ?? '1') === '1') ? '✓' : '—' ?></div>
+  <?php } ?>
+</div>
+
 <!-- بطاقة أقسام التذاكر -->
 <div class="cardx p-4 mb-4">
   <div class="mb-3">

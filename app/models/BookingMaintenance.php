@@ -1133,10 +1133,18 @@ class BookingMaintenance
     private function isActiveBooking($booking): bool
     {
         $status = mb_strtolower(trim((string)($booking->status ?? '')));
-        if (in_array($status, ['cancelled', 'canceled', 'ملغي', 'ملغى', 'ملغية'], true)) {
+        if (in_array($status, ['cancelled', 'canceled', 'rejected',
+            'ملغي', 'ملغى', 'ملغية', 'مرفوض'], true)) {
             return false;
         }
         return $this->bookingDate($booking) !== '';
+    }
+
+    /** مؤكد فعلياً (التذكيرات لا تُرسل لحجز ما زال بانتظار الموافقة) */
+    private function isConfirmedBooking($booking): bool
+    {
+        $status = mb_strtolower(trim((string)($booking->status ?? '')));
+        return $status === 'confirmed' && $this->bookingDate($booking) !== '';
     }
 
     /**
@@ -1272,7 +1280,7 @@ class BookingMaintenance
                               FROM booking_maintenance_alerts a
                               LEFT JOIN bookings b ON b.id = a.booking_id
                               WHERE a.owner_user_id = :uid AND a.status = 'active'
-                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour', 'waitlist_available')
+                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour', 'waitlist_available', 'approval_requested', 'approved', 'rejected')
                                 AND a.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                               ORDER BY a.created_at DESC
                               LIMIT 25");
@@ -1285,7 +1293,13 @@ class BookingMaintenance
                     return true;
                 }
                 $start = $this->bookingStartTimestamp($row);
-                return $this->isActiveBooking($row) && $start !== null && $start > time();
+                return $this->isConfirmedBooking($row) && $start !== null && $start > time();
+            }));
+            $rows = array_values(array_filter($rows, function ($row) {
+                if ((string)($row->kind ?? '') === 'approval_requested') {
+                    return (string)($row->status ?? '') === 'pending';
+                }
+                return true;
             }));
             $rows = array_values(array_filter($rows, function ($row) {
                 if ((string)($row->kind ?? '') !== 'waitlist_available') {
@@ -1697,6 +1711,8 @@ class BookingMaintenance
             'start_time' => (string)($booking->start_time ?? ''),
             'end_time' => (string)($booking->end_time ?? ''),
             'status' => (string)($booking->status ?? ''),
+            'approval_reason' => (string)($booking->approval_reason ?? ''),
+            'approval_by_name' => (string)($booking->approval_by_name ?? ''),
             'event_at' => date('Y-m-d H:i:s'),
         ];
         return (string)json_encode($snapshot, JSON_UNESCAPED_UNICODE);
@@ -1863,7 +1879,7 @@ class BookingMaintenance
     public function resolveBookingAlerts(int $bookingId): void
     {
         $this->resolveWhere(
-            "booking_id = :bid AND kind IN ('maintenance', 'reminder_day', 'reminder_hour')",
+            "booking_id = :bid AND kind IN ('maintenance', 'reminder_day', 'reminder_hour', 'approval_requested')",
             [':bid' => $bookingId]);
     }
 
@@ -1894,7 +1910,7 @@ class BookingMaintenance
     /** نوع التذكير المستحق الآن، أو '' إن لم يحن أو بدأ الحجز */
     private function dueReminderKind($booking, ?int $now = null): string
     {
-        if (!$this->isActiveBooking($booking)) {
+        if (!$this->isConfirmedBooking($booking)) {
             return '';
         }
         $start = $this->bookingStartTimestamp($booking);
@@ -1941,7 +1957,7 @@ class BookingMaintenance
             $snapshot = json_decode((string)($alert->email_snapshot ?? ''), true);
             $snapshotFingerprint = is_array($snapshot)
                 ? (string)($snapshot['reminder_fingerprint'] ?? '') : '';
-            $valid = $this->isActiveBooking($booking)
+            $valid = $this->isConfirmedBooking($booking)
                 && $start !== null && $start > time()
                 && isset($recipients[$recipientKey])
                 && hash_equals($fingerprint, $snapshotFingerprint);
@@ -2057,7 +2073,7 @@ class BookingMaintenance
                 $this->db->bind(':today', date('Y-m-d'));
                 foreach ($this->db->resultSet() ?: [] as $row) {
                     $start = $this->bookingStartTimestamp($row);
-                    if (!$this->isActiveBooking($row) || $start === null || $start <= time()) {
+                    if (!$this->isConfirmedBooking($row) || $start === null || $start <= time()) {
                         $this->resolveWhere('id = :id', [':id' => (int)$row->alert_id]);
                     }
                 }
@@ -2126,17 +2142,23 @@ class BookingMaintenance
     public function notifyBookingChange($booking, string $kind, int $actorUserId,
                                         $beforeBooking = null): int
     {
-        if (!in_array($kind, ['cancelled', 'moved', 'updated'], true) || !$booking) {
+        if (!in_array($kind, ['cancelled', 'moved', 'updated', 'approved', 'rejected'], true) || !$booking) {
             return 0;
         }
         try {
             // الإلغاء/النقل يبطل التذكير القديم. التعديل يبطل فقط
             // ما لم يعد مطابقاً للمكان أو الموعد أو المستلم، ثم ينشئ
             // تذكير الموعد الجديد فوراً إن كان مستحقاً.
-            if ($kind === 'cancelled') {
+            if (in_array($kind, ['cancelled', 'rejected'], true)) {
                 $this->resolveWhere(
-                    "booking_id = :bid AND kind IN ('reminder_day', 'reminder_hour')",
+                    "booking_id = :bid AND kind IN ('reminder_day', 'reminder_hour', 'approval_requested')",
                     [':bid' => (int)$booking->id]);
+            } elseif ($kind === 'approved') {
+                $this->resolveWhere(
+                    "booking_id = :bid AND kind = 'approval_requested'",
+                    [':bid' => (int)$booking->id]);
+                $this->invalidateStaleReminders($booking);
+                $this->processDueReminders(20, [(int)$booking->id]);
             } else {
                 $this->invalidateStaleReminders($booking);
                 $this->processDueReminders(20, [(int)$booking->id]);
@@ -2201,6 +2223,114 @@ class BookingMaintenance
         }
     }
 
+
+    /** إغلاق طلبات موافقة حجز بعد قراره أو إلغائه أو تعديله الجوهري */
+    public function resolveApprovalRequests(int $bookingId): void
+    {
+        $this->resolveWhere(
+            "booking_id = :bid AND kind = 'approval_requested'",
+            [':bid' => $bookingId]);
+    }
+
+    /**
+     * إشعار المسؤولين المؤهلين بحجز معلّق: جرس + بريد، مرة واحدة
+     * لكل حجز ومستلم ما دام الطلب نشطاً. المتصل يمرر فقط من يحق
+     * لهم القرار ويرون مكان الحجز ضمن نطاقهم.
+     */
+    public function notifyApprovalRequested($booking, array $recipientUserIds,
+                                            int $actorUserId = 0): int
+    {
+        if (!$booking || (string)($booking->status ?? '') !== 'pending') {
+            return 0;
+        }
+        $freshIds = [];
+        $snapshot = $this->bookingSnapshot($booking, 'approval_requested', 0);
+        foreach (array_values(array_unique(array_filter(
+            array_map('intval', $recipientUserIds), fn($v) => $v > 0))) as $uid) {
+            $key = 'approval_requested:' . (int)$booking->id . ':u' . $uid;
+            for ($attempt = 0; $attempt < 2; $attempt++) {
+                try {
+                    $this->db->query('SELECT id, status FROM booking_maintenance_alerts
+                                      WHERE dedupe_key = :k LIMIT 1');
+                    $this->db->bind(':k', $key);
+                    $existing = $this->db->single();
+                    if ($existing && (string)$existing->status === 'active') {
+                        // تحديث اللقطة فقط؛ لا بريد مكرر لطلب ما زال قائماً
+                        $this->db->query("UPDATE booking_maintenance_alerts
+                                          SET email_snapshot = :snap, place_type = :pt,
+                                              place_id = :pid, actor_user_id = :actor
+                                          WHERE id = :id AND status = 'active'");
+                        $this->db->bind(':snap', $snapshot);
+                        $this->db->bind(':pt', (string)$booking->place_type);
+                        $this->db->bind(':pid', (int)$booking->place_id);
+                        $this->db->bind(':actor',
+                            $actorUserId > 0 ? $actorUserId : null);
+                        $this->db->bind(':id', (int)$existing->id);
+                        $this->db->execute();
+                        break;
+                    }
+                    if ($existing) {
+                        $this->db->query("UPDATE booking_maintenance_alerts
+                                          SET status = 'active', kind = 'approval_requested',
+                                              ticket_id = 0, booking_id = :bid,
+                                              place_type = :pt, place_id = :pid,
+                                              owner_user_id = :uid, beneficiary_id = NULL,
+                                              actor_user_id = :actor,
+                                              email_status = 'pending', email_attempts = 0,
+                                              email_next_retry_at = NOW(),
+                                              email_last_attempt_at = NULL,
+                                              email_lease_until = NULL, email_lease_token = '',
+                                              email_snapshot = :snap, email_error = '',
+                                              email_sent_at = NULL, created_at = NOW()
+                                          WHERE id = :id AND status <> 'active'");
+                        $this->db->bind(':bid', (int)$booking->id);
+                        $this->db->bind(':pt', (string)$booking->place_type);
+                        $this->db->bind(':pid', (int)$booking->place_id);
+                        $this->db->bind(':uid', $uid);
+                        $this->db->bind(':actor',
+                            $actorUserId > 0 ? $actorUserId : null);
+                        $this->db->bind(':snap', $snapshot);
+                        $this->db->bind(':id', (int)$existing->id);
+                        $this->db->execute();
+                        if ($this->db->rowCount() > 0) {
+                            $freshIds[] = (int)$existing->id;
+                        }
+                        break;
+                    }
+                    $this->db->query("INSERT IGNORE INTO booking_maintenance_alerts
+                        (dedupe_key, kind, ticket_id, booking_id, place_type, place_id,
+                         owner_user_id, beneficiary_id, actor_user_id, status,
+                         email_status, email_next_retry_at, email_snapshot)
+                        VALUES (:k, 'approval_requested', 0, :bid, :pt, :pid,
+                                :uid, NULL, :actor, 'active', 'pending', NOW(), :snap)");
+                    $this->db->bind(':k', $key);
+                    $this->db->bind(':bid', (int)$booking->id);
+                    $this->db->bind(':pt', (string)$booking->place_type);
+                    $this->db->bind(':pid', (int)$booking->place_id);
+                    $this->db->bind(':uid', $uid);
+                    $this->db->bind(':actor',
+                        $actorUserId > 0 ? $actorUserId : null);
+                    $this->db->bind(':snap', $snapshot);
+                    $this->db->execute();
+                    if ($this->db->rowCount() > 0) {
+                        $freshIds[] = (int)$this->db->lastInsertId();
+                    }
+                    break;
+                } catch (Throwable $e) {
+                    error_log('[BookingMaintenance::notifyApprovalRequested] '
+                        . $e->getMessage());
+                    if ($attempt === 0) {
+                        $this->ensureTables(true);
+                        continue;
+                    }
+                }
+            }
+        }
+        if ($freshIds !== []) {
+            $this->processDueEmails(20, $freshIds);
+        }
+        return count($freshIds);
+    }
 
     /**
      * معالجة قائمة الانتظار انتهازياً: إنهاء العروض المنتهية،
@@ -2483,7 +2613,7 @@ class BookingMaintenance
                 }
             }
             if (!$booking || $ticketClosed || !$placeStillPending
-                || (string)$booking->status !== 'confirmed'
+                || !$this->isActiveBooking($booking)
                 || (string)$booking->place_type !== (string)$alert->place_type
                 || (int)$booking->place_id !== (int)$alert->place_id
                 || strtotime((string)$booking->booking_date . ' ' . (string)$booking->end_time) <= time()) {
@@ -2524,7 +2654,7 @@ class BookingMaintenance
             }
             $snapshotFingerprint = is_array($snapshot)
                 ? (string)($snapshot['reminder_fingerprint'] ?? '') : '';
-            if (!$booking || !$this->isActiveBooking($booking)
+            if (!$booking || !$this->isConfirmedBooking($booking)
                 || $start === null || $start <= time() || !$recipientStillOwner
                 || !hash_equals($this->reminderFingerprint($booking), $snapshotFingerprint)) {
                 $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
@@ -2532,6 +2662,15 @@ class BookingMaintenance
             }
             $snapshot = json_decode($this->bookingSnapshot($booking, $kind, 0), true);
             $snapshot['reminder_fingerprint'] = $snapshotFingerprint;
+        } elseif ($kind === 'approval_requested') {
+            $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', (int)$alert->booking_id);
+            $booking = $this->db->single();
+            if (!$booking || (string)$booking->status !== 'pending') {
+                $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
+                return null;
+            }
+            $snapshot = json_decode($this->bookingSnapshot($booking, $kind, 0), true);
         } elseif ($snapshot === null) {
             // صف قديم قبل اللقطات: التفاصيل الحالية أقرب المتاح
             $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
@@ -2609,6 +2748,11 @@ class BookingMaintenance
                     . ' ' . htmlspecialchars(substr((string)($b['start_time'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8')
                     . '–' . htmlspecialchars(substr((string)($b['end_time'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8')
                     . '</span></li>';
+                if ($kind === 'rejected' && trim((string)($b['approval_reason'] ?? '')) !== '') {
+                    $lines .= '<li>سبب الرفض: '
+                        . htmlspecialchars((string)$b['approval_reason'], ENT_QUOTES, 'UTF-8')
+                        . '</li>';
+                }
             }
             $intro = match ($kind) {
                 'cancelled' => 'تم إلغاء حجزك الموضح أدناه، وأصبح المكان متاحاً لغيرك في الوقت نفسه.',
@@ -2617,6 +2761,9 @@ class BookingMaintenance
                 'reminder_day' => 'تذكير: لديك حجز غداً أو خلال أقل من أربع وعشرين ساعة، وفيما يلي تفاصيله:',
                 'reminder_hour' => 'تذكير: يبدأ حجزك خلال ساعة، وفيما يلي تفاصيله:',
                 'waitlist_available' => 'أصبح الوقت الذي تنتظره متاحاً، وهو محجوز لك مؤقتاً حتى انتهاء المهلة الموضحة في صفحة الحجوزات. يُرجى تأكيد الحجز قبل انتهاء المهلة:',
+                'approval_requested' => 'يوجد حجز بانتظار موافقتك، ووقته محجوز مؤقتاً حتى صدور القرار. فيما يلي تفاصيله:',
+                'approved' => 'تم اعتماد حجزك الموضح أدناه وأصبح مؤكداً:',
+                'rejected' => 'تم رفض حجزك الموضح أدناه وتحرير وقته. سبب الرفض موضح في صفحة الحجوزات:',
                 default => 'تم فتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
                     . ' على مكان حجزك، فقد لا يكون جاهزاً وقت حجزك. '
                     . 'يمكنك فتح حجوزاتك لعرض بدائل في الوقت نفسه ونقل حجزك إليها بنقرة واحدة، أو إلغاء الحجز.',
@@ -2628,6 +2775,9 @@ class BookingMaintenance
                 'reminder_day' => 'تذكير بحجزك غداً — رَفد',
                 'reminder_hour' => 'تذكير: حجزك خلال ساعة — رَفد',
                 'waitlist_available' => 'أصبح وقت الحجز متاحاً — رَفد',
+                'approval_requested' => 'حجز بانتظار الموافقة — رَفد',
+                'approved' => 'تم اعتماد حجزك — رَفد',
+                'rejected' => 'تم رفض حجزك — رَفد',
                 default => 'تنبيه صيانة على مكان حجزك — رَفد',
             };
             $name = $contact['name'] !== ''
@@ -2636,11 +2786,13 @@ class BookingMaintenance
                 . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
                 . '<ul>' . $lines . '</ul>'
                 . ($link !== '' ? "<p><a href='" . htmlspecialchars(
-                        $link . ($kind === 'waitlist_available' ? '#booking-waitlist' : ''),
+                        $link . ($kind === 'waitlist_available' ? '#booking-waitlist' : ($kind === 'approval_requested' ? '&quick=pending' : '')),
                         ENT_QUOTES, 'UTF-8')
                     . "'>" . ($kind === 'waitlist_available'
                         ? 'تأكيد الحجز من قائمة الانتظار'
-                        : 'عرض الحجوزات والبدائل المتاحة') . "</a></p>" : '')
+                        : ($kind === 'approval_requested'
+                            ? 'فتح الحجوزات للمراجعة'
+                            : 'عرض الحجوزات والبدائل المتاحة')) . "</a></p>" : '')
                 . '</div>';
             try {
                 $result = send_html_email($contact['email'], $subject, $html);

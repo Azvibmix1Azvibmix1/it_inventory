@@ -614,6 +614,7 @@ $routes = [
   'settings/suite_save'          => [SettingsController::class, 'suiteSave'],
   'settings/departments_save'    => [SettingsController::class, 'departmentsSave'],
   'settings/mgmt_link'           => [SettingsController::class, 'mgmtLink'],
+  'settings/booking_approval_save' => [SettingsController::class, 'bookingApprovalSave'],
 
   // لوحة إدارة برابط سري بدون دخول (الرمز بالمسار mgmt/<token> أو ?k=)
   'mgmt'                         => [MgmtController::class, 'index'],
@@ -722,6 +723,8 @@ $routes = [
   'bookings/waitlist-join' => [BookingsController::class, 'waitlistJoin'],
   'bookings/waitlist-leave' => [BookingsController::class, 'waitlistLeave'],
   'bookings/waitlist-claim' => [BookingsController::class, 'waitlistClaim'],
+  'bookings/approve' => [BookingsController::class, 'approve'],
+  'bookings/reject' => [BookingsController::class, 'reject'],
 
   // الأرشيف الموحّد: كل ملفات النظام بمكان واحد
   'archive'        => [ArchiveController::class, 'index'],

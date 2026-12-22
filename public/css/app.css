@@ -5457,3 +5457,34 @@ body.print-landscape {
   .booking-history-event { padding-inline-start: 32px; }
   .booking-history-changes { padding: 8px 10px; font-size: .86rem; }
 }
+
+/* موافقة الحجوزات: المعلّق واضح دون إخفاء تفاصيله، ونماذج القرار
+   تلتف بالكامل على الجوال وفي الاتجاهين والوضع الليلي. */
+.booking-card--pending {
+  border-color: rgba(217, 164, 65, .65);
+  box-shadow: inset 0 0 0 1px rgba(217, 164, 65, .18);
+}
+.booking-card__actions .booking-approval-form {
+  flex: 1 1 100%;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.booking-card__actions .booking-approval-form .form-select {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.booking-card__actions .booking-reject-form .form-control {
+  flex: 2 1 220px;
+  min-width: 0;
+}
+.booking-card__actions .booking-approval-form .btn {
+  flex: 1 1 140px;
+  width: auto;
+}
+@media (max-width: 575.98px) {
+  .booking-card__actions .booking-approval-form .form-select,
+  .booking-card__actions .booking-reject-form .form-control,
+  .booking-card__actions .booking-approval-form .btn {
+    flex-basis: 100%;
+  }
+}

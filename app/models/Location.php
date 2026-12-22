@@ -1063,7 +1063,7 @@ public function getSpareStocksByLocation($locationId)
         }
         $conflicts += $this->mergeCount("SELECT COUNT(*) AS cnt FROM bookings a
           JOIN bookings b ON b.place_type = a.place_type AND b.booking_date = a.booking_date
-            AND b.status = 'confirmed' AND a.status = 'confirmed'
+            AND b.status IN ('pending', 'confirmed') AND a.status IN ('pending', 'confirmed')
             AND b.start_time < a.end_time AND b.end_time > a.start_time
           WHERE a.place_type = '{$pairType}' AND a.place_id = {$srcId} AND b.place_id = {$dstId}");
       }
@@ -2213,7 +2213,7 @@ public function getSpareStocksByLocation($locationId)
       "SELECT COUNT(*) AS cnt FROM bookings a
        JOIN bookings b ON b.place_type = 'lab' AND b.place_id = {$labId}
          AND b.booking_date = a.booking_date
-         AND b.status = 'confirmed' AND a.status = 'confirmed'
+         AND b.status IN ('pending', 'confirmed') AND a.status IN ('pending', 'confirmed')
          AND b.start_time < a.end_time AND b.end_time > a.start_time
        WHERE a.place_type = 'classroom' AND a.place_id = {$roomId}");
   }
@@ -2276,7 +2276,7 @@ public function getSpareStocksByLocation($locationId)
         if ($inferred === 'warehouse' && $this->mergeTableExists('bookings')) {
           $future = $this->mergeCount(
             "SELECT COUNT(*) AS cnt FROM bookings WHERE place_type = 'classroom'
-             AND place_id = {$roomId} AND status = 'confirmed' AND booking_date >= CURDATE()");
+             AND place_id = {$roomId} AND status IN ('pending', 'confirmed') AND booking_date >= CURDATE()");
           if ($future > 0) $blocked = 'future_bookings';
         }
         $reclassify[] = ['room' => $publicRoom, 'target_type' => $inferred,

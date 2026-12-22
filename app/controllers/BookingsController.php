@@ -1,6 +1,6 @@
 <?php
 
-foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary', 'BookingMaintenance', 'QrReporter'] as $bookingClass) {
+foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary', 'BookingMaintenance', 'QrReporter', 'Setting', 'RolePermission'] as $bookingClass) {
     if (!class_exists($bookingClass) && defined('APPROOT')
         && is_file(APPROOT . '/models/' . $bookingClass . '.php')) {
         require_once APPROOT . '/models/' . $bookingClass . '.php';
@@ -64,7 +64,8 @@ class BookingsController extends Controller
         int $bookingId,
         $before,
         $after,
-        string $eventHint = ''
+        string $eventHint = '',
+        string $reason = ''
     ): void {
         if ($bookingId <= 0) {
             return;
@@ -74,14 +75,23 @@ class BookingsController extends Controller
         $afterSnap = $after !== null
             ? Booking::historySnapshot($after) : null;
         if ($beforeSnap !== null && $afterSnap !== null
-            && $beforeSnap === $afterSnap) {
+            && $beforeSnap === $afterSnap && trim($reason) === '') {
             return;
         }
         $event = $eventHint;
         if (!in_array($event, Booking::HISTORY_EVENTS, true)) {
             $event = 'edited';
             if ($beforeSnap !== null && $afterSnap !== null) {
-                if ($beforeSnap['status'] !== 'cancelled'
+                if ($beforeSnap['status'] === 'pending'
+                    && $afterSnap['status'] === 'confirmed') {
+                    $event = 'approved';
+                } elseif ($beforeSnap['status'] === 'pending'
+                    && $afterSnap['status'] === 'rejected') {
+                    $event = 'rejected';
+                } elseif ($beforeSnap['status'] !== 'pending'
+                    && $afterSnap['status'] === 'pending') {
+                    $event = 'approval_requested';
+                } elseif ($beforeSnap['status'] !== 'cancelled'
                     && $afterSnap['status'] === 'cancelled') {
                     $event = 'cancelled';
                 } elseif ($beforeSnap['status'] === 'cancelled'
@@ -104,7 +114,10 @@ class BookingsController extends Controller
             $this->currentUserId(),
             $this->currentUserName(),
             $beforeSnap,
-            $afterSnap
+            $afterSnap,
+            null,
+            null,
+            trim($reason) !== '' ? trim($reason) : null
         );
     }
 
@@ -191,9 +204,12 @@ class BookingsController extends Controller
             ],
             'status' => [
                 t('bookings_status'),
-                fn(array $snap): string => t($snap['status'] === 'cancelled'
-                    ? 'bookings_status_cancelled'
-                    : 'bookings_status_confirmed'),
+                fn(array $snap): string => t(match ($snap['status']) {
+                    'pending' => 'bookings_status_pending',
+                    'rejected' => 'bookings_status_rejected',
+                    'cancelled' => 'bookings_status_cancelled',
+                    default => 'bookings_status_confirmed',
+                }),
             ],
             'booked_by_name' => [
                 t('bookings_booker'),
@@ -262,8 +278,10 @@ class BookingsController extends Controller
                 ]),
                 'changes' => $this->historyChanges($row),
                 'legacy_note' => $legacyNote !== ''
-                    ? t('bookings_history_legacy_note',
-                        ['note' => $legacyNote])
+                    ? t(in_array($eventType, ['approved', 'rejected'], true)
+                        ? 'bookings_history_approval_reason'
+                        : 'bookings_history_legacy_note',
+                        ['reason' => $legacyNote, 'note' => $legacyNote])
                     : '',
             ];
         }
@@ -393,6 +411,318 @@ class BookingsController extends Controller
             && ($this->isMine($booking) || $this->isManagerOrSuper());
     }
 
+    // ---------- موافقة الحجوزات ----------
+
+    private ?array $approvalRulesCache = null;
+
+    /** قواعد الموافقة من الإعدادات، بقيم افتراضية آمنة عند غيابها. */
+    private function approvalRules(): array
+    {
+        if ($this->approvalRulesCache !== null) {
+            return $this->approvalRulesCache;
+        }
+        $get = function (string $key, string $default): string {
+            try {
+                if (class_exists('Setting')) {
+                    $value = (new Setting())->get($key, $default);
+                    return $value === null ? $default : (string)$value;
+                }
+            } catch (Throwable $e) {
+            }
+            return $default;
+        };
+        $types = [];
+        foreach (explode(',', $get('booking_approval_place_types', '')) as $type) {
+            $type = mb_strtolower(trim($type));
+            if (in_array($type, Booking::PLACE_TYPES, true)) {
+                $types[$type] = $type;
+            }
+        }
+        return $this->approvalRulesCache = [
+            'enabled' => $get('booking_approval_enabled', '1') === '1',
+            'lecturer' => $get('booking_approval_lecturer', '1') === '1',
+            'weekend' => $get('booking_approval_weekend', '1') === '1',
+            'evening' => $get('booking_approval_evening', '1') === '1',
+            'evening_hour' => max(0, min(23,
+                (int)$get('booking_approval_evening_hour', '17'))),
+            'place_types' => array_values($types),
+        ];
+    }
+
+    private function normalizedRoleValue($role): string
+    {
+        $role = mb_strtolower(trim((string)$role));
+        return match ($role) {
+            'super_admin', 'super-admin', 'admin' => 'superadmin',
+            default => $role,
+        };
+    }
+
+    private function currentRoleValue(): string
+    {
+        $role = function_exists('normalizedUserRole')
+            ? normalizedUserRole()
+            : (function_exists('currentRole')
+                ? currentRole() : ($_SESSION['user_role'] ?? ''));
+        return $this->normalizedRoleValue($role);
+    }
+
+    private function isSuperAdminUser(): bool
+    {
+        return (function_exists('isSuperAdmin') && isSuperAdmin())
+            || $this->currentRoleValue() === 'superadmin';
+    }
+
+    private function sectionManagerRoleForType(string $placeType): string
+    {
+        return match ($placeType) {
+            'lab' => 'labs_manager',
+            'office' => 'warehouses_offices_manager',
+            default => 'classrooms_manager',
+        };
+    }
+
+    /** هل الدور مسؤول قرار لهذا النوع (مدير/مشرف/مسؤول القسم)؟ */
+    private function roleCanApproveType(string $role, string $placeType): bool
+    {
+        $role = $this->normalizedRoleValue($role);
+        return in_array($role, ['manager', 'superadmin'], true)
+            || $role === $this->sectionManagerRoleForType($placeType);
+    }
+
+    private function currentCanApproveType(string $placeType): bool
+    {
+        return !$this->isLecturer()
+            && $this->roleCanApproveType($this->currentRoleValue(), $placeType)
+            && $this->canEditType($placeType);
+    }
+
+    private function userRoleById(int $userId): string
+    {
+        if ($userId <= 0) {
+            return '';
+        }
+        if ($userId === $this->currentUserId()) {
+            return $this->currentRoleValue();
+        }
+        try {
+            $user = class_exists('User')
+                ? (new User())->getUserById($userId) : null;
+            return $user ? $this->normalizedRoleValue($user->role ?? '') : '';
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
+    /**
+     * هل يطابق الحجز قاعدة موافقة؟ المحاضر منشئاً أو محجوزاً له،
+     * أو جمعة/سبت، أو بداية مسائية، أو نوع مكان مضبوط دائماً.
+     * مسؤول القرار لهذا النوع معفى من قواعد الوقت والنوع، لكن
+     * حجزاً لمحاضر يبقى معلّقاً إذا أنشأه غير مسؤول القرار.
+     */
+    private function approvalRequired(array $data, string $date): bool
+    {
+        $rules = $this->approvalRules();
+        if (!$rules['enabled']) {
+            return false;
+        }
+        $type = (string)($data['place_type'] ?? '');
+        $creatorId = (int)($data['created_by'] ?? $this->currentUserId());
+        $bookedById = (int)($data['booked_by_user_id'] ?? 0);
+        $creatorIsLecturer = $creatorId === $this->currentUserId()
+            ? $this->isLecturer()
+            : $this->userRoleById($creatorId) === 'lecturer';
+        $bookedForLecturer = $bookedById > 0
+            && $this->userRoleById($bookedById) === 'lecturer';
+        if ($rules['lecturer'] && ($creatorIsLecturer || $bookedForLecturer)) {
+            // مسؤول القرار نفسه إذا حجز لمحاضر فقد اعتمد ضمناً،
+            // إلا إذا كان هو المحاضر المحجوز له فلا اعتماد ذاتي.
+            if ($this->currentCanApproveType($type)
+                && !($bookedForLecturer
+                    && $bookedById === $this->currentUserId())) {
+                return false;
+            }
+            return true;
+        }
+        if ($this->currentCanApproveType($type)) {
+            return false;
+        }
+        if (in_array($type, $rules['place_types'], true)) {
+            return true;
+        }
+        $day = (int)date('w', strtotime($date));
+        if ($rules['weekend'] && in_array($day, [5, 6], true)) {
+            return true;
+        }
+        $startHour = (int)substr((string)($data['start_time'] ?? '00:00'), 0, 2);
+        return $rules['evening'] && $startHour >= $rules['evening_hour'];
+    }
+
+    /**
+     * تطبيق قواعد الموافقة على بيانات قبل الحفظ. الحالة المرسلة من
+     * النموذج لا تعتمد حجزاً أبداً: الإلغاء وحده يُحترم، والبقية
+     * يقررها الخادم. الحجز المعلّق يحجز وقته مؤقتاً.
+     */
+    private function applyApprovalStatus(
+        array $data,
+        $existing = null,
+        bool $materialChange = true
+    ): array {
+        $requested = Booking::normalizeStatus((string)($data['status'] ?? 'confirmed'));
+        $data['approval_reason'] = trim((string)($existing->approval_reason ?? ''));
+        $data['approval_by'] = (int)($existing->approval_by ?? 0);
+        $data['approval_by_name'] = trim((string)($existing->approval_by_name ?? ''));
+        $data['approval_at'] = trim((string)($existing->approval_at ?? ''));
+        $data['approval_requested_at'] = trim((string)($existing->approval_requested_at ?? ''));
+        if ($requested === 'cancelled') {
+            $data['status'] = 'cancelled';
+            return $data;
+        }
+        $existingStatus = (string)($existing->status ?? '');
+        $selfPending = $existing && $existingStatus === 'pending'
+            && $this->isMine($existing) && !$this->isSuperAdminUser();
+        $required = $this->approvalRequired(
+            $data, substr((string)$data['booking_date'], 0, 10));
+        if ($required || $selfPending) {
+            $data['status'] = 'pending';
+            if ($existingStatus !== 'pending' || $materialChange
+                || $data['approval_requested_at'] === '') {
+                $data['approval_requested_at'] = date('Y-m-d H:i:s');
+            }
+            // قرار سابق لا يبقى ملتصقاً بطلب جديد بعد تعديل جوهري
+            if ($existingStatus !== 'pending' || $materialChange) {
+                $data['approval_reason'] = '';
+                $data['approval_by'] = 0;
+                $data['approval_by_name'] = '';
+                $data['approval_at'] = '';
+            }
+            return $data;
+        }
+        $data['status'] = 'confirmed';
+        if ($existing && in_array($existingStatus, ['pending', 'rejected'], true)
+            && $this->currentCanApproveType((string)$data['place_type'])
+            && !$selfPending) {
+            // مسؤول القرار حفظه مؤكداً: يُختم قراره وسببه السابق إن وجد
+            $data['approval_by'] = $this->currentUserId();
+            $data['approval_by_name'] = $this->currentUserName();
+            $data['approval_at'] = date('Y-m-d H:i:s');
+            if ($existingStatus === 'rejected') {
+                $data['approval_reason'] = '';
+            }
+        } elseif ($existingStatus === 'pending') {
+            // خرج من قواعد الموافقة بتعديل صاحبه: لا قرار سابق يُنسب لأحد
+            $data['approval_reason'] = '';
+            $data['approval_by'] = 0;
+            $data['approval_by_name'] = '';
+            $data['approval_at'] = '';
+        }
+        return $data;
+    }
+
+    /** هل التعديل يغيّر ما بُني عليه طلب الموافقة؟ */
+    private function approvalMaterialChange($before, array $data): bool
+    {
+        return (string)$before->place_type !== (string)$data['place_type']
+            || (int)$before->place_id !== (int)$data['place_id']
+            || substr((string)$before->booking_date, 0, 10)
+                !== substr((string)$data['booking_date'], 0, 10)
+            || substr((string)$before->start_time, 0, 5)
+                !== substr((string)$data['start_time'], 0, 5)
+            || substr((string)$before->end_time, 0, 5)
+                !== substr((string)$data['end_time'], 0, 5)
+            || (int)($before->booked_by_user_id ?? 0)
+                !== (int)($data['booked_by_user_id'] ?? 0)
+            || (int)($before->beneficiary_id ?? 0)
+                !== (int)($data['beneficiary_id'] ?? 0);
+    }
+
+    /** قرار الموافقة: مسؤول القسم/المدير المرئي له الحجز، بلا اعتماد ذاتي إلا للمشرف العام. */
+    private function canApproveBooking($booking): bool
+    {
+        if (!$booking || (string)($booking->status ?? '') !== 'pending'
+            || $this->isLecturer() || !$this->bookingVisible($booking)
+            || !$this->currentCanApproveType((string)$booking->place_type)) {
+            return false;
+        }
+        return $this->isSuperAdminUser() || !$this->isMine($booking);
+    }
+
+    /**
+     * مستلمو طلب الموافقة: مدير/مشرف ومسؤول قسم المكان، بشرط
+     * صلاحية تعديل النوع ونطاق مواقع يشمل مكان الحجز. من لا يثبت
+     * نطاقه لا يصله عنوان الحجز في الجرس أو البريد.
+     */
+    private function approvalRecipientIds($booking): array
+    {
+        $type = (string)$booking->place_type;
+        $place = $this->visiblePlace($type, (int)$booking->place_id);
+        $locationId = (int)($place['location_id'] ?? 0);
+        $ids = [];
+        try {
+            if (!class_exists('User')) {
+                return [];
+            }
+            foreach ((new User())->getUsers() ?: [] as $user) {
+                $uid = (int)($user->id ?? 0);
+                $role = $this->normalizedRoleValue($user->role ?? '');
+                if ($uid <= 0 || empty($user->is_active)
+                    || !$this->roleCanApproveType($role, $type)
+                    || $uid === (int)($booking->created_by ?? 0)
+                    || $uid === (int)($booking->booked_by_user_id ?? 0)) {
+                    continue;
+                }
+                if ($role !== 'superadmin' && class_exists('RolePermission')) {
+                    $rp = new RolePermission();
+                    if (!$rp->userCan($uid, $role,
+                        $this->permForType($type, 'edit'))) {
+                        continue;
+                    }
+                    $expanded = $rp->getExpandedLocationIdsForRole($role);
+                    if ($expanded !== null
+                        && ($locationId <= 0
+                            || !in_array($locationId, array_map('intval', $expanded), true))) {
+                        continue;
+                    }
+                }
+                $ids[] = $uid;
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::approvalRecipientIds] ' . $e->getMessage());
+        }
+        return array_values(array_unique($ids));
+    }
+
+    /** متابعة انتقال موافقة بعد تعديل أو نقل: إشعار جديد أو إغلاق الطلب. */
+    private function afterApprovalTransition($before, $after, bool $materialChange = true): void
+    {
+        if (!$after) {
+            return;
+        }
+        if ((string)($after->status ?? '') === 'pending') {
+            if ((string)($before->status ?? '') !== 'pending' || $materialChange) {
+                $this->safeMaintenance(fn($m) => $m->resolveApprovalRequests((int)$after->id));
+                $this->notifyApprovalRequested([$after]);
+            }
+            return;
+        }
+        $this->safeMaintenance(fn($m) => $m->resolveApprovalRequests((int)$after->id));
+    }
+
+    /** إشعار طلب موافقة واحد أو أكثر، بمعزل عن نجاح الحجز نفسه. */
+    private function notifyApprovalRequested(array $bookings): void
+    {
+        foreach ($bookings as $booking) {
+            if (!$booking || (string)($booking->status ?? '') !== 'pending') {
+                continue;
+            }
+            $recipients = $this->approvalRecipientIds($booking);
+            if ($recipients !== []) {
+                $this->safeMaintenance(fn($m) => $m->notifyApprovalRequested(
+                    $booking, $recipients, $this->currentUserId()));
+            }
+        }
+    }
+
     // ---------- نطاق مواقع القاعات (نفس منطق صفحة القاعات والجولات) ----------
 
     private function roleScope(): array
@@ -462,6 +792,7 @@ class BookingsController extends Controller
                         'type' => 'lab', 'id' => (int)$lab->id,
                         'name' => (string)$lab->name, 'campus' => $campus,
                         'building' => $labBuilding,
+                        'location_id' => (int)($lab->location_id ?? 0),
                         'capacity' => (int)($lab->devices_total ?? 0),
                         'readiness' => (int)($lab->devices_total ?? 0) > 0 ? 100 : 0,
                         'equipment' => [], 'open_tickets' => 0,
@@ -479,6 +810,7 @@ class BookingsController extends Controller
                         'type' => 'classroom', 'id' => (int)$room->id,
                         'name' => (string)$room->name, 'campus' => $campus,
                         'building' => trim((string)($room->building ?? '')),
+                        'location_id' => (int)($room->location_id ?? 0),
                         'capacity' => (int)($room->capacity ?? 0),
                         'readiness' => class_exists('Classroom') ? Classroom::roomReadiness($room) : 0,
                         'equipment' => [], 'open_tickets' => 0,
@@ -498,6 +830,7 @@ class BookingsController extends Controller
                         'type' => 'office', 'id' => (int)$office->id,
                         'name' => (string)$office->name, 'campus' => $campus,
                         'building' => trim((string)($office->building ?? '')),
+                        'location_id' => (int)($office->location_id ?? 0),
                         'capacity' => (int)($office->capacity ?? 0),
                         'readiness' => class_exists('Classroom') ? Classroom::roomReadiness($office) : 0,
                         'equipment' => [], 'open_tickets' => 0,
@@ -1147,9 +1480,12 @@ class BookingsController extends Controller
             || (int)($before->beneficiary_id ?? 0) !== (int)($after->beneficiary_id ?? 0)
             || (string)($before->booked_by_name ?? '') !== (string)($after->booked_by_name ?? '');
         $changeKind = '';
-        if ((string)$before->status !== 'cancelled' && (string)$after->status === 'cancelled') {
+        if ((string)$before->status === 'pending'
+            && (string)$after->status === 'confirmed') {
+            $changeKind = 'approved';
+        } elseif ((string)$before->status !== 'cancelled' && (string)$after->status === 'cancelled') {
             $changeKind = 'cancelled';
-        } elseif ($placeTimeChanged && (string)$after->status === 'confirmed') {
+        } elseif ($placeTimeChanged && in_array((string)$after->status, Booking::HOLDING_STATUSES, true)) {
             $changeKind = 'moved';
         } elseif (($statusChanged || $detailsChanged)
             && (string)$after->status === 'confirmed') {
@@ -1695,6 +2031,7 @@ class BookingsController extends Controller
             'employee'   => max(0, (int)($_GET['employee'] ?? 0)),
             'condition'  => trim((string)($_GET['condition'] ?? '')),
             'preset'     => (($_GET['preset'] ?? '') === 'attention') ? 'attention' : '',
+            'quick'      => (($_GET['quick'] ?? '') === 'pending') ? 'pending' : '',
             'mine'       => !empty($_GET['mine']) ? 1 : 0,
             'view'       => (($_GET['view'] ?? '') === 'list') ? 'list' : 'week',
         ];
@@ -1704,6 +2041,9 @@ class BookingsController extends Controller
         }
         if (!in_array($filters['status'], Booking::STATUSES, true)) {
             $filters['status'] = '';
+        }
+        if ($filters['quick'] === 'pending') {
+            $filters['status'] = 'pending';
         }
         if (!in_array($filters['condition'], ['maintenance', 'incomplete', 'ready'], true)) {
             $filters['condition'] = '';
@@ -1723,7 +2063,7 @@ class BookingsController extends Controller
         if ($dateFrom !== '') {
             $from = $dateFrom;
             $to = $dateTo;
-        } elseif ($filters['mine'] || $filters['preset'] === 'attention') {
+        } elseif ($filters['mine'] || $filters['preset'] === 'attention' || $filters['quick'] === 'pending') {
             $from = $today;
             $to = $upcomingEnd;
         } else {
@@ -1776,6 +2116,7 @@ class BookingsController extends Controller
                 continue;
             }
             $booking->can_manage = $this->canManage($booking);
+            $booking->can_approve = $this->canApproveBooking($booking);
             $booking->is_mine = $this->isMine($booking);
             $booking->maintenance_tickets = 0;
             $bookings[] = $booking;
@@ -1832,7 +2173,7 @@ class BookingsController extends Controller
                 $readiness = $info === null ? null : (int)($info['readiness'] ?? 0);
                 $hasMaintenance = (int)$booking->maintenance_tickets > 0 || $openTickets > 0;
                 if ($filters['preset'] === 'attention'
-                    && ((string)$booking->status !== 'confirmed'
+                    && (!in_array((string)$booking->status, Booking::HOLDING_STATUSES, true)
                         || substr((string)$booking->booking_date, 0, 10) < $today
                         || (int)$booking->maintenance_tickets <= 0)) {
                     return false;
@@ -1847,7 +2188,7 @@ class BookingsController extends Controller
         }
 
         $quickCounts = [
-            'mine' => 0, 'today' => 0, 'attention' => 0,
+            'mine' => 0, 'today' => 0, 'attention' => 0, 'pending' => 0,
             'labs' => 0, 'classrooms' => 0, 'cancelled' => 0,
         ];
         foreach ($countBookings as $booking) {
@@ -1860,9 +2201,12 @@ class BookingsController extends Controller
             if ($date === $today) {
                 $quickCounts['today']++;
             }
-            if ($upcoming && (string)$booking->status === 'confirmed'
+            if ($upcoming && in_array((string)$booking->status, Booking::HOLDING_STATUSES, true)
                 && (int)$booking->maintenance_tickets > 0) {
                 $quickCounts['attention']++;
+            }
+            if ($upcoming && (string)$booking->status === 'pending') {
+                $quickCounts['pending']++;
             }
             if ($inWeek && (string)$booking->place_type === 'lab') {
                 $quickCounts['labs']++;
@@ -1992,7 +2336,7 @@ class BookingsController extends Controller
         $editId = (int)($_GET['edit'] ?? 0);
         if ($editId > 0) {
             $candidate = $this->bookingModel->getById($editId);
-            if ($candidate && $this->bookingVisible($candidate) && $this->canManage($candidate)) {
+            if ($candidate && $this->bookingVisible($candidate) && ($this->canManage($candidate) || $this->canApproveBooking($candidate))) {
                 $editing = $candidate;
             }
         }
@@ -2067,6 +2411,7 @@ class BookingsController extends Controller
             'booking_old_input' => $bookingOldInput,
             'booking_prefill' => $bookingPrefill,
             'booking_form_open' => $bookingFormOpen,
+            'approval_enabled' => $this->approvalRules()['enabled'],
         ]);
     }
 
@@ -2094,12 +2439,24 @@ class BookingsController extends Controller
         }
         $data['recurrence_group'] = count($dates) > 1
             ? 'bk-' . $this->currentUserId() . '-' . bin2hex(random_bytes(8)) : '';
+        $statusesByDate = [];
+        foreach ($dates as $date) {
+            $occurrenceData = $data;
+            $occurrenceData['booking_date'] = $date;
+            $occurrenceData = $this->applyApprovalStatus($occurrenceData);
+            $statusesByDate[$date] = $occurrenceData['status'];
+            if ($date === $data['booking_date']) {
+                $data = $occurrenceData;
+            }
+        }
+        $pendingCount = count(array_filter(
+            $statusesByDate, fn($status) => $status === 'pending'));
         $healthWarning = '';
         $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
         if ($chosenPlace !== null) {
             $healthWarning = $this->placeHealthWarning($chosenPlace);
         }
-        $result = $this->bookingModel->createSeries($data, $dates);
+        $result = $this->bookingModel->createSeries($data, $dates, $statusesByDate);
         if (!$result['ok']) {
             $this->rememberBookingInput();
             if (!empty($result['conflicts'])) {
@@ -2118,12 +2475,24 @@ class BookingsController extends Controller
         }
         unset($_SESSION['booking_old_input']);
         // حدث إنشاء لكل حجز في السلسلة، لا للحجز الأول فقط
+        $createdBookings = [];
         foreach (array_values((array)($result['ids'] ?? [])) as $i => $newId) {
             $occurrence = $data;
             $occurrence['booking_date'] = $dates[$i] ?? $data['booking_date'];
+            $occurrence['status'] = $statusesByDate[$occurrence['booking_date']]
+                ?? $data['status'];
             $this->recordBookingHistory(
                 (int)$newId, null, $occurrence, 'created');
+            $created = $this->bookingModel->getById((int)$newId);
+            if ($created) {
+                $createdBookings[] = $created;
+                if ((string)$created->status === 'pending') {
+                    $this->recordBookingHistory(
+                        (int)$newId, null, $created, 'approval_requested');
+                }
+            }
         }
+        $this->notifyApprovalRequested($createdBookings);
         $label = $data['title'] . ' — ' . $data['place_name'];
         $this->log('create', (int)($result['ids'][0] ?? 0), $label,
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
@@ -2133,9 +2502,14 @@ class BookingsController extends Controller
         // شفت التحذير قبل الحفظ فما يوصلني بريد عن نفسي
         $this->syncBookingMaintenance(array_map('intval', (array)($result['ids'] ?? [])));
         $this->processWaitlistOffers();
-        $createdMsg = count($dates) > 1
-            ? t('bookings_created_series', ['count' => count($dates)])
-            : t('bookings_created');
+        $createdMsg = $pendingCount > 0
+            ? (count($dates) > 1
+                ? t('bookings_msg_series_pending', [
+                    'count' => count($dates), 'pending' => $pendingCount])
+                : t('bookings_msg_created_pending'))
+            : (count($dates) > 1
+                ? t('bookings_created_series', ['count' => count($dates)])
+                : t('bookings_created'));
         if ($healthWarning !== '') {
             $createdMsg .= ' ' . $healthWarning . ' ' . t('bookings_warn_allowed');
         }
@@ -2151,7 +2525,7 @@ class BookingsController extends Controller
         }
         $id = (int)($_POST['id'] ?? 0);
         $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
-        if (!$booking || !$this->bookingVisible($booking) || !$this->canManage($booking)) {
+        if (!$booking || !$this->bookingVisible($booking) || (!$this->canManage($booking) && !$this->canApproveBooking($booking))) {
             flash('bookings_msg', t('bookings_not_found'), 'alert alert-danger');
             redirect(url('bookings/index'));
             return;
@@ -2190,7 +2564,10 @@ class BookingsController extends Controller
                 $row = $data;
                 $row['booking_date'] = $this->shiftDate(
                     substr((string)$occurrence->booking_date, 0, 10), $delta);
-                $rowsById[(int)$occurrence->id] = $row;
+                $row['created_by'] = (int)($occurrence->created_by ?? $data['created_by']);
+                $rowsById[(int)$occurrence->id] = $this->applyApprovalStatus(
+                    $row, $occurrence,
+                    $this->approvalMaterialChange($occurrence, $row));
             }
             $result = $this->bookingModel->updateSeries($rowsById);
             if (!$result['ok']) {
@@ -2227,6 +2604,9 @@ class BookingsController extends Controller
                     ?: $occurrence;
                 $this->recordBookingHistory(
                     (int)$occurrence->id, $occurrence, $after);
+                $this->afterApprovalTransition($occurrence, $after,
+                    $this->approvalMaterialChange($occurrence,
+                        $rowsById[(int)$occurrence->id] ?? []));
                 $this->notifyBookingActualChange($occurrence, $after);
             }
             $this->syncBookingMaintenance($seriesIds);
@@ -2237,15 +2617,24 @@ class BookingsController extends Controller
                 . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')'
                 . ' × ' . count($seriesIds));
             $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
-            $healthWarning = $chosenPlace !== null && $data['status'] === 'confirmed'
+            $healthWarning = $chosenPlace !== null
+                && in_array($data['status'], Booking::HOLDING_STATUSES, true)
                 ? $this->placeHealthWarning($chosenPlace) : '';
+            $pendingSeries = count(array_filter($rowsById,
+                fn($row) => ($row['status'] ?? '') === 'pending'));
             flash('bookings_msg',
-                t('bookings_updated_series', ['count' => count($seriesIds)])
+                ($pendingSeries > 0
+                    ? t('bookings_msg_series_pending', [
+                        'count' => count($seriesIds), 'pending' => $pendingSeries])
+                    : t('bookings_updated_series', ['count' => count($seriesIds)]))
                 . ($healthWarning !== '' ? ' ' . $healthWarning . ' ' . t('bookings_warn_allowed') : ''),
                 $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
             redirect(url('bookings/index', ['week' => $data['booking_date']]));
             return;
         }
+        $materialChange = $this->approvalMaterialChange($booking, $data);
+        $data['created_by'] = (int)($booking->created_by ?? $data['created_by']);
+        $data = $this->applyApprovalStatus($data, $booking, $materialChange);
         $result = $this->bookingModel->update($id, $data);
         if (!$result['ok']) {
             $this->rememberBookingInput();
@@ -2261,6 +2650,7 @@ class BookingsController extends Controller
         unset($_SESSION['booking_old_input']);
         $after = $this->bookingModel->getById($id) ?: $booking;
         $this->recordBookingHistory($id, $booking, $after);
+        $this->afterApprovalTransition($booking, $after, $materialChange);
         $this->notifyBookingActualChange($booking, $after);
         // مزامنة صيانة الحجز بمكانه وحالته بعد التعديل: تنبيه ما
         // عاد يأثر يسكّر، ومتأثر جديد يبلّغ أصحابه غيري، والمرسل
@@ -2271,9 +2661,11 @@ class BookingsController extends Controller
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')');
         $chosenPlace = $this->visiblePlace($data['place_type'], (int)$data['place_id']);
-        $healthWarning = $chosenPlace !== null && $data['status'] === 'confirmed'
+        $healthWarning = $chosenPlace !== null
+            && in_array($data['status'], Booking::HOLDING_STATUSES, true)
             ? $this->placeHealthWarning($chosenPlace) : '';
-        flash('bookings_msg', t('bookings_updated')
+        flash('bookings_msg', t($data['status'] === 'pending'
+                ? 'bookings_msg_updated_pending' : 'bookings_updated')
             . ($healthWarning !== '' ? ' ' . $healthWarning . ' ' . t('bookings_warn_allowed') : ''),
             $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
         redirect(url('bookings/index', ['week' => $data['booking_date']]));
@@ -2395,7 +2787,7 @@ class BookingsController extends Controller
         $id = (int)($_POST['id'] ?? 0);
         $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
         if (!$booking || !$this->bookingVisible($booking) || !$this->canManage($booking)
-            || (string)$booking->status !== 'confirmed') {
+            || !in_array((string)$booking->status, Booking::HOLDING_STATUSES, true)) {
             flash('bookings_msg', t('bookings_not_found'), 'alert alert-danger');
             redirect(url('bookings/index', ['mine' => 1]));
             return;
@@ -2437,7 +2829,7 @@ class BookingsController extends Controller
             'start_time' => (string)$booking->start_time,
             'end_time' => (string)$booking->end_time,
         ];
-        $result = $this->bookingModel->moveBooking($id, [
+        $moveData = $this->applyApprovalStatus([
             'place_type' => $type,
             'place_id' => $placeId,
             'place_name' => (string)$place['name'],
@@ -2446,7 +2838,12 @@ class BookingsController extends Controller
             'booking_date' => $date,
             'start_time' => $start . ':00',
             'end_time' => $end . ':00',
-        ], $expected);
+            'booked_by_user_id' => (int)($booking->booked_by_user_id ?? 0),
+            'beneficiary_id' => (int)($booking->beneficiary_id ?? 0),
+            'created_by' => (int)($booking->created_by ?? 0),
+            'status' => 'confirmed',
+        ], $booking, true);
+        $result = $this->bookingModel->moveBooking($id, $moveData, $expected);
         if (!$result['ok']) {
             if (!empty($result['conflict'])) {
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $date),
@@ -2460,7 +2857,11 @@ class BookingsController extends Controller
             return;
         }
         $moved = $this->bookingModel->getById($id) ?: $booking;
-        $this->recordBookingHistory($id, $booking, $moved, 'moved');
+        $this->recordBookingHistory($id, $booking, $moved,
+            (string)$moved->status === 'pending'
+                && (string)$booking->status !== 'pending'
+                ? 'approval_requested' : 'moved');
+        $this->afterApprovalTransition($booking, $moved, true);
         $this->log('update', $id, $this->bookingTitle($moved),
             t('bookings_moved_log', [
                 'from' => $this->placeLabel($booking),
@@ -2480,10 +2881,136 @@ class BookingsController extends Controller
         flash('bookings_msg', t('bookings_moved', [
                 'place' => (string)$place['name'], 'date' => $date,
                 'from' => $start, 'to' => $end,
-            ]) . ($healthWarning !== '' ? ' ' . $healthWarning : ''),
+            ]) . ((string)$moved->status === 'pending'
+                ? ' ' . t('bookings_msg_updated_pending') : '')
+                . ($healthWarning !== '' ? ' ' . $healthWarning : ''),
             $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
         redirect(url('bookings/index', ['week' => $date]));
     }
+    public function approve()
+    {
+        $this->decideApproval(true);
+    }
+
+    public function reject()
+    {
+        $this->decideApproval(false);
+    }
+
+    /**
+     * قرار موافقة لحجز معلّق أو سلسلته من هذا الحجز فصاعداً.
+     * كل الحجوزات المعلّقة المستهدفة يجب أن تكون مرئية وقابلة
+     * للقرار من المستخدم، وإلا توقف القرار كاملاً. الرفض يحتاج
+     * سبباً، ويحرر الوقت لقائمة الانتظار فوراً.
+     */
+    private function decideApproval(bool $approve): void
+    {
+        if (!$this->requirePostCsrf(url('bookings/index', ['quick' => 'pending']))) {
+            return;
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
+        if (!$booking || !$this->bookingVisible($booking)) {
+            flash('bookings_msg', t('bookings_not_found'), 'alert alert-danger');
+            redirect(url('bookings/index', ['quick' => 'pending']));
+            return;
+        }
+        if ((string)$booking->status !== 'pending') {
+            flash('bookings_msg', t('bookings_msg_approval_already_decided'),
+                'alert alert-warning');
+            redirect(url('bookings/index', ['week' => (string)$booking->booking_date]));
+            return;
+        }
+        if (!$this->canApproveBooking($booking)) {
+            flash('bookings_msg', t($this->isMine($booking)
+                && !$this->isSuperAdminUser()
+                ? 'bookings_msg_self_approve_denied'
+                : 'bookings_msg_approval_not_allowed'), 'alert alert-danger');
+            redirect(url('bookings/index', ['quick' => 'pending']));
+            return;
+        }
+        $reason = mb_substr(trim((string)($_POST['approval_reason'] ?? '')), 0, 500);
+        if (!$approve && $reason === '') {
+            flash('bookings_msg', t('bookings_msg_reject_reason_required'),
+                'alert alert-danger');
+            redirect(url('bookings/index', ['quick' => 'pending']));
+            return;
+        }
+        $targets = [$booking];
+        if ((($_POST['approval_scope'] ?? '') === 'series')
+            && trim((string)($booking->recurrence_group ?? '')) !== '') {
+            $series = $this->bookingModel->getSeries(
+                (string)$booking->recurrence_group,
+                substr((string)$booking->booking_date, 0, 10));
+            $targets = [];
+            foreach ($series as $occurrence) {
+                if ((string)$occurrence->status !== 'pending') {
+                    continue;
+                }
+                if (!$this->canApproveBooking($occurrence)) {
+                    flash('bookings_msg',
+                        t('bookings_msg_approval_not_allowed'),
+                        'alert alert-danger');
+                    redirect(url('bookings/index', ['quick' => 'pending']));
+                    return;
+                }
+                $targets[] = $occurrence;
+            }
+            if ($targets === []) {
+                $targets = [$booking];
+            }
+        }
+        $beforeById = [];
+        foreach ($targets as $target) {
+            $beforeById[(int)$target->id] = $target;
+        }
+        $changedIds = $this->bookingModel->decideApproval(
+            array_map('intval', array_keys($beforeById)), $approve,
+            $this->currentUserId(), $this->currentUserName(), $reason);
+        if ($changedIds === []) {
+            flash('bookings_msg', t('bookings_msg_approval_already_decided'),
+                'alert alert-warning');
+            redirect(url('bookings/index', ['quick' => 'pending']));
+            return;
+        }
+        $freed = [];
+        foreach ($changedIds as $changedId) {
+            $before = $beforeById[$changedId] ?? $booking;
+            $after = $this->bookingModel->getById($changedId) ?: $before;
+            $this->recordBookingHistory($changedId, $before, $after,
+                $approve ? 'approved' : 'rejected', $reason);
+            $this->safeMaintenance(function ($m) use ($approve, $after, $before) {
+                $m->notifyBookingChange($after,
+                    $approve ? 'approved' : 'rejected',
+                    $this->currentUserId(), $before);
+                if (!$approve) {
+                    $m->resolveBookingAlerts((int)$after->id);
+                }
+            });
+            if ($approve) {
+                $this->syncBookingMaintenance([$changedId]);
+            } else {
+                $freed[] = $this->freedSlot($before);
+            }
+        }
+        if ($freed !== []) {
+            $this->processWaitlistOffers($freed);
+        }
+        $this->log('update', $id, $this->bookingTitle($booking),
+            t($approve ? 'bookings_history_event_approved'
+                : 'bookings_history_event_rejected')
+            . ($reason !== '' ? ' — ' . $reason : '')
+            . (count($changedIds) > 1 ? ' × ' . count($changedIds) : ''));
+        flash('bookings_msg', count($changedIds) > 1
+            ? t($approve ? 'bookings_msg_approved_count'
+                : 'bookings_msg_rejected_count', ['count' => count($changedIds)])
+            : t($approve ? 'bookings_msg_approved' : 'bookings_msg_rejected'),
+            'alert alert-success');
+        redirect(url('bookings/index', $approve
+            ? ['week' => (string)$booking->booking_date]
+            : ['quick' => 'pending']));
+    }
+
     /** الانضمام لقائمة الانتظار من نموذج الحجز عند تعارض الوقت. */
     public function waitlistJoin()
     {
@@ -2601,7 +3128,20 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
             return;
         }
-        $result = $this->bookingModel->claimWaitlist($id, $this->currentUserId());
+        $claimData = [
+            'place_type' => (string)$entry->place_type,
+            'place_id' => (int)$entry->place_id,
+            'booking_date' => substr((string)$entry->booking_date, 0, 10),
+            'start_time' => (string)$entry->start_time,
+            'end_time' => (string)$entry->end_time,
+            'booked_by_user_id' => (int)($entry->booked_by_user_id ?? 0),
+            'beneficiary_id' => (int)($entry->beneficiary_id ?? 0),
+            'created_by' => $this->currentUserId(),
+            'status' => 'confirmed',
+        ];
+        $claimData = $this->applyApprovalStatus($claimData);
+        $result = $this->bookingModel->claimWaitlist(
+            $id, $this->currentUserId(), (string)$claimData['status']);
         if (empty($result['ok'])) {
             $this->processWaitlistOffers([$this->freedSlot($entry)]);
             $message = match ((string)($result['error'] ?? '')) {
@@ -2619,6 +3159,11 @@ class BookingsController extends Controller
         if ($claimed) {
             $this->recordBookingHistory(
                 $bookingId, null, $claimed, 'waitlist_claimed');
+            if ((string)$claimed->status === 'pending') {
+                $this->recordBookingHistory(
+                    $bookingId, null, $claimed, 'approval_requested');
+                $this->notifyApprovalRequested([$claimed]);
+            }
         }
         $this->log('create', $bookingId,
             (string)$entry->title . ' — ' . (string)$entry->place_name,
@@ -2629,7 +3174,8 @@ class BookingsController extends Controller
             ]));
         $this->syncBookingMaintenance([$bookingId]);
         $this->processWaitlistOffers();
-        flash('bookings_msg', t('bookings_waitlist_claimed', [
+        flash('bookings_msg', t(($claimed && (string)$claimed->status === 'pending')
+            ? 'bookings_waitlist_claimed_pending' : 'bookings_waitlist_claimed', [
             'place' => (string)$entry->place_name,
             'date' => substr((string)$entry->booking_date, 0, 10),
             'from' => substr((string)$entry->start_time, 0, 5),
