@@ -172,11 +172,17 @@ $bookingCard = function ($booking, bool $compact = false) use (
           </div>
         <?php endif; ?>
       </dl>
-      <?php if (!empty($booking->can_manage) || isset($attentionIds[(int)$booking->id])): ?>
+      <?php if (!empty($booking->can_manage) || isset($attentionIds[(int)$booking->id]) || !empty($booking->reminder_whatsapp_url)): ?>
         <div class="booking-card__actions no-print">
           <?php if (isset($attentionIds[(int)$booking->id])): ?>
             <a class="btn btn-sm btn-warning" href="#booking-maintenance-<?= (int)$booking->id ?>">
               <i class="bi bi-arrow-left-right"></i> <?= t('bookings_view_alternatives') ?>
+            </a>
+          <?php endif; ?>
+          <?php if (!empty($booking->reminder_whatsapp_url)): ?>
+            <a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener"
+               href="<?= $h($booking->reminder_whatsapp_url) ?>">
+              <i class="bi bi-whatsapp"></i> <?= t('bookings_reminder_whatsapp') ?>
             </a>
           <?php endif; ?>
           <?php if (!empty($booking->can_manage)): ?>

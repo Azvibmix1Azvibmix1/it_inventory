@@ -563,7 +563,7 @@ class BookingsController extends Controller
      * الموظف للطاقم اللي يقدر يعدّل نوع المكان، والمحاضر لا.
      * الرقم نفسه ما ينعرض، بس رابط wa.me.
      */
-    private function whatsappUrlFor($booking): string
+    private function whatsappUrlFor($booking, string $kind = 'maintenance'): string
     {
         if ($this->isLecturer() || !$this->canEditType((string)$booking->place_type)) {
             return '';
@@ -602,7 +602,8 @@ class BookingsController extends Controller
             return '';
         }
         $place = $this->placeLabel($booking);
-        return 'https://wa.me/' . $digits . '?text=' . rawurlencode(t('bookings_maint_whatsapp_msg', [
+        return 'https://wa.me/' . $digits . '?text=' . rawurlencode(t($kind === 'reminder'
+            ? 'bookings_reminder_whatsapp_msg' : 'bookings_maint_whatsapp_msg', [
             'name' => $name,
             'place' => $place,
             'date' => (string)$booking->booking_date,
@@ -1399,8 +1400,12 @@ class BookingsController extends Controller
             $this->safeMaintenance(
                 fn($m) => $m->syncBookings($futureAffectedIds, 0));
         }
-        // صفحة الحجوزات فرصة لإعادة محاولة بريد تنبيه مستحق، بمعزل
-        $this->safeMaintenance(fn($m) => $m->processDueEmails(5));
+        // صفحة الحجوزات فرصة لإنشاء التذكيرات المستحقة وإعادة
+        // محاولة بريد تنبيه مستحق، بمعزل عن عرض الصفحة
+        $this->safeMaintenance(function ($m) {
+            $m->processDueReminders(50);
+            $m->processDueEmails(5);
+        });
         foreach ($bookings as $booking) {
             if ((int)$booking->maintenance_tickets <= 0 || count($attention) >= 20
                 || substr((string)$booking->booking_date, 0, 10) < $today) {
@@ -1437,6 +1442,25 @@ class BookingsController extends Controller
                 'nearest_times' => $nearestTimes,
                 'whatsapp_url' => $whatsappUrl,
             ];
+        }
+
+        // زر واتساب للطاقم لتذكير صاحب حجز قريب (خلال ٤٨ ساعة)،
+        // بنفس بوابات الخصوصية: لا محاضر، ولا رقم مستفيد إلا
+        // بصلاحية users.edit أو للمشرف العام، ولا يظهر الرقم نفسه.
+        foreach ($bookings as $booking) {
+            $booking->reminder_whatsapp_url = '';
+            $startTs = strtotime((string)$booking->booking_date . ' '
+                . substr((string)$booking->start_time, 0, 5));
+            if ((string)$booking->status === 'confirmed'
+                && $startTs !== false && $startTs > time()
+                && $startTs <= time() + 48 * 3600) {
+                try {
+                    $booking->reminder_whatsapp_url =
+                        $this->whatsappUrlFor($booking, 'reminder');
+                } catch (Throwable $e) {
+                    $booking->reminder_whatsapp_url = '';
+                }
+            }
         }
 
         $editing = null;
