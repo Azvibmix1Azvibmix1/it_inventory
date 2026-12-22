@@ -141,7 +141,6 @@ $spareAttention = (int)($st['spare_low'] ?? 0) + (int)($st['spare_out'] ?? 0);
       <div class="sub"><?= $h($tt('mgmt_bookings_split', [
           'labs' => $num('bookings_labs_today'),
           'rooms' => $num('bookings_rooms_today'),
-          'offices' => $num('bookings_offices_today'),
       ])) ?></div>
     </div>
     <div class="card <?= $spareAttention > 0 ? 'warn' : '' ?>">

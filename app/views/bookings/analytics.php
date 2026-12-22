@@ -11,9 +11,7 @@ $canExport = !empty($data['can_export']);
 $printMode = !empty($data['print_mode']);
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $num = fn($v) => number_format((float)$v, ((float)$v == (int)$v ? 0 : 1));
-$typeLabel = fn($type) => t($type === 'lab'
-    ? 'bookings_type_lab'
-    : ($type === 'office' ? 'bookings_type_office' : 'bookings_type_classroom'));
+$typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : 'bookings_type_classroom');
 $weekdayKeys = ['bookings_day_sun', 'bookings_day_mon', 'bookings_day_tue',
     'bookings_day_wed', 'bookings_day_thu', 'bookings_day_fri', 'bookings_day_sat'];
 $query = array_filter([
@@ -132,7 +130,7 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
         <label class="form-label fw-bold" for="ba-type"><?= t('bookings_place_type') ?></label>
         <select class="form-select" id="ba-type" name="place_type">
           <option value=""><?= t('bookings_all_place_types') ?></option>
-          <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
+          <?php foreach (['lab', 'classroom'] as $type): ?>
             <?php if (array_filter($places, fn($place) => ($place['type'] ?? '') === $type) === []) continue; ?>
             <option value="<?= $h($type) ?>" <?= ($filters['place_type'] ?? '') === $type ? 'selected' : '' ?>>
               <?= $h($typeLabel($type)) ?>

@@ -596,12 +596,12 @@ class NotificationCenter
                 ], fn($v) => $v !== '')));
                 $out[] = [
                     'key'      => 'booking_maint_' . (int)$b->id . '_' . (int)($b->first_ticket_id ?? 0),
-                    'category' => function_exists('t') ? t('bookings_maint_category') : 'صيانة في مكان حجزك',
+                    'category' => function_exists('t') ? t('bookings_maint_category') : 'صيانة في المكان المطلوب',
                     'level'    => 'warning',
                     'icon'     => 'bi-tools',
                     'title'    => function_exists('t')
                         ? t('bookings_maint_alert_title', ['place' => $place])
-                        : 'صيانة في مكان حجزك: ' . $place,
+                        : 'صيانة في المكان المطلوب: ' . $place,
                     'message'  => function_exists('t')
                         ? t('bookings_maint_alert_message', [
                             'title' => (string)($b->title ?? ''),
@@ -642,7 +642,7 @@ class NotificationCenter
                                 ? 'bookings_waitlist_category'
                                 : (in_array($kind, ['reminder_day', 'reminder_hour'], true)
                                     ? 'bookings_reminder_category' : 'bookings_maint_category')))
-                        : 'حجوزاتك',
+                        : 'طلبات الاستخدام',
                     'level'    => in_array($kind, ['cancelled', 'rejected'], true) ? 'danger'
                         : (in_array($kind, ['reminder_hour', 'waitlist_available', 'approval_requested'], true)
                             ? 'warning' : 'info'),

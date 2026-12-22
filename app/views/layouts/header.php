@@ -56,7 +56,7 @@ $canClassrooms = $logged && (function_exists('can') ? can('classrooms.view') : f
 $canPlaces     = $logged && (function_exists('can') ? can('warehouses_offices.view') : false);
 $isLecturerNav = $logged && function_exists('isLecturer') && isLecturer();
 $canInspections = !$isLecturerNav && ($canLabs || $canClassrooms || $canPlaces);
-$canBookings = $canLabs || $canClassrooms || $canPlaces; // المكاتب تنحجز، المستودعات لا
+$canBookings = $canLabs || $canClassrooms; // الحجز للمعامل والقاعات فقط
 $canArchive = !$isLecturerNav && $logged && function_exists('featureArchiveEnabled') && featureArchiveEnabled() && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canPlaces || $canAssets || can('users.view'));
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
@@ -302,7 +302,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=76') : 'css/app.css?V=76', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=77') : 'css/app.css?V=77', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -789,7 +789,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         <?php endif; ?>
 
         <?php if ($canBookings): ?>
-          <a class="<?= activeClass('bookings') ?>" href="<?= url('bookings/index') ?>" data-label="الحجوزات حجز معمل قاعة جدول مواعيد bookings calendar">
+          <a class="<?= activeClass('bookings') ?>" href="<?= url('bookings/index') ?>" data-label="طلبات الاستخدام طلب استخدام معمل قاعة جدول مواعيد usage requests calendar">
             <div class="l"><i class="bi bi-calendar-week"></i><span><?= t('nav.bookings') ?></span></div>
           </a>
         <?php endif; ?>

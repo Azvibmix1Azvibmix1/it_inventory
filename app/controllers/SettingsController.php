@@ -722,7 +722,7 @@ class SettingsController extends Controller
         $types = [];
         foreach ((array)($_POST['booking_approval_place_types'] ?? []) as $type) {
             $type = mb_strtolower(trim((string)$type));
-            if (in_array($type, ['lab', 'classroom', 'office'], true)) {
+            if (in_array($type, ['lab', 'classroom'], true)) {
                 $types[$type] = $type;
             }
         }
@@ -741,13 +741,13 @@ class SettingsController extends Controller
                 $boolMap = ['1' => 'مفعّل', '0' => 'معطّل'];
                 ActionLog::recordDiff(
                     ['module' => 'settings', 'action_type' => 'update',
-                     'item_id' => 1, 'item_name' => 'موافقة الحجوزات'],
+                     'item_id' => 1, 'item_name' => 'موافقة طلبات الاستخدام'],
                     $oldSettings, $payload,
                     [
-                        'booking_approval_enabled' => 'تفعيل موافقة الحجوزات',
-                        'booking_approval_lecturer' => 'حجوزات المحاضرين',
-                        'booking_approval_weekend' => 'حجوزات نهاية الأسبوع',
-                        'booking_approval_evening' => 'الحجوزات المسائية',
+                        'booking_approval_enabled' => 'تفعيل موافقة طلبات الاستخدام',
+                        'booking_approval_lecturer' => 'طلبات استخدام المحاضرين',
+                        'booking_approval_weekend' => 'طلبات استخدام نهاية الأسبوع',
+                        'booking_approval_evening' => 'طلبات الاستخدام المسائية',
                         'booking_approval_evening_hour' => 'بداية المساء',
                         'booking_approval_place_types' => 'أنواع الأماكن',
                     ],
