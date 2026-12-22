@@ -364,7 +364,10 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <?php endif; ?>
     </div>
     <div class="collapse<?= $formOpen ? ' show' : '' ?>" id="booking-form-collapse">
-    <form method="POST" id="booking-form" class="booking-form-body" action="<?= url($editing ? 'bookings/update' : 'bookings/create') ?>">
+    <form method="POST" id="booking-form" class="booking-form-body"
+          data-availability-url="<?= $h(url('bookings/availability')) ?>"
+          data-exclude-id="<?= $editing ? (int)$editing->id : 0 ?>"
+          action="<?= url($editing ? 'bookings/update' : 'bookings/create') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <?php if ($editing): ?>
         <input type="hidden" name="id" value="<?= (int)$editing->id ?>">
@@ -390,7 +393,6 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <?php endforeach; ?>
             <?php endforeach; ?>
           </select>
-          <div class="alert alert-warning mt-2 mb-0 booking-place-warning" id="bk-place-warning" hidden></div>
         </div>
         <div class="col-12 col-md-4">
           <label class="form-label fw-bold" for="bk-title"><?= t('bookings_booking_title') ?></label>
@@ -418,6 +420,61 @@ $bookingCard = function ($booking, bool $compact = false) use (
           <label class="form-label fw-bold" for="bk-end"><?= t('bookings_end') ?></label>
           <input type="time" class="form-control form-control-lg" id="bk-end" name="end_time" required
                  value="<?= $h($formValue('end_time', $editing ? substr((string)$editing->end_time, 0, 5) : '10:00')) ?>">
+        </div>
+        <div class="col-12">
+          <section class="booking-availability" id="bk-availability" aria-live="polite">
+            <div class="booking-availability__empty" id="bk-availability-empty">
+              <i class="bi bi-info-circle" aria-hidden="true"></i>
+              <span><?= t('bookings_availability_choose') ?></span>
+            </div>
+            <div id="bk-availability-content" hidden>
+              <div class="booking-place-info">
+                <div class="booking-place-info__head">
+                  <div>
+                    <div class="booking-place-info__eyebrow"><?= t('bookings_place_info') ?></div>
+                    <h6 id="bk-place-name"></h6>
+                    <div class="small text-muted" id="bk-place-type"></div>
+                  </div>
+                  <span class="badge booking-readiness-badge" id="bk-place-readiness"></span>
+                </div>
+                <dl class="booking-place-info__grid">
+                  <div>
+                    <dt id="bk-place-capacity-label"><i class="bi bi-people" aria-hidden="true"></i> <?= t('bookings_place_capacity') ?></dt>
+                    <dd id="bk-place-capacity"></dd>
+                  </div>
+                  <div>
+                    <dt><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= t('bookings_place_location') ?></dt>
+                    <dd id="bk-place-location"></dd>
+                  </div>
+                  <div class="booking-place-info__equipment">
+                    <dt><i class="bi bi-tools" aria-hidden="true"></i> <?= t('bookings_place_equipment') ?></dt>
+                    <dd id="bk-place-equipment"></dd>
+                  </div>
+                </dl>
+                <div class="alert alert-warning booking-place-warning" id="bk-place-warning" hidden></div>
+              </div>
+
+              <div class="booking-slots-head">
+                <div>
+                  <h6><?= t('bookings_availability_title') ?></h6>
+                  <div class="small text-muted"><?= t('bookings_availability_hint') ?></div>
+                  <?php if (!$editing): ?>
+                    <div class="small text-muted" id="bk-repeat-hint" hidden><?= t('bookings_repeat_availability_hint') ?></div>
+                  <?php endif; ?>
+                </div>
+                <div class="booking-slot-legend" aria-hidden="true">
+                  <span><i class="booking-slot-dot booking-slot-dot--available"></i><?= t('bookings_slot_available') ?></span>
+                  <span><i class="booking-slot-dot booking-slot-dot--booked"></i><?= t('bookings_slot_booked') ?></span>
+                  <span><i class="booking-slot-dot booking-slot-dot--selected"></i><?= t('bookings_slot_selected') ?></span>
+                </div>
+              </div>
+              <div class="booking-slots" id="bk-slots" role="group"
+                   aria-label="<?= $h(t('bookings_availability_title')) ?>"></div>
+              <div class="booking-busy-times small" id="bk-busy-times"></div>
+              <div class="booking-time-feedback" id="bk-time-feedback" role="status"></div>
+            </div>
+            <div class="booking-availability__status small" id="bk-availability-status" hidden></div>
+          </section>
         </div>
         <div class="col-12 col-md-5">
           <label class="form-label fw-bold" for="bk-for"><?= t('bookings_booked_for') ?></label>
@@ -463,7 +520,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
             </select>
           </div>
           <div class="col-12 col-md-9 d-flex align-items-end gap-2">
-            <button type="submit" class="btn btn-primary btn-lg">
+            <button type="submit" class="btn btn-primary btn-lg" id="bk-submit">
               <i class="bi bi-check2"></i> <?= t('bookings_save') ?>
             </button>
             <a href="<?= url('bookings/index', ['week' => $editing->booking_date]) ?>"
@@ -483,7 +540,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
             </div>
           </div>
           <div class="col-12 col-md-7 d-flex align-items-end gap-2">
-            <button type="submit" class="btn btn-primary btn-lg flex-fill">
+            <button type="submit" class="btn btn-primary btn-lg flex-fill" id="bk-submit">
               <i class="bi bi-calendar-plus"></i> <?= t('bookings_create') ?>
             </button>
             <button type="button" class="btn btn-light border btn-lg" data-booking-form-close>
@@ -664,22 +721,310 @@ $bookingCard = function ($booking, bool $compact = false) use (
     });
   });
 
-  if (!select || !warning || !form) return;
+  var dateInput = document.getElementById('bk-date');
+  var startInput = document.getElementById('bk-start');
+  var endInput = document.getElementById('bk-end');
+  var statusInput = document.getElementById('bk-status');
+  var repeatInput = document.getElementById('bk-repeat');
+  var weeksInput = document.getElementById('bk-weeks');
+  var submitButton = document.getElementById('bk-submit');
+  var availabilityEmpty = document.getElementById('bk-availability-empty');
+  var availabilityContent = document.getElementById('bk-availability-content');
+  var availabilityStatus = document.getElementById('bk-availability-status');
+  var repeatHint = document.getElementById('bk-repeat-hint');
+  var slotsBox = document.getElementById('bk-slots');
+  var busyBox = document.getElementById('bk-busy-times');
+  var feedback = document.getElementById('bk-time-feedback');
+  var labels = {
+    loading: <?= json_encode(t('bookings_availability_loading'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    error: <?= json_encode(t('bookings_availability_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    capacity: <?= json_encode(t('bookings_place_capacity_value'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    capacityLabel: <?= json_encode(t('bookings_place_capacity'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    devicesLabel: <?= json_encode(t('bookings_place_devices'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    devices: <?= json_encode(t('bookings_place_devices_value'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    capacityUnknown: <?= json_encode(t('bookings_place_capacity_unknown'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    equipmentNone: <?= json_encode(t('bookings_place_equipment_none'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    readiness: <?= json_encode(t('bookings_maint_readiness'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    available: <?= json_encode(t('bookings_slot_available'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    booked: <?= json_encode(t('bookings_slot_booked'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    selected: <?= json_encode(t('bookings_slot_selected'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    busyTimes: <?= json_encode(t('bookings_busy_times'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    busyNone: <?= json_encode(t('bookings_busy_none'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    conflict: <?= json_encode(t('bookings_time_conflict'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    timeAvailable: <?= json_encode(t('bookings_time_available'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    warnConfirm: <?= json_encode(t('bookings_warn_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+  };
+  var availability = null;
+  var availabilityFailed = false;
+  var requestSequence = 0;
+  var fetchTimer = null;
+
+  if (!select || !form || !dateInput || !startInput || !endInput) return;
+
+  function fill(template, values) {
+    return String(template || '').replace(/\{(\w+)\}/g, function (_, key) {
+      return values && values[key] !== undefined ? String(values[key]) : '';
+    });
+  }
+  function minutes(value) {
+    var match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
+    return match ? (parseInt(match[1], 10) * 60) + parseInt(match[2], 10) : null;
+  }
+  function timeText(total) {
+    var hours = Math.floor(total / 60);
+    var mins = total % 60;
+    return String(hours).padStart(2, '0') + ':' + String(mins).padStart(2, '0');
+  }
+  function selectedDuration() {
+    var start = minutes(startInput.value);
+    var end = minutes(endInput.value);
+    if (start === null || end === null || end <= start) return 120;
+    return Math.max(30, Math.min(720, end - start));
+  }
   function currentWarning() {
+    if (availability && availability.place && availability.place.warning) {
+      return availability.place.warning;
+    }
     var option = select.options[select.selectedIndex];
     return option ? (option.getAttribute('data-warning') || '') : '';
   }
-  function refresh() {
-    var text = currentWarning();
-    warning.textContent = text;
-    warning.hidden = text === '';
+  function findConflict(start, end) {
+    if (!availability || !availability.busy) return null;
+    var dates = availability.dates || [];
+    for (var i = 0; i < dates.length; i++) {
+      var intervals = availability.busy[dates[i]] || [];
+      for (var j = 0; j < intervals.length; j++) {
+        var busyStart = minutes(intervals[j].start);
+        var busyEnd = minutes(intervals[j].end);
+        if (busyStart !== null && busyEnd !== null && start < busyEnd && end > busyStart) {
+          return { date: dates[i], start: intervals[j].start, end: intervals[j].end };
+        }
+      }
+    }
+    return null;
   }
-  select.addEventListener('change', refresh);
-  form.addEventListener('reset', function () { window.setTimeout(refresh, 0); });
-  refresh();
+  function isCancelledEdit() {
+    return statusInput && statusInput.value === 'cancelled';
+  }
+  function refreshFeedback() {
+    if (!feedback) return null;
+    feedback.className = 'booking-time-feedback';
+    feedback.textContent = '';
+    if (submitButton) submitButton.disabled = false;
+    startInput.classList.remove('is-invalid');
+    endInput.classList.remove('is-invalid');
+    if (!availability || availabilityFailed || isCancelledEdit()) return null;
+
+    var start = minutes(startInput.value);
+    var end = minutes(endInput.value);
+    if (start === null || end === null || end <= start) return null;
+    var conflict = findConflict(start, end);
+    if (conflict) {
+      feedback.classList.add('booking-time-feedback--conflict');
+      feedback.textContent = fill(labels.conflict, {
+        date: conflict.date, from: conflict.start, to: conflict.end
+      });
+      startInput.classList.add('is-invalid');
+      endInput.classList.add('is-invalid');
+      if (submitButton) submitButton.disabled = true;
+      return conflict;
+    }
+    feedback.classList.add('booking-time-feedback--available');
+    feedback.textContent = labels.timeAvailable;
+    return null;
+  }
+  function renderSlots() {
+    if (!slotsBox || !availability) return;
+    slotsBox.innerHTML = '';
+    var duration = selectedDuration();
+    var selectedStart = minutes(startInput.value);
+    var selectedEnd = minutes(endInput.value);
+    for (var start = 7 * 60; start + duration <= 21 * 60; start += 60) {
+      (function (slotStart) {
+        var slotEnd = slotStart + duration;
+        var conflict = findConflict(slotStart, slotEnd);
+        var isSelected = selectedStart === slotStart && selectedEnd === slotEnd;
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'booking-slot'
+          + (conflict ? ' booking-slot--booked' : ' booking-slot--available')
+          + (isSelected ? ' booking-slot--selected' : '');
+        button.disabled = !!conflict || isCancelledEdit();
+        button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        button.setAttribute('aria-label', timeText(slotStart) + '–' + timeText(slotEnd)
+          + ' ' + (conflict ? labels.booked : (isSelected ? labels.selected : labels.available)));
+
+        var time = document.createElement('span');
+        time.className = 'booking-slot__time';
+        time.dir = 'ltr';
+        time.textContent = timeText(slotStart) + '–' + timeText(slotEnd);
+        var state = document.createElement('span');
+        state.className = 'booking-slot__state';
+        state.textContent = conflict ? labels.booked : (isSelected ? labels.selected : labels.available);
+        button.appendChild(time);
+        button.appendChild(state);
+        button.addEventListener('click', function () {
+          startInput.value = timeText(slotStart);
+          endInput.value = timeText(slotEnd);
+          renderSlots();
+          refreshFeedback();
+        });
+        slotsBox.appendChild(button);
+      })(start);
+    }
+
+    if (busyBox) {
+      var firstDate = (availability.dates || [])[0] || dateInput.value;
+      var intervals = (availability.busy && availability.busy[firstDate]) || [];
+      busyBox.innerHTML = '';
+      var title = document.createElement('strong');
+      title.textContent = labels.busyTimes + ': ';
+      busyBox.appendChild(title);
+      var detail = document.createElement('span');
+      detail.dir = intervals.length ? 'ltr' : 'auto';
+      detail.textContent = intervals.length
+        ? intervals.map(function (item) { return item.start + '–' + item.end; }).join(' · ')
+        : labels.busyNone;
+      busyBox.appendChild(detail);
+    }
+  }
+  function renderPlace(place) {
+    document.getElementById('bk-place-name').textContent = place.name || '';
+    document.getElementById('bk-place-type').textContent = place.type_label || '';
+    var capacityLabel = document.getElementById('bk-place-capacity-label');
+    if (capacityLabel) {
+      capacityLabel.innerHTML = '<i class="bi bi-people" aria-hidden="true"></i> ';
+      capacityLabel.appendChild(document.createTextNode(
+        place.type === 'lab' ? labels.devicesLabel : labels.capacityLabel));
+    }
+    document.getElementById('bk-place-capacity').textContent = place.capacity > 0
+      ? fill(place.type === 'lab' ? labels.devices : labels.capacity, { count: place.capacity })
+      : labels.capacityUnknown;
+    var location = [place.campus, place.building].filter(function (value) {
+      return String(value || '').trim() !== '';
+    }).join(' · ');
+    document.getElementById('bk-place-location').textContent = location || '—';
+    document.getElementById('bk-place-readiness').textContent =
+      fill(labels.readiness, { percent: place.readiness });
+    var equipmentBox = document.getElementById('bk-place-equipment');
+    equipmentBox.innerHTML = '';
+    if (place.equipment && place.equipment.length) {
+      place.equipment.forEach(function (label) {
+        var chip = document.createElement('span');
+        chip.className = 'booking-equipment-chip';
+        chip.textContent = label;
+        equipmentBox.appendChild(chip);
+      });
+    } else {
+      equipmentBox.textContent = labels.equipmentNone;
+    }
+    if (warning) {
+      warning.textContent = place.warning || '';
+      warning.hidden = !place.warning;
+    }
+  }
+  function setStatus(text, isError) {
+    if (!availabilityStatus) return;
+    availabilityStatus.textContent = text || '';
+    availabilityStatus.hidden = !text;
+    availabilityStatus.classList.toggle('text-danger', !!isError);
+    availabilityStatus.classList.toggle('text-muted', !isError);
+  }
+  function clearAvailability() {
+    availability = null;
+    availabilityFailed = false;
+    if (availabilityContent) availabilityContent.hidden = true;
+    if (availabilityEmpty) availabilityEmpty.hidden = false;
+    setStatus('', false);
+    if (submitButton) submitButton.disabled = false;
+    if (feedback) feedback.textContent = '';
+  }
+  function loadAvailability() {
+    window.clearTimeout(fetchTimer);
+    if (!select.value || !dateInput.value) {
+      requestSequence++;
+      clearAvailability();
+      return;
+    }
+    var sequence = ++requestSequence;
+    availabilityFailed = false;
+    if (availabilityEmpty) availabilityEmpty.hidden = true;
+    setStatus(labels.loading, false);
+    if (repeatHint) repeatHint.hidden = !(repeatInput && repeatInput.checked);
+
+    var params = new URLSearchParams();
+    params.set('place', select.value);
+    params.set('date', dateInput.value);
+    params.set('exclude_id', form.dataset.excludeId || '0');
+    if (repeatInput && repeatInput.checked) {
+      params.set('repeat_weekly', '1');
+      params.set('repeat_weeks', weeksInput ? weeksInput.value : '4');
+    }
+    var separator = form.dataset.availabilityUrl.indexOf('?') === -1 ? '?' : '&';
+    fetch(form.dataset.availabilityUrl + separator + params.toString(), {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      return response.json().then(function (payload) {
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.message || labels.error);
+        }
+        return payload;
+      });
+    }).then(function (payload) {
+      if (sequence !== requestSequence) return;
+      availability = payload;
+      availabilityFailed = false;
+      renderPlace(payload.place || {});
+      if (availabilityContent) availabilityContent.hidden = false;
+      setStatus('', false);
+      renderSlots();
+      refreshFeedback();
+    }).catch(function (error) {
+      if (sequence !== requestSequence) return;
+      availability = null;
+      availabilityFailed = true;
+      if (availabilityContent) availabilityContent.hidden = true;
+      setStatus(error && error.message ? error.message : labels.error, true);
+      if (submitButton) submitButton.disabled = false;
+    });
+  }
+  function scheduleAvailability() {
+    window.clearTimeout(fetchTimer);
+    fetchTimer = window.setTimeout(loadAvailability, 180);
+  }
+
+  select.addEventListener('change', scheduleAvailability);
+  dateInput.addEventListener('change', scheduleAvailability);
+  if (repeatInput) repeatInput.addEventListener('change', scheduleAvailability);
+  if (weeksInput) weeksInput.addEventListener('change', scheduleAvailability);
+  [startInput, endInput].forEach(function (input) {
+    input.addEventListener('change', function () {
+      renderSlots();
+      refreshFeedback();
+    });
+  });
+  if (statusInput) {
+    statusInput.addEventListener('change', function () {
+      renderSlots();
+      refreshFeedback();
+    });
+  }
+  if (collapse) {
+    collapse.addEventListener('shown.bs.collapse', scheduleAvailability);
+  }
+  form.addEventListener('reset', function () {
+    window.setTimeout(scheduleAvailability, 0);
+  });
+  loadAvailability();
   form.addEventListener('submit', function (event) {
+    if (refreshFeedback()) {
+      event.preventDefault();
+      if (feedback) feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     var text = currentWarning();
-    if (text !== '' && !window.confirm(text + '\n' + <?= json_encode(t('bookings_warn_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>)) {
+    if (text !== '' && !window.confirm(text + '\n' + labels.warnConfirm)) {
       event.preventDefault();
     }
   });

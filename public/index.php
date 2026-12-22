@@ -717,6 +717,7 @@ $routes = [
   'bookings/update' => [BookingsController::class, 'update'],
   'bookings/cancel' => [BookingsController::class, 'cancel'],
   'bookings/move'   => [BookingsController::class, 'move'],
+  'bookings/availability' => [BookingsController::class, 'availability'],
 
   // الأرشيف الموحّد: كل ملفات النظام بمكان واحد
   'archive'        => [ArchiveController::class, 'index'],
