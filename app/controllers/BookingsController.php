@@ -402,6 +402,39 @@ class BookingsController extends Controller
             fn($m) => $m->syncBookings($bookingIds, $this->currentUserId()));
     }
 
+
+    /** لقطة وقت تحرّر من حجز قبل تعديله أو إلغائه أو نقله. */
+    private function freedSlot($booking): array
+    {
+        return [
+            'place_type' => (string)($booking->place_type ?? ''),
+            'place_id' => (int)($booking->place_id ?? 0),
+            'booking_date' => substr((string)($booking->booking_date ?? ''), 0, 10),
+            'start_time' => (string)($booking->start_time ?? ''),
+            'end_time' => (string)($booking->end_time ?? ''),
+        ];
+    }
+
+    /** ترقية قائمة الانتظار وإشعار من عُرض عليه الوقت، دون إيقاف العملية الأصلية. */
+    private function processWaitlistOffers(array $freedSlots = []): void
+    {
+        $this->safeMaintenance(
+            fn($m) => $m->processWaitlistOffers($freedSlots));
+    }
+
+    /** طلبات انتظار المستخدم الحالي فقط، مع بوابة تأكيد بحسب صلاحيته الحالية. */
+    private function waitlistEntriesForView(): array
+    {
+        $entries = [];
+        foreach ($this->bookingModel->waitlistForUser($this->currentUserId()) as $entry) {
+            $entry->can_claim = (string)$entry->status === 'offered'
+                && $this->canCreateType((string)$entry->place_type)
+                && $this->visiblePlace((string)$entry->place_type, (int)$entry->place_id) !== null;
+            $entries[] = $entry;
+        }
+        return $entries;
+    }
+
     /**
      * كل الأماكن البديلة المرشحة: نفس النوع، مرئية لي، ما عليها
      * بلاغ مفتوح. الترتيب: نفس المبنى ثم المقر، سعة قريبة،
@@ -1306,6 +1339,7 @@ class BookingsController extends Controller
             }
         }
 
+        $this->processWaitlistOffers();
         $busyByDate = array_fill_keys($dates, []);
         $rows = $this->bookingModel->confirmedTimesForPlaceDates(
             $type, $placeId, $dates, $excludeIds);
@@ -1396,6 +1430,9 @@ class BookingsController extends Controller
 
     public function index()
     {
+        // انتهاء مهلة عرض أو تحرّر وقت دون حدث مباشر: الترقية
+        // والإشعار عند فتح الصفحة، قبل عرض طلبات الانتظار
+        $this->processWaitlistOffers();
         $today = date('Y-m-d');
         $weekStart = $this->validDate((string)($_GET['week'] ?? ''));
         if ($weekStart === '') {
@@ -1803,6 +1840,7 @@ class BookingsController extends Controller
             'editing_series_count' => $editingSeriesCount,
             'current_user_name' => $this->currentUserName(),
             'maintenance_attention' => $attention,
+            'waitlist_entries' => $this->waitlistEntriesForView(),
             'booking_old_input' => $bookingOldInput,
             'booking_prefill' => $bookingPrefill,
             'booking_form_open' => $bookingFormOpen,
@@ -1850,8 +1888,7 @@ class BookingsController extends Controller
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $result['date']),
                     'alert alert-danger');
             } else {
-                flash('bookings_msg', t(!empty($result['place_gone'])
-                    ? 'bookings_err_place_gone' : 'bookings_err_save'), 'alert alert-danger');
+                flash('bookings_msg', t(!empty($result['waitlist_reserved']) ? 'bookings_waitlist_reserved' : (!empty($result['place_gone']) ? 'bookings_err_place_gone' : 'bookings_err_save')), 'alert alert-danger');
             }
             redirect(url('bookings/index', ['week' => $data['booking_date']]));
             return;
@@ -1865,6 +1902,7 @@ class BookingsController extends Controller
         // حجز بمكان عليه صيانة: أصحابه غيري يوصلهم تنبيه، وأنا
         // شفت التحذير قبل الحفظ فما يوصلني بريد عن نفسي
         $this->syncBookingMaintenance(array_map('intval', (array)($result['ids'] ?? [])));
+        $this->processWaitlistOffers();
         $createdMsg = count($dates) > 1
             ? t('bookings_created_series', ['count' => count($dates)])
             : t('bookings_created');
@@ -1936,8 +1974,7 @@ class BookingsController extends Controller
                         $result['conflict'], (string)($result['date'] ?? $data['booking_date'])),
                         'alert alert-danger');
                 } else {
-                    flash('bookings_msg', t(!empty($result['place_gone'])
-                        ? 'bookings_err_place_gone' : 'bookings_err_save'),
+                    flash('bookings_msg', t(!empty($result['waitlist_reserved']) ? 'bookings_waitlist_reserved' : (!empty($result['place_gone']) ? 'bookings_err_place_gone' : 'bookings_err_save')),
                         'alert alert-danger');
                 }
                 redirect(url('bookings/index', ['edit' => $id]));
@@ -1961,6 +1998,8 @@ class BookingsController extends Controller
                 $this->notifyBookingActualChange($occurrence, $after);
             }
             $this->syncBookingMaintenance($seriesIds);
+            $this->processWaitlistOffers(array_map(
+                fn($occurrence) => $this->freedSlot($occurrence), $series));
             $this->log('update', $id, $data['title'] . ' — ' . $data['place_name'],
                 $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
                 . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')'
@@ -1982,8 +2021,7 @@ class BookingsController extends Controller
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $data['booking_date']),
                     'alert alert-danger');
             } else {
-                flash('bookings_msg', t(!empty($result['place_gone'])
-                    ? 'bookings_err_place_gone' : 'bookings_err_save'), 'alert alert-danger');
+                flash('bookings_msg', t(!empty($result['waitlist_reserved']) ? 'bookings_waitlist_reserved' : (!empty($result['place_gone']) ? 'bookings_err_place_gone' : 'bookings_err_save')), 'alert alert-danger');
             }
             redirect(url('bookings/index', ['edit' => $id]));
             return;
@@ -1995,6 +2033,7 @@ class BookingsController extends Controller
         // عاد يأثر يسكّر، ومتأثر جديد يبلّغ أصحابه غيري، والمرسل
         // قبل ما ينعاد لو التعديل ما غيّر المكان أو الوقت
         $this->syncBookingMaintenance([$id]);
+        $this->processWaitlistOffers([$this->freedSlot($booking)]);
         $this->log('update', $id, $data['title'] . ' — ' . $data['place_name'],
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
             . '-' . substr($data['end_time'], 0, 5) . ' (' . $data['status'] . ')');
@@ -2065,6 +2104,9 @@ class BookingsController extends Controller
                         $notifiedOther = true;
                     }
                 }
+                $this->processWaitlistOffers(array_map(
+                    fn($changedId) => $this->freedSlot($beforeById[$changedId] ?? $booking),
+                    $changedIds));
                 $this->log('delete', $id, $this->bookingTitle($booking),
                     (string)$booking->booking_date . ' '
                     . substr((string)$booking->start_time, 0, 5)
@@ -2093,6 +2135,7 @@ class BookingsController extends Controller
                 $m->notifyBookingChange($cancelled, 'cancelled',
                     $this->currentUserId(), $booking);
             });
+            $this->processWaitlistOffers([$this->freedSlot($booking)]);
             $notifiedOther = (int)($booking->booked_by_user_id ?? 0) > 0
                 && (int)$booking->booked_by_user_id !== $this->currentUserId()
                 || (int)($booking->beneficiary_id ?? 0) > 0;
@@ -2175,8 +2218,7 @@ class BookingsController extends Controller
             } elseif (!empty($result['stale'])) {
                 flash('bookings_msg', t('bookings_move_stale'), 'alert alert-warning');
             } else {
-                flash('bookings_msg', t(!empty($result['place_gone'])
-                    ? 'bookings_err_place_gone' : 'bookings_err_save'), 'alert alert-danger');
+                flash('bookings_msg', t(!empty($result['waitlist_reserved']) ? 'bookings_waitlist_reserved' : (!empty($result['place_gone']) ? 'bookings_err_place_gone' : 'bookings_err_save')), 'alert alert-danger');
             }
             redirect(url('bookings/index', ['mine' => 1]));
             return;
@@ -2196,6 +2238,7 @@ class BookingsController extends Controller
         // ولو الجديد عليه صيانة يبلّغ أصحاب الحجز غيري، ونفس
         // البلاغ والمكان (تغيير وقت النهاية بس) ما يعيد الإيميل
         $this->syncBookingMaintenance([$id]);
+        $this->processWaitlistOffers([$this->freedSlot($booking)]);
         $healthWarning = $this->placeHealthWarning($place);
         flash('bookings_msg', t('bookings_moved', [
                 'place' => (string)$place['name'], 'date' => $date,
@@ -2204,4 +2247,154 @@ class BookingsController extends Controller
             $healthWarning !== '' ? 'alert alert-warning' : 'alert alert-success');
         redirect(url('bookings/index', ['week' => $date]));
     }
+    /** الانضمام لقائمة الانتظار من نموذج الحجز عند تعارض الوقت. */
+    public function waitlistJoin()
+    {
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        [$data, $errorKey] = $this->readBookingInput();
+        if ($errorKey !== '') {
+            $this->rememberBookingInput();
+            flash('bookings_msg', t($errorKey), 'alert alert-danger');
+            redirect(url('bookings/index'));
+            return;
+        }
+        [$dates, $repeatError] = $this->repeatDates(
+            $data['booking_date'], $this->repeatParams($_POST));
+        if ($repeatError !== '') {
+            $this->rememberBookingInput();
+            flash('bookings_msg', t($repeatError), 'alert alert-danger');
+            redirect(url('bookings/index', ['week' => $data['booking_date']]));
+            return;
+        }
+        $this->processWaitlistOffers();
+        $result = $this->bookingModel->joinWaitlist(
+            $data, $dates, $this->currentUserId());
+        if (!empty($result['entries'])) {
+            $positions = array_map(
+                fn($entry) => (int)($entry->position ?? 1), $result['entries']);
+            $message = count($result['entries']) > 1
+                ? t('bookings_waitlist_joined_series', [
+                    'count' => count($result['entries'])])
+                : t('bookings_waitlist_joined', [
+                    'position' => $positions[0] ?? 1]);
+            if (!empty($result['available'])) {
+                $message .= ' ' . t('bookings_waitlist_some_available', [
+                    'count' => count($result['available'])]);
+            }
+            $first = $result['entries'][0];
+            $this->log('create', (int)$first->id,
+                $data['title'] . ' — ' . $data['place_name'],
+                t('bookings_waitlist_log_joined', [
+                    'date' => substr((string)$first->booking_date, 0, 10),
+                    'from' => substr((string)$first->start_time, 0, 5),
+                    'to' => substr((string)$first->end_time, 0, 5),
+                    'count' => count($result['entries']),
+                ]));
+            flash('bookings_msg', $message, 'alert alert-success');
+            redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
+            return;
+        }
+        $this->rememberBookingInput();
+        if (!empty($result['available'])) {
+            flash('bookings_msg', t('bookings_waitlist_available_now'),
+                'alert alert-info');
+        } elseif (!empty($result['own'])) {
+            flash('bookings_msg', t('bookings_waitlist_own_booking'),
+                'alert alert-warning');
+        } elseif (!empty($result['past'])) {
+            flash('bookings_msg', t('bookings_waitlist_past'),
+                'alert alert-danger');
+        } else {
+            flash('bookings_msg', t(!empty($result['place_gone'])
+                ? 'bookings_err_place_gone' : 'bookings_err_save'),
+                'alert alert-danger');
+        }
+        redirect(url('bookings/index', ['week' => $data['booking_date']]));
+    }
+
+    /** مغادرة قائمة الانتظار، وترقية المنتظر التالي فوراً إن كان العرض لي. */
+    public function waitlistLeave()
+    {
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        $entry = $this->bookingModel->leaveWaitlist($id, $this->currentUserId());
+        if (!$entry) {
+            flash('bookings_msg', t('bookings_waitlist_not_found'),
+                'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
+            return;
+        }
+        $this->log('delete', $id,
+            (string)$entry->title . ' — ' . (string)$entry->place_name,
+            t('bookings_waitlist_log_left', [
+                'date' => substr((string)$entry->booking_date, 0, 10),
+                'from' => substr((string)$entry->start_time, 0, 5),
+                'to' => substr((string)$entry->end_time, 0, 5),
+            ]));
+        $this->processWaitlistOffers([$this->freedSlot($entry)]);
+        flash('bookings_msg', t('bookings_waitlist_left'), 'alert alert-success');
+        redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
+    }
+
+    /** تأكيد الوقت المعروض من قائمة الانتظار بنقرة واحدة. */
+    public function waitlistClaim()
+    {
+        if (!$this->requirePostCsrf()) {
+            return;
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        $entry = $this->bookingModel->getWaitlist($id);
+        if (!$entry || (int)$entry->user_id !== $this->currentUserId()) {
+            flash('bookings_msg', t('bookings_waitlist_not_found'),
+                'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
+            return;
+        }
+        // الصلاحية والنطاق الحاليان، لا وقت الانضمام فقط؛ والمحاضر
+        // لا يؤكد إلا طلبه هو لأن الطلب مربوط بالمستخدم الحالي
+        if (!$this->canCreateType((string)$entry->place_type)
+            || $this->visiblePlace((string)$entry->place_type,
+                (int)$entry->place_id) === null) {
+            flash('bookings_msg', t('bookings_waitlist_scope_denied'),
+                'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
+            return;
+        }
+        $result = $this->bookingModel->claimWaitlist($id, $this->currentUserId());
+        if (empty($result['ok'])) {
+            $this->processWaitlistOffers([$this->freedSlot($entry)]);
+            $message = match ((string)($result['error'] ?? '')) {
+                'conflict' => t('bookings_waitlist_claim_conflict'),
+                'place_gone' => t('bookings_err_place_gone'),
+                'expired' => t('bookings_waitlist_offer_expired'),
+                default => t('bookings_err_save'),
+            };
+            flash('bookings_msg', $message, 'alert alert-danger');
+            redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
+            return;
+        }
+        $bookingId = (int)$result['booking_id'];
+        $this->log('create', $bookingId,
+            (string)$entry->title . ' — ' . (string)$entry->place_name,
+            t('bookings_waitlist_log_claimed', [
+                'date' => substr((string)$entry->booking_date, 0, 10),
+                'from' => substr((string)$entry->start_time, 0, 5),
+                'to' => substr((string)$entry->end_time, 0, 5),
+            ]));
+        $this->syncBookingMaintenance([$bookingId]);
+        $this->processWaitlistOffers();
+        flash('bookings_msg', t('bookings_waitlist_claimed', [
+            'place' => (string)$entry->place_name,
+            'date' => substr((string)$entry->booking_date, 0, 10),
+            'from' => substr((string)$entry->start_time, 0, 5),
+            'to' => substr((string)$entry->end_time, 0, 5),
+        ]), 'alert alert-success');
+        redirect(url('bookings/index', [
+            'week' => substr((string)$entry->booking_date, 0, 10)]));
+    }
+
 }

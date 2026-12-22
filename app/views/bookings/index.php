@@ -281,6 +281,79 @@ $bookingCard = function ($booking, bool $compact = false) use (
 
   <?php if (function_exists('flash')) { flash('bookings_msg'); } ?>
 
+  <?php $waitlistEntries = $data['waitlist_entries'] ?? []; ?>
+  <?php if (!empty($waitlistEntries)): ?>
+  <section class="cardx p-3 mb-4 booking-waitlist-panel" id="booking-waitlist">
+    <h5 class="fw-bold mb-1">
+      <i class="bi bi-hourglass-split"></i>
+      <?= t('bookings_waitlist_panel_title', ['count' => count($waitlistEntries)]) ?>
+    </h5>
+    <div class="small text-muted mb-3"><?= t('bookings_waitlist_panel_hint') ?></div>
+    <div class="row g-3">
+      <?php foreach ($waitlistEntries as $entry): ?>
+        <?php $isOffered = (string)$entry->status === 'offered'; ?>
+        <div class="col-12 col-xl-6">
+          <article class="booking-waitlist-card<?= $isOffered ? ' booking-waitlist-card--offered' : '' ?> p-3 h-100">
+            <div class="booking-card__head">
+              <div class="booking-date-badge">
+                <span><?= $h($monthLabel((string)$entry->booking_date)) ?></span>
+                <strong dir="ltr"><?= $h(date('j', strtotime((string)$entry->booking_date))) ?></strong>
+              </div>
+              <div class="booking-card__heading">
+                <h6 class="booking-card__title"><?= $h($entry->title) ?></h6>
+                <div class="booking-card__time">
+                  <i class="bi bi-clock" aria-hidden="true"></i>
+                  <span><?= $h($dayName((string)$entry->booking_date)) ?></span>
+                  <span dir="ltr"><?= $h($entry->booking_date) ?> <?= $h(substr((string)$entry->start_time, 0, 5)) ?>–<?= $h(substr((string)$entry->end_time, 0, 5)) ?></span>
+                </div>
+                <div class="booking-card__badges">
+                  <span class="badge <?= $isOffered ? 'bg-success' : 'bg-secondary' ?>">
+                    <?= t($isOffered ? 'bookings_waitlist_offered' : 'bookings_waitlist_waiting') ?>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="small text-muted mt-2">
+              <?= $h($typeLabel($entry->place_type) . ' · ' . $entry->place_name) ?>
+              <?php if (trim((string)$entry->campus) !== ''): ?>· <?= $h($entry->campus) ?><?php endif; ?>
+              <?php if (trim((string)$entry->building) !== ''): ?>· <?= $h($entry->building) ?><?php endif; ?>
+            </div>
+            <?php if (!$isOffered): ?>
+              <div class="fw-bold mt-2">
+                <?= t('bookings_waitlist_position', ['position' => (int)($entry->position ?? 1)]) ?>
+              </div>
+            <?php elseif (!empty($entry->offer_expires_at)): ?>
+              <div class="fw-bold mt-2">
+                <?= t('bookings_waitlist_offer_expires', [
+                    'datetime' => date('Y-m-d H:i', strtotime((string)$entry->offer_expires_at))]) ?>
+              </div>
+            <?php endif; ?>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <?php if ($isOffered && !empty($entry->can_claim)): ?>
+                <form method="POST" action="<?= url('bookings/waitlist-claim') ?>">
+                  <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                  <input type="hidden" name="id" value="<?= (int)$entry->id ?>">
+                  <button type="submit" class="btn btn-success">
+                    <i class="bi bi-calendar-check"></i> <?= t('bookings_waitlist_claim') ?>
+                  </button>
+                </form>
+              <?php endif; ?>
+              <form method="POST" action="<?= url('bookings/waitlist-leave') ?>"
+                    onsubmit="return confirm(<?= $h(json_encode(t('bookings_waitlist_leave_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
+                <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                <input type="hidden" name="id" value="<?= (int)$entry->id ?>">
+                <button type="submit" class="btn btn-outline-danger">
+                  <i class="bi bi-x-circle"></i> <?= t('bookings_waitlist_leave') ?>
+                </button>
+              </form>
+            </div>
+          </article>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  </section>
+  <?php endif; ?>
+
   <?php if (!empty($maintenanceAttention)): ?>
   <div class="cardx p-3 mb-4 booking-maint-panel">
     <h5 class="fw-bold mb-1">
@@ -580,6 +653,15 @@ $bookingCard = function ($booking, bool $compact = false) use (
                    aria-label="<?= $h(t('bookings_availability_title')) ?>"></div>
               <div class="booking-busy-times small" id="bk-busy-times"></div>
               <div class="booking-time-feedback" id="bk-time-feedback" role="status"></div>
+              <?php if (!$editing): ?>
+                <div class="booking-waitlist-join" id="bk-waitlist-join" hidden>
+                  <div class="small text-muted"><?= t('bookings_waitlist_join_hint') ?></div>
+                  <button type="submit" class="btn btn-outline-primary"
+                          formaction="<?= url('bookings/waitlist-join') ?>">
+                    <i class="bi bi-hourglass-split"></i> <?= t('bookings_waitlist_join') ?>
+                  </button>
+                </div>
+              <?php endif; ?>
             </div>
             <div class="booking-availability__status small" id="bk-availability-status" hidden></div>
           </section>
@@ -1189,6 +1271,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
   var slotsBox = document.getElementById('bk-slots');
   var busyBox = document.getElementById('bk-busy-times');
   var feedback = document.getElementById('bk-time-feedback');
+  var waitlistJoin = document.getElementById('bk-waitlist-join');
   var labels = {
     loading: <?= json_encode(t('bookings_availability_loading'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     error: <?= json_encode(t('bookings_availability_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -1208,6 +1291,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     busyNoneRepeat: <?= json_encode(t('bookings_busy_none_repeat'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     timeOrder: <?= json_encode(t('bookings_err_time_order'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     conflict: <?= json_encode(t('bookings_time_conflict'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    waitlistJoin: <?= json_encode(t('bookings_waitlist_join'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     timeAvailable: <?= json_encode(t('bookings_time_available'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     warnConfirm: <?= json_encode(t('bookings_warn_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     repeatPreviewCount: <?= json_encode(t('bookings_repeat_preview_count'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -1413,6 +1497,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     feedback.className = 'booking-time-feedback';
     feedback.textContent = '';
     if (submitButton) submitButton.disabled = !repeatValid;
+    if (waitlistJoin) waitlistJoin.hidden = true;
     startInput.classList.remove('is-invalid');
     endInput.classList.remove('is-invalid');
     if (!availability || availabilityFailed || availabilityStale) return null;
@@ -1438,6 +1523,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       startInput.classList.add('is-invalid');
       endInput.classList.add('is-invalid');
       if (submitButton) submitButton.disabled = true;
+      if (waitlistJoin) waitlistJoin.hidden = false;
       return conflict;
     }
     feedback.classList.add('booking-time-feedback--available');
@@ -1460,10 +1546,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
         button.className = 'booking-slot'
           + (conflict ? ' booking-slot--booked' : ' booking-slot--available')
           + (isSelected ? ' booking-slot--selected' : '');
-        button.disabled = !!conflict || isCancelledEdit();
+        button.disabled = isCancelledEdit();
         button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
         button.setAttribute('aria-label', timeText(slotStart) + '–' + timeText(slotEnd)
-          + ' ' + (conflict ? labels.booked : (isSelected ? labels.selected : labels.available)));
+          + ' ' + (conflict ? labels.booked + ' — ' + labels.waitlistJoin
+            : (isSelected ? labels.selected : labels.available)));
 
         var time = document.createElement('span');
         time.className = 'booking-slot__time';
@@ -1570,6 +1657,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       feedback.className = 'booking-time-feedback';
       feedback.textContent = '';
     }
+    if (waitlistJoin) waitlistJoin.hidden = true;
     startInput.classList.remove('is-invalid');
     endInput.classList.remove('is-invalid');
   }
@@ -1583,6 +1671,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       feedback.className = 'booking-time-feedback';
       feedback.textContent = '';
     }
+    if (waitlistJoin) waitlistJoin.hidden = true;
     startInput.classList.remove('is-invalid');
     endInput.classList.remove('is-invalid');
     if (select.value && dateInput.value) {
@@ -1730,6 +1819,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
   renderRepeatPreview();
   loadAvailability();
   form.addEventListener('submit', function (event) {
+    var isWaitlistJoin = event.submitter
+      && String(event.submitter.formAction || '').indexOf('waitlist-join') !== -1;
     if (!renderRepeatPreview()) {
       event.preventDefault();
       if (repeatError) {
@@ -1741,11 +1832,12 @@ $bookingCard = function ($booking, bool $compact = false) use (
       if (focusTarget) focusTarget.focus({ preventScroll: true });
       return;
     }
-    if (refreshFeedback()) {
+    if (refreshFeedback() && !isWaitlistJoin) {
       event.preventDefault();
       if (feedback) feedback.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+    if (isWaitlistJoin) return;
     var text = currentWarning();
     if (text !== '' && !window.confirm(text + '\n' + labels.warnConfirm)) {
       event.preventDefault();

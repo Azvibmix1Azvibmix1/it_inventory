@@ -616,6 +616,18 @@ class NotificationCenter
             }
             foreach ($model->noticesForUser($uid, 10) as $b) {
                 $kind = (string)($b->kind ?? '');
+                if ($kind === 'waitlist_available') {
+                    $snapshot = json_decode((string)($b->alert_snapshot ?? ''), true);
+                    if (is_array($snapshot)) {
+                        foreach (['title', 'campus', 'building', 'place_name',
+                                  'booking_date', 'start_time', 'end_time'] as $field) {
+                            if (trim((string)($b->$field ?? '')) === ''
+                                && isset($snapshot[$field])) {
+                                $b->$field = $snapshot[$field];
+                            }
+                        }
+                    }
+                }
                 $place = trim(implode(' - ', array_filter([
                     trim((string)($b->campus ?? '')),
                     trim((string)($b->building ?? '')),
@@ -624,28 +636,35 @@ class NotificationCenter
                 $out[] = [
                     'key'      => 'booking_' . $kind . '_' . (int)($b->alert_id ?? 0),
                     'category' => function_exists('t')
-                        ? t(in_array($kind, ['reminder_day', 'reminder_hour'], true)
-                            ? 'bookings_reminder_category' : 'bookings_maint_category')
+                        ? t($kind === 'waitlist_available'
+                            ? 'bookings_waitlist_category'
+                            : (in_array($kind, ['reminder_day', 'reminder_hour'], true)
+                                ? 'bookings_reminder_category' : 'bookings_maint_category'))
                         : 'حجوزاتك',
                     'level'    => $kind === 'cancelled' ? 'danger'
-                        : ($kind === 'reminder_hour' ? 'warning' : 'info'),
+                        : (in_array($kind, ['reminder_hour', 'waitlist_available'], true)
+                            ? 'warning' : 'info'),
                     'icon'     => $kind === 'cancelled' ? 'bi-calendar-x'
                         : ($kind === 'updated' ? 'bi-pencil-square'
-                            : (in_array($kind, ['reminder_day', 'reminder_hour'], true)
-                                ? 'bi-alarm' : 'bi-calendar-check')),
+                            : ($kind === 'waitlist_available' ? 'bi-hourglass-split'
+                                : (in_array($kind, ['reminder_day', 'reminder_hour'], true)
+                                    ? 'bi-alarm' : 'bi-calendar-check'))),
                     'title'    => function_exists('t')
                         ? t(match ($kind) {
                                 'cancelled' => 'bookings_cancelled_alert_title',
                                 'updated' => 'bookings_updated_alert_title',
                                 'reminder_day' => 'bookings_reminder_day_alert_title',
                                 'reminder_hour' => 'bookings_reminder_hour_alert_title',
+                                'waitlist_available' => 'bookings_waitlist_alert_title',
                                 default => 'bookings_moved_alert_title',
                             }, ['place' => $place])
                         : $place,
                     'message'  => function_exists('t')
-                        ? t(in_array($kind, ['reminder_day', 'reminder_hour'], true)
-                            ? 'bookings_reminder_alert_message'
-                            : 'bookings_maint_alert_message', [
+                        ? t($kind === 'waitlist_available'
+                            ? 'bookings_waitlist_alert_message'
+                            : (in_array($kind, ['reminder_day', 'reminder_hour'], true)
+                                ? 'bookings_reminder_alert_message'
+                                : 'bookings_maint_alert_message'), [
                             'title' => (string)($b->title ?? ''),
                             'date' => (string)($b->booking_date ?? ''),
                             'from' => substr((string)($b->start_time ?? ''), 0, 5),
@@ -653,7 +672,8 @@ class NotificationCenter
                             'count' => 0,
                         ])
                         : (string)($b->title ?? ''),
-                    'url'      => url('bookings/index', ['mine' => 1]),
+                    'url'      => url('bookings/index', ['mine' => 1])
+                        . ($kind === 'waitlist_available' ? '#booking-waitlist' : ''),
                 ];
             }
         } catch (Throwable $e) {
