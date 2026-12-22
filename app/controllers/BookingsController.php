@@ -52,6 +52,229 @@ class BookingsController extends Controller
         }
     }
 
+    // ---------- سجل تعديلات الحجز ----------
+
+    /**
+     * تسجيل حدث في سجل الحجز نفسه (قبل/بعد للحقول الظاهرة فقط)،
+     * إضافة إلى سجل الإجراءات العام. التعديل الذي لا يغيّر أي حقل
+     * ظاهر (تغيير الملاحظات أو الغرض فقط مثلاً) لا ينشئ حدثاً،
+     * حتى لا يظهر في السجل حدث بلا تغييرات ولا تتسرب الملاحظات.
+     */
+    private function recordBookingHistory(
+        int $bookingId,
+        $before,
+        $after,
+        string $eventHint = ''
+    ): void {
+        if ($bookingId <= 0) {
+            return;
+        }
+        $beforeSnap = $before !== null
+            ? Booking::historySnapshot($before) : null;
+        $afterSnap = $after !== null
+            ? Booking::historySnapshot($after) : null;
+        if ($beforeSnap !== null && $afterSnap !== null
+            && $beforeSnap === $afterSnap) {
+            return;
+        }
+        $event = $eventHint;
+        if (!in_array($event, Booking::HISTORY_EVENTS, true)) {
+            $event = 'edited';
+            if ($beforeSnap !== null && $afterSnap !== null) {
+                if ($beforeSnap['status'] !== 'cancelled'
+                    && $afterSnap['status'] === 'cancelled') {
+                    $event = 'cancelled';
+                } elseif ($beforeSnap['status'] === 'cancelled'
+                    && $afterSnap['status'] !== 'cancelled') {
+                    $event = 'reconfirmed';
+                } elseif ($beforeSnap['place_type'] !== $afterSnap['place_type']
+                    || $beforeSnap['place_name'] !== $afterSnap['place_name']
+                    || $beforeSnap['campus'] !== $afterSnap['campus']
+                    || $beforeSnap['building'] !== $afterSnap['building']
+                    || $beforeSnap['booking_date'] !== $afterSnap['booking_date']
+                    || $beforeSnap['start_time'] !== $afterSnap['start_time']
+                    || $beforeSnap['end_time'] !== $afterSnap['end_time']) {
+                    $event = 'moved';
+                }
+            }
+        }
+        $this->bookingModel->recordHistory(
+            $bookingId,
+            $event,
+            $this->currentUserId(),
+            $this->currentUserName(),
+            $beforeSnap,
+            $afterSnap
+        );
+    }
+
+    /** اسم مستخدم بمعرّفه لعرض من أنشأ حجزاً قديماً، أو سلسلة فارغة. */
+    private function userNameById(int $userId): string
+    {
+        if ($userId <= 0) {
+            return '';
+        }
+        if ($userId === $this->currentUserId()) {
+            return $this->currentUserName();
+        }
+        try {
+            $user = class_exists('User')
+                ? (new User())->getUserById($userId) : null;
+            if ($user) {
+                foreach (['name', 'full_name', 'username'] as $field) {
+                    if (trim((string)($user->$field ?? '')) !== '') {
+                        return trim((string)$user->$field);
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return '';
+    }
+
+    /** وصف مكان من لقطة سجل: النوع والاسم والمقر والمبنى. */
+    private function historyPlaceText(array $snap): string
+    {
+        $typeLabel = t(match ((string)($snap['place_type'] ?? '')) {
+            'lab' => 'bookings_type_lab',
+            'office' => 'bookings_type_office',
+            default => 'bookings_type_classroom',
+        });
+        $parts = [$typeLabel];
+        foreach (['place_name', 'campus', 'building'] as $field) {
+            $value = trim((string)($snap[$field] ?? ''));
+            if ($value !== '' && !in_array($value, $parts, true)) {
+                $parts[] = $value;
+            }
+        }
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * تغييرات حدث واحد بصيغة عرض جاهزة: [{label, text}].
+     * حدث الإنشاء يعرض قيمه الأولية، وبقية الأحداث تعرض قبل/بعد
+     * للحقول المتغيرة فقط. الملاحظات والغرض لا يوجدان في اللقطات.
+     */
+    private function historyChanges($row): array
+    {
+        $decode = function ($json): ?array {
+            if (!is_string($json) || trim($json) === '') {
+                return null;
+            }
+            $data = json_decode($json, true);
+            return is_array($data) ? Booking::historySnapshot($data) : null;
+        };
+        $before = $decode($row->before_data ?? null);
+        $after = $decode($row->after_data ?? null);
+        if ($after === null) {
+            return [];
+        }
+        $empty = t('bookings_history_empty_value');
+        $value = fn(string $v): string => $v !== '' ? $v : $empty;
+        $fields = [
+            'title' => [
+                t('bookings_booking_title'),
+                fn(array $snap): string => $value((string)$snap['title']),
+            ],
+            'place' => [
+                t('bookings_place'),
+                fn(array $snap): string => $this->historyPlaceText($snap),
+            ],
+            'booking_date' => [
+                t('bookings_date'),
+                fn(array $snap): string => $value((string)$snap['booking_date']),
+            ],
+            'time' => [
+                t('bookings_time'),
+                fn(array $snap): string => $value(
+                    trim($snap['start_time'] . '–' . $snap['end_time'], '–')),
+            ],
+            'status' => [
+                t('bookings_status'),
+                fn(array $snap): string => t($snap['status'] === 'cancelled'
+                    ? 'bookings_status_cancelled'
+                    : 'bookings_status_confirmed'),
+            ],
+            'booked_by_name' => [
+                t('bookings_booker'),
+                fn(array $snap): string => $value((string)$snap['booked_by_name']),
+            ],
+        ];
+        $changes = [];
+        foreach ($fields as [$label, $format]) {
+            $afterText = $format($after);
+            if ($before === null) {
+                $changes[] = ['label' => $label, 'text' => $afterText];
+                continue;
+            }
+            $beforeText = $format($before);
+            if ($beforeText === $afterText) {
+                continue;
+            }
+            $changes[] = [
+                'label' => $label,
+                'text' => t('bookings_history_change', [
+                    'before' => $beforeText,
+                    'after' => $afterText,
+                ]),
+            ];
+        }
+        return $changes;
+    }
+
+    /**
+     * سجل تعديلات حجز واحد بصيغة JSON لنافذة العرض.
+     * الرؤية نفس رؤية الحجز في القائمة: صلاحية عرض النوع ونطاق
+     * المواقع، والمحاضر لحجوزاته فقط. الاستجابة لا تحمل الملاحظات
+     * أو الغرض في أي حدث، قديماً كان أو جديداً.
+     */
+    public function history(): void
+    {
+        $id = (int)($_GET['id'] ?? 0);
+        $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
+        if (!$booking || !$this->bookingVisible($booking)) {
+            $this->availabilityJson([
+                'ok' => false,
+                'message' => t('bookings_not_found'),
+            ], 403);
+        }
+        $this->bookingModel->backfillHistory(
+            $booking, $this->userNameById((int)($booking->created_by ?? 0)));
+        $events = [];
+        foreach ($this->bookingModel->historyForBooking($id) as $row) {
+            $eventType = in_array((string)$row->event_type,
+                Booking::HISTORY_EVENTS, true)
+                ? (string)$row->event_type : 'edited';
+            $actor = trim((string)($row->actor_name ?? ''));
+            if ($actor === '') {
+                $actor = $this->userNameById((int)($row->actor_user_id ?? 0));
+            }
+            $when = strtotime((string)($row->created_at ?? ''));
+            $legacyNote = trim((string)($row->legacy_note ?? ''));
+            $events[] = [
+                'event_type' => $eventType,
+                'label' => t('bookings_history_event_' . $eventType),
+                'meta' => t('bookings_history_actor_time', [
+                    'actor' => $actor !== ''
+                        ? $actor : t('bookings_history_actor_unknown'),
+                    'datetime' => $when !== false
+                        ? date('Y-m-d H:i', $when) : '',
+                ]),
+                'changes' => $this->historyChanges($row),
+                'legacy_note' => $legacyNote !== ''
+                    ? t('bookings_history_legacy_note',
+                        ['note' => $legacyNote])
+                    : '',
+            ];
+        }
+        $this->availabilityJson([
+            'ok' => true,
+            'title' => $this->bookingTitle($booking),
+            'place' => $this->placeLabel($booking),
+            'events' => $events,
+        ]);
+    }
+
     // ---------- الصلاحيات ----------
 
     private function permForType(string $placeType, string $action): string
@@ -1894,6 +2117,13 @@ class BookingsController extends Controller
             return;
         }
         unset($_SESSION['booking_old_input']);
+        // حدث إنشاء لكل حجز في السلسلة، لا للحجز الأول فقط
+        foreach (array_values((array)($result['ids'] ?? [])) as $i => $newId) {
+            $occurrence = $data;
+            $occurrence['booking_date'] = $dates[$i] ?? $data['booking_date'];
+            $this->recordBookingHistory(
+                (int)$newId, null, $occurrence, 'created');
+        }
         $label = $data['title'] . ' — ' . $data['place_name'];
         $this->log('create', (int)($result['ids'][0] ?? 0), $label,
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
@@ -1995,6 +2225,8 @@ class BookingsController extends Controller
                 $after = $afterById[(int)$occurrence->id]
                     ?? $this->bookingModel->getById((int)$occurrence->id)
                     ?: $occurrence;
+                $this->recordBookingHistory(
+                    (int)$occurrence->id, $occurrence, $after);
                 $this->notifyBookingActualChange($occurrence, $after);
             }
             $this->syncBookingMaintenance($seriesIds);
@@ -2028,6 +2260,7 @@ class BookingsController extends Controller
         }
         unset($_SESSION['booking_old_input']);
         $after = $this->bookingModel->getById($id) ?: $booking;
+        $this->recordBookingHistory($id, $booking, $after);
         $this->notifyBookingActualChange($booking, $after);
         // مزامنة صيانة الحجز بمكانه وحالته بعد التعديل: تنبيه ما
         // عاد يأثر يسكّر، ومتأثر جديد يبلّغ أصحابه غيري، والمرسل
@@ -2091,6 +2324,8 @@ class BookingsController extends Controller
                     $cancelled = $afterById[$changedId]
                         ?? $this->bookingModel->getById($changedId)
                         ?: $before;
+                    $this->recordBookingHistory(
+                        $changedId, $before, $cancelled, 'cancelled');
                     // إغلاق تنبيهات صيانته وإشعار أصحابه غيري، لكل
                     // حجز انتقل فعلياً إلى ملغي في هذا الطلب
                     $this->safeMaintenance(function ($m) use ($changedId, $cancelled, $before) {
@@ -2128,6 +2363,7 @@ class BookingsController extends Controller
                 (string)$booking->booking_date . ' ' . substr((string)$booking->start_time, 0, 5)
                 . '-' . substr((string)$booking->end_time, 0, 5));
             $cancelled = $this->bookingModel->getById($id) ?: $booking;
+            $this->recordBookingHistory($id, $booking, $cancelled, 'cancelled');
             // إلغاء مع إشعار: أصحاب الحجز غيري يوصلهم جرس وبريد،
             // وتنبيهات صيانته تسكّر ويُكتم بريدها اللي ما انرسل
             $this->safeMaintenance(function ($m) use ($id, $cancelled, $booking) {
@@ -2224,6 +2460,7 @@ class BookingsController extends Controller
             return;
         }
         $moved = $this->bookingModel->getById($id) ?: $booking;
+        $this->recordBookingHistory($id, $booking, $moved, 'moved');
         $this->log('update', $id, $this->bookingTitle($moved),
             t('bookings_moved_log', [
                 'from' => $this->placeLabel($booking),
@@ -2378,6 +2615,11 @@ class BookingsController extends Controller
             return;
         }
         $bookingId = (int)$result['booking_id'];
+        $claimed = $this->bookingModel->getById($bookingId);
+        if ($claimed) {
+            $this->recordBookingHistory(
+                $bookingId, null, $claimed, 'waitlist_claimed');
+        }
         $this->log('create', $bookingId,
             (string)$entry->title . ' — ' . (string)$entry->place_name,
             t('bookings_waitlist_log_claimed', [

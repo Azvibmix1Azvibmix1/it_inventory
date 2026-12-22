@@ -26,7 +26,7 @@ class Booking
         }
         self::$schemaChecked = true;
         if (session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_booking_schema_v2_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_booking_schema_v3_checked'] ?? 0)) < 3600) {
             return;
         }
         try {
@@ -91,8 +91,28 @@ class Booking
                 KEY `idx_waitlist_offer_expiry` (`status`, `offer_expires_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            // سجل تعديلات كل حجز: من فعل ماذا ومتى، مع لقطة قبل/بعد
+            // للحقول الظاهرة فقط (الملاحظات والغرض لا يُحفظان هنا أبداً).
+            // source_action_id يربط الأحداث المستوردة من سجل الإجراءات
+            // العام ويمنع تكرار استيرادها (فريد، ويقبل NULL للأحداث الأصلية).
+            $this->db->query("CREATE TABLE IF NOT EXISTS `booking_history` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `booking_id` INT UNSIGNED NOT NULL,
+                `event_type` VARCHAR(30) NOT NULL,
+                `actor_user_id` INT UNSIGNED NULL,
+                `actor_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `before_data` LONGTEXT NULL,
+                `after_data` LONGTEXT NULL,
+                `legacy_note` TEXT NULL,
+                `source_action_id` INT UNSIGNED NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY `uq_booking_history_source` (`source_action_id`),
+                KEY `idx_booking_history_booking` (`booking_id`, `created_at`, `id`),
+                KEY `idx_booking_history_actor` (`actor_user_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_booking_schema_v2_checked'] = time();
+                $_SESSION['_booking_schema_v3_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[Booking::ensureTables] ' . $e->getMessage());
@@ -731,6 +751,278 @@ class Booking
         }
     }
 
+
+    // ---------- سجل تعديلات الحجز ----------
+
+    public const HISTORY_EVENTS = ['created', 'edited', 'moved',
+        'cancelled', 'reconfirmed', 'waitlist_claimed'];
+
+    /**
+     * لقطة الحقول الظاهرة فقط من صف حجز أو مصفوفة بيانات:
+     * العنوان والمكان والمقر والمبنى والتاريخ والوقت والحالة والحاجز.
+     * الملاحظات والغرض مستبعدان عمداً حتى لا يتسربا عبر السجل
+     * لمن يرى الحجز دون أن يرى ملاحظاته الخاصة.
+     */
+    public static function historySnapshot($row): array
+    {
+        $get = fn(string $key): string => is_array($row)
+            ? trim((string)($row[$key] ?? ''))
+            : trim((string)($row->$key ?? ''));
+        return [
+            'title' => $get('title'),
+            'place_type' => self::normalizePlaceType($get('place_type')),
+            'place_name' => $get('place_name'),
+            'campus' => $get('campus'),
+            'building' => $get('building'),
+            'booking_date' => substr($get('booking_date'), 0, 10),
+            'start_time' => substr($get('start_time'), 0, 5),
+            'end_time' => substr($get('end_time'), 0, 5),
+            'status' => self::normalizeStatus($get('status')),
+            'booked_by_name' => $get('booked_by_name'),
+        ];
+    }
+
+    /** تنقية لقطة واردة إلى الحقول المسموحة فقط قبل حفظها. */
+    private static function cleanHistorySnapshot($data): ?array
+    {
+        if ($data === null) {
+            return null;
+        }
+        if (is_object($data)) {
+            $data = get_object_vars($data);
+        }
+        if (!is_array($data)) {
+            return null;
+        }
+        return self::historySnapshot($data);
+    }
+
+    /**
+     * تسجيل حدث واحد في سجل الحجز. لا يوقف العملية الأصلية أبداً:
+     * أي فشل يُسجَّل في سجل الأخطاء ويرجع false.
+     * source_action_id للأحداث المستوردة من سجل الإجراءات فقط،
+     * وتكراره يُتجاهل بصمت حتى لا يتكرر الاستيراد.
+     */
+    public function recordHistory(
+        int $bookingId,
+        string $eventType,
+        int $actorUserId,
+        string $actorName,
+        $before = null,
+        $after = null,
+        ?int $sourceActionId = null,
+        ?string $createdAt = null,
+        ?string $legacyNote = null
+    ): bool {
+        if ($bookingId <= 0
+            || !in_array($eventType, self::HISTORY_EVENTS, true)) {
+            return false;
+        }
+        $beforeSnap = self::cleanHistorySnapshot($before);
+        $afterSnap = self::cleanHistorySnapshot($after);
+        $encode = fn(?array $snap): ?string => $snap === null ? null
+            : json_encode($snap, JSON_UNESCAPED_UNICODE
+                | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $created = null;
+        if ($createdAt !== null && trim($createdAt) !== ''
+            && strtotime($createdAt) !== false) {
+            $created = date('Y-m-d H:i:s', strtotime($createdAt));
+        }
+        $note = $legacyNote !== null ? trim($legacyNote) : '';
+        try {
+            $this->db->query("INSERT IGNORE INTO booking_history
+                (booking_id, event_type, actor_user_id, actor_name,
+                 before_data, after_data, legacy_note, source_action_id,
+                 created_at)
+                VALUES (:booking_id, :event_type, :actor_user_id,
+                 :actor_name, :before_data, :after_data, :legacy_note,
+                 :source_action_id, COALESCE(:created_at, NOW()))");
+            $this->db->bind(':booking_id', $bookingId);
+            $this->db->bind(':event_type', $eventType);
+            $this->db->bind(':actor_user_id',
+                $actorUserId > 0 ? $actorUserId : null);
+            $this->db->bind(':actor_name',
+                mb_substr(trim($actorName), 0, 190));
+            $this->db->bind(':before_data', $encode($beforeSnap));
+            $this->db->bind(':after_data', $encode($afterSnap));
+            $this->db->bind(':legacy_note',
+                $note !== '' ? mb_substr($note, 0, 1000) : null);
+            $this->db->bind(':source_action_id',
+                $sourceActionId !== null && $sourceActionId > 0
+                    ? $sourceActionId : null);
+            $this->db->bind(':created_at', $created);
+            $this->db->execute();
+            return $this->db->rowCount() > 0;
+        } catch (Throwable $e) {
+            error_log('[Booking::recordHistory] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** أحدث أحداث الحجز مرتبة زمنياً من الأقدم إلى الأحدث. */
+    public function historyForBooking(int $bookingId, int $limit = 300): array
+    {
+        if ($bookingId <= 0) {
+            return [];
+        }
+        try {
+            $this->db->query('SELECT * FROM booking_history
+                WHERE booking_id = :id
+                ORDER BY created_at DESC, id DESC LIMIT '
+                . max(1, min(500, $limit)));
+            $this->db->bind(':id', $bookingId);
+            return array_reverse($this->db->resultSet() ?: []);
+        } catch (Throwable $e) {
+            error_log('[Booking::historyForBooking] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * استيراد أحداث الحجز القديمة من سجل الإجراءات العام
+     * (system_actions، وحدة bookings) عند أول طلب لسجله، ثم ضمان
+     * وجود حدث إنشاء. ملاحظات السجل العام لا تحمل قبل/بعد، فتُحفظ
+     * كنص قديم يُعرض كما هو، وهي لا تحتوي الملاحظات أو الغرض.
+     *
+     * الأحداث الجديدة تُسجَّل هنا مباشرة وتُكتب أيضاً في السجل العام،
+     * فلا يُستورد من السجل العام إلا ما سبق أول حدث أصلي لهذا الحجز
+     * حتى لا تتكرر الأحداث. وطلبات الانضمام إلى قائمة الانتظار
+     * ومغادرتها تحمل معرّف طلب الانتظار لا معرّف الحجز، فتُستبعد
+     * حتى لا تلتصق بحجز صادف أن رقمه يطابق رقم الطلب.
+     */
+    public function backfillHistory($booking, string $creatorName = ''): void
+    {
+        $bookingId = (int)($booking->id ?? 0);
+        if ($bookingId <= 0) {
+            return;
+        }
+        try {
+            $this->db->query('SELECT MIN(created_at) AS first_native
+                FROM booking_history
+                WHERE booking_id = :id AND source_action_id IS NULL');
+            $this->db->bind(':id', $bookingId);
+            $row = $this->db->single();
+            $firstNative = trim((string)($row->first_native ?? ''));
+
+            $sql = "SELECT id, action_type, user_id, user_name, note, created_at
+                FROM system_actions
+                WHERE module = 'bookings' AND item_id = :id";
+            if ($firstNative !== '') {
+                $sql .= ' AND created_at < :first_native';
+            }
+            $sql .= ' ORDER BY id ASC LIMIT 500';
+            $this->db->query($sql);
+            $this->db->bind(':id', $bookingId);
+            if ($firstNative !== '') {
+                $this->db->bind(':first_native', $firstNative);
+            }
+            $actions = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            // جدول سجل الإجراءات غير موجود أو جدول السجل لم يُنشأ بعد
+            error_log('[Booking::backfillHistory] ' . $e->getMessage());
+            $actions = [];
+        }
+        foreach ($actions as $action) {
+            $note = trim((string)($action->note ?? ''));
+            $event = self::legacyHistoryEvent(
+                (string)($action->action_type ?? ''), $note);
+            if ($event === '') {
+                continue;
+            }
+            $this->recordHistory(
+                $bookingId,
+                $event,
+                (int)($action->user_id ?? 0),
+                (string)($action->user_name ?? ''),
+                null,
+                null,
+                (int)$action->id,
+                (string)($action->created_at ?? ''),
+                $note !== '' ? $note : null
+            );
+        }
+
+        // حدث إنشاء احتياطي من بيانات الحجز نفسه إذا لم يوجد حدث
+        // إنشاء أو تأكيد من قائمة الانتظار (حجز قديم بلا سجل عام،
+        // أو سلسلة لم يُسجَّل في السجل العام إلا أول حجوزاتها).
+        // الإدخال مشروط بعدم الوجود حتى لا يتكرر بطلبين متزامنين.
+        try {
+            $this->db->query("SELECT COUNT(*) AS total FROM booking_history
+                WHERE booking_id = :id");
+            $this->db->bind(':id', $bookingId);
+            $countRow = $this->db->single();
+            $hasAny = (int)($countRow->total ?? 0) > 0;
+            $createdAt = trim((string)($booking->created_at ?? ''));
+            if ($createdAt === '' || strtotime($createdAt) === false) {
+                $createdAt = date('Y-m-d H:i:s');
+            }
+            $this->db->query("INSERT INTO booking_history
+                (booking_id, event_type, actor_user_id, actor_name,
+                 before_data, after_data, legacy_note, source_action_id,
+                 created_at)
+                SELECT :booking_id, 'created', :actor_user_id, :actor_name,
+                    NULL, :after_data, NULL, NULL, :created_at
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM booking_history
+                    WHERE booking_id = :booking_id_check
+                      AND event_type IN ('created', 'waitlist_claimed')
+                )");
+            $this->db->bind(':booking_id', $bookingId);
+            $creatorId = (int)($booking->created_by ?? 0);
+            $this->db->bind(':actor_user_id',
+                $creatorId > 0 ? $creatorId : null);
+            $this->db->bind(':actor_name',
+                mb_substr(trim($creatorName), 0, 190));
+            // اللقطة الحالية تُعرض كتفاصيل إنشاء فقط إذا لم توجد
+            // أحداث أخرى، وإلا فقد تكون تغيّرت بعد الإنشاء
+            $this->db->bind(':after_data', $hasAny ? null : json_encode(
+                self::historySnapshot($booking),
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                    | JSON_INVALID_UTF8_SUBSTITUTE));
+            $this->db->bind(':created_at',
+                date('Y-m-d H:i:s', strtotime($createdAt)));
+            $this->db->bind(':booking_id_check', $bookingId);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Booking::backfillHistory created] '
+                . $e->getMessage());
+        }
+    }
+
+    /**
+     * نوع حدث السجل من إجراء قديم في سجل الإجراءات، أو سلسلة فارغة
+     * لما لا يخص الحجز نفسه (انضمام/مغادرة قائمة الانتظار).
+     * النقل وتأكيد قائمة الانتظار يُعرفان من نص الملاحظة بالعربية
+     * أو الإنجليزية بحسب لغة من نفّذ الإجراء وقتها.
+     */
+    private static function legacyHistoryEvent(
+        string $actionType,
+        string $note
+    ): string {
+        $isWaitlistJoinLeave = (mb_strpos($note, 'قائمة الانتظار') !== false
+                && (mb_strpos($note, 'انضمام') !== false
+                    || mb_strpos($note, 'مغادرة') !== false))
+            || stripos($note, 'Joined the waitlist') !== false
+            || stripos($note, 'Left the waitlist') !== false;
+        if ($isWaitlistJoinLeave) {
+            return '';
+        }
+        if (mb_strpos($note, 'تأكيد حجز من قائمة الانتظار') !== false
+            || stripos($note, 'Confirmed a booking from the waitlist')
+                !== false) {
+            return 'waitlist_claimed';
+        }
+        if (mb_strpos($note, 'نُقل من') === 0
+            || stripos($note, 'Moved from') === 0) {
+            return 'moved';
+        }
+        return match (mb_strtolower(trim($actionType))) {
+            'create' => 'created',
+            'delete' => 'cancelled',
+            'update' => 'edited',
+            default => '',
+        };
+    }
 
     // ---------- قائمة انتظار الحجوزات ----------
 
