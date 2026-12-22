@@ -800,6 +800,17 @@ class DashboardController extends Controller
 
   private function indexInner()
   {
+    // لا مهمة مجدولة مضمونة: لوحة المتابعة فرصة محدودة لمعالجة
+    // تذكيرات الحجوزات المستحقة وبريدها، دون تعطيل اللوحة عند الفشل.
+    try {
+      $bookingAlerts = $this->loadModel('BookingMaintenance');
+      if ($bookingAlerts && method_exists($bookingAlerts, 'processDueReminders')) {
+        $bookingAlerts->processDueReminders(50);
+        $bookingAlerts->processDueEmails(5);
+      }
+    } catch (Throwable $e) {
+      error_log('[DashboardController::booking reminders] ' . $e->getMessage());
+    }
     $profile = $this->profile();
     $tickets = $this->ticketStats();
     $todayBookings = $this->todayBookings();

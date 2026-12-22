@@ -623,19 +623,29 @@ class NotificationCenter
                 ], fn($v) => $v !== '')));
                 $out[] = [
                     'key'      => 'booking_' . $kind . '_' . (int)($b->alert_id ?? 0),
-                    'category' => function_exists('t') ? t('bookings_maint_category') : 'حجوزاتك',
-                    'level'    => $kind === 'cancelled' ? 'danger' : 'info',
+                    'category' => function_exists('t')
+                        ? t(in_array($kind, ['reminder_day', 'reminder_hour'], true)
+                            ? 'bookings_reminder_category' : 'bookings_maint_category')
+                        : 'حجوزاتك',
+                    'level'    => $kind === 'cancelled' ? 'danger'
+                        : ($kind === 'reminder_hour' ? 'warning' : 'info'),
                     'icon'     => $kind === 'cancelled' ? 'bi-calendar-x'
-                        : ($kind === 'updated' ? 'bi-pencil-square' : 'bi-calendar-check'),
+                        : ($kind === 'updated' ? 'bi-pencil-square'
+                            : (in_array($kind, ['reminder_day', 'reminder_hour'], true)
+                                ? 'bi-alarm' : 'bi-calendar-check')),
                     'title'    => function_exists('t')
                         ? t(match ($kind) {
                                 'cancelled' => 'bookings_cancelled_alert_title',
                                 'updated' => 'bookings_updated_alert_title',
+                                'reminder_day' => 'bookings_reminder_day_alert_title',
+                                'reminder_hour' => 'bookings_reminder_hour_alert_title',
                                 default => 'bookings_moved_alert_title',
                             }, ['place' => $place])
                         : $place,
                     'message'  => function_exists('t')
-                        ? t('bookings_maint_alert_message', [
+                        ? t(in_array($kind, ['reminder_day', 'reminder_hour'], true)
+                            ? 'bookings_reminder_alert_message'
+                            : 'bookings_maint_alert_message', [
                             'title' => (string)($b->title ?? ''),
                             'date' => (string)($b->booking_date ?? ''),
                             'from' => substr((string)($b->start_time ?? ''), 0, 5),

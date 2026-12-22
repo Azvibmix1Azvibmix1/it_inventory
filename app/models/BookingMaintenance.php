@@ -19,6 +19,14 @@
  * الإلغاء لاحقاً (بعد إعادة تأكيد مثلاً) يبلّغ من جديد.
  * ما نرسل عنوان البلاغ ولا وصفه ولا تعليقاته الداخلية بأي تنبيه —
  * بس المكان ووقت الحجز ورقم البلاغ ورابط الحجوزات.
+ *
+ * التذكير قبل الموعد يستخدم الجدول نفسه بنوعي reminder_day
+ * (قبل ٢٤ ساعة حتى قبل ساعة) وreminder_hour (قبل ساعة حتى البدء)،
+ * لكل وقوع حجز ولكل مستلم، بمفتاح مرتبط ببصمة المكان والموعد.
+ * لا توجد مهمة مجدولة مضمونة، لذا تُعالج التذكيرات المستحقة
+ * انتهازياً وبحدود صغيرة عند تحميل الجرس أو الحجوزات أو لوحة
+ * المتابعة، إضافة إلى إنشاء الحجز وتعديله ونقله. الإلغاء أو تغيير
+ * المكان/الموعد/المستلم يُبطل التذكير القديم ويكتم بريده غير المرسل.
  */
 class BookingMaintenance
 {
@@ -26,6 +34,7 @@ class BookingMaintenance
     private static bool $schemaChecked = false;
     private static ?array $ticketSchema = null;
     private static bool $dueProcessed = false;
+    private static bool $remindersProcessed = false;
     private static ?array $equivalentPlaces = null;
     private static ?array $placeIdentities = null;
     private static ?array $locationRows = null;
@@ -1251,20 +1260,32 @@ class BookingMaintenance
         if ($userId <= 0) {
             return [];
         }
-        // الجرس يمر بكل صفحة: فرصة لإعادة محاولة بريد مستحق
-        // (مرة وحدة بالطلب وبحد صغير، والقفل يمنع التكرار)
+        // الجرس يمر بكل صفحة: فرصة لإنشاء التذكيرات المستحقة
+        // وإعادة محاولة بريد مستحق (مرة وحدة بالطلب وبحد صغير،
+        // والمفاتيح والقفل يمنعان التكرار)
+        $this->processDueReminders(20);
         $this->processDueEmails(5);
         try {
             $this->db->query("SELECT a.id AS alert_id, a.kind, a.created_at AS alert_at, b.*
                               FROM booking_maintenance_alerts a
                               JOIN bookings b ON b.id = a.booking_id
                               WHERE a.owner_user_id = :uid AND a.status = 'active'
-                                AND a.kind IN ('cancelled', 'moved', 'updated')
+                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour')
                                 AND a.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                               ORDER BY a.created_at DESC
-                              LIMIT " . max(1, min(25, $limit)));
+                              LIMIT 25");
             $this->db->bind(':uid', $userId);
-            return $this->db->resultSet() ?: [];
+            $rows = $this->db->resultSet() ?: [];
+            // التذكير يختفي من الجرس فور بدء الحجز أو إلغائه، حتى لو
+            // لم تُعالج عملية الإبطال بعد في هذا الطلب.
+            $rows = array_values(array_filter($rows, function ($row) {
+                if (!in_array((string)($row->kind ?? ''), ['reminder_day', 'reminder_hour'], true)) {
+                    return true;
+                }
+                $start = $this->bookingStartTimestamp($row);
+                return $this->isActiveBooking($row) && $start !== null && $start > time();
+            }));
+            return array_slice($rows, 0, max(1, min(25, $limit)));
         } catch (Throwable $e) {
             // الجدول اختياري: لو انحذف/اتصفّرت القاعدة وكاش الجلسة
             // يقول إنه موجود، أنشئه وحاول مرة وحدة بدل الصمت ساعة
@@ -1414,6 +1435,10 @@ class BookingMaintenance
                     }
                 }
             }
+            foreach ($bookings as $booking) {
+                $this->invalidateStaleReminders($booking);
+            }
+            $this->processDueReminders(50, $ids);
             $this->processDueEmails(20, $freshIds);
         } catch (Throwable $e) {
             error_log('[BookingMaintenance::syncBookings] ' . $e->getMessage());
@@ -1624,6 +1649,26 @@ class BookingMaintenance
         return array_values($out);
     }
 
+    /** مستلم التذكير: المحجوز له أو المستفيد، والمنشئ عند غيابهما فقط */
+    private function reminderRecipients($booking): array
+    {
+        $bookedBy = (int)($booking->booked_by_user_id ?? 0);
+        $beneficiaryId = (int)($booking->beneficiary_id ?? 0);
+        if ($bookedBy > 0 || $beneficiaryId > 0) {
+            $out = [];
+            if ($bookedBy > 0) {
+                $out[] = ['user_id' => $bookedBy, 'beneficiary_id' => 0];
+            }
+            if ($beneficiaryId > 0) {
+                $out[] = ['user_id' => 0, 'beneficiary_id' => $beneficiaryId];
+            }
+            return $out;
+        }
+        $creator = (int)($booking->created_by ?? 0);
+        return $creator > 0
+            ? [['user_id' => $creator, 'beneficiary_id' => 0]] : [];
+    }
+
     /** لقطة تفاصيل الحجز وقت الحدث، عشان البريد وإعادته ما يعتمدون على حالته بعدين */
     private function bookingSnapshot($booking, string $kind, int $ticketId): string
     {
@@ -1803,11 +1848,259 @@ class BookingMaintenance
         }
     }
 
-    /** تسكير تنبيهات صيانة حجز انلغى أو انشال */
+    /** تسكير تنبيهات صيانة وتذكيرات حجز انلغى أو انشال */
     public function resolveBookingAlerts(int $bookingId): void
     {
-        $this->resolveWhere("booking_id = :bid AND kind = 'maintenance'",
+        $this->resolveWhere(
+            "booking_id = :bid AND kind IN ('maintenance', 'reminder_day', 'reminder_hour')",
             [':bid' => $bookingId]);
+    }
+
+    /** وقت بدء الحجز كطابع زمني بتوقيت PHP، أو null عند تعذر قراءته */
+    private function bookingStartTimestamp($booking): ?int
+    {
+        $date = $this->bookingDate($booking);
+        $time = substr(trim((string)($booking->start_time ?? '')), 0, 5);
+        if ($date === '' || preg_match('/^\d{2}:\d{2}$/', $time) !== 1) {
+            return null;
+        }
+        $ts = strtotime($date . ' ' . $time . ':00');
+        return $ts === false ? null : $ts;
+    }
+
+    /** بصمة ما يحدد صلاحية التذكير: المكان والموعد فقط */
+    private function reminderFingerprint($booking): string
+    {
+        return hash('sha256', implode('|', [
+            (string)($booking->place_type ?? ''),
+            (string)(int)($booking->place_id ?? 0),
+            $this->bookingDate($booking),
+            substr((string)($booking->start_time ?? ''), 0, 5),
+            substr((string)($booking->end_time ?? ''), 0, 5),
+        ]));
+    }
+
+    /** نوع التذكير المستحق الآن، أو '' إن لم يحن أو بدأ الحجز */
+    private function dueReminderKind($booking, ?int $now = null): string
+    {
+        if (!$this->isActiveBooking($booking)) {
+            return '';
+        }
+        $start = $this->bookingStartTimestamp($booking);
+        if ($start === null) {
+            return '';
+        }
+        $remaining = $start - ($now ?? time());
+        if ($remaining <= 0) {
+            return '';
+        }
+        if ($remaining <= 3600) {
+            return 'reminder_hour';
+        }
+        return $remaining <= 86400 ? 'reminder_day' : '';
+    }
+
+    /**
+     * إبطال تذكيرات حجز لم تعد مطابقة لحالته الحالية. يبقى التذكير
+     * المطابق كما هو، فتعديل العنوان أو الغرض وحده لا يعيد إرساله؛
+     * وتُحدّث لقطته فقط ليعكس البريد المؤجل أحدث التفاصيل.
+     */
+    private function invalidateStaleReminders($booking): void
+    {
+        try {
+            $this->db->query("SELECT * FROM booking_maintenance_alerts
+                              WHERE booking_id = :bid AND status = 'active'
+                                AND kind IN ('reminder_day', 'reminder_hour')");
+            $this->db->bind(':bid', (int)$booking->id);
+            $alerts = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return;
+        }
+        $recipients = [];
+        foreach ($this->reminderRecipients($booking) as $recipient) {
+            $recipients[$recipient['user_id'] > 0
+                ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id']] = true;
+        }
+        $fingerprint = $this->reminderFingerprint($booking);
+        $start = $this->bookingStartTimestamp($booking);
+        foreach ($alerts as $alert) {
+            $recipientKey = (int)($alert->owner_user_id ?? 0) > 0
+                ? 'u' . (int)$alert->owner_user_id
+                : 'b' . (int)($alert->beneficiary_id ?? 0);
+            $snapshot = json_decode((string)($alert->email_snapshot ?? ''), true);
+            $snapshotFingerprint = is_array($snapshot)
+                ? (string)($snapshot['reminder_fingerprint'] ?? '') : '';
+            $valid = $this->isActiveBooking($booking)
+                && $start !== null && $start > time()
+                && isset($recipients[$recipientKey])
+                && hash_equals($fingerprint, $snapshotFingerprint);
+            if (!$valid) {
+                $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
+                continue;
+            }
+            if (in_array((string)($alert->email_status ?? ''), ['pending', 'failed'], true)) {
+                try {
+                    $fresh = json_decode(
+                        $this->bookingSnapshot($booking, (string)$alert->kind, 0), true);
+                    $fresh['reminder_fingerprint'] = $fingerprint;
+                    $this->db->query('UPDATE booking_maintenance_alerts
+                                      SET email_snapshot = :snap
+                                      WHERE id = :id AND status = \'active\'');
+                    $this->db->bind(':snap', (string)json_encode($fresh, JSON_UNESCAPED_UNICODE));
+                    $this->db->bind(':id', (int)$alert->id);
+                    $this->db->execute();
+                } catch (Throwable $e) {
+                }
+            }
+        }
+    }
+
+    /** إنشاء تذكير واحد أو إعادة تفعيله بعد إلغاء ثم إعادة تأكيد */
+    private function claimReminderAlert(string $kind, $booking, array $recipient): int
+    {
+        $fingerprint = $this->reminderFingerprint($booking);
+        $recipientKey = $recipient['user_id'] > 0
+            ? 'u' . $recipient['user_id'] : 'b' . $recipient['beneficiary_id'];
+        $key = $kind . ':' . (int)$booking->id . ':' . $recipientKey . ':'
+            . substr($fingerprint, 0, 32);
+        $snapshot = json_decode($this->bookingSnapshot($booking, $kind, 0), true);
+        $snapshot['reminder_fingerprint'] = $fingerprint;
+        $snapshotJson = (string)json_encode($snapshot, JSON_UNESCAPED_UNICODE);
+        try {
+            $this->db->query('SELECT id, status FROM booking_maintenance_alerts
+                              WHERE dedupe_key = :k LIMIT 1');
+            $this->db->bind(':k', $key);
+            $existing = $this->db->single();
+            if ($existing) {
+                if ((string)$existing->status === 'active') {
+                    return 0;
+                }
+                $this->db->query("UPDATE booking_maintenance_alerts
+                                  SET status = 'active', kind = :kind,
+                                      place_type = :pt, place_id = :pid,
+                                      actor_user_id = NULL,
+                                      email_status = 'pending', email_attempts = 0,
+                                      email_next_retry_at = NOW(),
+                                      email_last_attempt_at = NULL,
+                                      email_lease_until = NULL, email_lease_token = '',
+                                      email_snapshot = :snap, email_error = '',
+                                      email_sent_at = NULL, created_at = NOW()
+                                  WHERE id = :id AND status <> 'active'");
+                $this->db->bind(':kind', $kind);
+                $this->db->bind(':pt', (string)$booking->place_type);
+                $this->db->bind(':pid', (int)$booking->place_id);
+                $this->db->bind(':snap', $snapshotJson);
+                $this->db->bind(':id', (int)$existing->id);
+                $this->db->execute();
+                return $this->db->rowCount() > 0 ? (int)$existing->id : 0;
+            }
+            $this->db->query("INSERT IGNORE INTO booking_maintenance_alerts
+                (dedupe_key, kind, ticket_id, booking_id, place_type, place_id,
+                 owner_user_id, beneficiary_id, actor_user_id, status,
+                 email_status, email_next_retry_at, email_snapshot)
+                VALUES (:k, :kind, 0, :bid, :pt, :pid, :uid, :ben, NULL,
+                        'active', 'pending', NOW(), :snap)");
+            $this->db->bind(':k', $key);
+            $this->db->bind(':kind', $kind);
+            $this->db->bind(':bid', (int)$booking->id);
+            $this->db->bind(':pt', (string)$booking->place_type);
+            $this->db->bind(':pid', (int)$booking->place_id);
+            $this->db->bind(':uid', $recipient['user_id'] > 0 ? $recipient['user_id'] : null);
+            $this->db->bind(':ben', $recipient['beneficiary_id'] > 0 ? $recipient['beneficiary_id'] : null);
+            $this->db->bind(':snap', $snapshotJson);
+            $this->db->execute();
+            return $this->db->rowCount() > 0 ? (int)$this->db->lastInsertId() : 0;
+        } catch (Throwable $e) {
+            error_log('[BookingMaintenance::claimReminderAlert] ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /**
+     * معالجة التذكيرات المستحقة انتهازياً دون مهمة مجدولة: مسح
+     * محدود لحجوزات اليوم وغداً، وكل وقوع في سلسلة متكررة له
+     * تذكيره المستقل. عند تمرير معرّفات تُعالج تلك الحجوزات فقط.
+     * الإنشاء ذري بمفتاح فريد، والبريد يمر بقفل الإرسال الحالي.
+     */
+    public function processDueReminders(int $limit = 50, array $bookingIds = []): void
+    {
+        $bookingIds = array_values(array_unique(array_filter(
+            array_map('intval', $bookingIds), fn($v) => $v > 0)));
+        if ($bookingIds === [] && self::$remindersProcessed) {
+            return;
+        }
+        self::$remindersProcessed = true;
+        $limit = max(1, min(100, $limit));
+        try {
+            // تنظيف محدود لتذكيرات بدأت أو أُلغيت ولم تمر بمزامنة،
+            // حتى لا تبقى في الجرس أو يُعاد بريدها لاحقاً.
+            try {
+                $this->db->query("SELECT a.id AS alert_id, b.*
+                                  FROM booking_maintenance_alerts a
+                                  JOIN bookings b ON b.id = a.booking_id
+                                  WHERE a.status = 'active'
+                                    AND a.kind IN ('reminder_day', 'reminder_hour')
+                                    AND b.booking_date <= :today
+                                  ORDER BY b.booking_date ASC, b.start_time ASC
+                                  LIMIT 100");
+                $this->db->bind(':today', date('Y-m-d'));
+                foreach ($this->db->resultSet() ?: [] as $row) {
+                    $start = $this->bookingStartTimestamp($row);
+                    if (!$this->isActiveBooking($row) || $start === null || $start <= time()) {
+                        $this->resolveWhere('id = :id', [':id' => (int)$row->alert_id]);
+                    }
+                }
+            } catch (Throwable $ignored) {
+            }
+            if ($bookingIds !== []) {
+                $holders = [];
+                foreach ($bookingIds as $i => $id) {
+                    $holders[] = ':bid' . $i;
+                }
+                $this->db->query('SELECT * FROM bookings WHERE id IN ('
+                    . implode(',', $holders) . ')
+                    ORDER BY booking_date ASC, start_time ASC LIMIT 200');
+                foreach ($bookingIds as $i => $id) {
+                    $this->db->bind(':bid' . $i, $id);
+                }
+            } else {
+                $this->db->query("SELECT * FROM bookings
+                                  WHERE (booking_date = :today AND start_time > :now_time)
+                                     OR booking_date = :tomorrow
+                                  ORDER BY booking_date ASC, start_time ASC
+                                  LIMIT 200");
+                $this->db->bind(':today', date('Y-m-d'));
+                $this->db->bind(':now_time', date('H:i:s'));
+                $this->db->bind(':tomorrow', date('Y-m-d', strtotime('+1 day')));
+            }
+            $bookings = $this->db->resultSet() ?: [];
+            $freshIds = [];
+            foreach ($bookings as $booking) {
+                $this->invalidateStaleReminders($booking);
+                $kind = $this->dueReminderKind($booking);
+                if ($kind === '') {
+                    continue;
+                }
+                foreach ($this->reminderRecipients($booking) as $recipient) {
+                    if (count($freshIds) >= $limit) {
+                        break 2;
+                    }
+                    $alertId = $this->claimReminderAlert($kind, $booking, $recipient);
+                    if ($alertId > 0) {
+                        $freshIds[] = $alertId;
+                    }
+                }
+            }
+            if ($freshIds !== []) {
+                $this->processDueEmails(20, $freshIds);
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingMaintenance::processDueReminders] ' . $e->getMessage());
+            try {
+                $this->ensureTables(true);
+            } catch (Throwable $ignored) {
+            }
+        }
     }
 
     /**
@@ -1826,6 +2119,17 @@ class BookingMaintenance
             return 0;
         }
         try {
+            // الإلغاء/النقل يبطل التذكير القديم. التعديل يبطل فقط
+            // ما لم يعد مطابقاً للمكان أو الموعد أو المستلم، ثم ينشئ
+            // تذكير الموعد الجديد فوراً إن كان مستحقاً.
+            if ($kind === 'cancelled') {
+                $this->resolveWhere(
+                    "booking_id = :bid AND kind IN ('reminder_day', 'reminder_hour')",
+                    [':bid' => (int)$booking->id]);
+            } else {
+                $this->invalidateStaleReminders($booking);
+                $this->processDueReminders(20, [(int)$booking->id]);
+            }
             $recipients = [];
             foreach ([$beforeBooking, $booking] as $source) {
                 if (!$source) {
@@ -2078,6 +2382,31 @@ class BookingMaintenance
                 return null;
             }
             $snapshot = json_decode($this->bookingSnapshot($booking, $kind, (int)$alert->ticket_id), true);
+        } elseif (in_array($kind, ['reminder_day', 'reminder_hour'], true)) {
+            $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', (int)$alert->booking_id);
+            $booking = $this->db->single();
+            $start = $booking ? $this->bookingStartTimestamp($booking) : null;
+            $recipientStillOwner = false;
+            if ($booking) {
+                foreach ($this->reminderRecipients($booking) as $currentRecipient) {
+                    if ($currentRecipient['user_id'] === $recipient['user_id']
+                        && $currentRecipient['beneficiary_id'] === $recipient['beneficiary_id']) {
+                        $recipientStillOwner = true;
+                        break;
+                    }
+                }
+            }
+            $snapshotFingerprint = is_array($snapshot)
+                ? (string)($snapshot['reminder_fingerprint'] ?? '') : '';
+            if (!$booking || !$this->isActiveBooking($booking)
+                || $start === null || $start <= time() || !$recipientStillOwner
+                || !hash_equals($this->reminderFingerprint($booking), $snapshotFingerprint)) {
+                $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
+                return null;
+            }
+            $snapshot = json_decode($this->bookingSnapshot($booking, $kind, 0), true);
+            $snapshot['reminder_fingerprint'] = $snapshotFingerprint;
         } elseif ($snapshot === null) {
             // صف قديم قبل اللقطات: التفاصيل الحالية أقرب المتاح
             $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
@@ -2127,7 +2456,9 @@ class BookingMaintenance
             $recipientKey = $r['user_id'] > 0 ? 'u' . $r['user_id'] : 'b' . $r['beneficiary_id'];
             $groupKey = $item['kind'] === 'maintenance'
                 ? $recipientKey . '|maintenance|' . $item['ticket_id']
-                : $recipientKey . '|' . $item['kind'] . '|' . (int)$alert->id;
+                : (in_array($item['kind'], ['reminder_day', 'reminder_hour'], true)
+                    ? $recipientKey . '|' . $item['kind']
+                    : $recipientKey . '|' . $item['kind'] . '|' . (int)$alert->id);
             $groups[$groupKey]['kind'] = $item['kind'];
             $groups[$groupKey]['ticket_id'] = $item['ticket_id'];
             $groups[$groupKey]['contact'] = $item['contact'];
@@ -2158,6 +2489,8 @@ class BookingMaintenance
                 'cancelled' => 'تم إلغاء حجزك الموضح أدناه، وأصبح المكان متاحاً لغيرك في الوقت نفسه.',
                 'moved' => 'تم نقل حجزك إلى مكان/وقت آخر، وفيما يلي تفاصيله الجديدة:',
                 'updated' => 'تم تعديل حجزك الموضح أدناه، وفيما يلي تفاصيله بعد التعديل:',
+                'reminder_day' => 'تذكير: لديك حجز غداً أو خلال أقل من أربع وعشرين ساعة، وفيما يلي تفاصيله:',
+                'reminder_hour' => 'تذكير: يبدأ حجزك خلال ساعة، وفيما يلي تفاصيله:',
                 default => 'تم فتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
                     . ' على مكان حجزك، فقد لا يكون جاهزاً وقت حجزك. '
                     . 'يمكنك فتح حجوزاتك لعرض بدائل في الوقت نفسه ونقل حجزك إليها بنقرة واحدة، أو إلغاء الحجز.',
@@ -2166,6 +2499,8 @@ class BookingMaintenance
                 'cancelled' => 'تم إلغاء حجزك — رَفد',
                 'moved' => 'تم نقل حجزك — رَفد',
                 'updated' => 'تعديل على حجزك — رَفد',
+                'reminder_day' => 'تذكير بحجزك غداً — رَفد',
+                'reminder_hour' => 'تذكير: حجزك خلال ساعة — رَفد',
                 default => 'تنبيه صيانة على مكان حجزك — رَفد',
             };
             $name = $contact['name'] !== ''
