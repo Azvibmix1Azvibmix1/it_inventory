@@ -728,6 +728,10 @@ $routes = [
   'bookings/analytics' => [BookingsController::class, 'analytics'],
   'bookings/analytics-print' => [BookingsController::class, 'analyticsPrint'],
   'bookings/analytics-export' => [BookingsController::class, 'analyticsExport'],
+  'bookings/copy'   => [BookingsController::class, 'copy'],
+  'bookings/ics'    => [BookingsController::class, 'ics'],
+  'bookings/export' => [BookingsController::class, 'export'],
+  'bookings/print'  => [BookingsController::class, 'printSchedule'],
 
   // الأرشيف الموحّد: كل ملفات النظام بمكان واحد
   'archive'        => [ArchiveController::class, 'index'],

@@ -251,7 +251,8 @@ $printLandscapeRoutes = [
   'users', 'users/index', 'users/requests',
   'locations', 'locations/index', 'actions', 'actions/index',
   'beneficiaries', 'beneficiaries/index',
-  'bookings', 'bookings/index', 'inspections', 'inspections/index',
+  'bookings', 'bookings/index', 'bookings/print', 'bookings/analytics-print',
+  'inspections', 'inspections/index',
   'licenses', 'licenses/index', 'archive', 'archive/index',
   'reports', 'reports/index', 'roles', 'roles/index',
   'stocktake', 'stocktake/index',
@@ -301,7 +302,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=71') : 'css/app.css?V=71', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=72') : 'css/app.css?V=72', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */

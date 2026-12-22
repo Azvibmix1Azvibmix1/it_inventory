@@ -202,7 +202,8 @@ class Booking
             $where[] = '(created_by = :mine OR booked_by_user_id = :mine)';
             $params[':mine'] = (int)$filters['mine_user_id'];
         }
-        $limit = max(1, min(2000, $limit));
+        // الحد الأعلى يخدم تصدير الحجوزات (10000 + صف كشف التجاوز)
+        $limit = max(1, min(10001, $limit));
         $sql = 'SELECT * FROM bookings'
             . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
             . ' ORDER BY booking_date ASC, start_time ASC, place_name ASC LIMIT ' . $limit;
@@ -252,6 +253,42 @@ class Booking
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
             error_log('[Booking::listBookingsForAnalytics] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * أماكن حجزها هذا المستخدم نفسه (منشئاً أو محجوزاً له):
+     * ['lab:5' => ['count' => n, 'last_date' => 'Y-m-d']] مرتبة
+     * بالأكثر تكراراً ثم الأحدث، لمنتقي المكان. لا تشمل حجوزات
+     * أي شخص آخر.
+     */
+    public function placeUsageForUser(int $userId, int $limit = 12): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+        $limit = max(1, min(50, $limit));
+        try {
+            $this->db->query(
+                'SELECT place_type, place_id, COUNT(*) AS usage_count,'
+                . ' MAX(booking_date) AS last_date FROM bookings'
+                . ' WHERE (created_by = :uid OR booked_by_user_id = :uid)'
+                . ' AND status IN (\'pending\', \'confirmed\')'
+                . ' GROUP BY place_type, place_id'
+                . ' ORDER BY usage_count DESC, last_date DESC LIMIT ' . $limit
+            );
+            $this->db->bind(':uid', $userId);
+            $usage = [];
+            foreach ($this->db->resultSet() ?: [] as $row) {
+                $usage[(string)$row->place_type . ':' . (int)$row->place_id] = [
+                    'count' => (int)$row->usage_count,
+                    'last_date' => (string)$row->last_date,
+                ];
+            }
+            return $usage;
+        } catch (Throwable $e) {
+            error_log('[Booking::placeUsageForUser] ' . $e->getMessage());
             return [];
         }
     }

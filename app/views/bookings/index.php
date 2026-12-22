@@ -20,6 +20,8 @@ $quickCounts = $data['quick_counts'] ?? [];
 $isWeekRange = !empty($data['is_week_range']);
 $advancedFiltersOpen = !empty($data['advanced_filters_open']);
 $isLecturer = !empty($data['is_lecturer']);
+$canExportBookings = !empty($data['can_export_bookings']);
+$placeUsage = is_array($data['place_usage'] ?? null) ? $data['place_usage'] : [];
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $placeValue = fn($type, $id) => $type . ':' . (int)$id;
 $editPlace = $editing ? $placeValue($editing->place_type, $editing->place_id) : '';
@@ -158,8 +160,56 @@ $weekQuery = fn(string $week): array => $queryWith(
     ['date_from', 'date_to', 'mine', 'preset', 'quick']
 );
 $monthLabel = fn(string $date): string => t('bookings_month_' . max(1, min(12, (int)date('n', strtotime($date)))));
+// سمات منتقي المكان القابل للبحث: بيانات المكان الظاهر فقط،
+// واستخدام المستخدم الحالي نفسه لترتيب الأكثر حجزاً لديه
+$placeUsageRank = array_flip(array_keys($placeUsage));
+$placeOptionAttrs = function ($place) use ($h, $typeLabel, $placeUsage, $placeUsageRank): string {
+    $key = (string)$place['type'] . ':' . (int)$place['id'];
+    return ' data-place-name="' . $h($place['name']) . '"'
+        . ' data-place-type="' . $h($place['type']) . '"'
+        . ' data-type-label="' . $h($typeLabel($place['type'])) . '"'
+        . ' data-campus="' . $h($place['campus'] ?? '') . '"'
+        . ' data-building="' . $h($place['building'] ?? '') . '"'
+        . ' data-usage-count="' . (int)($placeUsage[$key]['count'] ?? 0) . '"'
+        . ' data-usage-rank="' . (isset($placeUsageRank[$key]) ? (int)$placeUsageRank[$key] : 999) . '"';
+};
+$pickerAttrs = function (string $placeholder) use ($h): string {
+    return ' data-place-picker="1"'
+        . ' data-picker-placeholder="' . $h($placeholder) . '"'
+        . ' data-picker-label="' . $h(t('bookings_place_search_label')) . '"'
+        . ' data-picker-clear="' . $h(t('bookings_place_search_clear')) . '"'
+        . ' data-picker-toggle="' . $h(t('bookings_place_search_toggle')) . '"'
+        . ' data-picker-none="' . $h(t('bookings_place_search_none')) . '"'
+        . ' data-picker-recent="' . $h(t('bookings_place_search_recent')) . '"'
+        . ' data-picker-hint="' . $h(t('bookings_place_search_hint')) . '"'
+        . ' data-picker-required="' . $h(t('bookings_place_search_required')) . '"';
+};
+// أزرار نسخ الحجز وإضافته إلى التقويم لبطاقة واحدة
+$bookingExtraActions = function ($booking, string $btnClass = 'btn-sm') use ($h): string {
+    ob_start();
+    if (!empty($booking->can_copy)): ?>
+      <a class="btn <?= $btnClass ?> btn-outline-primary"
+         href="<?= $h(url('bookings/copy', ['id' => (int)$booking->id])) ?>">
+        <i class="bi bi-copy" aria-hidden="true"></i> <?= t('bookings_copy') ?>
+      </a>
+    <?php endif;
+    if (!empty($booking->can_calendar)): ?>
+      <a class="btn <?= $btnClass ?> btn-outline-secondary"
+         href="<?= $h(url('bookings/ics', ['id' => (int)$booking->id])) ?>">
+        <i class="bi bi-calendar-plus" aria-hidden="true"></i> <?= t('bookings_calendar_ics') ?>
+      </a>
+      <?php if (!empty($booking->google_calendar_url)): ?>
+        <a class="btn <?= $btnClass ?> btn-outline-secondary" target="_blank" rel="noopener noreferrer"
+           href="<?= $h($booking->google_calendar_url) ?>">
+          <i class="bi bi-google" aria-hidden="true"></i> <?= t('bookings_calendar_google') ?>
+        </a>
+      <?php endif;
+    endif;
+    return (string)ob_get_clean();
+};
 $bookingCard = function ($booking, bool $compact = false) use (
-    $h, $dayName, $statusBadge, $maintBadge, $typeLabel, $attentionIds
+    $h, $dayName, $statusBadge, $maintBadge, $typeLabel, $attentionIds,
+    $bookingExtraActions
 ): string {
     $date = (string)$booking->booking_date;
     $placeMeta = [$typeLabel($booking->place_type)];
@@ -243,6 +293,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                 data-bs-toggle="modal" data-bs-target="#booking-history-modal">
           <i class="bi bi-clock-history" aria-hidden="true"></i> <?= t('bookings_history') ?>
         </button>
+        <?= $bookingExtraActions($booking) ?>
           <?php if (isset($attentionIds[(int)$booking->id])): ?>
             <a class="btn btn-sm btn-warning" href="#booking-maintenance-<?= (int)$booking->id ?>">
               <i class="bi bi-arrow-left-right"></i> <?= t('bookings_view_alternatives') ?>
@@ -336,6 +387,16 @@ $bookingCard = function ($booking, bool $compact = false) use (
     <div class="d-flex flex-wrap gap-2">
       <a class="btn btn-outline-primary" href="<?= url('bookings/analytics') ?>">
         <i class="bi bi-bar-chart-line"></i> <?= t('bookings_analytics_open') ?>
+      </a>
+      <?php if ($canExportBookings): ?>
+        <a class="btn btn-outline-success"
+           href="<?= $h(url('bookings/export', $filterBase)) ?>">
+          <i class="bi bi-file-earmark-excel"></i> <?= t('bookings_export_excel') ?>
+        </a>
+      <?php endif; ?>
+      <a class="btn btn-outline-primary" target="_blank" rel="noopener"
+         href="<?= $h(url('bookings/print', $filterBase)) ?>">
+        <i class="bi bi-printer"></i> <?= t('bookings_print_schedule') ?>
       </a>
       <a class="btn btn-light border" href="<?= url('bookings/index', $weekQuery((string)$data['prev_week'])) ?>">
         <i class="bi bi-chevron-right"></i> <?= t('bookings_prev_week') ?>
@@ -554,6 +615,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                       data-bs-toggle="modal" data-bs-target="#booking-history-modal">
                 <i class="bi bi-clock-history" aria-hidden="true"></i> <?= t('bookings_history') ?>
               </button>
+              <?= $bookingExtraActions($booking, '') ?>
               <?php if (!empty($item['whatsapp_url'])): ?>
                 <a class="btn btn-success" target="_blank" rel="noopener noreferrer"
                    href="<?= $h($item['whatsapp_url']) ?>">
@@ -637,7 +699,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <div class="row g-3">
         <div class="col-12 col-md-4">
           <label class="form-label fw-bold" for="bk-place"><?= t('bookings_place') ?></label>
-          <select class="form-select form-select-lg" id="bk-place" name="place" required>
+          <select class="form-select form-select-lg" id="bk-place" name="place" required<?= $pickerAttrs(t('bookings_place_search_placeholder')) ?>>
             <option value=""><?= t('bookings_choose_place') ?></option>
             <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
               <?php $canType = $type === 'lab' ? $canCreateLab : ($type === 'office' ? $canCreateOffice : $canCreateClassroom); ?>
@@ -646,7 +708,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                 <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
                   <?php foreach ($campusPlaces as $place): ?>
                     <?php $value = $placeValue($place['type'], $place['id']); ?>
-                    <option value="<?= $h($value) ?>" data-warning="<?= $h($placeWarning($place)) ?>"
+                    <option value="<?= $h($value) ?>" data-warning="<?= $h($placeWarning($place)) ?>"<?= $placeOptionAttrs($place) ?>
                             <?= $selectedPlace === $value ? 'selected' : '' ?>>
                       <?= $h($place['name'] . ($place['building'] !== '' && $type !== 'lab'
                           && stripos((string)$place['name'], (string)$place['building']) === false
@@ -1142,14 +1204,14 @@ $bookingCard = function ($booking, bool $compact = false) use (
           </div>
           <div class="col-12 col-md-4 col-xl-3">
             <label class="form-label fw-bold" for="f-place"><?= t('bookings_place') ?></label>
-            <select class="form-select" id="f-place" name="place">
+            <select class="form-select" id="f-place" name="place"<?= $pickerAttrs(t('bookings_all_places')) ?>>
               <option value=""><?= t('bookings_all_places') ?></option>
               <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
                 <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
                   <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
                     <?php foreach ($campusPlaces as $place): ?>
                       <?php $value = $placeValue($place['type'], $place['id']); ?>
-                      <option value="<?= $h($value) ?>" <?= ($filters['place'] ?? '') === $value ? 'selected' : '' ?>>
+                      <option value="<?= $h($value) ?>"<?= $placeOptionAttrs($place) ?> <?= ($filters['place'] ?? '') === $value ? 'selected' : '' ?>>
                         <?= $h($place['name']) ?>
                       </option>
                     <?php endforeach; ?>
@@ -1298,6 +1360,389 @@ $bookingCard = function ($booking, bool $compact = false) use (
 </div>
 
 <script>
+// منتقي مكان قابل للبحث فوق قائمة الاختيار الأصلية: القائمة
+// تبقى حقل النموذج الفعلي بقيمتها (lab:id مثلاً) وبديلاً عند
+// غياب JavaScript، والمنتقي يزامنها ويطلق حدث change نفسه
+// فتعمل معلومات التوفر كما هي. الأماكن المعروضة هي خيارات
+// القائمة الظاهرة للمستخدم فقط، والأكثر حجزاً من حجوزاته هو.
+(function () {
+  var TYPE_WORDS = {
+    lab: 'معمل معامل مختبر lab laboratory',
+    classroom: 'قاعة قاعات فصل classroom room',
+    office: 'مكتب مكاتب office'
+  };
+  function normalize(text) {
+    return String(text || '')
+      .replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+      .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 0x6F0); })
+      .replace(/[ً-ٰٟ]/g, '')
+      .replace(/ـ/g, '')
+      .replace(/[إأآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/ؤ/g, 'و')
+      .replace(/ئ/g, 'ي')
+      .toLowerCase()
+      .replace(/[^a-z0-9؀-ۿ]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function enhance(select) {
+    if (!select || select.dataset.pickerEnhanced) return;
+    select.dataset.pickerEnhanced = '1';
+    var items = [];
+    Array.prototype.forEach.call(select.options, function (option) {
+      if (!option.value) return;
+      var item = {
+        value: option.value,
+        name: option.dataset.placeName || option.textContent.trim(),
+        type: option.dataset.placeType || '',
+        typeLabel: option.dataset.typeLabel || '',
+        campus: option.dataset.campus || '',
+        building: option.dataset.building || '',
+        usage: parseInt(option.dataset.usageCount || '0', 10) || 0,
+        rank: parseInt(option.dataset.usageRank || '999', 10)
+      };
+      item.meta = [item.typeLabel, item.campus, item.building]
+        .filter(function (v, i, a) { return v && a.indexOf(v) === i; }).join(' · ');
+      item.search = normalize([item.name, item.typeLabel, item.campus,
+        item.building, TYPE_WORDS[item.type] || ''].join(' '));
+      item.nameNorm = normalize(item.name);
+      items.push(item);
+    });
+    if (!items.length) return;
+
+    var wrap = document.createElement('div');
+    wrap.className = 'booking-place-picker';
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+    select.classList.add('booking-place-picker__select');
+    select.setAttribute('aria-hidden', 'true');
+    select.tabIndex = -1;
+    var wasRequired = select.required;
+    select.required = false;
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.id = select.id + '-search';
+    input.className = 'form-control booking-place-picker__input'
+      + (select.classList.contains('form-select-lg') ? ' form-control-lg' : '');
+    input.placeholder = select.dataset.pickerPlaceholder || '';
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-controls', select.id + '-listbox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-label', select.dataset.pickerLabel || '');
+    input.autocomplete = 'off';
+    if (wasRequired) input.required = true;
+    var label = document.querySelector('label[for="' + select.id + '"]');
+    if (label) label.setAttribute('for', input.id);
+
+    var clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'booking-place-picker__clear';
+    clearBtn.setAttribute('aria-label', select.dataset.pickerClear || '');
+    clearBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+    var toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'booking-place-picker__toggle';
+    toggleBtn.setAttribute('aria-label', select.dataset.pickerToggle || '');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.innerHTML = '<i class="bi bi-chevron-down" aria-hidden="true"></i>';
+
+    var list = document.createElement('ul');
+    list.className = 'booking-place-picker__list';
+    list.id = select.id + '-listbox';
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', select.dataset.pickerLabel || '');
+    list.hidden = true;
+
+    var hint = document.createElement('div');
+    hint.className = 'form-text booking-place-picker__hint';
+    hint.textContent = select.dataset.pickerHint || '';
+
+    wrap.appendChild(input);
+    wrap.appendChild(clearBtn);
+    wrap.appendChild(toggleBtn);
+    wrap.appendChild(list);
+    wrap.parentNode.insertBefore(hint, wrap.nextSibling);
+
+    var visible = [];
+    var activeIndex = -1;
+    var open = false;
+
+    function selectedItem() {
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].value === select.value) return items[i];
+      }
+      return null;
+    }
+    function syncInput() {
+      var item = selectedItem();
+      input.value = item ? item.name : '';
+      clearBtn.hidden = !item && input.value === '';
+      input.setCustomValidity('');
+    }
+    function setValue(value, fire) {
+      select.value = value;
+      syncInput();
+      if (fire) {
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    function groupLabel(item) {
+      var parts = [item.campus, item.building]
+        .filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+      return parts.join(' — ');
+    }
+    function score(item, tokens) {
+      var total = 0;
+      for (var i = 0; i < tokens.length; i++) {
+        var token = tokens[i];
+        if (item.nameNorm === token) total += 100;
+        else if (item.nameNorm.indexOf(token) === 0) total += 60;
+        else if (item.nameNorm.indexOf(token) !== -1) total += 40;
+        else if (item.search.indexOf(token) !== -1) total += 15;
+        else return -1;
+      }
+      return total;
+    }
+    function render() {
+      var query = normalize(input.value);
+      var selected = selectedItem();
+      // عند عرض المكان المختار نفسه لا تُعامل تسميته كبحث
+      if (selected && query === selected.nameNorm) query = '';
+      list.innerHTML = '';
+      visible = [];
+      var groups = [];
+      function addGroup(label, groupItems) {
+        if (groupItems.length) groups.push({ label: label, items: groupItems });
+      }
+      if (query === '') {
+        var recent = items.filter(function (item) { return item.usage > 0; })
+          .sort(function (a, b) { return a.rank - b.rank; }).slice(0, 8);
+        var recentValues = {};
+        recent.forEach(function (item) { recentValues[item.value] = true; });
+        addGroup(select.dataset.pickerRecent || '', recent);
+        var byGroup = {};
+        items.forEach(function (item) {
+          if (recentValues[item.value]) return;
+          var key = groupLabel(item);
+          if (!byGroup[key]) byGroup[key] = [];
+          byGroup[key].push(item);
+        });
+        Object.keys(byGroup).sort().forEach(function (key) {
+          addGroup(key, byGroup[key]);
+        });
+      } else {
+        var tokens = query.split(' ');
+        var matched = [];
+        items.forEach(function (item) {
+          var s = score(item, tokens);
+          if (s >= 0) matched.push({ item: item, score: s });
+        });
+        matched.sort(function (a, b) {
+          return (b.score - a.score)
+            || (b.item.usage - a.item.usage)
+            || (a.item.rank - b.item.rank)
+            || a.item.name.localeCompare(b.item.name);
+        });
+        var grouped = {};
+        matched.forEach(function (entry) {
+          var key = groupLabel(entry.item);
+          if (!grouped[key]) grouped[key] = [];
+          grouped[key].push(entry.item);
+        });
+        Object.keys(grouped).forEach(function (key) {
+          addGroup(key, grouped[key]);
+        });
+      }
+      if (!groups.length) {
+        var empty = document.createElement('li');
+        empty.className = 'booking-place-picker__empty';
+        empty.textContent = select.dataset.pickerNone || '';
+        list.appendChild(empty);
+      }
+      groups.forEach(function (group) {
+        if (group.label) {
+          var head = document.createElement('li');
+          head.className = 'booking-place-picker__group';
+          head.setAttribute('role', 'presentation');
+          head.textContent = group.label;
+          list.appendChild(head);
+        }
+        group.items.forEach(function (item) {
+          var index = visible.length;
+          visible.push(item);
+          var li = document.createElement('li');
+          li.className = 'booking-place-picker__option';
+          li.id = select.id + '-option-' + index;
+          li.setAttribute('role', 'option');
+          li.setAttribute('aria-selected',
+            select.value === item.value ? 'true' : 'false');
+          if (select.value === item.value) li.classList.add('is-selected');
+          var name = document.createElement('span');
+          name.className = 'booking-place-picker__name';
+          name.textContent = item.name;
+          li.appendChild(name);
+          if (item.meta) {
+            var meta = document.createElement('span');
+            meta.className = 'booking-place-picker__meta';
+            meta.textContent = item.meta;
+            li.appendChild(meta);
+          }
+          li.addEventListener('mousedown', function (event) {
+            event.preventDefault();
+          });
+          li.addEventListener('click', function () {
+            choose(index);
+          });
+          li.addEventListener('mousemove', function () {
+            setActive(index, false);
+          });
+          list.appendChild(li);
+        });
+      });
+      setActive(visible.length ? 0 : -1, false);
+    }
+    function setActive(index, scroll) {
+      activeIndex = index;
+      Array.prototype.forEach.call(
+        list.querySelectorAll('.booking-place-picker__option'),
+        function (li, i) {
+          li.classList.toggle('is-active', i === index);
+          if (i === index && scroll) li.scrollIntoView({ block: 'nearest' });
+        });
+      if (index >= 0) {
+        input.setAttribute('aria-activedescendant',
+          select.id + '-option-' + index);
+      } else {
+        input.removeAttribute('aria-activedescendant');
+      }
+    }
+    function openList() {
+      if (open) return;
+      open = true;
+      render();
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      toggleBtn.setAttribute('aria-expanded', 'true');
+    }
+    function closeList(restore) {
+      if (!open) return;
+      open = false;
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      toggleBtn.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      if (restore) syncInput();
+    }
+    function choose(index) {
+      var item = visible[index];
+      if (!item) return;
+      setValue(item.value, true);
+      closeList(false);
+      input.focus();
+    }
+
+    input.addEventListener('focus', function () {
+      openList();
+      input.select();
+    });
+    input.addEventListener('click', openList);
+    input.addEventListener('input', function () {
+      clearBtn.hidden = input.value === '' && !select.value;
+      input.setCustomValidity('');
+      open = true;
+      render();
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      toggleBtn.setAttribute('aria-expanded', 'true');
+    });
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!open) { openList(); return; }
+        var next = activeIndex + (event.key === 'ArrowDown' ? 1 : -1);
+        if (next < 0) next = visible.length - 1;
+        if (next >= visible.length) next = 0;
+        setActive(next, true);
+      } else if (event.key === 'Home' && open) {
+        event.preventDefault();
+        setActive(0, true);
+      } else if (event.key === 'End' && open) {
+        event.preventDefault();
+        setActive(visible.length - 1, true);
+      } else if (event.key === 'Enter' && open && activeIndex >= 0) {
+        event.preventDefault();
+        choose(activeIndex);
+      } else if (event.key === 'Escape' && open) {
+        event.preventDefault();
+        closeList(true);
+      } else if (event.key === 'Tab') {
+        closeList(true);
+      }
+    });
+    input.addEventListener('blur', function () {
+      window.setTimeout(function () {
+        if (document.activeElement !== input) closeList(true);
+      }, 120);
+    });
+    clearBtn.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    clearBtn.addEventListener('click', function () {
+      setValue('', true);
+      input.focus();
+      openList();
+    });
+    toggleBtn.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    toggleBtn.addEventListener('click', function () {
+      if (open) {
+        closeList(true);
+      } else {
+        input.focus();
+        openList();
+      }
+    });
+    document.addEventListener('click', function (event) {
+      if (open && !wrap.contains(event.target)) closeList(true);
+    });
+    if (select.form) {
+      select.form.addEventListener('reset', function () {
+        window.setTimeout(function () { closeList(true); syncInput(); }, 0);
+      });
+      if (!wasRequired) {
+        // نص بحث لم يُختر منه مكان لا يُبقي اختياراً سابقاً صامتاً
+        select.form.addEventListener('submit', function () {
+          var item = selectedItem();
+          if (item && normalize(input.value) !== item.nameNorm) {
+            select.value = '';
+          }
+        }, true);
+      }
+      if (wasRequired) {
+        select.form.addEventListener('submit', function (event) {
+          if (!select.value) {
+            event.preventDefault();
+            event.stopPropagation();
+            input.setCustomValidity(select.dataset.pickerRequired || '');
+            input.focus();
+            openList();
+            if (input.reportValidity) input.reportValidity();
+          }
+        }, true);
+      }
+    }
+    syncInput();
+  }
+  document.querySelectorAll('select[data-place-picker]').forEach(enhance);
+})();
+</script>
+
+<script>
 (function () {
   var shell = document.getElementById('booking-form-card');
   var collapse = document.getElementById('booking-form-collapse');
@@ -1326,7 +1771,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     }
     setToggle(true);
     if (focus && select) {
-      window.setTimeout(function () { select.focus({ preventScroll: true }); }, 180);
+      window.setTimeout(function () { (document.getElementById('bk-place-search') || select).focus({ preventScroll: true }); }, 180);
     }
   }
   function hideForm() {
@@ -1342,7 +1787,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
   if (collapse) {
     collapse.addEventListener('shown.bs.collapse', function () {
       setToggle(true);
-      if (select) select.focus({ preventScroll: true });
+      var pickerInput = document.getElementById('bk-place-search');
+      if (pickerInput || select) (pickerInput || select).focus({ preventScroll: true });
     });
     collapse.addEventListener('hidden.bs.collapse', function () { setToggle(false); });
     setToggle(isOpen());

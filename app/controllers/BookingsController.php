@@ -2529,13 +2529,415 @@ class BookingsController extends Controller
             'booking_analytics_' . $filters['date_from'] . '_' . $filters['date_to']);
     }
 
-    public function index()
+    // ---------- إضافات الحجز: نسخ، تقويم، تصدير، طباعة ----------
+
+    /** حد تصدير الحجوزات: فوقه يُرفض الطلب صراحة دون قصّ صامت. */
+    private const BOOKINGS_EXPORT_LIMIT = 10000;
+    /** حد طباعة الجدول: فوقه يُطلب تضييق عوامل التصفية. */
+    private const BOOKINGS_PRINT_LIMIT = 2000;
+
+    /**
+     * استحقاق الحقول الخاصة (الغرض والملاحظات وسبب قرار الموافقة)
+     * في النسخ والتقويم والتصدير والطباعة. أضيق من رؤية البطاقة:
+     * صاحب الحجز (منشئه أو المحجوز له)، أو المدير/المشرف، أو
+     * طاقم القسم بصلاحية تعديل نوع المكان. المحاضر لحجوزاته فقط.
+     */
+    private function canSeeBookingPrivate($booking): bool
     {
-        // انتهاء مهلة عرض أو تحرّر وقت دون حدث مباشر: الترقية
-        // والإشعار عند فتح الصفحة، قبل عرض طلبات الانتظار
-        $this->processWaitlistOffers();
+        if ($this->isMine($booking)) {
+            return true;
+        }
+        if ($this->isLecturer()) {
+            return false;
+        }
+        return $this->isManagerOrSuper()
+            || $this->canEditType((string)$booking->place_type);
+    }
+
+    /**
+     * إمكانية نسخ الحجز إلى نموذج إنشاء جديد: صلاحية إنشاء نوع
+     * مكانه والمكان ما يزال ظاهراً ضمن النطاق. رؤية الحجز نفسه
+     * يتحقق منها موضع الاستدعاء (القائمة أو نقطة النسخ).
+     */
+    private function canCopyBooking($booking): bool
+    {
+        return $this->canCreateType((string)$booking->place_type)
+            && $this->visiblePlace((string)$booking->place_type,
+                (int)$booking->place_id) !== null;
+    }
+
+    private function bookingTypeLabel(string $type): string
+    {
+        return t(match ($type) {
+            'lab' => 'bookings_type_lab',
+            'office' => 'bookings_type_office',
+            default => 'bookings_type_classroom',
+        });
+    }
+
+    private function bookingStatusLabel(string $status): string
+    {
+        return t(match (Booking::normalizeStatus($status)) {
+            'pending' => 'bookings_status_pending',
+            'rejected' => 'bookings_status_rejected',
+            'cancelled' => 'bookings_status_cancelled',
+            default => 'bookings_status_confirmed',
+        });
+    }
+
+    /**
+     * وصف حالة الموافقة للتصدير والتقويم. سبب القرار لا يظهر إلا
+     * لمن يستحق الحقول الخاصة، واسم صاحب القرار يظهر كما في البطاقة.
+     */
+    private function bookingApprovalLabel($booking, bool $entitled): string
+    {
+        $status = Booking::normalizeStatus((string)$booking->status);
+        if ($status === 'pending') {
+            return t('bookings_status_pending');
+        }
+        if ($status === 'cancelled') {
+            return t('bookings_approval_none');
+        }
+        $by = trim((string)($booking->approval_by_name ?? ''));
+        if ($by === '') {
+            return $status === 'rejected'
+                ? t('bookings_status_rejected')
+                : t('bookings_approval_none');
+        }
+        $label = t($status === 'rejected'
+            ? 'bookings_approval_rejected_by'
+            : 'bookings_approval_approved_by', ['name' => $by]);
+        $reason = trim((string)($booking->approval_reason ?? ''));
+        if ($entitled && $reason !== '') {
+            $label .= ' — ' . t('bookings_approval_reason', ['reason' => $reason]);
+        }
+        return $label;
+    }
+
+    /** تزيين حجز ظاهر بأعلام النسخ والتقويم ورابط Google. */
+    private function decorateBookingExtras($booking): void
+    {
+        $status = Booking::normalizeStatus((string)$booking->status);
+        $booking->can_copy = $this->canCopyBooking($booking);
+        $booking->can_see_private = $this->canSeeBookingPrivate($booking);
+        // الملغي والمرفوض لا يُضافان إلى التقويم من الواجهة؛
+        // المعلّق يُضاف بصفة مؤقتة (tentative) حتى صدور القرار.
+        $booking->can_calendar = in_array($status, Booking::HOLDING_STATUSES, true);
+        $booking->google_calendar_url = $booking->can_calendar
+            ? $this->googleCalendarUrl($booking) : '';
+    }
+
+    /**
+     * تاريخ مقترح لنسخة الحجز: التاريخ نفسه إن كان بدؤه في
+     * المستقبل، وإلا أقرب يوم أسبوع مماثل في المستقبل (إزاحات
+     * أسبوعية)، حتى لا يفتح النموذج على موعد منقضٍ. التاريخ
+     * والوقت قابلان للتعديل قبل الحفظ في كل الأحوال.
+     */
+    private function copySuggestedDate($booking, ?DateTimeImmutable $now = null): string
+    {
+        $tz = new DateTimeZone('Asia/Riyadh');
+        $now = $now ?? new DateTimeImmutable('now', $tz);
+        $date = substr((string)$booking->booking_date, 0, 10);
+        $start = substr((string)$booking->start_time, 0, 5);
+        $candidate = DateTimeImmutable::createFromFormat(
+            'Y-m-d H:i', $date . ' ' . $start, $tz);
+        if ($candidate === false) {
+            return $now->format('Y-m-d');
+        }
+        while ($candidate <= $now) {
+            $candidate = $candidate->modify('+7 days');
+        }
+        return $candidate->format('Y-m-d');
+    }
+
+    /**
+     * نسخ حجز ظاهر إلى نموذج إنشاء جديد معبّأ مسبقاً. لا تُنسخ
+     * الحالة ولا قرار الموافقة ولا التكرار: الحفظ يمر بمسار
+     * الإنشاء القائم فيعيد تقييم التعارض وقائمة الانتظار وقواعد
+     * الموافقة. الغرض والملاحظات للمستحقين فقط، والمحجوز له
+     * فقط إن كان للمستخدم أن يحجز لذلك الشخص (المحاضر لنفسه،
+     * والمستفيد لمن يرى المستفيدين).
+     */
+    public function copy(): void
+    {
+        $id = (int)($_GET['id'] ?? 0);
+        $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
+        if (!$booking || !$this->bookingVisible($booking)
+            || !$this->canCopyBooking($booking)) {
+            flash('bookings_msg', t('bookings_copy_denied'), 'alert alert-danger');
+            redirect(url('bookings/index'));
+            return;
+        }
+        $entitled = $this->canSeeBookingPrivate($booking);
+        $bookedFor = '';
+        $bookedByName = '';
+        if (!$this->isLecturer()) {
+            if ((int)($booking->booked_by_user_id ?? 0) > 0) {
+                $bookedFor = 'user:' . (int)$booking->booked_by_user_id;
+            } elseif ((int)($booking->beneficiary_id ?? 0) > 0) {
+                if ($this->canViewBeneficiaries()) {
+                    $bookedFor = 'beneficiary:' . (int)$booking->beneficiary_id;
+                }
+            } else {
+                // اسم مكتوب حرّاً كما يظهر في البطاقة
+                $bookedByName = mb_substr(
+                    trim((string)($booking->booked_by_name ?? '')), 0, 190);
+            }
+        }
+        $suggestedDate = $this->copySuggestedDate($booking);
+        // تعبئة نموذج الإنشاء عبر قناة الإدخال السابق نفسها،
+        // بمعرّف فارغ حتى لا تُعامل كتعديل للحجز الأصلي.
+        $_SESSION['booking_old_input'] = [
+            'id' => '',
+            'place' => (string)$booking->place_type . ':' . (int)$booking->place_id,
+            'title' => mb_substr(trim((string)$booking->title), 0, 190),
+            'purpose' => $entitled
+                ? mb_substr(trim((string)($booking->purpose ?? '')), 0, 255) : '',
+            'booking_date' => $suggestedDate,
+            'start_time' => substr((string)$booking->start_time, 0, 5),
+            'end_time' => substr((string)$booking->end_time, 0, 5),
+            'booked_for' => $bookedFor,
+            'booked_by_name' => $bookedByName,
+            'notes' => $entitled
+                ? mb_substr(trim((string)($booking->notes ?? '')), 0, 1000) : '',
+            'status' => 'confirmed',
+            'repeat_weekly' => '',
+            'repeat_weeks' => '4',
+            'repeat_days' => [],
+            'repeat_days_csv' => '',
+            'repeat_days_present' => '',
+            'repeat_end_mode' => 'weeks',
+            'repeat_until' => '',
+            'edit_scope' => 'single',
+            'cancel_scope' => 'single',
+        ];
+        flash('bookings_msg', t('bookings_copy_hint', ['date' => $suggestedDate]),
+            'alert alert-info');
+        redirect(url('bookings/index', ['week' => $suggestedDate])
+            . '#booking-form-card');
+    }
+
+    /** بدء الحجز وانتهاؤه بتوقيت الرياض، أو null لبيانات غير صالحة. */
+    private function bookingDateTimes($booking): ?array
+    {
+        $tz = new DateTimeZone('Asia/Riyadh');
+        $date = substr((string)$booking->booking_date, 0, 10);
+        $start = DateTimeImmutable::createFromFormat(
+            'Y-m-d H:i', $date . ' ' . substr((string)$booking->start_time, 0, 5), $tz);
+        $end = DateTimeImmutable::createFromFormat(
+            'Y-m-d H:i', $date . ' ' . substr((string)$booking->end_time, 0, 5), $tz);
+        if ($start === false || $end === false || $end <= $start) {
+            return null;
+        }
+        return [$start, $end];
+    }
+
+    /** عنوان حدث التقويم مع وسم الحالة المعلّقة أو الملغية. */
+    private function calendarSummary($booking): string
+    {
+        $title = $this->bookingTitle($booking);
+        return match (Booking::normalizeStatus((string)$booking->status)) {
+            'pending' => t('bookings_calendar_pending_summary', ['title' => $title]),
+            'cancelled', 'rejected' => t('bookings_calendar_cancelled_summary',
+                ['title' => $title]),
+            default => $title,
+        };
+    }
+
+    /**
+     * وصف حدث التقويم: ما يراه المستخدم في البطاقة فقط، والغرض
+     * والملاحظات وسبب القرار للمستحقين للحقول الخاصة فقط.
+     * لا أرقام هواتف في بيانات الحجز أصلاً فلا تظهر هنا.
+     */
+    private function calendarDescription($booking): string
+    {
+        $entitled = $this->canSeeBookingPrivate($booking);
+        $lines = [
+            t('bookings_calendar_place', [
+                'place' => $this->bookingTypeLabel((string)$booking->place_type)
+                    . ' · ' . $this->placeLabel($booking),
+            ]),
+            t('bookings_calendar_status', [
+                'status' => $this->bookingStatusLabel((string)$booking->status),
+            ]),
+        ];
+        $booker = trim((string)($booking->booked_by_name ?? ''));
+        if ($booker !== '') {
+            $lines[] = t('bookings_calendar_booker', ['name' => $booker]);
+        }
+        $purpose = trim((string)($booking->purpose ?? ''));
+        if ($entitled && $purpose !== '') {
+            $lines[] = t('bookings_calendar_purpose', ['purpose' => $purpose]);
+        }
+        $notes = trim((string)($booking->notes ?? ''));
+        if ($entitled && $notes !== '') {
+            $lines[] = t('bookings_calendar_notes', ['notes' => $notes]);
+        }
+        $link = function_exists('absoluteUrl')
+            ? absoluteUrl('bookings/index',
+                ['week' => substr((string)$booking->booking_date, 0, 10)])
+            : url('bookings/index',
+                ['week' => substr((string)$booking->booking_date, 0, 10)]);
+        $lines[] = t('bookings_calendar_link', ['link' => $link]);
+        return implode("\n", $lines);
+    }
+
+    /**
+     * رابط إضافة الحجز إلى تقويم Google. التواريخ بصيغة UTC
+     * (Z) بعد التحويل من توقيت الرياض، فلا حاجة لمعامل ctz
+     * ولا يحدث تحويل مزدوج.
+     */
+    private function googleCalendarUrl($booking): string
+    {
+        $times = $this->bookingDateTimes($booking);
+        if ($times === null) {
+            return '';
+        }
+        [$start, $end] = $times;
+        $utc = new DateTimeZone('UTC');
+        $params = [
+            'action' => 'TEMPLATE',
+            'text' => $this->calendarSummary($booking),
+            'dates' => $start->setTimezone($utc)->format('Ymd\THis\Z')
+                . '/' . $end->setTimezone($utc)->format('Ymd\THis\Z'),
+            'details' => $this->calendarDescription($booking),
+            'location' => $this->bookingTypeLabel((string)$booking->place_type)
+                . ' · ' . $this->placeLabel($booking),
+        ];
+        return 'https://calendar.google.com/calendar/render?'
+            . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /** تهريب نص ICS وفق RFC 5545: الشرطة المائلة والفاصلة والمنقوطة والسطر. */
+    private function icsEscape(string $text): string
+    {
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        return str_replace(
+            ['\\', ';', ',', "\n"],
+            ['\\\\', '\;', '\,', '\n'],
+            $text
+        );
+    }
+
+    /**
+     * طيّ سطر ICS عند 75 بايت كحد أقصى مع مسافة بادئة لأسطر
+     * المتابعة، دون تقسيم حرف UTF-8 متعدد البايتات.
+     */
+    private function icsFold(string $line): string
+    {
+        if (strlen($line) <= 75) {
+            return $line;
+        }
+        $out = '';
+        $current = '';
+        $limit = 75;
+        $chars = preg_split('//u', $line, -1, PREG_SPLIT_NO_EMPTY);
+        foreach (($chars === false ? str_split($line) : $chars) as $char) {
+            if (strlen($current) + strlen($char) > $limit) {
+                $out .= $current . "\r\n ";
+                $current = '';
+                $limit = 74; // مسافة المتابعة تحسب من الحد
+            }
+            $current .= $char;
+        }
+        return $out . $current;
+    }
+
+    /**
+     * بناء محتوى ICS لحجز واحد: منطقة Asia/Riyadh الثابتة
+     * (+03:00 دون توقيت صيفي)، معرّف ثابت لكل حجز، وحالة
+     * TENTATIVE للمعلّق وCANCELLED للملغي والمرفوض.
+     */
+    private function bookingIcs($booking): ?string
+    {
+        $times = $this->bookingDateTimes($booking);
+        if ($times === null) {
+            return null;
+        }
+        [$start, $end] = $times;
+        $status = Booking::normalizeStatus((string)$booking->status);
+        $host = preg_replace('/[^A-Za-z0-9.\-]/', '',
+            (string)($_SERVER['HTTP_HOST'] ?? ''));
+        if ($host === '') {
+            $host = 'rafd.local';
+        }
+        $sequence = max(0, (int)strtotime(
+            (string)($booking->updated_at ?? $booking->created_at ?? 'now')));
+        $lines = [
+            'BEGIN:VCALENDAR',
+            'PRODID:-//Rafd//Bookings//AR',
+            'VERSION:2.0',
+            'CALSCALE:GREGORIAN',
+            in_array($status, ['cancelled', 'rejected'], true)
+                ? 'METHOD:CANCEL' : 'METHOD:PUBLISH',
+            'BEGIN:VTIMEZONE',
+            'TZID:Asia/Riyadh',
+            'BEGIN:STANDARD',
+            'DTSTART:19700101T000000',
+            'TZOFFSETFROM:+0300',
+            'TZOFFSETTO:+0300',
+            'TZNAME:+03',
+            'END:STANDARD',
+            'END:VTIMEZONE',
+            'BEGIN:VEVENT',
+            'UID:booking-' . (int)$booking->id . '@' . $host,
+            'DTSTAMP:' . gmdate('Ymd\THis\Z'),
+            'DTSTART;TZID=Asia/Riyadh:' . $start->format('Ymd\THis'),
+            'DTEND;TZID=Asia/Riyadh:' . $end->format('Ymd\THis'),
+            'SEQUENCE:' . $sequence,
+            'STATUS:' . match ($status) {
+                'pending' => 'TENTATIVE',
+                'cancelled', 'rejected' => 'CANCELLED',
+                default => 'CONFIRMED',
+            },
+            'SUMMARY:' . $this->icsEscape($this->calendarSummary($booking)),
+            'LOCATION:' . $this->icsEscape(
+                $this->bookingTypeLabel((string)$booking->place_type)
+                . ' · ' . $this->placeLabel($booking)),
+            'DESCRIPTION:' . $this->icsEscape($this->calendarDescription($booking)),
+            'END:VEVENT',
+            'END:VCALENDAR',
+        ];
+        return implode("\r\n", array_map(fn($line) => $this->icsFold($line), $lines))
+            . "\r\n";
+    }
+
+    /**
+     * تنزيل ملف ICS لحجز ظاهر. أزرار الواجهة تخفي الملغي
+     * والمرفوض، لكن الرابط المباشر يقدّمهما بحالة CANCELLED
+     * وMETHOD:CANCEL حتى يحدّث تقويم من سبق أن أضاف الحجز.
+     */
+    public function ics(): void
+    {
+        $id = (int)($_GET['id'] ?? 0);
+        $booking = $id > 0 ? $this->bookingModel->getById($id) : null;
+        $ics = $booking && $this->bookingVisible($booking)
+            ? $this->bookingIcs($booking) : null;
+        if ($ics === null) {
+            flash('bookings_msg', t('bookings_not_found'), 'alert alert-danger');
+            redirect(url('bookings/index'));
+            return;
+        }
+        header('Content-Type: text/calendar; charset=utf-8');
+        header('Content-Disposition: attachment; filename="booking-'
+            . (int)$booking->id . '.ics"');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+        echo $ics;
+        exit;
+    }
+
+    /**
+     * سياق قائمة الحجوزات المشترك بين الصفحة والتصدير والطباعة:
+     * قراءة عوامل التصفية نفسها (سريعة ومتقدمة وأسبوع وقائمة
+     * ونطاق مخصص)، والجلب، ورؤية الحجز، وشارات الصيانة،
+     * وتصفية حالة المكان. truncated تعني أن الجلب بلغ حدّه
+     * فقد توجد صفوف أخرى لم تُجلب.
+     */
+    private function bookingListContext(array $source, int $fetchLimit): array
+    {
         $today = date('Y-m-d');
-        $weekStart = $this->validDate((string)($_GET['week'] ?? ''));
+        $weekStart = $this->validDate((string)($source['week'] ?? ''));
         if ($weekStart === '') {
             $weekStart = $today;
         }
@@ -2545,9 +2947,9 @@ class BookingsController extends Controller
         $weekEnd = date('Y-m-d', strtotime('+6 days', strtotime($weekStart)));
         $upcomingEnd = date('Y-m-d', strtotime('+60 days', strtotime($today)));
 
-        $dateFrom = $this->validDate((string)($_GET['date_from'] ?? ''));
-        $dateTo = $this->validDate((string)($_GET['date_to'] ?? ''));
-        $legacyDate = $this->validDate((string)($_GET['date'] ?? ''));
+        $dateFrom = $this->validDate((string)($source['date_from'] ?? ''));
+        $dateTo = $this->validDate((string)($source['date_to'] ?? ''));
+        $legacyDate = $this->validDate((string)($source['date'] ?? ''));
         if ($dateFrom === '' && $dateTo === '' && $legacyDate !== '') {
             $dateFrom = $dateTo = $legacyDate;
         } elseif ($dateFrom === '' || $dateTo === '') {
@@ -2562,20 +2964,20 @@ class BookingsController extends Controller
         }
 
         $filters = [
-            'campus'     => trim((string)($_GET['campus'] ?? '')),
-            'building'   => trim((string)($_GET['building'] ?? '')),
-            'place'      => trim((string)($_GET['place'] ?? '')),
-            'place_type' => trim((string)($_GET['place_type'] ?? '')),
+            'campus'     => trim((string)($source['campus'] ?? '')),
+            'building'   => trim((string)($source['building'] ?? '')),
+            'place'      => trim((string)($source['place'] ?? '')),
+            'place_type' => trim((string)($source['place_type'] ?? '')),
             'date'       => $legacyDate,
             'date_from'  => $dateFrom,
             'date_to'    => $dateTo,
-            'status'     => trim((string)($_GET['status'] ?? '')),
-            'employee'   => max(0, (int)($_GET['employee'] ?? 0)),
-            'condition'  => trim((string)($_GET['condition'] ?? '')),
-            'preset'     => (($_GET['preset'] ?? '') === 'attention') ? 'attention' : '',
-            'quick'      => (($_GET['quick'] ?? '') === 'pending') ? 'pending' : '',
-            'mine'       => !empty($_GET['mine']) ? 1 : 0,
-            'view'       => (($_GET['view'] ?? '') === 'list') ? 'list' : 'week',
+            'status'     => trim((string)($source['status'] ?? '')),
+            'employee'   => max(0, (int)($source['employee'] ?? 0)),
+            'condition'  => trim((string)($source['condition'] ?? '')),
+            'preset'     => (($source['preset'] ?? '') === 'attention') ? 'attention' : '',
+            'quick'      => (($source['quick'] ?? '') === 'pending') ? 'pending' : '',
+            'mine'       => !empty($source['mine']) ? 1 : 0,
+            'view'       => (($source['view'] ?? '') === 'list') ? 'list' : 'week',
         ];
         if (!in_array($filters['place_type'], Booking::PLACE_TYPES, true)
             || !$this->canViewType($filters['place_type'])) {
@@ -2650,8 +3052,10 @@ class BookingsController extends Controller
             'place_id'         => $placeId,
             'status'           => $filters['status'],
             'employee_user_id' => $filters['employee'],
-            'mine_user_id'     => $filters['mine'] ? $this->currentUserId() : 0,
-        ], 2000);
+            // المحاضر تُجلب حجوزاته فقط من الأساس، لا حجوزات غيره
+            'mine_user_id'     => ($filters['mine'] || $this->isLecturer())
+                ? $this->currentUserId() : 0,
+        ], $fetchLimit);
         $bookings = [];
         foreach ($rows as $booking) {
             if (!$this->bookingVisible($booking)) {
@@ -2661,8 +3065,300 @@ class BookingsController extends Controller
             $booking->can_approve = $this->canApproveBooking($booking);
             $booking->is_mine = $this->isMine($booking);
             $booking->maintenance_tickets = 0;
+            $this->decorateBookingExtras($booking);
             $bookings[] = $booking;
         }
+
+        try {
+            $affected = $this->maintenanceModel()->affectedForBookings(
+                array_map(fn($b) => (int)$b->id, $bookings), true);
+            foreach ($bookings as $booking) {
+                $booking->maintenance_tickets =
+                    (int)($affected[(int)$booking->id]['count'] ?? 0);
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::bookingListContext maintenance] '
+                . $e->getMessage());
+        }
+
+        // حالة المكان و«تحتاج إلى الانتباه» لا توجد كحالة مخزنة:
+        // تُشتق من بلاغات الصيانة المفتوحة وجاهزية المكان الظاهر.
+        if ($filters['condition'] !== '' || $filters['preset'] === 'attention') {
+            $bookings = array_values(array_filter($bookings, function ($booking) use ($filters, $placeInfo, $today) {
+                $info = $placeInfo[(string)$booking->place_type . ':' . (int)$booking->place_id] ?? null;
+                $openTickets = (int)($info['open_tickets'] ?? 0);
+                $readiness = $info === null ? null : (int)($info['readiness'] ?? 0);
+                $hasMaintenance = (int)$booking->maintenance_tickets > 0 || $openTickets > 0;
+                if ($filters['preset'] === 'attention'
+                    && (!in_array((string)$booking->status, Booking::HOLDING_STATUSES, true)
+                        || substr((string)$booking->booking_date, 0, 10) < $today
+                        || (int)$booking->maintenance_tickets <= 0)) {
+                    return false;
+                }
+                return match ($filters['condition']) {
+                    'maintenance' => $hasMaintenance,
+                    'incomplete' => $hasMaintenance || ($readiness !== null && $readiness < 100),
+                    'ready' => !$hasMaintenance && $readiness !== null && $readiness >= 100,
+                    default => true,
+                };
+            }));
+        }
+
+        return [
+            'today' => $today,
+            'week_start' => $weekStart,
+            'week_end' => $weekEnd,
+            'upcoming_end' => $upcomingEnd,
+            'filters' => $filters,
+            'from' => $from,
+            'to' => $to,
+            'is_week_range' => $isWeekRange,
+            'places' => $places,
+            'campuses' => $campuses,
+            'buildings' => $buildings,
+            'place_info' => $placeInfo,
+            'bookings' => $bookings,
+            'raw_count' => count($rows),
+            'truncated' => count($rows) >= $fetchLimit,
+        ];
+    }
+
+    /** ملخص عوامل التصفية المطبقة نصاً للتصدير والطباعة. */
+    private function bookingFilterSummary(array $context): string
+    {
+        $filters = $context['filters'];
+        $parts = [t('bookings_print_range', [
+            'from' => $context['from'], 'to' => $context['to'],
+        ])];
+        if (!empty($filters['mine'])) {
+            $parts[] = t('bookings_mine');
+        }
+        if (($filters['preset'] ?? '') === 'attention') {
+            $parts[] = t('bookings_attention_filter');
+        }
+        if (($filters['quick'] ?? '') === 'pending') {
+            $parts[] = t('bookings_filter_pending');
+        }
+        if (($filters['campus'] ?? '') !== '') {
+            $parts[] = t('bookings_campus') . ': ' . $filters['campus'];
+        }
+        if (($filters['building'] ?? '') !== '') {
+            $parts[] = t('bookings_building') . ': ' . $filters['building'];
+        }
+        if (($filters['place'] ?? '') !== '') {
+            $place = $context['place_info'][$filters['place']] ?? null;
+            $parts[] = t('bookings_place') . ': '
+                . ($place ? (string)$place['name'] : $filters['place']);
+        } elseif (($filters['place_type'] ?? '') !== '') {
+            $parts[] = t('bookings_place_type') . ': '
+                . $this->bookingTypeLabel((string)$filters['place_type']);
+        }
+        if (($filters['status'] ?? '') !== '') {
+            $parts[] = t('bookings_status') . ': '
+                . $this->bookingStatusLabel((string)$filters['status']);
+        }
+        if (!empty($filters['employee'])) {
+            $name = $this->userNameById((int)$filters['employee']);
+            $parts[] = t('bookings_employee') . ': '
+                . ($name !== '' ? $name : (string)$filters['employee']);
+        }
+        if (($filters['condition'] ?? '') !== '') {
+            $parts[] = t('bookings_place_condition') . ': '
+                . t('bookings_condition_' . $filters['condition']);
+        }
+        return implode(' · ', $parts);
+    }
+
+    /** معلمات الرابط التي تحفظ عوامل التصفية الحالية كما هي. */
+    private function bookingFilterQuery(array $context): array
+    {
+        $filters = $context['filters'];
+        return array_filter([
+            'week' => $context['week_start'],
+            'view' => (string)($filters['view'] ?? 'week'),
+            'campus' => (string)($filters['campus'] ?? ''),
+            'building' => (string)($filters['building'] ?? ''),
+            'place' => (string)($filters['place'] ?? ''),
+            'place_type' => (string)($filters['place_type'] ?? ''),
+            'date_from' => (string)($filters['date_from'] ?? ''),
+            'date_to' => (string)($filters['date_to'] ?? ''),
+            'status' => (string)($filters['status'] ?? ''),
+            'employee' => (int)($filters['employee'] ?? 0),
+            'condition' => (string)($filters['condition'] ?? ''),
+            'preset' => (string)($filters['preset'] ?? ''),
+            'quick' => (string)($filters['quick'] ?? ''),
+            'mine' => !empty($filters['mine']) ? 1 : 0,
+        ], fn($value) => $value !== '' && $value !== 0);
+    }
+
+    /**
+     * أماكن حجزها المستخدم الحالي نفسه من قبل (الأكثر تكراراً ثم
+     * الأحدث)، لترتيب منتقي المكان. من حجوزاته هو فقط فلا تتسرب
+     * حجوزات غيره، والواجهة لا تعلّم إلا أماكن ظاهرة له أصلاً.
+     */
+    private function myPlaceUsage(): array
+    {
+        try {
+            return $this->bookingModel->placeUsageForUser($this->currentUserId(), 12);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * تصدير الحجوزات الظاهرة بعوامل التصفية الحالية إلى Excel.
+     * الصلاحية reports.export كما في تصدير التحليلات وبقية
+     * الموقع، وتُفرض في الخادم. الغرض والملاحظات وسبب القرار
+     * تفرغ في صفوف من لا يستحق الحقول الخاصة.
+     */
+    public function export(): void
+    {
+        if (!$this->canExportBookingAnalytics()) {
+            flash('bookings_msg', t('bookings_export_denied'), 'alert alert-danger');
+            redirect(url('bookings/index'));
+            return;
+        }
+        // جلب صف زائد عن الحد لكشف التجاوز ورفضه دون قصّ صامت
+        $context = $this->bookingListContext(
+            $_GET, self::BOOKINGS_EXPORT_LIMIT + 1);
+        if ($context['truncated']) {
+            flash('bookings_msg', t('bookings_export_too_many',
+                ['count' => self::BOOKINGS_EXPORT_LIMIT]), 'alert alert-danger');
+            redirect(url('bookings/index', $this->bookingFilterQuery($context)));
+            return;
+        }
+        $weekdayKeys = ['bookings_day_sun', 'bookings_day_mon', 'bookings_day_tue',
+            'bookings_day_wed', 'bookings_day_thu', 'bookings_day_fri', 'bookings_day_sat'];
+        $creatorNames = [];
+        $rows = [
+            [t('bookings_export_title')],
+            [t('bookings_analytics_period'), $context['from'], $context['to']],
+            [t('bookings_analytics_generated_at'), date('Y-m-d H:i')],
+            [t('bookings_analytics_generated_by'), $this->currentUserName()],
+            [t('bookings_print_filters'), $this->bookingFilterSummary($context)],
+            [t('bookings_print_count', ['count' => count($context['bookings'])])],
+            [],
+            [
+                t('bookings_date'), t('bookings_export_day'),
+                t('bookings_export_start'), t('bookings_export_end'),
+                t('bookings_place'), t('bookings_place_type'),
+                t('bookings_campus'), t('bookings_building'),
+                t('bookings_booker'), t('bookings_export_creator'),
+                t('bookings_booking_title'), t('bookings_purpose'),
+                t('bookings_status'), t('bookings_export_approval'),
+                t('bookings_export_maintenance'), t('bookings_notes'),
+            ],
+        ];
+        foreach ($context['bookings'] as $booking) {
+            $entitled = !empty($booking->can_see_private);
+            $creatorId = (int)($booking->created_by ?? 0);
+            if (!array_key_exists($creatorId, $creatorNames)) {
+                $creatorNames[$creatorId] = $this->userNameById($creatorId);
+            }
+            $date = substr((string)$booking->booking_date, 0, 10);
+            $rows[] = [
+                $date,
+                t($weekdayKeys[(int)date('w', strtotime($date))]),
+                substr((string)$booking->start_time, 0, 5),
+                substr((string)$booking->end_time, 0, 5),
+                (string)$booking->place_name,
+                $this->bookingTypeLabel((string)$booking->place_type),
+                (string)($booking->campus ?? ''),
+                (string)($booking->building ?? ''),
+                (string)($booking->booked_by_name ?? ''),
+                $creatorNames[$creatorId],
+                (string)$booking->title,
+                $entitled ? (string)($booking->purpose ?? '') : '',
+                $this->bookingStatusLabel((string)$booking->status),
+                $this->bookingApprovalLabel($booking, $entitled),
+                (int)$booking->maintenance_tickets > 0
+                    ? t('bookings_export_maintenance_count',
+                        ['count' => (int)$booking->maintenance_tickets])
+                    : t('bookings_export_maintenance_none'),
+                $entitled ? (string)($booking->notes ?? '') : '',
+            ];
+        }
+        $sheets = [[
+            'name' => t('bookings_export_sheet'),
+            'rows' => $rows,
+            'widths' => [13, 12, 11, 11, 30, 13, 20, 18, 22, 22, 30, 26, 15, 28, 18, 30],
+            'header_row' => 8,
+        ]];
+        $rtl = !function_exists('currentLang') || currentLang() === 'ar';
+        $xlsx = ExcelExport::build($sheets, $rtl);
+        $this->log('export', 0, t('bookings_export_title'),
+            t('bookings_export_log', [
+                'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+                'from' => $context['from'],
+                'to' => $context['to'],
+                'count' => count($context['bookings']),
+            ]));
+        ExcelExport::send($xlsx, $sheets,
+            'bookings_' . $context['from'] . '_' . $context['to']);
+    }
+
+    /**
+     * طباعة جدول الحجوزات بعوامل التصفية الحالية نفسها: أسبوع
+     * الأحد إلى السبت أعمدةً إن كان النطاق أسبوعاً كاملاً،
+     * وإلا مجمّعاً بالأيام للنطاق المخصص. متاحة لكل من يرى
+     * الحجوزات (المحاضر لحجوزاته فقط بفعل الرؤية)، والتصدير
+     * وحده مقيد بـ reports.export.
+     */
+    public function printSchedule(): void
+    {
+        $context = $this->bookingListContext(
+            $_GET, self::BOOKINGS_PRINT_LIMIT + 1);
+        if ($context['truncated']) {
+            flash('bookings_msg', t('bookings_print_too_many',
+                ['count' => self::BOOKINGS_PRINT_LIMIT]), 'alert alert-danger');
+            redirect(url('bookings/index', $this->bookingFilterQuery($context)));
+            return;
+        }
+        $days = [];
+        if ($context['is_week_range']) {
+            for ($i = 0; $i < 7; $i++) {
+                $day = $this->shiftDate($context['week_start'], $i);
+                $days[$day] = [];
+            }
+        }
+        foreach ($context['bookings'] as $booking) {
+            $days[substr((string)$booking->booking_date, 0, 10)][] = $booking;
+        }
+        ksort($days);
+        $this->view('bookings/print', [
+            'days' => $days,
+            'is_week_range' => $context['is_week_range'],
+            'from' => $context['from'],
+            'to' => $context['to'],
+            'filters_summary' => $this->bookingFilterSummary($context),
+            'count' => count($context['bookings']),
+            'generated_at' => date('Y-m-d H:i'),
+            'generated_by' => $this->currentUserName(),
+            'back_query' => $this->bookingFilterQuery($context),
+        ]);
+    }
+
+    public function index()
+    {
+        // انتهاء مهلة عرض أو تحرّر وقت دون حدث مباشر: الترقية
+        // والإشعار عند فتح الصفحة، قبل عرض طلبات الانتظار
+        $this->processWaitlistOffers();
+        // عوامل التصفية والجلب والرؤية من السياق المشترك نفسه
+        // الذي يستخدمه التصدير والطباعة، فلا تختلف المجموعات
+        $context = $this->bookingListContext($_GET, 2000);
+        $today = $context['today'];
+        $weekStart = $context['week_start'];
+        $weekEnd = $context['week_end'];
+        $upcomingEnd = $context['upcoming_end'];
+        $filters = $context['filters'];
+        $dateFrom = $filters['date_from'];
+        $dateTo = $filters['date_to'];
+        $isWeekRange = $context['is_week_range'];
+        $places = $context['places'];
+        $campuses = $context['campuses'];
+        $buildings = $context['buildings'];
+        $placeInfo = $context['place_info'];
+        $bookings = $context['bookings'];
 
         // مجموعة العدّ وخيارات الموظفين: الأسبوع المعروض والقادمة
         // 60 يوماً، بعد تطبيق الرؤية نفسها حتى لا تتسرب أسماء أو أعداد
@@ -2675,6 +3371,7 @@ class BookingsController extends Controller
             foreach ($this->bookingModel->listBookings([
                 'date_from' => $countFrom,
                 'date_to'   => $countTo,
+                'mine_user_id' => $this->isLecturer() ? $this->currentUserId() : 0,
             ], 2000) as $row) {
                 if (!isset($countRows[(int)$row->id]) && $this->bookingVisible($row)) {
                     $row->is_mine = $this->isMine($row);
@@ -2704,29 +3401,6 @@ class BookingsController extends Controller
         }
         foreach (array_merge($bookings, $countBookings) as $booking) {
             $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
-        }
-
-        // حالة المكان و«تحتاج إلى الانتباه» لا توجد كحالة مخزنة:
-        // تُشتق من بلاغات الصيانة المفتوحة وجاهزية المكان الظاهر.
-        if ($filters['condition'] !== '' || $filters['preset'] === 'attention') {
-            $bookings = array_values(array_filter($bookings, function ($booking) use ($filters, $placeInfo, $today) {
-                $info = $placeInfo[(string)$booking->place_type . ':' . (int)$booking->place_id] ?? null;
-                $openTickets = (int)($info['open_tickets'] ?? 0);
-                $readiness = $info === null ? null : (int)($info['readiness'] ?? 0);
-                $hasMaintenance = (int)$booking->maintenance_tickets > 0 || $openTickets > 0;
-                if ($filters['preset'] === 'attention'
-                    && (!in_array((string)$booking->status, Booking::HOLDING_STATUSES, true)
-                        || substr((string)$booking->booking_date, 0, 10) < $today
-                        || (int)$booking->maintenance_tickets <= 0)) {
-                    return false;
-                }
-                return match ($filters['condition']) {
-                    'maintenance' => $hasMaintenance,
-                    'incomplete' => $hasMaintenance || ($readiness !== null && $readiness < 100),
-                    'ready' => !$hasMaintenance && $readiness !== null && $readiness >= 100,
-                    default => true,
-                };
-            }));
         }
 
         $quickCounts = [
@@ -2954,6 +3628,8 @@ class BookingsController extends Controller
             'booking_prefill' => $bookingPrefill,
             'booking_form_open' => $bookingFormOpen,
             'approval_enabled' => $this->approvalRules()['enabled'],
+            'can_export_bookings' => $this->canExportBookingAnalytics(),
+            'place_usage' => $this->myPlaceUsage(),
         ]);
     }
 
