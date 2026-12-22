@@ -218,6 +218,44 @@ class Booking
         }
     }
 
+    /**
+     * صفوف خفيفة لتحليلات الاستخدام فقط: لا عناوين ولا أسماء ولا
+     * ملاحظات. نطاق الأماكن والعزل يطبقهما الكنترولر على الأماكن
+     * الظاهرة للمستخدم، والمحاضر يُصفّى هنا إلى حجوزاته فقط حتى
+     * لا تُجلب حجوزات غيره أصلاً.
+     */
+    public function listBookingsForAnalytics(array $filters = [], int $limit = 50000): array
+    {
+        $where = ['booking_date >= :date_from', 'booking_date <= :date_to'];
+        $params = [
+            ':date_from' => (string)($filters['date_from'] ?? date('Y-m-d')),
+            ':date_to' => (string)($filters['date_to'] ?? date('Y-m-d')),
+        ];
+        if (!empty($filters['place_type'])) {
+            $where[] = 'place_type = :place_type';
+            $params[':place_type'] = self::normalizePlaceType((string)$filters['place_type']);
+        }
+        if (!empty($filters['mine_user_id'])) {
+            $where[] = '(created_by = :mine OR booked_by_user_id = :mine)';
+            $params[':mine'] = (int)$filters['mine_user_id'];
+        }
+        $limit = max(1, min(50000, $limit));
+        try {
+            $this->db->query(
+                'SELECT id, place_type, place_id, booking_date, start_time, end_time, status, created_by, booked_by_user_id'
+                . ' FROM bookings WHERE ' . implode(' AND ', $where)
+                . ' ORDER BY booking_date ASC, start_time ASC, id ASC LIMIT ' . $limit
+            );
+            foreach ($params as $key => $value) {
+                $this->db->bind($key, $value);
+            }
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Booking::listBookingsForAnalytics] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function getById(int $id)
     {
         if ($id <= 0) {
