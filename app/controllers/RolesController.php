@@ -191,7 +191,7 @@ class RolesController extends Controller
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
-                'item_name'   => 'صلاحيات دور: ' . $role->name_ar,
+                'item_name'   => 'صلاحيات الدور: ' . $role->name_ar,
                 'note'        => 'تم تحديث جدول الصلاحيات (+' . count($added) . ' مضافة / -' . count($removed) . ' مسحوبة)',
                 'before_data' => [
                     '_rollback_type' => 'matrix',
@@ -260,7 +260,7 @@ class RolesController extends Controller
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
-                'item_name'   => 'رجوع لافتراضي دور: ' . $role->name_ar,
+                'item_name'   => 'استعادة الإعدادات الافتراضية للدور: ' . $role->name_ar,
                 'note'        => 'تمت إعادة الدور إلى صلاحياته الافتراضية (' . count($oldPerms) . ' ← ' . count($newPerms) . ' صلاحية)',
                 'before_data' => [
                     '_rollback_type' => 'matrix',
@@ -320,7 +320,7 @@ class RolesController extends Controller
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
-                'item_name'   => 'نطاق مواقع دور: ' . $role->name_ar,
+                'item_name'   => 'نطاق مواقع الدور: ' . $role->name_ar,
                 'note'        => 'تم تغيير نطاق المواقع إلى: ' . ($modeNames[$newMode] ?? $newMode),
                 'before_data' => [
                     '_rollback_type' => 'scope',
@@ -481,7 +481,7 @@ class RolesController extends Controller
                     'module'      => 'roles',
                     'action_type' => 'update',
                     'item_id'     => $logId,
-                    'item_name'   => 'تراجع عن صلاحيات: ' . $slug,
+                    'item_name'   => 'استعادة صلاحيات: ' . $slug,
                     'note'        => "تمت استعادة جدول الصلاحيات السابق من السجل #{$logId}",
                 ]);
             }
@@ -710,7 +710,7 @@ class RolesController extends Controller
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$target->id,
-                'item_name'   => 'معاينة بصلاحيات: ' . $target->name,
+                'item_name'   => 'معاينة بصلاحيات الموظف: ' . $target->name,
                 'user_id'     => $realUserId,
                 'user_name'   => $realName,
                 'note'        => "بدأت معاينة النظام بصلاحيات الموظف ({$target->name}) بدور ({$targetNorm})",

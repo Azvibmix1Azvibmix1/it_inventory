@@ -297,7 +297,7 @@ class StocktakeController extends Controller
                     'item_name'     => 'جلسة جرد: ' . ($session->title ?? "#{$sessionId}"),
                     'location_id'   => !empty($session->location_id) ? (int)$session->location_id : null,
                     'location_name' => $session->location_name ?? 'كل المواقع',
-                    'note'          => "تم اعتماد الجرد وإغلاقه — تم جرد ({$scannedCnt}) جهاز، والمتبقي/المفقود ({$missingCnt})",
+                    'note'          => "اعتُمد الجرد وأُغلق — جُرد ({$scannedCnt}) جهاز، والمتبقي/المفقود ({$missingCnt})",
                 ]);
             }
 

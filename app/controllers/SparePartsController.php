@@ -1431,7 +1431,7 @@ class SparePartsController extends Controller
           'qty_before'    => (int)$result['before'],
           'qty_change'    => $delta,
           'qty_after'     => (int)$result['after'],
-          'note'          => $note !== '' ? $note : ($delta > 0 ? 'توريد كمية للمخزون' : 'صرف كمية من المخزون'),
+          'note'          => $note !== '' ? $note : ($delta > 0 ? 'توريد كمية إلى المخزون' : 'صرف كمية من المخزون'),
         ]);
       }
 
@@ -1867,7 +1867,7 @@ class SparePartsController extends Controller
         'item_name' => 'جرد مخزون قطع الغيار #' . $sessionId,
         'location_id' => $locationFilter > 0 ? $locationFilter : null,
         'location_name' => $locationFilter > 0 ? $this->resolveLocationName($locationFilter) : null,
-        'note' => 'بدأ جرد يشمل (' . count($scoped) . ') قطعة'
+        'note' => 'بدء جرد يشمل (' . count($scoped) . ') قطعة'
           . ($note !== '' ? ' — ' . $note : ''),
       ]);
     }

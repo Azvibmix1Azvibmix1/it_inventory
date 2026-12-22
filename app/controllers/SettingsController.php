@@ -105,7 +105,7 @@ class SettingsController extends Controller
         if ($this->settingModel->setMany($payload)) {
             // 2) تسجيل الفروقات بنظام (قبل / بعد) في سجل التدقيق
             if (class_exists('ActionLog')) {
-                $boolMap = ['1' => 'مفعّل', '0' => 'مطفأ'];
+                $boolMap = ['1' => 'مفعّل', '0' => 'معطّل'];
                 ActionLog::recordDiff(
                     [
                         'module'      => 'settings',
@@ -340,7 +340,7 @@ class SettingsController extends Controller
                     'action_type' => 'update',
                     'item_id'     => 0,
                     'item_name'   => 'إعدادات النسخ الاحتياطي',
-                    'note'        => 'التلقائي: ' . ($payload['backup_auto'] === '1' ? 'مفعّل' : 'مطفأ')
+                    'note'        => 'التلقائي: ' . ($payload['backup_auto'] === '1' ? 'مفعّل' : 'معطّل')
                         . '، عدد النسخ المحفوظة: ' . $payload['backup_keep'],
                 ]);
             }
@@ -663,7 +663,7 @@ class SettingsController extends Controller
             // بدء احتساب الخمول من لحظة التفعيل حتى لا يُطرد المستخدم فوراً
             $_SESSION['last_activity'] = time();
             if (class_exists('ActionLog')) {
-                $boolMap = ['1' => 'مفعّل', '0' => 'مطفأ'];
+                $boolMap = ['1' => 'مفعّل', '0' => 'معطّل'];
                 ActionLog::recordDiff(
                     [
                         'module'      => 'settings',

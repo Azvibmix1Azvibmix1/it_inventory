@@ -136,7 +136,7 @@ class SearchController extends Controller
         if ($canCheck('users.view')) {
             $users = $this->searchUsers($q);
             if (!empty($users)) {
-                $groups[] = ['title' => 'الموظفين', 'icon' => 'bi-people', 'items' => $users];
+                $groups[] = ['title' => 'الموظفون', 'icon' => 'bi-people', 'items' => $users];
             }
         }
 
