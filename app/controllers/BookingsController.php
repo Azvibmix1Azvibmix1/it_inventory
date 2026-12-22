@@ -242,7 +242,9 @@ class BookingsController extends Controller
      * سجل تعديلات حجز واحد بصيغة JSON لنافذة العرض.
      * الرؤية نفس رؤية الحجز في القائمة: صلاحية عرض النوع ونطاق
      * المواقع، والمحاضر لحجوزاته فقط. الاستجابة لا تحمل الملاحظات
-     * أو الغرض في أي حدث، قديماً كان أو جديداً.
+     * أو الغرض في أي حدث، قديماً كان أو جديداً. سبب القرار واسم
+     * صاحب القرار ونصوص السجل القديمة للحقول الخاصة المستحقين
+     * فقط (canSeeBookingPrivate) كما في البطاقة والتصدير.
      */
     public function history(): void
     {
@@ -254,6 +256,7 @@ class BookingsController extends Controller
                 'message' => t('bookings_not_found'),
             ], 403);
         }
+        $entitled = $this->canSeeBookingPrivate($booking);
         $this->bookingModel->backfillHistory(
             $booking, $this->userNameById((int)($booking->created_by ?? 0)));
         $events = [];
@@ -265,8 +268,13 @@ class BookingsController extends Controller
             if ($actor === '') {
                 $actor = $this->userNameById((int)($row->actor_user_id ?? 0));
             }
+            if (!$entitled
+                && in_array($eventType, ['approved', 'rejected'], true)) {
+                $actor = '';
+            }
             $when = strtotime((string)($row->created_at ?? ''));
-            $legacyNote = trim((string)($row->legacy_note ?? ''));
+            $legacyNote = $entitled
+                ? trim((string)($row->legacy_note ?? '')) : '';
             $events[] = [
                 'event_type' => $eventType,
                 'label' => t('bookings_history_event_' . $eventType),
@@ -559,9 +567,28 @@ class BookingsController extends Controller
     }
 
     /**
+     * مسؤول قرار يعدّل حجز غيره المعلّق دون أن يكون صاحبه أو
+     * المدير/المشرف (canManage): تعديله لا يعتمد ولا يلغي،
+     * فالاعتماد والرفض من مسار القرار وحده وبسببه الإلزامي.
+     */
+    private function isApproverOnlyEditor($booking): bool
+    {
+        return $booking && $this->canApproveBooking($booking)
+            && !$this->canManage($booking);
+    }
+
+    /**
      * تطبيق قواعد الموافقة على بيانات قبل الحفظ. الحالة المرسلة من
-     * النموذج لا تعتمد حجزاً أبداً: الإلغاء وحده يُحترم، والبقية
-     * يقررها الخادم. الحجز المعلّق يحجز وقته مؤقتاً.
+     * النموذج لا تعتمد حجزاً أبداً، والبقية يقررها الخادم:
+     * - المعلّق يبقى معلّقاً عند أي تعديل (صاحبه أو مسؤول القرار
+     *   أو المدير)، فلا اعتماد ذاتياً ولا اعتماداً ضمنياً بالتعديل؛
+     *   الاستثناء المشرف العام صاحب الحجز، إذ يجوز له القرار أصلاً.
+     * - المؤكد يبقى مؤكداً عند تعديل غير جوهري (عنوان/غرض/ملاحظات)
+     *   ولو طابق قاعدة موافقة، فلا ينزل معلّقاً بلا تغيير حقيقي.
+     * - التعديل الجوهري وحده يعيد تقييم القواعد، وختم قرار سابق
+     *   لا يبقى ملتصقاً بموعد جديد لا يطابق قاعدة.
+     * - الإلغاء من النموذج لصاحب الحجز والمدير/المشرف كما كان،
+     *   ومسؤول القرار وحده لا يلغي حجز غيره المعلّق من التعديل.
      */
     private function applyApprovalStatus(
         array $data,
@@ -574,23 +601,21 @@ class BookingsController extends Controller
         $data['approval_by_name'] = trim((string)($existing->approval_by_name ?? ''));
         $data['approval_at'] = trim((string)($existing->approval_at ?? ''));
         $data['approval_requested_at'] = trim((string)($existing->approval_requested_at ?? ''));
-        if ($requested === 'cancelled') {
+        $existingStatus = (string)($existing->status ?? '');
+        if ($requested === 'cancelled'
+            && !($existing && $existingStatus === 'pending'
+                && $this->isApproverOnlyEditor($existing))) {
             $data['status'] = 'cancelled';
             return $data;
         }
-        $existingStatus = (string)($existing->status ?? '');
-        $selfPending = $existing && $existingStatus === 'pending'
-            && $this->isMine($existing) && !$this->isSuperAdminUser();
-        $required = $this->approvalRequired(
-            $data, substr((string)$data['booking_date'], 0, 10));
-        if ($required || $selfPending) {
+        if ($existing && $existingStatus === 'pending'
+            && !($this->isMine($existing) && $this->isSuperAdminUser())) {
             $data['status'] = 'pending';
-            if ($existingStatus !== 'pending' || $materialChange
-                || $data['approval_requested_at'] === '') {
+            if ($materialChange || $data['approval_requested_at'] === '') {
                 $data['approval_requested_at'] = date('Y-m-d H:i:s');
             }
-            // قرار سابق لا يبقى ملتصقاً بطلب جديد بعد تعديل جوهري
-            if ($existingStatus !== 'pending' || $materialChange) {
+            // قرار سابق لا يبقى ملتصقاً بطلب تغيّر جوهرياً
+            if ($materialChange) {
                 $data['approval_reason'] = '';
                 $data['approval_by'] = 0;
                 $data['approval_by_name'] = '';
@@ -598,19 +623,38 @@ class BookingsController extends Controller
             }
             return $data;
         }
+        if ($existing && $existingStatus === 'confirmed' && !$materialChange) {
+            $data['status'] = 'confirmed';
+            return $data;
+        }
+        $required = $this->approvalRequired(
+            $data, substr((string)$data['booking_date'], 0, 10));
+        if ($required) {
+            $data['status'] = 'pending';
+            $data['approval_requested_at'] = date('Y-m-d H:i:s');
+            $data['approval_reason'] = '';
+            $data['approval_by'] = 0;
+            $data['approval_by_name'] = '';
+            $data['approval_at'] = '';
+            return $data;
+        }
         $data['status'] = 'confirmed';
-        if ($existing && in_array($existingStatus, ['pending', 'rejected'], true)
-            && $this->currentCanApproveType((string)$data['place_type'])
-            && !$selfPending) {
-            // مسؤول القرار حفظه مؤكداً: يُختم قراره وسببه السابق إن وجد
+        if ($existing
+            && (($existingStatus === 'rejected'
+                    && $this->currentCanApproveType((string)$data['place_type'])
+                    && !$this->isMine($existing))
+                || ($existingStatus === 'pending' && $this->isMine($existing)
+                    && $this->isSuperAdminUser()))) {
+            // مسؤول القرار أعاد تأكيد مرفوض بتعديله، أو المشرف العام
+            // أكّد حجزه المعلّق (يجوز له القرار أصلاً): يُختم قراره
+            // ويُمسح سبب سابق حتى لا يلتصق بالمؤكد
             $data['approval_by'] = $this->currentUserId();
             $data['approval_by_name'] = $this->currentUserName();
             $data['approval_at'] = date('Y-m-d H:i:s');
-            if ($existingStatus === 'rejected') {
-                $data['approval_reason'] = '';
-            }
-        } elseif ($existingStatus === 'pending') {
-            // خرج من قواعد الموافقة بتعديل صاحبه: لا قرار سابق يُنسب لأحد
+            $data['approval_reason'] = '';
+        } elseif ($existing && ($materialChange
+            || in_array($existingStatus, ['pending', 'rejected', 'cancelled'], true))) {
+            // تأكيد بلا قرار: ختم وسبب سابقان لا يُنسبان للموعد الجديد
             $data['approval_reason'] = '';
             $data['approval_by'] = 0;
             $data['approval_by_name'] = '';
@@ -633,7 +677,15 @@ class BookingsController extends Controller
             || (int)($before->booked_by_user_id ?? 0)
                 !== (int)($data['booked_by_user_id'] ?? 0)
             || (int)($before->beneficiary_id ?? 0)
-                !== (int)($data['beneficiary_id'] ?? 0);
+                !== (int)($data['beneficiary_id'] ?? 0)
+            // الاسم الحرّ هو هوية المحجوز له عند غياب موظف/مستفيد؛
+            // اسم الموظف/المستفيد مشتق من سجلّه فلا يُقارن وحده
+            || ((int)($before->booked_by_user_id ?? 0) === 0
+                && (int)($before->beneficiary_id ?? 0) === 0
+                && (int)($data['booked_by_user_id'] ?? 0) === 0
+                && (int)($data['beneficiary_id'] ?? 0) === 0
+                && trim((string)($before->booked_by_name ?? ''))
+                    !== trim((string)($data['booked_by_name'] ?? '')));
     }
 
     /** قرار الموافقة: مسؤول القسم/المدير المرئي له الحجز، بلا اعتماد ذاتي إلا للمشرف العام. */
@@ -1429,9 +1481,11 @@ class BookingsController extends Controller
      * حجوزات السلسلة من هذا الحجز فصاعداً بعد التحقق أن كلها مرئية
      * وقابلة للإدارة من المستخدم الحالي. يرجع null إذا تعذّر أي منها
      * (عزل الأقسام وصلاحيات المحاضر تبقى كما هي لكل حجز)، ومصفوفة
-     * فيها الحجز وحده إذا لم يكن ضمن سلسلة.
+     * فيها الحجز وحده إذا لم يكن ضمن سلسلة. $allowApprover لمسارات
+     * التعديل وحدها: مسؤول قرار كل حجوزاتها المعلّقة يعدّل السلسلة
+     * كما يعدّل المفرد وتبقى معلّقة؛ الإلغاء يبقى للإدارة وحدها.
      */
-    private function seriesOccurrences($booking): ?array
+    private function seriesOccurrences($booking, bool $allowApprover = false): ?array
     {
         $group = trim((string)($booking->recurrence_group ?? ''));
         if ($group === '') {
@@ -1453,7 +1507,9 @@ class BookingsController extends Controller
                 <=> [(string)$b->booking_date, (string)$b->start_time, (int)$b->id]);
         }
         foreach ($rows as $row) {
-            if (!$this->bookingVisible($row) || !$this->canManage($row)) {
+            if (!$this->bookingVisible($row)
+                || !($this->canManage($row)
+                    || ($allowApprover && $this->canApproveBooking($row)))) {
                 return null;
             }
         }
@@ -1691,12 +1747,13 @@ class BookingsController extends Controller
             // وإلا صار تخمين الأرقام طريقة لاستخراج أسمائهم (مسؤول
             // المعامل مثلاً). الرفض قبل البحث، وبنفس رسالة الخطأ
             // العامة، فما يبين هل الرقم موجود أصلاً أو لا.
-            // استثناء واحد: تعديل حجز قائم أقدر أديره ومربوط بنفس
-            // المستفيد — يبقى الاسم المحفوظ بالحجز مثل ما هو،
-            // بدون إعادة حلّه من جدول المستفيدين.
+            // استثناء واحد: تعديل حجز قائم أقدر أديره أو أقرر موافقته
+            // ومربوط بنفس المستفيد — يبقى الاسم المحفوظ بالحجز مثل
+            // ما هو، بدون إعادة حلّه من جدول المستفيدين.
             $sameExistingBeneficiary = $existingBooking
                 && (int)($existingBooking->beneficiary_id ?? 0) === $beneficiaryId
-                && $this->canManage($existingBooking);
+                && ($this->canManage($existingBooking)
+                    || $this->canApproveBooking($existingBooking));
             if (!$this->canViewBeneficiaries()) {
                 if (!$sameExistingBeneficiary) {
                     return [null, 'bookings_err_booked_for'];
@@ -1834,7 +1891,8 @@ class BookingsController extends Controller
         if ($excludeId > 0) {
             $candidate = $this->bookingModel->getById($excludeId);
             if (!$candidate || !$this->bookingVisible($candidate)
-                || !$this->canManage($candidate)) {
+                || !($this->canManage($candidate)
+                    || $this->canApproveBooking($candidate))) {
                 $this->availabilityJson([
                     'ok' => false,
                     'message' => t('bookings_not_found'),
@@ -1864,7 +1922,7 @@ class BookingsController extends Controller
 
         $excludeIds = $excludeId > 0 ? [$excludeId] : [];
         if ($editing && $excludeSeries) {
-            $series = $this->seriesOccurrences($editing);
+            $series = $this->seriesOccurrences($editing, true);
             if ($series === null) {
                 $this->availabilityJson([
                     'ok' => false,
@@ -2537,10 +2595,11 @@ class BookingsController extends Controller
     private const BOOKINGS_PRINT_LIMIT = 2000;
 
     /**
-     * استحقاق الحقول الخاصة (الغرض والملاحظات وسبب قرار الموافقة)
-     * في النسخ والتقويم والتصدير والطباعة. أضيق من رؤية البطاقة:
-     * صاحب الحجز (منشئه أو المحجوز له)، أو المدير/المشرف، أو
-     * طاقم القسم بصلاحية تعديل نوع المكان. المحاضر لحجوزاته فقط.
+     * استحقاق الحقول الخاصة (الغرض والملاحظات وسبب قرار الموافقة
+     * واسم صاحب القرار) في البطاقة وسجل الحجز والنسخ والتقويم
+     * والتصدير والطباعة: صاحب الحجز (منشئه أو المحجوز له)، أو
+     * المدير/المشرف، أو طاقم القسم بصلاحية تعديل نوع المكان.
+     * المحاضر لحجوزاته فقط.
      */
     private function canSeeBookingPrivate($booking): bool
     {
@@ -2586,8 +2645,8 @@ class BookingsController extends Controller
     }
 
     /**
-     * وصف حالة الموافقة للتصدير والتقويم. سبب القرار لا يظهر إلا
-     * لمن يستحق الحقول الخاصة، واسم صاحب القرار يظهر كما في البطاقة.
+     * وصف حالة الموافقة للتصدير والتقويم. سبب القرار واسم صاحبه
+     * لا يظهران إلا لمن يستحق الحقول الخاصة، كما في البطاقة.
      */
     private function bookingApprovalLabel($booking, bool $entitled): string
     {
@@ -2597,6 +2656,11 @@ class BookingsController extends Controller
         }
         if ($status === 'cancelled') {
             return t('bookings_approval_none');
+        }
+        if (!$entitled) {
+            return $status === 'rejected'
+                ? t('bookings_status_rejected')
+                : t('bookings_status_confirmed');
         }
         $by = trim((string)($booking->approval_by_name ?? ''));
         if ($by === '') {
@@ -2928,6 +2992,18 @@ class BookingsController extends Controller
     }
 
     /**
+     * بداية نطاق قائمة «بانتظار الموافقة»: ماضٍ قريب (سنة) حتى لا
+     * يختفي معلّق مضى يومه وبقي جرسه، وبلا نهاية حتى لا يختفي
+     * معلّق بعد 60 يوماً. الجلب مرتب بالتاريخ ومحدود بحد القائمة
+     * وفهرس (booking_date, status) يخدمه، والعدّاد من الاستعلام
+     * نفسه فيطابق القائمة.
+     */
+    private function pendingListFrom(string $today): string
+    {
+        return date('Y-m-d', strtotime('-366 days', strtotime($today)));
+    }
+
+    /**
      * سياق قائمة الحجوزات المشترك بين الصفحة والتصدير والطباعة:
      * قراءة عوامل التصفية نفسها (سريعة ومتقدمة وأسبوع وقائمة
      * ونطاق مخصص)، والجلب، ورؤية الحجز، وشارات الصيانة،
@@ -3003,11 +3079,16 @@ class BookingsController extends Controller
             $filters['place'] = '';
         }
 
-        // نطاق الجلب: نطاق مخصص، أو حجوزاتي/الانتباه القادمة، أو الأسبوع
+        // نطاق الجلب: نطاق مخصص، أو بانتظار الموافقة (ماضٍ قريب
+        // ومستقبل بلا قصّ، ونهايته تُحسب من النتائج للعرض)، أو
+        // حجوزاتي/الانتباه القادمة، أو الأسبوع
         if ($dateFrom !== '') {
             $from = $dateFrom;
             $to = $dateTo;
-        } elseif ($filters['mine'] || $filters['preset'] === 'attention' || $filters['quick'] === 'pending') {
+        } elseif ($filters['quick'] === 'pending') {
+            $from = $this->pendingListFrom($today);
+            $to = '';
+        } elseif ($filters['mine'] || $filters['preset'] === 'attention') {
             $from = $today;
             $to = $upcomingEnd;
         } else {
@@ -3102,6 +3183,18 @@ class BookingsController extends Controller
                     default => true,
                 };
             }));
+        }
+
+        if ($to === '') {
+            // نهاية نطاق المعلّق للعرض والتصدير والطباعة: آخر تاريخ
+            // في النتائج، أو اليوم عند خلوّها
+            $to = $today;
+            foreach ($bookings as $booking) {
+                $date = substr((string)$booking->booking_date, 0, 10);
+                if ($date > $to) {
+                    $to = $date;
+                }
+            }
         }
 
         return [
@@ -3421,9 +3514,6 @@ class BookingsController extends Controller
                 && (int)$booking->maintenance_tickets > 0) {
                 $quickCounts['attention']++;
             }
-            if ($upcoming && (string)$booking->status === 'pending') {
-                $quickCounts['pending']++;
-            }
             if ($inWeek && (string)$booking->place_type === 'lab') {
                 $quickCounts['labs']++;
             }
@@ -3432,6 +3522,17 @@ class BookingsController extends Controller
             }
             if ($inWeek && (string)$booking->status === 'cancelled') {
                 $quickCounts['cancelled']++;
+            }
+        }
+        // عدّاد «بانتظار الموافقة» من استعلام قائمته نفسه (ماضٍ
+        // قريب ومستقبل بلا قصّ، وبحد الجلب نفسه) فيطابق ما تعرضه
+        foreach ($this->bookingModel->listBookings([
+            'date_from' => $this->pendingListFrom($today),
+            'status'    => 'pending',
+            'mine_user_id' => $this->isLecturer() ? $this->currentUserId() : 0,
+        ], 2000) as $row) {
+            if ($this->bookingVisible($row)) {
+                $quickCounts['pending']++;
             }
         }
 
@@ -3561,7 +3662,7 @@ class BookingsController extends Controller
         // تعذّرت إدارة أي حجز تالٍ، والعدد الكامل إذا كانت كلها قابلة
         $editingSeriesCount = 0;
         if ($editing) {
-            $series = $this->seriesOccurrences($editing);
+            $series = $this->seriesOccurrences($editing, true);
             $editingSeriesCount = $series === null ? 1 : max(1, count($series));
         }
 
@@ -3620,6 +3721,8 @@ class BookingsController extends Controller
             'can_create_office'    => $this->canCreateType('office'),
             'booked_for'      => $this->bookedForOptions(),
             'editing'         => $editing,
+            'editing_approver_only' => $editing
+                && $this->isApproverOnlyEditor($editing),
             'editing_series_count' => $editingSeriesCount,
             'current_user_name' => $this->currentUserName(),
             'maintenance_attention' => $attention,
@@ -3748,13 +3851,25 @@ class BookingsController extends Controller
             redirect(url('bookings/index'));
             return;
         }
+        // مسؤول القرار وحده لا يلغي حجز غيره المعلّق من نموذج
+        // التعديل متجاوزاً سبب الرفض الإلزامي: الرفض من مسار
+        // القرار، والإلغاء لصاحب الحجز والمدير/المشرف كما كان
+        if ($this->isApproverOnlyEditor($booking)
+            && Booking::normalizeStatus((string)($_POST['status'] ?? ''))
+                === 'cancelled') {
+            $this->rememberBookingInput();
+            flash('bookings_msg', t('bookings_msg_approver_cancel_denied'),
+                'alert alert-danger');
+            redirect(url('bookings/index', ['edit' => $id]));
+            return;
+        }
         // edit_scope=series: هذا الحجز وحجوزات سلسلته التالية، بشرط
-        // أن تكون كلها مرئية وقابلة للإدارة؛ وبدون مجموعة تكرار
-        // يبقى التعديل على الحجز وحده كما كان
+        // أن تكون كلها مرئية وقابلة للإدارة أو لقرار الموافقة؛
+        // وبدون مجموعة تكرار يبقى التعديل على الحجز وحده كما كان
         $series = null;
         if ((($_POST['edit_scope'] ?? '') === 'series')
             && trim((string)($booking->recurrence_group ?? '')) !== '') {
-            $series = $this->seriesOccurrences($booking);
+            $series = $this->seriesOccurrences($booking, true);
             if ($series === null) {
                 $this->rememberBookingInput();
                 flash('bookings_msg', t('bookings_series_scope_denied'),
@@ -3842,7 +3957,7 @@ class BookingsController extends Controller
                 fn($row) => ($row['status'] ?? '') === 'pending'));
             flash('bookings_msg',
                 ($pendingSeries > 0
-                    ? t('bookings_msg_series_pending', [
+                    ? t('bookings_msg_series_updated_pending', [
                         'count' => count($seriesIds), 'pending' => $pendingSeries])
                     : t('bookings_updated_series', ['count' => count($seriesIds)]))
                 . ($healthWarning !== '' ? ' ' . $healthWarning . ' ' . t('bookings_warn_allowed') : ''),
@@ -4214,10 +4329,11 @@ class BookingsController extends Controller
         if ($freed !== []) {
             $this->processWaitlistOffers($freed);
         }
+        // سبب القرار لا يُكتب في سجل الإجراءات العام: يبقى في
+        // الحجز وسجلّه المحجوبين ببوابة الحقول الخاصة
         $this->log('update', $id, $this->bookingTitle($booking),
             t($approve ? 'bookings_history_event_approved'
                 : 'bookings_history_event_rejected')
-            . ($reason !== '' ? ' — ' . $reason : '')
             . (count($changedIds) > 1 ? ' × ' . count($changedIds) : ''));
         flash('bookings_msg', count($changedIds) > 1
             ? t($approve ? 'bookings_msg_approved_count'

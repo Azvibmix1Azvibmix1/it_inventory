@@ -2731,6 +2731,12 @@ class BookingMaintenance
         $link = function_exists('absoluteUrl')
             ? absoluteUrl('bookings/index', ['mine' => 1])
             : (function_exists('url') ? url('bookings/index', ['mine' => 1]) : '');
+        // طلب الموافقة لمسؤول القرار لا لصاحب الحجز: رابطه مثل
+        // الجرس (quick=pending فقط) حتى لا تقوده mine=1 لقائمة فارغة
+        $approvalLink = function_exists('absoluteUrl')
+            ? absoluteUrl('bookings/index', ['quick' => 'pending'])
+            : (function_exists('url')
+                ? url('bookings/index', ['quick' => 'pending']) : '');
         foreach ($groups as $group) {
             $kind = $group['kind'];
             $contact = $group['contact'];
@@ -2785,8 +2791,11 @@ class BookingMaintenance
             $html = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;'>"
                 . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
                 . '<ul>' . $lines . '</ul>'
-                . ($link !== '' ? "<p><a href='" . htmlspecialchars(
-                        $link . ($kind === 'waitlist_available' ? '#booking-waitlist' : ($kind === 'approval_requested' ? '&quick=pending' : '')),
+                . (($kind === 'approval_requested' ? $approvalLink : $link) !== ''
+                    ? "<p><a href='" . htmlspecialchars(
+                        $kind === 'approval_requested'
+                            ? $approvalLink
+                            : $link . ($kind === 'waitlist_available' ? '#booking-waitlist' : ''),
                         ENT_QUOTES, 'UTF-8')
                     . "'>" . ($kind === 'waitlist_available'
                         ? 'تأكيد الحجز من قائمة الانتظار'
