@@ -8,10 +8,11 @@ foreach (['Booking', 'Classroom', 'Lab', 'ActionLog', 'User', 'Beneficiary', 'Bo
 }
 
 /**
- * حجز المعامل والقاعات والمكاتب بالساعة (المستودعات ما تنحجز).
+ * حجز المعامل والقاعات بالساعة (المستودعات والمكاتب ما تنحجز).
  * العرض بصلاحية عرض النوع، والإنشاء/الإدارة بصلاحية تعديل النوع نفسه:
- * مسؤول المعامل يشوف ويحجز المعامل بس، ومسؤول القاعات القاعات بس،
- * ومسؤول المستودعات والمكاتب المكاتب بس.
+ * مسؤول المعامل يشوف ويحجز المعامل بس، ومسؤول القاعات القاعات بس.
+ * حجوزات مكاتب قديمة تبقى ظاهرة لأصحابها/المختصين للإلغاء والسجل،
+ * وتعديلها لا يُحفظ إلا بنقلها إلى معمل أو قاعة.
  * المحاضر/الدكتور استثناء: يحجز بعرض النوع، ويشوف ويدير حجوزاته بس.
  * نطاق المواقع نفس نطاق صفحتي المعامل والقاعات.
  */
@@ -23,12 +24,15 @@ class BookingsController extends Controller
     private $allowedLocsCache;
     private bool $allowedLocsLoaded = false;
     private ?array $placesCache = null;
+    private array $legacyOfficePlacesCache = [];
 
     public function __construct()
     {
         if (function_exists('requireLogin')) {
             requireLogin();
         }
+        // عرض المكاتب وحده يكفي لدخول مباشر لرؤية/إلغاء حجز مكتب قديم،
+        // لكنه لا يفتح أي إنشاء أو منتقي مكاتب
         if (!$this->canViewType('lab') && !$this->canViewType('classroom')
             && !$this->canViewType('office')) {
             flash('access_denied', t('bookings_no_permission'), 'alert alert-danger');
@@ -333,11 +337,12 @@ class BookingsController extends Controller
         return function_exists('isLecturer') && isLecturer();
     }
 
-    /** إنشاء حجز: تعديل النوع، أو محاضر عنده عرض النوع (لنفسه بس) */
+    /** إنشاء حجز: معمل/قاعة فقط، بتعديل النوع أو محاضر عنده عرضه (لنفسه بس) */
     private function canCreateType(string $placeType): bool
     {
-        return $this->canEditType($placeType)
-            || ($this->isLecturer() && $this->canViewType($placeType));
+        return Booking::isBookableType($placeType)
+            && ($this->canEditType($placeType)
+                || ($this->isLecturer() && $this->canViewType($placeType)));
     }
 
     private function isManagerOrSuper(): bool
@@ -445,7 +450,7 @@ class BookingsController extends Controller
         $types = [];
         foreach (explode(',', $get('booking_approval_place_types', '')) as $type) {
             $type = mb_strtolower(trim($type));
-            if (in_array($type, Booking::PLACE_TYPES, true)) {
+            if (in_array($type, Booking::BOOKABLE_TYPES, true)) {
                 $types[$type] = $type;
             }
         }
@@ -710,7 +715,9 @@ class BookingsController extends Controller
     private function approvalRecipientIds($booking): array
     {
         $type = (string)$booking->place_type;
-        $place = $this->visiblePlace($type, (int)$booking->place_id);
+        $place = $type === 'office'
+            ? $this->legacyOfficePlace((int)$booking->place_id)
+            : $this->visiblePlace($type, (int)$booking->place_id);
         $locationId = (int)($place['location_id'] ?? 0);
         $ids = [];
         try {
@@ -823,8 +830,9 @@ class BookingsController extends Controller
     }
 
     /**
-     * الأماكن اللي يقدر المستخدم يشوفها، مجمعة بالمقر:
-     * ['lab' => [campus => [place,...]], 'classroom' => [...], 'office' => [...]]
+     * الأماكن القابلة للحجز اللي يقدر المستخدم يشوفها، مجمعة بالمقر:
+     * ['lab' => [campus => [place,...]], 'classroom' => [...]]
+     * المكاتب ليست هنا أبداً: لا منتقي ولا فلتر ولا بدائل ولا تحليلات.
      * كل place: type/id/name/campus/building
      */
     private function visiblePlaces(): array
@@ -832,7 +840,7 @@ class BookingsController extends Controller
         if ($this->placesCache !== null) {
             return $this->placesCache;
         }
-        $places = ['lab' => [], 'classroom' => [], 'office' => []];
+        $places = ['lab' => [], 'classroom' => []];
         try {
             if ($this->canViewType('lab')) {
                 $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
@@ -874,26 +882,6 @@ class BookingsController extends Controller
             }
         } catch (Throwable $e) {
             error_log('[BookingsController::visiblePlaces classrooms] ' . $e->getMessage());
-        }
-        try {
-            // المكاتب بس تنحجز من وحدة المستودعات والمكاتب، المستودعات لا
-            if ($this->canViewType('office')) {
-                foreach ($this->roomModel->getAll('', '', $this->classroomAllowedLocs(),
-                    ['office']) as $office) {
-                    $campus = trim((string)($office->campus ?? ''));
-                    $places['office'][$campus][] = [
-                        'type' => 'office', 'id' => (int)$office->id,
-                        'name' => (string)$office->name, 'campus' => $campus,
-                        'building' => trim((string)($office->building ?? '')),
-                        'location_id' => (int)($office->location_id ?? 0),
-                        'capacity' => (int)($office->capacity ?? 0),
-                        'readiness' => class_exists('Classroom') ? Classroom::roomReadiness($office) : 0,
-                        'equipment' => [], 'open_tickets' => 0,
-                    ];
-                }
-            }
-        } catch (Throwable $e) {
-            error_log('[BookingsController::visiblePlaces offices] ' . $e->getMessage());
         }
         $this->enrichPlaces($places);
         return $this->placesCache = $places;
@@ -1054,16 +1042,27 @@ class BookingsController extends Controller
     private function candidatePlacesFor($booking): array
     {
         $type = (string)$booking->place_type;
-        $origin = $this->visiblePlace($type, (int)$booking->place_id);
+        // بدائل حجز مكتب قديم معامل وقاعات فقط، ولا بديل مكتب أبداً
+        $candidateTypes = $type === 'office'
+            ? Booking::BOOKABLE_TYPES : [$type];
+        $origin = $type === 'office'
+            ? $this->legacyOfficePlace((int)$booking->place_id)
+            : $this->visiblePlace($type, (int)$booking->place_id);
         $candidates = [];
-        foreach ($this->visiblePlaces()[$type] ?? [] as $campusPlaces) {
-            foreach ($campusPlaces as $place) {
-                if ((int)$place['id'] === (int)$booking->place_id
-                    || (int)($place['open_tickets'] ?? 0) > 0) {
-                    continue;
+        foreach ($candidateTypes as $candidateType) {
+            if (!$this->canCreateType($candidateType)) {
+                continue;
+            }
+            foreach ($this->visiblePlaces()[$candidateType] ?? [] as $campusPlaces) {
+                foreach ($campusPlaces as $place) {
+                    if (($candidateType === $type
+                            && (int)$place['id'] === (int)$booking->place_id)
+                        || (int)($place['open_tickets'] ?? 0) > 0) {
+                        continue;
+                    }
+                    $place['score'] = $this->alternativeScore($booking, $origin, $place);
+                    $candidates[] = $place;
                 }
-                $place['score'] = $this->alternativeScore($booking, $origin, $place);
-                $candidates[] = $place;
             }
         }
         usort($candidates, fn($a, $b) => ($b['score'] <=> $a['score'])
@@ -1082,7 +1081,7 @@ class BookingsController extends Controller
         );
         return array_values(array_filter(
             $candidates,
-            fn($place) => !isset($busy[(string)$booking->place_type . ':' . (int)$place['id']])
+            fn($place) => !isset($busy[(string)$place['type'] . ':' . (int)$place['id']])
         ));
     }
 
@@ -1133,18 +1132,21 @@ class BookingsController extends Controller
             date('Y-m-d', strtotime('+1 day', strtotime((string)$booking->booking_date))),
         ];
         $busyByPlaceDate = [];
+        $candidateTypes = array_values(array_unique(array_map(
+            fn($place) => (string)$place['type'], $candidates)));
         foreach ($this->bookingModel->confirmedOnDates($dates) as $row) {
-            if ((string)$row->place_type !== (string)$booking->place_type) {
+            if (!in_array((string)$row->place_type, $candidateTypes, true)) {
                 continue;
             }
-            $busyByPlaceDate[(int)$row->place_id . '|' . (string)$row->booking_date][] = [
+            $busyByPlaceDate[(string)$row->place_type . ':' . (int)$row->place_id
+                . '|' . (string)$row->booking_date][] = [
                 substr((string)$row->start_time, 0, 5),
                 substr((string)$row->end_time, 0, 5),
             ];
         }
         $shown = [];
         foreach ($sameTimeAlternatives as $alt) {
-            $shown[(int)$alt['id'] . '|' . (string)$booking->booking_date
+            $shown[(string)$alt['type'] . ':' . (int)$alt['id'] . '|' . (string)$booking->booking_date
                 . '|' . substr((string)$booking->start_time, 0, 5)] = true;
         }
         $originTs = strtotime((string)$booking->booking_date . ' ' . (string)$booking->start_time);
@@ -1156,7 +1158,7 @@ class BookingsController extends Controller
                     $start = sprintf('%02d:%02d', intdiv($startMin, 60), $startMin % 60);
                     $endMin = $startMin + $duration;
                     $end = sprintf('%02d:%02d', intdiv($endMin, 60), $endMin % 60);
-                    $key = (int)$place['id'] . '|' . $date . '|' . $start;
+                    $key = (string)$place['type'] . ':' . (int)$place['id'] . '|' . $date . '|' . $start;
                     if (isset($shown[$key])) {
                         continue;
                     }
@@ -1165,7 +1167,7 @@ class BookingsController extends Controller
                         continue;
                     }
                     $conflict = false;
-                    foreach ($busyByPlaceDate[(int)$place['id'] . '|' . $date] ?? [] as [$busyStart, $busyEnd]) {
+                    foreach ($busyByPlaceDate[(string)$place['type'] . ':' . (int)$place['id'] . '|' . $date] ?? [] as [$busyStart, $busyEnd]) {
                         if ($start < $busyEnd && $end > $busyStart) {
                             $conflict = true;
                             break;
@@ -1188,11 +1190,11 @@ class BookingsController extends Controller
         $picked = [];
         $perPlace = [];
         foreach ($options as $option) {
-            $placeId = (int)$option['place']['id'];
-            if (($perPlace[$placeId] ?? 0) >= 2) {
+            $placeKey = (string)$option['place']['type'] . ':' . (int)$option['place']['id'];
+            if (($perPlace[$placeKey] ?? 0) >= 2) {
                 continue;
             }
-            $perPlace[$placeId] = ($perPlace[$placeId] ?? 0) + 1;
+            $perPlace[$placeKey] = ($perPlace[$placeKey] ?? 0) + 1;
             $picked[] = $option;
             if (count($picked) >= 3) {
                 break;
@@ -1273,8 +1275,48 @@ class BookingsController extends Controller
     }
 
     /**
+     * مكان حجز مكتب قديم للرؤية/الإلغاء/السجل فقط، إن كان ما يزال
+     * مكتباً وداخل نطاق مواقع المستخدم. لا يدخل منتقي الحجز أبداً.
+     */
+    private function legacyOfficePlace(int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        if (array_key_exists($id, $this->legacyOfficePlacesCache)) {
+            return $this->legacyOfficePlacesCache[$id];
+        }
+        $place = null;
+        try {
+            $office = $this->roomModel->getById($id);
+            if ($office
+                && (string)($office->place_type ?? 'classroom') === 'office') {
+                $allowed = $this->classroomAllowedLocs();
+                $locationId = (int)($office->location_id ?? 0);
+                if ($allowed === null || in_array($locationId, $allowed, true)) {
+                    $place = [
+                        'type' => 'office', 'id' => (int)$office->id,
+                        'name' => (string)$office->name,
+                        'campus' => trim((string)($office->campus ?? '')),
+                        'building' => trim((string)($office->building ?? '')),
+                        'location_id' => $locationId,
+                        'capacity' => (int)($office->capacity ?? 0),
+                        'readiness' => class_exists('Classroom')
+                            ? Classroom::roomReadiness($office) : 0,
+                        'equipment' => [], 'open_tickets' => 0,
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[BookingsController::legacyOfficePlace] ' . $e->getMessage());
+        }
+        return $this->legacyOfficePlacesCache[$id] = $place;
+    }
+
+    /**
      * رؤية الحجز: صلاحية عرض نوعه + مكانه داخل النطاق.
-     * لو انحذف المكان بعد الحجز، اللقطة تنعرض لصاحبه والمدير بس.
+     * حجز مكتب قديم يبقى مرئياً بهذه القاعدة للإلغاء والسجل،
+     * ولو انحذف المكان بعد الحجز فاللقطة لصاحبه والمدير بس.
      */
     private function bookingVisible($booking): bool
     {
@@ -1285,6 +1327,10 @@ class BookingsController extends Controller
         // المحاضر يشوف حجوزاته بس، مو جدول حجوزات غيره
         if ($this->isLecturer() && !$this->isMine($booking)) {
             return false;
+        }
+        if ($type === 'office'
+            && $this->legacyOfficePlace((int)$booking->place_id) !== null) {
+            return true;
         }
         if ($this->visiblePlace($type, (int)$booking->place_id) !== null) {
             return true;
@@ -1297,7 +1343,7 @@ class BookingsController extends Controller
                 : $this->roomModel->getById((int)$booking->place_id);
             if ($exists && $type === 'office'
                 && (string)($exists->place_type ?? 'classroom') !== 'office') {
-                $exists = null; // تحوّل لمستودع/قاعة: ما عاد مكتباً قابلاً للحجز
+                $exists = null; // تحوّل لمستودع/قاعة: ما عاد هو مكان الحجز القديم
             }
             if ($exists && $type === 'classroom'
                 && (string)($exists->place_type ?? 'classroom') !== 'classroom') {
@@ -1661,7 +1707,7 @@ class BookingsController extends Controller
         }
 
         $place = $queryValue('place');
-        if (!preg_match('/^(lab|classroom|office):\d+$/', $place)) {
+        if (!preg_match('/^(lab|classroom):\d+$/', $place)) {
             $place = '';
         }
         $bookedFor = $queryValue('booked_for');
@@ -1704,7 +1750,7 @@ class BookingsController extends Controller
         $placeValue = trim((string)($_POST['place'] ?? ''));
         $type = '';
         $placeId = 0;
-        if (preg_match('/^(lab|classroom|office):(\d+)$/', $placeValue, $m)) {
+        if (preg_match('/^(lab|classroom):(\d+)$/', $placeValue, $m)) {
             $type = $m[1];
             $placeId = (int)$m[2];
         }
@@ -1878,7 +1924,7 @@ class BookingsController extends Controller
         $placeValue = trim((string)($_GET['place'] ?? ''));
         $type = '';
         $placeId = 0;
-        if (preg_match('/^(lab|classroom|office):(\d+)$/', $placeValue, $m)) {
+        if (preg_match('/^(lab|classroom):(\d+)$/', $placeValue, $m)) {
             $type = $m[1];
             $placeId = (int)$m[2];
         }
@@ -2103,7 +2149,7 @@ class BookingsController extends Controller
             'place_type' => trim((string)($source['place_type'] ?? '')),
             'place' => trim((string)($source['place'] ?? '')),
         ];
-        if (!in_array($filters['place_type'], Booking::PLACE_TYPES, true)
+        if (!in_array($filters['place_type'], Booking::BOOKABLE_TYPES, true)
             || !$this->canViewType($filters['place_type'])) {
             $filters['place_type'] = '';
         }
@@ -2143,7 +2189,7 @@ class BookingsController extends Controller
         }
 
         $selectedPlaceKey = '';
-        if (preg_match('/^(lab|classroom|office):(\d+)$/', $filters['place'], $match)
+        if (preg_match('/^(lab|classroom):(\d+)$/', $filters['place'], $match)
             && isset($allPlaces[$filters['place']])) {
             $selectedPlaceKey = $filters['place'];
             $filters['place_type'] = $match[1];
@@ -2260,7 +2306,7 @@ class BookingsController extends Controller
         $byCampus = [];
         $byBuilding = [];
         $byType = [];
-        foreach (Booking::PLACE_TYPES as $type) {
+        foreach (Booking::BOOKABLE_TYPES as $type) {
             if ($this->canViewType($type)) {
                 $byType[$type] = $this->analyticsEmptyBucket(['type' => $type]);
             }
@@ -3064,7 +3110,7 @@ class BookingsController extends Controller
             'mine'       => !empty($source['mine']) ? 1 : 0,
             'view'       => (($source['view'] ?? '') === 'list') ? 'list' : 'week',
         ];
-        if (!in_array($filters['place_type'], Booking::PLACE_TYPES, true)
+        if (!in_array($filters['place_type'], Booking::BOOKABLE_TYPES, true)
             || !$this->canViewType($filters['place_type'])) {
             $filters['place_type'] = '';
         }
@@ -3079,7 +3125,7 @@ class BookingsController extends Controller
         }
         $placeType = $filters['place_type'];
         $placeId = 0;
-        if (preg_match('/^(lab|classroom|office):(\d+)$/', $filters['place'], $m)
+        if (preg_match('/^(lab|classroom):(\d+)$/', $filters['place'], $m)
             && $this->canViewType($m[1])) {
             $placeType = $m[1];
             $placeId = (int)$m[2];
@@ -3732,10 +3778,8 @@ class BookingsController extends Controller
             'is_lecturer'     => $this->isLecturer(),
             'can_view_lab'       => $this->canViewType('lab'),
             'can_view_classroom' => $this->canViewType('classroom'),
-            'can_view_office'    => $this->canViewType('office'),
             'can_create_lab'       => $this->canCreateType('lab'),
             'can_create_classroom' => $this->canCreateType('classroom'),
-            'can_create_office'    => $this->canCreateType('office'),
             'booked_for'      => $this->bookedForOptions(),
             'editing'         => $editing,
             'editing_approver_only' => $editing
@@ -4126,7 +4170,8 @@ class BookingsController extends Controller
 
     /**
      * نقل حجز متأثر (أو أي حجز أقدر أديره) لبديل بضغطة وحدة:
-     * نفس النوع، مكان مرئي لي، وفحص تعارض داخل معاملة النقل.
+     * نفس النوع (وحجز مكتب قديم إلى معمل/قاعة)، مكان مرئي لي،
+     * وفحص تعارض داخل معاملة النقل.
      * صاحب الحجز يوصله إشعار لو غيره نقله.
      */
     public function move()
@@ -4145,15 +4190,19 @@ class BookingsController extends Controller
         $placeValue = trim((string)($_POST['place'] ?? ''));
         $type = '';
         $placeId = 0;
-        if (preg_match('/^(lab|classroom|office):(\d+)$/', $placeValue, $m)) {
+        if (preg_match('/^(lab|classroom):(\d+)$/', $placeValue, $m)) {
             $type = $m[1];
             $placeId = (int)$m[2];
         }
         $date = $this->validDate((string)($_POST['booking_date'] ?? ''));
         $start = $this->validTime((string)($_POST['start_time'] ?? ''));
         $end = $this->validTime((string)($_POST['end_time'] ?? ''));
-        // النقل لنفس النوع بس: بديل مشابه وبنفس صلاحية القسم
-        if ($type === '' || $type !== (string)$booking->place_type
+        // النقل لنفس النوع بس، إلا حجز مكتب قديم فيُنقل لمعمل/قاعة فقط
+        $originType = (string)$booking->place_type;
+        $targetAllowed = $originType === 'office'
+            ? Booking::isBookableType($type)
+            : $type === $originType;
+        if ($type === '' || !$targetAllowed
             || !$this->canCreateType($type)
             || $date === '' || $start === '' || $end === '' || $end <= $start) {
             flash('bookings_msg', t('bookings_err_place'), 'alert alert-danger');

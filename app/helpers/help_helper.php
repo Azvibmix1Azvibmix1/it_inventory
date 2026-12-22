@@ -132,7 +132,7 @@ if (!function_exists('helpSectionDefinitions')) {
             'device_types'  => ['icon' => 'bi-collection', 'can' => ['device_types.view'], 'route' => 'assets/index', 'params' => ['view' => 'catalog']],
             'inspections'   => ['icon' => 'bi-clipboard2-check', 'can' => ['labs.edit', 'classrooms.edit', 'warehouses_offices.edit'], 'route' => 'inspections/index'],
             'tickets'       => ['icon' => 'bi-ticket-perforated', 'can' => ['tickets.view'], 'route' => 'tickets/index'],
-            'bookings'      => ['icon' => 'bi-calendar-week', 'can' => ['labs.view', 'classrooms.view', 'warehouses_offices.view'], 'route' => 'bookings/index'],
+            'bookings'      => ['icon' => 'bi-calendar-week', 'can' => ['labs.view', 'classrooms.view'], 'route' => 'bookings/index'],
             'assets'        => ['icon' => 'bi-grid', 'can' => ['assets.view'], 'route' => 'assets/index'],
             'spare_parts'   => ['icon' => 'bi-tools', 'can' => ['spare_parts.view'], 'route' => 'spare_parts/index'],
             'import'        => ['icon' => 'bi-file-earmark-spreadsheet', 'can' => ['import.view'], 'route' => 'import/assets'],
@@ -191,7 +191,7 @@ if (!function_exists('helpTaskDefinitions')) {
             'official_report' => ['can' => ['reports.create'], 'route' => 'reports/official'],
             'backup'          => ['can' => ['settings.backup'], 'route' => 'settings/index'],
             // محاضر / حجوزات
-            'booking_create'  => ['can' => ['labs.view', 'classrooms.view', 'warehouses_offices.view'], 'route' => 'bookings/index'],
+            'booking_create'  => ['can' => ['labs.view', 'classrooms.view'], 'route' => 'bookings/index'],
             // عام
             'ticket_open'     => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
             'ticket_track'    => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
@@ -212,7 +212,6 @@ if (!function_exists('helpFaqDefinitions')) {
             'census_import'  => ['can' => ['labs.create'], 'route' => 'labs/index'],
             'ticket_open'    => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
             'tour'           => ['can' => ['labs.edit', 'classrooms.edit', 'warehouses_offices.edit'], 'route' => 'inspections/index'],
-            'place_booking'  => ['can' => ['warehouses_offices.view'], 'route' => 'bookings/index'],
             'ticket_print'   => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
             'followup_badge' => ['can' => ['tickets.view'], 'route' => 'tickets/index', 'params' => ['followup' => '1']],
             'readiness'      => ['can' => ['classrooms.view'], 'route' => 'classrooms/index'],

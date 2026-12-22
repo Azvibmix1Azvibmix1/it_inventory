@@ -328,10 +328,9 @@ class MgmtController extends Controller
                 'building' => (string)($r->building ?? ''),
                 'count' => (int)($r->cnt ?? 0),
             ], $topPlaces),
-            'bookings_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed'", [':today' => $todayRiyadh]),
+            'bookings_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type IN ('lab', 'classroom')", [':today' => $todayRiyadh]),
             'bookings_labs_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'lab'", [':today' => $todayRiyadh]),
             'bookings_rooms_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'classroom'", [':today' => $todayRiyadh]),
-            'bookings_offices_today' => $this->scalar("SELECT COUNT(*) AS cnt FROM bookings WHERE booking_date = :today AND status = 'confirmed' AND place_type = 'office'", [':today' => $todayRiyadh]),
             'spare_low' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE {$spareLowSql}"),
             'spare_out' => $this->scalar("SELECT COUNT(*) AS cnt FROM spare_parts WHERE {$spareOutSql}"),
         ];

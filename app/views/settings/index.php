@@ -355,7 +355,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <input type="number" name="booking_approval_evening_hour" class="form-control mb-3" min="0" max="23"
                  value="<?= max(0, min(23, (int)($s['booking_approval_evening_hour'] ?? 17))) ?>">
           <div class="form-label small fw-bold"><?= t('settings_booking_approval_place_types') ?></div>
-          <?php foreach (['lab' => 'bookings_type_lab', 'classroom' => 'bookings_type_classroom', 'office' => 'bookings_type_office'] as $type => $labelKey) { ?>
+          <?php foreach (['lab' => 'bookings_type_lab', 'classroom' => 'bookings_type_classroom'] as $type => $labelKey) { ?>
             <label class="d-inline-block small me-3"><input type="checkbox" name="booking_approval_place_types[]" value="<?= $type ?>" <?= in_array($type, $approvalTypes, true) ? 'checked' : '' ?>> <?= t($labelKey) ?></label>
           <?php } ?>
         </div>

@@ -1,7 +1,8 @@
 <?php
 
 /**
- * حجوزات المعامل والقاعات الدراسية والمكاتب بالساعة (المستودعات ما تنحجز).
+ * حجوزات المعامل والقاعات الدراسية بالساعة (المستودعات والمكاتب ما تنحجز).
+ * حجوزات مكاتب قديمة قد تبقى في البيانات للعرض والإلغاء والسجل فقط.
  * الجدول ينشأ تلقائياً مثل بقية الوحدات، ومنع التعارض هنا بالخادم:
  * حجز مؤكد واحد بس لنفس المكان بنفس الوقت المتداخل.
  */
@@ -10,7 +11,10 @@ class Booking
     private $db;
     private static bool $schemaChecked = false;
 
-    public const PLACE_TYPES = ['lab', 'classroom', 'office']; // المستودع مستثنى عمداً
+    /** كل الأنواع التي قد توجد في حجوزات قديمة، ومنها مكتب لم يعد قابلاً للحجز. */
+    public const PLACE_TYPES = ['lab', 'classroom', 'office'];
+    /** الأنواع القابلة للحجز حالياً فقط. */
+    public const BOOKABLE_TYPES = ['lab', 'classroom'];
     public const STATUSES = ['pending', 'confirmed', 'rejected', 'cancelled'];
     /** الحالات التي تحجز الوقت وتمنع تعارضاً آخر (المعلّق يحجز مؤقتاً). */
     public const HOLDING_STATUSES = ['pending', 'confirmed'];
@@ -152,6 +156,11 @@ class Booking
         return in_array($type, self::PLACE_TYPES, true) ? $type : 'classroom';
     }
 
+    public static function isBookableType(string $type): bool
+    {
+        return in_array(mb_strtolower(trim($type)), self::BOOKABLE_TYPES, true);
+    }
+
     public static function normalizeStatus(string $status): string
     {
         $status = mb_strtolower(trim($status));
@@ -232,9 +241,12 @@ class Booking
             ':date_from' => (string)($filters['date_from'] ?? date('Y-m-d')),
             ':date_to' => (string)($filters['date_to'] ?? date('Y-m-d')),
         ];
-        if (!empty($filters['place_type'])) {
+        // التحليلات للمعامل والقاعات فقط، حتى لو طُلب نوع قديم صراحة
+        $where[] = "place_type IN ('lab', 'classroom')";
+        if (!empty($filters['place_type'])
+            && self::isBookableType((string)$filters['place_type'])) {
             $where[] = 'place_type = :place_type';
-            $params[':place_type'] = self::normalizePlaceType((string)$filters['place_type']);
+            $params[':place_type'] = mb_strtolower(trim((string)$filters['place_type']));
         }
         if (!empty($filters['mine_user_id'])) {
             $where[] = '(created_by = :mine OR booked_by_user_id = :mine)';
@@ -275,6 +287,7 @@ class Booking
                 . ' MAX(booking_date) AS last_date FROM bookings'
                 . ' WHERE (created_by = :uid OR booked_by_user_id = :uid)'
                 . ' AND status IN (\'pending\', \'confirmed\')'
+                . ' AND place_type IN (\'lab\', \'classroom\')'
                 . ' GROUP BY place_type, place_id'
                 . ' ORDER BY usage_count DESC, last_date DESC LIMIT ' . $limit
             );
@@ -495,9 +508,10 @@ class Booking
     {
         $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
         sort($dates);
-        if ($dates === []) {
+        if ($dates === [] || !self::isBookableType((string)($data['place_type'] ?? ''))) {
             return ['ok' => false, 'conflict' => null, 'conflicts' => [],
-                    'date' => '', 'ids' => []];
+                    'date' => '', 'ids' => [], 'error' => true,
+                    'not_bookable' => !self::isBookableType((string)($data['place_type'] ?? ''))];
         }
         $pdo = $this->db->getConnection();
         $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
@@ -586,6 +600,10 @@ class Booking
     /** تعديل حجز واحد (مو السلسلة كلها) مع فحص تعارض لو صار مؤكداً */
     public function update(int $id, array $data): array
     {
+        if (!self::isBookableType((string)($data['place_type'] ?? ''))) {
+            return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                    'error' => true, 'not_bookable' => true];
+        }
         $pdo = $this->db->getConnection();
         $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
         if ($ownTx) {
@@ -680,6 +698,13 @@ class Booking
         if ($rows === []) {
             return ['ok' => false, 'conflict' => null, 'conflicts' => [],
                     'date' => '', 'ids' => [], 'error' => true];
+        }
+        foreach ($rows as $rowData) {
+            if (!self::isBookableType((string)($rowData['place_type'] ?? ''))) {
+                return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                        'date' => '', 'ids' => array_keys($rows),
+                        'error' => true, 'not_bookable' => true];
+            }
         }
         $ids = array_keys($rows);
         $pdo = $this->db->getConnection();
@@ -1203,7 +1228,10 @@ class Booking
             return '';
         }
         if (mb_strpos($note, 'تأكيد حجز من قائمة الانتظار') !== false
+            || mb_strpos($note, 'تأكيد طلب من قائمة الانتظار') !== false
             || stripos($note, 'Confirmed a booking from the waitlist')
+                !== false
+            || stripos($note, 'Confirmed a request from the waitlist')
                 !== false) {
             return 'waitlist_claimed';
         }
@@ -1314,8 +1342,10 @@ class Booking
         sort($dates);
         $result = ['ok' => false, 'entries' => [], 'available' => [],
                    'own' => [], 'past' => [], 'error' => false];
-        if ($userId <= 0 || $dates === []) {
+        if ($userId <= 0 || $dates === []
+            || !self::isBookableType((string)($data['place_type'] ?? ''))) {
             $result['error'] = true;
+            $result['not_bookable'] = !self::isBookableType((string)($data['place_type'] ?? ''));
             return $result;
         }
         $pdo = $this->db->getConnection();
@@ -1563,6 +1593,7 @@ class Booking
 
             $this->db->query("SELECT * FROM booking_waitlist
                 WHERE status = 'waiting'
+                  AND place_type IN ('lab', 'classroom')
                   AND CONCAT(booking_date, ' ', start_time) > :now
                 ORDER BY queue_at ASC, id ASC LIMIT " . max(1, min(500, $limit)));
             $this->db->bind(':now', $now);
@@ -1628,7 +1659,8 @@ class Booking
         $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
         try {
             $candidate = $this->getWaitlist($id);
-            if (!$candidate || (string)$candidate->status !== 'waiting') {
+            if (!$candidate || (string)$candidate->status !== 'waiting'
+                || !self::isBookableType((string)$candidate->place_type)) {
                 return null;
             }
             if ($ownTx) {
@@ -1706,6 +1738,11 @@ class Booking
         $candidate = $this->getWaitlist($id);
         if (!$candidate || (int)$candidate->user_id !== $userId) {
             $result['error'] = 'not_found';
+            return $result;
+        }
+        if (!self::isBookableType((string)$candidate->place_type)) {
+            $result['error'] = 'not_bookable';
+            $result['entry'] = $candidate;
             return $result;
         }
         $pdo = $this->db->getConnection();
@@ -1950,6 +1987,10 @@ class Booking
      */
     public function moveBooking(int $id, array $data, array $expected): array
     {
+        if (!self::isBookableType((string)($data['place_type'] ?? ''))) {
+            return ['ok' => false, 'conflict' => null, 'error' => true,
+                    'not_bookable' => true];
+        }
         $pdo = $this->db->getConnection();
         $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
         try {

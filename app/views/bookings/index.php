@@ -4,14 +4,13 @@
 $bookings   = $data['bookings'] ?? [];
 $weekDays   = $data['week_days'] ?? [];
 $filters    = $data['filters'] ?? [];
-$places     = $data['places'] ?? ['lab' => [], 'classroom' => [], 'office' => []];
+$places     = $data['places'] ?? ['lab' => [], 'classroom' => []];
 $campuses   = $data['campuses'] ?? [];
 $editing    = $data['editing'] ?? null;
 $editingApproverOnly = !empty($data['editing_approver_only']);
 $canCreateLab       = !empty($data['can_create_lab']);
 $canCreateClassroom = !empty($data['can_create_classroom']);
-$canCreateOffice = !empty($data['can_create_office']);
-$canCreate = $canCreateLab || $canCreateClassroom || $canCreateOffice;
+$canCreate = $canCreateLab || $canCreateClassroom;
 $bookedFor = $data['booked_for'] ?? ['users' => [], 'beneficiaries' => []];
 $maintenanceAttention = $data['maintenance_attention'] ?? [];
 $today = (string)($data['today'] ?? date('Y-m-d'));
@@ -86,17 +85,17 @@ $formValue = function (string $key, $default = '') use ($oldInput, $prefill) {
     return (string)$default;
 };
 $selectedPlace = $formValue('place', $editPlace);
-// نوع المكان أولاً: الأنواع المسموح إنشاؤها فقط، مع إبقاء نوع
-// الحجز المعدَّل ظاهراً حتى لو لم يعد إنشاؤه مسموحاً للمستخدم
+// نوع المكان أولاً: معامل وقاعات فقط. حجز مكتب قديم عند تعديله
+// لا يظهر نوعه هنا؛ يجب اختيار معمل أو قاعة لحفظ التعديل
 $bookingPlaceTypes = [];
-foreach (['lab' => $canCreateLab, 'classroom' => $canCreateClassroom,
-          'office' => $canCreateOffice] as $placeType => $canCreateType) {
+foreach (['lab' => $canCreateLab, 'classroom' => $canCreateClassroom]
+         as $placeType => $canCreateType) {
     if ($canCreateType || ($editing && $editing->place_type === $placeType)) {
         $bookingPlaceTypes[] = $placeType;
     }
 }
 $selectedPlaceType = '';
-if (preg_match('/^(lab|classroom|office):\d+$/', $selectedPlace, $placeTypeMatch)
+if (preg_match('/^(lab|classroom):\d+$/', $selectedPlace, $placeTypeMatch)
     && in_array($placeTypeMatch[1], $bookingPlaceTypes, true)) {
     $selectedPlaceType = $placeTypeMatch[1];
 } elseif ($bookingPlaceTypes !== []) {
@@ -105,7 +104,6 @@ if (preg_match('/^(lab|classroom|office):\d+$/', $selectedPlace, $placeTypeMatch
 $bookingPlaceTypeLabels = [
     'lab' => t('bookings_type_labs'),
     'classroom' => t('bookings_type_classrooms'),
-    'office' => t('bookings_type_offices'),
 ];
 $bookingPlaceTypeCounts = [];
 foreach ($bookingPlaceTypes as $placeType) {
@@ -584,7 +582,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
                     <?php endif; ?>
                   </div>
                   <div class="small text-muted">
-                    <?php if (trim((string)$alt['campus']) !== ''): ?><?= $placeBdi($alt['campus']) ?><?php endif; ?>
+                    <?= $placeBdi($typeLabel($alt['type'])) ?>
+                    <?php if (trim((string)$alt['campus']) !== ''): ?>· <?= $placeBdi($alt['campus']) ?><?php endif; ?>
                     <?php if (trim((string)$alt['building']) !== ''): ?>· <?= $placeBdi($alt['building']) ?><?php endif; ?>
                     <?php if ((int)$alt['capacity'] > 0): ?>· <?= t('bookings_maint_capacity', ['count' => (int)$alt['capacity']]) ?><?php endif; ?>
                     · <?= t('bookings_maint_readiness', ['percent' => (int)$alt['readiness']]) ?>
@@ -715,6 +714,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <?php elseif ($editing && (string)$editing->status === 'rejected'): ?>
           <div class="small text-danger"><?= t('bookings_form_rejected_note') ?></div>
         <?php endif; ?>
+        <?php if ($editing && (string)$editing->place_type === 'office'): ?>
+          <div class="small text-warning-emphasis"><?= t('bookings_form_office_legacy_note') ?></div>
+        <?php endif; ?>
       </div>
       <?php if (!$editing): ?>
         <button type="button" class="btn btn-primary booking-form-toggle" id="booking-form-toggle"
@@ -765,8 +767,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
           <label class="form-label fw-bold" for="bk-place"><?= t('bookings_place') ?></label>
           <select class="form-select form-select-lg booking-place-bidi-select" id="bk-place" name="place" required data-place-type-filter="booking_place_type"<?= $pickerAttrs(t('bookings_place_search_placeholder')) ?>>
             <option value=""><?= t('bookings_choose_place') ?></option>
-            <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
-              <?php $canType = $type === 'lab' ? $canCreateLab : ($type === 'office' ? $canCreateOffice : $canCreateClassroom); ?>
+            <?php foreach (['lab', 'classroom'] as $type): ?>
+              <?php $canType = $type === 'lab' ? $canCreateLab : $canCreateClassroom; ?>
               <?php if (!$canType && !($editing && $editing->place_type === $type)) { continue; } ?>
               <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
                 <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
@@ -1275,7 +1277,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <label class="form-label fw-bold" for="f-place-type"><?= t('bookings_place_type') ?></label>
             <select class="form-select" id="f-place-type" name="place_type">
               <option value=""><?= t('bookings_all_place_types') ?></option>
-              <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
+              <?php foreach (['lab', 'classroom'] as $type): ?>
                 <?php if (empty($data['can_view_' . $type])) { continue; } ?>
                 <option value="<?= $type ?>" <?= ($filters['place_type'] ?? '') === $type ? 'selected' : '' ?>>
                   <?= $h($typeLabel($type)) ?>
@@ -1287,7 +1289,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <label class="form-label fw-bold" for="f-place"><?= t('bookings_place') ?></label>
             <select class="form-select booking-place-bidi-select" id="f-place" name="place"<?= $pickerAttrs(t('bookings_all_places')) ?>>
               <option value=""><?= t('bookings_all_places') ?></option>
-              <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
+              <?php foreach (['lab', 'classroom'] as $type): ?>
                 <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
                   <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
                     <?php foreach ($campusPlaces as $place): ?>
@@ -1449,8 +1451,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
 (function () {
   var TYPE_WORDS = {
     lab: 'معمل معامل مختبر lab laboratory',
-    classroom: 'قاعة قاعات فصل classroom room',
-    office: 'مكتب مكاتب office'
+    classroom: 'قاعة قاعات فصل classroom room'
   };
   function normalize(text) {
     return String(text || '')
