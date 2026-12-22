@@ -86,6 +86,34 @@ $formValue = function (string $key, $default = '') use ($oldInput, $prefill) {
     return (string)$default;
 };
 $selectedPlace = $formValue('place', $editPlace);
+// نوع المكان أولاً: الأنواع المسموح إنشاؤها فقط، مع إبقاء نوع
+// الحجز المعدَّل ظاهراً حتى لو لم يعد إنشاؤه مسموحاً للمستخدم
+$bookingPlaceTypes = [];
+foreach (['lab' => $canCreateLab, 'classroom' => $canCreateClassroom,
+          'office' => $canCreateOffice] as $placeType => $canCreateType) {
+    if ($canCreateType || ($editing && $editing->place_type === $placeType)) {
+        $bookingPlaceTypes[] = $placeType;
+    }
+}
+$selectedPlaceType = '';
+if (preg_match('/^(lab|classroom|office):\d+$/', $selectedPlace, $placeTypeMatch)
+    && in_array($placeTypeMatch[1], $bookingPlaceTypes, true)) {
+    $selectedPlaceType = $placeTypeMatch[1];
+} elseif ($bookingPlaceTypes !== []) {
+    $selectedPlaceType = $bookingPlaceTypes[0];
+}
+$bookingPlaceTypeLabels = [
+    'lab' => t('bookings_type_labs'),
+    'classroom' => t('bookings_type_classrooms'),
+    'office' => t('bookings_type_offices'),
+];
+$bookingPlaceTypeCounts = [];
+foreach ($bookingPlaceTypes as $placeType) {
+    $bookingPlaceTypeCounts[$placeType] = 0;
+    foreach (($places[$placeType] ?? []) as $campusPlaces) {
+        $bookingPlaceTypeCounts[$placeType] += count((array)$campusPlaces);
+    }
+}
 $selectedFor = $formValue('booked_for', $editFor);
 $formBookedByName = $formValue('booked_by_name',
     $editing && $editFor === '' ? $editing->booked_by_name : '');
@@ -108,13 +136,15 @@ if (array_key_exists('repeat_days', $oldInput)) {
 }
 if ($repeatDaysRaw === null) {
     $anchorTime = strtotime($formDate) ?: strtotime($today);
-    $repeatDays = [(int)date('w', $anchorTime)];
+    $anchorWeekday = (int)date('w', $anchorTime);
+    // الجمعة والسبت غير متاحين للتكرار حالياً
+    $repeatDays = $anchorWeekday <= 4 ? [$anchorWeekday] : [];
 } else {
     $repeatDays = [];
     foreach ((array)(is_array($repeatDaysRaw)
         ? $repeatDaysRaw : explode(',', (string)$repeatDaysRaw)) as $day) {
         $day = trim((string)$day);
-        if ($day !== '' && ctype_digit($day) && (int)$day <= 6) {
+        if ($day !== '' && ctype_digit($day) && (int)$day <= 4) {
             $repeatDays[(int)$day] = (int)$day;
         }
     }
@@ -708,8 +738,26 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <?php endif; ?>
       <div class="row g-3">
         <div class="col-12 col-md-4">
+          <?php if ($bookingPlaceTypes !== []): ?>
+            <fieldset class="booking-place-type-filter">
+              <legend class="form-label fw-bold mb-2"><?= t('bookings_choose_place_type') ?></legend>
+              <div class="booking-place-type-options" role="radiogroup"
+                   aria-label="<?= $h(t('bookings_choose_place_type')) ?>">
+                <?php foreach ($bookingPlaceTypes as $placeType): ?>
+                  <label class="booking-place-type-option">
+                    <input type="radio" name="booking_place_type" value="<?= $h($placeType) ?>"
+                           data-placeholder="<?= $h(t('bookings_place_search_placeholder_type', [
+                               'type' => mb_strtolower($bookingPlaceTypeLabels[$placeType]),
+                           ])) ?>"
+                           <?= $selectedPlaceType === $placeType ? 'checked' : '' ?>>
+                    <span><?= $h($bookingPlaceTypeLabels[$placeType]) ?><?php if (($bookingPlaceTypeCounts[$placeType] ?? 0) > 0): ?><small><?= (int)$bookingPlaceTypeCounts[$placeType] ?></small><?php endif; ?></span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            </fieldset>
+          <?php endif; ?>
           <label class="form-label fw-bold" for="bk-place"><?= t('bookings_place') ?></label>
-          <select class="form-select form-select-lg booking-place-bidi-select" id="bk-place" name="place" required<?= $pickerAttrs(t('bookings_place_search_placeholder')) ?>>
+          <select class="form-select form-select-lg booking-place-bidi-select" id="bk-place" name="place" required data-place-type-filter="booking_place_type"<?= $pickerAttrs(t('bookings_place_search_placeholder')) ?>>
             <option value=""><?= t('bookings_choose_place') ?></option>
             <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
               <?php $canType = $type === 'lab' ? $canCreateLab : ($type === 'office' ? $canCreateOffice : $canCreateClassroom); ?>
@@ -919,7 +967,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                   <legend class="form-label fw-bold mb-1"><?= t('bookings_repeat_days') ?></legend>
                   <div class="small text-muted mb-2"><?= t('bookings_repeat_days_hint') ?></div>
                   <div class="booking-repeat-days">
-                    <?php foreach ($weekdayKeys as $dayIndex => $dayKey): ?>
+                    <?php foreach (array_slice($weekdayKeys, 0, 5, true) as $dayIndex => $dayKey): ?>
                       <label class="booking-day-chip">
                         <input type="checkbox" name="repeat_days[]" value="<?= $dayIndex ?>"
                                <?= in_array($dayIndex, $repeatDays, true) ? 'checked' : '' ?>>
@@ -1422,7 +1470,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
       item.nameNorm = normalize(item.name);
       items.push(item);
     });
-    if (!items.length) return;
+    var typeInputs = select.dataset.placeTypeFilter
+      ? Array.prototype.slice.call(document.querySelectorAll(
+          'input[name="' + select.dataset.placeTypeFilter + '"]'))
+      : [];
+    if (!items.length && !typeInputs.length) return;
 
     var wrap = document.createElement('div');
     wrap.className = 'booking-place-picker';
@@ -1502,6 +1554,41 @@ $bookingCard = function ($booking, bool $compact = false) use (
         select.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
+    function activeType() {
+      var checked = typeInputs.filter(function (radio) {
+        return radio.checked;
+      })[0];
+      return checked ? checked.value : '';
+    }
+    function filteredItems() {
+      var type = activeType();
+      return type ? items.filter(function (item) {
+        return item.type === type;
+      }) : items;
+    }
+    function syncTypeFilter() {
+      var type = activeType();
+      var checked = typeInputs.filter(function (radio) {
+        return radio.checked;
+      })[0];
+      if (checked && checked.dataset.placeholder) {
+        input.placeholder = checked.dataset.placeholder;
+      }
+      Array.prototype.forEach.call(select.options, function (option) {
+        if (!option.value) return;
+        var incompatible = !!type
+          && option.dataset.placeType !== type;
+        option.hidden = incompatible;
+        option.disabled = incompatible;
+      });
+      Array.prototype.forEach.call(
+        select.querySelectorAll('optgroup'),
+        function (group) {
+          group.hidden = !Array.prototype.some.call(
+            group.querySelectorAll('option'),
+            function (option) { return !option.hidden; });
+        });
+    }
     function groupLabel(item) {
       var parts = [item.campus, item.building]
         .filter(function (v, i, a) { return v && a.indexOf(v) === i; });
@@ -1530,14 +1617,15 @@ $bookingCard = function ($booking, bool $compact = false) use (
       function addGroup(label, groupItems) {
         if (groupItems.length) groups.push({ label: label, items: groupItems });
       }
+      var pool = filteredItems();
       if (query === '') {
-        var recent = items.filter(function (item) { return item.usage > 0; })
+        var recent = pool.filter(function (item) { return item.usage > 0; })
           .sort(function (a, b) { return a.rank - b.rank; }).slice(0, 8);
         var recentValues = {};
         recent.forEach(function (item) { recentValues[item.value] = true; });
         addGroup(select.dataset.pickerRecent || '', recent);
         var byGroup = {};
-        items.forEach(function (item) {
+        pool.forEach(function (item) {
           if (recentValues[item.value]) return;
           var key = groupLabel(item);
           if (!byGroup[key]) byGroup[key] = [];
@@ -1549,7 +1637,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       } else {
         var tokens = query.split(' ');
         var matched = [];
-        items.forEach(function (item) {
+        pool.forEach(function (item) {
           var s = score(item, tokens);
           if (s >= 0) matched.push({ item: item, score: s });
         });
@@ -1725,9 +1813,27 @@ $bookingCard = function ($booking, bool $compact = false) use (
     document.addEventListener('click', function (event) {
       if (open && !wrap.contains(event.target)) closeList(true);
     });
+    typeInputs.forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        if (!radio.checked) return;
+        var selected = selectedItem();
+        syncTypeFilter();
+        if (selected && selected.type !== radio.value) {
+          // مكان من نوع آخر لا يبقى مختاراً بصمت بعد تبديل النوع
+          setValue('', true);
+        } else {
+          syncInput();
+        }
+        if (open) render();
+      });
+    });
     if (select.form) {
       select.form.addEventListener('reset', function () {
-        window.setTimeout(function () { closeList(true); syncInput(); }, 0);
+        window.setTimeout(function () {
+          closeList(true);
+          syncTypeFilter();
+          syncInput();
+        }, 0);
       });
       // نص بحث لا يطابق المكان المختار لا يحجز مكاناً مخفياً
       // مختلفاً عما هو مكتوب: في الفلاتر يُمسح الاختيار، وفي
@@ -1751,6 +1857,14 @@ $bookingCard = function ($booking, bool $compact = false) use (
         }
       }, true);
     }
+    var initialSelected = selectedItem();
+    if (initialSelected && typeInputs.length
+        && activeType() !== initialSelected.type) {
+      typeInputs.forEach(function (radio) {
+        radio.checked = radio.value === initialSelected.type;
+      });
+    }
+    syncTypeFilter();
     syncInput();
   }
   document.querySelectorAll('select[data-place-picker]').forEach(enhance);
@@ -2039,6 +2153,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     var start = parseDate(dateInput.value);
     if (!start) return;
     var weekday = start.getDay();
+    if (weekday > 4) return;
     if (previousAnchorWeekday !== null && weekday !== previousAnchorWeekday) {
       var selected = selectedRepeatDays();
       if (selected.length === 1 && selected[0] === previousAnchorWeekday) {
