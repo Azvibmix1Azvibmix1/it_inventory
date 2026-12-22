@@ -334,6 +334,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <div class="page-sub"><?= t('bookings_subtitle') ?></div>
     </div>
     <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-primary" href="<?= url('bookings/analytics') ?>">
+        <i class="bi bi-bar-chart-line"></i> <?= t('bookings_analytics_open') ?>
+      </a>
       <a class="btn btn-light border" href="<?= url('bookings/index', $weekQuery((string)$data['prev_week'])) ?>">
         <i class="bi bi-chevron-right"></i> <?= t('bookings_prev_week') ?>
       </a>

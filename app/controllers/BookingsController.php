@@ -1987,6 +1987,548 @@ class BookingsController extends Controller
         ]);
     }
 
+    // ---------- تحليلات استخدام الحجوزات ----------
+
+    private function canExportBookingAnalytics(): bool
+    {
+        return function_exists('can') && can('reports.export');
+    }
+
+    /**
+     * فلاتر التحليلات والأماكن الداخلة فيها. الكون كله أماكن ظاهرة
+     * للمستخدم بصلاحية عرض نوعها ونطاق مواقعه؛ الحجز على مكان محذوف
+     * أو خارج النطاق لا يدخل، فلا تتسرب أعداد من قسم أو مقر آخر.
+     */
+    private function bookingAnalyticsContext(array $source): array
+    {
+        $today = date('Y-m-d');
+        $range = trim((string)($source['range'] ?? '30'));
+        if (!in_array($range, ['7', '30', '90', '365', 'custom'], true)) {
+            $range = '30';
+        }
+        if ($range === 'custom') {
+            $dateFrom = $this->validDate((string)($source['date_from'] ?? ''));
+            $dateTo = $this->validDate((string)($source['date_to'] ?? ''));
+            if ($dateFrom === '' && $dateTo === '') {
+                $dateFrom = date('Y-m-d', strtotime('-29 days', strtotime($today)));
+                $dateTo = $today;
+            } elseif ($dateFrom === '' || $dateTo === '') {
+                $dateFrom = $dateTo = $dateFrom !== '' ? $dateFrom : $dateTo;
+            }
+        } else {
+            $days = (int)$range;
+            $dateTo = $today;
+            $dateFrom = date('Y-m-d', strtotime('-' . ($days - 1) . ' days', strtotime($today)));
+        }
+        if ($dateTo < $dateFrom) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+        if ((strtotime($dateTo) - strtotime($dateFrom)) > 365 * 86400) {
+            $dateTo = date('Y-m-d', strtotime('+365 days', strtotime($dateFrom)));
+        }
+
+        $filters = [
+            'range' => $range,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'campus' => trim((string)($source['campus'] ?? '')),
+            'building' => trim((string)($source['building'] ?? '')),
+            'place_type' => trim((string)($source['place_type'] ?? '')),
+            'place' => trim((string)($source['place'] ?? '')),
+        ];
+        if (!in_array($filters['place_type'], Booking::PLACE_TYPES, true)
+            || !$this->canViewType($filters['place_type'])) {
+            $filters['place_type'] = '';
+        }
+
+        $allPlaces = [];
+        $campuses = [];
+        $buildings = [];
+        foreach ($this->visiblePlaces() as $type => $byCampus) {
+            foreach ($byCampus as $campus => $campusPlaces) {
+                if ((string)$campus !== '') {
+                    $campuses[(string)$campus] = true;
+                }
+                foreach ($campusPlaces as $place) {
+                    $place['campus'] = (string)$campus;
+                    $place['building'] = trim((string)($place['building'] ?? ''));
+                    $allPlaces[$type . ':' . (int)$place['id']] = $place;
+                    if ($place['building'] !== '') {
+                        $buildings[$place['building'] . "\0" . (string)$campus] = [
+                            'name' => $place['building'],
+                            'campus' => (string)$campus,
+                        ];
+                    }
+                }
+            }
+        }
+        $campuses = array_keys($campuses);
+        sort($campuses);
+        $buildings = array_values($buildings);
+        usort($buildings, fn($a, $b) => strcmp($a['campus'], $b['campus'])
+            ?: strcmp($a['name'], $b['name']));
+        if ($filters['campus'] !== '' && !in_array($filters['campus'], $campuses, true)) {
+            $filters['campus'] = '';
+        }
+        $buildingNames = array_map(fn($building) => $building['name'], $buildings);
+        if ($filters['building'] !== '' && !in_array($filters['building'], $buildingNames, true)) {
+            $filters['building'] = '';
+        }
+
+        $selectedPlaceKey = '';
+        if (preg_match('/^(lab|classroom|office):(\d+)$/', $filters['place'], $match)
+            && isset($allPlaces[$filters['place']])) {
+            $selectedPlaceKey = $filters['place'];
+            $filters['place_type'] = $match[1];
+        } else {
+            $filters['place'] = '';
+        }
+
+        $places = [];
+        foreach ($allPlaces as $key => $place) {
+            if ($selectedPlaceKey !== '' && $key !== $selectedPlaceKey) {
+                continue;
+            }
+            if ($filters['place_type'] !== '' && (string)$place['type'] !== $filters['place_type']) {
+                continue;
+            }
+            if ($filters['campus'] !== '' && (string)$place['campus'] !== $filters['campus']) {
+                continue;
+            }
+            if ($filters['building'] !== '' && (string)$place['building'] !== $filters['building']) {
+                continue;
+            }
+            $places[$key] = $place;
+        }
+        // اختيار مكان خارج فلتر مقر/مبنى متناقض لا يفرّغ الصفحة بصمت:
+        // المكان المختار نفسه هو المرجع، وتُصحح الفلاتر حوله.
+        if ($selectedPlaceKey !== '' && $places === []) {
+            $place = $allPlaces[$selectedPlaceKey];
+            $filters['campus'] = (string)$place['campus'];
+            $filters['building'] = (string)$place['building'];
+            $places = [$selectedPlaceKey => $place];
+        }
+
+        return [
+            'filters' => $filters,
+            'places' => $places,
+            'all_places' => $allPlaces,
+            'campuses' => $campuses,
+            'buildings' => $buildings,
+        ];
+    }
+
+    private function analyticsEmptyBucket(array $extra = []): array
+    {
+        return array_merge([
+            'total' => 0,
+            'pending' => 0,
+            'confirmed' => 0,
+            'rejected' => 0,
+            'cancelled' => 0,
+            'confirmed_minutes' => 0,
+            'pending_minutes' => 0,
+            'places_count' => 0,
+            'available_minutes' => 0,
+            'occupancy' => 0.0,
+        ], $extra);
+    }
+
+    private function analyticsAddBooking(array &$bucket, string $status, int $clippedMinutes): void
+    {
+        $bucket['total']++;
+        if (isset($bucket[$status])) {
+            $bucket[$status]++;
+        }
+        if ($status === 'confirmed') {
+            $bucket['confirmed_minutes'] += $clippedMinutes;
+        } elseif ($status === 'pending') {
+            $bucket['pending_minutes'] += $clippedMinutes;
+        }
+    }
+
+    private function analyticsFinishBucket(array &$bucket, int $days): void
+    {
+        $bucket['available_minutes'] = max(0, (int)$bucket['places_count']) * $days * 14 * 60;
+        $bucket['occupancy'] = $bucket['available_minutes'] > 0
+            ? round(($bucket['confirmed_minutes'] / $bucket['available_minutes']) * 100, 1)
+            : 0.0;
+        $bucket['confirmed_hours'] = round($bucket['confirmed_minutes'] / 60, 1);
+        $bucket['pending_hours'] = round($bucket['pending_minutes'] / 60, 1);
+    }
+
+    /**
+     * تجميع التحليلات من صفوف خفيفة بلا أسماء أو عناوين. الإشغال
+     * المؤكد فقط، مقصوصاً على ساعات التشغيل المعروضة للحجز
+     * 07:00–21:00 كل يوم من الفترة؛ المعلّق يُعرض منفصلاً لأنه
+     * حجز مؤقت لا إشغال معتمد بعد.
+     */
+    private function bookingAnalyticsData(array $context): array
+    {
+        $filters = $context['filters'];
+        $places = $context['places'];
+        $days = (int)floor((strtotime($filters['date_to']) - strtotime($filters['date_from'])) / 86400) + 1;
+        $rows = $this->bookingModel->listBookingsForAnalytics([
+            'date_from' => $filters['date_from'],
+            'date_to' => $filters['date_to'],
+            'place_type' => $filters['place_type'],
+            'mine_user_id' => $this->isLecturer() ? $this->currentUserId() : 0,
+        ], 50000);
+        $truncated = count($rows) >= 50000;
+
+        $summary = $this->analyticsEmptyBucket();
+        $byPlace = [];
+        foreach ($places as $key => $place) {
+            $byPlace[$key] = $this->analyticsEmptyBucket([
+                'key' => $key,
+                'type' => (string)$place['type'],
+                'id' => (int)$place['id'],
+                'name' => (string)$place['name'],
+                'campus' => (string)$place['campus'],
+                'building' => (string)$place['building'],
+                'capacity' => (int)($place['capacity'] ?? 0),
+                'places_count' => 1,
+            ]);
+        }
+        $byCampus = [];
+        $byBuilding = [];
+        $byType = [];
+        foreach (Booking::PLACE_TYPES as $type) {
+            if ($this->canViewType($type)) {
+                $byType[$type] = $this->analyticsEmptyBucket(['type' => $type]);
+            }
+        }
+        foreach ($places as $place) {
+            $campus = (string)$place['campus'];
+            $building = (string)$place['building'];
+            if (!isset($byCampus[$campus])) {
+                $byCampus[$campus] = $this->analyticsEmptyBucket(['campus' => $campus]);
+            }
+            $byCampus[$campus]['places_count']++;
+            $buildingKey = $campus . "\0" . $building;
+            if (!isset($byBuilding[$buildingKey])) {
+                $byBuilding[$buildingKey] = $this->analyticsEmptyBucket([
+                    'campus' => $campus,
+                    'building' => $building,
+                ]);
+            }
+            $byBuilding[$buildingKey]['places_count']++;
+            if (isset($byType[(string)$place['type']])) {
+                $byType[(string)$place['type']]['places_count']++;
+            }
+        }
+
+        $weekdays = [];
+        for ($day = 0; $day < 7; $day++) {
+            $weekdays[$day] = $this->analyticsEmptyBucket([
+                'weekday' => $day,
+                'occurrences' => 0,
+            ]);
+        }
+        for ($ts = strtotime($filters['date_from']); $ts <= strtotime($filters['date_to']); $ts += 86400) {
+            $weekdays[(int)date('w', $ts)]['occurrences']++;
+        }
+        $hours = [];
+        for ($hour = 7; $hour < 21; $hour++) {
+            $hours[$hour] = [
+                'hour' => $hour,
+                'confirmed' => 0,
+                'pending' => 0,
+                'confirmed_minutes' => 0,
+                'pending_minutes' => 0,
+            ];
+        }
+        $dates = [];
+        $usedPlaceKeys = [];
+
+        foreach ($rows as $row) {
+            $key = (string)$row->place_type . ':' . (int)$row->place_id;
+            if (!isset($places[$key])) {
+                continue;
+            }
+            if ($this->isLecturer() && !$this->isMine($row)) {
+                continue;
+            }
+            $status = Booking::normalizeStatus((string)$row->status);
+            $start = strtotime((string)$row->booking_date . ' ' . (string)$row->start_time);
+            $end = strtotime((string)$row->booking_date . ' ' . (string)$row->end_time);
+            if ($start === false || $end === false || $end <= $start) {
+                $clippedMinutes = 0;
+                $startMinute = 0;
+                $endMinute = 0;
+            } else {
+                $dayStart = strtotime((string)$row->booking_date . ' 07:00');
+                $dayEnd = strtotime((string)$row->booking_date . ' 21:00');
+                $clippedMinutes = max(0, (int)round(
+                    (min($end, $dayEnd) - max($start, $dayStart)) / 60));
+                $startMinute = (int)date('G', $start) * 60 + (int)date('i', $start);
+                $endMinute = (int)date('G', $end) * 60 + (int)date('i', $end);
+                if (date('Y-m-d', $end) !== (string)$row->booking_date) {
+                    $endMinute = 24 * 60;
+                }
+            }
+            $place = $places[$key];
+            $usedPlaceKeys[$key] = true;
+            $this->analyticsAddBooking($summary, $status, $clippedMinutes);
+            $this->analyticsAddBooking($byPlace[$key], $status, $clippedMinutes);
+            $this->analyticsAddBooking($byCampus[(string)$place['campus']], $status, $clippedMinutes);
+            $this->analyticsAddBooking(
+                $byBuilding[(string)$place['campus'] . "\0" . (string)$place['building']],
+                $status, $clippedMinutes);
+            if (isset($byType[(string)$place['type']])) {
+                $this->analyticsAddBooking($byType[(string)$place['type']], $status, $clippedMinutes);
+            }
+            $weekday = (int)date('w', strtotime((string)$row->booking_date));
+            $this->analyticsAddBooking($weekdays[$weekday], $status, $clippedMinutes);
+            if (!isset($dates[(string)$row->booking_date])) {
+                $dates[(string)$row->booking_date] = $this->analyticsEmptyBucket([
+                    'date' => (string)$row->booking_date,
+                ]);
+            }
+            $this->analyticsAddBooking($dates[(string)$row->booking_date], $status, $clippedMinutes);
+
+            if (in_array($status, Booking::HOLDING_STATUSES, true) && $endMinute > $startMinute) {
+                for ($hour = 7; $hour < 21; $hour++) {
+                    $overlap = min($endMinute, ($hour + 1) * 60) - max($startMinute, $hour * 60);
+                    if ($overlap <= 0) {
+                        continue;
+                    }
+                    $hours[$hour][$status]++;
+                    $hours[$hour][$status . '_minutes'] += $overlap;
+                }
+            }
+        }
+
+        // المحاضر يرى تحليل حجوزاته فقط: مقام الإشغال أماكن استخدمها
+        // فعلاً (أو المكان المختار صراحة)، لا كل أماكن الجامعة.
+        $denominatorPlaces = $places;
+        if ($this->isLecturer() && $filters['place'] === '') {
+            $denominatorPlaces = array_intersect_key($places, $usedPlaceKeys);
+            $byPlace = array_intersect_key($byPlace, $usedPlaceKeys);
+            foreach (['campus' => &$byCampus, 'building' => &$byBuilding, 'type' => &$byType] as &$groups) {
+                foreach ($groups as &$group) {
+                    $group['places_count'] = 0;
+                }
+                unset($group);
+            }
+            unset($groups);
+            foreach ($denominatorPlaces as $place) {
+                $byCampus[(string)$place['campus']]['places_count']++;
+                $byBuilding[(string)$place['campus'] . "\0" . (string)$place['building']]['places_count']++;
+                if (isset($byType[(string)$place['type']])) {
+                    $byType[(string)$place['type']]['places_count']++;
+                }
+            }
+            $byCampus = array_filter($byCampus, fn($group) => $group['total'] > 0);
+            $byBuilding = array_filter($byBuilding, fn($group) => $group['total'] > 0);
+            $byType = array_filter($byType, fn($group) => $group['total'] > 0);
+        }
+        $summary['places_count'] = count($denominatorPlaces);
+        $this->analyticsFinishBucket($summary, $days);
+        foreach ([&$byPlace, &$byCampus, &$byBuilding, &$byType, &$weekdays, &$dates] as &$groups) {
+            foreach ($groups as &$group) {
+                $this->analyticsFinishBucket($group, $days);
+            }
+            unset($group);
+        }
+        unset($groups);
+        foreach ($weekdays as &$weekday) {
+            $weekday['average_confirmed'] = $weekday['occurrences'] > 0
+                ? round($weekday['confirmed'] / $weekday['occurrences'], 1) : 0.0;
+        }
+        unset($weekday);
+        foreach ($hours as &$hour) {
+            $hour['confirmed_hours'] = round($hour['confirmed_minutes'] / 60, 1);
+            $hour['pending_hours'] = round($hour['pending_minutes'] / 60, 1);
+        }
+        unset($hour);
+
+        $sortUsed = function (array $groups): array {
+            $groups = array_values($groups);
+            usort($groups, fn($a, $b) => ($b['confirmed'] <=> $a['confirmed'])
+                ?: (($b['confirmed_minutes'] <=> $a['confirmed_minutes'])
+                ?: (($b['total'] <=> $a['total'])
+                ?: strcmp((string)($a['name'] ?? $a['campus'] ?? ''), (string)($b['name'] ?? $b['campus'] ?? '')))));
+            return $groups;
+        };
+        $byPlace = $sortUsed($byPlace);
+        $byCampus = $sortUsed($byCampus);
+        $byBuilding = $sortUsed($byBuilding);
+        $byType = array_values($byType);
+        $dates = array_values($dates);
+        usort($dates, fn($a, $b) => ($b['confirmed'] <=> $a['confirmed'])
+            ?: (($b['confirmed_minutes'] <=> $a['confirmed_minutes'])
+            ?: strcmp((string)$a['date'], (string)$b['date'])));
+
+        return [
+            'days' => $days,
+            'summary' => $summary,
+            'places' => $byPlace,
+            'campuses' => $byCampus,
+            'buildings' => $byBuilding,
+            'types' => $byType,
+            'weekdays' => array_values($weekdays),
+            'hours' => array_values($hours),
+            'busiest_dates' => array_slice($dates, 0, 10),
+            'truncated' => $truncated,
+            'is_lecturer_scope' => $this->isLecturer(),
+        ];
+    }
+
+    private function bookingAnalyticsViewData(array $source, bool $printMode = false): array
+    {
+        $context = $this->bookingAnalyticsContext($source);
+        return [
+            'filters' => $context['filters'],
+            'analytics' => $this->bookingAnalyticsData($context),
+            'campuses' => $context['campuses'],
+            'buildings' => $context['buildings'],
+            'places' => $context['all_places'],
+            'can_export' => $this->canExportBookingAnalytics(),
+            'print_mode' => $printMode,
+            'generated_at' => date('Y-m-d H:i'),
+            'generated_by' => $this->currentUserName(),
+        ];
+    }
+
+    public function analytics(): void
+    {
+        $this->view('bookings/analytics', $this->bookingAnalyticsViewData($_GET));
+    }
+
+    public function analyticsPrint(): void
+    {
+        if (!$this->canExportBookingAnalytics()) {
+            flash('bookings_msg', t('bookings_analytics_export_denied'), 'alert alert-danger');
+            redirect(url('bookings/analytics'));
+            return;
+        }
+        $this->view('bookings/analytics', $this->bookingAnalyticsViewData($_GET, true));
+    }
+
+    public function analyticsExport(): void
+    {
+        if (!$this->canExportBookingAnalytics()) {
+            flash('bookings_msg', t('bookings_analytics_export_denied'), 'alert alert-danger');
+            redirect(url('bookings/analytics'));
+            return;
+        }
+        $data = $this->bookingAnalyticsViewData($_GET);
+        $filters = $data['filters'];
+        $analytics = $data['analytics'];
+        $summary = $analytics['summary'];
+        $typeLabel = fn(string $type): string => t(match ($type) {
+            'lab' => 'bookings_type_lab',
+            'office' => 'bookings_type_office',
+            default => 'bookings_type_classroom',
+        });
+        $weekdayKeys = ['bookings_day_sun', 'bookings_day_mon', 'bookings_day_tue',
+            'bookings_day_wed', 'bookings_day_thu', 'bookings_day_fri', 'bookings_day_sat'];
+        $metricHeaders = [
+            t('bookings_analytics_total'), t('bookings_status_confirmed'),
+            t('bookings_status_pending'), t('bookings_status_rejected'),
+            t('bookings_status_cancelled'), t('bookings_analytics_confirmed_hours'),
+            t('bookings_analytics_pending_hours'), t('bookings_analytics_places_count'),
+            t('bookings_analytics_occupancy'),
+        ];
+        $metricRow = fn(array $bucket): array => [
+            (int)$bucket['total'], (int)$bucket['confirmed'], (int)$bucket['pending'],
+            (int)$bucket['rejected'], (int)$bucket['cancelled'],
+            (float)$bucket['confirmed_hours'], (float)$bucket['pending_hours'],
+            (int)$bucket['places_count'], (float)$bucket['occupancy'],
+        ];
+
+        $summaryRows = [
+            [t('bookings_analytics_title')],
+            [t('bookings_analytics_period'), $filters['date_from'], $filters['date_to']],
+            [t('bookings_analytics_generated_at'), $data['generated_at']],
+            [t('bookings_analytics_generated_by'), $data['generated_by']],
+            [],
+            array_merge([t('bookings_analytics_scope')], $metricHeaders),
+            array_merge([t('bookings_analytics_all_scope')], $metricRow($summary)),
+        ];
+        $placeRows = [array_merge([
+            t('bookings_place'), t('bookings_place_type'), t('bookings_campus'),
+            t('bookings_building'), t('bookings_place_capacity'),
+        ], $metricHeaders)];
+        foreach ($analytics['places'] as $place) {
+            $placeRows[] = array_merge([
+                $place['name'], $typeLabel((string)$place['type']), $place['campus'],
+                $place['building'], (int)$place['capacity'],
+            ], $metricRow($place));
+        }
+        $campusRows = [array_merge([t('bookings_campus')], $metricHeaders)];
+        foreach ($analytics['campuses'] as $campus) {
+            $campusRows[] = array_merge([
+                $campus['campus'] !== '' ? $campus['campus'] : t('bookings_no_campus'),
+            ], $metricRow($campus));
+        }
+        $buildingRows = [array_merge([t('bookings_campus'), t('bookings_building')], $metricHeaders)];
+        foreach ($analytics['buildings'] as $building) {
+            $buildingRows[] = array_merge([
+                $building['campus'] !== '' ? $building['campus'] : t('bookings_no_campus'),
+                $building['building'] !== '' ? $building['building'] : t('bookings_analytics_no_building'),
+            ], $metricRow($building));
+        }
+        $typeRows = [array_merge([t('bookings_place_type')], $metricHeaders)];
+        foreach ($analytics['types'] as $type) {
+            $typeRows[] = array_merge([$typeLabel((string)$type['type'])], $metricRow($type));
+        }
+        $weekdayRows = [[
+            t('bookings_analytics_weekday'), t('bookings_analytics_occurrences'),
+            t('bookings_analytics_total'), t('bookings_status_confirmed'),
+            t('bookings_analytics_average_confirmed'), t('bookings_analytics_confirmed_hours'),
+            t('bookings_status_pending'), t('bookings_status_rejected'),
+            t('bookings_status_cancelled'),
+        ]];
+        foreach ($analytics['weekdays'] as $weekday) {
+            $weekdayRows[] = [
+                t($weekdayKeys[(int)$weekday['weekday']]), (int)$weekday['occurrences'],
+                (int)$weekday['total'], (int)$weekday['confirmed'],
+                (float)$weekday['average_confirmed'], (float)$weekday['confirmed_hours'],
+                (int)$weekday['pending'], (int)$weekday['rejected'], (int)$weekday['cancelled'],
+            ];
+        }
+        $hourRows = [[
+            t('bookings_analytics_hour'), t('bookings_status_confirmed'),
+            t('bookings_analytics_confirmed_hours'), t('bookings_status_pending'),
+            t('bookings_analytics_pending_hours'),
+        ]];
+        foreach ($analytics['hours'] as $hour) {
+            $hourRows[] = [
+                sprintf('%02d:00–%02d:00', (int)$hour['hour'], (int)$hour['hour'] + 1),
+                (int)$hour['confirmed'], (float)$hour['confirmed_hours'],
+                (int)$hour['pending'], (float)$hour['pending_hours'],
+            ];
+        }
+        $sheets = [
+            ['name' => t('bookings_analytics_sheet_summary'), 'rows' => $summaryRows,
+                'widths' => [28, 16, 16, 16, 16, 18, 18, 16, 16, 16], 'header_row' => 6],
+            ['name' => t('bookings_analytics_sheet_places'), 'rows' => $placeRows,
+                'widths' => [34, 16, 24, 18, 14, 14, 14, 16, 14, 14, 18, 18, 16, 16], 'header_row' => 1],
+            ['name' => t('bookings_analytics_sheet_campuses'), 'rows' => $campusRows,
+                'widths' => [30, 14, 14, 16, 14, 14, 18, 18, 16, 16], 'header_row' => 1],
+            ['name' => t('bookings_analytics_sheet_buildings'), 'rows' => $buildingRows,
+                'widths' => [28, 22, 14, 14, 16, 14, 14, 18, 18, 16, 16], 'header_row' => 1],
+            ['name' => t('bookings_analytics_sheet_types'), 'rows' => $typeRows,
+                'widths' => [22, 14, 14, 16, 14, 14, 18, 18, 16, 16], 'header_row' => 1],
+            ['name' => t('bookings_analytics_sheet_weekdays'), 'rows' => $weekdayRows,
+                'widths' => [20, 16, 14, 14, 20, 18, 16, 14, 14], 'header_row' => 1],
+            ['name' => t('bookings_analytics_sheet_hours'), 'rows' => $hourRows,
+                'widths' => [20, 16, 20, 16, 20], 'header_row' => 1],
+        ];
+        $rtl = !function_exists('currentLang') || currentLang() === 'ar';
+        $xlsx = ExcelExport::build($sheets, $rtl);
+        $this->log('export', 0, t('bookings_analytics_title'), t('bookings_analytics_export_log', [
+            'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+            'from' => $filters['date_from'],
+            'to' => $filters['date_to'],
+            'count' => (int)$summary['total'],
+        ]));
+        ExcelExport::send($xlsx, $sheets,
+            'booking_analytics_' . $filters['date_from'] . '_' . $filters['date_to']);
+    }
+
     public function index()
     {
         // انتهاء مهلة عرض أو تحرّر وقت دون حدث مباشر: الترقية

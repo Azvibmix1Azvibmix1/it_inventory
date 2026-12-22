@@ -725,6 +725,9 @@ $routes = [
   'bookings/waitlist-claim' => [BookingsController::class, 'waitlistClaim'],
   'bookings/approve' => [BookingsController::class, 'approve'],
   'bookings/reject' => [BookingsController::class, 'reject'],
+  'bookings/analytics' => [BookingsController::class, 'analytics'],
+  'bookings/analytics-print' => [BookingsController::class, 'analyticsPrint'],
+  'bookings/analytics-export' => [BookingsController::class, 'analyticsExport'],
 
   // الأرشيف الموحّد: كل ملفات النظام بمكان واحد
   'archive'        => [ArchiveController::class, 'index'],
