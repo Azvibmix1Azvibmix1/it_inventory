@@ -4732,6 +4732,88 @@ body.theme-dark .spare-qty-value.is-danger { color: #FCA5A5; }
 body.print-landscape {
   page: list-landscape;
 }
+
+/* الحجوزات: نموذج قابل للطي وبطاقة نظيفة موحدة */
+.booking-form-shell { padding: 0; overflow: hidden; }
+.booking-form-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap; padding: 16px 18px;
+}
+.booking-form-toggle { min-width: 148px; font-weight: 800; }
+.booking-form-body {
+  padding: 18px; border-top: 1px solid var(--border);
+  background: var(--surface-sub);
+}
+.booking-card-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px; align-items: stretch;
+}
+.booking-week-cards { display: grid; gap: 10px; }
+.booking-card {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  padding: 16px; border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--bs-primary, #0d6efd);
+  border-radius: var(--radius, 14px); background: var(--card);
+  color: var(--text); box-shadow: var(--shadow2, none);
+}
+.booking-card--compact { padding: 12px; gap: 10px; }
+.booking-card--cancelled { opacity: .62; }
+.booking-card--cancelled .booking-maint-badge { opacity: 1; }
+.booking-card__head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.booking-date-badge {
+  flex: 0 0 58px; min-height: 62px; padding: 7px 4px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-sub); color: var(--text); text-align: center;
+}
+.booking-date-badge span {
+  color: #dc3545; font-size: .72rem; font-weight: 900;
+  line-height: 1.2; text-transform: uppercase;
+}
+.booking-date-badge strong { font-size: 1.45rem; line-height: 1.15; }
+.booking-card--compact .booking-date-badge { flex-basis: 50px; min-height: 54px; }
+.booking-card--compact .booking-date-badge strong { font-size: 1.2rem; }
+.booking-card__heading { min-width: 0; flex: 1; }
+.booking-card__title {
+  margin: 2px 0 5px; font-size: 1.02rem; font-weight: 900;
+  line-height: 1.45; overflow-wrap: anywhere;
+}
+.booking-card__time {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  color: var(--muted); font-size: .86rem; font-weight: 700;
+}
+.booking-card__badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.booking-card__details { display: grid; gap: 10px; margin: 0; }
+.booking-card__details > div {
+  display: grid; grid-template-columns: minmax(74px, auto) minmax(0, 1fr);
+  gap: 10px; align-items: start;
+}
+.booking-card__details dt { color: var(--muted); font-size: .82rem; font-weight: 800; }
+.booking-card__details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.booking-card__details dd span { display: block; color: var(--muted); font-size: .84rem; }
+.booking-card__actions {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto;
+  padding-top: 12px; border-top: 1px solid var(--border);
+}
+.booking-card__actions .btn { flex: 1 1 auto; }
+.booking-card__actions form { display: flex; flex: 1 1 auto; }
+.booking-card__actions form .btn { width: 100%; }
+.booking-card--attention .booking-card__badges { margin-top: 7px; }
+@media (max-width: 1199.98px) {
+  .booking-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767.98px) {
+  .booking-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .booking-form-head, .booking-form-body { padding: 14px; }
+  .booking-form-toggle { width: 100%; }
+  .booking-card__details > div { grid-template-columns: minmax(68px, auto) minmax(0, 1fr); }
+}
+@media print {
+  .booking-form-shell, .booking-card__actions { display: none !important; }
+  .booking-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .booking-card { break-inside: avoid; box-shadow: none; }
+}
+
 /* تنبيه صيانة الحجوزات: إبراز واضح بالوضعين الفاتح والليلي */
 .booking-maint-panel {
   border: 1px solid rgba(217, 119, 6, 0.55);

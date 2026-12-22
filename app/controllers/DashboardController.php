@@ -1139,7 +1139,7 @@ class DashboardController extends Controller
       $kpis[] = $this->kpi('dash_kpi_my_closed_tickets', $tickets['my_closed'],
         'bi-check2-circle', 'success', $u('tickets/index'));
       $overdueAlert($tickets['overdue'], $u('tickets/index', ['urgent' => 'overdue']));
-      $actions[] = $this->action('dash_action_book', 'bi-calendar-plus', $u('bookings/index'), true);
+      $actions[] = $this->action('dash_action_book', 'bi-calendar-plus', $u('bookings/index', ['new' => '1']), true);
       if ($this->can('tickets.create')) {
         $actions[] = $this->action('dash_action_new_ticket', 'bi-plus-lg', $u('tickets/add'));
       }

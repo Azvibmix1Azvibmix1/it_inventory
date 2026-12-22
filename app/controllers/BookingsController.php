@@ -737,6 +737,80 @@ class BookingsController extends Controller
         return '';
     }
 
+    /** حفظ مدخلات النموذج عند خطأ التحقق ليعاد فتحه بالقيم نفسها. */
+    private function rememberBookingInput(): void
+    {
+        $fields = [
+            'id', 'place', 'title', 'purpose', 'booking_date', 'start_time',
+            'end_time', 'booked_for', 'booked_by_name', 'notes', 'status',
+            'repeat_weekly', 'repeat_weeks',
+        ];
+        $old = [];
+        foreach ($fields as $field) {
+            $value = $_POST[$field] ?? '';
+            $old[$field] = is_scalar($value) ? mb_substr((string)$value, 0, 1000) : '';
+        }
+        $_SESSION['booking_old_input'] = $old;
+    }
+
+    private function takeBookingInput(): array
+    {
+        $old = $_SESSION['booking_old_input'] ?? [];
+        unset($_SESSION['booking_old_input']);
+        return is_array($old) ? $old : [];
+    }
+
+    /**
+     * تعبئة مسبقة آمنة من الرابط، مثل زر «حجز» في لوحة المتابعة
+     * أو رابط مكان وتاريخ محددين. لا تُقبل إلا الصيغ المعروفة.
+     */
+    private function bookingPrefillFromQuery(): array
+    {
+        // place/date وحدهما عاملا تصفية في الصفحة، فلا يفتحان النموذج؛
+        // لا تُقرأ قيمتاهما كتعبئة إلا مع new أو حقل تعبئة صريح آخر.
+        $keys = ['new', 'booking_date', 'start_time', 'end_time',
+            'title', 'purpose', 'booked_for', 'booked_by_name', 'notes',
+            'repeat_weekly', 'repeat_weeks'];
+        $queryValue = fn(string $key): string => isset($_GET[$key]) && is_scalar($_GET[$key])
+            ? trim((string)$_GET[$key]) : '';
+        $hasPrefill = false;
+        foreach ($keys as $key) {
+            if ($queryValue($key) !== '') {
+                $hasPrefill = true;
+                break;
+            }
+        }
+        if (!$hasPrefill) {
+            return [];
+        }
+
+        $place = $queryValue('place');
+        if (!preg_match('/^(lab|classroom|office):\d+$/', $place)) {
+            $place = '';
+        }
+        $bookedFor = $queryValue('booked_for');
+        if (!preg_match('/^(user|beneficiary):\d+$/', $bookedFor)) {
+            $bookedFor = '';
+        }
+        $date = $this->validDate($queryValue('booking_date') !== '' ? $queryValue('booking_date') : $queryValue('date'));
+        $start = $this->validTime($queryValue('start_time'));
+        $end = $this->validTime($queryValue('end_time'));
+
+        return [
+            'place' => $place,
+            'title' => mb_substr($queryValue('title'), 0, 190),
+            'purpose' => mb_substr($queryValue('purpose'), 0, 255),
+            'booking_date' => $date,
+            'start_time' => $start,
+            'end_time' => $end,
+            'booked_for' => $bookedFor,
+            'booked_by_name' => mb_substr($queryValue('booked_by_name'), 0, 190),
+            'notes' => mb_substr($queryValue('notes'), 0, 1000),
+            'repeat_weekly' => $queryValue('repeat_weekly') !== '' ? '1' : '',
+            'repeat_weeks' => (string)max(2, min(16, (int)($queryValue('repeat_weeks') !== '' ? $queryValue('repeat_weeks') : 4))),
+        ];
+    }
+
     /**
      * يقرأ نموذج الحجز ويتحقق منه. يرجع [data, errorKey]،
      * وdata جاهزة للحفظ لو errorKey فاضية.
@@ -1061,6 +1135,19 @@ class BookingsController extends Controller
             ];
         }
 
+        $bookingOldInput = $this->takeBookingInput();
+        if ($editing) {
+            // مدخلات تعديل فاشل تخص هذا الحجز فقط؛ لا تلوث نموذج إنشاء لاحقاً.
+            if ((int)($bookingOldInput['id'] ?? 0) !== (int)$editing->id) {
+                $bookingOldInput = [];
+            }
+        } elseif ((int)($bookingOldInput['id'] ?? 0) > 0) {
+            $bookingOldInput = [];
+        }
+        $bookingPrefill = $editing ? [] : $this->bookingPrefillFromQuery();
+        $bookingFormOpen = (bool)($editing || $bookingOldInput !== []
+            || $bookingPrefill !== [] || !empty($_GET['new']));
+
         $this->view('bookings/index', [
             'bookings'        => $bookings,
             'week_days'       => $weekDays,
@@ -1079,6 +1166,9 @@ class BookingsController extends Controller
             'editing'         => $editing,
             'current_user_name' => $this->currentUserName(),
             'maintenance_attention' => $attention,
+            'booking_old_input' => $bookingOldInput,
+            'booking_prefill' => $bookingPrefill,
+            'booking_form_open' => $bookingFormOpen,
         ]);
     }
 
@@ -1089,6 +1179,7 @@ class BookingsController extends Controller
         }
         [$data, $errorKey] = $this->readBookingInput();
         if ($errorKey !== '') {
+            $this->rememberBookingInput();
             flash('bookings_msg', t($errorKey), 'alert alert-danger');
             redirect(url('bookings/index'));
             return;
@@ -1111,6 +1202,7 @@ class BookingsController extends Controller
         }
         $result = $this->bookingModel->createSeries($data, $dates);
         if (!$result['ok']) {
+            $this->rememberBookingInput();
             if (!empty($result['conflict'])) {
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $result['date']),
                     'alert alert-danger');
@@ -1121,6 +1213,7 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['week' => $data['booking_date']]));
             return;
         }
+        unset($_SESSION['booking_old_input']);
         $label = $data['title'] . ' — ' . $data['place_name'];
         $this->log('create', (int)($result['ids'][0] ?? 0), $label,
             $data['booking_date'] . ' ' . substr($data['start_time'], 0, 5)
@@ -1154,12 +1247,14 @@ class BookingsController extends Controller
         }
         [$data, $errorKey] = $this->readBookingInput($booking);
         if ($errorKey !== '') {
+            $this->rememberBookingInput();
             flash('bookings_msg', t($errorKey), 'alert alert-danger');
             redirect(url('bookings/index', ['edit' => $id]));
             return;
         }
         $result = $this->bookingModel->update($id, $data);
         if (!$result['ok']) {
+            $this->rememberBookingInput();
             if (!empty($result['conflict'])) {
                 flash('bookings_msg', $this->conflictMessage($result['conflict'], $data['booking_date']),
                     'alert alert-danger');
@@ -1170,6 +1265,7 @@ class BookingsController extends Controller
             redirect(url('bookings/index', ['edit' => $id]));
             return;
         }
+        unset($_SESSION['booking_old_input']);
         // إشعار أصحاب الحجز غيري حسب الانتقال الفعلي قبل/بعد:
         // إلغاء، أو نقل مكان/تاريخ/وقت، أو تعديل بقية التفاصيل
         // (عنوان/غرض/ملاحظات/محجوز له/إعادة تأكيد). حفظ بدون

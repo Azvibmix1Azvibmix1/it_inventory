@@ -57,6 +57,117 @@ $equipmentLabels = function ($place): string {
     }
     return implode('، ', array_slice(array_unique($labels), 0, 6));
 };
+$oldInput = is_array($data['booking_old_input'] ?? null) ? $data['booking_old_input'] : [];
+$prefill = is_array($data['booking_prefill'] ?? null) ? $data['booking_prefill'] : [];
+$formOpen = !empty($data['booking_form_open']) || $editing || $oldInput !== [] || $prefill !== [];
+$formValue = function (string $key, $default = '') use ($oldInput, $prefill) {
+    if (array_key_exists($key, $oldInput)) {
+        return (string)$oldInput[$key];
+    }
+    if (array_key_exists($key, $prefill) && (string)$prefill[$key] !== '') {
+        return (string)$prefill[$key];
+    }
+    return (string)$default;
+};
+$selectedPlace = $formValue('place', $editPlace);
+$selectedFor = $formValue('booked_for', $editFor);
+$formBookedByName = $formValue('booked_by_name',
+    $editing && $editFor === '' ? $editing->booked_by_name : '');
+$formStatus = $formValue('status', $editing->status ?? 'confirmed');
+$repeatChecked = $formValue('repeat_weekly') !== '';
+$repeatWeeks = max(2, min(16, (int)$formValue('repeat_weeks', '4')));
+$attentionIds = [];
+foreach ($maintenanceAttention as $attentionItem) {
+    if (!empty($attentionItem['booking']->id)) {
+        $attentionIds[(int)$attentionItem['booking']->id] = true;
+    }
+}
+$monthLabel = fn(string $date): string => t('bookings_month_' . max(1, min(12, (int)date('n', strtotime($date)))));
+$bookingCard = function ($booking, bool $compact = false) use (
+    $h, $dayName, $statusBadge, $maintBadge, $typeLabel, $attentionIds
+): string {
+    $date = (string)$booking->booking_date;
+    $placeMeta = [$typeLabel($booking->place_type)];
+    foreach (['building', 'campus'] as $field) {
+        $value = trim((string)($booking->$field ?? ''));
+        if ($value !== '' && stripos((string)$booking->place_name, $value) === false) {
+            $placeMeta[] = $value;
+        }
+    }
+    ob_start();
+    ?>
+    <article class="booking-card<?= $compact ? ' booking-card--compact' : '' ?> h-100<?= $booking->status === 'cancelled' ? ' booking-card--cancelled' : '' ?><?= !empty($booking->maintenance_tickets) ? ' booking-affected' : '' ?>">
+      <div class="booking-card__head">
+        <div class="booking-date-badge" aria-label="<?= $h($dayName($date) . ' ' . $date) ?>">
+          <span><?= $h(t('bookings_month_' . max(1, min(12, (int)date('n', strtotime($date)))))) ?></span>
+          <strong dir="ltr"><?= $h(date('j', strtotime($date))) ?></strong>
+        </div>
+        <div class="booking-card__heading">
+          <h6 class="booking-card__title"><?= $h($booking->title) ?></h6>
+          <div class="booking-card__time">
+            <i class="bi bi-clock" aria-hidden="true"></i>
+            <span><?= $h($dayName($date)) ?></span>
+            <span dir="ltr"><?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?></span>
+          </div>
+        </div>
+      </div>
+      <div class="booking-card__badges">
+        <?= $statusBadge($booking) ?><?= $maintBadge($booking) ?>
+      </div>
+      <dl class="booking-card__details">
+        <div>
+          <dt><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= t('bookings_place') ?></dt>
+          <dd>
+            <strong><?= $h($booking->place_name) ?></strong>
+            <span><?= $h(implode(' · ', $placeMeta)) ?></span>
+          </dd>
+        </div>
+        <div>
+          <dt><i class="bi bi-person" aria-hidden="true"></i> <?= t('bookings_booker') ?></dt>
+          <dd><?= $h($booking->booked_by_name) ?></dd>
+        </div>
+        <?php if (trim((string)($booking->purpose ?? '')) !== ''): ?>
+          <div>
+            <dt><i class="bi bi-bullseye" aria-hidden="true"></i> <?= t('bookings_purpose') ?></dt>
+            <dd><?= $h($booking->purpose) ?></dd>
+          </div>
+        <?php endif; ?>
+        <?php if (trim((string)($booking->notes ?? '')) !== ''): ?>
+          <div>
+            <dt><i class="bi bi-sticky" aria-hidden="true"></i> <?= t('bookings_notes') ?></dt>
+            <dd><?= $h($booking->notes) ?></dd>
+          </div>
+        <?php endif; ?>
+      </dl>
+      <?php if (!empty($booking->can_manage) || isset($attentionIds[(int)$booking->id])): ?>
+        <div class="booking-card__actions no-print">
+          <?php if (isset($attentionIds[(int)$booking->id])): ?>
+            <a class="btn btn-sm btn-warning" href="#booking-maintenance-<?= (int)$booking->id ?>">
+              <i class="bi bi-arrow-left-right"></i> <?= t('bookings_view_alternatives') ?>
+            </a>
+          <?php endif; ?>
+          <?php if (!empty($booking->can_manage)): ?>
+            <a class="btn btn-sm btn-outline-primary"
+               href="<?= url('bookings/index', ['edit' => (int)$booking->id]) ?>#booking-form-card">
+              <i class="bi bi-pencil"></i> <?= t('bookings_edit') ?>
+            </a>
+            <?php if ($booking->status !== 'cancelled'): ?>
+              <form method="POST" action="<?= url('bookings/cancel') ?>"
+                    onsubmit="return confirm(<?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
+                <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                  <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
+                </button>
+              </form>
+            <?php endif; ?>
+          <?php endif; ?>
+        </div>
+      <?php endif; ?>
+    </article>
+    <?php
+    return (string)ob_get_clean();
+};
 ?>
 
 <div class="page-wrap">
@@ -89,20 +200,34 @@ $equipmentLabels = function ($place): string {
       <?php foreach ($maintenanceAttention as $item): ?>
         <?php $booking = $item['booking']; ?>
         <div class="col-12 col-xl-6">
-          <div class="booking-maint-card p-3 h-100" id="booking-maintenance-<?= (int)$booking->id ?>">
-            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-              <div class="fw-bold"><?= $h($booking->title) ?><?= $maintBadge($booking) ?></div>
-              <div class="small" dir="ltr">
-                <?= $h($booking->booking_date) ?>
-                <?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?>
+          <div class="booking-maint-card booking-card--attention p-3 h-100" id="booking-maintenance-<?= (int)$booking->id ?>">
+            <div class="booking-card__head">
+              <div class="booking-date-badge">
+                <span><?= $h($monthLabel((string)$booking->booking_date)) ?></span>
+                <strong dir="ltr"><?= $h(date('j', strtotime((string)$booking->booking_date))) ?></strong>
+              </div>
+              <div class="booking-card__heading">
+                <h6 class="booking-card__title"><?= $h($booking->title) ?></h6>
+                <div class="booking-card__time">
+                  <i class="bi bi-clock" aria-hidden="true"></i>
+                  <span><?= $h($dayName((string)$booking->booking_date)) ?></span>
+                  <span dir="ltr"><?= $h($booking->booking_date) ?> <?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?></span>
+                </div>
+                <div class="booking-card__badges"><?= $statusBadge($booking) ?><?= $maintBadge($booking) ?></div>
               </div>
             </div>
             <div class="small text-muted mt-1">
               <?= $h($typeLabel($booking->place_type) . ' · ' . $booking->place_name) ?>
               <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
               <?php if (trim((string)$booking->building) !== ''): ?>· <?= $h($booking->building) ?><?php endif; ?>
-              · <?= $h($booking->booked_by_name) ?>
+              · <?= t('bookings_booker') ?>: <?= $h($booking->booked_by_name) ?>
             </div>
+            <?php if (trim((string)($booking->purpose ?? '')) !== ''): ?>
+              <div class="small mt-1"><span class="fw-bold"><?= t('bookings_purpose') ?>:</span> <?= $h($booking->purpose) ?></div>
+            <?php endif; ?>
+            <?php if (trim((string)($booking->notes ?? '')) !== ''): ?>
+              <div class="small mt-1"><span class="fw-bold"><?= t('bookings_notes') ?>:</span> <?= $h($booking->notes) ?></div>
+            <?php endif; ?>
             <?php if (!empty($item['tickets'])): ?>
               <div class="small mt-1">
                 <?= t('bookings_maint_tickets', ['tickets' => implode('، ', array_map(fn($id) => '#' . (int)$id, $item['tickets']))]) ?>
@@ -216,12 +341,30 @@ $equipmentLabels = function ($place): string {
   <?php endif; ?>
 
   <?php if ($canCreate || $editing): ?>
-  <div class="cardx p-3 mb-4" id="booking-form-card">
-    <h5 class="fw-bold mb-3">
-      <i class="bi bi-calendar-plus text-primary"></i>
-      <?= $editing ? t('bookings_edit_title') : t('bookings_create_title') ?>
-    </h5>
-    <form method="POST" id="booking-form" action="<?= url($editing ? 'bookings/update' : 'bookings/create') ?>">
+  <div class="cardx booking-form-shell mb-4 no-print" id="booking-form-card">
+    <div class="booking-form-head">
+      <div>
+        <h5 class="fw-bold mb-1">
+          <i class="bi bi-calendar-plus text-primary"></i>
+          <?= $editing ? t('bookings_edit_title') : t('bookings_create_title') ?>
+        </h5>
+        <?php if (!$editing): ?>
+          <div class="small text-muted"><?= t('bookings_create_hint') ?></div>
+        <?php endif; ?>
+      </div>
+      <?php if (!$editing): ?>
+        <button type="button" class="btn btn-primary booking-form-toggle" id="booking-form-toggle"
+                data-bs-toggle="collapse" data-bs-target="#booking-form-collapse"
+                aria-controls="booking-form-collapse" aria-expanded="<?= $formOpen ? 'true' : 'false' ?>"
+                data-open-label="<?= $h(t('bookings_create_title')) ?>"
+                data-close-label="<?= $h(t('bookings_close_form')) ?>">
+          <i class="bi bi-<?= $formOpen ? 'x-lg' : 'plus-lg' ?>" aria-hidden="true"></i>
+          <span><?= $formOpen ? t('bookings_close_form') : t('bookings_create_title') ?></span>
+        </button>
+      <?php endif; ?>
+    </div>
+    <div class="collapse<?= $formOpen ? ' show' : '' ?>" id="booking-form-collapse">
+    <form method="POST" id="booking-form" class="booking-form-body" action="<?= url($editing ? 'bookings/update' : 'bookings/create') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <?php if ($editing): ?>
         <input type="hidden" name="id" value="<?= (int)$editing->id ?>">
@@ -239,7 +382,7 @@ $equipmentLabels = function ($place): string {
                   <?php foreach ($campusPlaces as $place): ?>
                     <?php $value = $placeValue($place['type'], $place['id']); ?>
                     <option value="<?= $h($value) ?>" data-warning="<?= $h($placeWarning($place)) ?>"
-                            <?= $editPlace === $value ? 'selected' : '' ?>>
+                            <?= $selectedPlace === $value ? 'selected' : '' ?>>
                       <?= $h($place['name'] . ($place['building'] !== '' ? ' — ' . $place['building'] : '')) ?>
                     </option>
                   <?php endforeach; ?>
@@ -252,29 +395,29 @@ $equipmentLabels = function ($place): string {
         <div class="col-12 col-md-4">
           <label class="form-label fw-bold" for="bk-title"><?= t('bookings_booking_title') ?></label>
           <input type="text" class="form-control form-control-lg" id="bk-title" name="title" required
-                 maxlength="190" value="<?= $h($editing->title ?? '') ?>"
+                 maxlength="190" value="<?= $h($formValue('title', $editing->title ?? '')) ?>"
                  placeholder="<?= $h(t('bookings_booking_title_placeholder')) ?>">
         </div>
         <div class="col-12 col-md-4">
           <label class="form-label fw-bold" for="bk-purpose"><?= t('bookings_purpose') ?></label>
           <input type="text" class="form-control form-control-lg" id="bk-purpose" name="purpose"
-                 maxlength="255" value="<?= $h($editing->purpose ?? '') ?>"
+                 maxlength="255" value="<?= $h($formValue('purpose', $editing->purpose ?? '')) ?>"
                  placeholder="<?= $h(t('bookings_purpose_placeholder')) ?>">
         </div>
         <div class="col-6 col-md-3">
           <label class="form-label fw-bold" for="bk-date"><?= t('bookings_date') ?></label>
           <input type="date" class="form-control form-control-lg" id="bk-date" name="booking_date" required
-                 value="<?= $h($editing->booking_date ?? ($filters['date'] !== '' ? $filters['date'] : $today)) ?>">
+                 value="<?= $h($formValue('booking_date', $editing->booking_date ?? ($filters['date'] !== '' ? $filters['date'] : $today))) ?>">
         </div>
         <div class="col-6 col-md-2">
           <label class="form-label fw-bold" for="bk-start"><?= t('bookings_start') ?></label>
           <input type="time" class="form-control form-control-lg" id="bk-start" name="start_time" required
-                 value="<?= $h($editing ? substr((string)$editing->start_time, 0, 5) : '08:00') ?>">
+                 value="<?= $h($formValue('start_time', $editing ? substr((string)$editing->start_time, 0, 5) : '08:00')) ?>">
         </div>
         <div class="col-6 col-md-2">
           <label class="form-label fw-bold" for="bk-end"><?= t('bookings_end') ?></label>
           <input type="time" class="form-control form-control-lg" id="bk-end" name="end_time" required
-                 value="<?= $h($editing ? substr((string)$editing->end_time, 0, 5) : '10:00') ?>">
+                 value="<?= $h($formValue('end_time', $editing ? substr((string)$editing->end_time, 0, 5) : '10:00')) ?>">
         </div>
         <div class="col-12 col-md-5">
           <label class="form-label fw-bold" for="bk-for"><?= t('bookings_booked_for') ?></label>
@@ -284,7 +427,7 @@ $equipmentLabels = function ($place): string {
               <optgroup label="<?= $h(t('bookings_employees')) ?>">
                 <?php foreach ($bookedFor['users'] as $user): ?>
                   <option value="user:<?= (int)$user['id'] ?>"
-                    <?= $editFor === 'user:' . (int)$user['id'] ? 'selected' : '' ?>><?= $h($user['name']) ?></option>
+                    <?= $selectedFor === 'user:' . (int)$user['id'] ? 'selected' : '' ?>><?= $h($user['name']) ?></option>
                 <?php endforeach; ?>
               </optgroup>
             <?php endif; ?>
@@ -292,29 +435,29 @@ $equipmentLabels = function ($place): string {
               <optgroup label="<?= $h(t('bookings_beneficiaries')) ?>">
                 <?php foreach ($bookedFor['beneficiaries'] as $beneficiary): ?>
                   <option value="beneficiary:<?= (int)$beneficiary['id'] ?>"
-                    <?= $editFor === 'beneficiary:' . (int)$beneficiary['id'] ? 'selected' : '' ?>><?= $h($beneficiary['name']) ?></option>
+                    <?= $selectedFor === 'beneficiary:' . (int)$beneficiary['id'] ? 'selected' : '' ?>><?= $h($beneficiary['name']) ?></option>
                 <?php endforeach; ?>
               </optgroup>
             <?php endif; ?>
           </select>
           <input type="text" class="form-control mt-2" name="booked_by_name" maxlength="190"
-                 value="<?= $h($editing && $editFor === '' ? $editing->booked_by_name : '') ?>"
+                 value="<?= $h($formBookedByName) ?>"
                  placeholder="<?= $h(t('bookings_booked_for_name_placeholder')) ?>">
         </div>
         <div class="col-12 col-md-7">
           <label class="form-label fw-bold" for="bk-notes"><?= t('bookings_notes') ?></label>
           <input type="text" class="form-control form-control-lg" id="bk-notes" name="notes"
-                 value="<?= $h($editing->notes ?? '') ?>"
+                 value="<?= $h($formValue('notes', $editing->notes ?? '')) ?>"
                  placeholder="<?= $h(t('bookings_notes_placeholder')) ?>">
         </div>
         <?php if ($editing): ?>
           <div class="col-6 col-md-3">
             <label class="form-label fw-bold" for="bk-status"><?= t('bookings_status') ?></label>
             <select class="form-select form-select-lg" id="bk-status" name="status">
-              <option value="confirmed" <?= $editing->status === 'confirmed' ? 'selected' : '' ?>>
+              <option value="confirmed" <?= $formStatus === 'confirmed' ? 'selected' : '' ?>>
                 <?= t('bookings_status_confirmed') ?>
               </option>
-              <option value="cancelled" <?= $editing->status === 'cancelled' ? 'selected' : '' ?>>
+              <option value="cancelled" <?= $formStatus === 'cancelled' ? 'selected' : '' ?>>
                 <?= t('bookings_status_cancelled') ?>
               </option>
             </select>
@@ -330,23 +473,27 @@ $equipmentLabels = function ($place): string {
         <?php else: ?>
           <div class="col-12 col-md-5 d-flex align-items-end gap-3 flex-wrap">
             <div class="form-check form-switch fs-6">
-              <input class="form-check-input" type="checkbox" id="bk-repeat" name="repeat_weekly" value="1">
+              <input class="form-check-input" type="checkbox" id="bk-repeat" name="repeat_weekly" value="1" <?= $repeatChecked ? 'checked' : '' ?>>
               <label class="form-check-label fw-bold" for="bk-repeat"><?= t('bookings_repeat_weekly') ?></label>
             </div>
             <div>
               <label class="form-label fw-bold mb-1" for="bk-weeks"><?= t('bookings_repeat_weeks') ?></label>
               <input type="number" class="form-control" id="bk-weeks" name="repeat_weeks"
-                     min="2" max="16" value="4" style="width:110px">
+                     min="2" max="16" value="<?= $repeatWeeks ?>" style="width:110px">
             </div>
           </div>
-          <div class="col-12 col-md-7 d-flex align-items-end">
-            <button type="submit" class="btn btn-primary btn-lg w-100">
+          <div class="col-12 col-md-7 d-flex align-items-end gap-2">
+            <button type="submit" class="btn btn-primary btn-lg flex-fill">
               <i class="bi bi-calendar-plus"></i> <?= t('bookings_create') ?>
+            </button>
+            <button type="button" class="btn btn-light border btn-lg" data-booking-form-close>
+              <?= t('bookings_close_form') ?>
             </button>
           </div>
         <?php endif; ?>
       </div>
     </form>
+    </div>
   </div>
   <?php endif; ?>
 
@@ -429,19 +576,11 @@ $equipmentLabels = function ($place): string {
           <?php if (empty($day['bookings'])): ?>
             <div class="small text-muted"><?= t('bookings_day_empty') ?></div>
           <?php endif; ?>
+          <div class="booking-week-cards">
           <?php foreach ($day['bookings'] as $booking): ?>
-            <div class="border rounded p-2 mb-2 <?= $booking->status === 'cancelled' ? 'opacity-50' : '' ?> <?= !empty($booking->maintenance_tickets) ? 'booking-affected' : '' ?>">
-              <div class="fw-bold small" dir="ltr">
-                <?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?>
-              </div>
-              <div class="fw-bold"><?= $h($booking->title) ?></div>
-              <div class="small text-muted">
-                <?= $h($typeLabel($booking->place_type) . ' · ' . $booking->place_name) ?>
-                <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
-              </div>
-              <div class="small"><?= $h($booking->booked_by_name) ?> <?= $statusBadge($booking) ?><?= $maintBadge($booking) ?></div>
-            </div>
+            <?= $bookingCard($booking, true) ?>
           <?php endforeach; ?>
+          </div>
         </div>
       </div>
     <?php endforeach; ?>
@@ -452,121 +591,9 @@ $equipmentLabels = function ($place): string {
   <?php if (empty($bookings)): ?>
     <div class="cardx p-4 text-center text-muted"><?= t('bookings_empty') ?></div>
   <?php else: ?>
-    <div class="cardx p-0 overflow-hidden d-none d-md-block">
-      <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-          <thead>
-            <tr>
-              <th><?= t('bookings_date') ?></th>
-              <th><?= t('bookings_time') ?></th>
-              <th><?= t('bookings_place') ?></th>
-              <th><?= t('bookings_booking_title') ?></th>
-              <th><?= t('bookings_booked_for') ?></th>
-              <th><?= t('bookings_status') ?></th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($bookings as $booking): ?>
-              <tr class="<?= $booking->status === 'cancelled' ? 'opacity-50' : '' ?> <?= !empty($booking->maintenance_tickets) ? 'booking-affected-row' : '' ?>">
-                <td>
-                  <div class="fw-bold"><?= $h($dayName((string)$booking->booking_date)) ?></div>
-                  <div class="small text-muted" dir="ltr"><?= $h($booking->booking_date) ?></div>
-                </td>
-                <td dir="ltr" class="fw-bold">
-                  <?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?>
-                </td>
-                <td>
-                  <div class="fw-bold"><?= $h($booking->place_name) ?></div>
-                  <div class="small text-muted">
-                    <?= $h($typeLabel($booking->place_type)) ?>
-                    <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
-                    <?php if (trim((string)$booking->building) !== ''): ?>· <?= $h($booking->building) ?><?php endif; ?>
-                  </div>
-                </td>
-                <td>
-                  <div class="fw-bold"><?= $h($booking->title) ?></div>
-                  <?php if (trim((string)$booking->purpose) !== ''): ?>
-                    <div class="small text-muted"><?= $h($booking->purpose) ?></div>
-                  <?php endif; ?>
-                  <?php if (trim((string)($booking->notes ?? '')) !== ''): ?>
-                    <div class="small text-muted"><?= $h($booking->notes) ?></div>
-                  <?php endif; ?>
-                </td>
-                <td><?= $h($booking->booked_by_name) ?></td>
-                <td><?= $statusBadge($booking) ?><?= $maintBadge($booking) ?></td>
-                <td class="text-nowrap">
-                  <?php if (!empty($booking->can_manage)): ?>
-                    <a class="btn btn-sm btn-outline-primary"
-                       href="<?= url('bookings/index', ['edit' => (int)$booking->id]) ?>#booking-form-card">
-                      <i class="bi bi-pencil"></i> <?= t('bookings_edit') ?>
-                    </a>
-                    <?php if ($booking->status !== 'cancelled'): ?>
-                      <form method="POST" action="<?= url('bookings/cancel') ?>" class="d-inline"
-                            onsubmit="return confirm(<?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
-                        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                        <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger">
-                          <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
-                        </button>
-                      </form>
-                    <?php endif; ?>
-                  <?php endif; ?>
-                </td>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="row g-3 d-md-none">
+    <div class="booking-card-grid">
       <?php foreach ($bookings as $booking): ?>
-        <div class="col-12">
-          <div class="cardx p-3 <?= $booking->status === 'cancelled' ? 'opacity-50' : '' ?> <?= !empty($booking->maintenance_tickets) ? 'booking-affected' : '' ?>">
-            <div class="d-flex justify-content-between align-items-start gap-2">
-              <div class="fw-bold"><?= $h($booking->title) ?><?= $maintBadge($booking) ?></div>
-              <?= $statusBadge($booking) ?>
-            </div>
-            <div class="small text-muted mt-1">
-              <?= $h($dayName((string)$booking->booking_date)) ?>
-              <span dir="ltr"><?= $h($booking->booking_date) ?></span> ·
-              <span dir="ltr" class="fw-bold">
-                <?= $h(substr((string)$booking->start_time, 0, 5)) ?>–<?= $h(substr((string)$booking->end_time, 0, 5)) ?>
-              </span>
-            </div>
-            <div class="mt-2">
-              <span class="fw-bold"><?= $h($booking->place_name) ?></span>
-              <span class="small text-muted">
-                <?= $h($typeLabel($booking->place_type)) ?>
-                <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
-                <?php if (trim((string)$booking->building) !== ''): ?>· <?= $h($booking->building) ?><?php endif; ?>
-              </span>
-            </div>
-            <?php if (trim((string)$booking->purpose) !== ''): ?>
-              <div class="small text-muted"><?= $h($booking->purpose) ?></div>
-            <?php endif; ?>
-            <div class="small mt-1"><?= t('bookings_booked_for') ?>: <?= $h($booking->booked_by_name) ?></div>
-            <?php if (!empty($booking->can_manage)): ?>
-              <div class="d-flex gap-2 mt-3">
-                <a class="btn btn-outline-primary flex-fill"
-                   href="<?= url('bookings/index', ['edit' => (int)$booking->id]) ?>#booking-form-card">
-                  <i class="bi bi-pencil"></i> <?= t('bookings_edit') ?>
-                </a>
-                <?php if ($booking->status !== 'cancelled'): ?>
-                  <form method="POST" action="<?= url('bookings/cancel') ?>" class="flex-fill"
-                        onsubmit="return confirm(<?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
-                    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
-                    <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
-                    <button type="submit" class="btn btn-outline-danger w-100">
-                      <i class="bi bi-x-circle"></i> <?= t('bookings_cancel') ?>
-                    </button>
-                  </form>
-                <?php endif; ?>
-              </div>
-            <?php endif; ?>
-          </div>
-        </div>
+        <?= $bookingCard($booking) ?>
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
@@ -574,9 +601,69 @@ $equipmentLabels = function ($place): string {
 
 <script>
 (function () {
+  var shell = document.getElementById('booking-form-card');
+  var collapse = document.getElementById('booking-form-collapse');
+  var toggle = document.getElementById('booking-form-toggle');
   var select = document.getElementById('bk-place');
   var warning = document.getElementById('bk-place-warning');
   var form = document.getElementById('booking-form');
+
+  function setToggle(open) {
+    if (!toggle) return;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var label = toggle.querySelector('span');
+    var icon = toggle.querySelector('i');
+    if (label) label.textContent = open ? toggle.dataset.closeLabel : toggle.dataset.openLabel;
+    if (icon) icon.className = 'bi bi-' + (open ? 'x-lg' : 'plus-lg');
+  }
+  function isOpen() {
+    return !!collapse && collapse.classList.contains('show');
+  }
+  function showForm(focus) {
+    if (!collapse) return;
+    if (window.bootstrap && window.bootstrap.Collapse) {
+      window.bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
+    } else {
+      collapse.classList.add('show');
+    }
+    setToggle(true);
+    if (focus && select) {
+      window.setTimeout(function () { select.focus({ preventScroll: true }); }, 180);
+    }
+  }
+  function hideForm() {
+    if (!collapse) return;
+    if (window.bootstrap && window.bootstrap.Collapse) {
+      window.bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).hide();
+    } else {
+      collapse.classList.remove('show');
+    }
+    setToggle(false);
+  }
+
+  if (collapse) {
+    collapse.addEventListener('shown.bs.collapse', function () {
+      setToggle(true);
+      if (select) select.focus({ preventScroll: true });
+    });
+    collapse.addEventListener('hidden.bs.collapse', function () { setToggle(false); });
+    setToggle(isOpen());
+    if (isOpen() && shell && (window.location.hash === '#booking-form-card'
+        || new URLSearchParams(window.location.search).has('edit')
+        || new URLSearchParams(window.location.search).has('new'))) {
+      window.setTimeout(function () {
+        shell.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  }
+  document.querySelectorAll('[data-booking-form-close]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (form) form.reset();
+      hideForm();
+      if (toggle) toggle.focus();
+    });
+  });
+
   if (!select || !warning || !form) return;
   function currentWarning() {
     var option = select.options[select.selectedIndex];
@@ -588,6 +675,7 @@ $equipmentLabels = function ($place): string {
     warning.hidden = text === '';
   }
   select.addEventListener('change', refresh);
+  form.addEventListener('reset', function () { window.setTimeout(refresh, 0); });
   refresh();
   form.addEventListener('submit', function (event) {
     var text = currentWarning();
