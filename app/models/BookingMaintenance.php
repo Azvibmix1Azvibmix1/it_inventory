@@ -254,11 +254,12 @@ class BookingMaintenance
                 ? "LEFT JOIN classrooms c ON LOWER(TRIM(tp.place_type)) NOT IN ('lab', 'labs')"
                   . " AND c.id = tp.place_id"
                 : '';
-            $statusCond = $schema['place_status']
-                ? " AND LOWER(TRIM(COALESCE(tp.status, 'pending'))) <> 'done'" : '';
+            // البلاغ نفسه مفتوح = المكان تحت الصيانة للشارة والتنبيه،
+            // حتى لو صف ربط المكان معلّم done (قد يكون تعليماً جزئياً
+            // أو قديماً والبلاغ لم يُغلق). الإغلاق وحده يزيل الشارة.
             $parts[] = "SELECT {$familyType} AS place_type, tp.place_id AS place_id, t.id AS ticket_id
                         FROM tickets t
-                        JOIN ticket_places tp ON tp.ticket_id = t.id{$statusCond}
+                        JOIN ticket_places tp ON tp.ticket_id = t.id
                         {$join}
                         WHERE {$open}";
         }
@@ -715,51 +716,35 @@ class BookingMaintenance
                 error_log('[BookingMaintenance::openPlaceRows] ' . $e->getMessage());
             }
         }
-        // بلاغ عام/قديم مكانه مكتوب بالعنوان بس (بدون صف ربط ولا
-        // lab_id/classroom_id): صف نصي احتياطي. location_id وحده
-        // (مقر/مبنى) ما يمنعه، أما مكان علّمه الطاقم done فيمنعه
-        // حتى ما يرجع التنبيه بعد إنجاز المكان.
+        // نص العنوان/الموقع الصريح مصدر مستقل دائماً، حتى لو وُجد
+        // صف ربط أو lab_id/classroom_id/location_id أو كان صف الربط
+        // done أو يشير لنسخة مكررة/محذوفة. هذه كانت بوابة إخفاء
+        // الشارة: بلاغ عنوانه «... مبنى 8 - معمل 1» وله ربط مكان
+        // لم يكن يصل أبداً لمطابقة النص الصارمة.
         foreach ($this->openTextTicketRows() as $row) {
             $rows[] = $row;
         }
         return $rows;
     }
 
-    /** بلاغات مفتوحة بلا ربط مكان فعلي، مع نص عنوانها/موقعها */
+    /** كل بلاغ مفتوح عنوانه/موقعه يذكر مبنى ورقم مكان صراحة */
     private function openTextTicketRows(): array
     {
         $schema = $this->ticketSchema();
         $cols = array_values(array_intersect(
-            ['subject', 'title', 'location_name', 'place_name', 'campus', 'building', 'description'],
+            ['subject', 'title', 'location_name', 'place_name', 'campus', 'building'],
             (array)($schema['text_columns'] ?? [])));
         if ($cols === []) {
             return [];
         }
         $select = implode(', ', array_map(fn($c) => 't.' . $c, $cols));
-        $conds = [];
-        if ($schema['places']) {
-            $statusCond = $schema['place_status']
-                ? " AND LOWER(TRIM(COALESCE(tp.status, 'pending'))) <> 'done'" : '';
-            $conds[] = "NOT EXISTS (SELECT 1 FROM ticket_places tp
-                                     WHERE tp.ticket_id = t.id{$statusCond})";
-            if ($schema['place_status']) {
-                // كل الأماكن done = خلصت، النص ما يرجّعها
-                $conds[] = "NOT EXISTS (SELECT 1 FROM ticket_places tp2
-                                         WHERE tp2.ticket_id = t.id)";
-            }
-        }
-        if ($schema['lab_id']) {
-            $conds[] = 'COALESCE(t.lab_id, 0) = 0';
-        }
-        if ($schema['classroom_id']) {
-            $conds[] = 'COALESCE(t.classroom_id, 0) = 0';
-        }
-        $where = $this->openSql('t')
-            . ($conds !== [] ? ' AND ' . implode(' AND ', $conds) : '');
         try {
+            // بلا بوابات ربط/done وبلا حد يخفي بلاغاً قديماً مفتوحاً؛
+            // لا يخرج إلا نص فيه مبنى + رقم، والمطابقة بعدها صارمة
+            // بالمبنى والرقم والمقر المتوافق وعائلة النوع.
             $this->db->query("SELECT t.id AS ticket_id, {$select}
-                              FROM tickets t WHERE {$where}
-                              ORDER BY t.id DESC LIMIT 1000");
+                              FROM tickets t WHERE " . $this->openSql('t') . "
+                              ORDER BY t.id DESC");
             $out = [];
             foreach ($this->db->resultSet() ?: [] as $row) {
                 $text = $this->ticketPlaceText($row);
@@ -779,7 +764,7 @@ class BookingMaintenance
         }
     }
 
-    /** نص المكان من عنوان البلاغ، والوصف بس لو العنوان ناقص التفكيك */
+    /** نص المكان الصريح من العنوان/الموقع فقط، لا من الوصف */
     private function ticketPlaceText($ticket): string
     {
         $head = trim(implode(' - ', array_filter([
@@ -791,11 +776,8 @@ class BookingMaintenance
             trim((string)($ticket->building ?? '')),
         ], fn($v) => $v !== '')));
         $parts = $this->parsedPlaceParts($head);
-        if ($parts['building'] !== '' && $parts['number'] !== null) {
-            return $head;
-        }
-        $desc = trim((string)($ticket->description ?? ''));
-        return trim($head . ' ' . $desc);
+        return $parts['building'] !== '' && $parts['number'] !== null
+            ? $head : '';
     }
 
     /**
@@ -903,9 +885,23 @@ class BookingMaintenance
     private function openTicketsByEquivalentPlace(): array
     {
         $map = [];
+        $identityIndex = [];
+        foreach ($this->placeIdentities() as $key => $identity) {
+            if ((string)($identity['building_key'] ?? '') !== ''
+                && ($identity['number'] ?? null) !== null) {
+                $identityIndex[(string)$identity['building_key'] . '|'
+                    . (int)$identity['number']][$key] = $identity;
+            }
+        }
         foreach ($this->openPlaceRows() as $row) {
             if ((string)($row->place_type ?? '') === 'text') {
-                foreach ($this->placeIdentities() as $key => $identity) {
+                $parts = $this->parsedPlaceParts((string)($row->place_text ?? ''));
+                $buildingKey = class_exists('Location') && $parts['building'] !== ''
+                    ? Location::buildingKey((string)$parts['building'])
+                    : mb_strtolower(trim((string)$parts['building']));
+                $candidates = $parts['number'] === null ? []
+                    : (array)($identityIndex[$buildingKey . '|' . (int)$parts['number']] ?? []);
+                foreach ($candidates as $key => $identity) {
                     if ($this->ticketTextMatchesIdentity(
                         (string)($row->place_text ?? ''), $identity)) {
                         $map[$key][(int)$row->ticket_id] = true;
@@ -1366,26 +1362,16 @@ class BookingMaintenance
 
             $places = $this->pendingPlaces($ticket);
             $bookings = $places !== [] ? $this->affectedBookingsForPlaces($places) : [];
-            // مكان البلاغ مكتوب بالعنوان بس (أو location_id مقر/مبنى
-            // بلا رقم): مطابقة نصية صارمة تكمل الربط الناقص، بس ما
-            // ترجّع مكاناً علّمه الطاقم done
-            $hasActualPlace = false;
-            foreach ($places as $place) {
-                if (($place['type'] ?? '') !== 'location') {
-                    $hasActualPlace = true;
-                    break;
-                }
+            // العنوان/الموقع الصريح يكمل أي ربط ناقص أو مكرر أو done؛
+            // لا بوابة «لا يوجد مكان فعلي» بعد الآن.
+            $seen = [];
+            foreach ($bookings as $b) {
+                $seen[(int)$b->id] = true;
             }
-            if (!$hasActualPlace && !$this->ticketHasDonePlaces($ticketId)) {
-                $seen = [];
-                foreach ($bookings as $b) {
-                    $seen[(int)$b->id] = true;
-                }
-                foreach ($this->affectedBookingsForTicketText(
-                    $this->ticketPlaceText($ticket)) as $b) {
-                    if (!isset($seen[(int)$b->id])) {
-                        $bookings[] = $b;
-                    }
+            foreach ($this->affectedBookingsForTicketText(
+                $this->ticketPlaceText($ticket)) as $b) {
+                if (!isset($seen[(int)$b->id])) {
+                    $bookings[] = $b;
                 }
             }
             if ($places === [] && $bookings === []) {
@@ -1470,13 +1456,11 @@ class BookingMaintenance
         }
     }
 
-    /** أماكن البلاغ اللي لسه تحت الصيانة، بكل مصادر الربط القديمة */
+    /** أماكن بلاغ مفتوح بكل مصادر الربط، وdone لا يحجب ما دام البلاغ مفتوحاً */
     private function pendingPlaces($ticket): array
     {
         $schema = $this->ticketSchema();
         $places = [];
-        $doneFamilies = [];
-        $junctionRows = 0;
         if ($schema['places']) {
             try {
                 $statusCol = $schema['place_status'] ? 'status' : "'pending' AS status";
@@ -1484,14 +1468,7 @@ class BookingMaintenance
                                   WHERE ticket_id = :tid");
                 $this->db->bind(':tid', (int)$ticket->id);
                 $rows = $this->db->resultSet() ?: [];
-                $junctionRows = count($rows);
                 foreach ($rows as $row) {
-                    $family = $this->normalizeSourceType((string)$row->place_type) === 'lab'
-                        ? 'lab' : 'room';
-                    if (mb_strtolower(trim((string)($row->status ?? 'pending'))) === 'done') {
-                        $doneFamilies[$family . ':' . (int)$row->place_id] = true;
-                        continue;
-                    }
                     $type = $this->actualPlaceType((string)$row->place_type, (int)$row->place_id);
                     if ($type !== null) {
                         $places[$type . ':' . (int)$row->place_id] =
@@ -1501,23 +1478,18 @@ class BookingMaintenance
             } catch (Throwable $e) {
             }
         }
-        if ((int)($ticket->lab_id ?? 0) > 0
-            && !isset($doneFamilies['lab:' . (int)$ticket->lab_id])) {
+        if ((int)($ticket->lab_id ?? 0) > 0) {
             $places['lab:' . (int)$ticket->lab_id] =
                 ['type' => 'lab', 'id' => (int)$ticket->lab_id];
         }
-        if ((int)($ticket->classroom_id ?? 0) > 0
-            && !isset($doneFamilies['room:' . (int)$ticket->classroom_id])) {
+        if ((int)($ticket->classroom_id ?? 0) > 0) {
             $type = $this->actualPlaceType('classroom', (int)$ticket->classroom_id);
             if ($type !== null) {
                 $places[$type . ':' . (int)$ticket->classroom_id] =
                     ['type' => $type, 'id' => (int)$ticket->classroom_id];
             }
         }
-        // ربط الموقع القديم: بس لو ما فيه صفوف ربط أصلاً أو فيه مكان
-        // لسه pending، حتى ما يرجّع مكاناً علّمه الطاقم إنه خلص
-        if ((int)($ticket->location_id ?? 0) > 0
-            && ($junctionRows === 0 || $places !== [])) {
+        if ((int)($ticket->location_id ?? 0) > 0) {
             $places['location:' . (int)$ticket->location_id] =
                 ['type' => 'location', 'id' => (int)$ticket->location_id];
         }
@@ -1559,25 +1531,7 @@ class BookingMaintenance
         return $keys !== [] ? explode(':', $keys[0], 2)[0] : null;
     }
 
-    private function ticketHasDonePlaces(int $ticketId): bool
-    {
-        $schema = $this->ticketSchema();
-        if (!$schema['places'] || !$schema['place_status']) {
-            return false;
-        }
-        try {
-            $this->db->query("SELECT 1 FROM ticket_places
-                              WHERE ticket_id = :tid
-                                AND LOWER(TRIM(COALESCE(status, ''))) = 'done'
-                              LIMIT 1");
-            $this->db->bind(':tid', $ticketId);
-            return (bool)$this->db->single();
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-
-    /** حجوزات سارية يطابقها نص عنوان بلاغ بلا ربط مكان فعلي */
+    /** حجوزات سارية يطابقها نص عنوان/موقع بلاغ مفتوح */
     private function affectedBookingsForTicketText(string $text): array
     {
         if (trim($text) === '') {
