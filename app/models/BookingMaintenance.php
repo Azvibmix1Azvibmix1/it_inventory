@@ -1264,13 +1264,15 @@ class BookingMaintenance
         // وإعادة محاولة بريد مستحق (مرة وحدة بالطلب وبحد صغير،
         // والمفاتيح والقفل يمنعان التكرار)
         $this->processDueReminders(20);
+        $this->processWaitlistOffers();
         $this->processDueEmails(5);
         try {
-            $this->db->query("SELECT a.id AS alert_id, a.kind, a.created_at AS alert_at, b.*
+            $this->db->query("SELECT a.id AS alert_id, a.kind, a.created_at AS alert_at,
+                                     a.email_snapshot AS alert_snapshot, b.*
                               FROM booking_maintenance_alerts a
-                              JOIN bookings b ON b.id = a.booking_id
+                              LEFT JOIN bookings b ON b.id = a.booking_id
                               WHERE a.owner_user_id = :uid AND a.status = 'active'
-                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour')
+                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour', 'waitlist_available')
                                 AND a.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                               ORDER BY a.created_at DESC
                               LIMIT 25");
@@ -1284,6 +1286,15 @@ class BookingMaintenance
                 }
                 $start = $this->bookingStartTimestamp($row);
                 return $this->isActiveBooking($row) && $start !== null && $start > time();
+            }));
+            $rows = array_values(array_filter($rows, function ($row) {
+                if ((string)($row->kind ?? '') !== 'waitlist_available') {
+                    return true;
+                }
+                $snapshot = json_decode((string)($row->alert_snapshot ?? ''), true);
+                $expires = is_array($snapshot)
+                    ? strtotime((string)($snapshot['offer_expires_at'] ?? '')) : false;
+                return $expires !== false && $expires > time();
             }));
             return array_slice($rows, 0, max(1, min(25, $limit)));
         } catch (Throwable $e) {
@@ -2190,6 +2201,105 @@ class BookingMaintenance
         }
     }
 
+
+    /**
+     * معالجة قائمة الانتظار انتهازياً: إنهاء العروض المنتهية،
+     * وترقية المنتظرين بالترتيب، وإشعار من عُرض عليه الوقت
+     * بالجرس والبريد. تُستدعى عند تحرير وقت وعند فتح الجرس
+     * أو صفحة الحجوزات، فلا تعتمد على مهمة مجدولة.
+     */
+    public function processWaitlistOffers(array $freedSlots = []): array
+    {
+        try {
+            if (!class_exists('Booking') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Booking.php')) {
+                require_once APPROOT . '/models/Booking.php';
+            }
+            if (!class_exists('Booking')) {
+                return [];
+            }
+            $offered = (new Booking())->processWaitlistOffers($freedSlots);
+            if ($offered !== []) {
+                $this->notifyWaitlistOffers($offered);
+            }
+            return $offered;
+        } catch (Throwable $e) {
+            error_log('[BookingMaintenance::processWaitlistOffers] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    private function waitlistSnapshot($entry): string
+    {
+        return (string)json_encode([
+            'kind' => 'waitlist_available',
+            'waitlist_id' => (int)($entry->id ?? 0),
+            'offer_cycle' => (int)($entry->offer_cycle ?? 0),
+            'offer_expires_at' => (string)($entry->offer_expires_at ?? ''),
+            'booking_id' => 0,
+            'title' => (string)($entry->title ?? ''),
+            'place_type' => (string)($entry->place_type ?? ''),
+            'place_id' => (int)($entry->place_id ?? 0),
+            'place_name' => (string)($entry->place_name ?? ''),
+            'campus' => (string)($entry->campus ?? ''),
+            'building' => (string)($entry->building ?? ''),
+            'booking_date' => substr((string)($entry->booking_date ?? ''), 0, 10),
+            'start_time' => (string)($entry->start_time ?? ''),
+            'end_time' => (string)($entry->end_time ?? ''),
+            'status' => 'offered',
+            'event_at' => date('Y-m-d H:i:s'),
+        ], JSON_UNESCAPED_UNICODE);
+    }
+
+    /** إشعار واحد لكل عرض ومهلة، بمفتاح يمنع تكرار الجرس والبريد. */
+    public function notifyWaitlistOffers(array $entries): int
+    {
+        $freshIds = [];
+        foreach ($entries as $entry) {
+            $userId = (int)($entry->user_id ?? 0);
+            if ($userId <= 0 || (string)($entry->status ?? '') !== 'offered') {
+                continue;
+            }
+            $key = 'waitlist:' . (int)$entry->id . ':' . (int)$entry->offer_cycle;
+            for ($attempt = 0; $attempt < 2; $attempt++) {
+                try {
+                    $this->db->query("INSERT INTO booking_maintenance_alerts
+                        (dedupe_key, kind, ticket_id, booking_id, place_type, place_id,
+                         owner_user_id, beneficiary_id, actor_user_id, status,
+                         email_status, email_next_retry_at, email_snapshot)
+                        VALUES (:k, 'waitlist_available', 0, 0, :pt, :pid,
+                                :uid, NULL, NULL, 'active', 'pending', NOW(), :snap)
+                        ON DUPLICATE KEY UPDATE
+                            status = 'active',
+                            email_snapshot = VALUES(email_snapshot),
+                            updated_at = NOW()");
+                    $this->db->bind(':k', $key);
+                    $this->db->bind(':pt', (string)$entry->place_type);
+                    $this->db->bind(':pid', (int)$entry->place_id);
+                    $this->db->bind(':uid', $userId);
+                    $this->db->bind(':snap', $this->waitlistSnapshot($entry));
+                    $this->db->execute();
+                    // rowCount=1 إدخال جديد، و2 تحديث صف قائم؛
+                    // البريد الفاشل يبقى بموعد إعادته ولا يُعاد من الصفر
+                    if ($this->db->rowCount() === 1) {
+                        $freshIds[] = (int)$this->db->lastInsertId();
+                    }
+                    break;
+                } catch (Throwable $e) {
+                    error_log('[BookingMaintenance::notifyWaitlistOffers] ' . $e->getMessage());
+                    if ($attempt === 0) {
+                        $this->ensureTables(true);
+                        continue;
+                    }
+                }
+            }
+        }
+        if ($freshIds !== []) {
+            $this->processDueEmails(20, $freshIds);
+        }
+        return count($freshIds);
+    }
+
     /**
      * إرسال بريد التنبيهات المستحقة وإعادة محاولة الفاشل منها.
      * كل صف يُقفل ذرياً بقفل مؤقت (lease) قبل الإرسال فطلبان
@@ -2382,6 +2492,21 @@ class BookingMaintenance
                 return null;
             }
             $snapshot = json_decode($this->bookingSnapshot($booking, $kind, (int)$alert->ticket_id), true);
+        } elseif ($kind === 'waitlist_available') {
+            $waitlistId = is_array($snapshot) ? (int)($snapshot['waitlist_id'] ?? 0) : 0;
+            $this->db->query('SELECT * FROM booking_waitlist WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', $waitlistId);
+            $entry = $this->db->single();
+            $expires = $entry && !empty($entry->offer_expires_at)
+                ? strtotime((string)$entry->offer_expires_at) : false;
+            if (!$entry || (string)$entry->status !== 'offered'
+                || (int)$entry->user_id !== $recipient['user_id']
+                || (int)$entry->offer_cycle !== (int)($snapshot['offer_cycle'] ?? 0)
+                || $expires === false || $expires <= time()) {
+                $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
+                return null;
+            }
+            $snapshot = json_decode($this->waitlistSnapshot($entry), true);
         } elseif (in_array($kind, ['reminder_day', 'reminder_hour'], true)) {
             $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
             $this->db->bind(':id', (int)$alert->booking_id);
@@ -2491,6 +2616,7 @@ class BookingMaintenance
                 'updated' => 'تم تعديل حجزك الموضح أدناه، وفيما يلي تفاصيله بعد التعديل:',
                 'reminder_day' => 'تذكير: لديك حجز غداً أو خلال أقل من أربع وعشرين ساعة، وفيما يلي تفاصيله:',
                 'reminder_hour' => 'تذكير: يبدأ حجزك خلال ساعة، وفيما يلي تفاصيله:',
+                'waitlist_available' => 'أصبح الوقت الذي تنتظره متاحاً، وهو محجوز لك مؤقتاً حتى انتهاء المهلة الموضحة في صفحة الحجوزات. يُرجى تأكيد الحجز قبل انتهاء المهلة:',
                 default => 'تم فتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
                     . ' على مكان حجزك، فقد لا يكون جاهزاً وقت حجزك. '
                     . 'يمكنك فتح حجوزاتك لعرض بدائل في الوقت نفسه ونقل حجزك إليها بنقرة واحدة، أو إلغاء الحجز.',
@@ -2501,6 +2627,7 @@ class BookingMaintenance
                 'updated' => 'تعديل على حجزك — رَفد',
                 'reminder_day' => 'تذكير بحجزك غداً — رَفد',
                 'reminder_hour' => 'تذكير: حجزك خلال ساعة — رَفد',
+                'waitlist_available' => 'أصبح وقت الحجز متاحاً — رَفد',
                 default => 'تنبيه صيانة على مكان حجزك — رَفد',
             };
             $name = $contact['name'] !== ''
@@ -2508,8 +2635,12 @@ class BookingMaintenance
             $html = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;'>"
                 . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
                 . '<ul>' . $lines . '</ul>'
-                . ($link !== '' ? "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8')
-                    . "'>عرض الحجوزات والبدائل المتاحة</a></p>" : '')
+                . ($link !== '' ? "<p><a href='" . htmlspecialchars(
+                        $link . ($kind === 'waitlist_available' ? '#booking-waitlist' : ''),
+                        ENT_QUOTES, 'UTF-8')
+                    . "'>" . ($kind === 'waitlist_available'
+                        ? 'تأكيد الحجز من قائمة الانتظار'
+                        : 'عرض الحجوزات والبدائل المتاحة') . "</a></p>" : '')
                 . '</div>';
             try {
                 $result = send_html_email($contact['email'], $subject, $html);

@@ -5352,3 +5352,42 @@ body.print-landscape {
     font-weight: 800 !important;
   }
 }
+
+/* قائمة انتظار الحجوزات */
+.booking-waitlist-panel {
+  border: 1px solid rgba(13, 110, 253, .45);
+  background: linear-gradient(0deg, rgba(13, 110, 253, .07), rgba(13, 110, 253, .07)), var(--card);
+  color: var(--text);
+}
+.booking-waitlist-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--text);
+}
+.booking-waitlist-card--offered {
+  border-color: rgba(22, 163, 74, .65);
+  box-shadow: inset 4px 0 0 rgba(22, 163, 74, .85);
+}
+[dir="ltr"] .booking-waitlist-card--offered {
+  box-shadow: inset -4px 0 0 rgba(22, 163, 74, .85);
+}
+.booking-waitlist-join {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-top: 12px;
+  border: 1px dashed rgba(13, 110, 253, .55);
+  border-radius: 12px; padding: 12px;
+  background: rgba(13, 110, 253, .07); color: var(--text);
+}
+.booking-waitlist-join[hidden] { display: none !important; }
+.booking-slot--booked { cursor: pointer; }
+.booking-slot--booked:hover:not(:disabled),
+.booking-slot--booked:focus-visible:not(:disabled) {
+  border-color: rgba(220, 53, 69, .75);
+  background: rgba(220, 53, 69, .16);
+}
+@media (max-width: 767.98px) {
+  .booking-waitlist-join .btn,
+  .booking-waitlist-card form,
+  .booking-waitlist-card form .btn { width: 100%; }
+}

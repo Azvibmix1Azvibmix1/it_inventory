@@ -26,7 +26,7 @@ class Booking
         }
         self::$schemaChecked = true;
         if (session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_booking_schema_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_booking_schema_v2_checked'] ?? 0)) < 3600) {
             return;
         }
         try {
@@ -59,8 +59,40 @@ class Booking
                 KEY `idx_booking_group` (`recurrence_group`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
+            $this->db->query("CREATE TABLE IF NOT EXISTS `booking_waitlist` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `dedupe_key` CHAR(64) NOT NULL,
+                `user_id` INT UNSIGNED NOT NULL,
+                `place_type` VARCHAR(20) NOT NULL,
+                `place_id` INT UNSIGNED NOT NULL,
+                `place_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `campus` VARCHAR(190) NOT NULL DEFAULT '',
+                `building` VARCHAR(190) NOT NULL DEFAULT '',
+                `title` VARCHAR(190) NOT NULL DEFAULT '',
+                `purpose` VARCHAR(255) NOT NULL DEFAULT '',
+                `booked_by_user_id` INT UNSIGNED NULL,
+                `beneficiary_id` INT UNSIGNED NULL,
+                `booked_by_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `notes` TEXT NULL,
+                `booking_date` DATE NOT NULL,
+                `start_time` TIME NOT NULL,
+                `end_time` TIME NOT NULL,
+                `status` VARCHAR(20) NOT NULL DEFAULT 'waiting',
+                `offer_cycle` INT UNSIGNED NOT NULL DEFAULT 0,
+                `offered_at` DATETIME NULL,
+                `offer_expires_at` DATETIME NULL,
+                `claimed_booking_id` INT UNSIGNED NULL,
+                `queue_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY `uq_waitlist_dedupe` (`dedupe_key`),
+                KEY `idx_waitlist_queue` (`place_type`, `place_id`, `booking_date`, `status`, `queue_at`, `id`),
+                KEY `idx_waitlist_user` (`user_id`, `status`, `booking_date`),
+                KEY `idx_waitlist_offer_expiry` (`status`, `offer_expires_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_booking_schema_checked'] = time();
+                $_SESSION['_booking_schema_v2_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[Booking::ensureTables] ' . $e->getMessage());
@@ -354,6 +386,16 @@ class Booking
                     (string)$data['start_time'],
                     (string)$data['end_time']
                 );
+                if (!$conflict && $this->offeredWaitlistConflict(
+                    (string)$data['place_type'], (int)$data['place_id'], $date,
+                    (string)$data['start_time'], (string)$data['end_time'])) {
+                    if ($ownTx && $pdo->inTransaction()) {
+                        $this->db->rollBack();
+                    }
+                    return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                            'date' => $date, 'ids' => [],
+                            'waitlist_reserved' => true];
+                }
                 if ($conflict) {
                     $conflicts[] = ['date' => $date, 'conflict' => $conflict];
                 }
@@ -423,6 +465,17 @@ class Booking
                         'conflicts' => [['date' => (string)$data['booking_date'],
                                           'conflict' => $conflict]],
                         'date' => (string)$data['booking_date']];
+            }
+            if ($this->offeredWaitlistConflict(
+                (string)$data['place_type'], (int)$data['place_id'],
+                (string)$data['booking_date'], (string)$data['start_time'],
+                (string)$data['end_time'])) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                        'date' => (string)$data['booking_date'],
+                        'waitlist_reserved' => true];
             }
         }
         try {
@@ -526,6 +579,16 @@ class Booking
                 if ($conflict) {
                     $conflicts[] = ['date' => (string)$data['booking_date'],
                                     'conflict' => $conflict];
+                } elseif ($this->offeredWaitlistConflict(
+                    (string)$data['place_type'], (int)$data['place_id'],
+                    (string)$data['booking_date'], (string)$data['start_time'],
+                    (string)$data['end_time'])) {
+                    if ($ownTx && $pdo->inTransaction()) {
+                        $this->db->rollBack();
+                    }
+                    return ['ok' => false, 'conflict' => null, 'conflicts' => [],
+                            'date' => (string)$data['booking_date'], 'ids' => $ids,
+                            'waitlist_reserved' => true];
                 }
             }
             // تعارض داخلي: حجزان مؤكدان من السلسلة نفسها بالمكان والوقت نفسيهما
@@ -668,6 +731,604 @@ class Booking
         }
     }
 
+
+    // ---------- قائمة انتظار الحجوزات ----------
+
+    private function waitlistDedupeKey(int $userId, array $data, string $date): string
+    {
+        return hash('sha256', implode('|', [
+            $userId,
+            self::normalizePlaceType((string)($data['place_type'] ?? '')),
+            (int)($data['place_id'] ?? 0),
+            $date,
+            substr((string)($data['start_time'] ?? ''), 0, 5),
+            substr((string)($data['end_time'] ?? ''), 0, 5),
+        ]));
+    }
+
+    private function waitlistStartTimestamp($row): ?int
+    {
+        $ts = strtotime(substr((string)($row->booking_date ?? ''), 0, 10)
+            . ' ' . substr((string)($row->start_time ?? ''), 0, 5));
+        return $ts === false ? null : $ts;
+    }
+
+    private function waitlistOverlaps($a, $b): bool
+    {
+        return (string)($a->place_type ?? '') === (string)($b->place_type ?? '')
+            && (int)($a->place_id ?? 0) === (int)($b->place_id ?? 0)
+            && substr((string)($a->booking_date ?? ''), 0, 10)
+                === substr((string)($b->booking_date ?? ''), 0, 10)
+            && substr((string)($a->start_time ?? ''), 0, 5)
+                < substr((string)($b->end_time ?? ''), 0, 5)
+            && substr((string)($a->end_time ?? ''), 0, 5)
+                > substr((string)($b->start_time ?? ''), 0, 5);
+    }
+
+    private function bindWaitlist(array $data, string $date, int $userId): void
+    {
+        $this->db->bind(':dedupe_key', $this->waitlistDedupeKey($userId, $data, $date));
+        $this->db->bind(':user_id', $userId);
+        $this->db->bind(':place_type', self::normalizePlaceType((string)$data['place_type']));
+        $this->db->bind(':place_id', (int)$data['place_id']);
+        $this->db->bind(':place_name', mb_substr(trim((string)($data['place_name'] ?? '')), 0, 190));
+        $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
+        $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+        $this->db->bind(':title', mb_substr(trim((string)($data['title'] ?? '')), 0, 190));
+        $this->db->bind(':purpose', mb_substr(trim((string)($data['purpose'] ?? '')), 0, 255));
+        $bookedBy = (int)($data['booked_by_user_id'] ?? 0);
+        $this->db->bind(':booked_by_user_id', $bookedBy > 0 ? $bookedBy : null);
+        $beneficiary = (int)($data['beneficiary_id'] ?? 0);
+        $this->db->bind(':beneficiary_id', $beneficiary > 0 ? $beneficiary : null);
+        $this->db->bind(':booked_by_name', mb_substr(trim((string)($data['booked_by_name'] ?? '')), 0, 190));
+        $notes = trim((string)($data['notes'] ?? ''));
+        $this->db->bind(':notes', $notes !== '' ? $notes : null);
+        $this->db->bind(':booking_date', $date);
+        $this->db->bind(':start_time', (string)$data['start_time']);
+        $this->db->bind(':end_time', (string)$data['end_time']);
+    }
+
+    public function waitlistPosition($row): int
+    {
+        if ((string)($row->status ?? '') === 'offered') {
+            return 1;
+        }
+        try {
+            $this->db->query("SELECT COUNT(*) AS total FROM booking_waitlist
+                WHERE place_type = :pt AND place_id = :pid
+                  AND booking_date = :d
+                  AND status IN ('waiting', 'offered')
+                  AND start_time < :end_time AND end_time > :start_time
+                  AND (queue_at < :queue_at
+                       OR (queue_at = :queue_at AND id < :id))");
+            $this->db->bind(':pt', (string)$row->place_type);
+            $this->db->bind(':pid', (int)$row->place_id);
+            $this->db->bind(':d', substr((string)$row->booking_date, 0, 10));
+            $this->db->bind(':end_time', (string)$row->end_time);
+            $this->db->bind(':start_time', (string)$row->start_time);
+            $this->db->bind(':queue_at', (string)$row->queue_at);
+            $this->db->bind(':id', (int)$row->id);
+            $count = $this->db->single();
+            return (int)($count->total ?? 0) + 1;
+        } catch (Throwable $e) {
+            error_log('[Booking::waitlistPosition] ' . $e->getMessage());
+            return 1;
+        }
+    }
+
+    /**
+     * الانضمام لقائمة الانتظار للتواريخ المتعارضة فقط. التكرار
+     * للمستخدم والمكان والموعد نفسه لا ينشئ صفاً ثانياً ولا يغيّر
+     * ترتيبه، والانضمام بعد المغادرة أو الانتهاء يعيده لآخر الطابور.
+     */
+    public function joinWaitlist(array $data, array $dates, int $userId): array
+    {
+        $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
+        sort($dates);
+        $result = ['ok' => false, 'entries' => [], 'available' => [],
+                   'own' => [], 'past' => [], 'error' => false];
+        if ($userId <= 0 || $dates === []) {
+            $result['error'] = true;
+            return $result;
+        }
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            if (!$this->lockPlace((string)$data['place_type'], (int)$data['place_id'])) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                $result['error'] = true;
+                $result['place_gone'] = true;
+                return $result;
+            }
+            foreach ($dates as $date) {
+                $startTs = strtotime($date . ' ' . substr((string)$data['start_time'], 0, 5));
+                if ($startTs === false || $startTs <= time()) {
+                    $result['past'][] = $date;
+                    continue;
+                }
+                $conflict = $this->findConflict(
+                    (string)$data['place_type'], (int)$data['place_id'], $date,
+                    (string)$data['start_time'], (string)$data['end_time']);
+                $offered = $this->offeredWaitlistConflict(
+                    (string)$data['place_type'], (int)$data['place_id'], $date,
+                    (string)$data['start_time'], (string)$data['end_time']);
+                if (!$conflict && !$offered) {
+                    $result['available'][] = $date;
+                    continue;
+                }
+                if ($conflict && ((int)($conflict->created_by ?? 0) === $userId
+                    || (int)($conflict->booked_by_user_id ?? 0) === $userId)) {
+                    $result['own'][] = $date;
+                    continue;
+                }
+                $key = $this->waitlistDedupeKey($userId, $data, $date);
+                $this->db->query('SELECT * FROM booking_waitlist WHERE dedupe_key = :k LIMIT 1 FOR UPDATE');
+                $this->db->bind(':k', $key);
+                $existing = $this->db->single();
+                if ($existing && in_array((string)$existing->status, ['waiting', 'offered'], true)) {
+                    $this->db->query("UPDATE booking_waitlist SET
+                        place_name = :place_name, campus = :campus, building = :building,
+                        title = :title, purpose = :purpose,
+                        booked_by_user_id = :booked_by_user_id,
+                        beneficiary_id = :beneficiary_id,
+                        booked_by_name = :booked_by_name, notes = :notes
+                        WHERE id = :id");
+                    // إعادة استخدام ربط الحقول المشتركة مع تجاهل مفاتيح الإدخال
+                    $this->db->bind(':place_name', mb_substr(trim((string)($data['place_name'] ?? '')), 0, 190));
+                    $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
+                    $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+                    $this->db->bind(':title', mb_substr(trim((string)($data['title'] ?? '')), 0, 190));
+                    $this->db->bind(':purpose', mb_substr(trim((string)($data['purpose'] ?? '')), 0, 255));
+                    $bookedBy = (int)($data['booked_by_user_id'] ?? 0);
+                    $this->db->bind(':booked_by_user_id', $bookedBy > 0 ? $bookedBy : null);
+                    $beneficiary = (int)($data['beneficiary_id'] ?? 0);
+                    $this->db->bind(':beneficiary_id', $beneficiary > 0 ? $beneficiary : null);
+                    $this->db->bind(':booked_by_name', mb_substr(trim((string)($data['booked_by_name'] ?? '')), 0, 190));
+                    $notes = trim((string)($data['notes'] ?? ''));
+                    $this->db->bind(':notes', $notes !== '' ? $notes : null);
+                    $this->db->bind(':id', (int)$existing->id);
+                    $this->db->execute();
+                    $entryId = (int)$existing->id;
+                } elseif ($existing) {
+                    $this->db->query("UPDATE booking_waitlist SET
+                        place_name = :place_name, campus = :campus, building = :building,
+                        title = :title, purpose = :purpose,
+                        booked_by_user_id = :booked_by_user_id,
+                        beneficiary_id = :beneficiary_id,
+                        booked_by_name = :booked_by_name, notes = :notes,
+                        status = 'waiting', offered_at = NULL,
+                        offer_expires_at = NULL, claimed_booking_id = NULL,
+                        queue_at = NOW(6)
+                        WHERE id = :id");
+                    $this->db->bind(':place_name', mb_substr(trim((string)($data['place_name'] ?? '')), 0, 190));
+                    $this->db->bind(':campus', mb_substr(trim((string)($data['campus'] ?? '')), 0, 190));
+                    $this->db->bind(':building', mb_substr(trim((string)($data['building'] ?? '')), 0, 190));
+                    $this->db->bind(':title', mb_substr(trim((string)($data['title'] ?? '')), 0, 190));
+                    $this->db->bind(':purpose', mb_substr(trim((string)($data['purpose'] ?? '')), 0, 255));
+                    $bookedBy = (int)($data['booked_by_user_id'] ?? 0);
+                    $this->db->bind(':booked_by_user_id', $bookedBy > 0 ? $bookedBy : null);
+                    $beneficiary = (int)($data['beneficiary_id'] ?? 0);
+                    $this->db->bind(':beneficiary_id', $beneficiary > 0 ? $beneficiary : null);
+                    $this->db->bind(':booked_by_name', mb_substr(trim((string)($data['booked_by_name'] ?? '')), 0, 190));
+                    $notes = trim((string)($data['notes'] ?? ''));
+                    $this->db->bind(':notes', $notes !== '' ? $notes : null);
+                    $this->db->bind(':id', (int)$existing->id);
+                    $this->db->execute();
+                    $entryId = (int)$existing->id;
+                } else {
+                    $this->db->query("INSERT INTO booking_waitlist
+                        (dedupe_key, user_id, place_type, place_id, place_name, campus,
+                         building, title, purpose, booked_by_user_id, beneficiary_id,
+                         booked_by_name, notes, booking_date, start_time, end_time,
+                         status, queue_at)
+                        VALUES (:dedupe_key, :user_id, :place_type, :place_id, :place_name,
+                         :campus, :building, :title, :purpose, :booked_by_user_id,
+                         :beneficiary_id, :booked_by_name, :notes, :booking_date,
+                         :start_time, :end_time, 'waiting', NOW(6))");
+                    $this->bindWaitlist($data, $date, $userId);
+                    $this->db->execute();
+                    $entryId = (int)$this->db->lastInsertId();
+                }
+                $this->db->query('SELECT * FROM booking_waitlist WHERE id = :id LIMIT 1');
+                $this->db->bind(':id', $entryId);
+                $entry = $this->db->single();
+                if ($entry) {
+                    $entry->position = $this->waitlistPosition($entry);
+                    $result['entries'][] = $entry;
+                }
+            }
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            $result['ok'] = $result['entries'] !== [];
+            return $result;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
+            error_log('[Booking::joinWaitlist] ' . $e->getMessage());
+            $result['error'] = true;
+            return $result;
+        }
+    }
+
+    public function getWaitlist(int $id)
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        try {
+            $this->db->query('SELECT * FROM booking_waitlist WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', $id);
+            return $this->db->single() ?: null;
+        } catch (Throwable $e) {
+            error_log('[Booking::getWaitlist] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    public function waitlistForUser(int $userId, int $limit = 50): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+        try {
+            $this->db->query("SELECT * FROM booking_waitlist
+                WHERE user_id = :uid AND status IN ('waiting', 'offered')
+                  AND booking_date >= :today
+                ORDER BY booking_date ASC, start_time ASC, queue_at ASC, id ASC
+                LIMIT " . max(1, min(112, $limit)));
+            $this->db->bind(':uid', $userId);
+            $this->db->bind(':today', date('Y-m-d'));
+            $rows = $this->db->resultSet() ?: [];
+            foreach ($rows as $row) {
+                $row->position = $this->waitlistPosition($row);
+            }
+            return $rows;
+        } catch (Throwable $e) {
+            error_log('[Booking::waitlistForUser] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** مغادرة الطابور ذرياً؛ يرجع الصف السابق عند نجاح المغادرة فقط. */
+    public function leaveWaitlist(int $id, int $userId)
+    {
+        $row = $this->getWaitlist($id);
+        if (!$row || (int)$row->user_id !== $userId
+            || !in_array((string)$row->status, ['waiting', 'offered'], true)) {
+            return null;
+        }
+        try {
+            $this->db->query("UPDATE booking_waitlist
+                SET status = 'left', offered_at = NULL, offer_expires_at = NULL
+                WHERE id = :id AND user_id = :uid
+                  AND status IN ('waiting', 'offered')");
+            $this->db->bind(':id', $id);
+            $this->db->bind(':uid', $userId);
+            $this->db->execute();
+            return $this->db->rowCount() > 0 ? $row : null;
+        } catch (Throwable $e) {
+            error_log('[Booking::leaveWaitlist] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /** عرض نشط محجوز لصاحبه حتى انتهاء مهلته، فلا يتجاوزه حجز مباشر. */
+    public function offeredWaitlistConflict(
+        string $placeType,
+        int $placeId,
+        string $date,
+        string $startTime,
+        string $endTime,
+        int $excludeWaitlistId = 0
+    ) {
+        try {
+            $this->db->query("SELECT * FROM booking_waitlist
+                WHERE place_type = :pt AND place_id = :pid
+                  AND booking_date = :d AND status = 'offered'
+                  AND offer_expires_at > :now
+                  AND start_time < :end_time AND end_time > :start_time
+                  AND id <> :exclude_id
+                ORDER BY queue_at ASC, id ASC LIMIT 1");
+            $this->db->bind(':pt', self::normalizePlaceType($placeType));
+            $this->db->bind(':pid', $placeId);
+            $this->db->bind(':d', $date);
+            $this->db->bind(':now', date('Y-m-d H:i:s'));
+            $this->db->bind(':end_time', $endTime);
+            $this->db->bind(':start_time', $startTime);
+            $this->db->bind(':exclude_id', $excludeWaitlistId);
+            return $this->db->single() ?: null;
+        } catch (Throwable $e) {
+            error_log('[Booking::offeredWaitlistConflict] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * إنهاء العروض المنتهية وترقية المنتظرين بالترتيب. المنتظر
+     * الأسبق الذي لا يزال وقته غير متاح كاملاً يحجب من يتداخل معه
+     * من تجاوزه، بينما يمكن عرض وقت لاحق لا يتداخل معه.
+     * $freedSlots عناصر place_type/place_id/booking_date/start_time/end_time.
+     * يرجع الصفوف التي عُرض عليها الوقت الآن لإشعار أصحابها.
+     */
+    public function processWaitlistOffers(array $freedSlots = [], int $limit = 100): array
+    {
+        $now = date('Y-m-d H:i:s');
+        try {
+            $this->db->query("UPDATE booking_waitlist SET status = 'expired',
+                    offered_at = NULL, offer_expires_at = NULL
+                WHERE status IN ('waiting', 'offered')
+                  AND CONCAT(booking_date, ' ', start_time) <= :now");
+            $this->db->bind(':now', $now);
+            $this->db->execute();
+            $this->db->query("UPDATE booking_waitlist SET status = 'expired',
+                    offered_at = NULL, offer_expires_at = NULL
+                WHERE status = 'offered'
+                  AND (offer_expires_at IS NULL OR offer_expires_at <= :now)");
+            $this->db->bind(':now', $now);
+            $this->db->execute();
+
+            $this->db->query("SELECT * FROM booking_waitlist
+                WHERE status = 'waiting'
+                  AND CONCAT(booking_date, ' ', start_time) > :now
+                ORDER BY queue_at ASC, id ASC LIMIT " . max(1, min(500, $limit)));
+            $this->db->bind(':now', $now);
+            $candidates = $this->db->resultSet() ?: [];
+            if ($freedSlots !== []) {
+                $slots = [];
+                foreach ($freedSlots as $slot) {
+                    $slots[] = (object)[
+                        'place_type' => self::normalizePlaceType((string)($slot['place_type'] ?? '')),
+                        'place_id' => (int)($slot['place_id'] ?? 0),
+                        'booking_date' => substr((string)($slot['booking_date'] ?? ''), 0, 10),
+                        'start_time' => (string)($slot['start_time'] ?? ''),
+                        'end_time' => (string)($slot['end_time'] ?? ''),
+                    ];
+                }
+                $candidates = array_values(array_filter($candidates, function ($row) use ($slots) {
+                    foreach ($slots as $slot) {
+                        if ($this->waitlistOverlaps($row, $slot)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }));
+            }
+
+            $this->db->query("SELECT * FROM booking_waitlist
+                WHERE status = 'offered' AND offer_expires_at > :now
+                ORDER BY queue_at ASC, id ASC LIMIT 500");
+            $this->db->bind(':now', $now);
+            $blocked = $this->db->resultSet() ?: [];
+            $offered = [];
+            foreach ($candidates as $candidate) {
+                $overlapsBlocked = false;
+                foreach ($blocked as $block) {
+                    if ((int)$block->id !== (int)$candidate->id
+                        && $this->waitlistOverlaps($candidate, $block)) {
+                        $overlapsBlocked = true;
+                        break;
+                    }
+                }
+                if ($overlapsBlocked) {
+                    $blocked[] = $candidate;
+                    continue;
+                }
+                $row = $this->offerWaitlistEntry((int)$candidate->id);
+                if ($row) {
+                    $offered[] = $row;
+                    $blocked[] = $row;
+                } else {
+                    $blocked[] = $candidate;
+                }
+            }
+            return $offered;
+        } catch (Throwable $e) {
+            error_log('[Booking::processWaitlistOffers] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    private function offerWaitlistEntry(int $id)
+    {
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            $candidate = $this->getWaitlist($id);
+            if (!$candidate || (string)$candidate->status !== 'waiting') {
+                return null;
+            }
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            if (!$this->lockPlace((string)$candidate->place_type, (int)$candidate->place_id)) {
+                $this->db->query("UPDATE booking_waitlist SET status = 'expired'
+                    WHERE id = :id AND status = 'waiting'");
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->commit();
+                }
+                return null;
+            }
+            $this->db->query('SELECT * FROM booking_waitlist WHERE id = :id LIMIT 1 FOR UPDATE');
+            $this->db->bind(':id', $id);
+            $row = $this->db->single();
+            $startTs = $row ? $this->waitlistStartTimestamp($row) : null;
+            if (!$row || (string)$row->status !== 'waiting'
+                || $startTs === null || $startTs <= time()
+                || $this->findConflict((string)$row->place_type, (int)$row->place_id,
+                    substr((string)$row->booking_date, 0, 10),
+                    (string)$row->start_time, (string)$row->end_time)
+                || $this->offeredWaitlistConflict((string)$row->place_type,
+                    (int)$row->place_id, substr((string)$row->booking_date, 0, 10),
+                    (string)$row->start_time, (string)$row->end_time, $id)) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return null;
+            }
+            $expiresTs = min(time() + 2 * 3600, $startTs);
+            $this->db->query("UPDATE booking_waitlist SET
+                    status = 'offered', offer_cycle = offer_cycle + 1,
+                    offered_at = :now, offer_expires_at = :expires
+                WHERE id = :id AND status = 'waiting'");
+            $this->db->bind(':now', date('Y-m-d H:i:s'));
+            $this->db->bind(':expires', date('Y-m-d H:i:s', $expiresTs));
+            $this->db->bind(':id', $id);
+            $this->db->execute();
+            if ($this->db->rowCount() <= 0) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return null;
+            }
+            $this->db->query('SELECT * FROM booking_waitlist WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', $id);
+            $offered = $this->db->single();
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            if ($offered) {
+                $offered->position = 1;
+            }
+            return $offered ?: null;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
+            error_log('[Booking::offerWaitlistEntry] ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * تأكيد الوقت المعروض بنقرة واحدة داخل معاملة تقفل المكان
+     * وصف الانتظار وتعيد فحص التعارض والعرض والمهلة.
+     */
+    public function claimWaitlist(int $id, int $userId): array
+    {
+        $result = ['ok' => false, 'booking_id' => 0, 'entry' => null,
+                   'conflict' => null, 'error' => ''];
+        $candidate = $this->getWaitlist($id);
+        if (!$candidate || (int)$candidate->user_id !== $userId) {
+            $result['error'] = 'not_found';
+            return $result;
+        }
+        $pdo = $this->db->getConnection();
+        $ownTx = $pdo instanceof PDO && !$pdo->inTransaction();
+        try {
+            if ($ownTx) {
+                $this->db->beginTransaction();
+            }
+            if (!$this->lockPlace((string)$candidate->place_type, (int)$candidate->place_id)) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                $result['error'] = 'place_gone';
+                return $result;
+            }
+            $this->db->query('SELECT * FROM booking_waitlist WHERE id = :id LIMIT 1 FOR UPDATE');
+            $this->db->bind(':id', $id);
+            $row = $this->db->single();
+            $result['entry'] = $row ?: $candidate;
+            $startTs = $row ? $this->waitlistStartTimestamp($row) : null;
+            $expiresTs = $row && !empty($row->offer_expires_at)
+                ? strtotime((string)$row->offer_expires_at) : false;
+            if (!$row || (int)$row->user_id !== $userId
+                || (string)$row->status !== 'offered'
+                || $startTs === null || $startTs <= time()
+                || $expiresTs === false || $expiresTs <= time()) {
+                if ($row && (string)$row->status === 'offered'
+                    && ($startTs === null || $startTs <= time()
+                        || $expiresTs === false || $expiresTs <= time())) {
+                    $this->db->query("UPDATE booking_waitlist SET status = 'expired',
+                            offered_at = NULL, offer_expires_at = NULL
+                        WHERE id = :id AND status = 'offered'");
+                    $this->db->bind(':id', $id);
+                    $this->db->execute();
+                    if ($ownTx && $pdo->inTransaction()) {
+                        $this->db->commit();
+                    }
+                } elseif ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                $result['error'] = 'expired';
+                return $result;
+            }
+            $conflict = $this->findConflict((string)$row->place_type, (int)$row->place_id,
+                substr((string)$row->booking_date, 0, 10),
+                (string)$row->start_time, (string)$row->end_time);
+            if ($conflict) {
+                // حجز مباشر قديم أو متزامن أخذ الوقت: يعود الطلب
+                // للانتظار بترتيبه الأصلي بدل فقدانه
+                $this->db->query("UPDATE booking_waitlist SET status = 'waiting',
+                        offered_at = NULL, offer_expires_at = NULL
+                    WHERE id = :id AND status = 'offered'");
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->commit();
+                }
+                $result['conflict'] = $conflict;
+                $result['error'] = 'conflict';
+                return $result;
+            }
+            $bookingId = $this->insertOne([
+                'place_type' => (string)$row->place_type,
+                'place_id' => (int)$row->place_id,
+                'place_name' => (string)$row->place_name,
+                'campus' => (string)$row->campus,
+                'building' => (string)$row->building,
+                'title' => (string)$row->title,
+                'purpose' => (string)$row->purpose,
+                'booked_by_user_id' => (int)($row->booked_by_user_id ?? 0),
+                'beneficiary_id' => (int)($row->beneficiary_id ?? 0),
+                'booked_by_name' => (string)$row->booked_by_name,
+                'created_by' => $userId,
+                'booking_date' => substr((string)$row->booking_date, 0, 10),
+                'start_time' => (string)$row->start_time,
+                'end_time' => (string)$row->end_time,
+                'status' => 'confirmed',
+                'recurrence_group' => '',
+                'notes' => (string)($row->notes ?? ''),
+            ]);
+            $this->db->query("UPDATE booking_waitlist SET status = 'claimed',
+                    claimed_booking_id = :booking_id
+                WHERE id = :id AND status = 'offered'");
+            $this->db->bind(':booking_id', $bookingId);
+            $this->db->bind(':id', $id);
+            $this->db->execute();
+            if ($this->db->rowCount() <= 0) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                $result['error'] = 'expired';
+                return $result;
+            }
+            if ($ownTx) {
+                $this->db->commit();
+            }
+            $result['ok'] = true;
+            $result['booking_id'] = $bookingId;
+            $result['entry'] = $this->getWaitlist($id) ?: $row;
+            return $result;
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo instanceof PDO && $pdo->inTransaction()) {
+                try { $this->db->rollBack(); } catch (Throwable $ignored) {}
+            }
+            error_log('[Booking::claimWaitlist] ' . $e->getMessage());
+            $result['error'] = 'save';
+            return $result;
+        }
+    }
+
     /**
      * فترات الحجز المؤكدة لمكان واحد في تواريخ محددة، للتوفر فقط.
      * لا تُرجع أسماء الحاجزين أو عناوين الحجوزات؛ فالمحاضر مثلاً
@@ -700,19 +1361,37 @@ class Booking
             $excludeSql = ' AND id NOT IN (' . implode(',', $excludeHolders) . ')';
         }
         try {
-            $this->db->query("SELECT booking_date, start_time, end_time
-                FROM bookings
-                WHERE place_type = :pt AND place_id = :pid
-                  AND status = 'confirmed'" . $excludeSql . "
-                  AND booking_date IN (" . implode(',', $holders) . ")
+            $waitlistHolders = [];
+            foreach ($dates as $i => $date) {
+                $waitlistHolders[] = ':wd' . $i;
+            }
+            // الوقت المعروض على أول منتظر محجوز له حتى انتهاء مهلته،
+            // فيظهر مشغولاً في التوفر دون كشف صاحب العرض
+            $this->db->query("SELECT booking_date, start_time, end_time FROM (
+                    SELECT booking_date, start_time, end_time
+                    FROM bookings
+                    WHERE place_type = :pt AND place_id = :pid
+                      AND status = 'confirmed'" . $excludeSql . "
+                      AND booking_date IN (" . implode(',', $holders) . ")
+                    UNION ALL
+                    SELECT booking_date, start_time, end_time
+                    FROM booking_waitlist
+                    WHERE place_type = :wpt AND place_id = :wpid
+                      AND status = 'offered' AND offer_expires_at > :now
+                      AND booking_date IN (" . implode(',', $waitlistHolders) . ")
+                ) busy
                 ORDER BY booking_date ASC, start_time ASC, end_time ASC LIMIT 5000");
             $this->db->bind(':pt', self::normalizePlaceType($placeType));
             $this->db->bind(':pid', $placeId);
+            $this->db->bind(':wpt', self::normalizePlaceType($placeType));
+            $this->db->bind(':wpid', $placeId);
+            $this->db->bind(':now', date('Y-m-d H:i:s'));
             foreach ($excludeIds as $i => $id) {
                 $this->db->bind(':exclude_id_' . $i, $id);
             }
             foreach ($dates as $i => $date) {
                 $this->db->bind(':d' . $i, $date);
+                $this->db->bind(':wd' . $i, $date);
             }
             return $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
@@ -825,6 +1504,16 @@ class Booking
                     $this->db->rollBack();
                 }
                 return ['ok' => false, 'conflict' => $conflict];
+            }
+            if ($this->offeredWaitlistConflict(
+                (string)$data['place_type'], (int)$data['place_id'],
+                (string)$data['booking_date'], (string)$data['start_time'],
+                (string)$data['end_time'])) {
+                if ($ownTx && $pdo->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return ['ok' => false, 'conflict' => null,
+                        'waitlist_reserved' => true];
             }
             $this->db->query("UPDATE bookings SET
                 place_type = :place_type, place_id = :place_id, place_name = :place_name,

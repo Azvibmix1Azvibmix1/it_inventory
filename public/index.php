@@ -718,6 +718,9 @@ $routes = [
   'bookings/cancel' => [BookingsController::class, 'cancel'],
   'bookings/move'   => [BookingsController::class, 'move'],
   'bookings/availability' => [BookingsController::class, 'availability'],
+  'bookings/waitlist-join' => [BookingsController::class, 'waitlistJoin'],
+  'bookings/waitlist-leave' => [BookingsController::class, 'waitlistLeave'],
+  'bookings/waitlist-claim' => [BookingsController::class, 'waitlistClaim'],
 
   // الأرشيف الموحّد: كل ملفات النظام بمكان واحد
   'archive'        => [ArchiveController::class, 'index'],
