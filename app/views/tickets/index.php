@@ -55,6 +55,8 @@ if (!function_exists('statusUi')) {
       'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
       'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
       'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+      'محال' => 'Escalated', 'محالة' => 'Escalated',
+      'محال إلى قسم آخر' => 'Escalated',
     ];
     $st = $legacy[mb_strtolower($st)] ?? $st;
     if ($st === 'Open')        return ['info',  t('tickets_status_open'),        'bi-circle-fill'];

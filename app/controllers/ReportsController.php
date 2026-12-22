@@ -1021,7 +1021,7 @@ class ReportsController extends Controller
             if ($statusRaw !== '' && !in_array($canonical, ['Resolved', 'Closed'], true)) {
                 $statusLabels = [
                     'Open' => 'مفتوحة', 'In Progress' => 'قيد المعالجة',
-                    'Escalated' => 'مصعّد إلى قسم آخر',
+                    'Escalated' => 'محال إلى قسم آخر',
                 ];
                 $line .= ' — الحالة: ' . ($statusLabels[$canonical] ?? $statusRaw);
             }

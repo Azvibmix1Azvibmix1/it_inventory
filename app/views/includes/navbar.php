@@ -68,7 +68,7 @@
               </li>
               <li>
                   <a class="dropdown-item" href="<?= url('assets/my') ?>">
-                      <i class="fas fa-box-open me-2 text-success"></i> العهدة الشخصية
+                      <i class="fas fa-box-open me-2 text-success"></i> عهدتي
                   </a>
               </li>
               <li><hr class="dropdown-divider"></li>
