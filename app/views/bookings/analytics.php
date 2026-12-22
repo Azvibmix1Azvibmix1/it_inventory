@@ -107,7 +107,7 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
       </div>
       <div class="col-6 col-md-2">
         <label class="form-label fw-bold" for="ba-campus"><?= t('bookings_campus') ?></label>
-        <select class="form-select" id="ba-campus" name="campus">
+        <select class="form-select booking-place-bidi-select" id="ba-campus" name="campus">
           <option value=""><?= t('bookings_all_campuses') ?></option>
           <?php foreach ($campuses as $campus): ?>
             <option value="<?= $h($campus) ?>" <?= ($filters['campus'] ?? '') === $campus ? 'selected' : '' ?>>
@@ -118,7 +118,7 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
       </div>
       <div class="col-6 col-md-2">
         <label class="form-label fw-bold" for="ba-building"><?= t('bookings_building') ?></label>
-        <select class="form-select" id="ba-building" name="building">
+        <select class="form-select booking-place-bidi-select" id="ba-building" name="building">
           <option value=""><?= t('bookings_all_buildings') ?></option>
           <?php foreach ($buildings as $building): ?>
             <option value="<?= $h($building['name']) ?>" data-campus="<?= $h($building['campus']) ?>"
@@ -142,7 +142,7 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
       </div>
       <div class="col-12 col-md-2">
         <label class="form-label fw-bold" for="ba-place"><?= t('bookings_place') ?></label>
-        <select class="form-select" id="ba-place" name="place">
+        <select class="form-select booking-place-bidi-select" id="ba-place" name="place">
           <option value=""><?= t('bookings_all_places') ?></option>
           <?php foreach ($places as $key => $place): ?>
             <option value="<?= $h($key) ?>" <?= ($filters['place'] ?? '') === $key ? 'selected' : '' ?>>
@@ -278,10 +278,10 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
           <tbody>
           <?php foreach ($topPlaces as $place): ?>
             <tr>
-              <td><strong><?= $h($place['name']) ?></strong>
+              <td><strong><bdi class="booking-place-bidi"><?= $h($place['name']) ?></bdi></strong>
                 <span class="small text-muted d-block"><?= $h($typeLabel($place['type'])) ?></span></td>
-              <td><?= $h($place['campus'] !== '' ? $place['campus'] : t('bookings_no_campus')) ?></td>
-              <td><?= $h($place['building'] !== '' ? $place['building'] : t('bookings_analytics_no_building')) ?></td>
+              <td><bdi class="booking-place-bidi"><?= $h($place['campus'] !== '' ? $place['campus'] : t('bookings_no_campus')) ?></bdi></td>
+              <td><bdi class="booking-place-bidi"><?= $h($place['building'] !== '' ? $place['building'] : t('bookings_analytics_no_building')) ?></bdi></td>
               <td dir="ltr"><?= $h($place['capacity']) ?></td>
               <td dir="ltr"><?= $h($place['confirmed']) ?></td>
               <td dir="ltr"><?= $h($place['pending']) ?></td>
@@ -330,7 +330,7 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
                 <tbody>
                 <?php foreach ($rows as $row): ?>
                   <tr>
-                    <td><?= $h($label($row)) ?></td>
+                    <td><bdi class="booking-place-bidi"><?= $h($label($row)) ?></bdi></td>
                     <td dir="ltr"><?= $h($row['places_count']) ?></td>
                     <td dir="ltr"><?= $h($row['confirmed']) ?></td>
                     <td dir="ltr"><?= $h($num($row['occupancy'])) ?>٪</td>

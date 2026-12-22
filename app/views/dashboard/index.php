@@ -282,8 +282,8 @@
           <div class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom">
             <div>
               <span class="fw-bold"><?= $h($booking->title) ?></span>
-              <span class="small td-muted">· <?= $h($booking->place_name) ?>
-                <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
+              <span class="small td-muted">· <bdi class="booking-place-bidi"><?= $h($booking->place_name) ?></bdi>
+                <?php if (trim((string)$booking->campus) !== ''): ?>· <bdi class="booking-place-bidi"><?= $h($booking->campus) ?></bdi><?php endif; ?>
               </span>
             </div>
             <span class="fw-bold text-nowrap" dir="ltr">

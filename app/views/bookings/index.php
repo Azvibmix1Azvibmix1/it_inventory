@@ -25,6 +25,9 @@ $canExportBookings = !empty($data['can_export_bookings']);
 $placeUsage = is_array($data['place_usage'] ?? null) ? $data['place_usage'] : [];
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $placeValue = fn($type, $id) => $type . ':' . (int)$id;
+// اسم المكان معزول اتجاهياً حتى لا تنعكس مقاطعه (مبنى/رقم/معمل)
+$placeBdi = fn($value): string => '<bdi class="booking-place-bidi">'
+    . $h($value) . '</bdi>';
 $editPlace = $editing ? $placeValue($editing->place_type, $editing->place_id) : '';
 $editFor = '';
 if ($editing) {
@@ -211,7 +214,7 @@ $bookingExtraActions = function ($booking, string $btnClass = 'btn-sm') use ($h)
 };
 $bookingCard = function ($booking, bool $compact = false) use (
     $h, $dayName, $statusBadge, $maintBadge, $typeLabel, $attentionIds,
-    $bookingExtraActions
+    $bookingExtraActions, $placeBdi
 ): string {
     $date = (string)$booking->booking_date;
     $placeMeta = [$typeLabel($booking->place_type)];
@@ -245,8 +248,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <div>
           <dt><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= t('bookings_place') ?></dt>
           <dd>
-            <strong><?= $h($booking->place_name) ?></strong>
-            <span><?= $h(implode(' · ', $placeMeta)) ?></span>
+            <strong><?= $placeBdi($booking->place_name) ?></strong>
+            <span><?= implode(' · ', array_map($placeBdi, $placeMeta)) ?></span>
           </dd>
         </div>
         <div>
@@ -448,9 +451,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
               </div>
             </div>
             <div class="small text-muted mt-2">
-              <?= $h($typeLabel($entry->place_type) . ' · ' . $entry->place_name) ?>
-              <?php if (trim((string)$entry->campus) !== ''): ?>· <?= $h($entry->campus) ?><?php endif; ?>
-              <?php if (trim((string)$entry->building) !== ''): ?>· <?= $h($entry->building) ?><?php endif; ?>
+              <?= $placeBdi($typeLabel($entry->place_type)) ?> · <?= $placeBdi($entry->place_name) ?>
+              <?php if (trim((string)$entry->campus) !== ''): ?>· <?= $placeBdi($entry->campus) ?><?php endif; ?>
+              <?php if (trim((string)$entry->building) !== ''): ?>· <?= $placeBdi($entry->building) ?><?php endif; ?>
             </div>
             <?php if (!$isOffered): ?>
               <div class="fw-bold mt-2">
@@ -516,9 +519,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
               </div>
             </div>
             <div class="small text-muted mt-1">
-              <?= $h($typeLabel($booking->place_type) . ' · ' . $booking->place_name) ?>
-              <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $h($booking->campus) ?><?php endif; ?>
-              <?php if (trim((string)$booking->building) !== ''): ?>· <?= $h($booking->building) ?><?php endif; ?>
+              <?= $placeBdi($typeLabel($booking->place_type)) ?> · <?= $placeBdi($booking->place_name) ?>
+              <?php if (trim((string)$booking->campus) !== ''): ?>· <?= $placeBdi($booking->campus) ?><?php endif; ?>
+              <?php if (trim((string)$booking->building) !== ''): ?>· <?= $placeBdi($booking->building) ?><?php endif; ?>
               · <?= t('bookings_booker') ?>: <?= $h($booking->booked_by_name) ?>
             </div>
             <?php if (!empty($booking->can_see_private)
@@ -543,7 +546,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <div class="booking-alt d-flex flex-wrap align-items-center gap-2 p-2 mb-2">
                 <div class="flex-grow-1" style="min-width:180px">
                   <div class="fw-bold">
-                    <?= $h($alt['name']) ?>
+                    <?= $placeBdi($alt['name']) ?>
                     <?php if (trim((string)$alt['building']) !== '' && trim((string)$alt['building']) === trim((string)$booking->building) && trim((string)$alt['campus']) === trim((string)$booking->campus)): ?>
                       <span class="badge booking-alt-chip"><?= t('bookings_maint_same_building') ?></span>
                     <?php elseif (trim((string)$alt['campus']) !== '' && trim((string)$alt['campus']) === trim((string)$booking->campus)): ?>
@@ -551,8 +554,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
                     <?php endif; ?>
                   </div>
                   <div class="small text-muted">
-                    <?php if (trim((string)$alt['campus']) !== ''): ?><?= $h($alt['campus']) ?><?php endif; ?>
-                    <?php if (trim((string)$alt['building']) !== ''): ?>· <?= $h($alt['building']) ?><?php endif; ?>
+                    <?php if (trim((string)$alt['campus']) !== ''): ?><?= $placeBdi($alt['campus']) ?><?php endif; ?>
+                    <?php if (trim((string)$alt['building']) !== ''): ?>· <?= $placeBdi($alt['building']) ?><?php endif; ?>
                     <?php if ((int)$alt['capacity'] > 0): ?>· <?= t('bookings_maint_capacity', ['count' => (int)$alt['capacity']]) ?><?php endif; ?>
                     · <?= t('bookings_maint_readiness', ['percent' => (int)$alt['readiness']]) ?>
                   </div>
@@ -583,11 +586,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
                 <?php $alt = $slot['place']; ?>
                 <div class="booking-alt d-flex flex-wrap align-items-center gap-2 p-2 mb-2">
                   <div class="flex-grow-1" style="min-width:180px">
-                    <div class="fw-bold"><?= $h($alt['name']) ?></div>
+                    <div class="fw-bold"><?= $placeBdi($alt['name']) ?></div>
                     <div class="small text-muted">
                       <span dir="ltr"><?= $h($slot['date']) ?> <?= $h($slot['start']) ?>–<?= $h($slot['end']) ?></span>
-                      <?php if (trim((string)$alt['campus']) !== ''): ?>· <?= $h($alt['campus']) ?><?php endif; ?>
-                      <?php if (trim((string)$alt['building']) !== ''): ?>· <?= $h($alt['building']) ?><?php endif; ?>
+                      <?php if (trim((string)$alt['campus']) !== ''): ?>· <?= $placeBdi($alt['campus']) ?><?php endif; ?>
+                      <?php if (trim((string)$alt['building']) !== ''): ?>· <?= $placeBdi($alt['building']) ?><?php endif; ?>
                       <?php if ((int)$alt['capacity'] > 0): ?>· <?= t('bookings_maint_capacity', ['count' => (int)$alt['capacity']]) ?><?php endif; ?>
                       · <?= t('bookings_maint_readiness', ['percent' => (int)$alt['readiness']]) ?>
                     </div>
@@ -706,7 +709,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <div class="row g-3">
         <div class="col-12 col-md-4">
           <label class="form-label fw-bold" for="bk-place"><?= t('bookings_place') ?></label>
-          <select class="form-select form-select-lg" id="bk-place" name="place" required<?= $pickerAttrs(t('bookings_place_search_placeholder')) ?>>
+          <select class="form-select form-select-lg booking-place-bidi-select" id="bk-place" name="place" required<?= $pickerAttrs(t('bookings_place_search_placeholder')) ?>>
             <option value=""><?= t('bookings_choose_place') ?></option>
             <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
               <?php $canType = $type === 'lab' ? $canCreateLab : ($type === 'office' ? $canCreateOffice : $canCreateClassroom); ?>
@@ -765,7 +768,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                 <div class="booking-place-info__head">
                   <div>
                     <div class="booking-place-info__eyebrow"><?= t('bookings_place_info') ?></div>
-                    <h6 id="bk-place-name"></h6>
+                    <h6 id="bk-place-name" class="booking-place-bidi"></h6>
                     <div class="small text-muted" id="bk-place-type"></div>
                   </div>
                   <span class="badge booking-readiness-badge" id="bk-place-readiness"></span>
@@ -777,7 +780,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
                   </div>
                   <div>
                     <dt><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= t('bookings_place_location') ?></dt>
-                    <dd id="bk-place-location"></dd>
+                    <dd id="bk-place-location" class="booking-place-bidi"></dd>
                   </div>
                   <div class="booking-place-info__equipment">
                     <dt><i class="bi bi-tools" aria-hidden="true"></i> <?= t('bookings_place_equipment') ?></dt>
@@ -1141,7 +1144,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <?php foreach ($activeChips as $chip): ?>
           <a class="booking-active-chip" href="<?= $h($chip['url']) ?>"
              aria-label="<?= $h(t('bookings_remove_filter', ['label' => $chip['label']])) ?>">
-            <span><?= $h($chip['label']) ?></span>
+            <span><bdi class="booking-place-bidi"><?= $h($chip['label']) ?></bdi></span>
             <i class="bi bi-x-lg" aria-hidden="true"></i>
           </a>
         <?php endforeach; ?>
@@ -1173,7 +1176,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <div class="row g-3 align-items-end">
           <div class="col-12 col-md-4 col-xl-3">
             <label class="form-label fw-bold" for="f-campus"><?= t('bookings_campus') ?></label>
-            <select class="form-select" id="f-campus" name="campus">
+            <select class="form-select booking-place-bidi-select" id="f-campus" name="campus">
               <option value=""><?= t('bookings_all_campuses') ?></option>
               <?php foreach ($campuses as $campus): ?>
                 <option value="<?= $h($campus) ?>" <?= ($filters['campus'] ?? '') === $campus ? 'selected' : '' ?>>
@@ -1184,7 +1187,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
           </div>
           <div class="col-12 col-md-4 col-xl-3">
             <label class="form-label fw-bold" for="f-building"><?= t('bookings_building') ?></label>
-            <select class="form-select" id="f-building" name="building">
+            <select class="form-select booking-place-bidi-select" id="f-building" name="building">
               <option value=""><?= t('bookings_all_buildings') ?></option>
               <?php foreach ($buildings as $building): ?>
                 <option value="<?= $h($building['name']) ?>"
@@ -1213,7 +1216,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
           </div>
           <div class="col-12 col-md-4 col-xl-3">
             <label class="form-label fw-bold" for="f-place"><?= t('bookings_place') ?></label>
-            <select class="form-select" id="f-place" name="place"<?= $pickerAttrs(t('bookings_all_places')) ?>>
+            <select class="form-select booking-place-bidi-select" id="f-place" name="place"<?= $pickerAttrs(t('bookings_all_places')) ?>>
               <option value=""><?= t('bookings_all_places') ?></option>
               <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
                 <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
@@ -1434,7 +1437,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     var input = document.createElement('input');
     input.type = 'text';
     input.id = select.id + '-search';
-    input.className = 'form-control booking-place-picker__input'
+    input.className = 'form-control booking-place-picker__input booking-place-bidi'
       + (select.classList.contains('form-select-lg') ? ' form-control-lg' : '');
     input.placeholder = select.dataset.pickerPlaceholder || '';
     input.setAttribute('role', 'combobox');
@@ -1577,7 +1580,10 @@ $bookingCard = function ($booking, bool $compact = false) use (
           var head = document.createElement('li');
           head.className = 'booking-place-picker__group';
           head.setAttribute('role', 'presentation');
-          head.textContent = group.label;
+          var groupName = document.createElement('bdi');
+          groupName.className = 'booking-place-bidi';
+          groupName.textContent = group.label;
+          head.appendChild(groupName);
           list.appendChild(head);
         }
         group.items.forEach(function (item) {
@@ -1590,13 +1596,13 @@ $bookingCard = function ($booking, bool $compact = false) use (
           li.setAttribute('aria-selected',
             select.value === item.value ? 'true' : 'false');
           if (select.value === item.value) li.classList.add('is-selected');
-          var name = document.createElement('span');
-          name.className = 'booking-place-picker__name';
+          var name = document.createElement('bdi');
+          name.className = 'booking-place-picker__name booking-place-bidi';
           name.textContent = item.name;
           li.appendChild(name);
           if (item.meta) {
-            var meta = document.createElement('span');
-            meta.className = 'booking-place-picker__meta';
+            var meta = document.createElement('bdi');
+            meta.className = 'booking-place-picker__meta booking-place-bidi';
             meta.textContent = item.meta;
             li.appendChild(meta);
           }
@@ -2226,8 +2232,23 @@ $bookingCard = function ($booking, bool $compact = false) use (
       equipmentBox.textContent = labels.equipmentNone;
     }
     if (warning) {
-      warning.textContent = place.warning || '';
-      warning.hidden = !place.warning;
+      warning.textContent = '';
+      var warningText = place.warning || '';
+      var placeName = String(place.name || '');
+      var warningAt = placeName ? warningText.indexOf(placeName) : -1;
+      if (warningAt >= 0) {
+        warning.appendChild(document.createTextNode(
+          warningText.slice(0, warningAt)));
+        var warningPlace = document.createElement('bdi');
+        warningPlace.className = 'booking-place-bidi';
+        warningPlace.textContent = placeName;
+        warning.appendChild(warningPlace);
+        warning.appendChild(document.createTextNode(
+          warningText.slice(warningAt + placeName.length)));
+      } else {
+        warning.textContent = warningText;
+      }
+      warning.hidden = !warningText;
     }
   }
   function setStatus(text, isError) {
@@ -2468,8 +2489,19 @@ $bookingCard = function ($booking, bool $compact = false) use (
   function render(data) {
     body.textContent = '';
     if (subtitle) {
-      var parts = [data.title, data.place].filter(function (v) { return !!v; });
-      subtitle.textContent = parts.length ? '— ' + parts.join(' · ') : '';
+      subtitle.textContent = '';
+      if (data.title || data.place) {
+        subtitle.appendChild(document.createTextNode(
+          '— ' + (data.title || '')));
+        if (data.place) {
+          subtitle.appendChild(document.createTextNode(
+            data.title ? ' · ' : ''));
+          var subtitlePlace = document.createElement('bdi');
+          subtitlePlace.className = 'booking-place-bidi';
+          subtitlePlace.textContent = data.place;
+          subtitle.appendChild(subtitlePlace);
+        }
+      }
     }
     var events = Array.isArray(data.events) ? data.events : [];
     if (!events.length) {
@@ -2510,7 +2542,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
           var field = document.createElement('span');
           field.className = 'booking-history-changes__field';
           field.textContent = (change.label || '') + ': ';
-          var text = document.createElement('span');
+          var text = document.createElement(
+            change.key === 'place' ? 'bdi' : 'span');
+          if (change.key === 'place') {
+            text.className = 'booking-place-bidi';
+          }
           text.textContent = change.text || '';
           row.appendChild(field);
           row.appendChild(text);
