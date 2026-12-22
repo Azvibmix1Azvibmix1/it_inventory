@@ -212,6 +212,7 @@ if (!function_exists('helpFaqDefinitions')) {
             'census_import'  => ['can' => ['labs.create'], 'route' => 'labs/index'],
             'ticket_open'    => ['can' => ['tickets.create'], 'route' => 'tickets/add'],
             'tour'           => ['can' => ['labs.edit', 'classrooms.edit', 'warehouses_offices.edit'], 'route' => 'inspections/index'],
+            'place_booking'  => ['can' => ['labs.view', 'classrooms.view', 'warehouses_offices.view'], 'route' => 'bookings/index'],
             'ticket_print'   => ['can' => ['tickets.view'], 'route' => 'tickets/index'],
             'followup_badge' => ['can' => ['tickets.view'], 'route' => 'tickets/index', 'params' => ['followup' => '1']],
             'readiness'      => ['can' => ['classrooms.view'], 'route' => 'classrooms/index'],
