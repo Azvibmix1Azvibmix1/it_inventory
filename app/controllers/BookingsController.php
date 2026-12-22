@@ -1385,7 +1385,8 @@ class BookingsController extends Controller
     /**
      * قراءة معاملات التكرار من POST أو GET بصيغة موحدة:
      * repeat_weekly، وrepeat_days مصفوفة أو سلسلة مفصولة بفواصل
-     * (0 الأحد إلى 6 السبت)، وrepeat_days_present=1 تعني أن النموذج
+     * (0 الأحد إلى 4 الخميس؛ الجمعة والسبت غير متاحين للتكرار حالياً)،
+     * وrepeat_days_present=1 تعني أن النموذج
      * أرسل اختيار الأيام صراحة (حتى لو فارغاً)، وrepeat_end_mode
      * weeks|until، وrepeat_weeks من 2 إلى 16، وrepeat_until بصيغة Y-m-d.
      * غياب الأيام تماماً هو الصيغة القديمة: يوم تاريخ الحجز نفسه.
@@ -1411,7 +1412,7 @@ class BookingsController extends Controller
                     if ($token === '') {
                         continue;
                     }
-                    if (!preg_match('/^[0-6]$/', $token)) {
+                    if (!preg_match('/^[0-4]$/', $token)) {
                         $daysInvalid = true;
                         continue;
                     }
@@ -1453,8 +1454,13 @@ class BookingsController extends Controller
                 return [[], 'bookings_err_repeat_days'];
             }
         } else {
-            // الصيغة القديمة: التكرار الأسبوعي بيوم تاريخ الحجز نفسه
-            $days = [(int)date('w', strtotime($anchor))];
+            // الصيغة القديمة: التكرار الأسبوعي بيوم تاريخ الحجز نفسه،
+            // بشرط ألا يكون جمعة أو سبتاً
+            $anchorDay = (int)date('w', strtotime($anchor));
+            if ($anchorDay > 4) {
+                return [[], 'bookings_err_repeat_days'];
+            }
+            $days = [$anchorDay];
         }
         if (($params['end_mode'] ?? 'weeks') === 'until') {
             $until = $this->validDate((string)($params['until'] ?? ''));
@@ -1606,7 +1612,7 @@ class BookingsController extends Controller
             $old[$field] = is_scalar($value) ? mb_substr((string)$value, 0, 1000) : '';
         }
         $repeat = $this->repeatParams($_POST);
-        // repeat_days مصفوفة أعداد صحيحة (0 الأحد إلى 6 السبت)،
+        // repeat_days مصفوفة أعداد صحيحة (0 الأحد إلى 4 الخميس)،
         // وrepeat_days_csv الصيغة نفسها مفصولة بفواصل عند الحاجة
         $old['repeat_days'] = $repeat['days'];
         $old['repeat_days_csv'] = implode(',', $repeat['days']);
