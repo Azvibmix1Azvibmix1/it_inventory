@@ -977,7 +977,8 @@ class BookingsController extends Controller
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store, private');
         header('X-Content-Type-Options: nosniff');
-        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
 
@@ -1075,12 +1076,37 @@ class BookingsController extends Controller
         foreach ((array)($place['equipment'] ?? []) as $key => $value) {
             $label = trim($value === true ? (string)$key : (string)$value);
             if ($label !== '') {
-                $equipment[$label] = true;
+                // نفس التجهيزة بصيغة حالة أحرف مختلفة لا تتكرر شريحة
+                $equipment[mb_strtolower($label)] ??= $label;
             }
         }
         $typeLabel = t($type === 'lab'
             ? 'bookings_type_lab'
             : ($type === 'office' ? 'bookings_type_office' : 'bookings_type_classroom'));
+
+        // المقر/المبنى لا يتكرران ببطاقة المعلومات إذا كانا داخل
+        // اسم المكان أصلاً (مبنى المعمل جزء من اسمه، مثل لقطة الحجز)
+        $placeName = (string)$place['name'];
+        $campus = trim((string)($place['campus'] ?? ''));
+        $building = trim((string)($place['building'] ?? ''));
+        if ($campus !== '' && mb_stripos($placeName, $campus) !== false) {
+            $campus = '';
+        }
+        if ($building !== '' && ($type === 'lab'
+            || mb_stripos($placeName, $building) !== false
+            || $building === $campus)) {
+            $building = '';
+        } elseif ($building !== '' && class_exists('Location')) {
+            [$nameBuilding] = Location::parseBuildingPrefix($placeName);
+            if ($nameBuilding !== ''
+                && Location::buildingNamesMatch($nameBuilding, $building)) {
+                $building = '';
+            }
+        }
+        $warning = $this->placeHealthWarning($place);
+        if ($warning !== '') {
+            $warning .= ' ' . t('bookings_warn_allowed');
+        }
 
         $this->availabilityJson([
             'ok' => true,
@@ -1088,14 +1114,14 @@ class BookingsController extends Controller
                 'value' => $type . ':' . $placeId,
                 'type' => $type,
                 'type_label' => $typeLabel,
-                'name' => (string)$place['name'],
-                'campus' => trim((string)($place['campus'] ?? '')),
-                'building' => trim((string)($place['building'] ?? '')),
+                'name' => $placeName,
+                'campus' => $campus,
+                'building' => $building,
                 'capacity' => max(0, (int)($place['capacity'] ?? 0)),
                 'readiness' => max(0, min(100, (int)($place['readiness'] ?? 0))),
-                'equipment' => array_slice(array_keys($equipment), 0, 12),
+                'equipment' => array_slice(array_values($equipment), 0, 12),
                 'open_tickets' => max(0, (int)($place['open_tickets'] ?? 0)),
-                'warning' => $this->placeHealthWarning($place),
+                'warning' => $warning,
             ],
             'dates' => $dates,
             'busy' => $busyByDate,
@@ -1113,41 +1139,111 @@ class BookingsController extends Controller
         $weekTs = strtotime($weekStart);
         $weekStart = date('Y-m-d', strtotime('-' . (int)date('w', $weekTs) . ' days', $weekTs));
         $weekEnd = date('Y-m-d', strtotime('+6 days', strtotime($weekStart)));
+        $upcomingEnd = date('Y-m-d', strtotime('+60 days', strtotime($today)));
+
+        $dateFrom = $this->validDate((string)($_GET['date_from'] ?? ''));
+        $dateTo = $this->validDate((string)($_GET['date_to'] ?? ''));
+        $legacyDate = $this->validDate((string)($_GET['date'] ?? ''));
+        if ($dateFrom === '' && $dateTo === '' && $legacyDate !== '') {
+            $dateFrom = $dateTo = $legacyDate;
+        } elseif ($dateFrom === '' || $dateTo === '') {
+            $dateFrom = $dateTo = $dateFrom !== '' ? $dateFrom : $dateTo;
+        }
+        if ($dateFrom !== '' && $dateTo < $dateFrom) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+        if ($dateFrom !== ''
+            && (strtotime($dateTo) - strtotime($dateFrom)) > 366 * 86400) {
+            $dateTo = date('Y-m-d', strtotime('+366 days', strtotime($dateFrom)));
+        }
 
         $filters = [
             'campus'     => trim((string)($_GET['campus'] ?? '')),
+            'building'   => trim((string)($_GET['building'] ?? '')),
             'place'      => trim((string)($_GET['place'] ?? '')),
-            'date'       => $this->validDate((string)($_GET['date'] ?? '')),
+            'place_type' => trim((string)($_GET['place_type'] ?? '')),
+            'date'       => $legacyDate,
+            'date_from'  => $dateFrom,
+            'date_to'    => $dateTo,
             'status'     => trim((string)($_GET['status'] ?? '')),
+            'employee'   => max(0, (int)($_GET['employee'] ?? 0)),
+            'condition'  => trim((string)($_GET['condition'] ?? '')),
+            'preset'     => (($_GET['preset'] ?? '') === 'attention') ? 'attention' : '',
             'mine'       => !empty($_GET['mine']) ? 1 : 0,
             'view'       => (($_GET['view'] ?? '') === 'list') ? 'list' : 'week',
         ];
-        $placeType = '';
+        if (!in_array($filters['place_type'], Booking::PLACE_TYPES, true)
+            || !$this->canViewType($filters['place_type'])) {
+            $filters['place_type'] = '';
+        }
+        if (!in_array($filters['status'], Booking::STATUSES, true)) {
+            $filters['status'] = '';
+        }
+        if (!in_array($filters['condition'], ['maintenance', 'incomplete', 'ready'], true)) {
+            $filters['condition'] = '';
+        }
+        $placeType = $filters['place_type'];
         $placeId = 0;
-        if (preg_match('/^(lab|classroom|office):(\d+)$/', $filters['place'], $m)) {
+        if (preg_match('/^(lab|classroom|office):(\d+)$/', $filters['place'], $m)
+            && $this->canViewType($m[1])) {
             $placeType = $m[1];
             $placeId = (int)$m[2];
+            $filters['place_type'] = $placeType;
+        } else {
+            $filters['place'] = '';
         }
 
-        // نطاق الجلب: الأسبوع المعروض، أو يوم محدد، أو حجوزاتي الجاية
-        $from = $weekStart;
-        $to = $weekEnd;
-        if ($filters['date'] !== '') {
-            $from = $to = $filters['date'];
-        } elseif ($filters['mine']) {
+        // نطاق الجلب: نطاق مخصص، أو حجوزاتي/الانتباه القادمة، أو الأسبوع
+        if ($dateFrom !== '') {
+            $from = $dateFrom;
+            $to = $dateTo;
+        } elseif ($filters['mine'] || $filters['preset'] === 'attention') {
             $from = $today;
-            $to = date('Y-m-d', strtotime('+60 days'));
+            $to = $upcomingEnd;
+        } else {
+            $from = $weekStart;
+            $to = $weekEnd;
         }
+        $isWeekRange = $from === $weekStart && $to === $weekEnd;
+
+        $places = $this->visiblePlaces();
+        $campuses = [];
+        $buildings = [];
+        $placeInfo = [];
+        foreach ($places as $type => $byCampus) {
+            foreach ($byCampus as $campus => $campusPlaces) {
+                if ($campus !== '') {
+                    $campuses[$campus] = true;
+                }
+                foreach ($campusPlaces as $place) {
+                    $placeInfo[$type . ':' . (int)$place['id']] = $place;
+                    $building = trim((string)($place['building'] ?? ''));
+                    if ($building !== '') {
+                        $buildings[$building . "\0" . $campus] = [
+                            'name' => $building,
+                            'campus' => (string)$campus,
+                        ];
+                    }
+                }
+            }
+        }
+        $campuses = array_keys($campuses);
+        sort($campuses);
+        $buildings = array_values($buildings);
+        usort($buildings, fn($a, $b) => strcmp($a['campus'], $b['campus'])
+            ?: strcmp($a['name'], $b['name']));
+
         $rows = $this->bookingModel->listBookings([
-            'date_from'    => $from,
-            'date_to'      => $to,
-            'campus'       => $filters['campus'],
-            'place_type'   => $placeType,
-            'place_id'     => $placeId,
-            'status'       => in_array($filters['status'], Booking::STATUSES, true)
-                ? $filters['status'] : '',
-            'mine_user_id' => $filters['mine'] ? $this->currentUserId() : 0,
-        ]);
+            'date_from'        => $from,
+            'date_to'          => $to,
+            'campus'           => $filters['campus'],
+            'building'         => $filters['building'],
+            'place_type'       => $placeType,
+            'place_id'         => $placeId,
+            'status'           => $filters['status'],
+            'employee_user_id' => $filters['employee'],
+            'mine_user_id'     => $filters['mine'] ? $this->currentUserId() : 0,
+        ], 2000);
         $bookings = [];
         foreach ($rows as $booking) {
             if (!$this->bookingVisible($booking)) {
@@ -1155,8 +1251,30 @@ class BookingsController extends Controller
             }
             $booking->can_manage = $this->canManage($booking);
             $booking->is_mine = $this->isMine($booking);
+            $booking->maintenance_tickets = 0;
             $bookings[] = $booking;
         }
+
+        // مجموعة العدّ وخيارات الموظفين: الأسبوع المعروض والقادمة
+        // 60 يوماً، بعد تطبيق الرؤية نفسها حتى لا تتسرب أسماء أو أعداد
+        // من خارج صلاحية النوع أو نطاق المواقع أو عزل المحاضر.
+        $countRows = [];
+        foreach ([
+            [$weekStart, $weekEnd],
+            [$today, $upcomingEnd],
+        ] as [$countFrom, $countTo]) {
+            foreach ($this->bookingModel->listBookings([
+                'date_from' => $countFrom,
+                'date_to'   => $countTo,
+            ], 2000) as $row) {
+                if (!isset($countRows[(int)$row->id]) && $this->bookingVisible($row)) {
+                    $row->is_mine = $this->isMine($row);
+                    $row->maintenance_tickets = 0;
+                    $countRows[(int)$row->id] = $row;
+                }
+            }
+        }
+        $countBookings = array_values($countRows);
 
         // حجوزات متأثرة بصيانة: الشارة لكل حجز مرئي متأثر أياً كان
         // صاحبه، وقسم انتباه ببدائل لصاحبه/مديره/طاقم قسمه. تعيين
@@ -1164,20 +1282,108 @@ class BookingsController extends Controller
         // جانبية ما يخفي شارة بقية الحجوزات.
         $affected = [];
         $attention = [];
-        foreach ($bookings as $booking) {
-            $booking->maintenance_tickets = 0;
-        }
         try {
             // الشارة تشمل حجزاً مرّ يومه والبلاغ لسه مفتوح: شرط
             // «اليوم أو بعده» كان يخفيها من اليوم اللي بعد الحجز
             $affected = $this->maintenanceModel()->affectedForBookings(
-                array_map(fn($b) => (int)$b->id, $bookings), true);
+                array_merge(
+                    array_map(fn($b) => (int)$b->id, $bookings),
+                    array_map(fn($b) => (int)$b->id, $countBookings)
+                ), true);
         } catch (Throwable $e) {
             error_log('[BookingsController::index maintenance affected] ' . $e->getMessage());
         }
-        foreach ($bookings as $booking) {
+        foreach (array_merge($bookings, $countBookings) as $booking) {
             $booking->maintenance_tickets = (int)($affected[(int)$booking->id]['count'] ?? 0);
         }
+
+        // حالة المكان و«تحتاج إلى الانتباه» لا توجد كحالة مخزنة:
+        // تُشتق من بلاغات الصيانة المفتوحة وجاهزية المكان الظاهر.
+        if ($filters['condition'] !== '' || $filters['preset'] === 'attention') {
+            $bookings = array_values(array_filter($bookings, function ($booking) use ($filters, $placeInfo, $today) {
+                $info = $placeInfo[(string)$booking->place_type . ':' . (int)$booking->place_id] ?? null;
+                $openTickets = (int)($info['open_tickets'] ?? 0);
+                $readiness = $info === null ? null : (int)($info['readiness'] ?? 0);
+                $hasMaintenance = (int)$booking->maintenance_tickets > 0 || $openTickets > 0;
+                if ($filters['preset'] === 'attention'
+                    && ((string)$booking->status !== 'confirmed'
+                        || substr((string)$booking->booking_date, 0, 10) < $today
+                        || (int)$booking->maintenance_tickets <= 0)) {
+                    return false;
+                }
+                return match ($filters['condition']) {
+                    'maintenance' => $hasMaintenance,
+                    'incomplete' => $hasMaintenance || ($readiness !== null && $readiness < 100),
+                    'ready' => !$hasMaintenance && $readiness !== null && $readiness >= 100,
+                    default => true,
+                };
+            }));
+        }
+
+        $quickCounts = [
+            'mine' => 0, 'today' => 0, 'attention' => 0,
+            'labs' => 0, 'classrooms' => 0, 'cancelled' => 0,
+        ];
+        foreach ($countBookings as $booking) {
+            $date = substr((string)$booking->booking_date, 0, 10);
+            $inWeek = $date >= $weekStart && $date <= $weekEnd;
+            $upcoming = $date >= $today && $date <= $upcomingEnd;
+            if ($upcoming && !empty($booking->is_mine)) {
+                $quickCounts['mine']++;
+            }
+            if ($date === $today) {
+                $quickCounts['today']++;
+            }
+            if ($upcoming && (string)$booking->status === 'confirmed'
+                && (int)$booking->maintenance_tickets > 0) {
+                $quickCounts['attention']++;
+            }
+            if ($inWeek && (string)$booking->place_type === 'lab') {
+                $quickCounts['labs']++;
+            }
+            if ($inWeek && (string)$booking->place_type === 'classroom') {
+                $quickCounts['classrooms']++;
+            }
+            if ($inWeek && (string)$booking->status === 'cancelled') {
+                $quickCounts['cancelled']++;
+            }
+        }
+
+        // خيارات الموظفين من الحجوزات الظاهرة فقط، لا من قائمة
+        // الموظفين كاملة؛ والمحاضر لا يرى إلا نفسه عملياً.
+        $employeeOptions = [];
+        foreach (array_merge($countBookings, $bookings) as $booking) {
+            foreach (['created_by', 'booked_by_user_id'] as $field) {
+                $employeeId = (int)($booking->$field ?? 0);
+                if ($employeeId <= 0 || isset($employeeOptions[$employeeId])) {
+                    continue;
+                }
+                $name = '';
+                if ($field === 'booked_by_user_id') {
+                    $name = trim((string)($booking->booked_by_name ?? ''));
+                }
+                if ($name === '' && $employeeId === $this->currentUserId()) {
+                    $name = $this->currentUserName();
+                }
+                $employeeOptions[$employeeId] = ['id' => $employeeId, 'name' => $name];
+            }
+        }
+        foreach ($employeeOptions as $employeeId => $option) {
+            if ($option['name'] !== '') {
+                continue;
+            }
+            try {
+                $user = class_exists('User') ? (new User())->getUserById($employeeId) : null;
+                $employeeOptions[$employeeId]['name'] = $user
+                    ? trim((string)($user->name ?? $user->username ?? '')) : '';
+            } catch (Throwable $e) {
+                $employeeOptions[$employeeId]['name'] = '';
+            }
+        }
+        $employeeOptions = array_values(array_filter(
+            $employeeOptions, fn($option) => $option['name'] !== ''));
+        usort($employeeOptions, fn($a, $b) => strcmp($a['name'], $b['name']));
+
         // المزامنة والبريد وقسم الانتباه بس للحجز الجاي: اللي مرّ
         // يومه شارته تظهر، بس ما ينحجز له تنبيه ولا بدائل نقل
         $futureAffectedIds = [];
@@ -1233,18 +1439,6 @@ class BookingsController extends Controller
             ];
         }
 
-        $places = $this->visiblePlaces();
-        $campuses = [];
-        foreach ($places as $byCampus) {
-            foreach (array_keys($byCampus) as $campus) {
-                if ($campus !== '') {
-                    $campuses[$campus] = true;
-                }
-            }
-        }
-        $campuses = array_keys($campuses);
-        sort($campuses);
-
         $editing = null;
         $editId = (int)($_GET['edit'] ?? 0);
         if ($editId > 0) {
@@ -1278,6 +1472,11 @@ class BookingsController extends Controller
         $bookingPrefill = $editing ? [] : $this->bookingPrefillFromQuery();
         $bookingFormOpen = (bool)($editing || $bookingOldInput !== []
             || $bookingPrefill !== [] || !empty($_GET['new']));
+        $advancedFiltersOpen = $filters['campus'] !== '' || $filters['building'] !== ''
+            || $filters['place'] !== '' || $filters['place_type'] !== ''
+            || $filters['status'] !== '' || $filters['employee'] > 0
+            || $filters['condition'] !== ''
+            || ($dateFrom !== '' && !($dateFrom === $today && $dateTo === $today));
 
         $this->view('bookings/index', [
             'bookings'        => $bookings,
@@ -1290,6 +1489,15 @@ class BookingsController extends Controller
             'filters'         => $filters,
             'places'          => $places,
             'campuses'        => $campuses,
+            'buildings'       => $buildings,
+            'employee_options' => $employeeOptions,
+            'quick_counts'    => $quickCounts,
+            'is_week_range'   => $isWeekRange,
+            'advanced_filters_open' => $advancedFiltersOpen,
+            'is_lecturer'     => $this->isLecturer(),
+            'can_view_lab'       => $this->canViewType('lab'),
+            'can_view_classroom' => $this->canViewType('classroom'),
+            'can_view_office'    => $this->canViewType('office'),
             'can_create_lab'       => $this->canCreateType('lab'),
             'can_create_classroom' => $this->canCreateType('classroom'),
             'can_create_office'    => $this->canCreateType('office'),

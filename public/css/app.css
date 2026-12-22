@@ -4814,6 +4814,58 @@ body.print-landscape {
   .booking-card { break-inside: avoid; box-shadow: none; }
 }
 
+
+/* حجوزات: فلاتر سريعة ومتقدمة مطوية */
+.booking-filters__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+.booking-quick-filters, .booking-active-filters {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;
+}
+.booking-quick-chip, .booking-active-chip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 38px;
+  padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface-sub); color: var(--text); font-weight: 800;
+  text-decoration: none; line-height: 1.3;
+}
+.booking-quick-chip:hover, .booking-active-chip:hover {
+  border-color: var(--bs-primary, #0d6efd); color: var(--text);
+}
+.booking-quick-chip.is-active {
+  border-color: var(--bs-primary, #0d6efd);
+  background: var(--bs-primary, #0d6efd); color: #fff;
+}
+.booking-quick-chip__count {
+  min-width: 24px; padding: 1px 6px; border-radius: 999px;
+  background: var(--card); color: var(--text); text-align: center;
+  font-size: .8rem; font-weight: 900;
+}
+.booking-quick-chip.is-active .booking-quick-chip__count {
+  background: rgba(255,255,255,.22); color: #fff;
+}
+.booking-view-toggle { display: flex; gap: 6px; flex-wrap: wrap; }
+.booking-active-filters { margin-top: 12px; }
+.booking-active-chip {
+  min-height: 34px; padding: 5px 10px; font-size: .86rem;
+  border-color: rgba(13,110,253,.45); background: rgba(13,110,253,.10);
+}
+.booking-clear-filters { font-weight: 800; text-decoration: none; }
+.booking-advanced-toggle { margin-top: 14px; font-weight: 800; }
+.booking-advanced-toggle__icon { transition: transform .2s ease; }
+.booking-advanced-toggle[aria-expanded="true"] .booking-advanced-toggle__icon {
+  transform: rotate(180deg);
+}
+.booking-advanced-form {
+  margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--border);
+}
+@media (max-width: 767.98px) {
+  .booking-filters__head, .booking-view-toggle { width: 100%; }
+  .booking-view-toggle .btn { flex: 1 1 0; }
+  .booking-quick-chip { flex: 1 1 calc(50% - 8px); justify-content: space-between; }
+  .booking-advanced-toggle { width: 100%; }
+}
+
 /* تنبيه صيانة الحجوزات: إبراز واضح بالوضعين الفاتح والليلي */
 .booking-maint-panel {
   border: 1px solid rgba(217, 119, 6, 0.55);
@@ -4894,6 +4946,10 @@ body.print-landscape {
   color: var(--text);
   font-weight: 900;
 }
+.booking-readiness-badge--low {
+  background: rgba(217, 119, 6, .14);
+  border-color: rgba(217, 119, 6, .55);
+}
 .booking-place-info__grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px; margin: 14px 0 0;
@@ -4953,6 +5009,12 @@ body.print-landscape {
   border-color: var(--bs-primary, #0d6efd);
   background: var(--bs-primary, #0d6efd);
   color: #fff;
+}
+.booking-slot--booked.booking-slot--selected {
+  border-color: rgba(220, 53, 69, .75);
+  background: rgba(220, 53, 69, .18);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px rgba(220, 53, 69, .45);
 }
 .booking-slot__time { font-size: .92rem; white-space: nowrap; }
 .booking-slot__state { font-size: .76rem; font-weight: 900; }
