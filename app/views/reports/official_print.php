@@ -130,6 +130,16 @@ foreach ((array)$photos as $photo) {
 }
 $photos = $cleanPhotos;
 
+// لا يُذكر إرفاق صور إذا لم توجد صور فعلاً في التقرير
+if ($photos === []) {
+    $body = preg_replace(
+        '/\s*ومرفق لكم (?:الصور التوثيقية المرتبطة بهذا التقرير|صور توثيقية من المعامل بعد الانتهاء من أعمال (?:تنزيل البرامج وتجهيز الأجهزة|تطوير الأنظمة|تطوير القطع))\./u',
+        '',
+        $body
+    ) ?? $body;
+    $body = trim(preg_replace("/\n{3,}/", "\n\n", $body) ?? $body);
+}
+
 $paragraphs = $body === '' ? [] : preg_split('/\R{2,}/', $body);
 
 $metaParts = [];
@@ -143,7 +153,9 @@ if ($combinedPlaces === []) {
 if ($semester !== '') {
     $metaParts[] = 'الفصل الدراسي: ' . $semester;
 }
-if ($dateFrom !== '' && $dateTo !== '') {
+if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
+    $metaParts[] = 'التاريخ: ' . $dateFrom;
+} elseif ($dateFrom !== '' && $dateTo !== '') {
     $metaParts[] = 'الفترة: من ' . $dateFrom . ' إلى ' . $dateTo;
 } elseif ($dateFrom !== '') {
     $metaParts[] = 'الفترة: من ' . $dateFrom;
@@ -322,9 +334,18 @@ if ($dateFrom !== '' && $dateTo !== '') {
             if ($ticketAssignee !== '' && isset($seenTeam[OfficialReport::reportTextKey($ticketAssignee)])) {
                 $ticketAssignee = '';
             }
+            $statusLabelsAr = [
+                'open' => 'مفتوح', 'new' => 'جديد', 'in progress' => 'قيد المعالجة',
+                'in_progress' => 'قيد المعالجة', 'resolved' => 'تم الحل', 'closed' => 'مغلق',
+                'escalated' => 'محال إلى قسم آخر', 'مفتوحة' => 'مفتوح', 'جديدة' => 'جديد',
+                'مغلقة' => 'مغلق', 'مقفلة' => 'مغلق', 'انحلّت' => 'تم الحل',
+                'مصعّدة' => 'محال إلى قسم آخر', 'مصعّد إلى قسم آخر' => 'محال إلى قسم آخر',
+                'محالة' => 'محال إلى قسم آخر',
+            ];
+            $ticketStatusAr = $statusLabelsAr[mb_strtolower($ticketStatus)] ?? $ticketStatus;
             $ticketMeta = array_filter([
                 implode('، ', array_values(array_unique($ticketPlaces))),
-                $ticketClosed ? trim((string)($snapshotTicket['closed_at'] ?? '')) : ($ticketStatus !== '' ? 'الحالة: ' . $ticketStatus : ''),
+                $ticketClosed ? trim((string)($snapshotTicket['closed_at'] ?? '')) : ($ticketStatusAr !== '' ? 'الحالة: ' . $ticketStatusAr : ''),
                 $ticketAssignee,
             ], fn($part) => $part !== '');
           ?>

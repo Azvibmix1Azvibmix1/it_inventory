@@ -897,6 +897,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
                    data-status-label="<?= h($ticketRow['status_label']) ?>"
                    data-date-label="<?= h($ticketDateLabel) ?>"
                    data-assignee="<?= h($ticketRow['assignee']) ?>"
+                   data-attachment-count="<?= (int)$ticketRow['attachment_count'] ?>"
                    <?= $ticketChecked ? 'checked' : '' ?>>
             <span class="flex-grow-1" style="min-width: 0;">
               <span class="fw-bold d-block"><?= h($ticketRow['subject']) ?></span>
@@ -2242,7 +2243,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (fieldValue('officialSemester')) {
       metaParts.push(wizardLabels.semester + ': ' + fieldValue('officialSemester'));
     }
-    if (fieldValue('officialDateFrom') || fieldValue('officialDateTo')) {
+    if (fieldValue('officialDateFrom') && fieldValue('officialDateFrom') === fieldValue('officialDateTo')) {
+      metaParts.push(fieldValue('officialDateFrom'));
+    } else if (fieldValue('officialDateFrom') || fieldValue('officialDateTo')) {
       metaParts.push(wizardLabels.period + ': ' + [fieldValue('officialDateFrom'), fieldValue('officialDateTo')].filter(Boolean).join(' — '));
     }
     if (campusesValue() && selectedScopePlaces().length === 0) {
@@ -2270,6 +2273,22 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     }
 
     var rawBodyText = bodyInput && bodyInput.value.trim() !== '' ? bodyInput.value : buildFromTemplate();
+    var hasReportPhotos = Array.prototype.some.call(
+      document.querySelectorAll('.existing-photo'),
+      function (card) {
+        var deleteBox = card.querySelector('.photo-delete-check');
+        return !(deleteBox && deleteBox.checked);
+      }
+    ) || !!(photoInput && photoInput.files && photoInput.files.length)
+      || selectedTicketBoxes().some(function (box) {
+        return (parseInt(box.getAttribute('data-attachment-count') || '0', 10) || 0) > 0;
+      });
+    if (!hasReportPhotos) {
+      rawBodyText = rawBodyText.replace(
+        /\s*ومرفق لكم (?:الصور التوثيقية المرتبطة بهذا التقرير|صور توثيقية من المعامل بعد الانتهاء من أعمال (?:تنزيل البرامج وتجهيز الأجهزة|تطوير الأنظمة|تطوير القطع))\./g,
+        ''
+      );
+    }
     var cleanedBody = cleanPreviewText(rawBodyText, {});
     fillParagraphs(document.getElementById('officialPreviewBody'), cleanedBody.text || wizardLabels.empty);
 
