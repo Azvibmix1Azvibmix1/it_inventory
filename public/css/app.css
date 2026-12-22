@@ -5568,3 +5568,98 @@ body.print-landscape {
   .booking-analytics-table { font-size: 9pt; }
   .booking-analytics-hours { height: 120px; }
 }
+
+/* منتقي مكان قابل للبحث فوق قائمة الاختيار الأصلية */
+.booking-place-picker { position: relative; }
+.cardx.booking-filters { overflow: visible !important; }
+.booking-place-picker__select { display: none !important; }
+.booking-place-picker__input { padding-inline-end: 4.6rem; }
+.booking-place-picker__clear,
+.booking-place-picker__toggle {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 2rem; height: 2rem; display: inline-flex;
+  align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.booking-place-picker__toggle { inset-inline-end: .35rem; }
+.booking-place-picker__clear { inset-inline-end: 2.35rem; }
+.booking-place-picker__clear:hover,
+.booking-place-picker__toggle:hover { background: var(--surface-sub); color: var(--text); }
+.booking-place-picker__clear:focus-visible,
+.booking-place-picker__toggle:focus-visible {
+  outline: 2px solid var(--bs-primary, #0d6efd); outline-offset: 1px;
+}
+.booking-place-picker__list {
+  position: absolute; z-index: 1055; top: calc(100% + 4px);
+  inset-inline: 0; max-height: min(22rem, 60vh); overflow-y: auto;
+  margin: 0; padding: .35rem; list-style: none;
+  border: 1px solid var(--border); border-radius: var(--radius, 14px);
+  background: var(--card); color: var(--text);
+  box-shadow: var(--shadow2, 0 12px 32px rgba(0,0,0,.18));
+}
+.booking-place-picker__group {
+  padding: .55rem .65rem .25rem; color: var(--muted);
+  font-size: .8rem; font-weight: 900;
+}
+.booking-place-picker__option {
+  display: flex; flex-direction: column; gap: 1px;
+  padding: .55rem .65rem; border-radius: 10px; cursor: pointer;
+  min-height: 44px; justify-content: center;
+}
+.booking-place-picker__option.is-active { background: var(--surface-sub); }
+.booking-place-picker__option.is-selected {
+  background: rgba(13,110,253,.12); font-weight: 800;
+}
+.booking-place-picker__name { overflow-wrap: anywhere; }
+.booking-place-picker__meta { color: var(--muted); font-size: .82rem; }
+.booking-place-picker__empty { padding: .8rem .65rem; color: var(--muted); }
+.booking-place-picker__hint { margin-top: .3rem; }
+
+/* طباعة جدول الحجوزات A4 عرضي */
+.booking-print-week {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px; align-items: start;
+}
+.booking-print-day {
+  border: 1px solid var(--border); border-radius: var(--radius, 14px);
+  background: var(--card); color: var(--text); padding: 12px;
+  min-width: 0;
+}
+.booking-print-day--grouped { margin-bottom: 16px; }
+.booking-print-day__head {
+  font-size: 1rem; font-weight: 900; margin: 0 0 10px;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
+}
+.booking-print-day__head span { color: var(--muted); font-size: .85rem; }
+.booking-print-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+}
+.booking-print-item {
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--bs-primary, #0d6efd);
+  border-radius: 10px; padding: 8px 10px; margin-bottom: 8px;
+  background: var(--surface-sub); break-inside: avoid;
+}
+.booking-print-grid .booking-print-item { margin-bottom: 0; }
+.booking-print-item--cancelled { opacity: .62; }
+.booking-print-item__time { font-weight: 900; font-size: .85rem; }
+.booking-print-item__title { font-weight: 800; overflow-wrap: anywhere; }
+.booking-print-item__meta { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+@media (max-width: 1199.98px) {
+  .booking-print-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .booking-print-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 575.98px) {
+  .booking-print-week, .booking-print-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  .booking-print-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+  .booking-print-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .booking-print-day { break-inside: auto; box-shadow: none; padding: 7px; }
+  .booking-print-day--grouped { break-inside: auto; }
+  .booking-print-day__head { break-after: avoid; font-size: 10pt; }
+  .booking-print-item { break-inside: avoid; font-size: 8.5pt; padding: 5px 7px; }
+  .booking-print-item__meta { font-size: 7.5pt; }
+  .booking-place-picker__list, .booking-place-picker__hint { display: none !important; }
+}
