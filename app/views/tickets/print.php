@@ -45,6 +45,8 @@ $statusLegacyMap = [
     'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
     'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
     'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+      'محال' => 'Escalated', 'محالة' => 'Escalated',
+      'محال إلى قسم آخر' => 'Escalated',
 ];
 $statusRaw = $statusLegacyMap[mb_strtolower($statusRaw)] ?? $statusRaw;
 $priorityRaw = trim((string)($ticket->priority ?? ''));

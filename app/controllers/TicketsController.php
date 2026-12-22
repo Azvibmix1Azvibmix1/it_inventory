@@ -226,6 +226,8 @@ class TicketsController extends Controller
             'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
             'تم الحل' => 'Resolved', 'مغلق' => 'Closed', 'مغلقة' => 'Closed',
             'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
+            'محال' => 'Escalated', 'محالة' => 'Escalated',
+            'محال إلى قسم آخر' => 'Escalated',
         ];
         return $map[mb_strtolower(trim((string)$status))] ?? null;
     }
@@ -656,7 +658,7 @@ class TicketsController extends Controller
         $escalateDeptByUpdateId = [];
         foreach ($actionRows as $action) {
             $note = trim((string)($action->note ?? ''));
-            if (preg_match('/^تصعيد البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
+            if (preg_match('/^(?:تصعيد|إحالة) البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
                 $matched = $findUpdate($action, static fn($u) =>
                     mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
                 if ($matched !== null) {
@@ -714,7 +716,7 @@ class TicketsController extends Controller
             $isEscalation = $newStatus === 'Escalated' && $oldStatus !== 'Escalated';
             if ($isEscalation) {
                 $deptCode = $escalateDeptByUpdateId[(int)($u->id ?? 0)] ?? '';
-                if ($deptCode === '' && preg_match('/^تصعّد البلاغ إلى:\s*(.+)$/u', $comment, $m)) {
+                if ($deptCode === '' && preg_match('/^(?:تصعّد|أُحيل) البلاغ إلى:\s*(.+)$/u', $comment, $m)) {
                     $deptCode = trim($m[1]);
                 }
                 $add('bi-arrow-up-right-circle', $deptCode !== ''
@@ -747,7 +749,7 @@ class TicketsController extends Controller
                     $add('bi-geo-alt', t('tickets_activity_place_pending', [
                         'actor' => $actor, 'place' => trim($m[1]),
                     ]), $date, $internal);
-                } elseif (!preg_match('/^تصعّد البلاغ إلى:/u', $comment)) {
+                } elseif (!preg_match('/^(?:تصعّد|أُحيل) البلاغ إلى:/u', $comment)) {
                     $add($internal ? 'bi-lock-fill' : 'bi-chat-left-text',
                         t($internal ? 'tickets_activity_internal_comment' : 'tickets_activity_comment', [
                             'actor' => $actor,
@@ -836,7 +838,7 @@ class TicketsController extends Controller
                 continue;
             }
 
-            if (preg_match('/^تصعيد البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
+            if (preg_match('/^(?:تصعيد|إحالة) البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
                 $matched = $findUpdate($action, static fn($u) =>
                     mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
                 if ($matched === null) {
@@ -2512,7 +2514,7 @@ class TicketsController extends Controller
                 'user_id'         => (int)($_SESSION['user_id'] ?? 0),
                 'old_status'      => $oldStatus,
                 'new_status'      => 'Escalated',
-                'comment'         => ($comment !== '') ? $comment : ('تصعّد البلاغ إلى: ' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team)),
+                'comment'         => ($comment !== '') ? $comment : ('أُحيل البلاغ إلى: ' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team)),
                 'old_assignee_id' => $assigneeId,
                 'new_assignee_id' => $assigneeId,
                 'is_internal'     => 0,
@@ -2528,9 +2530,9 @@ class TicketsController extends Controller
                 'module'      => 'tickets',
                 'action_type' => 'update',
                 'item_id'     => $ticketId,
-                'item_name'   => "تصعيد بلاغ #{$ticketId}: {$subj}",
+                'item_name'   => "إحالة بلاغ #{$ticketId}: {$subj}",
                 'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
-                'note'        => 'تصعيد البلاغ إلى قسم (' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team) . ')' . ($comment !== '' ? " — {$comment}" : ''),
+                'note'        => 'إحالة البلاغ إلى قسم (' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$team) : $team) . ')' . ($comment !== '' ? " — {$comment}" : ''),
             ]);
         }
 

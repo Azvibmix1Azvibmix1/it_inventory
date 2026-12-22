@@ -582,7 +582,7 @@ class Report
         $map = [
             'Open'        => 'مفتوحة',
             'In Progress' => 'قيد المعالجة',
-            'Escalated'   => 'مصعّد إلى قسم آخر',
+            'Escalated'   => 'محال إلى قسم آخر',
             'Resolved'    => 'تم الحل',
             'Closed'      => 'مغلقة',
         ];

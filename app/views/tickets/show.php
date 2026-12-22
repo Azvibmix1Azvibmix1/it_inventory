@@ -41,6 +41,8 @@ if (!function_exists('ticketStatusUi')) {
       'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
       'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
       'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+      'محال' => 'Escalated', 'محالة' => 'Escalated',
+      'محال إلى قسم آخر' => 'Escalated',
     ];
     $st = $legacy[mb_strtolower($st)] ?? $st;
     if ($st === 'Open')        return ['info',   t('tickets_status_open'),        'bi-circle-fill'];
@@ -120,6 +122,8 @@ $statusLegacyMap = [
   'closed' => 'Closed', 'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
   'escalated' => 'Escalated', 'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
   'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
+  'محال' => 'Escalated', 'محالة' => 'Escalated',
+  'محال إلى قسم آخر' => 'Escalated',
 ];
 $status = $statusLegacyMap[mb_strtolower(trim($status))] ?? $status;
 $priority = (string)($ticket->priority ?? '');
@@ -217,7 +221,7 @@ if (!function_exists('ticketStatusKey')) {
     if (in_array($st, ['in progress', 'جاري الشغل عليه', 'قيد المعالجة'], true)) return 'In Progress';
     if (in_array($st, ['resolved', 'تم الحل', 'انحل'], true)) return 'Resolved';
     if (in_array($st, ['closed', 'مغلق', 'مغلقة', 'مقفل'], true)) return 'Closed';
-    if (in_array($st, ['escalated', 'مصعّد', 'مصعد'], true)) return 'Escalated';
+    if (in_array($st, ['escalated', 'مصعّد', 'مصعد', 'مصعّدة', 'مصعدة', 'محال', 'محالة', 'محال إلى قسم آخر'], true)) return 'Escalated';
     return trim($st) === '' ? '' : $st;
   }
 }

@@ -450,12 +450,12 @@ class NotificationCenter
             foreach (($this->db->resultSet() ?: []) as $t) {
                 $out[] = [
                     'key'      => 'ticket_mgr_esc_' . $t->id,
-                    'category' => function_exists('t') ? t('tickets_manager_escalated_category') : 'تصعيد للمدير',
+                    'category' => function_exists('t') ? t('tickets_manager_escalated_category') : 'الإحالة إلى المدير المباشر',
                     'level'    => 'danger',
                     'icon'     => 'bi-arrow-up-right-circle-fill',
                     'title'    => function_exists('t')
                         ? t('tickets_manager_escalated_alert_title', ['id' => (int)$t->id])
-                        : 'بلاغ متأخر تم تصعيده إليك: #' . (int)$t->id,
+                        : 'بلاغ متأخر أُحيل إليك: #' . (int)$t->id,
                     'message'  => function_exists('t')
                         ? t('tickets_manager_escalated_alert_message', [
                             'subject' => (string)($t->subject ?? ''),
