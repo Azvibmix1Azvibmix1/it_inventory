@@ -33,67 +33,46 @@ $siteName   = function_exists('siteName') ? trim((string)siteName()) : '';
 
 $teamList = $field('team_list', []);
 $teamList = is_array($teamList) ? array_values(array_filter(array_map('strval', $teamList))) : [];
+$seenTeam = [];
+$teamList = array_values(array_filter($teamList, function ($name) use (&$seenTeam) {
+    $key = class_exists('OfficialReport') ? OfficialReport::reportTextKey($name) : mb_strtolower(trim($name));
+    if ($key === '' || isset($seenTeam[$key])) {
+        return false;
+    }
+    $seenTeam[$key] = true;
+    return true;
+}));
 
-// لقطة المعامل المختارة مجمعة بالمقر (تقارير قديمة بدونها: لا قسم معامل)
+// قسم أماكن واحد: كل معمل/قاعة/مستودع/مكتب مرة واحدة
 $selectedLabs = $field('selected_labs_list', []);
-$labsByCampus = [];
-if (is_array($selectedLabs)) {
-    foreach ($selectedLabs as $snapshotLab) {
-        $snapshotLab = (array)$snapshotLab;
-        $labName = trim((string)($snapshotLab['name'] ?? ''));
-        if ($labName === '') {
-            continue;
-        }
-        $labsByCampus[trim((string)($snapshotLab['campus'] ?? ''))][] = [
-            'name' => $labName,
-            'devices_total' => max(0, (int)($snapshotLab['devices_total'] ?? 0)),
-        ];
-    }
-}
-// لقطة القاعات المختارة مجمعة بالمقر (تقارير قديمة بدونها: لا قسم قاعات)
 $selectedClassrooms = $field('selected_classrooms_list', []);
-$classroomsByCampus = [];
-if (is_array($selectedClassrooms)) {
-    foreach ($selectedClassrooms as $snapshotRoom) {
-        $snapshotRoom = (array)$snapshotRoom;
-        $roomName = trim((string)($snapshotRoom['name'] ?? ''));
-        if ($roomName === '') {
-            continue;
-        }
-        $roomBuilding = trim((string)($snapshotRoom['building'] ?? ''));
-        $classroomsByCampus[trim((string)($snapshotRoom['campus'] ?? ''))][] = [
-            'name' => $roomBuilding !== '' ? $roomBuilding . ' - ' . $roomName : $roomName,
-            'capacity' => max(0, (int)($snapshotRoom['capacity'] ?? 0)),
-        ];
-    }
-}
-// لقطة المستودعات والمكاتب المختارة مجمعة بالمقر
 $selectedPlaces = $field('selected_warehouses_offices_list', []);
-$placesByCampus = [];
-if (is_array($selectedPlaces)) {
-    foreach ($selectedPlaces as $snapshotPlace) {
-        $snapshotPlace = (array)$snapshotPlace;
-        $placeName = trim((string)($snapshotPlace['name'] ?? ''));
-        $placeType = (string)($snapshotPlace['place_type'] ?? $snapshotPlace['type'] ?? '');
-        if ($placeName === '' || !in_array($placeType, ['warehouse', 'office'], true)) {
-            continue;
-        }
-        $placeBuilding = trim((string)($snapshotPlace['building'] ?? ''));
-        $placeLabel = $placeType === 'office' ? 'مكتب' : 'مستودع';
-        $placesByCampus[trim((string)($snapshotPlace['campus'] ?? ''))][] = [
-            'name' => ($placeBuilding !== '' ? $placeBuilding . ' - ' : '') . $placeName . ' (' . $placeLabel . ')',
-        ];
-    }
+$placesByCampus = class_exists('OfficialReport')
+    ? OfficialReport::combinedSelectedPlaces($selectedLabs, $selectedClassrooms, $selectedPlaces)
+    : [];
+$combinedPlaces = [];
+foreach ($placesByCampus as $campusPlaces) {
+    $combinedPlaces = array_merge($combinedPlaces, $campusPlaces);
 }
-// تفاصيل العمل نص حر (عمود labs؛ بالتقارير القديمة كان يحمل المعامل/التفاصيل معاً)
+$scopePlaceKeys = [];
+foreach ($combinedPlaces as $scopePlace) {
+    $scopePlaceKeys[OfficialReport::reportTextKey(
+        ($scopePlace['campus'] ?? '') . ' ' . ($scopePlace['building'] ?? '') . ' ' . ($scopePlace['name'] ?? '')
+    )] = true;
+    $scopePlaceKeys[OfficialReport::reportTextKey((string)($scopePlace['label'] ?? ''))] = true;
+    $scopePlaceKeys[OfficialReport::reportTextKey((string)($scopePlace['name'] ?? ''))] = true;
+}
+
+// تفاصيل العمل نص حر مختلف فقط (عمود labs للتوافق مع التقارير القديمة)
 $workDetails = trim((string)$field('labs'));
 
-// لقطة التذاكر المنجزة المسحوبة للتقرير (تبقى حتى لو حُذفت التذكرة)
+// لقطة البلاغات المختارة (تبقى حتى لو حُذف البلاغ لاحقاً)
 $selectedTickets = $field('selected_tickets_list', []);
-$selectedTickets = is_array($selectedTickets) ? $selectedTickets : [];
+$selectedTickets = is_array($selectedTickets)
+    ? OfficialReport::normalizeSelectedTickets($selectedTickets)
+    : [];
 $allSelectedTicketsClosed = $selectedTickets !== [];
 foreach ($selectedTickets as $snapshotTicket) {
-    $snapshotTicket = (array)$snapshotTicket;
     $status = trim((string)($snapshotTicket['status'] ?? ''));
     $closed = class_exists('Ticket')
         ? Ticket::isClosedStatus($status)
@@ -107,12 +86,60 @@ if ($selectedTickets !== [] && !$allSelectedTicketsClosed) {
     } elseif (str_starts_with($subject, 'أعمال منجزة من بلاغات ')) {
         $subject = 'تقرير بلاغات ' . substr($subject, strlen('أعمال منجزة من بلاغات '));
     }
-    $body = str_replace('وقد شملت الأعمال المنجزة من التذاكر ما يلي:', 'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:', $body);
-    $workDetails = str_replace('وقد شملت الأعمال المنجزة من التذاكر ما يلي:', 'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:', $workDetails);
 }
+
+// تقارير قديمة: إزالة قوائم البلاغات/الأماكن المولّدة من المتن وتفاصيل العمل
+[$body, $workDetails] = OfficialReport::cleanReportNarrative(
+    $body,
+    $workDetails,
+    $selectedTickets,
+    $combinedPlaces,
+    [
+        'subject' => $subject,
+        'type' => (string)$field('type'),
+        'has_meta' => $semester !== '' || $dateFrom !== '' || $dateTo !== '',
+    ]
+);
+
+// الصور مرة واحدة، وشرحها لا يعيد موضوع بلاغ ولا شرحاً سابقاً
+$ticketCaptionKeys = [];
+foreach ($selectedTickets as $snapshotTicket) {
+    $ticketCaptionKeys[OfficialReport::reportTextKey((string)$snapshotTicket['subject'])] = true;
+}
+$seenPhotos = [];
+$seenCaptions = [];
+$cleanPhotos = [];
+foreach ((array)$photos as $photo) {
+    $photo = (array)$photo;
+    $photoKey = (int)($photo['id'] ?? 0) > 0
+        ? 'id:' . (int)$photo['id']
+        : 'path:' . trim((string)($photo['file_path'] ?? $photo['path'] ?? ''));
+    if ($photoKey !== 'path:' && isset($seenPhotos[$photoKey])) {
+        continue;
+    }
+    $seenPhotos[$photoKey] = true;
+    $caption = trim((string)($photo['caption'] ?? ''));
+    $captionKey = OfficialReport::reportTextKey($caption);
+    if ($captionKey === '' || isset($ticketCaptionKeys[$captionKey]) || isset($seenCaptions[$captionKey])) {
+        $caption = '';
+    } else {
+        $seenCaptions[$captionKey] = true;
+    }
+    $photo['caption'] = $caption;
+    $cleanPhotos[] = $photo;
+}
+$photos = $cleanPhotos;
+
 $paragraphs = $body === '' ? [] : preg_split('/\R{2,}/', $body);
 
 $metaParts = [];
+if ($combinedPlaces === []) {
+    $campusesList = $field('campuses_list', []);
+    $campusesList = is_array($campusesList) ? array_values(array_filter(array_map('strval', $campusesList))) : [];
+    if ($campusesList !== []) {
+        $metaParts[] = 'المقرات: ' . implode('، ', $campusesList);
+    }
+}
 if ($semester !== '') {
     $metaParts[] = 'الفصل الدراسي: ' . $semester;
 }
@@ -236,48 +263,16 @@ if ($dateFrom !== '' && $dateTo !== '') {
     <?php endforeach; ?>
   </div>
 
-  <?php if (!empty($labsByCampus)): ?>
-    <div class="scope">
-      <div class="scope-title">المعامل المشمولة:</div>
-      <?php foreach ($labsByCampus as $campusName => $campusLabs): ?>
-        <?php if ($campusName !== ''): ?>
-          <div class="campus-name"><?= h($campusName) ?>:</div>
-        <?php endif; ?>
-        <ul>
-          <?php foreach ($campusLabs as $lab): ?>
-            <li><?= h($lab['name']) ?><?php if ($lab['devices_total'] > 0): ?> (<?= (int)$lab['devices_total'] ?> جهاز)<?php endif; ?></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-
-  <?php if (!empty($classroomsByCampus)): ?>
-    <div class="scope">
-      <div class="scope-title">القاعات المشمولة:</div>
-      <?php foreach ($classroomsByCampus as $campusName => $campusRooms): ?>
-        <?php if ($campusName !== ''): ?>
-          <div class="campus-name"><?= h($campusName) ?>:</div>
-        <?php endif; ?>
-        <ul>
-          <?php foreach ($campusRooms as $room): ?>
-            <li><?= h($room['name']) ?><?php if ($room['capacity'] > 0): ?> (السعة <?= (int)$room['capacity'] ?> طالب)<?php endif; ?></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-
   <?php if (!empty($placesByCampus)): ?>
     <div class="scope">
-      <div class="scope-title">المستودعات والمكاتب المشمولة:</div>
+      <div class="scope-title">الأماكن المشمولة:</div>
       <?php foreach ($placesByCampus as $campusName => $campusPlaces): ?>
         <?php if ($campusName !== ''): ?>
           <div class="campus-name"><?= h($campusName) ?>:</div>
         <?php endif; ?>
         <ul>
           <?php foreach ($campusPlaces as $place): ?>
-            <li><?= h($place['name']) ?></li>
+            <li><?= h($place['label']) ?><?php if (($place['meta'] ?? '') !== ''): ?> (<?= h($place['meta']) ?>)<?php endif; ?></li>
           <?php endforeach; ?>
         </ul>
       <?php endforeach; ?>
@@ -303,7 +298,19 @@ if ($dateFrom !== '' && $dateTo !== '') {
                 $ticketPlace = (array)$ticketPlace;
                 $placeName = trim((string)($ticketPlace['name'] ?? ''));
                 $placeCampus = trim((string)($ticketPlace['campus'] ?? ''));
-                if ($placeName !== '') {
+                $placeBuilding = trim((string)($ticketPlace['building'] ?? ''));
+                $placeKeys = [
+                    OfficialReport::reportTextKey($placeCampus . ' ' . $placeBuilding . ' ' . $placeName),
+                    OfficialReport::reportTextKey($placeName),
+                ];
+                $alreadyInScope = false;
+                foreach ($placeKeys as $placeKey) {
+                    if ($placeKey !== '' && isset($scopePlaceKeys[$placeKey])) {
+                        $alreadyInScope = true;
+                        break;
+                    }
+                }
+                if ($placeName !== '' && !$alreadyInScope) {
                     $ticketPlaces[] = $placeCampus !== '' ? $placeCampus . ' — ' . $placeName : $placeName;
                 }
             }
@@ -311,10 +318,14 @@ if ($dateFrom !== '' && $dateTo !== '') {
             $ticketClosed = class_exists('Ticket')
                 ? Ticket::isClosedStatus($ticketStatus)
                 : in_array($ticketStatus, ['Closed', 'Resolved', 'مغلقة', 'مغلق', 'مقفلة', 'تم الحل', 'انحلّت'], true);
+            $ticketAssignee = trim((string)($snapshotTicket['assignee'] ?? ''));
+            if ($ticketAssignee !== '' && isset($seenTeam[OfficialReport::reportTextKey($ticketAssignee)])) {
+                $ticketAssignee = '';
+            }
             $ticketMeta = array_filter([
-                implode('، ', $ticketPlaces),
+                implode('، ', array_values(array_unique($ticketPlaces))),
                 $ticketClosed ? trim((string)($snapshotTicket['closed_at'] ?? '')) : ($ticketStatus !== '' ? 'الحالة: ' . $ticketStatus : ''),
-                trim((string)($snapshotTicket['assignee'] ?? '')),
+                $ticketAssignee,
             ], fn($part) => $part !== '');
           ?>
           <li><?= h($snapshotTicket['subject'] ?? '') ?><?php if (!empty($ticketMeta)): ?> (<?= h(implode(' — ', $ticketMeta)) ?>)<?php endif; ?></li>

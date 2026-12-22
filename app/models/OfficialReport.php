@@ -2,7 +2,7 @@
 
 /**
  * التقارير الرسمية (خطابات الإنجاز): تنزيل برامج / تطوير أنظمة أجهزة /
- * تطوير قطع أجهزة / مخصص، مع صور توثيقية مرفقة.
+ * تطوير قطع أجهزة / بلاغات / مخصص، مع صور توثيقية مرفقة.
  * الجداول تُنشأ تلقائياً عند أول استخدام (نفس نمط Lab).
  */
 class OfficialReport
@@ -10,7 +10,7 @@ class OfficialReport
     private $db;
     private static bool $schemaChecked = false;
 
-    public const TYPES = ['software', 'systems', 'parts', 'custom'];
+    public const TYPES = ['software', 'systems', 'parts', 'tickets', 'custom'];
 
     public function __construct()
     {
@@ -113,69 +113,353 @@ class OfficialReport
             'software' => 'official_type_software',
             'systems'  => 'official_type_systems',
             'parts'    => 'official_type_parts',
+            'tickets'  => 'official_type_tickets',
             'custom'   => 'official_type_custom',
         ];
     }
 
     /**
      * نص خطاب رسمي جاهز حسب النوع (بدون التحية؛ صفحة الطباعة تضيفها).
-     * العناصر النائبة {semester} {campuses} {labs} {classrooms} {date_from} {date_to}
-     * تُستبدل من $vars إن وُجدت (نص أو مصفوفة)، وإلا تبقى فراغات مقروءة
-     * بين قوسين مربعين ليكملها المستخدم يدوياً.
+     * المتن يشير إلى النطاق والفترة دون سرد الأماكن أو البلاغات؛
+     * فهذه تظهر مرة واحدة في أقسامها المستقلة بالمعاينة والطباعة.
      */
     public static function templateBody(string $type, array $vars = []): string
     {
-        $templates = [
-            'software' => [
-                'نفيد سعادتكم بأنه تم الانتهاء من تنزيل وتثبيت البرامج التعليمية والتطبيقية المطلوبة على أجهزة معامل {labs} بمقرات {campuses}، وذلك خلال {semester}، في الفترة من {date_from} إلى {date_to}.',
-                'وقد شمل العمل حصر البرامج المطلوبة لكل معمل بالتنسيق مع الجهات المستفيدة، وتثبيتها على الأجهزة وتهيئتها للاستخدام، والتأكد من عملها بالشكل المطلوب، ومعالجة أي ملاحظات ظهرت أثناء التثبيت والتشغيل.',
-                'ومرفق لكم صور توثيقية من المعامل بعد الانتهاء من أعمال تنزيل البرامج وتجهيز الأجهزة.',
-                'شاكرين لكم حسن تعاونكم ودعمكم المستمر، ونسأل الله أن يبارك في الجهود المبذولة لخدمة العملية التعليمية.',
-            ],
-            'systems' => [
-                'نفيد سعادتكم بأنه تم الانتهاء من تطوير أنظمة أجهزة معامل {labs} بمقرات {campuses}، وذلك خلال {semester}، في الفترة من {date_from} إلى {date_to}.',
-                'وقد شمل العمل تحديث أنظمة التشغيل إلى أحدث الإصدارات المعتمدة، وتثبيت التحديثات الأمنية والتعريفات اللازمة، وضبط إعدادات الأجهزة بما يتوافق مع متطلبات التشغيل، والتأكد من جاهزية المعامل واستقرار عملها.',
-                'ومرفق لكم صور توثيقية من المعامل بعد الانتهاء من أعمال تطوير الأنظمة.',
-                'شاكرين لكم حسن تعاونكم ودعمكم المستمر، ونسأل الله أن يبارك في الجهود المبذولة لخدمة العملية التعليمية.',
-            ],
-            'parts' => [
-                'نفيد سعادتكم بأنه تم الانتهاء من تطوير قطع أجهزة معامل {labs} بمقرات {campuses}، وذلك خلال {semester}، في الفترة من {date_from} إلى {date_to}.',
-                'وقد شمل العمل ترقية واستبدال القطع اللازمة لرفع كفاءة الأجهزة، وفحصها بعد التركيب والتأكد من سلامة عملها، بما يسهم في تحسين أداء المعامل وإطالة عمرها التشغيلي وخدمة العملية التعليمية.',
-                'ومرفق لكم صور توثيقية من المعامل بعد الانتهاء من أعمال تطوير القطع وتركيبها.',
-                'شاكرين لكم حسن تعاونكم ودعمكم المستمر، ونسأل الله أن يبارك في الجهود المبذولة لخدمة العملية التعليمية.',
-            ],
-            'custom' => [
-                'نفيد سعادتكم بأنه تم الانتهاء من الأعمال المنفذة في معامل {labs} بمقرات {campuses}، وذلك خلال {semester}، في الفترة من {date_from} إلى {date_to}.',
-                'وقد تم تنفيذ الأعمال وفق الخطة المعتمدة، والتأكد من جاهزية المعامل والأجهزة للاستخدام بما يخدم العملية التعليمية.',
-                'ومرفق لكم صور توثيقية من المعامل بعد الانتهاء من الأعمال.',
-                'شاكرين لكم حسن تعاونكم ودعمكم المستمر، ونسأل الله أن يبارك في الجهود المبذولة لخدمة العملية التعليمية.',
-            ],
-        ];
-
-        $body = implode("\n\n", $templates[$type] ?? $templates['custom']);
-
-        $blanks = [
-            'semester'  => '[الفصل الدراسي]',
-            'campuses'  => '[المقرات]',
-            'labs'      => '[المعامل]',
-            'classrooms' => '[القاعات]',
-            'warehouses_offices' => '[المستودعات والمكاتب]',
-            'date_from' => '[تاريخ البداية]',
-            'date_to'   => '[تاريخ النهاية]',
-        ];
-        $replace = [];
-        foreach ($blanks as $key => $blank) {
+        $hasPeriod = false;
+        foreach (['semester', 'date_from', 'date_to'] as $key) {
             $value = $vars[$key] ?? null;
             if (is_array($value)) {
-                $value = implode('، ', array_filter(array_map(
-                    fn($v) => trim((string)$v),
-                    $value
-                ), fn($v) => $v !== ''));
+                $value = implode('', array_map(fn($v) => trim((string)$v), $value));
             }
-            $value = trim((string)($value ?? ''));
-            $replace['{' . $key . '}'] = $value !== '' ? $value : $blank;
+            if (trim((string)($value ?? '')) !== '') {
+                $hasPeriod = true;
+                break;
+            }
         }
-        return strtr($body, $replace);
+        $period = $hasPeriod ? 'خلال الفترة الموضحة أعلاه' : 'خلال [الفترة]';
+        $closing = 'شاكرين لكم حسن تعاونكم ودعمكم المستمر، ونسأل الله أن يبارك في الجهود المبذولة لخدمة العملية التعليمية.';
+        $templates = [
+            'software' => [
+                'نفيد سعادتكم بأنه تم الانتهاء من تنزيل وتثبيت البرامج التعليمية والتطبيقية المطلوبة على أجهزة الأماكن المشمولة بهذا التقرير، وذلك ' . $period . '.',
+                'وقد شمل العمل حصر البرامج المطلوبة بالتنسيق مع الجهات المستفيدة، وتثبيتها على الأجهزة وتهيئتها للاستخدام، والتأكد من عملها بالشكل المطلوب، ومعالجة أي ملاحظات ظهرت أثناء التثبيت والتشغيل.',
+                'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.',
+                $closing,
+            ],
+            'systems' => [
+                'نفيد سعادتكم بأنه تم الانتهاء من تطوير أنظمة أجهزة الأماكن المشمولة بهذا التقرير، وذلك ' . $period . '.',
+                'وقد شمل العمل تحديث أنظمة التشغيل إلى أحدث الإصدارات المعتمدة، وتثبيت التحديثات الأمنية والتعريفات اللازمة، وضبط إعدادات الأجهزة بما يتوافق مع متطلبات التشغيل، والتأكد من جاهزية الأماكن واستقرار عملها.',
+                'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.',
+                $closing,
+            ],
+            'parts' => [
+                'نفيد سعادتكم بأنه تم الانتهاء من تطوير قطع أجهزة الأماكن المشمولة بهذا التقرير، وذلك ' . $period . '.',
+                'وقد شمل العمل ترقية واستبدال القطع اللازمة لرفع كفاءة الأجهزة، وفحصها بعد التركيب والتأكد من سلامة عملها، بما يسهم في تحسين الأداء وإطالة العمر التشغيلي وخدمة العملية التعليمية.',
+                'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.',
+                $closing,
+            ],
+            'tickets' => [
+                'نرفع إلى سعادتكم تقرير البلاغات المشمولة بهذا التقرير، وذلك ' . $period . '.',
+                'وتوضح قائمة البلاغات حالة كل بلاغ والمكان المرتبط به والمسؤول عنه، بما يتيح متابعة ما تم إنجازه وما لا يزال قيد المعالجة.',
+                'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.',
+                $closing,
+            ],
+            'custom' => [
+                'نفيد سعادتكم بأنه تم الانتهاء من الأعمال المنفذة في الأماكن المشمولة بهذا التقرير، وذلك ' . $period . '.',
+                'وقد تم تنفيذ الأعمال وفق الخطة المعتمدة، والتأكد من جاهزية الأماكن والأجهزة للاستخدام بما يخدم العملية التعليمية.',
+                'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.',
+                $closing,
+            ],
+        ];
+
+        return implode("\n\n", $templates[$type] ?? $templates['custom']);
+    }
+
+    /** مفتاح مقارنة نصي: أرقام موحدة وبدون تشكيل أو علامات ترقيم */
+    public static function reportTextKey(string $value): string
+    {
+        $value = strtr($value, [
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            'ـ' => '',
+        ]);
+        $value = preg_replace('/[\x{064B}-\x{065F}\x{0670}]/u', '', $value) ?? $value;
+        $value = preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($value)) ?? $value;
+        return trim(preg_replace('/\s+/u', ' ', $value) ?? $value);
+    }
+
+    /** جوهر اسم المكان للمقارنة بين سجلات مكررة بأنواع مختلفة */
+    private static function reportPlaceCoreKey(string $name, string $building = ''): string
+    {
+        $name = trim($name);
+        if ($building !== '') {
+            $name = preg_replace('/^' . preg_quote($building, '/') . '\s*[-–—:]\s*/u', '', $name) ?? $name;
+        }
+        // اسم معمل قد يحمل المبنى داخله: «مبنى 8 - معمل 1»
+        $name = preg_replace('/^مبنى\s+[^\-–—:]+\s*[-–—:]\s*/u', '', $name) ?? $name;
+        $name = preg_replace('/^(?:معمل|قاعة|مكتب|مستودع|lab|classroom|office|warehouse)\s*(?:رقم\s*)?/iu', '', $name) ?? $name;
+        return self::reportTextKey($name);
+    }
+
+    private static function reportPlaceBuildingKey(string $name, string $building = ''): string
+    {
+        if (trim($building) !== '') {
+            return self::reportTextKey($building);
+        }
+        if (preg_match('/^(مبنى\s+[^\-–—:]+)\s*[-–—:]/u', trim($name), $m)) {
+            return self::reportTextKey($m[1]);
+        }
+        return '';
+    }
+
+    /**
+     * قسم أماكن واحد للمعاينة والطباعة: معامل وقاعات ومستودعات ومكاتب
+     * مجمعة بالمقر، وكل مكان فعلي مرة واحدة حتى لو تكرر بسجلين أو نوعين.
+     * @return array<string,array<int,array{label:string,meta:string,campus:string,building:string,name:string,type:string}>>
+     */
+    public static function combinedSelectedPlaces($labs, $classrooms, $places): array
+    {
+        $items = [];
+        $seen = [];
+        $add = function (array $item) use (&$items, &$seen): void {
+            $family = in_array($item['type'], ['lab', 'classroom'], true) ? 'learning' : $item['type'];
+            $key = self::reportTextKey($item['campus']) . '|' . $family . '|'
+                . self::reportPlaceBuildingKey($item['name'], $item['building']) . '|'
+                . self::reportPlaceCoreKey($item['name'], $item['building']);
+            if (isset($seen[$key])) {
+                $idx = $seen[$key];
+                if ($items[$idx]['meta'] === '' && $item['meta'] !== '') {
+                    $items[$idx]['meta'] = $item['meta'];
+                } elseif ($item['meta'] !== '' && strpos($items[$idx]['meta'], $item['meta']) === false) {
+                    $items[$idx]['meta'] .= '، ' . $item['meta'];
+                }
+                return;
+            }
+            $seen[$key] = count($items);
+            $items[] = $item;
+        };
+
+        foreach (self::normalizeSelectedLabs($labs) as $lab) {
+            $add([
+                'label' => $lab['name'],
+                'meta' => $lab['devices_total'] > 0 ? $lab['devices_total'] . ' جهاز' : '',
+                'campus' => $lab['campus'], 'building' => '', 'name' => $lab['name'], 'type' => 'lab',
+            ]);
+        }
+        foreach (self::normalizeSelectedClassrooms($classrooms) as $room) {
+            $add([
+                'label' => $room['building'] !== '' ? $room['building'] . ' - ' . $room['name'] : $room['name'],
+                'meta' => $room['capacity'] > 0 ? 'السعة ' . $room['capacity'] . ' طالب' : '',
+                'campus' => $room['campus'], 'building' => $room['building'], 'name' => $room['name'], 'type' => 'classroom',
+            ]);
+        }
+        foreach (self::normalizeSelectedWarehousesOffices($places) as $place) {
+            $typeLabel = $place['place_type'] === 'office' ? 'مكتب' : 'مستودع';
+            $add([
+                'label' => ($place['building'] !== '' ? $place['building'] . ' - ' : '') . $place['name'] . ' (' . $typeLabel . ')',
+                'meta' => '',
+                'campus' => $place['campus'], 'building' => $place['building'], 'name' => $place['name'], 'type' => $place['place_type'],
+            ]);
+        }
+
+        $grouped = [];
+        foreach ($items as $item) {
+            $grouped[$item['campus']][] = $item;
+        }
+        return $grouped;
+    }
+
+    /**
+     * تنظيف متن الخطاب وتفاصيل العمل من التكرار المولّد آلياً:
+     * قوائم البلاغات والأماكن تظهر في أقسامها فقط، وتفاصيل العمل
+     * تبقى للنص المختلف الذي كتبه المستخدم بنفسه.
+     * @return array{0:string,1:string} [body, workDetails]
+     */
+    public static function cleanReportNarrative(
+        string $body,
+        string $workDetails,
+        array $tickets,
+        array $places = [],
+        array $options = []
+    ): array {
+        $tickets = self::normalizeSelectedTickets($tickets);
+        $subject = trim((string)($options['subject'] ?? ''));
+        $hasMeta = !empty($options['has_meta']);
+        $isTicketReport = $tickets !== [] && preg_match(
+            '/^(?:تقرير\s+بلاغات|أعمال\s+منجزة\s+من\s+(?:التذاكر|بلاغات))/u',
+            $subject
+        ) === 1;
+
+        $ticketSubjects = [];
+        foreach ($tickets as $ticket) {
+            $ticketSubjects[] = trim((string)$ticket['subject']);
+            if (trim((string)$ticket['ticket_no']) !== '') {
+                $ticketSubjects[] = trim((string)$ticket['ticket_no']) . ' ' . trim((string)$ticket['subject']);
+            }
+        }
+        $placeNames = [];
+        foreach ($places as $place) {
+            $place = (array)$place;
+            foreach (['label', 'name'] as $field) {
+                $name = trim((string)($place[$field] ?? ''));
+                if ($name !== '') {
+                    $placeNames[] = $name;
+                }
+            }
+            $building = trim((string)($place['building'] ?? ''));
+            $name = trim((string)($place['name'] ?? ''));
+            if ($building !== '' && $name !== '') {
+                $placeNames[] = $building . ' - ' . $name;
+            }
+        }
+        $placeNames = array_values(array_unique($placeNames));
+
+        $isAutoHeading = function (string $line): bool {
+            $line = trim($line, " \t\n\r\0\x0B:：");
+            return preg_match('/^(?:وقد\s+)?(?:شملت|شمل)\s+(?:البلاغات(?:\s+المختارة)?|الأعمال\s+المنجزة\s+من\s+التذاكر|التقرير\s+البلاغات\s+التالية(?:\s+بحالاتها\s+الموضحة)?)\s*(?:ما\s+يلي)?$/u', $line) === 1
+                || preg_match('/^(?:البلاغات\s+المشمولة\s+بالتقرير|أعمال\s+منجزة\s+من\s+التذاكر|المعامل\s+المشمولة|القاعات\s+المشمولة|المستودعات\s+والمكاتب\s+المشمولة|الأماكن\s+المشمولة|تفاصيل\s+العمل)$/u', $line) === 1;
+        };
+        $isAutoTicketLine = function (string $line) use ($ticketSubjects): bool {
+            $line = trim(preg_replace('/^[-•*]\s*/u', '', trim($line)) ?? $line);
+            foreach ($ticketSubjects as $ticketSubject) {
+                if ($ticketSubject === '') {
+                    continue;
+                }
+                if ($line === $ticketSubject) {
+                    return true;
+                }
+                if (str_starts_with($line, $ticketSubject)) {
+                    $rest = trim(substr($line, strlen($ticketSubject)));
+                    if ($rest === '' || preg_match('/^(?:\(|—|–|-|:|\||الحالة\b|تاريخ\b)/u', $rest) === 1) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        $isPlaceListLine = function (string $line) use ($placeNames): bool {
+            if (count($placeNames) < 2) {
+                return false;
+            }
+            $hits = 0;
+            foreach ($placeNames as $placeName) {
+                if ($placeName !== '' && mb_strpos($line, $placeName) !== false) {
+                    $hits++;
+                }
+            }
+            return $hits >= 2 && preg_match('/(?:^|[:：]\s*)[^.؟!]{0,30}(?:،|؛)/u', $line) === 1
+                && mb_strlen($line) < 2000
+                && preg_match('/^(?:[^.؟!]*[:：]\s*)?[^.؟!]+$/u', $line) === 1
+                && (str_contains($line, '،') || str_contains($line, '؛'))
+                && !preg_match('/^(?:نفيد|نرفع|وقد|شاكرين)/u', trim($line));
+        };
+
+        $transformParagraph = function (string $paragraph) use ($isTicketReport, $hasMeta, $places): string {
+            $paragraph = trim($paragraph);
+            if ($isTicketReport) {
+                $sentences = preg_split('/(?<=[.؟!])\s+/u', $paragraph) ?: [$paragraph];
+                $mapped = [];
+                foreach ($sentences as $sentence) {
+                    $sentence = trim($sentence);
+                    if ($sentence === '') {
+                        continue;
+                    }
+                    // عنوان قائمة البلاغات قد يلتصق بآخر جملة في الفقرة
+                    $sentence = preg_replace(
+                        '/\s*(?:وقد\s+)?(?:شملت|شمل)\s+(?:البلاغات(?:\s+المختارة)?|الأعمال\s+المنجزة\s+من\s+التذاكر|التقرير\s+البلاغات\s+التالية(?:\s+بحالاتها\s+الموضحة)?)\s*(?:ما\s+يلي)?[:：]?\s*$/u',
+                        '',
+                        $sentence
+                    ) ?? $sentence;
+                    if (preg_match('/^نفيد\s+سعادتكم/u', $sentence) === 1
+                        && preg_match('/تنزيل\s+وتثبيت\s+البرامج|تطوير\s+أنظمة\s+أجهزة|تطوير\s+قطع\s+أجهزة/u', $sentence) === 1) {
+                        $sentence = 'نرفع إلى سعادتكم تقرير البلاغات المشمولة بهذا التقرير، وذلك خلال الفترة الموضحة أعلاه.';
+                    } elseif (preg_match('/^وقد\s+شمل\s+العمل\s+(?:حصر\s+البرامج|تحديث\s+أنظمة\s+التشغيل|ترقية\s+واستبدال\s+القطع)/u', $sentence) === 1) {
+                        $sentence = 'وتوضح قائمة البلاغات حالة كل بلاغ والمكان المرتبط به والمسؤول عنه، بما يتيح متابعة ما تم إنجازه وما لا يزال قيد المعالجة.';
+                    } elseif (preg_match('/^ومرفق\s+لكم\s+صور\s+توثيقية\s+من\s+المعامل\s+بعد\s+الانتهاء\s+من\s+أعمال\s+(?:تنزيل\s+البرامج|تطوير\s+الأنظمة|تطوير\s+القطع)/u', $sentence) === 1) {
+                        $sentence = 'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.';
+                    }
+                    if (trim($sentence) !== '') {
+                        $mapped[] = trim($sentence);
+                    }
+                }
+                $paragraph = implode(' ', $mapped);
+            }
+
+            if ($places !== []) {
+                // قائمة الأماكن/المقرات داخل المتن تُستبدل بإشارة عامة؛
+                // التفاصيل في قسم الأماكن المشمولة مرة واحدة.
+                $paragraph = preg_replace(
+                    '/(على\s+أجهزة\s+|في\s+|أجهزة\s+)?(?:معامل|قاعات|مستودعات\s+ومكاتب)\s+.+?\s+بمقرات\s+.+?(?=،\s*(?:وذلك|في\s+الفترة)|\.|$)/u',
+                    '$1الأماكن المشمولة بهذا التقرير',
+                    $paragraph
+                ) ?? $paragraph;
+                $paragraph = preg_replace(
+                    '/بمقرات\s+.+?(?=،\s*(?:وذلك|في\s+الفترة)|\.|$)/u',
+                    'بالمقرات المشمولة بهذا التقرير',
+                    $paragraph
+                ) ?? $paragraph;
+            }
+            if ($hasMeta) {
+                $paragraph = preg_replace(
+                    '/،\s*وذلك\s+خلال\s+.+?،\s*في\s+الفترة\s+من\s+\d{4}-\d{2}-\d{2}\s+إلى\s+\d{4}-\d{2}-\d{2}/u',
+                    '، وذلك خلال الفترة الموضحة أعلاه',
+                    $paragraph
+                ) ?? $paragraph;
+                $paragraph = preg_replace(
+                    '/،\s*في\s+الفترة\s+من\s+\d{4}-\d{2}-\d{2}\s+إلى\s+\d{4}-\d{2}-\d{2}/u',
+                    '، خلال الفترة الموضحة أعلاه',
+                    $paragraph
+                ) ?? $paragraph;
+            }
+            return trim(preg_replace('/[ \t]+/u', ' ', $paragraph) ?? $paragraph);
+        };
+
+        $cleanBlock = function (string $text, array $seenParagraphs = []) use (
+            $isAutoHeading, $isAutoTicketLine, $isPlaceListLine, $transformParagraph, $subject
+        ): array {
+            $paragraphs = preg_split('/\R{2,}/u', trim($text)) ?: [];
+            $out = [];
+            $seenLines = [];
+            foreach ($paragraphs as $paragraph) {
+                $lines = preg_split('/\R/u', trim($paragraph)) ?: [];
+                $kept = [];
+                foreach ($lines as $line) {
+                    $line = trim($line);
+                    if ($line === '' || $isAutoHeading($line) || $isAutoTicketLine($line) || $isPlaceListLine($line)) {
+                        continue;
+                    }
+                    if ($subject !== '' && self::reportTextKey($line) === self::reportTextKey($subject)) {
+                        continue;
+                    }
+                    $lineKey = self::reportTextKey($line);
+                    if ($lineKey !== '' && isset($seenLines[$lineKey])) {
+                        continue;
+                    }
+                    $seenLines[$lineKey] = true;
+                    $kept[] = $line;
+                }
+                if ($kept === []) {
+                    continue;
+                }
+                $cleanParagraph = $transformParagraph(implode("\n", $kept));
+                if ($cleanParagraph === '' || $isAutoHeading($cleanParagraph)) {
+                    continue;
+                }
+                $paragraphKey = self::reportTextKey($cleanParagraph);
+                if ($paragraphKey !== '' && isset($seenParagraphs[$paragraphKey])) {
+                    continue;
+                }
+                $seenParagraphs[$paragraphKey] = true;
+                $out[] = $cleanParagraph;
+            }
+            return [implode("\n\n", $out), $seenParagraphs];
+        };
+
+        [$cleanBody, $seenParagraphs] = $cleanBlock($body);
+        // تفاصيل العمل لا تعيد فقرات المتن ولا أسطر البلاغات المولّدة
+        [$cleanWork] = $cleanBlock($workDetails, $seenParagraphs);
+        return [$cleanBody, $cleanWork];
     }
 
     // ---------- التقارير ----------
@@ -563,6 +847,27 @@ class OfficialReport
         $row->selected_classrooms_list = self::normalizeSelectedClassrooms($row->selected_classrooms ?? null);
         $row->selected_warehouses_offices_list = self::normalizeSelectedWarehousesOffices($row->selected_warehouses_offices ?? null);
         $row->selected_tickets_list = self::normalizeSelectedTickets($row->selected_tickets ?? null);
+        $combinedPlaces = [];
+        foreach (self::combinedSelectedPlaces(
+            $row->selected_labs_list,
+            $row->selected_classrooms_list,
+            $row->selected_warehouses_offices_list
+        ) as $campusPlaces) {
+            $combinedPlaces = array_merge($combinedPlaces, $campusPlaces);
+        }
+        [$row->body, $row->labs] = self::cleanReportNarrative(
+            (string)($row->body ?? ''),
+            (string)($row->labs ?? ''),
+            $row->selected_tickets_list,
+            $combinedPlaces,
+            [
+                'subject' => (string)($row->subject ?? ''),
+                'type' => (string)($row->type ?? ''),
+                'has_meta' => trim((string)($row->semester ?? '')) !== ''
+                    || trim((string)($row->date_from ?? '')) !== ''
+                    || trim((string)($row->date_to ?? '')) !== '',
+            ]
+        );
         if (isset($row->photo_count)) {
             $row->photo_count = (int)$row->photo_count;
         }
@@ -601,9 +906,12 @@ class OfficialReport
             return [];
         }
         $out = [];
+        $seen = [];
         foreach ($value as $item) {
             $item = trim((string)$item);
-            if ($item !== '' && !in_array($item, $out, true)) {
+            $key = self::reportTextKey($item);
+            if ($item !== '' && $key !== '' && !isset($seen[$key])) {
+                $seen[$key] = true;
                 $out[] = $item;
             }
         }
@@ -641,11 +949,13 @@ class OfficialReport
             if ($name === '') {
                 continue;
             }
-            $key = $id > 0 ? 'id:' . $id : 'name:' . $campus . '|' . $name;
-            if (isset($seen[$key])) {
+            $idKey = $id > 0 ? 'id:' . $id : '';
+            $nameKey = 'name:' . self::reportTextKey($campus) . '|' . self::reportTextKey($name);
+            if (($idKey !== '' && isset($seen[$idKey])) || isset($seen[$nameKey])) {
                 continue;
             }
-            $seen[$key] = true;
+            if ($idKey !== '') { $seen[$idKey] = true; }
+            $seen[$nameKey] = true;
             $out[] = [
                 'id' => $id,
                 'name' => $name,
@@ -713,11 +1023,13 @@ class OfficialReport
             if ($name === '') {
                 continue;
             }
-            $key = $id > 0 ? 'id:' . $id : 'name:' . $campus . '|' . $building . '|' . $name;
-            if (isset($seen[$key])) {
+            $idKey = $id > 0 ? 'id:' . $id : '';
+            $nameKey = 'name:' . self::reportTextKey($campus) . '|' . self::reportTextKey($building) . '|' . self::reportTextKey($name);
+            if (($idKey !== '' && isset($seen[$idKey])) || isset($seen[$nameKey])) {
                 continue;
             }
-            $seen[$key] = true;
+            if ($idKey !== '') { $seen[$idKey] = true; }
+            $seen[$nameKey] = true;
             $readiness = $item['readiness'] ?? null;
             $out[] = [
                 'id' => $id,
@@ -793,11 +1105,13 @@ class OfficialReport
             if ($name === '' || !in_array($placeType, ['warehouse', 'office'], true)) {
                 continue;
             }
-            $key = $id > 0 ? 'id:' . $id : 'name:' . $placeType . '|' . $campus . '|' . $building . '|' . $name;
-            if (isset($seen[$key])) {
+            $idKey = $id > 0 ? 'id:' . $id : '';
+            $nameKey = 'name:' . $placeType . '|' . self::reportTextKey($campus) . '|' . self::reportTextKey($building) . '|' . self::reportTextKey($name);
+            if (($idKey !== '' && isset($seen[$idKey])) || isset($seen[$nameKey])) {
                 continue;
             }
-            $seen[$key] = true;
+            if ($idKey !== '') { $seen[$idKey] = true; }
+            $seen[$nameKey] = true;
             $out[] = [
                 'id' => $id,
                 'name' => $name,
@@ -867,10 +1181,9 @@ class OfficialReport
             }
             $id = (int)($item['id'] ?? 0);
             $subject = mb_substr(trim((string)($item['subject'] ?? '')), 0, 255);
-            if ($id <= 0 || $subject === '' || isset($seen[$id])) {
+            if ($id <= 0 || $subject === '') {
                 continue;
             }
-            $seen[$id] = true;
             $places = [];
             $seenPlaces = [];
             foreach ((array)($item['places'] ?? []) as $place) {
@@ -888,13 +1201,19 @@ class OfficialReport
                 if ($placeName === '') {
                     continue;
                 }
-                $placeKey = $placeType . ':' . $placeId . ':' . $placeCampus . '|' . $placeName;
-                if (isset($seenPlaces[$placeKey])) {
+                $placeBuilding = mb_substr(trim((string)($place['building'] ?? '')), 0, 190);
+                $placeFamily = in_array($placeType, ['lab', 'classroom'], true) ? 'learning' : $placeType;
+                $placeIdKey = $placeId > 0 ? 'id:' . $placeType . ':' . $placeId : '';
+                $placeNameKey = 'name:' . $placeFamily . ':' . self::reportTextKey($placeCampus) . '|'
+                    . self::reportPlaceBuildingKey($placeName, $placeBuilding) . '|'
+                    . self::reportPlaceCoreKey($placeName, $placeBuilding);
+                if (($placeIdKey !== '' && isset($seenPlaces[$placeIdKey])) || isset($seenPlaces[$placeNameKey])) {
                     continue;
                 }
-                $seenPlaces[$placeKey] = true;
+                if ($placeIdKey !== '') { $seenPlaces[$placeIdKey] = true; }
+                $seenPlaces[$placeNameKey] = true;
                 $places[] = ['type' => $placeType, 'id' => $placeId, 'name' => $placeName, 'campus' => $placeCampus,
-                             'building' => mb_substr(trim((string)($place['building'] ?? '')), 0, 190)];
+                             'building' => $placeBuilding];
             }
             $closedAt = trim((string)($item['closed_at'] ?? ''));
             $createdAt = trim((string)($item['created_at'] ?? ''));
@@ -911,18 +1230,43 @@ class OfficialReport
                     $department, $departmentLabel, 'ar'
                 );
             }
+            $ticketNo = mb_substr(trim((string)($item['ticket_no'] ?? '')), 0, 40);
+            $status = mb_substr(trim((string)($item['status'] ?? '')), 0, 60);
+            $assignee = mb_substr(trim((string)($item['assignee'] ?? '')), 0, 190);
+            $createdDate = preg_match('/^\d{4}-\d{2}-\d{2}/', $createdAt) ? substr($createdAt, 0, 10) : '';
+            $closedDate = preg_match('/^\d{4}-\d{2}-\d{2}/', $closedAt) ? substr($closedAt, 0, 10) : '';
+            $placeKeys = array_map(
+                fn($place) => self::reportTextKey(($place['campus'] ?? '') . ' ' . ($place['building'] ?? '') . ' ' . ($place['name'] ?? '')),
+                $places
+            );
+            sort($placeKeys);
+            $ticketKeys = ['id:' . $id];
+            if ($ticketNo !== '') {
+                $ticketKeys[] = 'no:' . self::reportTextKey($ticketNo);
+            }
+            $ticketKeys[] = 'row:' . self::reportTextKey($subject) . '|' . $createdDate . '|' . $closedDate
+                . '|' . self::reportTextKey($status) . '|' . self::reportTextKey($assignee)
+                . '|' . implode(',', $placeKeys);
+            foreach ($ticketKeys as $ticketKey) {
+                if (isset($seen[$ticketKey])) {
+                    continue 2;
+                }
+            }
+            foreach ($ticketKeys as $ticketKey) {
+                $seen[$ticketKey] = true;
+            }
             $out[] = [
                 'id' => $id,
-                'ticket_no' => mb_substr(trim((string)($item['ticket_no'] ?? '')), 0, 40),
+                'ticket_no' => $ticketNo,
                 'subject' => $subject,
-                'status' => mb_substr(trim((string)($item['status'] ?? '')), 0, 60),
+                'status' => $status,
                 'priority' => mb_substr(trim((string)($item['priority'] ?? '')), 0, 60),
-                'created_at' => preg_match('/^\d{4}-\d{2}-\d{2}/', $createdAt) ? substr($createdAt, 0, 10) : '',
-                'closed_at' => preg_match('/^\d{4}-\d{2}-\d{2}/', $closedAt) ? substr($closedAt, 0, 10) : '',
+                'created_at' => $createdDate,
+                'closed_at' => $closedDate,
                 'department' => $department,
                 'department_label' => $departmentLabel,
                 'places' => $places,
-                'assignee' => mb_substr(trim((string)($item['assignee'] ?? '')), 0, 190),
+                'assignee' => $assignee,
                 'assignee_id' => max(0, (int)($item['assignee_id'] ?? 0)),
             ];
             if (count($out) >= 500) {
@@ -1590,25 +1934,49 @@ class OfficialReport
     private static function normalizeData(array $data): array
     {
         $type = trim((string)($data['type'] ?? ''));
-        $labs = $data['labs'] ?? '';
-        if (is_array($labs)) {
-            $labs = implode('، ', self::normalizeList($labs));
+        $type = in_array($type, self::TYPES, true) ? $type : 'custom';
+        $subject = mb_substr(trim((string)($data['subject'] ?? '')), 0, 255);
+        $semester = mb_substr(trim((string)($data['semester'] ?? '')), 0, 120);
+        $dateFrom = self::normalizeDate($data['date_from'] ?? null);
+        $dateTo = self::normalizeDate($data['date_to'] ?? null);
+        $selectedLabs = self::normalizeSelectedLabs($data['selected_labs'] ?? []);
+        $selectedClassrooms = self::normalizeSelectedClassrooms($data['selected_classrooms'] ?? []);
+        $selectedPlaces = self::normalizeSelectedWarehousesOffices($data['selected_warehouses_offices'] ?? []);
+        $selectedTickets = self::normalizeSelectedTickets($data['selected_tickets'] ?? []);
+        $workDetails = $data['labs'] ?? '';
+        if (is_array($workDetails)) {
+            $workDetails = implode('، ', self::normalizeList($workDetails));
         }
+        $combinedPlaces = [];
+        foreach (self::combinedSelectedPlaces($selectedLabs, $selectedClassrooms, $selectedPlaces) as $campusPlaces) {
+            $combinedPlaces = array_merge($combinedPlaces, $campusPlaces);
+        }
+        [$body, $workDetails] = self::cleanReportNarrative(
+            trim((string)($data['body'] ?? '')),
+            trim((string)$workDetails),
+            $selectedTickets,
+            $combinedPlaces,
+            [
+                'subject' => $subject,
+                'type' => $type,
+                'has_meta' => $semester !== '' || $dateFrom !== null || $dateTo !== null,
+            ]
+        );
         $createdBy = (int)($data['created_by'] ?? 0);
         return [
-            'type'       => in_array($type, self::TYPES, true) ? $type : 'custom',
-            'subject'    => mb_substr(trim((string)($data['subject'] ?? '')), 0, 255),
-            'semester'   => mb_substr(trim((string)($data['semester'] ?? '')), 0, 120),
-            'date_from'  => self::normalizeDate($data['date_from'] ?? null),
-            'date_to'    => self::normalizeDate($data['date_to'] ?? null),
+            'type'       => $type,
+            'subject'    => $subject,
+            'semester'   => $semester,
+            'date_from'  => $dateFrom,
+            'date_to'    => $dateTo,
             'campuses'   => json_encode(self::normalizeList($data['campuses'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
-            'labs'       => trim((string)$labs),
-            'selected_labs' => json_encode(self::normalizeSelectedLabs($data['selected_labs'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
-            'selected_classrooms' => json_encode(self::normalizeSelectedClassrooms($data['selected_classrooms'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
-            'selected_warehouses_offices' => json_encode(self::normalizeSelectedWarehousesOffices($data['selected_warehouses_offices'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
-            'selected_tickets' => json_encode(self::normalizeSelectedTickets($data['selected_tickets'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
+            'labs'       => $workDetails,
+            'selected_labs' => json_encode($selectedLabs, JSON_UNESCAPED_UNICODE) ?: '[]',
+            'selected_classrooms' => json_encode($selectedClassrooms, JSON_UNESCAPED_UNICODE) ?: '[]',
+            'selected_warehouses_offices' => json_encode($selectedPlaces, JSON_UNESCAPED_UNICODE) ?: '[]',
+            'selected_tickets' => json_encode($selectedTickets, JSON_UNESCAPED_UNICODE) ?: '[]',
             'org_line'   => mb_substr(trim((string)($data['org_line'] ?? '')), 0, 190),
-            'body'       => trim((string)($data['body'] ?? '')),
+            'body'       => $body,
             'team'       => json_encode(self::normalizeList($data['team'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
             'created_by' => $createdBy > 0 ? $createdBy : null,
         ];
