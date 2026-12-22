@@ -99,6 +99,14 @@ class Booking
             $where[] = 'campus = :campus';
             $params[':campus'] = (string)$filters['campus'];
         }
+        if (!empty($filters['building'])) {
+            $where[] = 'building = :building';
+            $params[':building'] = (string)$filters['building'];
+        }
+        if (!empty($filters['employee_user_id'])) {
+            $where[] = '(created_by = :employee OR booked_by_user_id = :employee)';
+            $params[':employee'] = (int)$filters['employee_user_id'];
+        }
         if (!empty($filters['place_type'])) {
             $where[] = 'place_type = :place_type';
             $params[':place_type'] = self::normalizePlaceType((string)$filters['place_type']);

@@ -14,6 +14,12 @@ $canCreate = $canCreateLab || $canCreateClassroom || $canCreateOffice;
 $bookedFor = $data['booked_for'] ?? ['users' => [], 'beneficiaries' => []];
 $maintenanceAttention = $data['maintenance_attention'] ?? [];
 $today = (string)($data['today'] ?? date('Y-m-d'));
+$buildings = $data['buildings'] ?? [];
+$employeeOptions = $data['employee_options'] ?? [];
+$quickCounts = $data['quick_counts'] ?? [];
+$isWeekRange = !empty($data['is_week_range']);
+$advancedFiltersOpen = !empty($data['advanced_filters_open']);
+$isLecturer = !empty($data['is_lecturer']);
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $placeValue = fn($type, $id) => $type . ':' . (int)$id;
 $editPlace = $editing ? $placeValue($editing->place_type, $editing->place_id) : '';
@@ -82,6 +88,33 @@ foreach ($maintenanceAttention as $attentionItem) {
         $attentionIds[(int)$attentionItem['booking']->id] = true;
     }
 }
+
+$filterBase = array_filter([
+    'week' => (string)($data['week_start'] ?? $today),
+    'view' => (string)($filters['view'] ?? 'week'),
+    'campus' => (string)($filters['campus'] ?? ''),
+    'building' => (string)($filters['building'] ?? ''),
+    'place' => (string)($filters['place'] ?? ''),
+    'place_type' => (string)($filters['place_type'] ?? ''),
+    'date_from' => (string)($filters['date_from'] ?? ''),
+    'date_to' => (string)($filters['date_to'] ?? ''),
+    'status' => (string)($filters['status'] ?? ''),
+    'employee' => (int)($filters['employee'] ?? 0),
+    'condition' => (string)($filters['condition'] ?? ''),
+    'preset' => (string)($filters['preset'] ?? ''),
+    'mine' => !empty($filters['mine']) ? 1 : 0,
+], fn($value) => $value !== '' && $value !== 0);
+$queryWith = function (array $overrides = [], array $remove = []) use ($filterBase): array {
+    $query = array_merge($filterBase, $overrides);
+    foreach ($remove as $key) {
+        unset($query[$key]);
+    }
+    return array_filter($query, fn($value) => $value !== '' && $value !== 0);
+};
+$weekQuery = fn(string $week): array => $queryWith(
+    ['week' => $week, 'view' => 'week'],
+    ['date_from', 'date_to', 'mine', 'preset']
+);
 $monthLabel = fn(string $date): string => t('bookings_month_' . max(1, min(12, (int)date('n', strtotime($date)))));
 $bookingCard = function ($booking, bool $compact = false) use (
     $h, $dayName, $statusBadge, $maintBadge, $typeLabel, $attentionIds
@@ -177,11 +210,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <div class="page-sub"><?= t('bookings_subtitle') ?></div>
     </div>
     <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-light border" href="<?= url('bookings/index', ['week' => $data['prev_week']]) ?>">
+      <a class="btn btn-light border" href="<?= url('bookings/index', $weekQuery((string)$data['prev_week'])) ?>">
         <i class="bi bi-chevron-right"></i> <?= t('bookings_prev_week') ?>
       </a>
-      <a class="btn btn-light border" href="<?= url('bookings/index') ?>"><?= t('bookings_this_week') ?></a>
-      <a class="btn btn-light border" href="<?= url('bookings/index', ['week' => $data['next_week']]) ?>">
+      <a class="btn btn-light border" href="<?= url('bookings/index', $weekQuery($today)) ?>"><?= t('bookings_this_week') ?></a>
+      <a class="btn btn-light border" href="<?= url('bookings/index', $weekQuery((string)$data['next_week'])) ?>">
         <?= t('bookings_next_week') ?> <i class="bi bi-chevron-left"></i>
       </a>
     </div>
@@ -386,7 +419,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
                     <?php $value = $placeValue($place['type'], $place['id']); ?>
                     <option value="<?= $h($value) ?>" data-warning="<?= $h($placeWarning($place)) ?>"
                             <?= $selectedPlace === $value ? 'selected' : '' ?>>
-                      <?= $h($place['name'] . ($place['building'] !== '' ? ' — ' . $place['building'] : '')) ?>
+                      <?= $h($place['name'] . ($place['building'] !== '' && $type !== 'lab'
+                          && stripos((string)$place['name'], (string)$place['building']) === false
+                          ? ' — ' . $place['building'] : '')) ?>
                     </option>
                   <?php endforeach; ?>
                 </optgroup>
@@ -409,7 +444,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <div class="col-6 col-md-3">
           <label class="form-label fw-bold" for="bk-date"><?= t('bookings_date') ?></label>
           <input type="date" class="form-control form-control-lg" id="bk-date" name="booking_date" required
-                 value="<?= $h($formValue('booking_date', $editing->booking_date ?? ($filters['date'] !== '' ? $filters['date'] : $today))) ?>">
+                 value="<?= $h($formValue('booking_date', $editing->booking_date ?? (($filters['date_from'] ?? '') !== '' ? $filters['date_from'] : $today))) ?>">
         </div>
         <div class="col-6 col-md-2">
           <label class="form-label fw-bold" for="bk-start"><?= t('bookings_start') ?></label>
@@ -554,73 +589,308 @@ $bookingCard = function ($booking, bool $compact = false) use (
   </div>
   <?php endif; ?>
 
-  <div class="cardx p-3 mb-4 no-print">
-    <form method="GET" action="<?= url('bookings/index') ?>">
-      <div class="row g-3 align-items-end">
-        <div class="col-12 col-md-3">
-          <label class="form-label fw-bold" for="f-campus"><?= t('bookings_campus') ?></label>
-          <select class="form-select" id="f-campus" name="campus">
-            <option value=""><?= t('bookings_all_campuses') ?></option>
-            <?php foreach ($campuses as $campus): ?>
-              <option value="<?= $h($campus) ?>" <?= ($filters['campus'] ?? '') === $campus ? 'selected' : '' ?>>
-                <?= $h($campus) ?>
-              </option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <div class="col-12 col-md-3">
-          <label class="form-label fw-bold" for="f-place"><?= t('bookings_place') ?></label>
-          <select class="form-select" id="f-place" name="place">
-            <option value=""><?= t('bookings_all_places') ?></option>
-            <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
-              <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
-                <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
-                  <?php foreach ($campusPlaces as $place): ?>
-                    <?php $value = $placeValue($place['type'], $place['id']); ?>
-                    <option value="<?= $h($value) ?>" <?= ($filters['place'] ?? '') === $value ? 'selected' : '' ?>>
-                      <?= $h($place['name']) ?>
-                    </option>
-                  <?php endforeach; ?>
-                </optgroup>
-              <?php endforeach; ?>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <div class="col-6 col-md-2">
-          <label class="form-label fw-bold" for="f-date"><?= t('bookings_date') ?></label>
-          <input type="date" class="form-control" id="f-date" name="date"
-                 value="<?= $h($filters['date'] ?? '') ?>">
-        </div>
-        <div class="col-6 col-md-2">
-          <label class="form-label fw-bold" for="f-status"><?= t('bookings_status') ?></label>
-          <select class="form-select" id="f-status" name="status">
-            <option value=""><?= t('bookings_all_statuses') ?></option>
-            <option value="confirmed" <?= ($filters['status'] ?? '') === 'confirmed' ? 'selected' : '' ?>>
-              <?= t('bookings_status_confirmed') ?>
-            </option>
-            <option value="cancelled" <?= ($filters['status'] ?? '') === 'cancelled' ? 'selected' : '' ?>>
-              <?= t('bookings_status_cancelled') ?>
-            </option>
-          </select>
-        </div>
-        <div class="col-12 col-md-2">
-          <div class="form-check form-switch fs-6 mb-2">
-            <input class="form-check-input" type="checkbox" id="f-mine" name="mine" value="1"
-                   <?= !empty($filters['mine']) ? 'checked' : '' ?>>
-            <label class="form-check-label fw-bold" for="f-mine"><?= t('bookings_mine') ?></label>
-          </div>
-          <div class="d-flex gap-2">
-            <button type="submit" class="btn btn-primary">
-              <i class="bi bi-funnel"></i> <?= t('bookings_apply') ?>
-            </button>
-            <a href="<?= url('bookings/index') ?>" class="btn btn-light border"><?= t('bookings_clear') ?></a>
-          </div>
-        </div>
+  <?php
+  $quickFilters = [
+      [
+          'key' => 'mine', 'label' => t('bookings_mine'),
+          'count' => (int)($quickCounts['mine'] ?? 0),
+          'active' => !empty($filters['mine']),
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'list', 'mine' => 1]),
+          'show' => true,
+      ],
+      [
+          'key' => 'today', 'label' => t('bookings_today'),
+          'count' => (int)($quickCounts['today'] ?? 0),
+          'active' => ($filters['date_from'] ?? '') === $today
+              && ($filters['date_to'] ?? '') === $today,
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'list',
+              'date_from' => $today, 'date_to' => $today]),
+          'show' => true,
+      ],
+      [
+          'key' => 'attention', 'label' => t('bookings_attention_filter'),
+          'count' => (int)($quickCounts['attention'] ?? 0),
+          'active' => ($filters['preset'] ?? '') === 'attention',
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'list',
+              'preset' => 'attention']),
+          'show' => true,
+      ],
+      [
+          'key' => 'labs', 'label' => t('bookings_labs_filter'),
+          'count' => (int)($quickCounts['labs'] ?? 0),
+          'active' => ($filters['place_type'] ?? '') === 'lab',
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'week',
+              'place_type' => 'lab']),
+          'show' => !empty($data['can_view_lab']),
+      ],
+      [
+          'key' => 'classrooms', 'label' => t('bookings_classrooms_filter'),
+          'count' => (int)($quickCounts['classrooms'] ?? 0),
+          'active' => ($filters['place_type'] ?? '') === 'classroom',
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'week',
+              'place_type' => 'classroom']),
+          'show' => !empty($data['can_view_classroom']),
+      ],
+      [
+          'key' => 'cancelled', 'label' => t('bookings_cancelled_filter'),
+          'count' => (int)($quickCounts['cancelled'] ?? 0),
+          'active' => ($filters['status'] ?? '') === 'cancelled',
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'week',
+              'status' => 'cancelled']),
+          'show' => true,
+      ],
+  ];
+  $selectedPlaceLabel = '';
+  foreach ($places as $byCampus) {
+      foreach ($byCampus as $campusPlaces) {
+          foreach ($campusPlaces as $place) {
+              if ($placeValue($place['type'], $place['id']) === ($filters['place'] ?? '')) {
+                  $selectedPlaceLabel = (string)$place['name'];
+              }
+          }
+      }
+  }
+  $selectedEmployeeLabel = '';
+  foreach ($employeeOptions as $option) {
+      if ((int)$option['id'] === (int)($filters['employee'] ?? 0)) {
+          $selectedEmployeeLabel = (string)$option['name'];
+      }
+  }
+  $activeChips = [];
+  $addChip = function (string $label, array $remove) use (&$activeChips, $queryWith): void {
+      $activeChips[] = [
+          'label' => $label,
+          'url' => url('bookings/index', $queryWith([], $remove)),
+      ];
+  };
+  if (!empty($filters['mine'])) {
+      $addChip(t('bookings_mine'), ['mine']);
+  }
+  if (($filters['preset'] ?? '') === 'attention') {
+      $addChip(t('bookings_attention_filter'), ['preset']);
+  }
+  if (($filters['campus'] ?? '') !== '') {
+      $addChip(t('bookings_campus') . ': ' . $filters['campus'], ['campus']);
+  }
+  if (($filters['building'] ?? '') !== '') {
+      $addChip(t('bookings_building') . ': ' . $filters['building'], ['building']);
+  }
+  if (($filters['place'] ?? '') !== '') {
+      $addChip(t('bookings_place') . ': ' . ($selectedPlaceLabel !== ''
+          ? $selectedPlaceLabel : $filters['place']), ['place', 'place_type']);
+  } elseif (($filters['place_type'] ?? '') !== '') {
+      $addChip(t('bookings_place_type') . ': ' . $typeLabel($filters['place_type']), ['place_type']);
+  }
+  if (($filters['status'] ?? '') !== '') {
+      $addChip(t('bookings_status') . ': ' . t($filters['status'] === 'cancelled'
+          ? 'bookings_status_cancelled' : 'bookings_status_confirmed'), ['status']);
+  }
+  if (!empty($filters['employee'])) {
+      $addChip(t('bookings_employee') . ': ' . ($selectedEmployeeLabel !== ''
+          ? $selectedEmployeeLabel : (string)$filters['employee']), ['employee']);
+  }
+  if (($filters['date_from'] ?? '') !== '') {
+      $rangeLabel = $filters['date_from'] === ($filters['date_to'] ?? '')
+          ? $filters['date_from']
+          : $filters['date_from'] . ' – ' . $filters['date_to'];
+      $addChip(t('bookings_date') . ': ' . $rangeLabel, ['date_from', 'date_to']);
+  }
+  if (($filters['condition'] ?? '') !== '') {
+      $addChip(t('bookings_place_condition') . ': '
+          . t('bookings_condition_' . $filters['condition']), ['condition']);
+  }
+  ?>
+  <div class="cardx p-3 mb-4 no-print booking-filters">
+    <div class="booking-filters__head">
+      <div class="booking-quick-filters" role="group" aria-label="<?= $h(t('bookings_quick_filters')) ?>">
+        <?php foreach ($quickFilters as $quick): ?>
+          <?php if (!$quick['show']) { continue; } ?>
+          <a class="booking-quick-chip<?= $quick['active'] ? ' is-active' : '' ?>"
+             href="<?= $h($quick['url']) ?>"
+             <?= $quick['active'] ? 'aria-current="true"' : '' ?>>
+            <span><?= $h($quick['label']) ?></span>
+            <span class="booking-quick-chip__count" dir="ltr"><?= (int)$quick['count'] ?></span>
+          </a>
+        <?php endforeach; ?>
       </div>
-    </form>
+      <div class="booking-view-toggle" role="group" aria-label="<?= $h(t('bookings_view_week')) ?>">
+        <a class="btn btn-sm <?= ($filters['view'] ?? 'week') === 'week' ? 'btn-primary' : 'btn-light border' ?>"
+           href="<?= $h(url('bookings/index', $weekQuery((string)$data['week_start']))) ?>">
+          <i class="bi bi-calendar-week"></i> <?= t('bookings_view_week') ?>
+        </a>
+        <a class="btn btn-sm <?= ($filters['view'] ?? 'week') === 'list' ? 'btn-primary' : 'btn-light border' ?>"
+           href="<?= $h(url('bookings/index', $queryWith(['view' => 'list']))) ?>">
+          <i class="bi bi-list-ul"></i> <?= t('bookings_view_list') ?>
+        </a>
+      </div>
+    </div>
+
+    <?php if ($activeChips !== []): ?>
+      <div class="booking-active-filters" aria-label="<?= $h(t('bookings_active_filters')) ?>">
+        <?php foreach ($activeChips as $chip): ?>
+          <a class="booking-active-chip" href="<?= $h($chip['url']) ?>"
+             aria-label="<?= $h(t('bookings_remove_filter', ['label' => $chip['label']])) ?>">
+            <span><?= $h($chip['label']) ?></span>
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </a>
+        <?php endforeach; ?>
+        <a class="booking-clear-filters"
+           href="<?= $h(url('bookings/index', [
+               'week' => (string)$data['week_start'],
+               'view' => (string)($filters['view'] ?? 'week'),
+           ])) ?>"><?= t('bookings_clear') ?></a>
+      </div>
+    <?php endif; ?>
+
+    <button class="btn btn-light border booking-advanced-toggle" type="button"
+            data-bs-toggle="collapse" data-bs-target="#booking-advanced-filters"
+            aria-expanded="<?= $advancedFiltersOpen ? 'true' : 'false' ?>"
+            aria-controls="booking-advanced-filters">
+      <i class="bi bi-sliders"></i> <?= t('bookings_advanced_filters') ?>
+      <i class="bi bi-chevron-down booking-advanced-toggle__icon"></i>
+    </button>
+    <div class="collapse<?= $advancedFiltersOpen ? ' show' : '' ?>" id="booking-advanced-filters">
+      <form method="GET" action="<?= url('bookings/index') ?>" class="booking-advanced-form">
+        <input type="hidden" name="week" value="<?= $h($data['week_start']) ?>">
+        <input type="hidden" name="view" value="<?= $h($filters['view'] ?? 'week') ?>">
+        <?php if (($filters['preset'] ?? '') !== ''): ?>
+          <input type="hidden" name="preset" value="<?= $h($filters['preset']) ?>">
+        <?php endif; ?>
+        <div class="row g-3 align-items-end">
+          <div class="col-12 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-campus"><?= t('bookings_campus') ?></label>
+            <select class="form-select" id="f-campus" name="campus">
+              <option value=""><?= t('bookings_all_campuses') ?></option>
+              <?php foreach ($campuses as $campus): ?>
+                <option value="<?= $h($campus) ?>" <?= ($filters['campus'] ?? '') === $campus ? 'selected' : '' ?>>
+                  <?= $h($campus) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-12 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-building"><?= t('bookings_building') ?></label>
+            <select class="form-select" id="f-building" name="building">
+              <option value=""><?= t('bookings_all_buildings') ?></option>
+              <?php foreach ($buildings as $building): ?>
+                <option value="<?= $h($building['name']) ?>"
+                        data-campus="<?= $h($building['campus']) ?>"
+                        <?= ($filters['building'] ?? '') === $building['name']
+                            && (($filters['campus'] ?? '') === ''
+                                || ($filters['campus'] ?? '') === $building['campus'])
+                            ? 'selected' : '' ?>>
+                  <?= $h($building['name'] . ($building['campus'] !== ''
+                      ? ' — ' . $building['campus'] : '')) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-12 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-place-type"><?= t('bookings_place_type') ?></label>
+            <select class="form-select" id="f-place-type" name="place_type">
+              <option value=""><?= t('bookings_all_place_types') ?></option>
+              <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
+                <?php if (empty($data['can_view_' . $type])) { continue; } ?>
+                <option value="<?= $type ?>" <?= ($filters['place_type'] ?? '') === $type ? 'selected' : '' ?>>
+                  <?= $h($typeLabel($type)) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-12 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-place"><?= t('bookings_place') ?></label>
+            <select class="form-select" id="f-place" name="place">
+              <option value=""><?= t('bookings_all_places') ?></option>
+              <?php foreach (['lab', 'classroom', 'office'] as $type): ?>
+                <?php foreach (($places[$type] ?? []) as $campus => $campusPlaces): ?>
+                  <optgroup label="<?= $h($typeLabel($type) . ' — ' . ($campus !== '' ? $campus : t('bookings_no_campus'))) ?>">
+                    <?php foreach ($campusPlaces as $place): ?>
+                      <?php $value = $placeValue($place['type'], $place['id']); ?>
+                      <option value="<?= $h($value) ?>" <?= ($filters['place'] ?? '') === $value ? 'selected' : '' ?>>
+                        <?= $h($place['name']) ?>
+                      </option>
+                    <?php endforeach; ?>
+                  </optgroup>
+                <?php endforeach; ?>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-6 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-status"><?= t('bookings_status') ?></label>
+            <select class="form-select" id="f-status" name="status">
+              <option value=""><?= t('bookings_all_statuses') ?></option>
+              <option value="confirmed" <?= ($filters['status'] ?? '') === 'confirmed' ? 'selected' : '' ?>>
+                <?= t('bookings_status_confirmed') ?>
+              </option>
+              <option value="cancelled" <?= ($filters['status'] ?? '') === 'cancelled' ? 'selected' : '' ?>>
+                <?= t('bookings_status_cancelled') ?>
+              </option>
+            </select>
+          </div>
+          <?php if (!$isLecturer): ?>
+          <div class="col-12 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-employee"><?= t('bookings_employee') ?></label>
+            <select class="form-select" id="f-employee" name="employee">
+              <option value=""><?= t('bookings_all_employees') ?></option>
+              <?php foreach ($employeeOptions as $option): ?>
+                <option value="<?= (int)$option['id'] ?>"
+                        <?= (int)($filters['employee'] ?? 0) === (int)$option['id'] ? 'selected' : '' ?>>
+                  <?= $h($option['name']) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <?php endif; ?>
+          <div class="col-6 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-date-from"><?= t('bookings_date_from') ?></label>
+            <input type="date" class="form-control" id="f-date-from" name="date_from"
+                   value="<?= $h($filters['date_from'] ?? '') ?>">
+          </div>
+          <div class="col-6 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-date-to"><?= t('bookings_date_to') ?></label>
+            <input type="date" class="form-control" id="f-date-to" name="date_to"
+                   value="<?= $h($filters['date_to'] ?? '') ?>">
+          </div>
+          <div class="col-12 col-md-4 col-xl-3">
+            <label class="form-label fw-bold" for="f-condition"><?= t('bookings_place_condition') ?></label>
+            <select class="form-select" id="f-condition" name="condition">
+              <option value=""><?= t('bookings_condition_all') ?></option>
+              <?php foreach (['maintenance', 'incomplete', 'ready'] as $condition): ?>
+                <option value="<?= $condition ?>"
+                        <?= ($filters['condition'] ?? '') === $condition ? 'selected' : '' ?>>
+                  <?= t('bookings_condition_' . $condition) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-12 col-md-4 col-xl-3">
+            <div class="form-check form-switch fs-6 mb-2">
+              <input class="form-check-input" type="checkbox" id="f-mine" name="mine" value="1"
+                     <?= !empty($filters['mine']) ? 'checked' : '' ?>>
+              <label class="form-check-label fw-bold" for="f-mine"><?= t('bookings_mine') ?></label>
+            </div>
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-primary">
+                <i class="bi bi-funnel"></i> <?= t('bookings_apply') ?>
+              </button>
+              <a href="<?= $h(url('bookings/index', [
+                    'week' => (string)$data['week_start'],
+                    'view' => (string)($filters['view'] ?? 'week'),
+                  ])) ?>" class="btn btn-light border"><?= t('bookings_clear') ?></a>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
   </div>
 
-  <?php if (($filters['view'] ?? 'week') === 'week' && empty($filters['mine']) && ($filters['date'] ?? '') === ''): ?>
+  <?php if (($filters['view'] ?? 'week') === 'week' && $isWeekRange): ?>
   <h5 class="fw-bold mb-3">
     <?= t('bookings_week_of', ['from' => $data['week_start'], 'to' => $data['week_end']]) ?>
   </h5>
@@ -721,6 +991,24 @@ $bookingCard = function ($booking, bool $compact = false) use (
     });
   });
 
+  var filterCampus = document.getElementById('f-campus');
+  var filterBuilding = document.getElementById('f-building');
+  function syncBuildingOptions() {
+    if (!filterCampus || !filterBuilding) return;
+    var campus = filterCampus.value;
+    Array.prototype.forEach.call(filterBuilding.options, function (option) {
+      if (!option.value) return;
+      option.hidden = !!campus && option.dataset.campus !== campus;
+      option.disabled = option.hidden;
+    });
+    if (filterBuilding.selectedOptions.length
+        && filterBuilding.selectedOptions[0].hidden) {
+      filterBuilding.value = '';
+    }
+  }
+  if (filterCampus) filterCampus.addEventListener('change', syncBuildingOptions);
+  syncBuildingOptions();
+
   var dateInput = document.getElementById('bk-date');
   var startInput = document.getElementById('bk-start');
   var endInput = document.getElementById('bk-end');
@@ -749,13 +1037,17 @@ $bookingCard = function ($booking, bool $compact = false) use (
     booked: <?= json_encode(t('bookings_slot_booked'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     selected: <?= json_encode(t('bookings_slot_selected'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     busyTimes: <?= json_encode(t('bookings_busy_times'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    busyTimesRepeat: <?= json_encode(t('bookings_busy_times_repeat'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     busyNone: <?= json_encode(t('bookings_busy_none'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    busyNoneRepeat: <?= json_encode(t('bookings_busy_none_repeat'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    timeOrder: <?= json_encode(t('bookings_err_time_order'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     conflict: <?= json_encode(t('bookings_time_conflict'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     timeAvailable: <?= json_encode(t('bookings_time_available'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     warnConfirm: <?= json_encode(t('bookings_warn_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
   };
   var availability = null;
   var availabilityFailed = false;
+  var availabilityStale = false;
   var requestSequence = 0;
   var fetchTimer = null;
 
@@ -782,7 +1074,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
     return Math.max(30, Math.min(720, end - start));
   }
   function currentWarning() {
-    if (availability && availability.place && availability.place.warning) {
+    if (!availabilityStale && availability && availability.place
+        && availability.place.warning) {
       return availability.place.warning;
     }
     var option = select.options[select.selectedIndex];
@@ -813,11 +1106,20 @@ $bookingCard = function ($booking, bool $compact = false) use (
     if (submitButton) submitButton.disabled = false;
     startInput.classList.remove('is-invalid');
     endInput.classList.remove('is-invalid');
-    if (!availability || availabilityFailed || isCancelledEdit()) return null;
+    if (!availability || availabilityFailed || availabilityStale) return null;
 
     var start = minutes(startInput.value);
     var end = minutes(endInput.value);
-    if (start === null || end === null || end <= start) return null;
+    if (start === null || end === null) return null;
+    if (end <= start) {
+      feedback.classList.add('booking-time-feedback--conflict');
+      feedback.textContent = labels.timeOrder;
+      startInput.classList.add('is-invalid');
+      endInput.classList.add('is-invalid');
+      if (submitButton) submitButton.disabled = true;
+      return { timeOrder: true };
+    }
+    if (isCancelledEdit()) return null;
     var conflict = findConflict(start, end);
     if (conflict) {
       feedback.classList.add('booking-time-feedback--conflict');
@@ -834,7 +1136,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     return null;
   }
   function renderSlots() {
-    if (!slotsBox || !availability) return;
+    if (!slotsBox || !availability || availabilityStale) return;
     slotsBox.innerHTML = '';
     var duration = selectedDuration();
     var selectedStart = minutes(startInput.value);
@@ -874,17 +1176,25 @@ $bookingCard = function ($booking, bool $compact = false) use (
     }
 
     if (busyBox) {
-      var firstDate = (availability.dates || [])[0] || dateInput.value;
-      var intervals = (availability.busy && availability.busy[firstDate]) || [];
+      var dates = availability.dates || [dateInput.value];
+      var busyLines = [];
+      dates.forEach(function (busyDate) {
+        var intervals = (availability.busy && availability.busy[busyDate]) || [];
+        if (intervals.length) {
+          busyLines.push((dates.length > 1 ? busyDate + ': ' : '')
+            + intervals.map(function (item) {
+              return item.start + '–' + item.end;
+            }).join(' · '));
+        }
+      });
       busyBox.innerHTML = '';
       var title = document.createElement('strong');
-      title.textContent = labels.busyTimes + ': ';
+      title.textContent = (dates.length > 1 ? labels.busyTimesRepeat : labels.busyTimes) + ': ';
       busyBox.appendChild(title);
       var detail = document.createElement('span');
-      detail.dir = intervals.length ? 'ltr' : 'auto';
-      detail.textContent = intervals.length
-        ? intervals.map(function (item) { return item.start + '–' + item.end; }).join(' · ')
-        : labels.busyNone;
+      detail.dir = busyLines.length ? 'ltr' : 'auto';
+      detail.textContent = busyLines.length ? busyLines.join(' · ')
+        : (dates.length > 1 ? labels.busyNoneRepeat : labels.busyNone);
       busyBox.appendChild(detail);
     }
   }
@@ -897,15 +1207,24 @@ $bookingCard = function ($booking, bool $compact = false) use (
       capacityLabel.appendChild(document.createTextNode(
         place.type === 'lab' ? labels.devicesLabel : labels.capacityLabel));
     }
-    document.getElementById('bk-place-capacity').textContent = place.capacity > 0
-      ? fill(place.type === 'lab' ? labels.devices : labels.capacity, { count: place.capacity })
-      : labels.capacityUnknown;
-    var location = [place.campus, place.building].filter(function (value) {
-      return String(value || '').trim() !== '';
-    }).join(' · ');
-    document.getElementById('bk-place-location').textContent = location || '—';
-    document.getElementById('bk-place-readiness').textContent =
-      fill(labels.readiness, { percent: place.readiness });
+    document.getElementById('bk-place-capacity').textContent = place.type === 'lab'
+      ? fill(labels.devices, { count: place.capacity || 0 })
+      : (place.capacity > 0
+        ? fill(labels.capacity, { count: place.capacity })
+        : labels.capacityUnknown);
+    var locationParts = [];
+    [place.campus, place.building].forEach(function (value) {
+      var part = String(value || '').trim();
+      if (part !== '' && locationParts.indexOf(part) === -1) {
+        locationParts.push(part);
+      }
+    });
+    document.getElementById('bk-place-location').textContent =
+      locationParts.join(' · ') || '—';
+    var readinessBadge = document.getElementById('bk-place-readiness');
+    readinessBadge.textContent = fill(labels.readiness, { percent: place.readiness });
+    readinessBadge.classList.toggle('booking-readiness-badge--low',
+      Number(place.readiness) < 100);
     var equipmentBox = document.getElementById('bk-place-equipment');
     equipmentBox.innerHTML = '';
     if (place.equipment && place.equipment.length) {
@@ -933,11 +1252,35 @@ $bookingCard = function ($booking, bool $compact = false) use (
   function clearAvailability() {
     availability = null;
     availabilityFailed = false;
+    availabilityStale = false;
     if (availabilityContent) availabilityContent.hidden = true;
     if (availabilityEmpty) availabilityEmpty.hidden = false;
     setStatus('', false);
     if (submitButton) submitButton.disabled = false;
-    if (feedback) feedback.textContent = '';
+    if (feedback) {
+      feedback.className = 'booking-time-feedback';
+      feedback.textContent = '';
+    }
+    startInput.classList.remove('is-invalid');
+    endInput.classList.remove('is-invalid');
+  }
+  function markAvailabilityStale() {
+    // تغيير المكان/التاريخ/التكرار: التوفر المعروض صار لاختيار
+    // سابق، فلا يعطّل الحفظ ولا يؤكده حتى يصل الرد الجديد،
+    // وفحص الخادم عند الحفظ باقٍ كما هو
+    availabilityStale = true;
+    if (submitButton) submitButton.disabled = false;
+    if (feedback) {
+      feedback.className = 'booking-time-feedback';
+      feedback.textContent = '';
+    }
+    startInput.classList.remove('is-invalid');
+    endInput.classList.remove('is-invalid');
+    if (select.value && dateInput.value) {
+      if (availabilityEmpty) availabilityEmpty.hidden = true;
+      setStatus(labels.loading, false);
+      if (repeatHint) repeatHint.hidden = !(repeatInput && repeatInput.checked);
+    }
   }
   function loadAvailability() {
     window.clearTimeout(fetchTimer);
@@ -948,9 +1291,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     }
     var sequence = ++requestSequence;
     availabilityFailed = false;
-    if (availabilityEmpty) availabilityEmpty.hidden = true;
-    setStatus(labels.loading, false);
-    if (repeatHint) repeatHint.hidden = !(repeatInput && repeatInput.checked);
+    markAvailabilityStale();
 
     var params = new URLSearchParams();
     params.set('place', select.value);
@@ -967,7 +1308,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
     }).then(function (response) {
       return response.json().then(function (payload) {
         if (!response.ok || !payload.ok) {
-          throw new Error(payload.message || labels.error);
+          var serverError = new Error(payload.message || labels.error);
+          serverError.fromServer = !!payload.message;
+          throw serverError;
         }
         return payload;
       });
@@ -975,6 +1318,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
       if (sequence !== requestSequence) return;
       availability = payload;
       availabilityFailed = false;
+      availabilityStale = false;
       renderPlace(payload.place || {});
       if (availabilityContent) availabilityContent.hidden = false;
       setStatus('', false);
@@ -984,24 +1328,40 @@ $bookingCard = function ($booking, bool $compact = false) use (
       if (sequence !== requestSequence) return;
       availability = null;
       availabilityFailed = true;
+      availabilityStale = false;
       if (availabilityContent) availabilityContent.hidden = true;
-      setStatus(error && error.message ? error.message : labels.error, true);
+      if (feedback) {
+        feedback.className = 'booking-time-feedback';
+        feedback.textContent = '';
+      }
+      startInput.classList.remove('is-invalid');
+      endInput.classList.remove('is-invalid');
+      // رسالة الخادم وحدها تظهر؛ أخطاء الشبكة/JSON رسالتها
+      // إنجليزية من المتصفح فتُستبدل بالرسالة العامة
+      setStatus(error && error.fromServer ? error.message : labels.error, true);
       if (submitButton) submitButton.disabled = false;
     });
   }
   function scheduleAvailability() {
+    markAvailabilityStale();
     window.clearTimeout(fetchTimer);
     fetchTimer = window.setTimeout(loadAvailability, 180);
   }
 
   select.addEventListener('change', scheduleAvailability);
   dateInput.addEventListener('change', scheduleAvailability);
+  dateInput.addEventListener('input', scheduleAvailability);
   if (repeatInput) repeatInput.addEventListener('change', scheduleAvailability);
-  if (weeksInput) weeksInput.addEventListener('change', scheduleAvailability);
+  if (weeksInput) {
+    weeksInput.addEventListener('change', scheduleAvailability);
+    weeksInput.addEventListener('input', scheduleAvailability);
+  }
   [startInput, endInput].forEach(function (input) {
-    input.addEventListener('change', function () {
-      renderSlots();
-      refreshFeedback();
+    ['change', 'input'].forEach(function (eventName) {
+      input.addEventListener(eventName, function () {
+        renderSlots();
+        refreshFeedback();
+      });
     });
   });
   if (statusInput) {
