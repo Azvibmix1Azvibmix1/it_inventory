@@ -5736,3 +5736,148 @@ body.print-landscape {
   .booking-print-item__meta { font-size: 7.5pt; }
   .booking-place-picker__list, .booking-place-picker__hint { display: none !important; }
 }
+
+/* نموذج الحجز: أقسام ملوّنة واضحة وحقول بيضاء بارزة */
+.booking-form-shell {
+  border: 1px solid rgba(15,42,67,.18);
+  box-shadow: 0 14px 34px rgba(15,42,67,.10);
+}
+.booking-form-head {
+  background: linear-gradient(135deg, #0F2A43, #14532D);
+  color: #fff;
+}
+.booking-form-head .text-muted,
+.booking-form-head .small { color: rgba(255,255,255,.82) !important; }
+.booking-form-head .text-warning-emphasis { color: #FDE68A !important; }
+.booking-form-head .text-danger { color: #FECACA !important; }
+.booking-form-head h5 i { color: #FACC15 !important; }
+.booking-form-body {
+  display: grid; gap: 16px;
+  background: #EEF2F7;
+}
+.booking-form-section {
+  --section-accent: #2563EB;
+  --section-soft: #EFF6FF;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--section-accent) 32%, transparent);
+  border-inline-start: 6px solid var(--section-accent);
+  border-radius: 16px;
+  background: var(--section-soft);
+  color: #0A0E15;
+}
+.booking-form-section--place { --section-accent:#15803D; --section-soft:#F0FDF4; }
+.booking-form-section--place[data-place-type="classroom"] { --section-accent:#2563EB; --section-soft:#EFF6FF; }
+.booking-form-section--place[data-place-type="office"] { --section-accent:#B45309; --section-soft:#FFFBEB; }
+.booking-form-section--details { --section-accent:#6D28D9; --section-soft:#F5F3FF; }
+.booking-form-section__head {
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  margin-bottom:16px; padding-bottom:12px;
+  border-bottom:1px solid color-mix(in srgb, var(--section-accent) 24%, transparent);
+}
+.booking-form-section__icon {
+  width:38px; height:38px; display:inline-flex; align-items:center; justify-content:center;
+  border-radius:11px; background:var(--section-accent); color:#fff; font-size:1.05rem;
+}
+.booking-form-section__head h6 { margin:0; font-size:1.08rem; font-weight:900; }
+.booking-form-summary {
+  margin-inline-start:auto; max-width:100%;
+  padding:6px 12px; border-radius:999px;
+  border:1px solid color-mix(in srgb, var(--section-accent) 42%, transparent);
+  background:#fff; color:#0A0E15; font-weight:800; font-size:.88rem;
+  overflow-wrap:anywhere;
+}
+.booking-form-section .form-label { color:#172033; }
+.booking-form-body .form-control,
+.booking-form-body .form-select {
+  background-color:#fff !important;
+  border:1.5px solid #94A3B8 !important;
+  color:#0A0E15 !important;
+  box-shadow:0 1px 2px rgba(15,42,67,.06);
+}
+.booking-form-body .form-control::placeholder { color:#64748B; opacity:1; }
+.booking-form-body .form-control:focus,
+.booking-form-body .form-select:focus {
+  border-color:var(--section-accent, #2563EB) !important;
+  box-shadow:0 0 0 .22rem color-mix(in srgb, var(--section-accent, #2563EB) 22%, transparent) !important;
+}
+.booking-form-body .form-control.is-invalid,
+.booking-form-body .form-select.is-invalid { border-color:#DC2626 !important; }
+/* تبويبات الأنواع بألوانها */
+.booking-place-type-options { background:#fff; border:1.5px solid #94A3B8; padding:5px; }
+.booking-place-type-option--lab span { color:#166534; }
+.booking-place-type-option--classroom span { color:#1D4ED8; }
+.booking-place-type-option--office span { color:#92400E; }
+.booking-place-type-option--lab:has(input:checked) span { background:#15803D; color:#fff; box-shadow:0 3px 10px rgba(21,128,61,.32); }
+.booking-place-type-option--classroom:has(input:checked) span { background:#2563EB; color:#fff; box-shadow:0 3px 10px rgba(37,99,235,.32); }
+.booking-place-type-option--office:has(input:checked) span { background:#B45309; color:#fff; box-shadow:0 3px 10px rgba(180,83,9,.32); }
+.booking-place-type-option small { background:#EEF2F7; color:#334155; border:1px solid #CBD5E1; }
+/* التوفر داخل قسم المكان */
+.booking-form-section .booking-availability {
+  border:1.5px solid color-mix(in srgb, var(--section-accent) 38%, transparent);
+  background:#fff; color:#0A0E15;
+  box-shadow:0 4px 14px rgba(15,42,67,.06);
+}
+.booking-form-section .booking-availability__empty { color:#475569; font-weight:700; }
+.booking-form-section .booking-place-info__grid > div { background:#F8FAFC; border-color:#CBD5E1; }
+.booking-form-section .booking-equipment-chip { background:#fff; border-color:#94A3B8; }
+.booking-slot { border-width:1.5px; background:#DCFCE7; border-color:#16A34A; color:#14532D; }
+.booking-slot:hover:not(:disabled), .booking-slot:focus-visible:not(:disabled) { background:#BBF7D0; border-color:#15803D; }
+.booking-slot--booked { background:#FEE2E2; border-color:#DC2626; color:#7F1D1D; opacity:1; }
+.booking-slot--selected { background:#1D4ED8; border-color:#1E3A8A; color:#fff; box-shadow:0 3px 10px rgba(29,78,216,.30); }
+.booking-slot--booked.booking-slot--selected { background:#FECACA; border-color:#B91C1C; color:#7F1D1D; }
+/* التكرار قسم مستقل بلون مختلف */
+.booking-repeat-panel, .booking-scope-panel {
+  border:1px solid rgba(8,145,178,.38);
+  border-inline-start:6px solid #0891B2;
+  background:#ECFEFF; color:#0A0E15;
+}
+.booking-repeat-preview { background:#fff; border-color:#67E8F9; }
+.booking-repeat-date-chip { background:#CFFAFE; border-color:#22D3EE; color:#164E63; font-weight:800; }
+.booking-day-chip span { background:#fff; border:1.5px solid #94A3B8; color:#172033; }
+.booking-day-chip:has(input:checked) span { background:#0891B2; border-color:#155E75; color:#fff; }
+.booking-scope-option { background:#fff; border:1.5px solid #94A3B8; color:#172033; }
+.booking-scope-option:has(input:checked) { background:#E0F2FE; border-color:#0284C7; }
+.booking-form-actions .btn-primary { box-shadow:0 6px 16px rgba(37,99,235,.28); font-weight:900; }
+/* الوضع الليلي: أسطح داكنة ملوّنة وحدود فاتحة */
+[data-theme="dark"] .booking-form-shell, body.theme-dark .booking-form-shell { border-color:rgba(255,255,255,.18); box-shadow:0 16px 38px rgba(0,0,0,.42); }
+[data-theme="dark"] .booking-form-body, body.theme-dark .booking-form-body { background:#0B1220; }
+[data-theme="dark"] .booking-form-section, body.theme-dark .booking-form-section { color:#F2F4F7; }
+[data-theme="dark"] .booking-form-section--place, body.theme-dark .booking-form-section--place { --section-accent:#4ADE80; --section-soft:#0C2417; }
+[data-theme="dark"] .booking-form-section--place[data-place-type="classroom"], body.theme-dark .booking-form-section--place[data-place-type="classroom"] { --section-accent:#60A5FA; --section-soft:#0B1E3A; }
+[data-theme="dark"] .booking-form-section--place[data-place-type="office"], body.theme-dark .booking-form-section--place[data-place-type="office"] { --section-accent:#FBBF24; --section-soft:#2A1D05; }
+[data-theme="dark"] .booking-form-section--details, body.theme-dark .booking-form-section--details { --section-accent:#C4B5FD; --section-soft:#1E1538; }
+[data-theme="dark"] .booking-form-section .form-label, body.theme-dark .booking-form-section .form-label { color:#F2F4F7; }
+[data-theme="dark"] .booking-form-body .form-control, body.theme-dark .booking-form-body .form-control,
+[data-theme="dark"] .booking-form-body .form-select, body.theme-dark .booking-form-body .form-select {
+  background-color:#111827 !important; border-color:#64748B !important; color:#F8FAFC !important;
+}
+[data-theme="dark"] .booking-form-body .form-control::placeholder, body.theme-dark .booking-form-body .form-control::placeholder { color:#94A3B8; }
+[data-theme="dark"] .booking-form-summary, body.theme-dark .booking-form-summary { background:#111827; color:#F8FAFC; }
+[data-theme="dark"] .booking-place-type-options, body.theme-dark .booking-place-type-options { background:#111827; border-color:#64748B; }
+[data-theme="dark"] .booking-place-type-option--lab span, body.theme-dark .booking-place-type-option--lab span { color:#86EFAC; }
+[data-theme="dark"] .booking-place-type-option--classroom span, body.theme-dark .booking-place-type-option--classroom span { color:#93C5FD; }
+[data-theme="dark"] .booking-place-type-option--office span, body.theme-dark .booking-place-type-option--office span { color:#FCD34D; }
+[data-theme="dark"] .booking-place-type-option:has(input:checked) span, body.theme-dark .booking-place-type-option:has(input:checked) span { color:#fff; }
+[data-theme="dark"] .booking-place-type-option small, body.theme-dark .booking-place-type-option small { background:#1F2937; color:#E5E7EB; border-color:#475569; }
+[data-theme="dark"] .booking-form-section .booking-availability, body.theme-dark .booking-form-section .booking-availability { background:#111827; color:#F2F4F7; }
+[data-theme="dark"] .booking-form-section .booking-availability__empty, body.theme-dark .booking-form-section .booking-availability__empty { color:#CBD5E1; }
+[data-theme="dark"] .booking-form-section .booking-place-info__grid > div, body.theme-dark .booking-form-section .booking-place-info__grid > div { background:#1B2332; border-color:#475569; }
+[data-theme="dark"] .booking-form-section .booking-equipment-chip, body.theme-dark .booking-form-section .booking-equipment-chip { background:#111827; border-color:#64748B; color:#F2F4F7; }
+[data-theme="dark"] .booking-slot, body.theme-dark .booking-slot { background:#14532D; border-color:#4ADE80; color:#DCFCE7; }
+[data-theme="dark"] .booking-slot--booked, body.theme-dark .booking-slot--booked { background:#450A0A; border-color:#F87171; color:#FECACA; }
+[data-theme="dark"] .booking-slot--selected, body.theme-dark .booking-slot--selected { background:#2563EB; border-color:#93C5FD; color:#fff; }
+[data-theme="dark"] .booking-repeat-panel, body.theme-dark .booking-repeat-panel,
+[data-theme="dark"] .booking-scope-panel, body.theme-dark .booking-scope-panel { background:#082F3A; color:#F2F4F7; border-color:rgba(34,211,238,.45); border-inline-start-color:#22D3EE; }
+[data-theme="dark"] .booking-repeat-preview, body.theme-dark .booking-repeat-preview { background:#111827; border-color:#155E75; }
+[data-theme="dark"] .booking-repeat-date-chip, body.theme-dark .booking-repeat-date-chip { background:#164E63; border-color:#22D3EE; color:#CFFAFE; }
+[data-theme="dark"] .booking-day-chip span, body.theme-dark .booking-day-chip span,
+[data-theme="dark"] .booking-scope-option, body.theme-dark .booking-scope-option { background:#111827; border-color:#64748B; color:#F2F4F7; }
+[data-theme="dark"] .booking-day-chip:has(input:checked) span, body.theme-dark .booking-day-chip:has(input:checked) span { background:#0891B2; color:#fff; }
+[data-theme="dark"] .booking-scope-option:has(input:checked), body.theme-dark .booking-scope-option:has(input:checked) { background:#0C2D48; border-color:#38BDF8; }
+@media (max-width:767.98px) {
+  .booking-form-body { gap:12px; }
+  .booking-form-section { padding:14px; border-inline-start-width:5px; }
+  .booking-form-summary { margin-inline-start:0; width:100%; text-align:center; }
+  .booking-form-actions { flex-wrap:wrap; }
+  .booking-form-actions .btn { flex:1 1 100%; }
+}

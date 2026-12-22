@@ -736,15 +736,21 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <?php if ($editing): ?>
         <input type="hidden" name="id" value="<?= (int)$editing->id ?>">
       <?php endif; ?>
-      <div class="row g-3">
-        <div class="col-12 col-md-4">
+      <section class="booking-form-section booking-form-section--place">
+        <div class="booking-form-section__head">
+          <span class="booking-form-section__icon"><i class="bi bi-geo-alt-fill" aria-hidden="true"></i></span>
+          <h6><?= t('bookings_section_place_time') ?></h6>
+          <span class="booking-form-summary booking-place-bidi" id="bk-form-summary" hidden></span>
+        </div>
+        <div class="row g-3">
+        <div class="col-12 col-lg-7">
           <?php if ($bookingPlaceTypes !== []): ?>
             <fieldset class="booking-place-type-filter">
               <legend class="form-label fw-bold mb-2"><?= t('bookings_choose_place_type') ?></legend>
               <div class="booking-place-type-options" role="radiogroup"
                    aria-label="<?= $h(t('bookings_choose_place_type')) ?>">
                 <?php foreach ($bookingPlaceTypes as $placeType): ?>
-                  <label class="booking-place-type-option">
+                  <label class="booking-place-type-option booking-place-type-option--<?= $h($placeType) ?>">
                     <input type="radio" name="booking_place_type" value="<?= $h($placeType) ?>"
                            data-placeholder="<?= $h(t('bookings_place_search_placeholder_type', [
                                'type' => mb_strtolower($bookingPlaceTypeLabels[$placeType]),
@@ -778,32 +784,24 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <?php endforeach; ?>
           </select>
         </div>
-        <div class="col-12 col-md-4">
-          <label class="form-label fw-bold" for="bk-title"><?= t('bookings_booking_title') ?></label>
-          <input type="text" class="form-control form-control-lg" id="bk-title" name="title" required
-                 maxlength="190" value="<?= $h($formValue('title', $editing->title ?? '')) ?>"
-                 placeholder="<?= $h(t('bookings_booking_title_placeholder')) ?>">
-        </div>
-        <div class="col-12 col-md-4">
-          <label class="form-label fw-bold" for="bk-purpose"><?= t('bookings_purpose') ?></label>
-          <input type="text" class="form-control form-control-lg" id="bk-purpose" name="purpose"
-                 maxlength="255" value="<?= $h($formValue('purpose', $editing->purpose ?? '')) ?>"
-                 placeholder="<?= $h(t('bookings_purpose_placeholder')) ?>">
-        </div>
-        <div class="col-6 col-md-3">
+        <div class="col-12 col-lg-5">
+          <div class="row g-3">
+        <div class="col-12">
           <label class="form-label fw-bold" for="bk-date"><?= t('bookings_date') ?></label>
           <input type="date" class="form-control form-control-lg" id="bk-date" name="booking_date" required
                  value="<?= $h($formDate) ?>">
         </div>
-        <div class="col-6 col-md-2">
+        <div class="col-6">
           <label class="form-label fw-bold" for="bk-start"><?= t('bookings_start') ?></label>
           <input type="time" class="form-control form-control-lg" id="bk-start" name="start_time" required
                  value="<?= $h($formValue('start_time', $editing ? substr((string)$editing->start_time, 0, 5) : '08:00')) ?>">
         </div>
-        <div class="col-6 col-md-2">
+        <div class="col-6">
           <label class="form-label fw-bold" for="bk-end"><?= t('bookings_end') ?></label>
           <input type="time" class="form-control form-control-lg" id="bk-end" name="end_time" required
                  value="<?= $h($formValue('end_time', $editing ? substr((string)$editing->end_time, 0, 5) : '10:00')) ?>">
+        </div>
+          </div>
         </div>
         <div class="col-12">
           <section class="booking-availability" id="bk-availability" aria-live="polite">
@@ -867,6 +865,26 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <div class="booking-availability__status small" id="bk-availability-status" hidden></div>
           </section>
         </div>
+        </div>
+      </section>
+      <section class="booking-form-section booking-form-section--details">
+        <div class="booking-form-section__head">
+          <span class="booking-form-section__icon"><i class="bi bi-card-text" aria-hidden="true"></i></span>
+          <h6><?= t('bookings_section_details') ?></h6>
+        </div>
+        <div class="row g-3">
+        <div class="col-12 col-md-6">
+          <label class="form-label fw-bold" for="bk-title"><?= t('bookings_booking_title') ?></label>
+          <input type="text" class="form-control form-control-lg" id="bk-title" name="title" required
+                 maxlength="190" value="<?= $h($formValue('title', $editing->title ?? '')) ?>"
+                 placeholder="<?= $h(t('bookings_booking_title_placeholder')) ?>">
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label fw-bold" for="bk-purpose"><?= t('bookings_purpose') ?></label>
+          <input type="text" class="form-control form-control-lg" id="bk-purpose" name="purpose"
+                 maxlength="255" value="<?= $h($formValue('purpose', $editing->purpose ?? '')) ?>"
+                 placeholder="<?= $h(t('bookings_purpose_placeholder')) ?>">
+        </div>
         <div class="col-12 col-md-5">
           <label class="form-label fw-bold" for="bk-for"><?= t('bookings_booked_for') ?></label>
           <select class="form-select form-select-lg" id="bk-for" name="booked_for">
@@ -898,6 +916,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
                  value="<?= $h($formValue('notes', $editing->notes ?? '')) ?>"
                  placeholder="<?= $h(t('bookings_notes_placeholder')) ?>">
         </div>
+        </div>
+      </section>
+      <div class="row g-3">
         <?php if ($editing): ?>
           <?php if ($editingInSeries): ?>
             <div class="col-12">
@@ -941,7 +962,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <?php endif; ?>
             </select>
           </div>
-          <div class="col-12 col-md-9 d-flex align-items-end gap-2">
+          <div class="col-12 col-md-9 d-flex booking-form-actions align-items-end gap-2">
             <button type="submit" class="btn btn-primary btn-lg" id="bk-submit">
               <i class="bi bi-check2"></i> <?= t('bookings_save') ?>
             </button>
@@ -1017,7 +1038,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
               </div>
             </section>
           </div>
-          <div class="col-12 d-flex align-items-end gap-2">
+          <div class="col-12 d-flex align-items-end gap-2 booking-form-actions">
             <button type="submit" class="btn btn-primary btn-lg flex-fill" id="bk-submit">
               <i class="bi bi-calendar-plus"></i> <?= t('bookings_create') ?>
             </button>
@@ -1984,6 +2005,8 @@ $bookingCard = function ($booking, bool $compact = false) use (
   var busyBox = document.getElementById('bk-busy-times');
   var feedback = document.getElementById('bk-time-feedback');
   var waitlistJoin = document.getElementById('bk-waitlist-join');
+  var formSummary = document.getElementById('bk-form-summary');
+  var placeSection = document.querySelector('.booking-form-section--place');
   var labels = {
     loading: <?= json_encode(t('bookings_availability_loading'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     error: <?= json_encode(t('bookings_availability_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
@@ -2474,7 +2497,27 @@ $bookingCard = function ($booking, bool $compact = false) use (
       if (submitButton) submitButton.disabled = !repeatValid;
     });
   }
+  function syncFormSummary() {
+    var option = select.options[select.selectedIndex];
+    var placeName = select.value && option ? option.textContent.trim() : '';
+    var type = select.value ? String(select.value).split(':')[0] : '';
+    if (!type) {
+      var checkedType = form.querySelector('input[name="booking_place_type"]:checked');
+      type = checkedType ? checkedType.value : '';
+    }
+    if (placeSection) placeSection.dataset.placeType = type || '';
+    if (!formSummary) return;
+    var parts = [];
+    if (placeName) parts.push(placeName);
+    if (dateInput.value) parts.push(dateInput.value);
+    if (startInput.value && endInput.value) {
+      parts.push(startInput.value + ' – ' + endInput.value);
+    }
+    formSummary.textContent = parts.join(' · ');
+    formSummary.hidden = parts.length === 0;
+  }
   function scheduleAvailability() {
+    syncFormSummary();
     markAvailabilityStale();
     window.clearTimeout(fetchTimer);
     fetchTimer = window.setTimeout(loadAvailability, 180);
@@ -2484,6 +2527,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
     renderRepeatPreview();
     scheduleAvailability();
   }
+  form.querySelectorAll('input[name="booking_place_type"]').forEach(function (input) {
+    input.addEventListener('change', syncFormSummary);
+  });
   select.addEventListener('change', scheduleAvailability);
   ['change', 'input'].forEach(function (eventName) {
     dateInput.addEventListener(eventName, function () {
@@ -2521,6 +2567,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
   [startInput, endInput].forEach(function (input) {
     ['change', 'input'].forEach(function (eventName) {
       input.addEventListener(eventName, function () {
+        syncFormSummary();
         renderSlots();
         refreshFeedback();
       });
@@ -2545,6 +2592,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
   });
   shiftRepeatDayWithDate();
   renderRepeatPreview();
+  syncFormSummary();
   loadAvailability();
   form.addEventListener('submit', function (event) {
     var isWaitlistJoin = event.submitter

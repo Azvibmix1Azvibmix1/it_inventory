@@ -3882,6 +3882,8 @@ return [
     'bookings_edit_title' => 'تعديل الحجز',
     'bookings_create_hint' => 'إنشاء حجز جديد لمعمل أو قاعة أو مكتب عند الحاجة.',
     'bookings_close_form' => 'إغلاق النموذج',
+    'bookings_section_place_time' => 'المكان والموعد',
+    'bookings_section_details' => 'تفاصيل الحجز',
     'bookings_place_info' => 'معلومات المكان',
     'bookings_place_capacity' => 'السعة الاستيعابية',
     'bookings_place_capacity_value' => '{count} شخص',
