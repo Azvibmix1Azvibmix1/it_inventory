@@ -981,7 +981,7 @@ class ClassroomsController extends Controller
             $this->log('delete', $id, (string)$room->name,
                 'حذف ' . Classroom::placeTypeLabel((string)($room->place_type ?? 'classroom'))
                 . ' وعناصره وفك روابطه (' . (string)$room->campus . ')'
-                . ($locDeleted ? ' — وانحذف موقعه معه' : ' — وبقّينا موقعه لأنه مربوط بأشياء ثانية'));
+                . ($locDeleted ? ' — وتم حذف موقعه معه' : ' — وتم الإبقاء على موقعه لارتباطه بعناصر أخرى'));
             flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_deleted' : 'msg_classrooms_deleted'));
         } elseif (($result['reason'] ?? '') === 'future_bookings') {
             flash('classrooms_msg', t($this->isPlaces() ? 'msg_places_delete_future_bookings' : 'msg_classrooms_delete_future_bookings', [
@@ -2760,7 +2760,7 @@ class ClassroomsController extends Controller
                     (string)($assoc['status'] ?? ''));
                 $specName = mb_substr(trim((string)($assoc['spec_name'] ?? '')), 0, 190);
                 $specUnlinked = in_array(mb_strtolower($specName),
-                    ['مو مربوط بنوع', 'not linked to a type',
+                    ['مو مربوط بنوع', 'غير مربوط بنوع', 'not linked to a type',
                      mb_strtolower(trim(t('classrooms_device_type_none')))], true);
                 $parsed[$key]['items'][] = [
                     'item_type'   => $this->normalizeItemType($itemType, $placeType),
@@ -3566,20 +3566,20 @@ class ClassroomsController extends Controller
         $this->log('import', null, (string)($preview['file_name'] ?? ''),
             'استورد ' . ($this->isPlaces() ? 'مستودعات ومكاتب' : 'قاعات دراسية')
             . " من ملف Excel وزامنها مع المواقع: {$roomsDone} مكان، {$itemsDone} عنصر"
-            . ($reclassified > 0 ? " — أعدنا تصنيف {$reclassified} مكان قائم" : '')
-            . ($duplicateSkipped > 0 ? " — تخطينا {$duplicateSkipped} مكان لأنه معمل قائم بنفس الهوية" : '')
-            . ($labLinked > 0 ? " — ربطنا {$labLinked} صف بمعمل قائم بلا إنشاء قاعة" : '')
-            . ($labCreated > 0 ? " — أنشأنا {$labCreated} معمل من صفوف الحصر" : '')
-            . ($labSkipped > 0 ? " — تخطينا {$labSkipped} صف معمل بلا صلاحية/نطاق/تعذر إنشاء" : '')
+            . ($reclassified > 0 ? " — تمت إعادة تصنيف {$reclassified} مكان قائم" : '')
+            . ($duplicateSkipped > 0 ? " — تم تخطي {$duplicateSkipped} مكان لأنه معمل قائم بالهوية نفسها" : '')
+            . ($labLinked > 0 ? " — تم ربط {$labLinked} صف بمعمل قائم دون إنشاء قاعة" : '')
+            . ($labCreated > 0 ? " — تم إنشاء {$labCreated} معمل من صفوف الحصر" : '')
+            . ($labSkipped > 0 ? " — تم تخطي {$labSkipped} صف معمل لعدم توفر الصلاحية/النطاق أو تعذر الإنشاء" : '')
             . ($typeOverridden > 0 ? " — غيّر المستخدم نوع {$typeOverridden} صف بالمعاينة" : '')
-            . ($userSkipped > 0 ? " — تخطينا {$userSkipped} صف باختيار المستخدم" : '')
-            . ($otherTypeSkipped > 0 ? " — تخطينا {$otherTypeSkipped} مكان هويته قائمة بنوع ثانٍ بلا اختيار صريح" : '')
-            . ($mappingSaved > 0 ? " — حفظنا ربط الاستيراد ({$mappingSaved}) للمرة الجاية" : '')
-            . ($mappingCleared > 0 ? " — مسحنا ربط الاستيراد المحفوظ ({$mappingCleared})" : '')
-            . ($scopeSkipped > 0 ? " — تخطينا {$scopeSkipped} مكان برا نطاق صلاحياته" : '')
-            . ($editSkipped > 0 ? " — تخطينا {$editSkipped} مكان قائم بلا صلاحية تعديل قسمه" : '')
-            . ($mappingSkipped > 0 ? " — ما حفظنا/مسحنا ربط الاستيراد بلا صلاحية تعديل" : '')
-            . ($typeSkipped > 0 ? " — تخطينا {$typeSkipped} مكان بلا صلاحية إنشاء لنوعه" : ''));
+            . ($userSkipped > 0 ? " — تم تخطي {$userSkipped} صف باختيار المستخدم" : '')
+            . ($otherTypeSkipped > 0 ? " — تم تخطي {$otherTypeSkipped} مكان هويته قائمة بنوع آخر دون اختيار صريح" : '')
+            . ($mappingSaved > 0 ? " — تم حفظ ربط الاستيراد ({$mappingSaved}) للمرة القادمة" : '')
+            . ($mappingCleared > 0 ? " — تم حذف ربط الاستيراد المحفوظ ({$mappingCleared})" : '')
+            . ($scopeSkipped > 0 ? " — تم تخطي {$scopeSkipped} مكان خارج نطاق صلاحياته" : '')
+            . ($editSkipped > 0 ? " — تم تخطي {$editSkipped} مكان قائم دون صلاحية تعديل قسمه" : '')
+            . ($mappingSkipped > 0 ? " — لم يتم حفظ/حذف ربط الاستيراد لعدم توفر صلاحية التعديل" : '')
+            . ($typeSkipped > 0 ? " — تم تخطي {$typeSkipped} مكان دون صلاحية إنشاء لنوعه" : ''));
         $doneMessage = t($this->isPlaces() ? 'msg_places_import_done' : 'msg_classrooms_import_done', [
             'rooms' => $roomsDone, 'items' => $itemsDone,
         ]);

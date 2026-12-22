@@ -681,7 +681,7 @@ class ImportController extends Controller
             if (!$locUnknown && $resolvedLocId <= 0 && $defaultLoc > 0) {
                 $resolvedLocId = $defaultLoc;
             }
-            $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'مو محدد';
+            $resolvedLocName = $resolvedLocId > 0 ? ($locById[$resolvedLocId] ?? "موقع #{$resolvedLocId}") : 'غير محدد';
 
             // فحص صحة الصف والتكرار ونطاق المواقع
             if ($type === '') {
@@ -1138,9 +1138,9 @@ class ImportController extends Controller
                 'action_type' => 'create',
                 'item_id'     => 0,
                 'item_name'   => 'استيراد أجهزة من Excel',
-                'note'        => "استوردنا ({$inserted}) جهاز دفعة وحدة من الملف: " . ($preview['file_name'] ?? '')
-                    . ($failed > 0 ? " — وما دخل {$failed} صف وقت الاعتماد" : '')
-                    . ($skippedInvalid > 0 ? " — وتخطينا {$skippedInvalid} صف فيه أخطاء بالمعاينة" : ''),
+                'note'        => "تم استيراد ({$inserted}) جهاز دفعة واحدة من الملف: " . ($preview['file_name'] ?? '')
+                    . ($failed > 0 ? " — ولم يتم إدخال {$failed} صف عند الاعتماد" : '')
+                    . ($skippedInvalid > 0 ? " — وتم تخطي {$skippedInvalid} صف يحتوي على أخطاء في المعاينة" : ''),
             ]);
         }
 
@@ -1224,7 +1224,7 @@ class ImportController extends Controller
                     $row['location_from_default'] = true;
                 } else {
                     $row['location_id'] = 0;
-                    $row['location_name'] = 'مو محدد';
+                    $row['location_name'] = 'غير محدد';
                     $row['location_from_default'] = false;
                     $issues[] = t('msg_import_issue_location_missing');
                 }
@@ -1498,7 +1498,7 @@ class ImportController extends Controller
             'brand' => ['brand','manufacturer','vendor','make','الماركة','ماركة','الشركة','شركة','المصنع','مصنع','العلامة التجارية'],
             'model' => ['model','الموديل','موديل','الطراز','طراز'],
             'serial_no' => ['serial','serial no','serial number','s n','sn','الرقم التسلسلي','رقم تسلسلي','سيريال','السيريال','الرقم التسلسلي للجهاز'],
-            'asset_tag' => ['asset tag','tag','asset code','tag number','barcode','كود الأصل','رقم العهدة','الباركود','رقم الباركود','كود الجهاز'],
+            'asset_tag' => ['asset tag','tag','asset code','tag number','barcode','كود الأصل','رقم العهدة','الباركود','رقم الباركود','كود الجهاز','رمز الجهاز'],
             'spec_name' => ['device type name','spec name','type name','catalog name','specification name','اسم نوع الجهاز','نوع الجهاز بالكتالوج','نوع الجهاز في الكتالوج','اسم النوع بالكتالوج','اسم المواصفات','المواصفات','مواصفات'],
             'assigned_to' => ['assigned to','assigned','custody','custodian','assigned email','custody email','assigned to email','assigned user','email','العهدة','المستلم','بعهدة','الموظف','اسم الموظف','بريد العهدة','بريد المستلم','العهدة عند','البريد الإلكتروني','الايميل'],
             'mac_address' => ['mac','mac address','عنوان MAC','الماك','ماك','عنوان الماك','العنوان الفيزيائي','physical address'],

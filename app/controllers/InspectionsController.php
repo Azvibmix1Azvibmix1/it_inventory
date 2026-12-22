@@ -996,7 +996,7 @@ class InspectionsController extends Controller
                 }
             }
             $this->log('finish', $tourId, $this->tourTitle($tour),
-                'أنهى جولة ميدانية — بنود تحتاج متابعة: ' . $bad . '، بنود ما انفحصت: ' . $pending);
+                'أنهى جولة ميدانية — بنود تحتاج إلى متابعة: ' . $bad . '، بنود لم يتم فحصها: ' . $pending);
             flash('inspections_msg', t('inspections_finished', ['bad' => $bad, 'pending' => $pending]));
         } else {
             flash('inspections_msg', t('inspections_saved'));
@@ -1170,7 +1170,7 @@ class InspectionsController extends Controller
 
         if ($result['created'] > 0 || $result['linked'] > 0) {
             $this->log('create', (int)$tour->id, $this->tourTitle($tour),
-                'بلاغات طلعت من الجولة الميدانية — جديدة: ' . $result['created']
+                'بلاغات أُنشئت من الجولة الميدانية — جديدة: ' . $result['created']
                 . '، وارتبطت ببلاغ مفتوح موجود: ' . $result['linked']);
         }
         return $result;
@@ -1193,7 +1193,7 @@ class InspectionsController extends Controller
             return;
         }
         $this->tourModel->reopen($tourId);
-        $this->log('update', $tourId, $this->tourTitle($tour), 'أعاد فتح جولة ميدانية خلصت قبل');
+        $this->log('update', $tourId, $this->tourTitle($tour), 'أعاد فتح جولة ميدانية منتهية سابقاً');
         flash('inspections_msg', t('inspections_reopened'));
         redirect(url('inspections/show', ['id' => $tourId]));
     }

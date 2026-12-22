@@ -47,7 +47,7 @@ class Database {
             // استثناء قابل للمسك بدل die(): die داخل بناء موديل بعد طباعة
             // الترويسة كان يترك المحتوى فارغاً بصمت ويتجاوز كل try/catch.
             if (defined('APP_ENV') && APP_ENV === 'production') {
-                throw new RuntimeException('ما قدرنا نتصل بقاعدة البيانات.', 0, $e);
+                throw new RuntimeException('تعذّر الاتصال بقاعدة البيانات.', 0, $e);
             }
             throw new RuntimeException('Database Connection Error: ' . $this->error, 0, $e);
         }

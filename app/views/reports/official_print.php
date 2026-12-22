@@ -194,7 +194,7 @@ if ($dateFrom !== '' && $dateTo !== '') {
 <body>
 
 <div class="toolbar no-print">
-  <a href="<?= url('reports/official') ?>">&#8592; عودة للتقارير الرسمية</a>
+  <a href="<?= url('reports/official') ?>">&#8592; العودة إلى التقارير الرسمية</a>
   <button type="button" onclick="window.print()">طباعة / حفظ PDF</button>
 </div>
 

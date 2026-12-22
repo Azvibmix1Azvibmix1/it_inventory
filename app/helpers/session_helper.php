@@ -52,7 +52,7 @@ function flash($name = '', $message = '', $class = 'alert alert-success')
     echo '<div class="' . htmlspecialchars($cls, ENT_QUOTES, 'UTF-8') . '" role="alert">'
       . '<i class="bi ' . $icon . ' flash-ico" aria-hidden="true"></i>'
       . '<div class="flex-grow-1">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</div>'
-      . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="سكّر"></button>'
+      . '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>'
       . '</div>';
 
     unset($_SESSION[$name], $_SESSION[$name . '_class']);
@@ -156,7 +156,7 @@ function sessionAccountRow(int $userId): ?array
 /** إنهاء جلسة حساب انحذف/توقّف/لسا بانتظار الموافقة والرجوع للدخول */
 function endInactiveSession(bool $json = false): void
 {
-  $message = function_exists('t') ? t('msg_auth_inactive') : 'حسابك موقف الحين. كلّم مسؤول النظام.';
+  $message = function_exists('t') ? t('msg_auth_inactive') : 'حسابك موقوف حالياً. يرجى التواصل مع مسؤول النظام.';
   $_SESSION = [];
   if (function_exists('expireSessionCookie')) {
     expireSessionCookie();
@@ -219,10 +219,10 @@ function syncSessionRole(bool $json = false)
       }
       if ($json) {
         header('Content-Type: application/json; charset=utf-8', true, 403);
-        echo json_encode(['ok' => false, 'message' => function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقف.'], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok' => false, 'message' => function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقوف.'], JSON_UNESCAPED_UNICODE);
         exit;
       }
-      flash('app_msg', function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقف الحين.', 'alert alert-warning');
+      flash('app_msg', function_exists('t') ? t('msg_auth_inactive') : 'الحساب موقوف حالياً.', 'alert alert-warning');
       redirect(url('dashboard/index'));
       exit;
     }
@@ -339,7 +339,7 @@ function requireLocationPermission($locationId, $action = 'manage', $redirectTo 
 {
   requireLogin();
   if (!canManageLocation($locationId, $action)) {
-    flash('access_denied', 'ما عندك صلاحية تدير هالموقع', 'alert alert-danger');
+    flash('access_denied', 'ليست لديك صلاحية لإدارة هذا الموقع', 'alert alert-danger');
     redirect($redirectTo ?? url('locations/index'));
   }
 }
@@ -372,7 +372,7 @@ function requireLocationsAccess($redirectTo = null) {
   requireLogin();
 
   if (!canAccessLocationsModule()) {
-    flash('access_denied', 'ما عندك صلاحية تشوف صفحة المواقع', 'alert alert-danger');
+    flash('access_denied', 'ليست لديك صلاحية لعرض صفحة المواقع', 'alert alert-danger');
     redirect($redirectTo ?? url('dashboard/index'));
   }
 }
@@ -407,7 +407,7 @@ function requireRole(array $roles): void {
   $allowed = array_map('normalizeRole', $roles);
 
   if (!in_array($role, $allowed, true)) {
-    flash('access_denied', 'مو مصرح لك تدخل هالصفحة', 'alert alert-danger');
+    flash('access_denied', 'غير مصرح لك بدخول هذه الصفحة', 'alert alert-danger');
     redirect(url('dashboard/index'));
   }
 }
@@ -474,7 +474,7 @@ function requirePermission($permissionOrRoles, $redirectTo = '')
 
     $cur = ($role === 'superadmin') ? 'super_admin' : $role;
     if (!in_array($cur, $allowed, true)) {
-      flash('access_denied', 'ما عندك صلاحية تدخل هالصفحة', 'alert alert-danger');
+      flash('access_denied', 'ليست لديك صلاحية لدخول هذه الصفحة', 'alert alert-danger');
       redirect($targetUrl);
       exit;
     }
@@ -530,7 +530,7 @@ function requirePermission($permissionOrRoles, $redirectTo = '')
   $allowed = function_exists('can') ? can($permKey) : isSuperAdmin();
 
   if (!$allowed) {
-    flash('access_denied', 'ما عندك صلاحية تدخل هالصفحة (' . $permKey . ')', 'alert alert-danger');
+    flash('access_denied', 'ليست لديك صلاحية لدخول هذه الصفحة (' . $permKey . ')', 'alert alert-danger');
     redirect($targetUrl);
     exit;
   }
@@ -596,7 +596,7 @@ if (!function_exists('verify_csrf')) {
     $postToken    = (string)($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
 
     if ($sessionToken === '' || $postToken === '' || !hash_equals($sessionToken, $postToken)) {
-      flash('access_denied', 'انتهت صلاحية الجلسة أو الطلب مو صالح (CSRF). حاول مرة ثانية.', 'alert alert-danger');
+      flash('access_denied', 'انتهت صلاحية الجلسة أو الطلب غير صالح (CSRF). يرجى المحاولة مرة أخرى.', 'alert alert-danger');
       redirect($redirectTo);
       exit;
     }

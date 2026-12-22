@@ -13,7 +13,7 @@ if (!function_exists('h')) {
 // مفاتيح labs_print* تنضاف لملفات اللغة؛ لين تنضاف يظهر العربي
 $labsPrintTitle = t('labs_print');
 if ($labsPrintTitle === 'labs_print') {
-    $labsPrintTitle = 'اطبع كشف المعامل';
+    $labsPrintTitle = 'طباعة كشف المعامل';
 }
 $labsPrintCount = t('labs_print_count', ['count' => (int)($totals['labs'] ?? 0)]);
 if (strpos($labsPrintCount, 'labs_print_count') === 0) {

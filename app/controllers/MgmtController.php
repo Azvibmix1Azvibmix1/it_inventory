@@ -111,7 +111,7 @@ class MgmtController extends Controller
             . '<meta name="robots" content="noindex,nofollow"><title>404</title></head>'
             . '<body style="font-family:sans-serif;text-align:center;padding:60px 20px;color:#334155">'
             . '<h1 style="font-size:28px;margin:0 0 8px">404</h1>'
-            . '<p style="margin:0">الصفحة مو موجودة.</p></body></html>';
+            . '<p style="margin:0">الصفحة غير موجودة.</p></body></html>';
     }
 
     /** استعلام مجمع آمن: أي جدول ناقص يرجع صفر بدل كسر اللوحة */

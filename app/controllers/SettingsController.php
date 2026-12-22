@@ -227,7 +227,7 @@ class SettingsController extends Controller
                     'action_type' => 'create',
                     'item_id'     => 0,
                     'item_name'   => 'نسخة احتياطية يدوية',
-                    'note'        => 'سوّينا نسخة احتياطية: ' . $info['name'],
+                    'note'        => 'تم إنشاء نسخة احتياطية: ' . $info['name'],
                 ]);
             }
             flash('settings_msg', t('msg_backup_created', ['name' => $info['name']]));
@@ -258,7 +258,7 @@ class SettingsController extends Controller
                 'action_type' => 'update',
                 'item_id'     => 0,
                 'item_name'   => 'تنزيل نسخة احتياطية',
-                'note'        => 'نزّلنا النسخة الاحتياطية: ' . $name,
+                'note'        => 'تم تنزيل النسخة الاحتياطية: ' . $name,
             ]);
         }
 
@@ -295,7 +295,7 @@ class SettingsController extends Controller
                     'action_type' => 'delete',
                     'item_id'     => 0,
                     'item_name'   => 'حذف نسخة احتياطية',
-                    'note'        => 'حذفنا النسخة الاحتياطية: ' . $name,
+                    'note'        => 'تم حذف النسخة الاحتياطية: ' . $name,
                 ]);
             }
             flash('settings_msg', t('msg_backup_deleted', ['name' => $name]));
@@ -496,7 +496,7 @@ class SettingsController extends Controller
                     'action_type' => 'delete',
                     'item_id'     => 1,
                     'item_name'   => 'هوية الموقع',
-                    'note'        => 'حذفنا شعار الموقع ورجعنا للشعار النصي الأساسي',
+                    'note'        => 'تم حذف شعار الموقع والعودة إلى الشعار النصي الأساسي',
                 ]);
             }
             flash('settings_msg', t('msg_identity_logo_deleted'));
@@ -554,7 +554,7 @@ class SettingsController extends Controller
                 'mgmt_link_enabled' => '1',
                 'mgmt_link_token_hash' => hash('sha256', $token),
             ];
-            $note = $hasToken ? 'جدّدنا رابط لوحة الإدارة، والرابط القديم ما عاد يشتغل' : 'أنشأنا رابط لوحة الإدارة وفعّلناه';
+            $note = $hasToken ? 'تم تجديد رابط لوحة الإدارة، ولم يعد الرابط القديم صالحاً' : 'تم إنشاء رابط لوحة الإدارة وتفعيله';
             $messageKey = 'msg_mgmt_link_generated';
             if ($this->settingModel->setMany($payload)) {
                 $_SESSION['mgmt_link_once'] = [
@@ -566,15 +566,15 @@ class SettingsController extends Controller
             }
         } elseif ($action === 'enable' && $hasToken) {
             $payload = ['mgmt_link_enabled' => '1'];
-            $note = 'فعّلنا رابط لوحة الإدارة';
+            $note = 'تم تفعيل رابط لوحة الإدارة';
             $messageKey = 'msg_mgmt_link_enabled';
         } elseif ($action === 'disable') {
             $payload = ['mgmt_link_enabled' => '0'];
-            $note = 'وقفنا رابط لوحة الإدارة';
+            $note = 'تم إيقاف رابط لوحة الإدارة';
             $messageKey = 'msg_mgmt_link_disabled';
         } elseif ($action === 'revoke') {
             $payload = ['mgmt_link_enabled' => '0', 'mgmt_link_token_hash' => ''];
-            $note = 'ألغينا رابط لوحة الإدارة نهائياً';
+            $note = 'تم إلغاء رابط لوحة الإدارة نهائياً';
             $messageKey = 'msg_mgmt_link_revoked';
         }
 
@@ -787,7 +787,7 @@ class SettingsController extends Controller
                     'action_type' => 'update',
                     'item_id'     => 1,
                     'item_name'   => 'أقسام البلاغات',
-                    'note'        => 'حدّثنا أقسام البلاغات: ' . implode('، ', array_map(
+                    'note'        => 'تم تحديث أقسام البلاغات: ' . implode('، ', array_map(
                         fn($d) => $d['ar'] . ' (' . $d['code'] . ')',
                         $departments
                     )),

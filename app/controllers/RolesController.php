@@ -192,7 +192,7 @@ class RolesController extends Controller
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
                 'item_name'   => 'صلاحيات دور: ' . $role->name_ar,
-                'note'        => 'تحدّث جدول الصلاحيات (+' . count($added) . ' مضافة / -' . count($removed) . ' مسحوبة)',
+                'note'        => 'تم تحديث جدول الصلاحيات (+' . count($added) . ' مضافة / -' . count($removed) . ' مسحوبة)',
                 'before_data' => [
                     '_rollback_type' => 'matrix',
                     '_role_slug'     => $slug,
@@ -261,7 +261,7 @@ class RolesController extends Controller
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
                 'item_name'   => 'رجوع لافتراضي دور: ' . $role->name_ar,
-                'note'        => 'رجع الدور لصلاحياته الافتراضية (' . count($oldPerms) . ' ← ' . count($newPerms) . ' صلاحية)',
+                'note'        => 'تمت إعادة الدور إلى صلاحياته الافتراضية (' . count($oldPerms) . ' ← ' . count($newPerms) . ' صلاحية)',
                 'before_data' => [
                     '_rollback_type' => 'matrix',
                     '_role_slug'     => $slug,
@@ -314,14 +314,14 @@ class RolesController extends Controller
 
         $this->rpModel->saveRoleScope($slug, $newMode, $newLocs);
 
-        $modeNames = ['all' => 'كل المواقع', 'locations' => 'مواقع محددة وفروعها', 'own' => 'أصوله وبلاغاته بس'];
+        $modeNames = ['all' => 'كل المواقع', 'locations' => 'مواقع محددة وفروعها', 'own' => 'أصوله وبلاغاته فقط'];
         if (class_exists('ActionLog')) {
             ActionLog::record([
                 'module'      => 'roles',
                 'action_type' => 'update',
                 'item_id'     => (int)$role->id,
                 'item_name'   => 'نطاق مواقع دور: ' . $role->name_ar,
-                'note'        => 'تغيّر نطاق المواقع إلى: ' . ($modeNames[$newMode] ?? $newMode),
+                'note'        => 'تم تغيير نطاق المواقع إلى: ' . ($modeNames[$newMode] ?? $newMode),
                 'before_data' => [
                     '_rollback_type' => 'scope',
                     '_role_slug'     => $slug,
@@ -383,7 +383,7 @@ class RolesController extends Controller
                     'action_type' => 'create',
                     'item_id'     => 0,
                     'item_name'   => 'دور جديد: ' . $name,
-                    'note'        => $clone !== '' ? "اننشئ دور جديد منسوخ من ({$clone})" : 'اننشئ دور جديد',
+                    'note'        => $clone !== '' ? "تم إنشاء دور جديد منسوخ من ({$clone})" : 'تم إنشاء دور جديد',
                 ]);
             }
             flash('roles_msg', $res['message']);
@@ -414,7 +414,7 @@ class RolesController extends Controller
                 'action_type' => 'delete',
                 'item_id'     => 0,
                 'item_name'   => 'حذف دور: ' . $slug,
-                'note'        => 'انحذف دور مخصص من النظام',
+                'note'        => 'تم حذف دور مخصص من النظام',
             ]);
         }
 
@@ -482,7 +482,7 @@ class RolesController extends Controller
                     'action_type' => 'update',
                     'item_id'     => $logId,
                     'item_name'   => 'تراجع عن صلاحيات: ' . $slug,
-                    'note'        => "رجعنا جدول الصلاحيات السابق من السجل #{$logId}",
+                    'note'        => "تمت استعادة جدول الصلاحيات السابق من السجل #{$logId}",
                 ]);
             }
             flash('roles_msg', t('msg_role_rollback_matrix_done'));
@@ -618,7 +618,7 @@ class RolesController extends Controller
                     'action_type' => 'delete',
                     'item_id'     => (int)$deleted->user_id,
                     'item_name'   => 'إلغاء صلاحية خاصة للموظف: ' . ($deleted->user_name ?? "#{$deleted->user_id}"),
-                    'note'        => "انلغت الصلاحية الخاصة ({$deleted->perm_key})",
+                    'note'        => "تم إلغاء الصلاحية الخاصة ({$deleted->perm_key})",
                 ]);
             }
             flash('roles_msg', t('msg_role_override_revoked'));
@@ -713,7 +713,7 @@ class RolesController extends Controller
                 'item_name'   => 'معاينة بصلاحيات: ' . $target->name,
                 'user_id'     => $realUserId,
                 'user_name'   => $realName,
-                'note'        => "بدأت معاينة النظام كأنك الموظف ({$target->name}) بدور ({$targetNorm})",
+                'note'        => "بدأت معاينة النظام بصلاحيات الموظف ({$target->name}) بدور ({$targetNorm})",
             ]);
         }
 
@@ -772,7 +772,7 @@ class RolesController extends Controller
                 'action_type' => 'update',
                 'item_id'     => $previewedId,
                 'item_name'   => 'إنهاء معاينة: ' . $previewedAs,
-                'note'        => "خلّصت المعاينة ورجع لحساب ({$orig['user_name']})",
+                'note'        => "انتهت المعاينة وتمت العودة إلى حساب ({$orig['user_name']})",
             ]);
         }
 

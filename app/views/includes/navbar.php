@@ -47,7 +47,7 @@
         <?php if(isset($_SESSION['user_role']) && ($_SESSION['user_role'] == 'super_admin' || $_SESSION['user_role'] == 'manager')): ?>
         <li class="nav-item">
           <a class="nav-link" href="<?= url('users/index') ?>">
-            <i class="fas fa-users-cog"></i> الموظفين
+            <i class="fas fa-users-cog"></i> الموظفون
           </a>
         </li>
         <?php endif; ?>

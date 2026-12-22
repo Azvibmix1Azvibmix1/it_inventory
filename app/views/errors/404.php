@@ -8,17 +8,17 @@ $nfLogo  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('
 $nfLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
 $nfTitle = function_exists('t') ? t('error_404_title') : 'error_404_title';
 if ($nfTitle === 'error_404_title') {
-    $nfTitle = 'الصفحة مو موجودة';
+    $nfTitle = 'الصفحة غير موجودة';
 }
 $nfMsg = function_exists('t') ? t('error_404_message') : 'error_404_message';
 if ($nfMsg === 'error_404_message') {
-    $nfMsg = 'الرابط اللي فتحته مو موجود أو تغيّر. شيّك على الرابط، أو ارجع للوحة المتابعة.';
+    $nfMsg = 'الرابط الذي فتحته غير موجود أو تغيّر. يُرجى التحقق من الرابط، أو العودة إلى لوحة المتابعة.';
 }
 $nfLogged = function_exists('isLoggedIn') ? isLoggedIn() : !empty($_SESSION['user_id']);
 $nfHomeUrl  = function_exists('url') ? url($nfLogged ? 'dashboard/index' : 'login') : '/';
 $nfHomeText = function_exists('t')
     ? t($nfLogged ? 'nav.back_dashboard' : 'nav.login')
-    : ($nfLogged ? 'رجوع للوحة المتابعة' : 'سجّل دخولك');
+    : ($nfLogged ? 'العودة إلى لوحة المتابعة' : 'تسجيل الدخول');
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars($nfLang, ENT_QUOTES, 'UTF-8') ?>" dir="<?= htmlspecialchars($nfDir, ENT_QUOTES, 'UTF-8') ?>">

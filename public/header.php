@@ -95,7 +95,7 @@ if (isset($_SESSION['user_id'])) {
              <a class="nav-link" href="<?= url('spareparts/index') ?>">قطع الغيار</a>
          </li>
          <li class="nav-item">
-             <a class="nav-link" href="<?= url('users/index') ?>">الموظفين</a>
+             <a class="nav-link" href="<?= url('users/index') ?>">الموظفون</a>
          </li>
       </ul>
       

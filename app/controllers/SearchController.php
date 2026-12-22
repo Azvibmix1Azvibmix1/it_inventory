@@ -498,7 +498,7 @@ class SearchController extends Controller
                 $badge = $readinessTotal > 0
                     ? (function_exists('t') ? t('classrooms_readiness') : 'الجاهزية')
                         . ' ' . Classroom::roomReadiness($room) . '%'
-                    : (function_exists('t') ? t('classrooms_readiness_empty') : 'مو مجهزة');
+                    : (function_exists('t') ? t('classrooms_readiness_empty') : 'غير مجهزة');
                 $items[] = [
                     'title' => (string)($room->name ?? ''),
                     'subtitle' => implode(' · ', $parts),

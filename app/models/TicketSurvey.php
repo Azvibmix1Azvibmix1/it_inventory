@@ -40,20 +40,20 @@ class TicketSurvey
     public function triggerForClosedTicket(int $ticketId): array
     {
         if ($ticketId <= 0) {
-            return ['ok' => false, 'message' => 'رقم البلاغ مو صحيح'];
+            return ['ok' => false, 'message' => 'رقم البلاغ غير صحيح'];
         }
 
         // التأكد من عدم إرسال استبيان مكرر لنفس التذكرة
         // (التوكن محفوظ مهشّماً، فما نقدر نرجّع نصه الأصلي)
         $existing = $this->getByTicketId($ticketId);
         if ($existing) {
-            return ['ok' => true, 'token' => '', 'message' => 'الاستبيان اننشئ من قبل'];
+            return ['ok' => true, 'token' => '', 'message' => 'تم إنشاء الاستبيان سابقاً'];
         }
 
         // جلب بيانات التذكرة وصاحبها بمرونة حسب أعمدة جدول tickets
         $ticketInfo = $this->resolveTicketAndRecipient($ticketId);
         if (!$ticketInfo) {
-            return ['ok' => false, 'message' => 'ما لقينا بيانات البلاغ'];
+            return ['ok' => false, 'message' => 'لم يتم العثور على بيانات البلاغ'];
         }
 
         $token = bin2hex(random_bytes(24));
@@ -74,7 +74,7 @@ class TicketSurvey
             $this->sendSurveyEmail($email, $ticketId, $ticketInfo['subject'], $ticketInfo['user_name'], $token);
         }
 
-        return ['ok' => true, 'token' => $token, 'message' => 'أنشأنا استبيان الرضا وأرسلناه'];
+        return ['ok' => true, 'token' => $token, 'message' => 'تم إنشاء استبيان الرضا وإرساله'];
     }
 
     public function getByTicketId(int $ticketId)
@@ -292,7 +292,7 @@ class TicketSurvey
         $surveyUrl = absoluteUrl('surveys/rate', ['token' => $token]);
 
         $starsHtml = '';
-        $labels = [1 => 'مو راضي أبداً', 2 => 'مو راضي', 3 => 'مقبول', 4 => 'جيد جداً', 5 => 'ممتاز'];
+        $labels = [1 => 'غير راضٍ إطلاقاً', 2 => 'غير راضٍ', 3 => 'مقبول', 4 => 'جيد جداً', 5 => 'ممتاز'];
         foreach ($labels as $num => $lbl) {
             $link = absoluteUrl('surveys/rate', ['token' => $token, 'stars' => $num]);
             $starsHtml .= "<a href='{$link}' style='display:inline-block;margin:4px;padding:10px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;text-decoration:none;color:#0f172a;font-weight:bold;font-size:13px;'>
@@ -302,11 +302,11 @@ class TicketSurvey
 
         $emailSubject = "قيّم خدمتنا — بلاغ دعم فني #{$ticketId}";
         $body = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;color:#1e293b;'>
-            <h3>حياك {$userName}،</h3>
-            <p>انقفل بلاغ الدعم الفني حقك رقم <strong>#{$ticketId}</strong> بعنوان: <strong>" . htmlspecialchars($subjectTitle) . "</strong>.</p>
-            <p>رأيك يهمنا عشان نطوّر الدعم الفني بجامعة جدة. اختر تقييمك بضغطة وحدة:</p>
+            <h3>مرحباً بك {$userName}،</h3>
+            <p>تم إغلاق بلاغ الدعم الفني الخاص بك رقم <strong>#{$ticketId}</strong> بعنوان: <strong>" . htmlspecialchars($subjectTitle) . "</strong>.</p>
+            <p>يهمنا رأيك لتطوير الدعم الفني في جامعة جدة. اختر تقييمك بنقرة واحدة:</p>
             <div style='margin:16px 0;'>{$starsHtml}</div>
-            <p style='font-size:12px;color:#64748b;'>أو افتح رابط التقييم على طول: <a href='{$surveyUrl}'>{$surveyUrl}</a></p>
+            <p style='font-size:12px;color:#64748b;'>أو افتح رابط التقييم مباشرة: <a href='{$surveyUrl}'>{$surveyUrl}</a></p>
         </div>";
 
         if (function_exists('sendSystemMail')) {

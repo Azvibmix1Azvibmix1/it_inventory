@@ -164,11 +164,11 @@ class ActionLog
             }
 
             if (isset($valueMaps[$key])) {
-                $dispOld = $valueMaps[$key][$strOld] ?? ($valueMaps[$key][(int)$strOld] ?? ($strOld !== '' ? $strOld : 'فاضي'));
-                $dispNew = $valueMaps[$key][$strNew] ?? ($valueMaps[$key][(int)$strNew] ?? ($strNew !== '' ? $strNew : 'فاضي'));
+                $dispOld = $valueMaps[$key][$strOld] ?? ($valueMaps[$key][(int)$strOld] ?? ($strOld !== '' ? $strOld : 'فارغ'));
+                $dispNew = $valueMaps[$key][$strNew] ?? ($valueMaps[$key][(int)$strNew] ?? ($strNew !== '' ? $strNew : 'فارغ'));
             } else {
-                $dispOld = $strOld !== '' ? $strOld : 'فاضي';
-                $dispNew = $strNew !== '' ? $strNew : 'فاضي';
+                $dispOld = $strOld !== '' ? $strOld : 'فارغ';
+                $dispNew = $strNew !== '' ? $strNew : 'فارغ';
             }
 
             $beforeDiff[$label] = $dispOld;

@@ -31,7 +31,7 @@ function send_html_email(string $to, string $subject, string $htmlBody): array
   $cfg = mail_config();
 
   if (empty($cfg['enabled'])) {
-    return ['ok' => false, 'error' => 'إعدادات SMTP ما تفعّلت للحين في app/helpers/mail_helper.php'];
+    return ['ok' => false, 'error' => 'لم يتم تفعيل إعدادات SMTP بعد في app/helpers/mail_helper.php'];
   }
 
   $host       = (string)$cfg['host'];
@@ -52,7 +52,7 @@ function send_html_email(string $to, string $subject, string $htmlBody): array
 
   $fp = @stream_socket_client($remote, $errno, $errstr, 12, STREAM_CLIENT_CONNECT, $ctx);
   if (!$fp) {
-    return ['ok' => false, 'error' => "ما قدرنا نتصل بسيرفر البريد: {$errstr} ({$errno})"];
+    return ['ok' => false, 'error' => "تعذّر الاتصال بخادم البريد: {$errstr} ({$errno})"];
   }
 
   stream_set_timeout($fp, 12);
@@ -80,7 +80,7 @@ function send_html_email(string $to, string $subject, string $htmlBody): array
   $banner = $read();
   if ((int)substr($banner, 0, 3) !== 220) {
     fclose($fp);
-    return ['ok' => false, 'error' => 'رد مو متوقع من سيرفر البريد: ' . trim($banner)];
+    return ['ok' => false, 'error' => 'رد غير متوقع من خادم البريد: ' . trim($banner)];
   }
 
   $domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
@@ -94,7 +94,7 @@ function send_html_email(string $to, string $subject, string $htmlBody): array
 
     if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
       fclose($fp);
-      return ['ok' => false, 'error' => 'ما قدرنا نفعّل تشفير TLS (شيّك إن extension=openssl مفعّلة في php.ini)'];
+      return ['ok' => false, 'error' => 'تعذّر تفعيل تشفير TLS (يرجى التحقق من تفعيل extension=openssl في php.ini)'];
     }
 
     [$ok, $msg] = $cmd("EHLO {$domain}", [250]);
@@ -109,7 +109,7 @@ function send_html_email(string $to, string $subject, string $htmlBody): array
   if (!$ok) { fclose($fp); return ['ok' => false, 'error' => $msg]; }
 
   [$ok, $msg] = $cmd(base64_encode($pass), [235]);
-  if (!$ok) { fclose($fp); return ['ok' => false, 'error' => 'ما قدرنا نسجّل دخول البريد (شيّك على App Password): ' . $msg]; }
+  if (!$ok) { fclose($fp); return ['ok' => false, 'error' => 'تعذّر تسجيل الدخول إلى البريد (يرجى التحقق من App Password): ' . $msg]; }
 
   // إرسال الرسالة
   [$ok, $msg] = $cmd("MAIL FROM:<{$fromEmail}>", [250]);
@@ -156,7 +156,7 @@ function send_approval_email(string $toEmail, string $userName, string $role): a
   $safeRole = htmlspecialchars($roleAr, ENT_QUOTES, 'UTF-8');
   $safeUrl  = htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8');
 
-  $subject = 'تفعّل حسابك في نظام إدارة العهد والأصول التقنية';
+  $subject = 'تم تفعيل حسابك في نظام إدارة العهد والأصول التقنية';
 
   $html = '
   <!DOCTYPE html>
@@ -165,19 +165,19 @@ function send_approval_email(string $toEmail, string $userName, string $role): a
     <div style="max-width:520px;margin:0 auto;background:#18181C;border:1px solid #2A2A32;border-radius:18px;overflow:hidden;">
       <div style="height:4px;background:linear-gradient(90deg,#FF9A5A,#FF4690,#8A3FFC);"></div>
       <div style="padding:28px 26px;">
-        <h2 style="margin:0 0 12px;color:#FFFFFF;font-size:20px;">حياك، ' . $safeName . '</h2>
+        <h2 style="margin:0 0 12px;color:#FFFFFF;font-size:20px;">مرحباً بك، ' . $safeName . '</h2>
         <p style="margin:0 0 16px;color:#C5C5D2;line-height:1.8;font-size:14px;">
-          انقبل طلب تسجيلك وتفعّل حسابك في <strong style="color:#FFFFFF;">نظام إدارة العهد والأصول التقنية</strong>.
+          تم قبول طلب تسجيلك وتفعيل حسابك في <strong style="color:#FFFFFF;">نظام إدارة العهد والأصول التقنية</strong>.
         </p>
         <div style="background:#212127;border-radius:12px;padding:14px 16px;margin-bottom:22px;font-size:14px;">
           <div style="color:#8E8E9B;margin-bottom:4px;">صلاحية حسابك:</div>
           <div style="color:#8B7CFF;font-weight:bold;font-size:15px;">' . $safeRole . '</div>
         </div>
         <a href="' . $safeUrl . '" style="display:inline-block;background:#7463F6;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:bold;font-size:14px;">
-          سجّل دخولك الحين
+          تسجيل الدخول الآن
         </a>
         <p style="margin:22px 0 0;color:#8E8E9B;font-size:12px;">
-          تقدر تدخل ببريدك الإلكتروني وكلمة المرور اللي دخلتها وقت التسجيل.
+          يمكنك تسجيل الدخول ببريدك الإلكتروني وكلمة المرور التي أدخلتها عند التسجيل.
         </p>
       </div>
     </div>

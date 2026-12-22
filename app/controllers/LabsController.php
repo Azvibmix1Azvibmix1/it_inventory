@@ -372,8 +372,8 @@ class LabsController extends Controller
         if ($lab && $this->labModel->delete($id)) {
             $locDeleted = $this->labModel->deleteSyncedLocation($locId ?: null);
             $this->log('delete', $id, (string)$lab->name, $locDeleted
-                ? 'انحذف موقع المعمل من صفحة المواقع'
-                : 'بقّينا موقع المعمل بصفحة المواقع لأنه مربوط بأشياء ثانية');
+                ? 'تم حذف موقع المعمل من صفحة المواقع'
+                : 'تم الإبقاء على موقع المعمل في صفحة المواقع لارتباطه بعناصر أخرى');
             $this->log('delete', $id, (string)$lab->name, 'حذف معمل ومجموعات أجهزته (' . (string)$lab->campus . ')');
             flash('labs_msg', t('msg_labs_deleted'));
         }
@@ -595,9 +595,9 @@ class LabsController extends Controller
     {
         $headers = $this->censusExportLib()
             ? CensusExcelExport::headers()
-            : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'كرت الشاشة', 'الرام', 'الذاكرة',
-               'مزود الطاقة', 'النظام', 'الانترنت', 'العدد الاجهزة', 'نوع الشاشة',
-               'العدد الشاشات', 'التطوير', 'الويندوز', 'البرامج والتحديثات'];
+            : ['ح', 'معمل', 'نوع الجهاز', 'المعالج', 'بطاقة الرسوميات', 'الذاكرة العشوائية', 'التخزين',
+               'مزود الطاقة', 'النظام', 'الإنترنت', 'عدد الأجهزة', 'نوع الشاشة',
+               'عدد الشاشات', 'التطوير', 'نظام ويندوز', 'البرامج والتحديثات'];
         $rows = [array_merge($headers, [t('labs_campus')])];
         $seqByCampus = [];
         foreach ($items as $item) {
@@ -626,8 +626,8 @@ class LabsController extends Controller
             'نوع الجهاز' => 'device_type', 'الجهاز' => 'device_type', 'الموديل' => 'device_type',
             'device' => 'device_type', 'device type' => 'device_type', 'model' => 'device_type',
             'المعالج' => 'cpu', 'cpu' => 'cpu', 'processor' => 'cpu',
-            'كرت الشاشة' => 'gpu', 'كرت شاشة' => 'gpu', 'gpu' => 'gpu', 'graphics' => 'gpu',
-            'الرام' => 'ram', 'الرامات' => 'ram', 'ram' => 'ram', 'memory' => 'ram',
+            'كرت الشاشة' => 'gpu', 'بطاقة الرسوميات' => 'gpu', 'كرت شاشة' => 'gpu', 'gpu' => 'gpu', 'graphics' => 'gpu',
+            'الرام' => 'ram', 'الذاكرة العشوائية' => 'ram', 'الرامات' => 'ram', 'ram' => 'ram', 'memory' => 'ram',
             'الذاكرة' => '_memory', 'التخزين' => 'storage', 'الهارد' => 'storage',
             'storage' => 'storage', 'hdd' => 'storage', 'ssd' => 'storage',
             'مزود الطاقة' => 'psu', 'الباور' => 'psu', 'psu' => 'psu', 'power' => 'psu', 'power supply' => 'psu',
@@ -642,7 +642,7 @@ class LabsController extends Controller
             'العدد الشاشات' => 'monitor_count', 'عدد الشاشات' => 'monitor_count',
             'monitors' => 'monitor_count', 'monitor count' => 'monitor_count',
             'التطوير' => 'upgrade_status', 'حالة التطوير' => 'upgrade_status', 'upgrade' => 'upgrade_status',
-            'الويندوز' => 'windows', 'windows' => 'windows',
+            'الويندوز' => 'windows', 'نظام ويندوز' => 'windows', 'ويندوز' => 'windows', 'windows' => 'windows',
             'البرامج والتحديثات' => 'software', 'البرامج' => 'software', 'software' => 'software',
             'software & updates' => 'software', 'software and updates' => 'software',
             'ملاحظات' => 'notes', 'notes' => 'notes',
