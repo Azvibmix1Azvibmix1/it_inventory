@@ -37,10 +37,14 @@ $dayName = function (string $date) use ($weekdayKeys): string {
     return t($weekdayKeys[(int)date('w', strtotime($date))]);
 };
 $statusBadge = function ($booking) {
-    return (string)$booking->status === 'cancelled'
-        ? '<span class="badge bg-secondary">' . t('bookings_status_cancelled') . '</span>'
-        : '<span class="badge bg-success">' . t('bookings_status_confirmed') . '</span>';
+    return match ((string)$booking->status) {
+        'pending' => '<span class="badge bg-warning text-dark">' . t('bookings_status_pending') . '</span>',
+        'rejected' => '<span class="badge bg-danger">' . t('bookings_status_rejected') . '</span>',
+        'cancelled' => '<span class="badge bg-secondary">' . t('bookings_status_cancelled') . '</span>',
+        default => '<span class="badge bg-success">' . t('bookings_status_confirmed') . '</span>',
+    };
 };
+$approvalEnabled = !empty($data['approval_enabled']);
 $typeLabel = fn($type) => t($type === 'lab' ? 'bookings_type_lab' : ($type === 'office' ? 'bookings_type_office' : 'bookings_type_classroom'));
 $maintBadge = fn($booking) => !empty($booking->maintenance_tickets)
     ? ' <span class="badge booking-maint-badge"><i class="bi bi-tools"></i> ' . t('bookings_maint_badge') . '</span>' : '';
@@ -139,6 +143,7 @@ $filterBase = array_filter([
     'employee' => (int)($filters['employee'] ?? 0),
     'condition' => (string)($filters['condition'] ?? ''),
     'preset' => (string)($filters['preset'] ?? ''),
+    'quick' => (string)($filters['quick'] ?? ''),
     'mine' => !empty($filters['mine']) ? 1 : 0,
 ], fn($value) => $value !== '' && $value !== 0);
 $queryWith = function (array $overrides = [], array $remove = []) use ($filterBase): array {
@@ -150,7 +155,7 @@ $queryWith = function (array $overrides = [], array $remove = []) use ($filterBa
 };
 $weekQuery = fn(string $week): array => $queryWith(
     ['week' => $week, 'view' => 'week'],
-    ['date_from', 'date_to', 'mine', 'preset']
+    ['date_from', 'date_to', 'mine', 'preset', 'quick']
 );
 $monthLabel = fn(string $date): string => t('bookings_month_' . max(1, min(12, (int)date('n', strtotime($date)))));
 $bookingCard = function ($booking, bool $compact = false) use (
@@ -166,7 +171,7 @@ $bookingCard = function ($booking, bool $compact = false) use (
     }
     ob_start();
     ?>
-    <article class="booking-card<?= $compact ? ' booking-card--compact' : '' ?> h-100<?= $booking->status === 'cancelled' ? ' booking-card--cancelled' : '' ?><?= !empty($booking->maintenance_tickets) ? ' booking-affected' : '' ?>">
+    <article class="booking-card<?= $compact ? ' booking-card--compact' : '' ?> h-100<?= in_array($booking->status, ['cancelled', 'rejected'], true) ? ' booking-card--cancelled' : '' ?><?= $booking->status === 'pending' ? ' booking-card--pending' : '' ?><?= !empty($booking->maintenance_tickets) ? ' booking-affected' : '' ?>">
       <div class="booking-card__head">
         <div class="booking-date-badge" aria-label="<?= $h($dayName($date) . ' ' . $date) ?>">
           <span><?= $h(t('bookings_month_' . max(1, min(12, (int)date('n', strtotime($date)))))) ?></span>
@@ -196,6 +201,29 @@ $bookingCard = function ($booking, bool $compact = false) use (
           <dt><i class="bi bi-person" aria-hidden="true"></i> <?= t('bookings_booker') ?></dt>
           <dd><?= $h($booking->booked_by_name) ?></dd>
         </div>
+        <?php if ((string)$booking->status === 'pending'): ?>
+          <div>
+            <dt><i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= t('bookings_status_pending') ?></dt>
+            <dd><?= t('bookings_pending_hold') ?></dd>
+          </div>
+        <?php endif; ?>
+        <?php if (trim((string)($booking->approval_reason ?? '')) !== ''
+            && in_array((string)$booking->status, ['confirmed', 'rejected'], true)): ?>
+          <div>
+            <dt><i class="bi bi-clipboard-check" aria-hidden="true"></i> <?= t('bookings_status') ?></dt>
+            <dd>
+              <?php if (trim((string)($booking->approval_by_name ?? '')) !== ''): ?>
+                <span><?= $h(t('bookings_approval_decided_by', [
+                    'decision' => t((string)$booking->status === 'rejected'
+                        ? 'bookings_status_rejected' : 'bookings_status_confirmed'),
+                    'name' => (string)$booking->approval_by_name,
+                ])) ?></span>
+              <?php endif; ?>
+              <span><?= $h(t('bookings_approval_reason', [
+                  'reason' => (string)$booking->approval_reason])) ?></span>
+            </dd>
+          </div>
+        <?php endif; ?>
         <?php if (trim((string)($booking->purpose ?? '')) !== ''): ?>
           <div>
             <dt><i class="bi bi-bullseye" aria-hidden="true"></i> <?= t('bookings_purpose') ?></dt>
@@ -226,12 +254,46 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <i class="bi bi-whatsapp"></i> <?= t('bookings_reminder_whatsapp') ?>
             </a>
           <?php endif; ?>
-          <?php if (!empty($booking->can_manage)): ?>
+          <?php if (!empty($booking->can_approve)): ?>
+            <form method="POST" action="<?= url('bookings/approve') ?>" class="booking-approval-form">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+              <?php if (!empty($booking->recurrence_group)): ?>
+                <select class="form-select form-select-sm" name="approval_scope"
+                        aria-label="<?= $h(t('bookings_approval_scope_label')) ?>">
+                  <option value="single" selected><?= t('bookings_approval_scope_single') ?></option>
+                  <option value="series"><?= t('bookings_approval_scope_series') ?></option>
+                </select>
+              <?php endif; ?>
+              <button type="submit" class="btn btn-sm btn-success">
+                <i class="bi bi-check2-circle"></i> <?= t('bookings_approve') ?>
+              </button>
+            </form>
+            <form method="POST" action="<?= url('bookings/reject') ?>" class="booking-approval-form booking-reject-form">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="id" value="<?= (int)$booking->id ?>">
+              <?php if (!empty($booking->recurrence_group)): ?>
+                <select class="form-select form-select-sm" name="approval_scope"
+                        aria-label="<?= $h(t('bookings_approval_scope_label')) ?>">
+                  <option value="single" selected><?= t('bookings_approval_scope_single') ?></option>
+                  <option value="series"><?= t('bookings_approval_scope_series') ?></option>
+                </select>
+              <?php endif; ?>
+              <input type="text" class="form-control form-control-sm" name="approval_reason"
+                     maxlength="500" required
+                     placeholder="<?= $h(t('bookings_approval_reason_placeholder')) ?>"
+                     aria-label="<?= $h(t('bookings_approval_reason_label')) ?>">
+              <button type="submit" class="btn btn-sm btn-outline-danger">
+                <i class="bi bi-x-circle"></i> <?= t('bookings_reject') ?>
+              </button>
+            </form>
+          <?php endif; ?>
+          <?php if (!empty($booking->can_manage) || !empty($booking->can_approve)): ?>
             <a class="btn btn-sm btn-outline-primary"
                href="<?= url('bookings/index', ['edit' => (int)$booking->id]) ?>#booking-form-card">
               <i class="bi bi-pencil"></i> <?= t('bookings_edit') ?>
             </a>
-            <?php if ($booking->status !== 'cancelled'): ?>
+            <?php if (!empty($booking->can_manage) && !in_array($booking->status, ['cancelled', 'rejected'], true)): ?>
               <?php if (!empty($booking->recurrence_group)): ?>
                 <form method="POST" action="<?= url('bookings/cancel') ?>" class="booking-cancel-form"
                       onsubmit="return confirm(this.cancel_scope.value === 'series' ? <?= $h(json_encode(t('bookings_cancel_series_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?> : <?= $h(json_encode(t('bookings_cancel_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)">
@@ -540,6 +602,14 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <?php if (!$editing): ?>
           <div class="small text-muted"><?= t('bookings_create_hint') ?></div>
         <?php endif; ?>
+        <?php if ($approvalEnabled): ?>
+          <div class="small text-muted"><?= t('bookings_approval_rules_note') ?></div>
+        <?php endif; ?>
+        <?php if ($editing && (string)$editing->status === 'pending'): ?>
+          <div class="small text-warning-emphasis"><?= t('bookings_form_pending_note') ?></div>
+        <?php elseif ($editing && (string)$editing->status === 'rejected'): ?>
+          <div class="small text-danger"><?= t('bookings_form_rejected_note') ?></div>
+        <?php endif; ?>
       </div>
       <?php if (!$editing): ?>
         <button type="button" class="btn btn-primary booking-form-toggle" id="booking-form-toggle"
@@ -732,6 +802,12 @@ $bookingCard = function ($booking, bool $compact = false) use (
           <div class="col-6 col-md-3">
             <label class="form-label fw-bold" for="bk-status"><?= t('bookings_status') ?></label>
             <select class="form-select form-select-lg" id="bk-status" name="status">
+              <?php if ($formStatus === 'pending'): ?>
+                <option value="pending" selected><?= t('bookings_status_pending') ?></option>
+              <?php endif; ?>
+              <?php if ($formStatus === 'rejected'): ?>
+                <option value="rejected" selected><?= t('bookings_status_rejected') ?></option>
+              <?php endif; ?>
               <option value="confirmed" <?= $formStatus === 'confirmed' ? 'selected' : '' ?>>
                 <?= t('bookings_status_confirmed') ?>
               </option>
@@ -861,6 +937,15 @@ $bookingCard = function ($booking, bool $compact = false) use (
           'show' => true,
       ],
       [
+          'key' => 'pending', 'label' => t('bookings_filter_pending'),
+          'count' => (int)($quickCounts['pending'] ?? 0),
+          'active' => ($filters['quick'] ?? '') === 'pending',
+          'url' => url('bookings/index', [
+              'week' => (string)$data['week_start'], 'view' => 'list',
+              'quick' => 'pending']),
+          'show' => true,
+      ],
+      [
           'key' => 'labs', 'label' => t('bookings_labs_filter'),
           'count' => (int)($quickCounts['labs'] ?? 0),
           'active' => ($filters['place_type'] ?? '') === 'lab',
@@ -930,8 +1015,12 @@ $bookingCard = function ($booking, bool $compact = false) use (
       $addChip(t('bookings_place_type') . ': ' . $typeLabel($filters['place_type']), ['place_type']);
   }
   if (($filters['status'] ?? '') !== '') {
-      $addChip(t('bookings_status') . ': ' . t($filters['status'] === 'cancelled'
-          ? 'bookings_status_cancelled' : 'bookings_status_confirmed'), ['status']);
+      $addChip(t('bookings_status') . ': ' . t(match ($filters['status']) {
+          'pending' => 'bookings_status_pending',
+          'rejected' => 'bookings_status_rejected',
+          'cancelled' => 'bookings_status_cancelled',
+          default => 'bookings_status_confirmed',
+      }), ['status', 'quick']);
   }
   if (!empty($filters['employee'])) {
       $addChip(t('bookings_employee') . ': ' . ($selectedEmployeeLabel !== ''
@@ -1004,6 +1093,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
         <?php if (($filters['preset'] ?? '') !== ''): ?>
           <input type="hidden" name="preset" value="<?= $h($filters['preset']) ?>">
         <?php endif; ?>
+        <?php if (($filters['quick'] ?? '') !== ''): ?>
+          <input type="hidden" name="quick" value="<?= $h($filters['quick']) ?>">
+        <?php endif; ?>
         <div class="row g-3 align-items-end">
           <div class="col-12 col-md-4 col-xl-3">
             <label class="form-label fw-bold" for="f-campus"><?= t('bookings_campus') ?></label>
@@ -1067,8 +1159,14 @@ $bookingCard = function ($booking, bool $compact = false) use (
             <label class="form-label fw-bold" for="f-status"><?= t('bookings_status') ?></label>
             <select class="form-select" id="f-status" name="status">
               <option value=""><?= t('bookings_all_statuses') ?></option>
+              <option value="pending" <?= ($filters['status'] ?? '') === 'pending' ? 'selected' : '' ?>>
+                <?= t('bookings_status_pending') ?>
+              </option>
               <option value="confirmed" <?= ($filters['status'] ?? '') === 'confirmed' ? 'selected' : '' ?>>
                 <?= t('bookings_status_confirmed') ?>
+              </option>
+              <option value="rejected" <?= ($filters['status'] ?? '') === 'rejected' ? 'selected' : '' ?>>
+                <?= t('bookings_status_rejected') ?>
               </option>
               <option value="cancelled" <?= ($filters['status'] ?? '') === 'cancelled' ? 'selected' : '' ?>>
                 <?= t('bookings_status_cancelled') ?>

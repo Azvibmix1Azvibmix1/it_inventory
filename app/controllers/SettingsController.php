@@ -60,6 +60,7 @@ class SettingsController extends Controller
             'alerts_count' => count($alerts),
             'backups'      => $backups,
             'can_mgmt_link' => $this->canManageMgmtLink(),
+            'can_booking_approval_settings' => $this->canManageMgmtLink(),
             'mgmt_link_once' => $mgmtLinkOnce,
         ]);
     }
@@ -698,6 +699,70 @@ class SettingsController extends Controller
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
 
+        redirect(url('settings/index'));
+    }
+
+    /** حفظ قواعد موافقة الحجوزات (POST + CSRF، تعديل الإعدادات) */
+    public function bookingApprovalSave()
+    {
+        $this->requireSettingsEdit();
+        if (!$this->canManageMgmtLink()) {
+            flash('settings_msg', t('bookings_msg_approval_not_allowed'),
+                'alert alert-danger');
+            redirect(url('settings/index'));
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('settings/index'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('settings/index'));
+        }
+        $types = [];
+        foreach ((array)($_POST['booking_approval_place_types'] ?? []) as $type) {
+            $type = mb_strtolower(trim((string)$type));
+            if (in_array($type, ['lab', 'classroom', 'office'], true)) {
+                $types[$type] = $type;
+            }
+        }
+        $oldSettings = $this->settingModel->all();
+        $payload = [
+            'booking_approval_enabled' => isset($_POST['booking_approval_enabled']) ? '1' : '0',
+            'booking_approval_lecturer' => isset($_POST['booking_approval_lecturer']) ? '1' : '0',
+            'booking_approval_weekend' => isset($_POST['booking_approval_weekend']) ? '1' : '0',
+            'booking_approval_evening' => isset($_POST['booking_approval_evening']) ? '1' : '0',
+            'booking_approval_evening_hour' => (string)max(0, min(23,
+                (int)($_POST['booking_approval_evening_hour'] ?? 17))),
+            'booking_approval_place_types' => implode(',', array_values($types)),
+        ];
+        if ($this->settingModel->setMany($payload)) {
+            if (class_exists('ActionLog')) {
+                $boolMap = ['1' => 'مفعّل', '0' => 'معطّل'];
+                ActionLog::recordDiff(
+                    ['module' => 'settings', 'action_type' => 'update',
+                     'item_id' => 1, 'item_name' => 'موافقة الحجوزات'],
+                    $oldSettings, $payload,
+                    [
+                        'booking_approval_enabled' => 'تفعيل موافقة الحجوزات',
+                        'booking_approval_lecturer' => 'حجوزات المحاضرين',
+                        'booking_approval_weekend' => 'حجوزات نهاية الأسبوع',
+                        'booking_approval_evening' => 'الحجوزات المسائية',
+                        'booking_approval_evening_hour' => 'بداية المساء',
+                        'booking_approval_place_types' => 'أنواع الأماكن',
+                    ],
+                    [
+                        'booking_approval_enabled' => $boolMap,
+                        'booking_approval_lecturer' => $boolMap,
+                        'booking_approval_weekend' => $boolMap,
+                        'booking_approval_evening' => $boolMap,
+                    ]
+                );
+            }
+            flash('settings_msg', t('settings_booking_approval_saved'));
+        } else {
+            flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
+        }
         redirect(url('settings/index'));
     }
 

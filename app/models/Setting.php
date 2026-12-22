@@ -94,6 +94,12 @@ class Setting
             'mgmt_link_token_hash' => '',    // SHA-256 لرمز الرابط بس، الرمز نفسه ما ينحفظ
             'qr_verification_mode' => 'whatsapp_demo', // تحقق بلاغات الباركود: whatsapp_demo/email/whatsapp_official
             'qr_allowed_email_domains' => '', // نطاقات بريد بلاغات الباركود (فواصل، فاضي = أي بريد)
+            'booking_approval_enabled' => '1', // موافقة مسؤول على حجوزات محددة
+            'booking_approval_lecturer' => '1', // حجوزات المحاضرين تحتاج موافقة
+            'booking_approval_weekend' => '1', // حجوزات الجمعة والسبت تحتاج موافقة
+            'booking_approval_evening' => '1', // الحجوزات المسائية تحتاج موافقة
+            'booking_approval_evening_hour' => '17', // بداية المساء بالساعة
+            'booking_approval_place_types' => '', // أنواع أماكن تحتاج موافقة دائماً (CSV)
             'ticket_departments'   => '[{"code":"IT","ar":"الدعم الميداني (IT)","en":"Field Support (IT)"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الكهرباء","en":"Electricity"}]',
         ];
     }
