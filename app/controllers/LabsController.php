@@ -340,7 +340,7 @@ class LabsController extends Controller
                 $newId = $this->labModel->create($data);
                 $locId = $this->labModel->syncLocation($newId, class_exists('Location') && Location::canMaintainBuildingTree());
                 $this->log('create', $newId, $data['name'],
-                    'أضاف موقع المعمل بصفحة المواقع تحت مقره' . ($locId ? " (موقع #{$locId})" : ''));
+                    'أضاف موقع المعمل في صفحة المواقع ضمن مقره' . ($locId ? " (موقع #{$locId})" : ''));
                 $this->log('create', $newId, $data['name'], 'أضاف معمل جديد (' . $data['campus'] . ')');
                 flash('labs_msg', t('msg_labs_created'));
                 redirect(url('labs/show', ['id' => $newId]));

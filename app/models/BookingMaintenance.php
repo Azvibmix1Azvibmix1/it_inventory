@@ -2174,7 +2174,7 @@ class BookingMaintenance
                 . '<p>' . $name . '</p><p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'
                 . '<ul>' . $lines . '</ul>'
                 . ($link !== '' ? "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8')
-                    . "'>عرض حجوزاتي والبدائل المتاحة</a></p>" : '')
+                    . "'>عرض الحجوزات والبدائل المتاحة</a></p>" : '')
                 . '</div>';
             try {
                 $result = send_html_email($contact['email'], $subject, $html);

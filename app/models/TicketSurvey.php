@@ -300,13 +300,13 @@ class TicketSurvey
             </a>";
         }
 
-        $emailSubject = "قيّم خدمتنا — بلاغ دعم فني #{$ticketId}";
+        $emailSubject = "تقييم الخدمة — بلاغ دعم فني #{$ticketId}";
         $body = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;color:#1e293b;'>
             <h3>مرحباً بك {$userName}،</h3>
             <p>تم إغلاق بلاغ الدعم الفني الخاص بك رقم <strong>#{$ticketId}</strong> بعنوان: <strong>" . htmlspecialchars($subjectTitle) . "</strong>.</p>
-            <p>يهمنا رأيك لتطوير الدعم الفني في جامعة جدة. اختر تقييمك بنقرة واحدة:</p>
+            <p>يُرجى تقييم الخدمة للمساهمة في تطوير الدعم الفني في جامعة جدة. اختيار التقييم بنقرة واحدة:</p>
             <div style='margin:16px 0;'>{$starsHtml}</div>
-            <p style='font-size:12px;color:#64748b;'>أو افتح رابط التقييم مباشرة: <a href='{$surveyUrl}'>{$surveyUrl}</a></p>
+            <p style='font-size:12px;color:#64748b;'>أو فتح رابط التقييم مباشرة: <a href='{$surveyUrl}'>{$surveyUrl}</a></p>
         </div>";
 
         if (function_exists('sendSystemMail')) {

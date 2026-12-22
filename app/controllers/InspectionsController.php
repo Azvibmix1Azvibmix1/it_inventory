@@ -996,7 +996,7 @@ class InspectionsController extends Controller
                 }
             }
             $this->log('finish', $tourId, $this->tourTitle($tour),
-                'أنهى جولة ميدانية — بنود تحتاج إلى متابعة: ' . $bad . '، بنود لم يتم فحصها: ' . $pending);
+                'أنهى جولة ميدانية — بنود تحتاج إلى متابعة: ' . $bad . '، بنود لم تُفحص: ' . $pending);
             flash('inspections_msg', t('inspections_finished', ['bad' => $bad, 'pending' => $pending]));
         } else {
             flash('inspections_msg', t('inspections_saved'));

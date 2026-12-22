@@ -63,12 +63,12 @@
             <ul class="dropdown-menu dropdown-menu-end text-end" aria-labelledby="userDropdown">
               <li>
                   <a class="dropdown-item" href="<?= url('users/profile') ?>">
-                      <i class="fas fa-id-card me-2 text-primary"></i> ملفي الشخصي
+                      <i class="fas fa-id-card me-2 text-primary"></i> الملف الشخصي
                   </a>
               </li>
               <li>
                   <a class="dropdown-item" href="<?= url('assets/my') ?>">
-                      <i class="fas fa-box-open me-2 text-success"></i> عهدتي
+                      <i class="fas fa-box-open me-2 text-success"></i> العهدة الشخصية
                   </a>
               </li>
               <li><hr class="dropdown-divider"></li>

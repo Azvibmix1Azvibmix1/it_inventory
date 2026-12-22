@@ -1356,7 +1356,7 @@ class UsersController extends Controller
                 require_once APPROOT . '/models/ActionLog.php';
             }
             if (class_exists('ActionLog')) {
-                $statusLabels = ['1' => 'نشط (مفعّل)', '0' => 'موقّف'];
+                $statusLabels = ['1' => 'نشط (مفعّل)', '0' => 'موقوف'];
                 ActionLog::recordDiff(
                     [
                         'module'      => 'users',

@@ -496,7 +496,7 @@ class NotificationCenter
                 $stale = max($days, (int)($t->days_stale ?? $days));
                 $out[] = [
                     'key'      => 'ticket_followup_' . $t->id,
-                    'category' => function_exists('t') ? t('tickets_followup_title') : 'بلاغات تحتاج متابعة',
+                    'category' => function_exists('t') ? t('tickets_followup_title') : 'بلاغات تحتاج إلى متابعة',
                     'level'    => $stale >= $days * 2 ? 'danger' : 'warning',
                     'icon'     => 'bi-hourglass-split',
                     'title'    => (function_exists('t')

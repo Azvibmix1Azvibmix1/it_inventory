@@ -142,8 +142,8 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   <div class="entry-qr">
     <div class="qr" data-qr-url="<?= $h($entryUrl) ?>"></div>
     <div>
-      <div class="entry-title">بعد إتمام الجولة: امسح رمز الاستجابة السريعة وأدخل النتائج في الموقع</div>
-      <div>سيُفتح لك رابط الجولة نفسها للإدخال السريع بعد تسجيل الدخول.</div>
+      <div class="entry-title">بعد إتمام الجولة: مسح رمز الاستجابة السريعة وإدخال النتائج في الموقع</div>
+      <div>سيُفتح رابط الجولة نفسها للإدخال السريع بعد تسجيل الدخول.</div>
     </div>
   </div>
 

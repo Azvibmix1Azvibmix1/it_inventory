@@ -330,7 +330,7 @@ class LicensesController extends Controller
                     'item_id'     => $licenseId,
                     'item_name'   => 'ترخيص: ' . ($lic->name ?? "#{$licenseId}"),
                     'location_id' => !empty($remAsset->location_id) ? (int)$remAsset->location_id : null,
-                    'note'        => "تم فك ربط الترخيص من الجهاز [{$aTag}] وعاد المقعد",
+                    'note'        => "أُلغي ربط الترخيص بالجهاز [{$aTag}] وعاد المقعد متاحاً",
                 ]);
             }
             flash('license_msg', t('msg_license_unlinked'));
