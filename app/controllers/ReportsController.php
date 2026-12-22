@@ -619,7 +619,7 @@ class ReportsController extends Controller
             if ($item === '') {
                 continue;
             }
-            $key = mb_strtolower($item);
+            $key = class_exists('OfficialReport') ? OfficialReport::reportTextKey($item) : mb_strtolower($item);
             if (isset($seen[$key])) {
                 continue;
             }
@@ -999,43 +999,6 @@ class ReportsController extends Controller
         return $ids;
     }
 
-    /** أسطر أعمال التذاكر لنص الخطاب/تفاصيل العمل (عربي دائماً كقوالب الخطاب) */
-    private function officialTicketWorkLines(array $snapshot): array
-    {
-        $lines = [];
-        foreach ($snapshot as $ticket) {
-            $places = [];
-            foreach ((array)($ticket['places'] ?? []) as $place) {
-                $label = OfficialReport::formatTicketPlace((array)$place);
-                if ($label !== '') {
-                    $places[] = $label;
-                }
-            }
-            $line = '- ' . (string)($ticket['subject'] ?? '');
-            if (!empty($places)) {
-                $line .= ' (' . implode('، ', $places) . ')';
-            }
-            $statusRaw = trim((string)($ticket['status'] ?? ''));
-            $canonical = class_exists('Ticket')
-                ? Ticket::normalizeStatus($statusRaw) : null;
-            if ($statusRaw !== '' && !in_array($canonical, ['Resolved', 'Closed'], true)) {
-                $statusLabels = [
-                    'Open' => 'مفتوحة', 'In Progress' => 'قيد المعالجة',
-                    'Escalated' => 'محال إلى قسم آخر',
-                ];
-                $line .= ' — الحالة: ' . ($statusLabels[$canonical] ?? $statusRaw);
-            }
-            $lineDate = !empty($ticket['closed_at'])
-                ? (string)$ticket['closed_at']
-                : substr((string)($ticket['created_at'] ?? ''), 0, 10);
-            if ($lineDate !== '') {
-                $line .= ' — ' . $lineDate;
-            }
-            $lines[] = $line;
-        }
-        return $lines;
-    }
-
     /** عنوان التقرير من حالة البلاغات وفترة الفلتر (عربي كقالب الخطاب) */
     private function officialTitleFromTickets(bool $allClosed, string $dateFrom, string $dateTo): string
     {
@@ -1134,16 +1097,16 @@ class ReportsController extends Controller
             'tickets' => $tickets,
             // موضوع الخطاب عربي دائماً كقالب الخطاب وصفحة الطباعة
             'subject' => $title,
+            'type' => 'tickets',
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
             'lab_ids' => array_values(array_unique($labIds)),
             'classroom_ids' => array_values(array_unique($classroomIds)),
             'warehouse_office_ids' => array_values(array_unique($placeIds)),
             'campuses' => $this->officialDedupeList($campuses),
-            // أسماء الأماكن (معامل وقاعات) تظهر أيضاً ضمن أسطر الأعمال
-            'work_details' => implode("\n", $this->officialTicketWorkLines(
-                OfficialReport::normalizeSelectedTickets($tickets)
-            )),
+            // تفاصيل العمل تبقى فارغة للنص المختلف الذي يكتبه المستخدم؛
+            // البلاغات والأماكن تظهر مرة واحدة في أقسامها المستقلة
+            'work_details' => '',
             'team' => $this->officialDedupeList($team),
         ];
     }
@@ -1629,6 +1592,9 @@ class ReportsController extends Controller
                 }
             }
         }
+        $selectedLabs = OfficialReport::normalizeSelectedLabs($selectedLabs);
+        $selectedClassrooms = OfficialReport::normalizeSelectedClassrooms($selectedClassrooms);
+        $selectedPlaces = OfficialReport::normalizeSelectedWarehousesOffices($selectedPlaces);
         $orgLine  = mb_substr(trim((string)($_POST['org_line'] ?? '')), 0, 190);
         if ($orgLine === '') {
             $orgLine = 'إدارة المعامل والوسائل التعليمية';
@@ -1708,14 +1674,6 @@ class ReportsController extends Controller
         $selectedTickets = OfficialReport::normalizeSelectedTickets(
             array_merge(array_values($freshTickets), $preservedTickets)
         );
-        if ($workDetails === '' && !empty($selectedTickets)) {
-            $workDetails = mb_substr(
-                implode("\n", $this->officialTicketWorkLines($selectedTickets)),
-                0,
-                1000000
-            );
-        }
-
         // عنوان/نص مولّد قديم «أعمال منجزة» ما يبقى إذا صار بين
         // البلاغات مفتوح؛ النص المخصص المختلف ما يُلمس.
         if (!empty($selectedTickets)) {
@@ -1733,31 +1691,20 @@ class ReportsController extends Controller
                 } elseif (str_starts_with($subject, 'أعمال منجزة من بلاغات ')) {
                     $subject = 'تقرير بلاغات ' . substr($subject, strlen('أعمال منجزة من بلاغات '));
                 }
-                $workDetails = str_replace(
-                    'وقد شملت الأعمال المنجزة من التذاكر ما يلي:',
-                    'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:',
-                    $workDetails
-                );
             }
         }
 
         $body = trim((string)($_POST['body'] ?? ''));
-        if (!empty($selectedTickets) && ($hasOpenTicket ?? false)) {
-            $body = str_replace(
-                'وقد شملت الأعمال المنجزة من التذاكر ما يلي:',
-                'وقد شمل التقرير البلاغات التالية بحالاتها الموضحة:',
-                $body
-            );
-        }
         if ($body === '') {
             try {
                 $body = (string)$model->templateBody($type, [
                     'subject'   => $subject,
                     'semester'  => $semester,
-                    'campuses'  => implode('، ', $campuses),
-                    'labs'      => method_exists($model, 'formatSelectedLabs') ? $model->formatSelectedLabs($selectedLabs) : '',
-                    'classrooms' => method_exists($model, 'formatSelectedClassrooms') ? $model->formatSelectedClassrooms($selectedClassrooms) : '',
-                    'warehouses_offices' => method_exists($model, 'formatSelectedWarehousesOffices') ? $model->formatSelectedWarehousesOffices($selectedPlaces) : '',
+                    // القالب لا يسرد الأماكن؛ تظهر مرة واحدة في قسمها المستقل
+                    'campuses'  => $campuses !== [] ? '1' : '',
+                    'labs'      => $selectedLabs !== [] ? '1' : '',
+                    'classrooms' => $selectedClassrooms !== [] ? '1' : '',
+                    'warehouses_offices' => $selectedPlaces !== [] ? '1' : '',
                     'date_from' => $dateFrom ?? '',
                     'date_to'   => $dateTo ?? '',
                     'org_line'  => $orgLine,
@@ -1765,21 +1712,39 @@ class ReportsController extends Controller
             } catch (Throwable $e) {
                 $body = '';
             }
-            if ($body !== '' && !empty($selectedTickets)) {
-                $allTicketsClosed = true;
-                foreach ($selectedTickets as $selectedTicket) {
-                    $closed = class_exists('Ticket')
-                        ? Ticket::isClosedStatus($selectedTicket['status'] ?? '')
-                        : in_array(trim((string)($selectedTicket['status'] ?? '')),
-                            OfficialReport::COMPLETED_TICKET_STATUSES, true);
-                    if (!$closed) { $allTicketsClosed = false; break; }
-                }
-                $body .= $allTicketsClosed
-                    ? "\n\nوقد شملت الأعمال المنجزة من التذاكر ما يلي:\n"
-                    : "\n\nوقد شمل التقرير البلاغات التالية بحالاتها الموضحة:\n";
-                $body .= implode("\n", $this->officialTicketWorkLines($selectedTickets));
-            }
         }
+
+        $combinedPlaces = [];
+        foreach (OfficialReport::combinedSelectedPlaces($selectedLabs, $selectedClassrooms, $selectedPlaces) as $campusPlaces) {
+            $combinedPlaces = array_merge($combinedPlaces, $campusPlaces);
+        }
+        [$body, $workDetails] = OfficialReport::cleanReportNarrative(
+            $body,
+            $workDetails,
+            $selectedTickets,
+            $combinedPlaces,
+            [
+                'subject' => $subject,
+                'type' => $type,
+                'has_meta' => $semester !== '' || $dateFrom !== null || $dateTo !== null,
+            ]
+        );
+
+        // شرح الصورة لا يعيد موضوع بلاغ ولا شرحاً سبق ظهوره
+        $ticketCaptionKeys = [];
+        foreach ($selectedTickets as $selectedTicket) {
+            $ticketCaptionKeys[OfficialReport::reportTextKey((string)$selectedTicket['subject'])] = true;
+        }
+        $seenCaptionKeys = [];
+        $cleanPhotoCaption = function (string $caption) use (&$seenCaptionKeys, $ticketCaptionKeys): string {
+            $caption = mb_substr(trim($caption), 0, 255);
+            $key = OfficialReport::reportTextKey($caption);
+            if ($key === '' || isset($ticketCaptionKeys[$key]) || isset($seenCaptionKeys[$key])) {
+                return '';
+            }
+            $seenCaptionKeys[$key] = true;
+            return $caption;
+        };
 
         // ---- الصور الحالية وتعديلاتها (عند التحرير) ----
         $existingPhotos = [];
@@ -1800,6 +1765,15 @@ class ReportsController extends Controller
                     $deletePhotoIds[$pid] = true;
                 }
             }
+        }
+
+        $captionEdits = is_array($_POST['caption'] ?? null) ? $_POST['caption'] : [];
+        $cleanExistingCaptions = [];
+        foreach ($existingPhotos as $pid => $p) {
+            if (isset($deletePhotoIds[$pid]) || !array_key_exists($pid, $captionEdits)) {
+                continue;
+            }
+            $cleanExistingCaptions[$pid] = $cleanPhotoCaption((string)$captionEdits[$pid]);
         }
 
         // ---- التحقق من الصور الجديدة قبل الحفظ ----
@@ -1857,7 +1831,7 @@ class ReportsController extends Controller
                 $uploads[] = [
                     'tmp'     => $tmpPath,
                     'ext'     => $mimeMap[$mime],
-                    'caption' => mb_substr(trim((string)($captions[$i] ?? '')), 0, 255),
+                    'caption' => $cleanPhotoCaption((string)($captions[$i] ?? '')),
                 ];
             }
         }
@@ -1926,7 +1900,7 @@ class ReportsController extends Controller
                 $ticketPhotoCopies[] = [
                     'src' => $sourcePath,
                     'ext' => $ticketMimeMap[$mime],
-                    'caption' => mb_substr((string)$freshTickets[$attachmentTicketId]['subject'], 0, 255),
+                    'caption' => '',
                     'source_id' => $attachmentId,
                 ];
             }
@@ -1986,7 +1960,6 @@ class ReportsController extends Controller
             }
         }
 
-        $captionEdits = is_array($_POST['caption'] ?? null) ? $_POST['caption'] : [];
         $orderEdits   = is_array($_POST['photo_order'] ?? null) ? $_POST['photo_order'] : [];
         foreach ($existingPhotos as $pid => $p) {
             if (isset($deletePhotoIds[$pid])) {
@@ -1996,7 +1969,7 @@ class ReportsController extends Controller
                 continue;
             }
             $newCaption = array_key_exists($pid, $captionEdits)
-                ? mb_substr(trim((string)$captionEdits[$pid]), 0, 255)
+                ? ($cleanExistingCaptions[$pid] ?? '')
                 : (string)$this->officialPhotoField($p, ['caption'], '');
             $newSort = array_key_exists($pid, $orderEdits)
                 ? (int)$orderEdits[$pid]

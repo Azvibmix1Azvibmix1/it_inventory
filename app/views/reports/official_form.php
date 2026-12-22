@@ -494,7 +494,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <label class="form-label small fw-bold" for="officialType"><?= t('official_type') ?></label>
         <select name="type" id="officialType" class="form-select">
           <?php foreach ($types as $typeKey => $typeLangKey): ?>
-            <option value="<?= h($typeKey) ?>" <?= ((string)$field('type', 'software') === (string)$typeKey) ? 'selected' : '' ?>>
+            <option value="<?= h($typeKey) ?>" <?= ((string)$field('type', (string)($prefill['type'] ?? 'software')) === (string)$typeKey) ? 'selected' : '' ?>>
               <?= h(t($typeLangKey)) ?>
             </option>
           <?php endforeach; ?>
@@ -865,9 +865,6 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <button type="button" id="officialTicketsPeriodBtn" class="btn btn-sm btn-outline-secondary">
           <?= t('official_tickets_period_report') ?>
         </button>
-        <button type="button" id="officialTicketsFillBtn" class="btn btn-sm btn-outline-primary">
-          <i class="bi bi-magic me-1"></i> <?= t('official_tickets_fill_work') ?>
-        </button>
       </div>
     </div>
 
@@ -1062,18 +1059,8 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <div class="official-preview-greeting">السلام عليكم ورحمة الله وبركاته</div>
         <div class="official-preview-body" id="officialPreviewBody"></div>
 
-        <section class="official-preview-section" id="officialPreviewLabsSection">
-          <h6><?= t('official_wizard_preview_labs') ?>:</h6>
-          <div id="officialPreviewLabs"></div>
-        </section>
-
-        <section class="official-preview-section" id="officialPreviewClassroomsSection">
-          <h6><?= t('official_wizard_preview_classrooms') ?>:</h6>
-          <div id="officialPreviewClassrooms"></div>
-        </section>
-
         <section class="official-preview-section" id="officialPreviewPlacesSection">
-          <h6><?= t('official_wizard_preview_places') ?>:</h6>
+          <h6><?= t('official_wizard_preview_places_all') ?>:</h6>
           <div id="officialPreviewPlaces"></div>
         </section>
 
@@ -1770,7 +1757,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   refreshClassroomsPicker();
   refreshPlacesPicker();
 
-  // ---- منتقي البلاغات: بحث + فترة + عدّاد + تعبئة تفاصيل العمل ----
+  // ---- منتقي البلاغات: بحث + فترة + عدّاد ----
   var ticketsCountLabel = <?= json_encode(t('official_tickets_selected'), JSON_UNESCAPED_UNICODE) ?>;
 
   function selectedTicketBoxes() {
@@ -1786,7 +1773,16 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
 
   function ticketWorkLine(box) {
     var line = '- ' + (box.getAttribute('data-subject') || '');
-    var places = (box.getAttribute('data-places') || '').trim();
+    var scopeNames = selectedScopePlaces().reduce(function (names, place) {
+      if (place.label) { names.push(place.label); }
+      if (place.name) { names.push(place.name); }
+      return names;
+    }, []);
+    var places = (box.getAttribute('data-places') || '').split('،').map(function (part) {
+      return part.trim();
+    }).filter(function (part) {
+      return part && !scopeNames.some(function (name) { return name && part.indexOf(name) !== -1; });
+    }).join('، ');
     var statusLabel = (box.getAttribute('data-status-label') || '').trim();
     var dateLabel = (box.getAttribute('data-date-label') || '').trim();
     if (places) { line += ' (' + places + ')'; }
@@ -1839,26 +1835,6 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     });
   }
 
-  var ticketsFillBtn = document.getElementById('officialTicketsFillBtn');
-  if (ticketsFillBtn) {
-    ticketsFillBtn.addEventListener('click', function () {
-      var work = document.getElementById('officialWorkDetails');
-      if (!work) { return; }
-      var additions = [];
-      selectedTicketBoxes().forEach(function (box) {
-        var subject = box.getAttribute('data-subject') || '';
-        if (subject && work.value.indexOf(subject) === -1) {
-          additions.push(ticketWorkLine(box));
-        }
-      });
-      if (additions.length) {
-        work.value = (work.value.trim() ? work.value.trim() + '\n' : '') + additions.join('\n');
-        saveDraft();
-      }
-      work.focus();
-    });
-  }
-
   document.querySelectorAll('.official-ticket-check').forEach(function (box) {
     box.addEventListener('change', function () {
       refreshTicketsCount();
@@ -1873,23 +1849,20 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (!template) {
       return '';
     }
+    // القالب يشير إلى النطاق والفترة فقط؛ الأماكن والبلاغات تظهر
+    // مرة واحدة في أقسامها المستقلة، فلا تُسرد داخل متن الخطاب.
     var values = {
-      '{semester}': fieldValue('officialSemester'),
-      '{campuses}': campusesValue(),
-      '{labs}': labsValue(),
-      '{classrooms}': classroomsValue(),
-      '{warehouses_offices}': placesValue(),
-      '{date_from}': fieldValue('officialDateFrom'),
-      '{date_to}': fieldValue('officialDateTo')
+      '{semester}': fieldValue('officialSemester') ? 'الفصل الدراسي الموضح أعلاه' : '[الفصل الدراسي]',
+      '{campuses}': campusesValue() ? 'المقرات المشمولة بهذا التقرير' : '[المقرات]',
+      '{labs}': selectedLabBoxes().length ? 'الأماكن المشمولة بهذا التقرير' : '[المعامل]',
+      '{classrooms}': selectedClassroomBoxes().length ? 'الأماكن المشمولة بهذا التقرير' : '[القاعات]',
+      '{warehouses_offices}': selectedPlaceBoxes().length ? 'الأماكن المشمولة بهذا التقرير' : '[المستودعات والمكاتب]',
+      '{date_from}': fieldValue('officialDateFrom') || '[تاريخ البداية]',
+      '{date_to}': fieldValue('officialDateTo') || '[تاريخ النهاية]'
     };
     Object.keys(values).forEach(function (placeholder) {
       template = template.split(placeholder).join(values[placeholder]);
     });
-    var ticketBoxes = selectedTicketBoxes();
-    if (ticketBoxes.length) {
-      template += '\n\nوقد شملت البلاغات المختارة ما يلي:\n'
-        + ticketBoxes.map(ticketWorkLine).join('\n');
-    }
     return template;
   }
 
@@ -2114,6 +2087,147 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     return true;
   }
 
+  function previewTextKey(value) {
+    return String(value || '')
+      .replace(/[٠-٩]/g, function (digit) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(digit); })
+      .replace(/[ً-ٰٟـ]/g, '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  function selectedScopePlaces() {
+    var items = [];
+    var seen = {};
+    function add(item) {
+      var building = (item.building || '').trim();
+      var core = item.name || '';
+      if (building && core.indexOf(building) === 0) {
+        core = core.slice(building.length).replace(/^\s*[-–—:]\s*/, '');
+      }
+      core = core.replace(/^مبنى\s+[^-–—:]+\s*[-–—:]\s*/, '')
+        .replace(/^(?:معمل|قاعة|مكتب|مستودع)\s*(?:رقم\s*)?/, '');
+      var family = (item.type === 'lab' || item.type === 'classroom') ? 'learning' : item.type;
+      var key = previewTextKey(item.campus) + '|' + family + '|' + previewTextKey(building) + '|' + previewTextKey(core);
+      if (seen[key]) {
+        var existing = items[seen[key] - 1];
+        if (!existing.meta && item.meta) { existing.meta = item.meta; }
+        else if (item.meta && existing.meta.indexOf(item.meta) === -1) { existing.meta += '، ' + item.meta; }
+        return;
+      }
+      seen[key] = items.length + 1;
+      items.push(item);
+    }
+    selectedLabBoxes().forEach(function (box) {
+      var devices = parseInt(box.getAttribute('data-devices') || '0', 10) || 0;
+      add({
+        campus: (box.getAttribute('data-campus') || '').trim(),
+        building: '',
+        name: box.getAttribute('data-name') || '',
+        label: box.getAttribute('data-name') || '',
+        meta: devices > 0 ? wizardLabels.labDevices.replace('{count}', devices) : '',
+        type: 'lab'
+      });
+    });
+    selectedClassroomBoxes().forEach(function (box) {
+      var capacity = parseInt(box.getAttribute('data-capacity') || '0', 10) || 0;
+      add({
+        campus: (box.getAttribute('data-campus') || '').trim(),
+        building: (box.getAttribute('data-building') || '').trim(),
+        name: box.getAttribute('data-name') || '',
+        label: classroomLabel(box),
+        meta: capacity > 0 ? wizardLabels.classroomCapacity.replace('{count}', capacity) : '',
+        type: 'classroom'
+      });
+    });
+    selectedPlaceBoxes().forEach(function (box) {
+      add({
+        campus: (box.getAttribute('data-campus') || '').trim(),
+        building: (box.getAttribute('data-building') || '').trim(),
+        name: box.getAttribute('data-name') || '',
+        label: placeLabel(box),
+        meta: '',
+        type: box.getAttribute('data-place-type') || ''
+      });
+    });
+    return items;
+  }
+
+  function cleanPreviewText(text, seenParagraphs) {
+    seenParagraphs = seenParagraphs || {};
+    var ticketSubjects = selectedTicketBoxes().map(function (box) {
+      return (box.getAttribute('data-subject') || '').trim();
+    }).filter(Boolean);
+    var placeNames = selectedScopePlaces().reduce(function (names, place) {
+      if (place.label) { names.push(place.label); }
+      if (place.name) { names.push(place.name); }
+      return names;
+    }, []);
+    var subject = fieldValue('officialSubject');
+    var isTicketReport = ticketSubjects.length > 0 && /^(?:تقرير\s+بلاغات|أعمال\s+منجزة\s+من\s+(?:التذاكر|بلاغات))/.test(subject);
+    var seenLines = {};
+    var out = [];
+    String(text || '').trim().split(/\n\s*\n/).forEach(function (paragraph) {
+      var kept = [];
+      paragraph.split('\n').forEach(function (rawLine) {
+        var line = rawLine.trim();
+        if (!line) { return; }
+        if (/^(?:وقد\s+)?(?:شملت|شمل)\s+(?:البلاغات(?:\s+المختارة)?|الأعمال\s+المنجزة\s+من\s+التذاكر|التقرير\s+البلاغات\s+التالية(?:\s+بحالاتها\s+الموضحة)?)\s*(?:ما\s+يلي)?[:：]?$/.test(line)
+          || /^(?:البلاغات\s+المشمولة\s+بالتقرير|أعمال\s+منجزة\s+من\s+التذاكر|المعامل\s+المشمولة|القاعات\s+المشمولة|المستودعات\s+والمكاتب\s+المشمولة|الأماكن\s+المشمولة|تفاصيل\s+العمل)[:：]?$/.test(line)) {
+          return;
+        }
+        var bare = line.replace(/^[-•*]\s*/, '');
+        var isTicketLine = ticketSubjects.some(function (ticketSubject) {
+          if (bare === ticketSubject) { return true; }
+          if (bare.indexOf(ticketSubject) !== 0) { return false; }
+          var rest = bare.slice(ticketSubject.length).trim();
+          return rest === '' || /^(?:\(|—|–|-|:|\||الحالة\b|تاريخ\b)/.test(rest);
+        });
+        if (isTicketLine) { return; }
+        var placeHits = placeNames.filter(function (name) { return name && line.indexOf(name) !== -1; }).length;
+        if (placeHits >= 2 && (line.indexOf('،') !== -1 || line.indexOf('؛') !== -1)
+          && !/^(?:نفيد|نرفع|وقد|شاكرين)/.test(line) && line.indexOf('.') === -1) {
+          return;
+        }
+        if (subject && previewTextKey(line) === previewTextKey(subject)) { return; }
+        var lineKey = previewTextKey(line);
+        if (lineKey && seenLines[lineKey]) { return; }
+        seenLines[lineKey] = true;
+        kept.push(line);
+      });
+      if (!kept.length) { return; }
+      var cleanParagraph = kept.join('\n');
+      if (isTicketReport) {
+        cleanParagraph = cleanParagraph.split(/(?<=[.؟!])\s+/).map(function (sentence) {
+          sentence = sentence.trim()
+            .replace(/\s*(?:وقد\s+)?(?:شملت|شمل)\s+(?:البلاغات(?:\s+المختارة)?|الأعمال\s+المنجزة\s+من\s+التذاكر|التقرير\s+البلاغات\s+التالية(?:\s+بحالاتها\s+الموضحة)?)\s*(?:ما\s+يلي)?[:：]?\s*$/, '');
+          if (/^نفيد\s+سعادتكم/.test(sentence)
+            && /(?:تنزيل\s+وتثبيت\s+البرامج|تطوير\s+أنظمة\s+أجهزة|تطوير\s+قطع\s+أجهزة)/.test(sentence)) {
+            return 'نرفع إلى سعادتكم تقرير البلاغات المشمولة بهذا التقرير، وذلك خلال الفترة الموضحة أعلاه.';
+          }
+          if (/^وقد\s+شمل\s+العمل\s+(?:حصر\s+البرامج|تحديث\s+أنظمة\s+التشغيل|ترقية\s+واستبدال\s+القطع)/.test(sentence)) {
+            return 'وتوضح قائمة البلاغات حالة كل بلاغ والمكان المرتبط به والمسؤول عنه، بما يتيح متابعة ما تم إنجازه وما لا يزال قيد المعالجة.';
+          }
+          if (/^ومرفق\s+لكم\s+صور\s+توثيقية\s+من\s+المعامل\s+بعد\s+الانتهاء\s+من\s+أعمال\s+(?:تنزيل\s+البرامج|تطوير\s+الأنظمة|تطوير\s+القطع)/.test(sentence)) {
+            return 'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.';
+          }
+          return sentence;
+        }).filter(Boolean).join(' ');
+      }
+      if (selectedScopePlaces().length) {
+        cleanParagraph = cleanParagraph
+          .replace(/(على\s+أجهزة\s+|في\s+|أجهزة\s+)?(?:معامل|قاعات|مستودعات\s+ومكاتب)\s+.+?\s+بمقرات\s+.+?(?=،\s*(?:وذلك|في\s+الفترة)|\.|$)/u, '$1الأماكن المشمولة بهذا التقرير')
+          .replace(/بمقرات\s+.+?(?=،\s*(?:وذلك|في\s+الفترة)|\.|$)/u, 'بالمقرات المشمولة بهذا التقرير');
+      }
+      var paragraphKey = previewTextKey(cleanParagraph);
+      if (paragraphKey && seenParagraphs[paragraphKey]) { return; }
+      seenParagraphs[paragraphKey] = true;
+      out.push(cleanParagraph);
+    });
+    return { text: out.join('\n\n'), seenParagraphs: seenParagraphs };
+  }
+
   function renderPreview() {
     var org = fieldValue('officialOrgLine') || 'إدارة المعامل والوسائل التعليمية';
     var orgEl = document.getElementById('officialPreviewOrg');
@@ -2131,7 +2245,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (fieldValue('officialDateFrom') || fieldValue('officialDateTo')) {
       metaParts.push(wizardLabels.period + ': ' + [fieldValue('officialDateFrom'), fieldValue('officialDateTo')].filter(Boolean).join(' — '));
     }
-    if (campusesValue()) {
+    if (campusesValue() && selectedScopePlaces().length === 0) {
       metaParts.push(wizardLabels.campuses + ': ' + campusesValue());
     }
     var metaEl = document.getElementById('officialPreviewMeta');
@@ -2155,76 +2269,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       });
     }
 
-    var bodyText = bodyInput && bodyInput.value.trim() !== '' ? bodyInput.value : buildFromTemplate();
-    fillParagraphs(document.getElementById('officialPreviewBody'), bodyText || wizardLabels.empty);
-
-    var labsSection = document.getElementById('officialPreviewLabsSection');
-    var labsBox = document.getElementById('officialPreviewLabs');
-    if (labsBox) {
-      labsBox.innerHTML = '';
-      var groups = [];
-      var byCampus = {};
-      selectedLabBoxes().forEach(function (box) {
-        var campus = (box.getAttribute('data-campus') || '').trim();
-        if (!byCampus[campus]) {
-          byCampus[campus] = [];
-          groups.push(campus);
-        }
-        byCampus[campus].push(box);
-      });
-      groups.forEach(function (campus) {
-        if (campus) {
-          var campusTitle = document.createElement('div');
-          campusTitle.className = 'official-preview-campus';
-          campusTitle.textContent = campus + ':';
-          labsBox.appendChild(campusTitle);
-        }
-        var list = document.createElement('ul');
-        byCampus[campus].forEach(function (box) {
-          var item = document.createElement('li');
-          var devices = parseInt(box.getAttribute('data-devices') || '0', 10) || 0;
-          item.textContent = (box.getAttribute('data-name') || '') +
-            (devices > 0 ? ' (' + wizardLabels.labDevices.replace('{count}', devices) + ')' : '');
-          list.appendChild(item);
-        });
-        labsBox.appendChild(list);
-      });
-      if (labsSection) { labsSection.hidden = groups.length === 0; }
-    }
-
-    var classroomsSection = document.getElementById('officialPreviewClassroomsSection');
-    var classroomsBox = document.getElementById('officialPreviewClassrooms');
-    if (classroomsBox) {
-      classroomsBox.innerHTML = '';
-      var roomGroups = [];
-      var roomsByCampus = {};
-      selectedClassroomBoxes().forEach(function (box) {
-        var campus = (box.getAttribute('data-campus') || '').trim();
-        if (!roomsByCampus[campus]) {
-          roomsByCampus[campus] = [];
-          roomGroups.push(campus);
-        }
-        roomsByCampus[campus].push(box);
-      });
-      roomGroups.forEach(function (campus) {
-        if (campus) {
-          var campusTitle = document.createElement('div');
-          campusTitle.className = 'official-preview-campus';
-          campusTitle.textContent = campus + ':';
-          classroomsBox.appendChild(campusTitle);
-        }
-        var list = document.createElement('ul');
-        roomsByCampus[campus].forEach(function (box) {
-          var item = document.createElement('li');
-          var capacity = parseInt(box.getAttribute('data-capacity') || '0', 10) || 0;
-          item.textContent = classroomLabel(box) +
-            (capacity > 0 ? ' (' + wizardLabels.classroomCapacity.replace('{count}', capacity) + ')' : '');
-          list.appendChild(item);
-        });
-        classroomsBox.appendChild(list);
-      });
-      if (classroomsSection) { classroomsSection.hidden = roomGroups.length === 0; }
-    }
+    var rawBodyText = bodyInput && bodyInput.value.trim() !== '' ? bodyInput.value : buildFromTemplate();
+    var cleanedBody = cleanPreviewText(rawBodyText, {});
+    fillParagraphs(document.getElementById('officialPreviewBody'), cleanedBody.text || wizardLabels.empty);
 
     var placesSection = document.getElementById('officialPreviewPlacesSection');
     var placesBox = document.getElementById('officialPreviewPlaces');
@@ -2232,13 +2279,12 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       placesBox.innerHTML = '';
       var placeGroups = [];
       var placesByCampusJs = {};
-      selectedPlaceBoxes().forEach(function (box) {
-        var campus = (box.getAttribute('data-campus') || '').trim();
-        if (!placesByCampusJs[campus]) {
-          placesByCampusJs[campus] = [];
-          placeGroups.push(campus);
+      selectedScopePlaces().forEach(function (place) {
+        if (!placesByCampusJs[place.campus]) {
+          placesByCampusJs[place.campus] = [];
+          placeGroups.push(place.campus);
         }
-        placesByCampusJs[campus].push(box);
+        placesByCampusJs[place.campus].push(place);
       });
       placeGroups.forEach(function (campus) {
         if (campus) {
@@ -2248,9 +2294,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
           placesBox.appendChild(campusTitle);
         }
         var list = document.createElement('ul');
-        placesByCampusJs[campus].forEach(function (box) {
+        placesByCampusJs[campus].forEach(function (place) {
           var item = document.createElement('li');
-          item.textContent = placeLabel(box);
+          item.textContent = place.label + (place.meta ? ' (' + place.meta + ')' : '');
           list.appendChild(item);
         });
         placesBox.appendChild(list);
@@ -2258,7 +2304,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       if (placesSection) { placesSection.hidden = placeGroups.length === 0; }
     }
 
-    var workDetails = fieldValue('officialWorkDetails');
+    var workDetails = cleanPreviewText(fieldValue('officialWorkDetails'), cleanedBody.seenParagraphs).text;
     var workSection = document.getElementById('officialPreviewWorkSection');
     if (workSection) { workSection.hidden = workDetails === ''; }
     fillParagraphs(document.getElementById('officialPreviewWorkDetails'), workDetails);
@@ -2277,14 +2323,19 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (ticketsSection) { ticketsSection.hidden = previewTicketBoxes.length === 0; }
 
     var teamNames = [];
+    var seenTeamNames = {};
+    function addTeamName(name) {
+      name = (name || '').trim();
+      var key = previewTextKey(name);
+      if (name && key && !seenTeamNames[key]) {
+        seenTeamNames[key] = true;
+        teamNames.push(name);
+      }
+    }
     document.querySelectorAll('.team-user-check:checked').forEach(function (box) {
-      var name = (box.getAttribute('data-name') || '').trim();
-      if (name && teamNames.indexOf(name) === -1) { teamNames.push(name); }
+      addTeamName(box.getAttribute('data-name'));
     });
-    fieldValue('officialTeamExtra').split('\n').forEach(function (name) {
-      name = name.trim();
-      if (name && teamNames.indexOf(name) === -1) { teamNames.push(name); }
-    });
+    fieldValue('officialTeamExtra').split('\n').forEach(addTeamName);
     var teamSection = document.getElementById('officialPreviewTeamSection');
     var teamListEl = document.getElementById('officialPreviewTeam');
     if (teamListEl) {
@@ -2326,6 +2377,24 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         });
       });
     }
+    var ticketCaptionKeys = {};
+    selectedTicketBoxes().forEach(function (box) {
+      ticketCaptionKeys[previewTextKey(box.getAttribute('data-subject'))] = true;
+    });
+    var seenPhotoCaptions = {};
+    var seenPhotoSources = {};
+    previewPhotos = previewPhotos.filter(function (photo) {
+      if (photo.src && seenPhotoSources[photo.src]) { return false; }
+      if (photo.src) { seenPhotoSources[photo.src] = true; }
+      var captionKey = previewTextKey(photo.caption);
+      if (!captionKey || ticketCaptionKeys[captionKey] || seenPhotoCaptions[captionKey]) {
+        photo.caption = '';
+      } else {
+        seenPhotoCaptions[captionKey] = true;
+      }
+      return true;
+    });
+
     var photosBox = document.getElementById('officialPreviewPhotos');
     var noPhotos = document.getElementById('officialPreviewNoPhotos');
     if (photosBox) {
