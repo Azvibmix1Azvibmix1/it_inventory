@@ -217,10 +217,12 @@ class BookingsController extends Controller
             ],
         ];
         $changes = [];
-        foreach ($fields as [$label, $format]) {
+        foreach ($fields as $key => [$label, $format]) {
             $afterText = $format($after);
             if ($before === null) {
-                $changes[] = ['label' => $label, 'text' => $afterText];
+                $changes[] = [
+                    'key' => $key, 'label' => $label, 'text' => $afterText,
+                ];
                 continue;
             }
             $beforeText = $format($before);
@@ -228,6 +230,7 @@ class BookingsController extends Controller
                 continue;
             }
             $changes[] = [
+                'key' => $key,
                 'label' => $label,
                 'text' => t('bookings_history_change', [
                     'before' => $beforeText,

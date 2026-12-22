@@ -29,13 +29,14 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
       </div>
       <div class="booking-print-item__title"><?= $h($booking->title) ?></div>
       <div class="booking-print-item__meta">
-        <?= $h($typeLabel($booking->place_type) . ' · ' . $booking->place_name) ?>
+        <bdi class="booking-place-bidi"><?= $h($typeLabel($booking->place_type)) ?></bdi>
+        · <bdi class="booking-place-bidi"><?= $h($booking->place_name) ?></bdi>
         <?php if (trim((string)($booking->building ?? '')) !== ''
             && stripos((string)$booking->place_name, (string)$booking->building) === false): ?>
-          · <?= $h($booking->building) ?>
+          · <bdi class="booking-place-bidi"><?= $h($booking->building) ?></bdi>
         <?php endif; ?>
         <?php if (trim((string)($booking->campus ?? '')) !== ''): ?>
-          · <?= $h($booking->campus) ?>
+          · <bdi class="booking-place-bidi"><?= $h($booking->campus) ?></bdi>
         <?php endif; ?>
       </div>
       <div class="booking-print-item__meta">
@@ -79,7 +80,8 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
         · <?= $h(t('bookings_print_count', ['count' => (int)($data['count'] ?? 0)])) ?>
       </div>
       <div class="small text-muted mt-1">
-        <?= t('bookings_print_filters') ?>: <?= $h($data['filters_summary'] ?? '') ?>
+        <?= t('bookings_print_filters') ?>:
+        <bdi class="booking-place-bidi"><?= $h($data['filters_summary'] ?? '') ?></bdi>
       </div>
       <div class="small text-muted">
         <?= t('bookings_analytics_generated_by') ?>: <?= $h($data['generated_by'] ?? '') ?>

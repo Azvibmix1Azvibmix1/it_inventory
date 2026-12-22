@@ -5569,11 +5569,38 @@ body.print-landscape {
   .booking-analytics-hours { height: 120px; }
 }
 
+/* أسماء الأماكن مثل «مبنى 10 - معمل 101» تُعرض بترتيب مقاطعها
+   المحفوظ نفسه، مع بقاء المحاذاة عند جهة بدء الواجهة. العزل
+   يمنع الأرقام والشرطات من إعادة ترتيب الاسم داخل النص العربي. */
+.booking-place-bidi {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+[dir="rtl"] .booking-place-bidi { text-align: right; }
+.booking-place-bidi-select,
+.booking-place-bidi-select option,
+.booking-place-bidi-select optgroup {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+[dir="rtl"] .booking-place-bidi-select,
+[dir="rtl"] .booking-place-bidi-select option,
+[dir="rtl"] .booking-place-bidi-select optgroup { text-align: right; }
+
 /* منتقي مكان قابل للبحث فوق قائمة الاختيار الأصلية */
 .booking-place-picker { position: relative; }
 .cardx.booking-filters { overflow: visible !important; }
 .booking-place-picker__select { display: none !important; }
 .booking-place-picker__input { padding-inline-end: 4.6rem; }
+/* حقل البحث نفسه LTR لترتيب المقاطع، لكن أزراره عند نهاية
+   الواجهة العربية (اليسار)، فتُحجز المساحة من الجهة نفسها. */
+[dir="rtl"] .booking-place-picker__input {
+  padding-left: 4.6rem;
+  padding-right: .75rem;
+}
+[dir="rtl"] .booking-place-picker__input.form-control-lg { padding-right: 1rem; }
 .booking-place-picker__clear,
 .booking-place-picker__toggle {
   position: absolute; top: 50%; transform: translateY(-50%);
