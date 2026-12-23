@@ -5876,3 +5876,15 @@ body.print-landscape {
   .booking-form-actions { flex-wrap:wrap; }
   .booking-form-actions .btn { flex:1 1 100%; }
 }
+
+/* مهام اليوم */
+.my-day-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#E2E8F0)}
+.my-day-row:last-child{border-bottom:0}
+.my-day-row-main{min-width:0}
+.my-day-row-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+.my-day-empty{border:1px solid var(--border,#E2E8F0)}
+@media (max-width:767.98px){
+  .my-day-row{align-items:flex-start;flex-direction:column}
+  .my-day-row-badges{justify-content:flex-start}
+  .my-day-summary .h2{font-size:1.5rem}
+}

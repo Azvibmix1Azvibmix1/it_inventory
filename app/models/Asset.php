@@ -568,8 +568,15 @@ class Asset
 
   public static function countAll()
   {
+    // عدّاد القائمة الجانبية بنفس نطاق صفحة الأصول، لا إجمالي النظام
+    $params = [];
+    $scopeSql = function_exists('rbacAssetScopeSql')
+      ? rbacAssetScopeSql('assets', $params, 'ast_count') : '';
     $db = new Database();
-    $db->query('SELECT COUNT(*) AS cnt FROM assets');
+    $db->query('SELECT COUNT(*) AS cnt FROM assets WHERE 1=1 ' . $scopeSql);
+    foreach ($params as $k => $v) {
+      $db->bind($k, $v);
+    }
     $row = $db->single();
     return (int)($row->cnt ?? 0);
   }
