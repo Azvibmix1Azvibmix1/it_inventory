@@ -657,10 +657,6 @@ class DashboardController extends Controller
    */
   private function todayBookings(): ?array
   {
-    if (!$this->can('labs.view') && !$this->can('classrooms.view')
-        && !$this->can('warehouses_offices.view')) {
-      return null;
-    }
     $model = $this->loadModel('Booking');
     if (!$model || !method_exists($model, 'listBookings')) {
       return null;
@@ -716,13 +712,26 @@ class DashboardController extends Controller
     $out = [];
     $lecturer = function_exists('isLecturer') && isLecturer();
     $uid = (int)($_SESSION['user_id'] ?? 0);
+    $canViewAny = $this->can('labs.view') || $this->can('classrooms.view')
+      || $this->can('warehouses_offices.view');
     foreach ((array)$rows as $booking) {
-      // المحاضر يشوف حجوزاته اليوم بس
-      if ($lecturer && (int)($booking->created_by ?? 0) !== $uid
-          && (int)($booking->booked_by_user_id ?? 0) !== $uid) {
+      $type = (string)($booking->place_type ?? '');
+      $isMine = $uid > 0
+        && ((int)($booking->created_by ?? 0) === $uid
+            || (int)($booking->booked_by_user_id ?? 0) === $uid);
+      // طلب مكتب قديم لصاحبه يظهر اليوم مثل قائمة الطلبات، حتى
+      // لو ما عنده عرض مكاتب أو عرض أي نوع أصلاً
+      if ($type === 'office' && $isMine) {
+        $out[] = $booking;
         continue;
       }
-      $type = (string)($booking->place_type ?? '');
+      if (!$canViewAny) {
+        continue;
+      }
+      // المحاضر يشوف حجوزاته اليوم بس
+      if ($lecturer && !$isMine) {
+        continue;
+      }
       if ($this->section === 'classrooms' && $type !== 'classroom') {
         continue;
       }
@@ -736,6 +745,9 @@ class DashboardController extends Controller
         continue;
       }
       $out[] = $booking;
+    }
+    if (!$canViewAny && $out === []) {
+      return null;
     }
     return array_slice($out, 0, 5);
   }

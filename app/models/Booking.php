@@ -321,6 +321,33 @@ class Booking
         }
     }
 
+    /**
+     * هل لهذا المستخدم طلب مكتب قديم (منشئاً أو محجوزاً له)؟
+     * بوابة دخول صفحة الطلبات لصاحبه حتى لو ما عنده عرض
+     * معامل/قاعات/مكاتب أصلاً (دور موظف مثلاً حُجز له مكتب
+     * قبل إزالة المكاتب)، فلا تصل تنبيهاته وتذكيراته لفراغ.
+     */
+    public function hasLegacyOfficeBookingForUser(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        try {
+            $this->db->query("SELECT id FROM bookings
+                              WHERE place_type = 'office'
+                                AND (created_by = :uid
+                                     OR booked_by_user_id = :uid)
+                              LIMIT 1");
+            $this->db->bind(':uid', $userId);
+            $row = $this->db->single();
+            return $row !== null && $row !== false;
+        } catch (Throwable $e) {
+            error_log('[Booking::hasLegacyOfficeBookingForUser] '
+                . $e->getMessage());
+            return false;
+        }
+    }
+
     /** تطبيع معرّف مستثنى واحد أو مجموعة معرّفات مستثناة من فحص التعارض. */
     private static function normalizeExcludeIds($excludeId): array
     {

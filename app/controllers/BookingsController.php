@@ -31,14 +31,18 @@ class BookingsController extends Controller
         if (function_exists('requireLogin')) {
             requireLogin();
         }
-        // عرض المكاتب وحده يكفي لدخول مباشر لرؤية/إلغاء حجز مكتب قديم،
-        // لكنه لا يفتح أي إنشاء أو منتقي مكاتب
+        $this->bookingModel = new Booking();
+        // عرض المكاتب وحده يكفي لدخول مباشر لرؤية/إلغاء طلب مكتب
+        // قديم، وصاحب طلب مكتب قديم يدخل لطلبه حتى لو ما عنده
+        // عرض أي نوع أصلاً؛ والدخول لا يفتح إنشاءً ولا منتقي مكاتب،
+        // والقائمة نفسها لا تعرض له إلا طلبه (bookingVisible)
         if (!$this->canViewType('lab') && !$this->canViewType('classroom')
-            && !$this->canViewType('office')) {
+            && !$this->canViewType('office')
+            && !$this->bookingModel->hasLegacyOfficeBookingForUser(
+                $this->currentUserId())) {
             flash('access_denied', t('bookings_no_permission'), 'alert alert-danger');
             redirect(url('dashboard/index'));
         }
-        $this->bookingModel = new Booking();
         $this->roomModel = new Classroom();
         $this->labModel = new Lab();
     }
@@ -2688,6 +2692,13 @@ class BookingsController extends Controller
      */
     private function canCopyBooking($booking): bool
     {
+        // طلب مكتب قديم يُنسخ إلى نموذج معمل/قاعة جديد بلا مكان
+        // مختار، مثل تعديله ونقله عبر الأنواع؛ فلا يختفي النسخ
+        // عنه وحده بين الأسطح
+        if ((string)$booking->place_type === 'office') {
+            return $this->canCreateType('lab')
+                || $this->canCreateType('classroom');
+        }
         return $this->canCreateType((string)$booking->place_type)
             && $this->visiblePlace((string)$booking->place_type,
                 (int)$booking->place_id) !== null;
@@ -2821,7 +2832,9 @@ class BookingsController extends Controller
         // بمعرّف فارغ حتى لا تُعامل كتعديل للحجز الأصلي.
         $_SESSION['booking_old_input'] = [
             'id' => '',
-            'place' => (string)$booking->place_type . ':' . (int)$booking->place_id,
+            // مكتب قديم: لا مكان مختاراً، يختار معملاً أو قاعة
+            'place' => (string)$booking->place_type === 'office'
+                ? '' : (string)$booking->place_type . ':' . (int)$booking->place_id,
             'title' => mb_substr(trim((string)$booking->title), 0, 190),
             'purpose' => $entitled
                 ? mb_substr(trim((string)($booking->purpose ?? '')), 0, 255) : '',
@@ -2843,7 +2856,9 @@ class BookingsController extends Controller
             'edit_scope' => 'single',
             'cancel_scope' => 'single',
         ];
-        flash('bookings_msg', t('bookings_copy_hint', ['date' => $suggestedDate]),
+        flash('bookings_msg', t((string)$booking->place_type === 'office'
+                ? 'bookings_copy_office_hint' : 'bookings_copy_hint',
+                ['date' => $suggestedDate]),
             'alert alert-info');
         redirect(url('bookings/index', ['week' => $suggestedDate])
             . '#booking-form-card');
@@ -4537,7 +4552,9 @@ class BookingsController extends Controller
         if (!$this->canCreateType((string)$entry->place_type)
             || $this->visiblePlace((string)$entry->place_type,
                 (int)$entry->place_id) === null) {
-            flash('bookings_msg', t('bookings_waitlist_scope_denied'),
+            flash('bookings_msg', t((string)$entry->place_type === 'office'
+                ? 'bookings_waitlist_office_legacy_note'
+                : 'bookings_waitlist_scope_denied'),
                 'alert alert-danger');
             redirect(url('bookings/index', ['mine' => 1]) . '#booking-waitlist');
             return;
