@@ -1882,8 +1882,13 @@ class BookingsController extends Controller
     /** قائمة الموظفين والمستفيدين لاختيار «محجوز لـ» */
     private function bookedForOptions(): array
     {
-        // المحاضر ما يشوف قوائم الموظفين/المستفيدين: الحجز لنفسه
-        if ($this->isLecturer()) {
+        // المحاضر ما يشوف قوائم الموظفين/المستفيدين: الحجز لنفسه.
+        // ومن لا يقدر ينشئ طلب معمل أو قاعة أصلاً (صاحب طلب مكتب
+        // قديم دخل لطلبه وحده مثلاً) ما تظهر له قائمة أسماء
+        // الموظفين كلهم في نموذج تعديل لن يُحفظ بلا صلاحية إنشاء
+        if ($this->isLecturer()
+            || (!$this->canCreateType('lab')
+                && !$this->canCreateType('classroom'))) {
             return ['users' => [], 'beneficiaries' => []];
         }
         $users = [];
