@@ -57,6 +57,22 @@ $statusLabel = static function (string $status): string {
   .updates h3{margin:0 0 6px;font-size:13px;color:#4f46e5}
   .update{font-size:14px;line-height:1.7;padding:4px 0;border-top:1px dashed #e3e7f2;overflow-wrap:anywhere}
   .update:first-of-type{border-top:0}
+  .rating-box{margin-top:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px}
+  .rating-stars{display:flex;gap:6px;direction:ltr;justify-content:flex-end}
+  .rating-stars label{margin:0}
+  .rating-stars input{position:absolute;opacity:0;pointer-events:none}
+  .rating-stars span{display:grid;place-items:center;width:44px;height:44px;border:1.5px solid #d6d3d1;border-radius:12px;background:#fff;color:#a8a29e;font-size:22px;cursor:pointer}
+  .rating-stars label:has(input:checked) span,.rating-stars label:has(~ label input:checked) span{background:#fef9c3;border-color:#eab308;color:#ca8a04}
+  .rating-stars input:focus-visible+span{outline:3px solid #818cf8;outline-offset:2px}
+  .rating-result{margin-top:8px;color:#92400e;font-weight:bold}
+  @media (prefers-color-scheme:dark){
+    body{background:#0b1220;color:#f2f4f7}.card{background:#111827;border-color:#334155;box-shadow:none}
+    .muted,.small{color:#cbd5e1}input[type=email],input[type=text],input[type=tel],textarea{background:#0f172a;color:#f8fafc;border-color:#475569}
+    .problems span{background:#0f172a;border-color:#475569;color:#f2f4f7}.problems input:checked+span{background:#312e81;color:#e0e7ff}
+    .ticket{border-color:#334155}.updates{background:#0f172a;border-color:#334155}.update{border-color:#334155}
+    .rating-box{background:#292006;border-color:#854d0e}.rating-stars span{background:#111827;border-color:#57534e}
+    .rating-result{color:#fde68a}.logout{color:#cbd5e1}
+  }
 </style>
 </head>
 <body>
@@ -194,6 +210,34 @@ $statusLabel = static function (string $status): string {
                 · <?= htmlspecialchars($statusLabel((string)$mt->status), ENT_QUOTES, 'UTF-8') ?>
                 · <?= htmlspecialchars(substr((string)$mt->created_at, 0, 10), ENT_QUOTES, 'UTF-8') ?>
               </div>
+
+              <?php if (!empty($mt->can_rate)): ?>
+                <form class="rating-box" method="POST" action="<?= url('qr/rate') ?>">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>">
+                  <input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
+                  <input type="hidden" name="ticket_id" value="<?= (int)$mt->id ?>">
+                  <strong><?= htmlspecialchars(t('surveys_ticket_title'), ENT_QUOTES, 'UTF-8') ?></strong>
+                  <p class="small"><?= htmlspecialchars(t('surveys_ticket_prompt'), ENT_QUOTES, 'UTF-8') ?></p>
+                  <div class="rating-stars" role="radiogroup" aria-label="<?= htmlspecialchars(t('surveys_rate_question'), ENT_QUOTES, 'UTF-8') ?>">
+                    <?php for ($star = 1; $star <= 5; $star++): ?>
+                      <label>
+                        <input type="radio" name="rating" value="<?= $star ?>" required>
+                        <span aria-hidden="true">★</span>
+                        <span class="small" style="position:absolute;opacity:0"><?= htmlspecialchars(t('surveys_stars', ['count' => $star]), ENT_QUOTES, 'UTF-8') ?></span>
+                      </label>
+                    <?php endfor; ?>
+                  </div>
+                  <label for="qrRatingComment<?= (int)$mt->id ?>"><?= htmlspecialchars(t('surveys_rate_notes_label'), ENT_QUOTES, 'UTF-8') ?></label>
+                  <textarea id="qrRatingComment<?= (int)$mt->id ?>" name="comment" rows="2" maxlength="2000"
+                            placeholder="<?= htmlspecialchars(t('surveys_rate_notes_placeholder'), ENT_QUOTES, 'UTF-8') ?>"></textarea>
+                  <button class="btn" type="submit"><?= htmlspecialchars(t('surveys_rate_submit'), ENT_QUOTES, 'UTF-8') ?></button>
+                </form>
+              <?php elseif (!empty($mt->rating) && $mt->rating->rating !== null): ?>
+                <div class="rating-result">
+                  <?= htmlspecialchars(t('surveys_ticket_result', ['rating' => (int)$mt->rating->rating]), ENT_QUOTES, 'UTF-8') ?>
+                </div>
+              <?php endif; ?>
               <?php if (!empty($mt->visible_updates)): ?>
                 <div class="updates">
                   <h3><?= htmlspecialchars(t('qr_ticket_updates'), ENT_QUOTES, 'UTF-8') ?></h3>

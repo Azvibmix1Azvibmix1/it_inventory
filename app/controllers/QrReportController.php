@@ -12,6 +12,9 @@ if (!class_exists('Beneficiary') && defined('APPROOT') && is_file(APPROOT . '/mo
 if (!class_exists('Ticket') && defined('APPROOT') && is_file(APPROOT . '/models/Ticket.php')) {
     require_once APPROOT . '/models/Ticket.php';
 }
+if (!class_exists('TicketSurvey') && defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
+    require_once APPROOT . '/models/TicketSurvey.php';
+}
 
 /**
  * بلاغ مشكلة قاعة بالباركود على الباب.
@@ -126,8 +129,26 @@ class QrReportController extends Controller
             $updates = $this->ticketModel->getVisibleUpdatesForTickets(
                 array_map(fn($t) => (int)$t->id, $tickets));
         }
+        $ratings = [];
+        if ($tickets !== [] && class_exists('TicketSurvey')) {
+            try {
+                $ratings = (new TicketSurvey())->latestForTickets(
+                    array_map(fn($t) => (int)$t->id, $tickets));
+            } catch (Throwable $e) {
+                $ratings = [];
+            }
+        }
+        $beneficiaryId = (int)($_SESSION['qr_reporter']['beneficiary_id'] ?? 0);
         foreach ($tickets as $t) {
             $t->visible_updates = $updates[(int)$t->id] ?? [];
+            $rating = $ratings[(int)$t->id] ?? null;
+            $t->rating = $rating;
+            $t->can_rate = $rating
+                && ($rating->status ?? '') === 'active'
+                && $rating->rating === null
+                && $beneficiaryId > 0
+                && (int)($rating->beneficiary_id ?? 0) === $beneficiaryId
+                && TicketSurvey::isClosedStatus($t->status ?? '');
         }
         return $tickets;
     }
@@ -634,6 +655,70 @@ class QrReportController extends Controller
             return false;
         }
         return true;
+    }
+
+
+    /** تقييم بلاغ QR بعد حله، مرة واحدة لكل دورة إغلاق. */
+    public function rate(): void
+    {
+        $reporter = $this->reporterSession();
+        if ($reporter === null) {
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? 0));
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('qr/tickets'));
+            return;
+        }
+        $room = $this->roomOr404((int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? $reporter['place_id'] ?? $reporter['classroom_id'] ?? 0));
+        verify_csrf(url('qr/tickets'));
+        [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
+        if ($this->beneficiaryModel->isBlocked($wa, $em)) {
+            $this->renderBlocked($room);
+            return;
+        }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        $rating = (int)($_POST['rating'] ?? 0);
+        $comment = trim((string)($_POST['comment'] ?? ''));
+        $beneficiaryId = (int)($reporter['beneficiary_id'] ?? 0);
+        // البلاغ يجب أن يكون ضمن بلاغات هذا المبلّغ أصلاً.
+        $ownIds = array_map(fn($t) => (int)$t->id,
+            $this->reporterModel->ticketsForReporter((string)$reporter['email']));
+        $result = in_array($ticketId, $ownIds, true) && class_exists('TicketSurvey')
+            ? (new TicketSurvey())->submitForTicketResult($ticketId, $rating, $comment, 0, $beneficiaryId)
+            : 'forbidden';
+        if ($result === 'saved') {
+            if (!class_exists('ActionLog') && defined('APPROOT')
+                && is_file(APPROOT . '/models/ActionLog.php')) {
+                require_once APPROOT . '/models/ActionLog.php';
+            }
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module' => 'tickets', 'action_type' => 'update',
+                    'item_id' => $ticketId, 'item_name' => 'تقييم بلاغ #' . $ticketId,
+                    'user_name' => trim((string)($reporter['name'] ?? '')) !== ''
+                        ? (string)$reporter['name'] : 'مستفيد',
+                    'note' => "تقييم الرضا: ({$rating}/5 نجوم)"
+                        . ($comment !== '' ? " — ملاحظة: {$comment}" : ''),
+                ]);
+            }
+            $notice = t('surveys_rate_saved_title');
+            $error = '';
+        } else {
+            $errors = [
+                'already' => t('surveys_rate_already'),
+                'reopened' => t('surveys_rate_reopened'),
+                'forbidden' => t('surveys_rate_forbidden'),
+                'invalid_rating' => t('surveys_rate_invalid_rating'),
+            ];
+            $notice = '';
+            $error = $errors[$result] ?? t('surveys_rate_failed');
+        }
+        $this->render($this->pageData($room, 'tickets', [
+            'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
+            'notice' => $notice,
+            'error' => $error,
+        ]));
     }
 
     public function logout(): void

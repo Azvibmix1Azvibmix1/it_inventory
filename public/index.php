@@ -776,6 +776,8 @@ $routes = [
   'surveys/index'  => [SurveysController::class, 'index'],
   'surveys/rate'   => [SurveysController::class, 'rate'],
   'surveys/submit' => [SurveysController::class, 'submit'],
+  'surveys/submit_ticket' => [SurveysController::class, 'submitTicket'],
+  'qr/rate'        => [QrReportController::class, 'rate'],
 
   // Roles & Permissions (الصلاحيات والأدوار)
   'roles'             => [RolesController::class, 'index'],

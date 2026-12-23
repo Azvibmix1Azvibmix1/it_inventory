@@ -1056,6 +1056,35 @@ class DashboardController extends Controller
     return array_slice($rows, 0, 6);
   }
 
+
+  /** رضا المستفيدين ضمن صلاحية التقارير وعزل القسم، أو تقييم الفني نفسه. */
+  private function ratingStats(string $profile): ?array
+  {
+    try {
+      $model = $this->loadModel('TicketSurvey');
+      if (!$model) return null;
+      if ($profile === 'technician' && !$this->can('reports.view')) {
+        $own = $model->statsForTechnician($this->uid);
+        return $own['count'] > 0 ? [
+          'avg' => $own['avg'], 'count' => $own['count'],
+          'satisfaction' => $own['satisfaction'], 'low' => $own['low'], 'own' => true,
+        ] : null;
+      }
+      if (!$this->can('reports.view')) return null;
+      $stats = $model->getAllWithStats(500);
+      if ((int)($stats['total_submitted'] ?? 0) <= 0) return null;
+      return [
+        'avg' => (float)$stats['avg_rating'],
+        'count' => (int)$stats['total_submitted'],
+        'satisfaction' => (int)$stats['satisfaction_rate'],
+        'low' => (int)($stats['low_count'] ?? 0),
+      ];
+    } catch (Throwable $e) {
+      error_log('[DashboardController::ratingStats] ' . $e->getMessage());
+      return null;
+    }
+  }
+
   public function index()
   {
     // أي خطأ غير متوقع بجمع بيانات اللوحة (جدول/عمود ناقص بالاستضافة
@@ -1104,11 +1133,23 @@ class DashboardController extends Controller
     $parts = $needParts ? $this->partStats() : null;
     $tours = $needTours ? $this->tourStats($profile === 'technician') : null;
     $users = $profile === 'overview' ? $this->usersCount() : 0;
+    $rating = $this->ratingStats($profile);
     $u = fn(string $page, array $params = []) => url($page, $params);
     $kpis = [];
     $alerts = [];
     $actions = [];
     $actions[] = $this->action('nav.my_day', 'bi-list-check', $u('dashboard/my-day'), true);
+    $ratingKpi = function () use (&$kpis, $rating, $u) {
+      if ($rating !== null) {
+        $kpis[] = $this->kpi('dash_kpi_satisfaction',
+          number_format((float)$rating['avg'], 1) . ' / 5', 'bi-star-fill',
+          $rating['low'] > 0 ? 'warning' : 'success',
+          !empty($rating['own']) ? $u('tickets/index', ['assigned_to' => $this->uid]) : $u('surveys/index'),
+          'dash_sub_satisfaction', [
+            'percent' => $rating['satisfaction'], 'count' => $rating['count'],
+          ]);
+      }
+    };
 
     // تنبيهات مشتركة (كلها بعدّادات مقيدة أصلاً، وتظهر بس إذا فيه شي)
     $overdueAlert = function (int $count, string $url) use (&$alerts) {
@@ -1162,6 +1203,7 @@ class DashboardController extends Controller
         $kpis[] = $this->kpi('dash_open_tickets', $tickets['open'], 'bi-ticket-perforated', 'danger',
           $u('tickets/index'), 'dash_sub_overdue', ['count' => $tickets['overdue']]);
       }
+      $ratingKpi();
       if ($this->can('users.view')) {
         $kpis[] = $this->kpi('dash_registered_employees', $users, 'bi-people', 'success',
           $u('users/index'));
@@ -1240,6 +1282,7 @@ class DashboardController extends Controller
         $alerts[] = $this->alert('warning', 'bi-box-seam', 'dash_alert_places_attention',
           ['count' => $places['attention']], $u('places/index'));
       }
+      $ratingKpi();
       $tourAlerts();
       if ($this->can('warehouses_offices.create')) {
         $actions[] = $this->action('places_add', 'bi-plus-lg', $u('places/index', ['add' => '1']), true);
@@ -1284,6 +1327,7 @@ class DashboardController extends Controller
         $alerts[] = $this->alert('warning', 'bi-door-open', 'dash_alert_rooms_attention',
           ['count' => $rooms['attention']], $u('classrooms/index', ['readiness' => 'attention']));
       }
+      $ratingKpi();
       $tourAlerts();
       if ($this->can('classrooms.create')) {
         $actions[] = $this->action('classrooms_add', 'bi-plus-lg', $u('classrooms/index', ['add' => '1']), true);
@@ -1322,6 +1366,7 @@ class DashboardController extends Controller
           ['count' => $labs['old_devices'], 'percent' => $labs['old_share']],
           $u('labs/index'));
       }
+      $ratingKpi();
       $tourAlerts();
       if ($this->can('labs.create')) {
         $actions[] = $this->action('labs_add', 'bi-plus-lg', $u('labs/index', ['add' => '1']), true);
@@ -1357,6 +1402,7 @@ class DashboardController extends Controller
         $kpis[] = $this->kpi('dash_kpi_my_custody', $assets['mine'], 'bi-pc-display',
           'success', $u('assets/my'));
       }
+      $ratingKpi();
       if ($tickets['my_overdue'] > 0) {
         $alerts[] = $this->alert('danger', 'bi-alarm', 'dash_alert_my_overdue',
           ['count' => $tickets['my_overdue']],
@@ -1520,7 +1566,7 @@ class DashboardController extends Controller
       return true;
     }));
     $actions = array_slice($actions, 0, 5);
-    $kpis = array_slice($kpis, 0, 5);
+    $kpis = array_slice($kpis, 0, 6);
 
     // قائمة التذاكر أسفل الصفحة حسب الملف
     $listTitle = 'dash_recent_tickets';

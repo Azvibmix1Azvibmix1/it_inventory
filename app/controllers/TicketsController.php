@@ -1862,6 +1862,26 @@ class TicketsController extends Controller
         $ticket->reporter_phone = '';
         $canonicalStatus = $this->normalizeTicketStatus($ticket->status ?? '');
         if ($canonicalStatus !== null) $ticket->status = $canonicalStatus;
+        $ratingState = ['latest' => null, 'history' => [], 'can_rate' => false];
+        try {
+            if (!class_exists('TicketSurvey') && defined('APPROOT')
+                && is_file(APPROOT . '/models/TicketSurvey.php')) {
+                require_once APPROOT . '/models/TicketSurvey.php';
+            }
+            if (class_exists('TicketSurvey')) {
+                $ratingState = (new TicketSurvey())->stateForTicket($ticketId, $me, 0);
+                // التعليق تفصيل داخلي للإدارة/الفريق؛ المستفيد يرى نتيجته فقط.
+                if (!$isStaff && !$canInternal) {
+                    foreach ((array)($ratingState['history'] ?? []) as $ratingRow) {
+                        if ((int)($ratingRow->user_id ?? 0) !== $me) {
+                            $ratingRow->comment = null;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Tickets rating state] ' . $e->getMessage());
+        }
 
         $this->view('tickets/show', [
             'ticket'      => $ticket,
@@ -1883,6 +1903,7 @@ class TicketsController extends Controller
             'reporter_phone' => $reporterPhone,
             'related_tickets' => $relatedTickets,
             'activity' => $activity,
+            'rating_state' => $ratingState,
         ]);
     }
 
@@ -2287,11 +2308,24 @@ class TicketsController extends Controller
                 }
             }
 
-            // 2) إرسال استبيان الرضا تلقائياً عند إغلاق التذكرة أو حلها
-            if ($oldStatus !== $status && in_array($status, ['Closed', 'Resolved'], true)) {
-                if (defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
-                    require_once APPROOT . '/models/TicketSurvey.php';
-                    (new TicketSurvey())->triggerForClosedTicket($ticketId);
+            // 2) طلب تقييم جديد عند أول انتقال إلى محلول/مغلق.
+            // محلول ثم مغلق دورة واحدة، وإعادة الفتح تلغي طلباً
+            // لم يُجب عنه وتبقي التقييم السابق في السجل.
+            $wasClosed = in_array($oldStatus, ['Closed', 'Resolved'], true);
+            $isClosed = in_array($status, ['Closed', 'Resolved'], true);
+            if ($oldStatus !== $status && $wasClosed !== $isClosed) {
+                try {
+                    if (defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
+                        require_once APPROOT . '/models/TicketSurvey.php';
+                        $surveyModel = new TicketSurvey();
+                        if ($isClosed) {
+                            $surveyModel->triggerForClosedTicket($ticketId);
+                        } else {
+                            $surveyModel->invalidatePendingForReopenedTicket($ticketId);
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('[Tickets rating trigger] ' . $e->getMessage());
                 }
             }
 

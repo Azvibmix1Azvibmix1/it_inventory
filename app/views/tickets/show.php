@@ -93,6 +93,9 @@ $users       = is_array($data['users'] ?? null) ? $data['users'] : [];
 $relatedTickets = is_array($data['related_tickets'] ?? null) ? $data['related_tickets'] : [];
 $activity    = is_array($data['activity'] ?? null) ? $data['activity'] : [];
 $activityEntries = is_array($activity['entries'] ?? null) ? $activity['entries'] : [];
+$ratingState = is_array($data['rating_state'] ?? null) ? $data['rating_state'] : [];
+$ratingLatest = $ratingState['latest'] ?? null;
+$ratingHistory = is_array($ratingState['history'] ?? null) ? $ratingState['history'] : [];
 
 $prefix  = urlroot_prefix();
 $backUrl = url('tickets/index');
@@ -699,6 +702,86 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           <?php endif; ?>
         </div>
       </div>
+
+
+      <!-- تقييم رضا المستفيد: مرة واحدة لكل دورة إغلاق، والسجل محفوظ -->
+      <?php if ($ratingLatest || !empty($ratingState['can_rate'])): ?>
+      <div class="cardx mb-3 ticket-rating-card" id="ticket-rating">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-star-fill text-warning"></i>
+            <span><?= t('surveys_ticket_title') ?></span>
+          </div>
+          <?php if ($ratingLatest && $ratingLatest->rating !== null): ?>
+            <span class="badgex <?= (int)$ratingLatest->rating >= 4 ? 'ok' : ((int)$ratingLatest->rating === 3 ? 'warn' : 'danger') ?>" dir="ltr">
+              <?= (int)$ratingLatest->rating ?> / 5 ★
+            </span>
+          <?php elseif ($ratingLatest): ?>
+            <span class="badgex warn"><?= t('surveys_awaiting_reply') ?></span>
+          <?php endif; ?>
+        </div>
+        <div class="cardx-body">
+          <?php if (!empty($ratingState['can_rate'])): ?>
+            <p class="td-muted small mb-3"><?= t('surveys_ticket_prompt') ?></p>
+            <form method="post" action="<?= h(url('surveys/submit_ticket')) ?>" class="ticket-rating-form">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+              <div class="ticket-rating-stars" dir="ltr" role="radiogroup" aria-label="<?= h(t('surveys_rate_question')) ?>">
+                <?php for ($star = 1; $star <= 5; $star++): ?>
+                  <label>
+                    <input type="radio" name="rating" value="<?= $star ?>" required>
+                    <span aria-hidden="true"><i class="bi bi-star-fill"></i></span>
+                    <span class="visually-hidden"><?= h(t('surveys_stars', ['count' => $star])) ?></span>
+                  </label>
+                <?php endfor; ?>
+              </div>
+              <label class="form-label small fw-bold mt-3" for="ticketRatingComment"><?= t('surveys_rate_notes_label') ?></label>
+              <textarea class="form-control input-soft" id="ticketRatingComment" name="comment" rows="2" maxlength="2000"
+                        placeholder="<?= h(t('surveys_rate_notes_placeholder')) ?>"></textarea>
+              <button class="btn btn-primary btn-soft mt-3" type="submit">
+                <i class="bi bi-send-check ms-1"></i><?= t('surveys_rate_submit') ?>
+              </button>
+            </form>
+          <?php elseif ($ratingLatest && $ratingLatest->rating !== null): ?>
+            <div class="ticket-rating-result">
+              <span class="ticket-rating-stars is-readonly" dir="ltr" aria-label="<?= h(t('surveys_rate_of_5', ['rating' => (int)$ratingLatest->rating])) ?>">
+                <?php for ($star = 1; $star <= 5; $star++): ?>
+                  <span class="<?= $star <= (int)$ratingLatest->rating ? 'is-active' : '' ?>"><i class="bi bi-star-fill"></i></span>
+                <?php endfor; ?>
+              </span>
+              <span class="td-muted small" dir="ltr"><?= h(fmt_dt($ratingLatest->submitted_at ?? null)) ?></span>
+            </div>
+            <?php if (trim((string)($ratingLatest->comment ?? '')) !== ''): ?>
+              <p class="mb-0 mt-2"><?= h($ratingLatest->comment) ?></p>
+            <?php endif; ?>
+          <?php else: ?>
+            <p class="td-muted small mb-0"><?= t('surveys_ticket_waiting') ?></p>
+          <?php endif; ?>
+
+          <?php if (count($ratingHistory) > 1): ?>
+            <details class="ticket-rating-history mt-3">
+              <summary><?= t('surveys_history_title', ['count' => count($ratingHistory)]) ?></summary>
+              <ul class="list-unstyled mb-0 mt-2">
+                <?php foreach ($ratingHistory as $historyRow): ?>
+                  <li class="d-flex flex-wrap align-items-center gap-2 py-1">
+                    <span class="fw-bold"><?= t('surveys_cycle', ['count' => (int)($historyRow->cycle_no ?? 1)]) ?></span>
+                    <?php if ($historyRow->rating !== null): ?>
+                      <span dir="ltr"><?= (int)$historyRow->rating ?> / 5 ★</span>
+                      <span class="td-muted small" dir="ltr"><?= h(fmt_dt($historyRow->submitted_at ?? null)) ?></span>
+                    <?php else: ?>
+                      <span class="td-muted small"><?= t(($historyRow->status ?? '') === 'superseded' ? 'surveys_cycle_superseded' : 'surveys_awaiting_reply') ?></span>
+                    <?php endif; ?>
+                    <?php if (trim((string)($historyRow->comment ?? '')) !== ''): ?>
+                      <span class="w-100 small"><?= h($historyRow->comment) ?></span>
+                    <?php endif; ?>
+                  </li>
+                <?php endforeach; ?>
+              </ul>
+            </details>
+          <?php endif; ?>
+        </div>
+      </div>
+      <?php endif; ?>
 
       <!-- سجل المحادثة: تحديثات ظاهرة للمبلّغ وتعليقات داخلية للطاقم -->
       <div class="cardx" id="ticket-conversation">

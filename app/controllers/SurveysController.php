@@ -103,30 +103,66 @@ class SurveysController extends Controller
                 'invalid' => !$survey,
                 'survey'  => $survey,
                 'token'   => $token,
-                'error'   => 'يرجى اختيار تقييم من 1 إلى 5 نجوم.',
+                'error'   => t('surveys_rate_invalid_rating'),
             ]);
             return;
         }
 
-        if ($this->surveyModel->submitRating($token, $rating, $comment)) {
-            $updated = $this->surveyModel->getByToken($token);
+        $result = $this->surveyModel->submitRatingResult($token, $rating, $comment);
+        $updated = $this->surveyModel->getByToken($token) ?: $survey;
+        if ($result === 'saved') {
             $this->logSurveySubmission($updated, $rating, $comment);
-
-            $this->view('surveys/rate', [
-                'invalid' => false,
-                'survey'  => $updated,
-                'token'   => $token,
-                'saved'   => true,
-            ]);
-            return;
         }
-
+        $errors = [
+            'already' => t('surveys_rate_already'),
+            'reopened' => t('surveys_rate_reopened'),
+            'self' => t('surveys_rate_self'),
+            'forbidden' => t('surveys_rate_forbidden'),
+            'invalid_rating' => t('surveys_rate_invalid_rating'),
+        ];
         $this->view('surveys/rate', [
             'invalid' => false,
-            'survey'  => $survey,
+            'survey'  => $updated,
             'token'   => $token,
-            'error'   => 'تعذّر حفظ التقييم، يرجى المحاولة مرة أخرى.',
+            'saved'   => $result === 'saved',
+            'error'   => $result === 'saved' ? '' : ($errors[$result] ?? t('surveys_rate_failed')),
         ]);
+    }
+
+    /** تقييم من صفحة البلاغ للمستفيد المسجل، مرة واحدة للدورة. */
+    public function submitTicket()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('tickets/index'));
+            return;
+        }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('tickets/show', ['id' => $ticketId]));
+        }
+        $rating = (int)($_POST['rating'] ?? 0);
+        $comment = trim((string)($_POST['comment'] ?? ''));
+        $result = $this->surveyModel->submitForTicketResult(
+            $ticketId, $rating, $comment, (int)($_SESSION['user_id'] ?? 0), 0
+        );
+        if ($result === 'saved') {
+            $survey = $this->surveyModel->getByTicketId($ticketId);
+            if ($survey) {
+                $survey->user_name = (string)($_SESSION['user_name'] ?? '');
+                $this->logSurveySubmission($survey, $rating, $comment);
+            }
+            flash('ticket_msg', t('surveys_rate_saved_title'));
+        } else {
+            $errors = [
+                'already' => t('surveys_rate_already'),
+                'reopened' => t('surveys_rate_reopened'),
+                'self' => t('surveys_rate_self'),
+                'forbidden' => t('surveys_rate_forbidden'),
+                'invalid_rating' => t('surveys_rate_invalid_rating'),
+            ];
+            flash('ticket_msg', $errors[$result] ?? t('surveys_rate_failed'), 'alert alert-warning');
+        }
+        redirect(url('tickets/show', ['id' => $ticketId]) . '#ticket-rating');
     }
 
     private function logSurveySubmission($survey, int $rating, string $comment): void
