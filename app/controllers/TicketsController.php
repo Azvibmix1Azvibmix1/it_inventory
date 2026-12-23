@@ -1414,6 +1414,18 @@ class TicketsController extends Controller
             }
         }
 
+        $repeatFaultMap = [];
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (class_exists('RepeatFault') && is_array($tickets)) {
+                $repeatFaultMap = (new RepeatFault())->mapForTickets(
+                    array_map(fn($row) => (int)($row->id ?? 0), $tickets)
+                );
+            }
+        } catch (Throwable $e) {}
         $places = $this->getPlacesForForm();
         $clearDraft = !empty($_SESSION['ticket_draft_clear']);
         unset($_SESSION['ticket_draft_clear']);
@@ -1437,6 +1449,7 @@ class TicketsController extends Controller
             'teams'      => $teams,
             'users'      => $usersForFilter,
             'whatsapp_staff'  => $isStaff,
+            'repeat_fault_map' => $repeatFaultMap,
             'assignee_phones' => $assigneePhones,
             'pagination' => [
                 'page'    => $page,
@@ -1883,7 +1896,18 @@ class TicketsController extends Controller
             error_log('[Tickets rating state] ' . $e->getMessage());
         }
 
+        $repeatFaultGroups = [];
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (class_exists('RepeatFault')) {
+                $repeatFaultGroups = (new RepeatFault())->groupsForTicket($ticketId);
+            }
+        } catch (Throwable $e) {}
         $this->view('tickets/show', [
+            'repeat_fault_groups' => $repeatFaultGroups,
             'ticket'      => $ticket,
             'places'      => $ticket->places ?? [],
             'can_toggle_places' => $this->canToggleTicketPlace($ticket),

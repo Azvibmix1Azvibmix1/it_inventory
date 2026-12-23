@@ -5951,3 +5951,9 @@ body.print-landscape {
 @media (max-width:1199.98px){.building-readiness-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:767.98px){.building-readiness-grid{grid-template-columns:minmax(0,1fr)}.building-readiness-card summary{padding:14px}.building-readiness-percent{font-size:1.35rem}.building-readiness-campus-head{align-items:flex-start;flex-direction:column}}
 @media print{.building-readiness-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.building-readiness-card{break-inside:avoid;box-shadow:none}.building-readiness-card summary{padding:10px}.building-readiness-places{padding:0 8px 8px}.building-readiness-place{padding:7px 8px}}
+
+/* العطل المتكرر */
+.badgex.repeat-fault{background:rgba(234,88,12,.15);color:#C2410C;border:1px solid rgba(234,88,12,.35)}
+[data-theme="dark"] .badgex.repeat-fault,body.theme-dark .badgex.repeat-fault{background:rgba(251,146,60,.18);color:#FDBA74}
+.repeat-fault-card{border-inline-start:5px solid #EA580C}
+@media (max-width:767.98px){.repeat-fault-card{padding:14px!important}}

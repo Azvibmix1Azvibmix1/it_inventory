@@ -182,6 +182,11 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
     </a>
   </li>
   <li class="nav-item">
+    <a class="nav-link" href="<?= url('reports/repeat_faults') ?>">
+      <i class="bi bi-arrow-repeat ms-1"></i> <?= t('repeat_fault_title') ?>
+    </a>
+  </li>
+  <li class="nav-item">
     <a class="nav-link" href="<?= url('surveys/index') ?>">
       <i class="bi bi-star-half ms-1"></i> <?= t('surveys_title') ?>
     </a>

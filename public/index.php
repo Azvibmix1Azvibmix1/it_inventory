@@ -584,6 +584,7 @@ $routes = [
   // Reports
   'reports'                    => [ReportsController::class, 'index'],
   'reports/index'              => [ReportsController::class, 'index'],
+  'reports/repeat_faults'      => [ReportsController::class, 'repeatFaults'],
   'reports/export'             => [ReportsController::class, 'export'],
   'reports/print'              => [ReportsController::class, 'printReport'],
   'reports/official_from_tickets' => [ReportsController::class, 'officialFromTickets'],

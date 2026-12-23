@@ -440,6 +440,32 @@ class ReportsController extends Controller
         ]);
     }
 
+    public function repeatFaults()
+    {
+        $groups = [];
+        $threshold = 3;
+        $windowDays = 90;
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (class_exists('RepeatFault')) {
+                $model = new RepeatFault();
+                $threshold = $model->threshold();
+                $windowDays = $model->windowDays();
+                $groups = $model->groupsForCurrentUser(true, 200);
+            }
+        } catch (Throwable $e) {
+            error_log('[Reports repeat faults] ' . $e->getMessage());
+        }
+        $this->view('reports/repeat_faults', [
+            'groups' => $groups,
+            'threshold' => $threshold,
+            'window_days' => $windowDays,
+        ]);
+    }
+
     public function printReport()
     {
         // الطباعة تعرض نفس صفوف التصدير، فتشترط صلاحية التصدير نفسها

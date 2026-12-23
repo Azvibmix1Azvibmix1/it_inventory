@@ -455,6 +455,9 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           <?php if (!empty($ticket->manager_escalated_to)): ?>
             <span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span>
           <?php endif; ?>
+          <?php if (!empty($data['repeat_fault_groups'])): ?>
+            <a class="badgex repeat-fault text-decoration-none" href="<?= url('reports/repeat_faults') ?>"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_badge') ?></a>
+          <?php endif; ?>
         </div>
       </div>
       <div class="ticket-show-meta mt-2">
