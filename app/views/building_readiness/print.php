@@ -3,15 +3,29 @@
 $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
 $byCampus = $data['by_campus'] ?? [];
 $totals = $data['totals'] ?? [];
+$filterType = (string)($data['type'] ?? 'all');
+$filterCampus = (string)($data['campus'] ?? '');
+$filterStatus = (string)($data['status'] ?? 'all');
+$filterSummary = t('building_readiness_print_filters', [
+    'type' => $filterType === 'all' ? t('building_readiness_all_types') : t('building_readiness_type_' . $filterType),
+    'campus' => $filterCampus !== '' ? $filterCampus : t('building_readiness_all_campuses'),
+    'status' => $filterStatus === 'all' ? t('building_readiness_all_states') : t('building_readiness_status_' . $filterStatus),
+]);
+$backParams = array_filter([
+    'type' => $filterType !== 'all' ? $filterType : '',
+    'campus' => $filterCampus,
+    'status' => $filterStatus !== 'all' ? $filterStatus : '',
+]);
 ?>
 <div class="page-wrap building-readiness-page building-readiness-print">
   <div class="page-head">
     <div>
       <h1 class="page-title"><i class="bi bi-buildings text-primary ms-2"></i><?= t('building_readiness_title') ?></h1>
       <div class="page-sub"><?= t('building_readiness_print_subtitle', ['date' => date('Y-m-d'), 'percent' => (int)($totals['readiness'] ?? 0), 'count' => (int)($totals['buildings'] ?? 0)]) ?></div>
+      <div class="page-sub"><?= $h($filterSummary) ?></div>
     </div>
     <div class="page-actions no-print d-flex gap-2">
-      <a class="btn btn-outline-secondary" href="<?= url('building-readiness/index') ?>"><?= t('building_readiness_back') ?></a>
+      <a class="btn btn-outline-secondary" href="<?= $h(url('building-readiness/index', $backParams)) ?>"><?= t('building_readiness_back') ?></a>
       <button class="btn btn-primary" type="button" onclick="window.print()"><i class="bi bi-printer ms-1"></i><?= t('building_readiness_print') ?></button>
     </div>
   </div>
