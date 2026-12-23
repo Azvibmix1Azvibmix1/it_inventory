@@ -57,6 +57,18 @@ $fields = [
   </div>
 
   <?php if (function_exists('flash')) { flash('labs_msg'); } ?>
+<?php
+$repeatFaultGroup = null;
+try {
+    if (!class_exists('RepeatFault') && defined('APPROOT') && is_file(APPROOT . '/models/RepeatFault.php')) {
+        require_once APPROOT . '/models/RepeatFault.php';
+    }
+    if (class_exists('RepeatFault')) $repeatFaultGroup = (new RepeatFault())->groupForEntity('lab', (int)$lab->id);
+} catch (Throwable $e) {}
+?>
+<?php if ($repeatFaultGroup): ?>
+  <div class="mb-3"><a class="badgex repeat-fault text-decoration-none" href="<?= url('reports/repeat_faults') ?>"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_count_badge', ['count' => (int)$repeatFaultGroup['ticket_count'], 'days' => (int)$repeatFaultGroup['window_days']]) ?></a></div>
+<?php endif; ?>
 
   <div class="cardx">
     <div class="table-responsive">

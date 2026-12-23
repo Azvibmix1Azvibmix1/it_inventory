@@ -157,6 +157,35 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       </div>
     </div>
 
+    <!-- 5. العطل المتكرر -->
+    <div class="col-md-6 col-xl-3">
+      <div class="cardx p-4 h-100 repeat-fault-settings">
+        <div class="d-flex justify-content-between align-items-start mb-3">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-arrow-repeat fs-4 text-warning"></i>
+            <h6 class="fw-bold mb-0"><?= t('settings_repeat_fault_title') ?></h6>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" name="notify_repeat_fault" value="1"
+                   <?= (($s['notify_repeat_fault'] ?? '1') === '1') ? 'checked' : '' ?>>
+          </div>
+        </div>
+        <p class="small text-muted"><?= t('settings_repeat_fault_desc') ?></p>
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_repeat_fault_threshold') ?></label>
+            <input type="number" name="repeat_fault_threshold" class="form-control" min="2" max="20"
+                   value="<?= max(2, min(20, (int)($s['repeat_fault_threshold'] ?? 3))) ?>">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_repeat_fault_window') ?></label>
+            <input type="number" name="repeat_fault_window_days" class="form-control" min="7" max="365"
+                   value="<?= max(7, min(365, (int)($s['repeat_fault_window_days'] ?? 90))) ?>">
+          </div>
+        </div>
+      </div>
+    </div>
+
   </div>
 
   <!-- بطاقة الإرسال عبر البريد الإلكتروني -->

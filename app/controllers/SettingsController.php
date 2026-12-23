@@ -99,6 +99,9 @@ class SettingsController extends Controller
             'sla_hours'             => (string)max(1, min(2160, (int)($_POST['sla_hours_high'] ?? ($_POST['sla_hours'] ?? 24)))),
             'notify_followup'       => isset($_POST['notify_followup']) ? '1' : '0',
             'followup_days'         => (string)max(1, min(90, (int)($_POST['followup_days'] ?? 3))),
+            'notify_repeat_fault'   => isset($_POST['notify_repeat_fault']) ? '1' : '0',
+            'repeat_fault_threshold'=> (string)max(2, min(20, (int)($_POST['repeat_fault_threshold'] ?? 3))),
+            'repeat_fault_window_days'=> (string)max(7, min(365, (int)($_POST['repeat_fault_window_days'] ?? 90))),
             'notify_email_enabled'  => isset($_POST['notify_email_enabled']) ? '1' : '0',
             'notify_email_to'       => trim((string)($_POST['notify_email_to'] ?? '')),
         ];
@@ -128,6 +131,9 @@ class SettingsController extends Controller
                         'sla_hours_low'         => 'SLA منخفضة (ساعات)',
                         'notify_followup'       => 'تنبيه متابعة البلاغات',
                         'followup_days'         => 'أيام تنبيه المتابعة',
+                        'notify_repeat_fault'   => 'تنبيه العطل المتكرر',
+                        'repeat_fault_threshold'=> 'حد العطل المتكرر',
+                        'repeat_fault_window_days'=> 'فترة العطل المتكرر (أيام)',
                         'notify_email_enabled'  => 'إرسال ملخص البريد',
                         'notify_email_to'       => 'البريد المستلم',
                     ],
@@ -137,6 +143,7 @@ class SettingsController extends Controller
                         'notify_low_stock'      => $boolMap,
                         'notify_sla'            => $boolMap,
                         'notify_followup'       => $boolMap,
+                        'notify_repeat_fault'   => $boolMap,
                         'notify_email_enabled'  => $boolMap,
                     ]
                 );

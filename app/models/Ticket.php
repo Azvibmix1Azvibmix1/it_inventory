@@ -2006,6 +2006,15 @@ class Ticket
             } catch (Throwable $e) { /* ticket_no اختياري ببعض النسخ */ }
             $this->insertTicketPlaces($id, $places);
             $this->syncBookingMaintenance($id);
+            try {
+                if (!class_exists('RepeatFault') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/RepeatFault.php')) {
+                    require_once APPROOT . '/models/RepeatFault.php';
+                }
+                if (class_exists('RepeatFault')) (new RepeatFault())->processTicket($id);
+            } catch (Throwable $e) {
+                error_log('[Ticket repeat fault] ' . $e->getMessage());
+            }
             return $id;
         }
         return true;

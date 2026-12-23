@@ -102,6 +102,7 @@ class NotificationCenter
         if (!$forDigest && (int)($_SESSION['user_id'] ?? 0) > 0) {
             $alerts = array_merge($alerts, $this->checkBookingMaintenance());
             $alerts = array_merge($alerts, $this->checkTicketRatings());
+            $alerts = array_merge($alerts, $this->checkRepeatFaults());
         }
 
         if (($this->settings['notify_warranty'] ?? '1') === '1'
@@ -567,6 +568,36 @@ class NotificationCenter
         return $out;
     }
 
+
+    /** أعطال متكررة للمدير ومسؤول القسم المختص فقط. */
+    private function checkRepeatFaults(): array
+    {
+        $out = [];
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (!class_exists('RepeatFault')) return [];
+            $model = new RepeatFault();
+            foreach ($model->groupsForCurrentUser(false, 25) as $g) {
+                $out[] = [
+                    'key' => 'repeat_fault_' . str_replace(':', '_', $g['key']),
+                    'category' => function_exists('t') ? t('repeat_fault_title') : 'عطل متكرر',
+                    'level' => 'warning',
+                    'icon' => 'bi-arrow-repeat',
+                    'title' => function_exists('t')
+                        ? t('repeat_fault_alert_title', ['name' => $g['name']])
+                        : 'عطل متكرر: ' . $g['name'],
+                    'message' => function_exists('t')
+                        ? t('repeat_fault_alert_message', ['count' => (int)$g['ticket_count'], 'days' => (int)$g['window_days']])
+                        : (int)$g['ticket_count'] . ' بلاغات خلال ' . (int)$g['window_days'] . ' يوماً',
+                    'url' => url('reports/repeat_faults'),
+                ];
+            }
+        } catch (Throwable $e) {}
+        return $out;
+    }
 
     /**
      * حجوزات المستخدم المتأثرة ببلاغ صيانة مفتوح على مكانها،
