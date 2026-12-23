@@ -44,7 +44,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   'register', 'auth/register', 'users/register',
 ], true);
 $canAssets = $canTickets = $canSpareParts = $canLicenses = $canLabs = false;
-$canClassrooms = $canPlaces = $canInspections = $canBookings = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
+$canClassrooms = $canPlaces = $canInspections = $canBookings = $canBuildingReadiness = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
 $canUsers = $canSettings = $canRoles = $canBeneficiaries = false;
 try {
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
@@ -57,6 +57,8 @@ $canPlaces     = $logged && (function_exists('can') ? can('warehouses_offices.vi
 $isLecturerNav = $logged && function_exists('isLecturer') && isLecturer();
 $canInspections = !$isLecturerNav && ($canLabs || $canClassrooms || $canPlaces);
 $canBookings = $canLabs || $canClassrooms; // الحجز للمعامل والقاعات فقط
+$canBuildingReadiness = ($canLabs || $canClassrooms)
+  && !(function_exists('departmentScopeSection') && departmentScopeSection() === 'warehouses_offices');
 $canArchive = !$isLecturerNav && $logged && function_exists('featureArchiveEnabled') && featureArchiveEnabled() && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canPlaces || $canAssets || can('users.view'));
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
@@ -138,6 +140,7 @@ if (!function_exists('activeClass')) {
 if (!function_exists('currentSectionTitle')) {
   function currentSectionTitle(): string {
     $k = pageKey();
+    if (strpos($k, 'building-readiness') === 0) return t('section.building_readiness');
     if (strpos($k, 'dashboard') === 0)  return t('section.dashboard');
     if (strpos($k, 'assets') === 0)     return t('section.assets');
     if (strpos($k, 'spareparts') === 0 || strpos($k, 'spare_parts') === 0) return t('section.spare_parts');
@@ -252,6 +255,7 @@ $printLandscapeRoutes = [
   'locations', 'locations/index', 'actions', 'actions/index',
   'beneficiaries', 'beneficiaries/index',
   'bookings', 'bookings/index', 'bookings/print', 'bookings/analytics-print',
+  'building-readiness', 'building-readiness/index', 'building-readiness/print',
   'inspections', 'inspections/index',
   'licenses', 'licenses/index', 'archive', 'archive/index',
   'reports', 'reports/index', 'roles', 'roles/index',
@@ -302,7 +306,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=79') : 'css/app.css?V=79', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=80') : 'css/app.css?V=80', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -552,13 +556,19 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
     <aside class="app-rail" aria-label="Sidebar rail">
       <div class="rail-logo<?= $siteLogoIsDefault ? ' rail-logo--default' : '' ?>" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--rail' : 'brand-logo--custom-rail' ?>"><?php } else { ?>ر<?php } ?></div>
 
-      <button class="rail-btn<?= pageKey() === 'dashboard/my-day' ? '' : activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
+      <button class="rail-btn<?= in_array(pageKey(), ['dashboard/my-day'], true) || isActive('building-readiness') ? '' : activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
         <i class="bi bi-grid"></i>
       </button>
 
       <button class="rail-btn<?= activeClass('dashboard/my-day') ?>" title="<?= t('nav.my_day') ?>" onclick="location.href='<?= url('dashboard/my-day') ?>'">
         <i class="bi bi-list-check"></i>
       </button>
+
+      <?php if ($canBuildingReadiness): ?>
+        <button class="rail-btn<?= activeClass('building-readiness') ?>" title="<?= t('nav.building_readiness') ?>" onclick="location.href='<?= url('building-readiness/index') ?>'">
+          <i class="bi bi-buildings"></i>
+        </button>
+      <?php endif; ?>
 
       <?php if ($canAssets): ?>
         <button class="rail-btn<?= activeClass('assets') ?>" title="<?= t('nav.assets_rail') ?>" onclick="location.href='<?= url('assets/index') ?>'">
@@ -725,13 +735,19 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
 
       <div class="panel-sec-title"><?= t('nav.menu') ?></div>
       <div class="menu" id="menuList">
-        <a class="<?= pageKey() === 'dashboard/my-day' ? '' : activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
+        <a class="<?= in_array(pageKey(), ['dashboard/my-day'], true) || isActive('building-readiness') ? '' : activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
           <div class="l"><i class="bi bi-grid"></i><span><?= t('nav.dashboard') ?></span></div>
         </a>
 
         <a class="<?= activeClass('dashboard/my-day') ?>" href="<?= url('dashboard/my-day') ?>" data-label="مهام اليوم بلاغاتي طلبات الاستخدام الجولات my day tasks">
           <div class="l"><i class="bi bi-list-check"></i><span><?= t('nav.my_day') ?></span></div>
         </a>
+
+        <?php if ($canBuildingReadiness): ?>
+          <a class="<?= activeClass('building-readiness') ?>" href="<?= url('building-readiness/index') ?>" data-label="خريطة جاهزية المباني معامل قاعات مقر مبنى building readiness map">
+            <div class="l"><i class="bi bi-buildings"></i><span><?= t('nav.building_readiness') ?></span></div>
+          </a>
+        <?php endif; ?>
 
         <?php if ($canAssets): ?>
           <a class="<?= activeClass('assets') ?>" href="<?= url('assets/index') ?>" data-label="الأصول الأجهزة العهد">
