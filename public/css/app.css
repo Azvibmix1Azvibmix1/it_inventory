@@ -5901,3 +5901,53 @@ body.print-landscape {
 [data-theme="dark"] .ticket-rating-stars label>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars.is-readonly>span,body.theme-dark .ticket-rating-stars.is-readonly>span{background:#111827;border-color:#475569;color:#94A3B8}
 [data-theme="dark"] .ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars.is-readonly>span.is-active,body.theme-dark .ticket-rating-stars.is-readonly>span.is-active{background:#422006;border-color:#EAB308;color:#FACC15}
 @media (max-width:767.98px){.ticket-rating-stars label>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span{width:40px;height:40px}}
+
+/* خريطة جاهزية المباني */
+.building-readiness-legend{display:flex;flex-wrap:wrap;gap:10px 18px;margin:14px 0;font-weight:700}
+.building-readiness-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-inline-end:6px;vertical-align:-1px}
+.building-readiness-dot.is-ready{background:#16A34A}.building-readiness-dot.is-attention{background:#D97706}.building-readiness-dot.is-critical{background:#DC2626}
+.building-readiness-filters{border:1px solid var(--border,#E2E8F0)}
+.building-readiness-campus{margin-top:26px}
+.building-readiness-campus-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.building-readiness-campus-head h2{font-size:1.25rem;font-weight:900;margin:0;overflow-wrap:anywhere}
+.building-readiness-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 11px;font-size:.84rem;font-weight:800;border:1px solid}
+.building-readiness-badge.is-ready{background:#DCFCE7;border-color:#16A34A;color:#14532D}
+.building-readiness-badge.is-attention{background:#FEF3C7;border-color:#D97706;color:#78350F}
+.building-readiness-badge.is-critical{background:#FEE2E2;border-color:#DC2626;color:#7F1D1D}
+.building-readiness-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.building-readiness-card{--readiness:#16A34A;--readiness-soft:#F0FDF4;border:1px solid color-mix(in srgb,var(--readiness) 45%,transparent);border-top:6px solid var(--readiness);border-radius:16px;background:var(--readiness-soft);color:var(--text,#0A0E15);overflow:hidden}
+.building-readiness-card.is-attention{--readiness:#D97706;--readiness-soft:#FFFBEB}
+.building-readiness-card.is-critical{--readiness:#DC2626;--readiness-soft:#FEF2F2}
+.building-readiness-card summary{list-style:none;cursor:pointer;padding:16px;min-height:44px}
+.building-readiness-card summary::-webkit-details-marker{display:none}
+.building-readiness-card summary:focus-visible{outline:3px solid #818CF8;outline-offset:-3px}
+.building-readiness-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.building-readiness-building{font-size:1.08rem;font-weight:900;overflow-wrap:anywhere}
+.building-readiness-percent{font-size:1.55rem;line-height:1;font-weight:900;color:var(--readiness)}
+.building-readiness-meter{display:block;height:10px;border-radius:999px;background:rgba(100,116,139,.22);overflow:hidden;margin:14px 0}
+.building-readiness-meter>span{display:block;height:100%;border-radius:inherit;background:var(--readiness)}
+.building-readiness-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:.88rem;font-weight:700}
+.building-readiness-meta .is-alert,.building-readiness-place-meta .is-alert{color:#B91C1C;font-weight:900}
+.building-readiness-drill{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--readiness) 28%,transparent);font-weight:800;color:var(--readiness)}
+.building-readiness-card[open] .building-readiness-drill i{transform:rotate(180deg)}
+.building-readiness-places{display:grid;gap:8px;padding:0 12px 12px}
+.building-readiness-place{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid var(--border,#CBD5E1);border-inline-start:5px solid #16A34A;border-radius:12px;background:var(--surface,#fff);color:var(--text,#0A0E15);text-decoration:none}
+.building-readiness-place:hover,.building-readiness-place:focus-visible{color:var(--text,#0A0E15);border-color:#64748B}
+.building-readiness-place.is-attention{border-inline-start-color:#D97706}.building-readiness-place.is-critical{border-inline-start-color:#DC2626}
+.building-readiness-place-main{min-width:0}.building-readiness-place-name{display:block;font-weight:900;overflow-wrap:anywhere}
+.building-readiness-place-meta{display:block;color:var(--muted,#64748B);font-size:.84rem;margin-top:2px;overflow-wrap:anywhere}
+.building-readiness-place-score{font-weight:900;flex-shrink:0}
+.building-readiness-table{--bs-table-bg:transparent}
+[data-theme="dark"] .building-readiness-card,body.theme-dark .building-readiness-card{--readiness-soft:#0C2417;color:#F2F4F7}
+[data-theme="dark"] .building-readiness-card.is-attention,body.theme-dark .building-readiness-card.is-attention{--readiness-soft:#2A1D05}
+[data-theme="dark"] .building-readiness-card.is-critical,body.theme-dark .building-readiness-card.is-critical{--readiness-soft:#2A0B0B}
+[data-theme="dark"] .building-readiness-place,body.theme-dark .building-readiness-place{background:#111827;color:#F2F4F7;border-color:#475569}
+[data-theme="dark"] .building-readiness-place:hover,body.theme-dark .building-readiness-place:hover{color:#fff}
+[data-theme="dark"] .building-readiness-place-meta,body.theme-dark .building-readiness-place-meta{color:#CBD5E1}
+[data-theme="dark"] .building-readiness-meta .is-alert,body.theme-dark .building-readiness-meta .is-alert,[data-theme="dark"] .building-readiness-place-meta .is-alert,body.theme-dark .building-readiness-place-meta .is-alert{color:#FCA5A5}
+[data-theme="dark"] .building-readiness-badge.is-ready,body.theme-dark .building-readiness-badge.is-ready{background:#14532D;color:#DCFCE7}
+[data-theme="dark"] .building-readiness-badge.is-attention,body.theme-dark .building-readiness-badge.is-attention{background:#78350F;color:#FEF3C7}
+[data-theme="dark"] .building-readiness-badge.is-critical,body.theme-dark .building-readiness-badge.is-critical{background:#7F1D1D;color:#FEE2E2}
+@media (max-width:1199.98px){.building-readiness-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:767.98px){.building-readiness-grid{grid-template-columns:minmax(0,1fr)}.building-readiness-card summary{padding:14px}.building-readiness-percent{font-size:1.35rem}.building-readiness-campus-head{align-items:flex-start;flex-direction:column}}
+@media print{.building-readiness-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.building-readiness-card{break-inside:avoid;box-shadow:none}.building-readiness-card summary{padding:10px}.building-readiness-places{padding:0 8px 8px}.building-readiness-place{padding:7px 8px}}

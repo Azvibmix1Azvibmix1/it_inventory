@@ -479,6 +479,12 @@ $routes = [
   'dashboard/announce' => [DashboardController::class, 'add_announcement'],
   'dashboard/my-day'   => [DashboardController::class, 'myDay'],
 
+  // خريطة جاهزية المباني
+  'building-readiness'        => [BuildingReadinessController::class, 'index'],
+  'building-readiness/index'  => [BuildingReadinessController::class, 'index'],
+  'building-readiness/print'  => [BuildingReadinessController::class, 'printMap'],
+  'building-readiness/export' => [BuildingReadinessController::class, 'export'],
+
   // Assets (الأجهزة)
   'assets'           => [AssetsController::class, 'index'],
   'assets/index'     => [AssetsController::class, 'index'],
