@@ -2542,6 +2542,20 @@ class TicketsController extends Controller
             exit;
         }
 
+        // إحالة بلاغ محلول/مغلق إعادة فتح له: طلب تقييم لم يُجب
+        // عنه يُلغى مثل إعادة الفتح من تحديث الحالة، فلا يبقى
+        // نموذج تقييم ظاهراً على بلاغ لم يعد محلولاً.
+        if (in_array($oldStatus, ['Closed', 'Resolved'], true)) {
+            try {
+                if (defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
+                    require_once APPROOT . '/models/TicketSurvey.php';
+                    (new TicketSurvey())->invalidatePendingForReopenedTicket($ticketId);
+                }
+            } catch (Throwable $e) {
+                error_log('[Tickets rating escalate] ' . $e->getMessage());
+            }
+        }
+
         if (method_exists($this->ticketModel, 'addUpdate')) {
             $this->ticketModel->addUpdate([
                 'ticket_id'       => $ticketId,

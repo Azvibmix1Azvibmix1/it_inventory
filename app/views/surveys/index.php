@@ -136,7 +136,8 @@ $lowCount       = (int)($data['low_count'] ?? 0);
           <th><?= t('surveys_col_rating') ?></th>
           <th><?= t('surveys_col_notes') ?></th>
           <th><?= t('surveys_col_date') ?></th>
-          <th class="text-center"><?= t('surveys_col_link') ?></th>
+          <th><?= t('surveys_col_team') ?></th>
+          <th><?= t('surveys_col_technician') ?></th>
         </tr>
       </thead>
       <tbody>

@@ -30,6 +30,16 @@ class TicketSurvey
             return;
         }
         try {
+            // استعلامات التقييم تنضم لجدول المستفيدين؛ لو لم يُنشأ
+            // بعد (قاعدة جديدة لم تُفتح فيها صفحة المستفيدين/QR)
+            // فشل كل استعلام بصمت واختفى التقييم كله.
+            if (!class_exists('Beneficiary') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Beneficiary.php')) {
+                require_once APPROOT . '/models/Beneficiary.php';
+            }
+            if (class_exists('Beneficiary')) {
+                new Beneficiary();
+            }
             $this->db->query("CREATE TABLE IF NOT EXISTS `ticket_surveys` (
                 `id` INT AUTO_INCREMENT PRIMARY KEY,
                 `ticket_id` INT NOT NULL,
@@ -265,9 +275,11 @@ class TicketSurvey
             $this->db->query("SELECT s.id, s.ticket_id, s.user_id, s.beneficiary_id,
                                      COALESCE(s.technician_id, t.assigned_to) AS technician_id, s.team, s.cycle_no, s.status,
                                      s.rating, s.comment, s.sent_at, s.submitted_at,
+                                     t.status AS ticket_status,
                                      u.name AS user_name, b.name AS beneficiary_name,
                                      tech.name AS technician_name
                               FROM ticket_surveys s
+                              LEFT JOIN tickets t ON t.id = s.ticket_id
                               LEFT JOIN users u ON u.id = s.user_id
                               LEFT JOIN beneficiaries b ON b.id = s.beneficiary_id
                               LEFT JOIN users tech ON tech.id = s.technician_id
@@ -290,7 +302,8 @@ class TicketSurvey
         $history = $this->historyForTicket($ticketId);
         $latest = $history[0] ?? null;
         $canRate = false;
-        if ($latest && ($latest->status ?? '') === 'active' && $latest->rating === null) {
+        if ($latest && ($latest->status ?? '') === 'active' && $latest->rating === null
+            && self::isClosedStatus($latest->ticket_status ?? '')) {
             $canRate = ($viewerUserId > 0 && (int)($latest->user_id ?? 0) === $viewerUserId)
                 || ($viewerBeneficiaryId > 0 && (int)($latest->beneficiary_id ?? 0) === $viewerBeneficiaryId);
             if ($viewerUserId > 0 && (int)($latest->technician_id ?? 0) === $viewerUserId) {
