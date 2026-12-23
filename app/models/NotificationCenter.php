@@ -101,6 +101,7 @@ class NotificationCenter
         // الحجز بس، مو ملخص البريد الإداري (فيه أسماء أصحاب حجوزات)
         if (!$forDigest && (int)($_SESSION['user_id'] ?? 0) > 0) {
             $alerts = array_merge($alerts, $this->checkBookingMaintenance());
+            $alerts = array_merge($alerts, $this->checkTicketRatings());
         }
 
         if (($this->settings['notify_warranty'] ?? '1') === '1'
@@ -717,6 +718,57 @@ class NotificationCenter
     }
 
     /** مفاتيح الإشعارات المقروءة لمستخدم */
+
+    /** طلب تقييم للمستفيد، وتنبيه مدير عند تقييم منخفض ضمن نطاقه. */
+    private function checkTicketRatings(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) return $out;
+        try {
+            if (!class_exists('TicketSurvey') && defined('APPROOT')
+                && is_file(APPROOT . '/models/TicketSurvey.php')) {
+                require_once APPROOT . '/models/TicketSurvey.php';
+            }
+            if (!class_exists('TicketSurvey')) return $out;
+            $model = new TicketSurvey();
+            foreach ($model->pendingForUser($uid, 10) as $survey) {
+                $out[] = [
+                    'key' => 'ticket_rating_prompt_' . (int)$survey->id,
+                    'category' => function_exists('t') ? t('surveys_bell_category') : 'تقييم رضا المستفيد',
+                    'level' => 'info',
+                    'icon' => 'bi-star-fill',
+                    'title' => function_exists('t')
+                        ? t('surveys_bell_prompt_title', ['id' => (int)$survey->ticket_id])
+                        : 'يُرجى تقييم خدمة البلاغ #' . (int)$survey->ticket_id,
+                    'message' => (string)($survey->ticket_subject ?? ''),
+                    'url' => url('tickets/show', ['id' => (int)$survey->ticket_id]) . '#ticket-rating',
+                ];
+            }
+            foreach ($model->lowRatingsForManager(10) as $survey) {
+                $out[] = [
+                    'key' => 'ticket_rating_low_' . (int)$survey->id,
+                    'category' => function_exists('t') ? t('surveys_bell_category') : 'تقييم رضا المستفيد',
+                    'level' => 'danger',
+                    'icon' => 'bi-star',
+                    'title' => function_exists('t')
+                        ? t('surveys_bell_low_title', [
+                            'id' => (int)$survey->ticket_id,
+                            'rating' => (int)$survey->rating,
+                        ])
+                        : 'تقييم منخفض للبلاغ #' . (int)$survey->ticket_id,
+                    'message' => trim((string)($survey->ticket_subject ?? '')
+                        . (trim((string)($survey->technician_name ?? '')) !== ''
+                            ? ' — ' . (string)$survey->technician_name : '')),
+                    'url' => url('tickets/show', ['id' => (int)$survey->ticket_id]) . '#ticket-rating',
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[NotificationCenter ticket ratings] ' . $e->getMessage());
+        }
+        return $out;
+    }
+
     public function getReadKeys(int $userId): array
     {
         // بدون CREATE TABLE بكل طلب: جرّب القراءة أول، وأنشئ الجدول

@@ -181,6 +181,11 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
       <i class="bi bi-file-earmark-text ms-1"></i> <?= t('official_tab_official') ?>
     </a>
   </li>
+  <li class="nav-item">
+    <a class="nav-link" href="<?= url('surveys/index') ?>">
+      <i class="bi bi-star-half ms-1"></i> <?= t('surveys_title') ?>
+    </a>
+  </li>
 </ul>
 
 <div class="no-print"><?php if (function_exists('flash')) { flash('reports_msg'); flash('access_denied'); } ?></div>

@@ -7,6 +7,9 @@ $totalSubmitted = (int)($data['total_submitted'] ?? 0);
 $avgRating      = (float)($data['avg_rating'] ?? 0);
 $satRate        = (int)($data['satisfaction_rate'] ?? 0);
 $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
+$byTeam         = is_array($data['by_team'] ?? null) ? $data['by_team'] : [];
+$byTechnician   = is_array($data['by_technician'] ?? null) ? $data['by_technician'] : [];
+$lowCount       = (int)($data['low_count'] ?? 0);
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
@@ -20,7 +23,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
 
 <!-- بطاقات المؤشرات -->
 <div class="row g-3 mb-4">
-  <div class="col-md-4">
+  <div class="col-md-3">
     <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between">
       <div>
         <div class="small fw-bold text-warning mb-1"><?= t('surveys_avg_rating') ?></div>
@@ -30,7 +33,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
     </div>
   </div>
 
-  <div class="col-md-4">
+  <div class="col-md-3">
     <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between">
       <div>
         <div class="small fw-bold text-success mb-1"><?= t('surveys_satisfaction_rate') ?></div>
@@ -40,7 +43,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
     </div>
   </div>
 
-  <div class="col-md-4">
+  <div class="col-md-3">
     <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between">
       <div>
         <div class="small fw-bold text-primary mb-1"><?= t('surveys_received_sent') ?></div>
@@ -49,6 +52,53 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
       <div class="icon-circle bg-primary-soft"><i class="bi bi-chat-square-quote"></i></div>
     </div>
   </div>
+  <div class="col-md-3">
+    <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between">
+      <div>
+        <div class="small fw-bold text-danger mb-1"><?= t('surveys_low_count') ?></div>
+        <div class="h2 fw-bold mb-0" dir="ltr"><?= $lowCount ?></div>
+      </div>
+      <div class="icon-circle bg-danger-subtle text-danger"><i class="bi bi-star"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- التجميع بحسب الفريق والفني -->
+<div class="row g-3 mb-4">
+  <?php foreach ([
+      ['title' => t('surveys_by_team'), 'rows' => $byTeam, 'icon' => 'bi-people'],
+      ['title' => t('surveys_by_technician'), 'rows' => $byTechnician, 'icon' => 'bi-person-gear'],
+  ] as $group): ?>
+  <div class="col-lg-6">
+    <div class="cardx h-100">
+      <div class="card-header fw-bold"><i class="bi <?= $group['icon'] ?> text-primary ms-1"></i><?= htmlspecialchars($group['title'], ENT_QUOTES, 'UTF-8') ?></div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead><tr>
+            <th><?= t('surveys_col_name') ?></th>
+            <th><?= t('surveys_avg_rating') ?></th>
+            <th><?= t('surveys_satisfaction_rate') ?></th>
+            <th><?= t('surveys_count_short') ?></th>
+            <th><?= t('surveys_low_count') ?></th>
+          </tr></thead>
+          <tbody>
+          <?php if (empty($group['rows'])): ?>
+            <tr><td colspan="5" class="text-center text-muted py-4"><?= t('surveys_no_submitted') ?></td></tr>
+          <?php else: foreach (array_slice($group['rows'], 0, 10) as $row): ?>
+            <tr>
+              <td class="fw-bold"><?= htmlspecialchars((string)$row['label'], ENT_QUOTES, 'UTF-8') ?></td>
+              <td dir="ltr"><?= number_format((float)$row['avg'], 1) ?> / 5</td>
+              <td dir="ltr"><?= (int)$row['satisfaction'] ?>%</td>
+              <td dir="ltr"><?= (int)$row['count'] ?></td>
+              <td dir="ltr"><?= (int)$row['low'] ?></td>
+            </tr>
+          <?php endforeach; endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <?php endforeach; ?>
 </div>
 
 <!-- توزيع النجوم -->
@@ -92,7 +142,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
       <tbody>
         <?php if (empty($surveys)) { ?>
           <tr>
-            <td colspan="6" class="text-center py-5 text-muted">
+            <td colspan="7" class="text-center py-5 text-muted">
               <i class="bi bi-star fs-1 d-block mb-2 opacity-50"></i>
               <?= t('surveys_empty') ?>
             </td>
@@ -102,7 +152,7 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
             <tr>
               <td>
                 <a href="<?= url('tickets/show', ['id' => (int)$sv->ticket_id]) ?>" class="fw-bold text-decoration-none">
-                  #<?= (int)$sv->ticket_id ?> — <?= htmlspecialchars((string)($sv->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?>
+                  #<?= (int)$sv->ticket_id ?> · <?= t('surveys_cycle', ['count' => (int)($sv->cycle_no ?? 1)]) ?> — <?= htmlspecialchars((string)($sv->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?>
                 </a>
               </td>
               <td><?= htmlspecialchars((string)($sv->user_name ?: ($sv->recipient_email ?: t('surveys_beneficiary_fallback'))), ENT_QUOTES, 'UTF-8') ?></td>
@@ -121,9 +171,8 @@ $dist           = $data['distribution'] ?? [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 =>
               </td>
               <td><?= htmlspecialchars((string)($sv->comment ?: '—'), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-muted" dir="ltr"><?= htmlspecialchars((string)($sv->submitted_at ?: $sv->sent_at), ENT_QUOTES, 'UTF-8') ?></td>
-              <td class="text-center">
-                <span class="text-muted">—</span>
-              </td>
+              <td><?= htmlspecialchars(function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)($sv->team ?? '')) : (string)($sv->team ?? '—'), ENT_QUOTES, 'UTF-8') ?></td>
+              <td><?= htmlspecialchars((string)($sv->technician_name ?: '—'), ENT_QUOTES, 'UTF-8') ?></td>
             </tr>
           <?php } ?>
         <?php } ?>

@@ -42,6 +42,16 @@
       color: #eab308;
       transform: translateY(-3px);
     }
+    @media (prefers-color-scheme: dark) {
+      body { background: linear-gradient(135deg, #020617 0%, #111827 100%); color: #f2f4f7; }
+      .survey-card { background: #111827; box-shadow: 0 20px 45px rgba(0,0,0,.45); }
+      .text-muted { color: #cbd5e1 !important; }
+      .star-btn { background: #0f172a; border-color: #475569; color: #94a3b8; }
+      .star-btn:hover, .star-btn.active { background: #422006; border-color: #eab308; color: #facc15; }
+      .form-control { background: #0f172a; border-color: #475569; color: #f8fafc; }
+      .form-control::placeholder { color: #94a3b8; }
+    }
+    @media (max-width: 420px) { .survey-card { padding: 22px 16px; } .star-btn { width: 52px; height: 52px; } }
   </style>
 </head>
 <body>
@@ -80,7 +90,7 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
       </div>
     <?php } elseif ($survey->rating !== null) { ?>
       <div class="alert alert-info rounded-4 py-2 small mb-3">
-        <i class="bi bi-star-fill text-warning ms-1"></i> <?= t('surveys_rate_recorded') ?> <strong><?= t('surveys_rate_of_5', ['rating' => (int)$survey->rating]) ?></strong> <?= t('surveys_rate_recorded_tail') ?>
+        <i class="bi bi-star-fill text-warning ms-1"></i> <?= t('surveys_rate_recorded') ?> <strong><?= t('surveys_rate_of_5', ['rating' => (int)$survey->rating]) ?></strong>
       </div>
     <?php } ?>
 
@@ -88,6 +98,7 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
       <div class="alert alert-danger small"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
     <?php } ?>
 
+    <?php if (($survey->status ?? 'active') === 'active' && $survey->rating === null) { ?>
     <form method="POST" action="<?= url('surveys/submit') ?>">
       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
       <input type="hidden" name="token" value="<?= htmlspecialchars((string)($data['token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
@@ -115,6 +126,9 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
         <i class="bi bi-send-check ms-1"></i> <?= t('surveys_rate_submit') ?>
       </button>
     </form>
+    <?php } elseif (($survey->status ?? '') !== 'active' && $survey->rating === null) { ?>
+      <div class="alert alert-warning rounded-4 py-3 mb-0"><?= t('surveys_rate_reopened') ?></div>
+    <?php } ?>
   <?php } ?>
 </div>
 

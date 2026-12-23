@@ -5888,3 +5888,16 @@ body.print-landscape {
   .my-day-row-badges{justify-content:flex-start}
   .my-day-summary .h2{font-size:1.5rem}
 }
+
+/* تقييم رضا المستفيد */
+.ticket-rating-stars{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ticket-rating-stars label{margin:0;position:relative}
+.ticket-rating-stars input{position:absolute;opacity:0;pointer-events:none}
+.ticket-rating-stars label>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span{display:grid;place-items:center;width:44px;height:44px;border:1.5px solid var(--border,#CBD5E1);border-radius:12px;background:var(--surface,#fff);color:#94A3B8;font-size:1.25rem;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),.ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span.is-active{background:#FEF9C3;border-color:#EAB308;color:#CA8A04}
+.ticket-rating-stars input:focus-visible+span{outline:3px solid #818CF8;outline-offset:2px}
+.ticket-rating-result{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ticket-rating-history summary{cursor:pointer;font-weight:700}
+[data-theme="dark"] .ticket-rating-stars label>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars.is-readonly>span,body.theme-dark .ticket-rating-stars.is-readonly>span{background:#111827;border-color:#475569;color:#94A3B8}
+[data-theme="dark"] .ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars.is-readonly>span.is-active,body.theme-dark .ticket-rating-stars.is-readonly>span.is-active{background:#422006;border-color:#EAB308;color:#FACC15}
+@media (max-width:767.98px){.ticket-rating-stars label>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span{width:40px;height:40px}}
