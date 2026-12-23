@@ -477,6 +477,7 @@ $routes = [
   'dashboard'          => [DashboardController::class, 'index'],
   'dashboard/index'    => [DashboardController::class, 'index'],
   'dashboard/announce' => [DashboardController::class, 'add_announcement'],
+  'dashboard/my-day'   => [DashboardController::class, 'myDay'],
 
   // Assets (الأجهزة)
   'assets'           => [AssetsController::class, 'index'],

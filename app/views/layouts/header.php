@@ -302,7 +302,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=77') : 'css/app.css?V=77', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=78') : 'css/app.css?V=78', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -552,8 +552,12 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
     <aside class="app-rail" aria-label="Sidebar rail">
       <div class="rail-logo<?= $siteLogoIsDefault ? ' rail-logo--default' : '' ?>" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--rail' : 'brand-logo--custom-rail' ?>"><?php } else { ?>ر<?php } ?></div>
 
-      <button class="rail-btn<?= activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
+      <button class="rail-btn<?= pageKey() === 'dashboard/my-day' ? '' : activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
         <i class="bi bi-grid"></i>
+      </button>
+
+      <button class="rail-btn<?= activeClass('dashboard/my-day') ?>" title="<?= t('nav.my_day') ?>" onclick="location.href='<?= url('dashboard/my-day') ?>'">
+        <i class="bi bi-list-check"></i>
       </button>
 
       <?php if ($canAssets): ?>
@@ -721,8 +725,12 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
 
       <div class="panel-sec-title"><?= t('nav.menu') ?></div>
       <div class="menu" id="menuList">
-        <a class="<?= activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
+        <a class="<?= pageKey() === 'dashboard/my-day' ? '' : activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
           <div class="l"><i class="bi bi-grid"></i><span><?= t('nav.dashboard') ?></span></div>
+        </a>
+
+        <a class="<?= activeClass('dashboard/my-day') ?>" href="<?= url('dashboard/my-day') ?>" data-label="مهام اليوم بلاغاتي طلبات الاستخدام الجولات my day tasks">
+          <div class="l"><i class="bi bi-list-check"></i><span><?= t('nav.my_day') ?></span></div>
         </a>
 
         <?php if ($canAssets): ?>
