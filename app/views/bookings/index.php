@@ -421,9 +421,11 @@ $bookingCard = function ($booking, bool $compact = false) use (
       <div class="page-sub"><?= t('bookings_subtitle') ?></div>
     </div>
     <div class="d-flex flex-wrap gap-2">
+      <?php if (!empty($data['can_view_lab']) || !empty($data['can_view_classroom'])): ?>
       <a class="btn btn-outline-primary" href="<?= url('bookings/analytics') ?>">
         <i class="bi bi-bar-chart-line"></i> <?= t('bookings_analytics_open') ?>
       </a>
+      <?php endif; ?>
       <?php if ($canExportBookings): ?>
         <a class="btn btn-outline-success"
            href="<?= $h(url('bookings/export', $filterBase)) ?>">
@@ -483,6 +485,9 @@ $bookingCard = function ($booking, bool $compact = false) use (
               <?php if (trim((string)$entry->campus) !== ''): ?>· <?= $placeBdi($entry->campus) ?><?php endif; ?>
               <?php if (trim((string)$entry->building) !== ''): ?>· <?= $placeBdi($entry->building) ?><?php endif; ?>
             </div>
+            <?php if ((string)$entry->place_type === 'office'): ?>
+              <div class="small text-warning-emphasis mt-2"><?= t('bookings_waitlist_office_legacy_note') ?></div>
+            <?php endif; ?>
             <?php if (!$isOffered): ?>
               <div class="fw-bold mt-2">
                 <?= t('bookings_waitlist_position', ['position' => (int)($entry->position ?? 1)]) ?>
