@@ -112,14 +112,14 @@ class BuildingReadinessController extends Controller
     private function data(): array
     {
         $visibleTypes = $this->guard();
-        $type = trim((string)($_GET['type'] ?? 'all'));
+        $type = is_scalar($_GET['type'] ?? null) ? trim((string)$_GET['type']) : 'all';
         if (!in_array($type, ['all', 'lab', 'classroom'], true)
             || ($type !== 'all' && !in_array($type, $visibleTypes, true))) {
             $type = 'all';
         }
         $selectedTypes = $type === 'all' ? $visibleTypes : [$type];
-        $campusFilter = trim((string)($_GET['campus'] ?? ''));
-        $statusFilter = trim((string)($_GET['status'] ?? 'all'));
+        $campusFilter = is_scalar($_GET['campus'] ?? null) ? trim((string)$_GET['campus']) : '';
+        $statusFilter = is_scalar($_GET['status'] ?? null) ? trim((string)$_GET['status']) : 'all';
         if (!in_array($statusFilter, ['all', 'ready', 'attention', 'critical'], true)) {
             $statusFilter = 'all';
         }
@@ -199,19 +199,23 @@ class BuildingReadinessController extends Controller
         $campuses = array_values(array_unique(array_map(
             fn($place) => (string)$place['campus'], $places)));
         sort($campuses, SORT_NATURAL | SORT_FLAG_CASE);
-        if ($campusFilter !== '' && !in_array($campusFilter, $campuses, true)) {
+        $campusKey = fn($name) => class_exists('Location')
+            ? (Location::normalizeMergeName((string)$name) ?: (string)$name) : (string)$name;
+        if ($campusFilter !== ''
+            && !in_array($campusKey($campusFilter), array_map($campusKey, $campuses), true)) {
             $campusFilter = '';
         }
         if ($campusFilter !== '') {
             $places = array_values(array_filter(
-                $places, fn($place) => $place['campus'] === $campusFilter));
+                $places, fn($place) => $campusKey($place['campus']) === $campusKey($campusFilter)));
         }
 
         // البلاغات المفتوحة: نموذج البلاغات يطبق النطاق والعزل، ولا
-        // نعد إلا مكاناً ظاهراً أصلاً في الخريطة. المحاضر لا يرى عدّاً
-        // جزئياً من بلاغاته وحده، فتختفي أعداد البلاغات عنه.
+        // نعد إلا مكاناً ظاهراً أصلاً في الخريطة. المحاضر وصاحب نطاق
+        // own لا يريان عدّاً جزئياً من بلاغاتهما وحدهما، فتختفي عنهما.
         $showTickets = $this->can('tickets.view')
-            && !(function_exists('isLecturer') && isLecturer());
+            && !(function_exists('isLecturer') && isLecturer())
+            && (($this->roleScope()['mode'] ?? 'all') !== 'own');
         if ($showTickets && $places !== []) {
             try {
                 $placeIndex = [];
@@ -254,11 +258,16 @@ class BuildingReadinessController extends Controller
         foreach ($places as $place) {
             $campus = $place['campus'];
             $building = $place['building'];
-            if (!isset($byCampus[$campus])) {
-                $byCampus[$campus] = ['name' => $campus, 'buildings' => []];
+            // مفتاح التجميع موحّد الصيغ حتى لا ينفصل المقر أو المبنى
+            // الواحد لبطاقتين باختلاف إملائي، والاسم المعروض كما هو.
+            $campusGroupKey = $campusKey($campus);
+            $buildingGroupKey = class_exists('Location')
+                ? (Location::buildingKey($building) ?: $building) : $building;
+            if (!isset($byCampus[$campusGroupKey])) {
+                $byCampus[$campusGroupKey] = ['name' => $campus, 'buildings' => []];
             }
-            if (!isset($byCampus[$campus]['buildings'][$building])) {
-                $byCampus[$campus]['buildings'][$building] = [
+            if (!isset($byCampus[$campusGroupKey]['buildings'][$buildingGroupKey])) {
+                $byCampus[$campusGroupKey]['buildings'][$buildingGroupKey] = [
                     'name' => $building,
                     'campus' => $campus,
                     'places' => [],
@@ -272,7 +281,7 @@ class BuildingReadinessController extends Controller
                     'ticket_ids' => [],
                 ];
             }
-            $block = &$byCampus[$campus]['buildings'][$building];
+            $block = &$byCampus[$campusGroupKey]['buildings'][$buildingGroupKey];
             $block['places'][] = $place;
             $block[$place['type'] === 'lab' ? 'labs' : 'classrooms']++;
             if ($place['readiness'] >= 90) {
@@ -339,7 +348,7 @@ class BuildingReadinessController extends Controller
             $byCampus[$campus]['status'] = $this->statusFor($byCampus[$campus]['readiness']);
             $totals['campuses']++;
         }
-        uksort($byCampus, fn($a, $b) => strnatcasecmp((string)$a, (string)$b));
+        uasort($byCampus, fn($a, $b) => strnatcasecmp((string)$a['name'], (string)$b['name']));
         $totals['open_tickets'] = count($allTicketIds);
         $visiblePlaces = [];
         foreach ($byCampus as $campusBlock) {

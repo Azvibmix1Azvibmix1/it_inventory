@@ -9,6 +9,7 @@ class RepeatFault
 {
     private $db;
     private array $settings;
+    private array $columnsCache = [];
 
     public function __construct()
     {
@@ -60,32 +61,50 @@ class RepeatFault
     private function columns(string $table): array
     {
         if (!in_array($table, ['tickets', 'labs', 'classrooms', 'assets', 'users'], true)) return [];
+        if (isset($this->columnsCache[$table])) return $this->columnsCache[$table];
         try {
             $this->db->query("SHOW COLUMNS FROM `{$table}`");
-            return array_map(fn($c) => (string)(is_object($c) ? $c->Field : ($c['Field'] ?? '')), $this->db->resultSet() ?: []);
+            $cols = array_map(fn($c) => (string)(is_object($c) ? $c->Field : ($c['Field'] ?? '')), $this->db->resultSet() ?: []);
         } catch (Throwable $e) {
-            return [];
+            $cols = [];
         }
+        return $this->columnsCache[$table] = $cols;
     }
 
     /**
      * كل المجموعات الحالية. التجميع بالمعرّف الصريح فقط، والبلاغ الواحد
      * يُحسب مرة واحدة للمكان حتى لو وُجد الربط الجديد والعمود القديم.
      */
-    public function groups(int $limit = 100): array
+    public function groups(int $limit = 100, ?array $onlyTicketIds = null, ?array $onlyEntity = null): array
     {
         if (!$this->enabled()) return [];
         try {
             $ticketCols = $this->columns('tickets');
             if (!in_array('created_at', $ticketCols, true)) return [];
             $hasPlaces = $this->hasTable('ticket_places');
+            $classroomCols = $this->hasTable('classrooms') ? $this->columns('classrooms') : [];
+            $hasActualType = in_array('place_type', $classroomCols, true);
             $parts = [];
             if ($hasPlaces) {
-                $parts[] = "SELECT tp.place_type AS entity_type, tp.place_id AS entity_id, t.id AS ticket_id,
+                // توحيد صيغ النوع القديمة، ونوع المكان الفعلي الحالي يحسم
+                // عائلة القاعة/المستودع/المكتب بعد إعادة التصنيف.
+                $family = "'classroom','classrooms','room','warehouse','warehouses','office','offices','warehouses_offices','warehouse_office'";
+                $actual = $hasActualType
+                    ? "WHEN tp.place_type IN ({$family}) AND c.place_type IN ('classroom','warehouse','office') THEN c.place_type "
+                    : '';
+                $join = $hasActualType
+                    ? "LEFT JOIN classrooms c ON c.id = tp.place_id AND tp.place_type IN ({$family})"
+                    : '';
+                $parts[] = "SELECT CASE {$actual}
+                        WHEN tp.place_type IN ('lab','labs') THEN 'lab'
+                        WHEN tp.place_type IN ('classroom','classrooms','room') THEN 'classroom'
+                        WHEN tp.place_type IN ('warehouse','warehouses') THEN 'warehouse'
+                        WHEN tp.place_type IN ('office','offices') THEN 'office'
+                        ELSE NULL END AS entity_type,
+                    tp.place_id AS entity_id, t.id AS ticket_id,
                     t.subject, t.status, t.team, t.created_at
-                    FROM ticket_places tp JOIN tickets t ON t.id = tp.ticket_id
-                    WHERE tp.place_type IN ('lab','classroom','warehouse','office')
-                      AND t.created_at >= DATE_SUB(NOW(), INTERVAL :days1 DAY)";
+                    FROM ticket_places tp JOIN tickets t ON t.id = tp.ticket_id {$join}
+                    WHERE t.created_at >= DATE_SUB(NOW(), INTERVAL :days1 DAY)";
             }
             if (in_array('lab_id', $ticketCols, true)) {
                 $parts[] = "SELECT 'lab', t.lab_id, t.id, t.subject, t.status, t.team, t.created_at
@@ -93,8 +112,12 @@ class RepeatFault
                       AND t.created_at >= DATE_SUB(NOW(), INTERVAL :days2 DAY)";
             }
             if (in_array('classroom_id', $ticketCols, true)) {
-                $parts[] = "SELECT 'classroom', t.classroom_id, t.id, t.subject, t.status, t.team, t.created_at
-                    FROM tickets t WHERE t.classroom_id IS NOT NULL
+                $legacyType = $hasActualType
+                    ? "CASE WHEN c.place_type IN ('classroom','warehouse','office') THEN c.place_type ELSE 'classroom' END"
+                    : "'classroom'";
+                $legacyJoin = $hasActualType ? 'LEFT JOIN classrooms c ON c.id = t.classroom_id' : '';
+                $parts[] = "SELECT {$legacyType}, t.classroom_id, t.id, t.subject, t.status, t.team, t.created_at
+                    FROM tickets t {$legacyJoin} WHERE t.classroom_id IS NOT NULL
                       AND t.created_at >= DATE_SUB(NOW(), INTERVAL :days3 DAY)";
             }
             if (in_array('asset_id', $ticketCols, true)) {
@@ -105,6 +128,21 @@ class RepeatFault
             if ($parts === []) return [];
 
             $openSql = class_exists('Ticket') ? Ticket::openStatusSql('x.status') : "LOWER(COALESCE(x.status,'')) NOT IN ('closed','resolved')";
+            $outerWhere = "entity_type IS NOT NULL AND entity_id IS NOT NULL AND entity_id > 0";
+            $havingExtra = '';
+            if ($onlyEntity !== null && count($onlyEntity) === 2) {
+                $outerWhere .= " AND entity_type = :only_type AND entity_id = :only_id";
+            }
+            $onlyIds = $onlyTicketIds === null ? [] : array_values(array_filter(array_map('intval', $onlyTicketIds)));
+            if ($onlyTicketIds !== null) {
+                if ($onlyIds === []) return [];
+                $havingExtra = " AND SUM(ticket_id IN (" . implode(',', $onlyIds) . ")) > 0";
+            }
+            try {
+                $this->db->query('SET SESSION group_concat_max_len = 1000000');
+                $this->db->execute();
+            } catch (Throwable $e) {
+            }
             $sql = "SELECT entity_type, entity_id,
                         COUNT(DISTINCT ticket_id) AS ticket_count,
                         COUNT(DISTINCT CASE WHEN {$openSql} THEN ticket_id END) AS open_count,
@@ -113,8 +151,9 @@ class RepeatFault
                         GROUP_CONCAT(DISTINCT ticket_id ORDER BY created_at DESC SEPARATOR ',') AS ticket_ids,
                         MAX(team) AS team
                     FROM (" . implode(' UNION ALL ', $parts) . ") x
+                    WHERE {$outerWhere}
                     GROUP BY entity_type, entity_id
-                    HAVING COUNT(DISTINCT ticket_id) >= :threshold
+                    HAVING COUNT(DISTINCT ticket_id) >= :threshold{$havingExtra}
                     ORDER BY ticket_count DESC, latest_at DESC
                     LIMIT " . max(1, min(500, $limit));
             $this->db->query($sql);
@@ -122,6 +161,10 @@ class RepeatFault
                 if (strpos($sql, ':days' . $i) !== false) $this->db->bind(':days' . $i, $this->windowDays());
             }
             $this->db->bind(':threshold', $this->threshold());
+            if ($onlyEntity !== null && count($onlyEntity) === 2) {
+                $this->db->bind(':only_type', (string)$onlyEntity[0]);
+                $this->db->bind(':only_id', (int)$onlyEntity[1]);
+            }
             $rows = $this->db->resultSet() ?: [];
             $out = [];
             foreach ($rows as $row) {
@@ -189,6 +232,42 @@ class RepeatFault
         }
         $section = function_exists('departmentScopeSectionForPlaceType')
             ? departmentScopeSectionForPlaceType($type) : null;
+        if ($section === null && $type === 'asset') {
+            // قسم الجهاز من أماكن بلاغاته إن اتفقت على قسم واحد.
+            $ids = array_values(array_filter(array_map('intval', explode(',', (string)$row->ticket_ids))));
+            if ($ids !== []) {
+                try {
+                    $sections = [];
+                    if ($this->hasTable('ticket_places')) {
+                        $this->db->query("SELECT DISTINCT place_type FROM ticket_places WHERE ticket_id IN (" . implode(',', $ids) . ")");
+                        foreach ($this->db->resultSet() ?: [] as $r) {
+                            $rawType = mb_strtolower(trim((string)$r->place_type));
+                            $rawType = ['labs' => 'lab', 'classrooms' => 'classroom', 'room' => 'classroom',
+                                'warehouses' => 'warehouse', 'offices' => 'office'][$rawType] ?? $rawType;
+                            $sec = function_exists('departmentScopeSectionForPlaceType')
+                                ? departmentScopeSectionForPlaceType($rawType) : null;
+                            if ($sec !== null) $sections[$sec] = true;
+                        }
+                    }
+                    $ticketCols = $this->columns('tickets');
+                    $legacy = [];
+                    if (in_array('lab_id', $ticketCols, true)) $legacy[] = "SUM(lab_id IS NOT NULL) AS labs_cnt";
+                    if (in_array('classroom_id', $ticketCols, true)) $legacy[] = "SUM(classroom_id IS NOT NULL) AS rooms_cnt";
+                    if ($legacy !== []) {
+                        $this->db->query("SELECT " . implode(', ', $legacy) . " FROM tickets WHERE id IN (" . implode(',', $ids) . ")");
+                        $r = $this->db->single();
+                        if ((int)($r->labs_cnt ?? 0) > 0) $sections['labs'] = true;
+                        if ((int)($r->rooms_cnt ?? 0) > 0) {
+                            // النوع الفعلي قد يكون مستودعاً/مكتباً؛ لا نحسم
+                            // قسماً من العمود القديم وحده عند غياب الربط.
+                            if ($sections === []) $sections['classrooms'] = true;
+                        }
+                    }
+                    if (count($sections) === 1) $section = array_key_first($sections);
+                } catch (Throwable $e) {
+                }
+            }
+        }
         if ($section === null && function_exists('departmentScopeTextSection')) {
             $section = departmentScopeTextSection((string)($row->team ?? ''));
         }
@@ -228,7 +307,17 @@ class RepeatFault
             // التقرير متاح لمن لديه reports.view ضمن قسمه؛ غير مسؤول القسم
             // لا يرى مجموعات قسم آخر، والمدير العام يرى الكل.
             if (!$report || $mySection !== null) return false;
-            // موظف تقارير بلا عزل قسم: نطاق المواقع تحت يحسم.
+            // موظف تقارير بلا عزل قسم: نطاقه العام فقط يرى الكل؛
+            // نطاق own/المواقع لا يفتح له مجموعات خارج نطاقه.
+            $scopeMode = 'all';
+            if (class_exists('RolePermission')) {
+                try {
+                    $scopeMode = (string)((new RolePermission())->getRoleScope($role)['mode'] ?? 'all');
+                } catch (Throwable $e) {
+                    $scopeMode = 'own';
+                }
+            }
+            if ($scopeMode === 'own') return false;
         }
         if (function_exists('getAllowedLocationIds')) {
             $allowed = getAllowedLocationIds();
@@ -242,14 +331,17 @@ class RepeatFault
 
     public function groupsForCurrentUser(bool $report = false, int $limit = 100): array
     {
-        return array_values(array_filter($this->groups($limit), fn($g) => $this->currentUserCanSee($g, $report)));
+        // الحد بعد ترشيح الصلاحيات، لا قبله، حتى لا تحجب مجموعات
+        // قسم آخر مجموعات المستخدم في الجرس أو التقرير.
+        $visible = array_values(array_filter($this->groups(500), fn($g) => $this->currentUserCanSee($g, $report)));
+        return array_slice($visible, 0, max(1, $limit));
     }
 
     public function groupsForTicket(int $ticketId): array
     {
         if ($ticketId <= 0) return [];
-        return array_values(array_filter($this->groupsForCurrentUser(false, 500),
-            fn($g) => in_array($ticketId, $g['ticket_ids'], true)));
+        return array_values(array_filter($this->groups(500, [$ticketId]),
+            fn($g) => $this->currentUserCanSee($g) && in_array($ticketId, $g['ticket_ids'], true)));
     }
 
     /** خريطة بلاغ => مجموعات، لقائمة البلاغات دون استعلام لكل صف. */
@@ -258,7 +350,8 @@ class RepeatFault
         $wanted = array_flip(array_filter(array_map('intval', $ticketIds)));
         $map = [];
         if ($wanted === []) return $map;
-        foreach ($this->groupsForCurrentUser(false, 500) as $group) {
+        foreach ($this->groups(500, array_keys($wanted)) as $group) {
+            if (!$this->currentUserCanSee($group)) continue;
             foreach ($group['ticket_ids'] as $tid) {
                 if (isset($wanted[$tid])) $map[$tid][] = $group;
             }
@@ -268,8 +361,9 @@ class RepeatFault
 
     public function groupForEntity(string $type, int $id): ?array
     {
-        foreach ($this->groupsForCurrentUser(false, 500) as $group) {
-            if ($group['entity_type'] === $type && (int)$group['entity_id'] === $id) return $group;
+        foreach ($this->groups(500, null, [$type, $id]) as $group) {
+            if ($group['entity_type'] === $type && (int)$group['entity_id'] === $id
+                && $this->currentUserCanSee($group)) return $group;
         }
         return null;
     }
@@ -279,7 +373,7 @@ class RepeatFault
     {
         if (!$this->enabled() || $ticketId <= 0) return;
         try {
-            $groups = array_values(array_filter($this->groups(500),
+            $groups = array_values(array_filter($this->groups(500, [$ticketId]),
                 fn($g) => in_array($ticketId, $g['ticket_ids'], true)));
             if ($groups === []) return;
             $this->ensureTable();
@@ -298,18 +392,28 @@ class RepeatFault
                 $this->db->bind(':cnt', (int)$group['ticket_count']);
                 $this->db->execute();
                 if (method_exists($this->db, 'rowCount') && (int)$this->db->rowCount() < 1) continue;
-                $this->emailRecipients($group, $ticketId);
+                if (!$this->emailRecipients($group, $ticketId)) {
+                    // لم يصل بريد: احذف الحجز حتى يعاد التنبيه مع
+                    // البلاغ التالي بدل قمعه طوال فترة النافذة.
+                    try {
+                        $this->db->query("DELETE FROM repeat_fault_alerts WHERE entity_key=:k AND ticket_id=:tid");
+                        $this->db->bind(':k', $group['key']);
+                        $this->db->bind(':tid', $ticketId);
+                        $this->db->execute();
+                    } catch (Throwable $e) {
+                    }
+                }
             }
         } catch (Throwable $e) {
             error_log('[RepeatFault process] ' . $e->getMessage());
         }
     }
 
-    private function emailRecipients(array $group, int $ticketId): void
+    private function emailRecipients(array $group, int $ticketId): bool
     {
         $mailFile = defined('APPROOT') ? APPROOT . '/helpers/mail_helper.php' : '';
         if ($mailFile !== '' && is_file($mailFile)) require_once $mailFile;
-        if (!function_exists('sendMail')) return;
+        if (!function_exists('send_html_email')) return false;
         $sectionRole = [
             'labs' => 'labs_manager',
             'classrooms' => 'classrooms_manager',
@@ -317,8 +421,7 @@ class RepeatFault
         ][(string)($group['section'] ?? '')] ?? '';
         try {
             $cols = $this->columns('users');
-            $statusSql = in_array('status', $cols, true)
-                ? "AND LOWER(COALESCE(status,'')) NOT IN ('disabled','inactive','pending')" : '';
+            $statusSql = in_array('is_active', $cols, true) ? 'AND is_active = 1' : '';
             $this->db->query("SELECT DISTINCT id, name, email, role FROM users
                 WHERE email IS NOT NULL AND email <> '' {$statusSql}
                   AND (LOWER(role) IN ('manager','superadmin','super_admin','admin')
@@ -327,7 +430,7 @@ class RepeatFault
             $this->db->bind(':section_role2', $sectionRole);
             $users = $this->db->resultSet() ?: [];
         } catch (Throwable $e) {
-            return;
+            return false;
         }
         $subject = function_exists('t')
             ? t('repeat_fault_email_subject', ['name' => $group['name']])
@@ -339,11 +442,19 @@ class RepeatFault
                 'days' => $this->windowDays(), 'ticket' => $ticketId, 'link' => $link,
             ])
             : "تكرر العطل في {$group['name']} بعدد {$group['ticket_count']} بلاغات خلال {$this->windowDays()} يوماً.\n{$link}";
+        $html = "<div dir='rtl' style='font-family:Tahoma,Arial,sans-serif;line-height:1.8;'>"
+            . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</div>';
+        $sentAny = false;
         foreach ($users as $user) {
             $email = trim((string)($user->email ?? ''));
             if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                try { sendMail($email, $subject, $body); } catch (Throwable $e) {}
+                try {
+                    $result = send_html_email($email, $subject, $html);
+                    if (!empty($result['ok'])) $sentAny = true;
+                } catch (Throwable $e) {
+                }
             }
         }
+        return $sentAny;
     }
 }
