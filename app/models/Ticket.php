@@ -2351,7 +2351,8 @@ class Ticket
         int $actorId,
         string $actorName,
         string $reason = '',
-        ?string $targetOverride = null
+        ?string $targetOverride = null,
+        bool $superAdminOverride = false
     ): bool {
         if (!self::$hasClosureApprovalColumns || $ticketId <= 0
             || $managerId <= 0 || $assigneeId <= 0 || $actorId <= 0) {
@@ -2386,8 +2387,12 @@ class Ticket
                               JOIN users mu ON mu.id = au.manager_id
                               WHERE au.id = tickets.assigned_to
                                 AND au.manager_id = :manager2
-                                AND COALESCE(mu.is_active, 1) = 1
-                                AND LOWER(TRIM(COALESCE(mu.role, ''))) <> 'lecturer')");
+                                AND (:super_override = 1
+                                     OR (COALESCE(mu.is_active, 1) = 1
+                                         AND LOWER(TRIM(COALESCE(mu.role, ''))) <> 'lecturer')))");
+            // المشرف العام يقرر ولو عُطّل المدير بعد طلب الاعتماد
+            // أو صار محاضراً، فلا يعلق البلاغ بانتظار من لا يقدر يقرر
+            $this->db->bind(':super_override', $superAdminOverride ? 1 : 0);
             $this->db->bind(':actor', $actorId);
             $this->db->bind(':actor_name', mb_substr(trim($actorName), 0, 190));
             $this->db->bind(':reason', mb_substr(trim($reason), 0, 500));

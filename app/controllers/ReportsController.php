@@ -756,6 +756,9 @@ class ReportsController extends Controller
 
     public function weekly()
     {
+        if (function_exists('requireCan')) {
+            requireCan('reports.weekly', 'reports/index');
+        }
         $data = $this->weeklyData();
         $data['print_mode'] = false;
         $this->view('reports/weekly', $data);
@@ -764,6 +767,7 @@ class ReportsController extends Controller
     public function weeklyPrint()
     {
         if (function_exists('requireCan')) {
+            requireCan('reports.weekly', 'reports/index');
             requireCan('reports.export', 'reports/weekly');
         }
         $data = $this->weeklyData();
@@ -774,6 +778,7 @@ class ReportsController extends Controller
     public function weeklyExport()
     {
         if (function_exists('requireCan')) {
+            requireCan('reports.weekly', 'reports/index');
             requireCan('reports.export', 'reports/weekly');
         }
         $data = $this->weeklyData();

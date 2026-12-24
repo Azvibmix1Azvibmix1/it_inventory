@@ -78,8 +78,10 @@
               <th><?= t('team_overdue_tickets') ?></th>
               <th><?= t('team_urgent_tickets') ?></th>
               <th><?= t('team_closure_pending') ?></th>
+              <?php if (!empty($data['can_ratings'])): ?>
               <th><?= t('team_rating') ?></th>
               <th><?= t('team_low_ratings') ?></th>
+              <?php endif; ?>
             </tr>
           </thead>
           <tbody>
@@ -114,6 +116,7 @@
                     <span class="td-muted" dir="ltr">0</span>
                   <?php endif; ?>
                 </td>
+                <?php if (!empty($data['can_ratings'])): ?>
                 <td>
                   <?php if ((int)($rating['count'] ?? 0) > 0): ?>
                     <span class="fw-bold" dir="ltr"><?= $h(number_format((float)$rating['avg'], 1)) ?> / 5</span>
@@ -129,6 +132,7 @@
                     <span class="td-muted" dir="ltr">0</span>
                   <?php endif; ?>
                 </td>
+                <?php endif; ?>
               </tr>
             <?php endforeach; ?>
           </tbody>

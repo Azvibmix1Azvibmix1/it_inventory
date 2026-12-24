@@ -19,27 +19,46 @@ class SettingsController extends Controller
 
     public function __construct()
     {
-        if (function_exists('requireCan')) {
-            requireCan('settings.view', 'dashboard/index');
-        } elseif (function_exists('requirePermission')) {
-            requirePermission('settings.view', 'dashboard/index');
-        } elseif (function_exists('requireLogin')) {
-            requireLogin();
+        // إدارة قوالب البلاغات صلاحية مستقلة: صاحبها يدخل الصفحة
+        // ويرى بطاقة القوالب فقط دون بقية الإعدادات
+        $canSettings = function_exists('can') && can('settings.view');
+        $canTemplates = function_exists('can') && can('tickets.templates');
+        if (!$canSettings && !$canTemplates) {
+            if (function_exists('requireCan')) {
+                requireCan('settings.view', 'dashboard/index');
+            } elseif (function_exists('requireLogin')) {
+                requireLogin();
+                redirect(url('dashboard/index'));
+                exit;
+            }
         }
 
         $this->settingModel = new Setting();
     }
 
+    private function canViewSettings(): bool
+    {
+        return function_exists('can') && can('settings.view');
+    }
+
+    private function requireTicketTemplates(): void
+    {
+        if (function_exists('requireCan')) {
+            requireCan('tickets.templates', 'dashboard/index');
+        }
+    }
+
     public function index()
     {
-        $settings = $this->settingModel->all();
-        $alerts   = class_exists('NotificationCenter')
+        $canViewSettings = $this->canViewSettings();
+        $settings = $canViewSettings ? $this->settingModel->all() : [];
+        $alerts   = $canViewSettings && class_exists('NotificationCenter')
             ? (new NotificationCenter())->getActiveAlerts()
             : [];
 
         $backups = [];
         try {
-            if (class_exists('Backup') && (!function_exists('can') || can('settings.backup'))) {
+            if ($canViewSettings && class_exists('Backup') && (!function_exists('can') || can('settings.backup'))) {
                 $backups = Backup::listBackups();
             }
         } catch (Throwable $e) {
@@ -62,8 +81,9 @@ class SettingsController extends Controller
             'settings'     => $settings,
             'alerts_count' => count($alerts),
             'backups'      => $backups,
-            'can_mgmt_link' => $this->canManageMgmtLink(),
-            'can_booking_approval_settings' => $this->canManageMgmtLink(),
+            'can_view_settings' => $canViewSettings,
+            'can_mgmt_link' => $canViewSettings && $this->canManageMgmtLink(),
+            'can_booking_approval_settings' => $canViewSettings && $this->canManageMgmtLink(),
             'mgmt_link_once' => $mgmtLinkOnce,
             'ticket_templates' => class_exists('TicketTemplate') ? (new TicketTemplate())->all() : [],
             'ticket_template_edit' => class_exists('TicketTemplate')
@@ -881,10 +901,10 @@ class SettingsController extends Controller
         redirect(url('settings/index'));
     }
 
-    /** إضافة أو تعديل قالب بلاغ سريع (POST + CSRF + settings.edit) */
+    /** إضافة أو تعديل قالب بلاغ سريع (POST + CSRF + tickets.templates) */
     public function ticketTemplateSave()
     {
-        $this->requireSettingsEdit();
+        $this->requireTicketTemplates();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('settings/index'));
             return;
@@ -940,10 +960,10 @@ class SettingsController extends Controller
         redirect(url('settings/index') . '#ticket-templates');
     }
 
-    /** تفعيل أو تعطيل قالب بلاغ سريع (POST + CSRF + settings.edit) */
+    /** تفعيل أو تعطيل قالب بلاغ سريع (POST + CSRF + tickets.templates) */
     public function ticketTemplateToggle()
     {
-        $this->requireSettingsEdit();
+        $this->requireTicketTemplates();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('settings/index'));
             return;

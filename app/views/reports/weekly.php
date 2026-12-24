@@ -23,9 +23,9 @@ $cards = [
 <ul class="nav nav-pills gap-2 mb-3 no-print">
   <li class="nav-item"><a class="nav-link" href="<?= url('reports/index') ?>"><i class="bi bi-ticket-detailed ms-1"></i><?= t('official_tab_tickets') ?></a></li>
   <li class="nav-item"><a class="nav-link" href="<?= url('reports/official') ?>"><i class="bi bi-file-earmark-text ms-1"></i><?= t('official_tab_official') ?></a></li>
-  <li class="nav-item"><a class="nav-link active" href="<?= url('reports/weekly') ?>"><i class="bi bi-calendar-week ms-1"></i><?= t('weekly_report_title') ?></a></li>
+  <?php if (function_exists('can') && can('reports.weekly')): ?><li class="nav-item"><a class="nav-link active" href="<?= url('reports/weekly') ?>"><i class="bi bi-calendar-week ms-1"></i><?= t('weekly_report_title') ?></a></li><?php endif; ?>
   <li class="nav-item"><a class="nav-link" href="<?= url('reports/repeat_faults') ?>"><i class="bi bi-arrow-repeat ms-1"></i><?= t('repeat_fault_title') ?></a></li>
-  <li class="nav-item"><a class="nav-link" href="<?= url('surveys/index') ?>"><i class="bi bi-star-half ms-1"></i><?= t('surveys_title') ?></a></li>
+  <?php if (function_exists('can') && can('ratings.view')): ?><li class="nav-item"><a class="nav-link" href="<?= url('surveys/index') ?>"><i class="bi bi-star-half ms-1"></i><?= t('surveys_title') ?></a></li><?php endif; ?>
 </ul>
 
 <main class="weekly-report<?= $printMode ? ' is-print' : '' ?>">

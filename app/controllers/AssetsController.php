@@ -432,6 +432,7 @@ class AssetsController extends Controller
   public function scan()
   {
     requireCan('assets.view', 'dashboard/index');
+    requireCan('assets.scan', 'assets/index');
     $users = [];
     if ($this->userCanAssignCustody() && method_exists($this->userModel, 'getUsers')) {
       try {
@@ -452,6 +453,7 @@ class AssetsController extends Controller
   public function scanLookup()
   {
     requireCan('assets.view', 'dashboard/index');
+    requireCan('assets.scan', 'assets/index');
     header('Content-Type: application/json; charset=utf-8');
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
       http_response_code(405);

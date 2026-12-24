@@ -439,6 +439,23 @@ class BookingsController extends Controller
             || (int)($booking->booked_by_user_id ?? 0) === $uid);
     }
 
+    /**
+     * صاحب الطلب فعلياً: المحجوز له، وإلا المنشئ. الاعتماد الذاتي
+     * يُقاس به لا بالمنشئ، فالمدير الذي أنشأ طلباً لمرؤوسه يقدر
+     * يقرر بعد تعديل المرؤوس الجوهري ولا يعلق الطلب بلا قرار.
+     */
+    private function bookingSubjectId($booking): int
+    {
+        $subjectId = (int)($booking->booked_by_user_id ?? 0);
+        return $subjectId > 0 ? $subjectId : (int)($booking->created_by ?? 0);
+    }
+
+    private function isBookingSubject($booking): bool
+    {
+        $uid = $this->currentUserId();
+        return $uid > 0 && $this->bookingSubjectId($booking) === $uid;
+    }
+
     /** إدارة الحجز: صاحبه أو المدير، بصلاحية تعديل نوعه أو محاضر صاحبه */
     private function canManage($booking): bool
     {
@@ -535,11 +552,30 @@ class BookingsController extends Controller
             || $role === $this->sectionManagerRoleForType($placeType);
     }
 
+    /** صلاحية اعتماد طلبات الاستخدام الصريحة لمستخدم بعينه. */
+    private function userHasBookingApprove(int $userId, string $role): bool
+    {
+        if ($this->normalizedRoleValue($role) === 'superadmin') {
+            return true;
+        }
+        if ($userId === $this->currentUserId()) {
+            return function_exists('can') && can('bookings.approve');
+        }
+        try {
+            return class_exists('RolePermission')
+                && (new RolePermission())->userCan(
+                    $userId, $this->normalizedRoleValue($role), 'bookings.approve');
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     private function currentCanApproveType(string $placeType): bool
     {
         return !$this->isLecturer()
             && $this->roleCanApproveType($this->currentRoleValue(), $placeType)
-            && $this->canEditType($placeType);
+            && $this->canEditType($placeType)
+            && (function_exists('can') && can('bookings.approve'));
     }
 
     private function userRoleById(int $userId): string
@@ -661,7 +697,10 @@ class BookingsController extends Controller
         }
         $manager = $this->userRowById($managerId);
         if (!$manager || (int)($manager->is_active ?? 1) !== 1
-            || $this->normalizedRoleValue($manager->role ?? '') === 'lecturer') {
+            || $this->normalizedRoleValue($manager->role ?? '') === 'lecturer'
+            || !$this->userHasBookingApprove(
+                $managerId, (string)($manager->role ?? ''))) {
+            // بلا صلاحية اعتماد صريحة تُتجاوز مرحلته ولا يعلق الطلب
             return null;
         }
         $name = trim((string)($manager->name ?? $manager->username ?? ''));
@@ -921,13 +960,14 @@ class BookingsController extends Controller
                 return true;
             }
             return $this->isDirectApprovalManager($booking)
-                && !$this->isMine($booking);
+                && !$this->isBookingSubject($booking)
+                && (function_exists('can') && can('bookings.approve'));
         }
         if (!$this->bookingVisible($booking)
             || !$this->currentCanApproveType((string)$booking->place_type)) {
             return false;
         }
-        return $this->isSuperAdminUser() || !$this->isMine($booking);
+        return $this->isSuperAdminUser() || !$this->isBookingSubject($booking);
     }
 
     /**
@@ -940,13 +980,14 @@ class BookingsController extends Controller
         if ($this->bookingApprovalStage($booking) === 'direct_manager') {
             $managerId = (int)($booking->direct_manager_id ?? 0);
             if ($managerId <= 0
-                || $managerId === (int)($booking->created_by ?? 0)
-                || $managerId === (int)($booking->booked_by_user_id ?? 0)) {
+                || $managerId === $this->bookingSubjectId($booking)) {
                 return [];
             }
             $manager = $this->userRowById($managerId);
             return $manager && (int)($manager->is_active ?? 1) === 1
                 && $this->normalizedRoleValue($manager->role ?? '') !== 'lecturer'
+                && $this->userHasBookingApprove(
+                    $managerId, (string)($manager->role ?? ''))
                 ? [$managerId] : [];
         }
         $type = (string)$booking->place_type;
@@ -964,14 +1005,14 @@ class BookingsController extends Controller
                 $role = $this->normalizedRoleValue($user->role ?? '');
                 if ($uid <= 0 || empty($user->is_active)
                     || !$this->roleCanApproveType($role, $type)
-                    || $uid === (int)($booking->created_by ?? 0)
-                    || $uid === (int)($booking->booked_by_user_id ?? 0)) {
+                    || $uid === $this->bookingSubjectId($booking)) {
                     continue;
                 }
                 if ($role !== 'superadmin' && class_exists('RolePermission')) {
                     $rp = new RolePermission();
                     if (!$rp->userCan($uid, $role,
-                        $this->permForType($type, 'edit'))) {
+                        $this->permForType($type, 'edit'))
+                        || !$rp->userCan($uid, $role, 'bookings.approve')) {
                         continue;
                     }
                     $expanded = $rp->getExpandedLocationIdsForRole($role);

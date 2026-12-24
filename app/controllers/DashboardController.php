@@ -845,7 +845,7 @@ class DashboardController extends Controller
 
   private function isDirectBookingApprovalManager($booking): bool
   {
-    if (!$booking
+    if (!$this->can('bookings.approve') || !$booking
         || (string)($booking->status ?? '') !== 'pending'
         || (string)($booking->approval_stage ?? '') !== 'direct_manager'
         || (int)($booking->direct_manager_id ?? 0) !== $this->uid
@@ -874,15 +874,18 @@ class DashboardController extends Controller
   private function canApproveBookingHere($booking, array $visible): bool
   {
     if (!$booking || (string)($booking->status ?? '') !== 'pending'
-        || (function_exists('isLecturer') && isLecturer())) {
+        || (function_exists('isLecturer') && isLecturer())
+        || !$this->can('bookings.approve')) {
       return false;
     }
     $isSuper = $this->role === 'super_admin' || $this->role === 'superadmin'
       || (function_exists('isSuperAdmin') && isSuperAdmin());
     if ((string)($booking->approval_stage ?? '') === 'direct_manager') {
+      $subjectId = (int)($booking->booked_by_user_id ?? 0);
+      if ($subjectId <= 0) $subjectId = (int)($booking->created_by ?? 0);
       return $isSuper
         || ($this->isDirectBookingApprovalManager($booking)
-          && !$this->bookingIsMine($booking));
+          && $subjectId !== $this->uid);
     }
     if (!$this->bookingVisibleHere($booking, $visible)) {
       return false;
@@ -906,7 +909,9 @@ class DashboardController extends Controller
     if (!in_array($role, ['manager', 'superadmin'], true) && $role !== $sectionRole) {
       return false;
     }
-    return $role === 'superadmin' || !$this->bookingIsMine($booking);
+    $subjectId = (int)($booking->booked_by_user_id ?? 0);
+    if ($subjectId <= 0) $subjectId = (int)($booking->created_by ?? 0);
+    return $role === 'superadmin' || $subjectId !== $this->uid;
   }
 
   /**
@@ -1198,7 +1203,7 @@ class DashboardController extends Controller
 
   private function hasDirectReports(): bool
   {
-    if ($this->uid <= 0 || !$this->can('tickets.view')
+    if ($this->uid <= 0 || !$this->can('dashboard.team') || !$this->can('tickets.view')
         || (function_exists('isLecturer') && isLecturer())) {
       return false;
     }
@@ -1218,12 +1223,15 @@ class DashboardController extends Controller
    */
   public function team()
   {
+    if (function_exists('requireCan')) {
+      requireCan('dashboard.team', 'dashboard/index');
+    }
     $members = [];
     $tickets = [];
     $totals = ['members' => 0, 'open' => 0, 'overdue' => 0,
       'urgent' => 0, 'closure_pending' => 0];
     try {
-      if ($this->can('tickets.view')
+      if ($this->can('dashboard.team') && $this->can('tickets.view')
           && !(function_exists('isLecturer') && isLecturer())) {
         $userModel = $this->loadModel('User');
         $reports = $userModel && method_exists($userModel, 'getUsersByManager')
@@ -1273,7 +1281,8 @@ class DashboardController extends Controller
             return $byPriority !== 0 ? $byPriority
               : strcmp((string)($a->created_at ?? ''), (string)($b->created_at ?? ''));
           });
-          $surveyModel = $this->loadModel('TicketSurvey');
+          $surveyModel = $this->can('ratings.view')
+            ? $this->loadModel('TicketSurvey') : null;
           if ($surveyModel && method_exists($surveyModel, 'statsForTechnicians')) {
             $ratings = $surveyModel->statsForTechnicians(array_keys($members));
             foreach ($ratings as $id => $rating) {
@@ -1297,12 +1306,16 @@ class DashboardController extends Controller
       'members' => array_values($members),
       'tickets' => $tickets,
       'totals' => $totals,
+      'can_ratings' => $this->can('ratings.view'),
     ]);
   }
 
   /** مهام اليوم: بلاغاتي وطلبات الاستخدام والجولات والمتابعة، بالأولوية. */
   public function myDay()
   {
+    if (function_exists('requireCan')) {
+      requireCan('dashboard.my_day', 'dashboard/index');
+    }
     try {
       $tickets = $this->ticketStats();
       $now = time();
@@ -1318,7 +1331,8 @@ class DashboardController extends Controller
           && (!function_exists('ticketFollowupEnabled') || ticketFollowupEnabled())
           && ticketNeedsFollowup($ticket, $tickets['followup_days'], $now)
           && ticketFollowupRelevantToMe($ticket);
-        if ((int)($ticket->closure_approval_manager_id ?? 0) === $this->uid) {
+        if ((int)($ticket->closure_approval_manager_id ?? 0) === $this->uid
+            && $this->can('tickets.close_approve')) {
           $closureApprovals[] = $ticket;
         }
         if (!empty($ticket->dash_mine)) {
@@ -1432,14 +1446,14 @@ class DashboardController extends Controller
     try {
       $model = $this->loadModel('TicketSurvey');
       if (!$model) return null;
-      if ($profile === 'technician' && !$this->can('reports.view')) {
+      if ($profile === 'technician' && !$this->can('ratings.view')) {
         $own = $model->statsForTechnician($this->uid);
         return $own['count'] > 0 ? [
           'avg' => $own['avg'], 'count' => $own['count'],
           'satisfaction' => $own['satisfaction'], 'low' => $own['low'], 'own' => true,
         ] : null;
       }
-      if (!$this->can('reports.view')) return null;
+      if (!$this->can('ratings.view')) return null;
       $stats = $model->getAllWithStats(500);
       if ((int)($stats['total_submitted'] ?? 0) <= 0) return null;
       return [
@@ -1507,7 +1521,9 @@ class DashboardController extends Controller
     $kpis = [];
     $alerts = [];
     $actions = [];
-    $actions[] = $this->action('nav.my_day', 'bi-list-check', $u('dashboard/my-day'), true);
+    if ($this->can('dashboard.my_day')) {
+      $actions[] = $this->action('nav.my_day', 'bi-list-check', $u('dashboard/my-day'), true);
+    }
     if ($this->hasDirectReports()) {
       $actions[] = $this->action('nav.my_team', 'bi-people', $u('dashboard/team'));
     }

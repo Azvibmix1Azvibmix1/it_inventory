@@ -47,7 +47,7 @@ class BuildingReadinessController extends Controller
         if (function_exists('requireLogin')) {
             requireLogin();
         }
-        $types = $this->visibleTypes();
+        $types = $this->can('building_readiness.view') ? $this->visibleTypes() : [];
         if ($types === []) {
             if (function_exists('flash')) {
                 flash('access_denied', t('building_readiness_denied'), 'alert alert-danger');
