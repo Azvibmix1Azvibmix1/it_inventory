@@ -623,6 +623,8 @@ $routes = [
   'settings/departments_save'    => [SettingsController::class, 'departmentsSave'],
   'settings/mgmt_link'           => [SettingsController::class, 'mgmtLink'],
   'settings/booking_approval_save' => [SettingsController::class, 'bookingApprovalSave'],
+  'settings/ticket_template_save' => [SettingsController::class, 'ticketTemplateSave'],
+  'settings/ticket_template_toggle' => [SettingsController::class, 'ticketTemplateToggle'],
 
   // لوحة إدارة برابط سري بدون دخول (الرمز بالمسار mgmt/<token> أو ?k=)
   'mgmt'                         => [MgmtController::class, 'index'],

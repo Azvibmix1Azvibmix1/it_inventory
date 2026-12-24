@@ -5,6 +5,7 @@ $room = $data['room'] ?? null;
 $openTickets = $data['open_tickets'] ?? [];
 $myTickets = $data['my_tickets'] ?? [];
 $problems = $data['problems'] ?? [];
+$ticketTemplates = is_array($data['ticket_templates'] ?? null) ? $data['ticket_templates'] : [];
 $email = (string)($data['email'] ?? '');
 $mode = (string)($data['mode'] ?? 'whatsapp_demo');
 $error = (string)($data['error'] ?? '');
@@ -175,6 +176,24 @@ $statusLabel = static function (string $status): string {
         <form method="POST" action="<?= url('qr/create') ?>" enctype="multipart/form-data">
           <?= csrf_field() ?>
           <input type="hidden" name="classroom_id" value="<?= (int)$room->id ?>"><input type="hidden" name="place_id" value="<?= (int)$room->id ?>">
+          <?php if ($ticketTemplates !== []): ?>
+          <label><?= htmlspecialchars(t('ticket_templates_title'), ENT_QUOTES, 'UTF-8') ?></label>
+          <p class="muted" style="margin:0 0 9px"><?= htmlspecialchars(t('ticket_templates_hint'), ENT_QUOTES, 'UTF-8') ?></p>
+          <div class="problems">
+            <?php $firstTemplate = true; foreach ($ticketTemplates as $template): ?>
+              <label>
+                <input type="radio" name="template_id" value="<?= (int)$template->id ?>"
+                       data-template-subject="<?= htmlspecialchars((string)$template->subject, ENT_QUOTES, 'UTF-8') ?>"
+                       data-template-description="<?= htmlspecialchars((string)$template->description, ENT_QUOTES, 'UTF-8') ?>"
+                       <?= $firstTemplate ? 'checked' : '' ?>><?php $firstTemplate = false; ?>
+                <span><?= htmlspecialchars((string)$template->name, ENT_QUOTES, 'UTF-8') ?></span>
+              </label>
+            <?php endforeach; ?>
+          </div>
+          <label for="subject"><?= htmlspecialchars(t('tickets_subject_label'), ENT_QUOTES, 'UTF-8') ?></label>
+          <input type="text" id="subject" name="subject" maxlength="190"
+                 value="<?= htmlspecialchars((string)($ticketTemplates[0]->subject ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+          <?php else: ?>
           <label><?= htmlspecialchars(t('qr_problem_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <div class="problems">
             <?php $firstProblem = true; foreach ($problems as $key => $labelKey): ?>
@@ -184,9 +203,10 @@ $statusLabel = static function (string $status): string {
               </label>
             <?php endforeach; ?>
           </div>
+          <?php endif; ?>
           <label for="description"><?= htmlspecialchars(t('qr_description_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <textarea id="description" name="description" rows="3" maxlength="2000"
-                    placeholder="<?= htmlspecialchars(t('qr_description_placeholder'), ENT_QUOTES, 'UTF-8') ?>"></textarea>
+                    placeholder="<?= htmlspecialchars(t('qr_description_placeholder'), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars((string)($ticketTemplates[0]->description ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
           <label for="photo"><?= htmlspecialchars(t('qr_photo_label'), ENT_QUOTES, 'UTF-8') ?></label>
           <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
           <?php if ($mode !== 'whatsapp_demo'): ?>
@@ -263,5 +283,18 @@ $statusLabel = static function (string $status): string {
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script>
+(function(){
+  var subject=document.getElementById('subject');
+  var description=document.getElementById('description');
+  document.querySelectorAll('input[name="template_id"]').forEach(function(radio){
+    radio.addEventListener('change',function(){
+      if(!radio.checked) return;
+      if(subject) subject.value=radio.dataset.templateSubject||'';
+      if(description) description.value=radio.dataset.templateDescription||'';
+    });
+  });
+})();
+</script>
 </body>
 </html>
