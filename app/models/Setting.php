@@ -100,7 +100,7 @@ class Setting
             'booking_approval_evening' => '1', // الحجوزات المسائية تحتاج موافقة
             'booking_approval_evening_hour' => '17', // بداية المساء بالساعة
             'booking_approval_place_types' => '', // أنواع أماكن تحتاج موافقة دائماً (CSV)
-            'ticket_departments'   => '[{"code":"IT","ar":"الدعم الميداني (IT)","en":"Field Support (IT)"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الكهرباء","en":"Electricity"}]',
+            'ticket_departments'   => '[{"code":"IT","ar":"الدعم الميداني (IT)","en":"Field Support (IT)"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الصيانة","en":"Maintenance"}]',
         ];
     }
 

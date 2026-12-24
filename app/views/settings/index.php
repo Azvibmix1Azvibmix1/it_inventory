@@ -562,7 +562,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
             </td>
             <td>
               <input type="text" name="dept_en[]" class="form-control form-control-sm" maxlength="120" dir="ltr"
-                     value="<?= htmlspecialchars((string)$dept['en'], ENT_QUOTES, 'UTF-8') ?>">
+                     value="<?= htmlspecialchars(function_exists('renamedTicketDepartmentLabel') ? renamedTicketDepartmentLabel((string)$dept['code'], (string)$dept['en'], 'en') : (string)$dept['en'], ENT_QUOTES, 'UTF-8') ?>">
             </td>
             <td class="text-center">
               <input class="form-check-input" type="checkbox" name="dept_delete[<?= (int)$di ?>]" value="1"
