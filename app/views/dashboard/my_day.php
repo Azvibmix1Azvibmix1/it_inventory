@@ -3,11 +3,12 @@
 <?php
   $assigned  = $data['assigned'] ?? [];
   $followups = $data['followups'] ?? [];
+  $closureApprovals = $data['closure_approvals'] ?? [];
   $bookings  = $data['bookings'] ?? [];
   $tours     = $data['tours'] ?? [];
   $actions   = $data['actions'] ?? [];
   $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
-  $total = count($assigned) + count($followups) + count($bookings) + count($tours);
+  $total = count($assigned) + count($followups) + count($closureApprovals) + count($bookings) + count($tours);
   $cap = 10;
 ?>
 
@@ -133,6 +134,9 @@
           </div>
         </div>
         <div class="my-day-row-badges">
+          <?php if (!empty($ticket->closure_approval_manager_id)): ?>
+            <span class="badgex pending"><?= t('tickets_closure_pending_badge') ?></span>
+          <?php endif; ?>
           <?php if (!empty($ticket->dash_overdue)): ?>
             <span class="badgex danger"><?= t('my_day_overdue') ?></span>
           <?php endif; ?>
@@ -150,6 +154,9 @@
     </div>
   </div>
   <?php }; ?>
+
+  <?php $ticketSection($closureApprovals, 'my-day-closure-approvals', 'team_closure_pending', 'bi-patch-check',
+    url('dashboard/team')); ?>
 
   <?php $ticketSection($assigned, 'my-day-tickets', 'my_day_assigned', 'bi-ticket-perforated',
     url('tickets/index', ['assigned_to' => (int)($_SESSION['user_id'] ?? 0)])); ?>
@@ -192,7 +199,10 @@
           <?php endif; ?>
           <span class="badgex muted">
             <?= t((string)($booking->status ?? '') === 'pending'
-              ? 'bookings_status_pending' : 'bookings_status_confirmed') ?>
+              ? ((string)($booking->approval_stage ?? '') === 'direct_manager'
+                ? 'bookings_approval_stage_direct'
+                : 'bookings_approval_stage_section')
+              : 'bookings_status_confirmed') ?>
           </span>
           <a class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print"
              href="<?= url('bookings/index', !empty($booking->day_approve)

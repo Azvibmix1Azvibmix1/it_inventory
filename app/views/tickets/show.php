@@ -139,6 +139,10 @@ $priority = (string)($ticket->priority ?? '');
 
 $togglePlaceUrl = url('tickets/toggle_place');
 $updateUrl = url('tickets/update_status');
+$canDecideClosure = !empty($data['can_decide_closure']);
+$closurePending = !empty($ticket->closure_approval_manager_id);
+$closureTarget = Ticket::normalizeStatus($ticket->closure_target_status ?? '') ?: 'Closed';
+[, $closureTargetLabel] = ticketStatusUi($closureTarget);
 $escUrl    = url('tickets/escalate');
 $uploadUrl = url('tickets/upload');
 $commentUrl = url('tickets/comment');
@@ -457,6 +461,9 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
           </span>
           <?php if (!empty($ticket->manager_escalated_to)): ?>
             <span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span>
+          <?php endif; ?>
+          <?php if ($closurePending): ?>
+            <span class="badgex pending"><i class="bi bi-patch-check"></i> <?= t('tickets_closure_pending_badge') ?></span>
           <?php endif; ?>
           <?php if (!empty($data['repeat_fault_groups'])): ?>
             <a class="badgex repeat-fault text-decoration-none" href="<?= url('reports/repeat_faults') ?>"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_badge') ?></a>
@@ -1055,6 +1062,47 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                 </a>
               <?php endif; ?>
             </div>
+          </div>
+          <?php endif; ?>
+
+          <?php if ($closurePending): ?>
+          <div class="ticket-actions-section ticket-closure-approval" id="ticket-closure-approval">
+            <div class="ticket-actions-heading">
+              <i class="bi bi-patch-check text-warning"></i>
+              <span><?= t('tickets_closure_title') ?></span>
+            </div>
+            <div class="small td-muted mb-2">
+              <?= t('tickets_closure_pending_detail', [
+                'requester' => (string)($ticket->closure_requested_by_name ?? '—'),
+                'manager' => (string)($ticket->closure_manager_name ?? '—'),
+                'status' => $closureTargetLabel,
+              ]) ?>
+            </div>
+            <?php if (!empty($ticket->closure_requested_at)): ?>
+              <div class="small td-muted mb-3" dir="ltr"><?= h(fmt_dt($ticket->closure_requested_at)) ?></div>
+            <?php endif; ?>
+            <?php if ($canDecideClosure): ?>
+              <form method="post" action="<?= h(url('tickets/closure_decision')) ?>" class="mb-2">
+                <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+                <input type="hidden" name="decision" value="approve">
+                <label class="form-label fw-bold small" for="closureApproveReason"><?= t('tickets_closure_reason_optional') ?></label>
+                <textarea class="form-control input-soft mb-2" id="closureApproveReason" name="reason" rows="2" maxlength="1000"></textarea>
+                <button class="btn btn-success btn-soft w-100" type="submit">
+                  <i class="bi bi-check2-circle ms-1"></i> <?= t('tickets_closure_approve') ?>
+                </button>
+              </form>
+              <form method="post" action="<?= h(url('tickets/closure_decision')) ?>">
+                <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+                <input type="hidden" name="ticket_id" value="<?= $ticketId ?>">
+                <input type="hidden" name="decision" value="reject">
+                <label class="form-label fw-bold small" for="closureRejectReason"><?= t('tickets_closure_reason_required') ?></label>
+                <textarea class="form-control input-soft mb-2" id="closureRejectReason" name="reason" rows="2" maxlength="1000" required></textarea>
+                <button class="btn btn-outline-danger btn-soft w-100" type="submit">
+                  <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_closure_reject') ?>
+                </button>
+              </form>
+            <?php endif; ?>
           </div>
           <?php endif; ?>
 

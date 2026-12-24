@@ -478,6 +478,7 @@ $routes = [
   'dashboard/index'    => [DashboardController::class, 'index'],
   'dashboard/announce' => [DashboardController::class, 'add_announcement'],
   'dashboard/my-day'   => [DashboardController::class, 'myDay'],
+  'dashboard/team'     => [DashboardController::class, 'team'],
 
 
   // خريطة جاهزية المباني
@@ -545,6 +546,7 @@ $routes = [
   'tickets/print'         => [TicketsController::class, 'printTicket'],
   'tickets/print_list'    => [TicketsController::class, 'printList'],
   'tickets/update_status' => [TicketsController::class, 'update_status'],
+  'tickets/closure_decision' => [TicketsController::class, 'closure_decision'],
   'tickets/comment'       => [TicketsController::class, 'comment'],
   'tickets/escalate'      => [TicketsController::class, 'escalate'],
   'tickets/upload'        => [TicketsController::class, 'upload'],

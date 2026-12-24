@@ -361,21 +361,45 @@ class User
      */
     private function clearStaleManagerEscalations(int $assigneeId, ?int $keepManagerId): void
     {
-        if ($assigneeId <= 0 || !$this->ticketsHaveManagerEscalation()) {
+        if ($assigneeId <= 0) {
             return;
         }
         try {
-            $keepSql = $keepManagerId !== null && $keepManagerId > 0
-                ? ' AND manager_escalated_to <> :keep' : '';
-            $this->db->query("UPDATE tickets
-                              SET manager_escalated_to = NULL, manager_escalated_at = NULL
-                              WHERE assigned_to = :uid
-                                AND manager_escalated_to IS NOT NULL{$keepSql}");
-            $this->db->bind(':uid', $assigneeId);
-            if ($keepSql !== '') {
-                $this->db->bind(':keep', $keepManagerId);
+            if ($this->ticketsHaveManagerEscalation()) {
+                $keepSql = $keepManagerId !== null && $keepManagerId > 0
+                    ? ' AND manager_escalated_to <> :keep' : '';
+                $this->db->query("UPDATE tickets
+                                  SET manager_escalated_to = NULL, manager_escalated_at = NULL
+                                  WHERE assigned_to = :uid
+                                    AND manager_escalated_to IS NOT NULL{$keepSql}");
+                $this->db->bind(':uid', $assigneeId);
+                if ($keepSql !== '') {
+                    $this->db->bind(':keep', $keepManagerId);
+                }
+                $this->db->execute();
             }
-            $this->db->execute();
+            // طلب اعتماد إغلاق عند المدير القديم يُلغى أيضاً؛
+            // المسؤول يطلب الاعتماد من مديره الحالي عند الإغلاق
+            try {
+                $this->db->query("SHOW COLUMNS FROM `tickets` LIKE 'closure_approval_manager_id'");
+                if ($this->db->single()) {
+                    $keepClosureSql = $keepManagerId !== null && $keepManagerId > 0
+                        ? ' AND closure_approval_manager_id <> :keep_closure' : '';
+                    $this->db->query("UPDATE tickets
+                                      SET closure_approval_manager_id = NULL,
+                                          closure_requested_by = NULL,
+                                          closure_requested_at = NULL,
+                                          closure_target_status = NULL
+                                      WHERE assigned_to = :uid_closure
+                                        AND closure_approval_manager_id IS NOT NULL{$keepClosureSql}");
+                    $this->db->bind(':uid_closure', $assigneeId);
+                    if ($keepClosureSql !== '') {
+                        $this->db->bind(':keep_closure', $keepManagerId);
+                    }
+                    $this->db->execute();
+                }
+            } catch (Throwable $ignored) {
+            }
         } catch (Throwable $e) {
             error_log('[User::clearStaleManagerEscalations] ' . $e->getMessage());
         }
@@ -400,6 +424,20 @@ class User
                                   WHERE manager_escalated_to = :id");
                 $this->db->bind(':id', $userId);
                 $this->db->execute();
+            }
+            try {
+                $this->db->query("SHOW COLUMNS FROM `tickets` LIKE 'closure_approval_manager_id'");
+                if ($this->db->single()) {
+                    $this->db->query("UPDATE tickets
+                                      SET closure_approval_manager_id = NULL,
+                                          closure_requested_by = NULL,
+                                          closure_requested_at = NULL,
+                                          closure_target_status = NULL
+                                      WHERE closure_approval_manager_id = :id");
+                    $this->db->bind(':id', $userId);
+                    $this->db->execute();
+                }
+            } catch (Throwable $ignored) {
             }
         } catch (Throwable $e) {
             error_log('[User::detachLecturerAsManager] ' . $e->getMessage());
@@ -530,6 +568,20 @@ class User
         ');
         $this->db->bind(':manager_id', (int)$manager_id);
         return $this->db->resultSet();
+    }
+
+    /** هل لدى الموظف مرؤوسون مباشرون نشطون؟ لعرض لوحة فريقي فقط. */
+    public function hasDirectReports($manager_id): bool
+    {
+        try {
+            $this->db->query('SELECT id FROM users
+                              WHERE manager_id = :manager_id AND is_active = 1
+                              LIMIT 1');
+            $this->db->bind(':manager_id', (int)$manager_id);
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
     public function emailExistsForOtherUser($email, $excludeId)

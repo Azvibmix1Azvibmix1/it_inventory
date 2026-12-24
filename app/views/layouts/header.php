@@ -45,7 +45,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 ], true);
 $canAssets = $canTickets = $canSpareParts = $canLicenses = $canLabs = false;
 $canClassrooms = $canPlaces = $canInspections = $canBookings = $canBuildingReadiness = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
-$canUsers = $canSettings = $canRoles = $canBeneficiaries = false;
+$canUsers = $canSettings = $canRoles = $canBeneficiaries = $canMyTeam = false;
 try {
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
 $canTickets    = $logged && (function_exists('can') ? can('tickets.view') : true);
@@ -67,6 +67,13 @@ $canReports    = $logged && (function_exists('can') ? can('reports.view') : fals
 $canUsers      = $logged && (function_exists('can') ? can('users.view') : (function_exists('isSuperAdmin') && function_exists('isManager') && (isSuperAdmin() || isManager())));
 $canSettings   = $logged && (function_exists('can') ? can('settings.view') : false);
 $canRoles      = $logged && (function_exists('can') ? can('settings.roles') : (function_exists('isSuperAdmin') && isSuperAdmin()));
+try {
+  $canMyTeam = $logged && $canTickets && !$isLecturerNav
+    && class_exists('User')
+    && (new User())->hasDirectReports((int)($_SESSION['user_id'] ?? 0));
+} catch (Throwable $e) {
+  $canMyTeam = false;
+}
 $canBeneficiaries = $logged && !$isLecturerNav && ((function_exists('isSuperAdmin') && isSuperAdmin()) || (function_exists('isManager') && isManager()) || (function_exists('can') && can('users.edit')) || (function_exists('departmentScopeSection') && in_array(departmentScopeSection(), ['classrooms', 'warehouses_offices'], true)) || in_array(mb_strtolower(trim((string)($_SESSION['user_role'] ?? ''))), ['classrooms_manager', 'warehouses_offices_manager'], true));
 } catch (Throwable $e) {
   error_log('[header permissions] ' . $e->getMessage());
@@ -306,7 +313,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=87') : 'css/app.css?V=87', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=88') : 'css/app.css?V=88', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -556,13 +563,19 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
     <aside class="app-rail" aria-label="Sidebar rail">
       <div class="rail-logo<?= $siteLogoIsDefault ? ' rail-logo--default' : '' ?>" title="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>"><?php if ($siteLogoUrl) { ?><img src="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>" class="brand-logo <?= $siteLogoIsDefault ? 'brand-logo--default brand-logo--rail' : 'brand-logo--custom-rail' ?>"><?php } else { ?>ر<?php } ?></div>
 
-      <button class="rail-btn<?= in_array(pageKey(), ['dashboard/my-day'], true) || isActive('building-readiness') ? '' : activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
+      <button class="rail-btn<?= in_array(pageKey(), ['dashboard/my-day', 'dashboard/team'], true) || isActive('building-readiness') ? '' : activeClass('dashboard') ?>" title="<?= t('nav.dashboard') ?>" onclick="location.href='<?= url('dashboard/index') ?>'">
         <i class="bi bi-grid"></i>
       </button>
 
       <button class="rail-btn<?= activeClass('dashboard/my-day') ?>" title="<?= t('nav.my_day') ?>" onclick="location.href='<?= url('dashboard/my-day') ?>'">
         <i class="bi bi-list-check"></i>
       </button>
+
+      <?php if ($canMyTeam): ?>
+        <button class="rail-btn<?= activeClass('dashboard/team') ?>" title="<?= t('nav.my_team') ?>" onclick="location.href='<?= url('dashboard/team') ?>'">
+          <i class="bi bi-people"></i>
+        </button>
+      <?php endif; ?>
 
       <?php if ($canBuildingReadiness): ?>
         <button class="rail-btn<?= activeClass('building-readiness') ?>" title="<?= t('nav.building_readiness') ?>" onclick="location.href='<?= url('building-readiness/index') ?>'">
@@ -736,13 +749,19 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
 
       <div class="panel-sec-title"><?= t('nav.menu') ?></div>
       <div class="menu" id="menuList">
-        <a class="<?= in_array(pageKey(), ['dashboard/my-day'], true) || isActive('building-readiness') ? '' : activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
+        <a class="<?= in_array(pageKey(), ['dashboard/my-day', 'dashboard/team'], true) || isActive('building-readiness') ? '' : activeClass('dashboard') ?>" href="<?= url('dashboard/index') ?>" data-label="لوحة التحكم داشبورد">
           <div class="l"><i class="bi bi-grid"></i><span><?= t('nav.dashboard') ?></span></div>
         </a>
 
         <a class="<?= activeClass('dashboard/my-day') ?>" href="<?= url('dashboard/my-day') ?>" data-label="مهام اليوم بلاغاتي طلبات الاستخدام الجولات my day tasks">
           <div class="l"><i class="bi bi-list-check"></i><span><?= t('nav.my_day') ?></span></div>
         </a>
+
+        <?php if ($canMyTeam): ?>
+          <a class="<?= activeClass('dashboard/team') ?>" href="<?= url('dashboard/team') ?>" data-label="لوحة فريقي المدير المباشر مرؤوسون حمل تقييم my team direct reports">
+            <div class="l"><i class="bi bi-people"></i><span><?= t('nav.my_team') ?></span></div>
+          </a>
+        <?php endif; ?>
 
         <?php if ($canBuildingReadiness): ?>
           <a class="<?= activeClass('building-readiness') ?>" href="<?= url('building-readiness/index') ?>" data-label="خريطة جاهزية المباني معامل قاعات مقر مبنى building readiness map">
