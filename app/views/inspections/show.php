@@ -25,15 +25,22 @@ foreach ($places as $placeRow) {
 $statusBtn = [
     'pending'               => 'btn-outline-secondary',
     'working'               => 'btn-outline-success',
+    'good'                  => 'btn-outline-success',
     'needs_maintenance'     => 'btn-outline-warning',
     'needs_cleaning'        => 'btn-outline-warning',
     'weak'                  => 'btn-outline-warning',
     'partially_not_working' => 'btn-outline-warning',
     'slow'                  => 'btn-outline-warning',
+    'needs_repair'                           => 'btn-outline-warning',
+    'shortage'                           => 'btn-outline-warning',
+    'some_missing'                           => 'btn-outline-warning',
+    'some_damaged'                           => 'btn-outline-warning',
     'missing'               => 'btn-outline-danger',
     'damaged'               => 'btn-outline-danger',
     'very_dirty'            => 'btn-outline-danger',
     'not_working'           => 'btn-outline-danger',
+    'torn'                           => 'btn-outline-danger',
+    'broken'                           => 'btn-outline-danger',
 ];
 ?>
 
@@ -285,7 +292,7 @@ $statusBtn = [
     btn.addEventListener('click', function () {
       var place = btn.closest('.insp-place');
       if (!place) return;
-      place.querySelectorAll('.insp-status[value="working"]:not(:disabled)')
+      place.querySelectorAll('.insp-status[value="working"]:not(:disabled), .insp-status[value="good"]:not(:disabled)')
         .forEach(function (input) { input.checked = true; });
     });
   });

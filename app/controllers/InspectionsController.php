@@ -1255,7 +1255,14 @@ class InspectionsController extends Controller
             'weak' => 'ضعيف',
             'partially_not_working' => 'بعضها لا يعمل',
             'slow' => 'بطيئة',
-            'not_working' => in_array($itemKey, ['lighting', 'network'], true)
+            'some_damaged' => 'بعضها تالف',
+            'some_missing' => 'بعضها ناقص',
+            'shortage' => 'نقص في العدد',
+            'needs_repair' => in_array($itemKey, ['board','projection_screen','meeting_table','office_chair','teacher_chair','student_chairs','meeting_chairs','shelves','storage_cabinets','boxes'], true) ? 'تحتاج إصلاح' : 'يحتاج إصلاح',
+            'broken' => in_array($itemKey, ['board','projection_screen','meeting_table','office_chair','teacher_chair'], true) ? 'مكسورة' : 'مكسور',
+            'torn' => 'ممزقة',
+            'missing' => in_array($itemKey, ['board','projection_screen'], true) ? 'غير موجودة' : 'غير موجود',
+            'not_working' => in_array($itemKey, ['lighting', 'network', 'devices', 'monitors', 'speakers', 'projection_screen'], true)
                 ? 'لا تعمل' : 'لا يعمل',
         ];
         if (isset($words[$status])) {
@@ -1265,14 +1272,29 @@ class InspectionsController extends Controller
             'cleanliness' => 'نظيفة',
             'air_conditioning' => 'يعمل',
             'lighting' => 'تعمل',
-            'student_chairs' => 'جيدة',
             'projector' => 'يعمل',
-            'board' => 'جيدة',
-            'projection_screen' => 'جيدة',
+            'board' => 'سليمة',
+            'projection_screen' => 'سليمة',
             'teacher_computer' => 'يعمل',
             'devices' => 'تعمل',
             'monitors' => 'تعمل',
             'network' => 'تعمل',
+            'speakers' => 'تعمل',
+            'student_chairs' => 'سليمة',
+            'meeting_chairs' => 'سليمة',
+            'shelves' => 'سليمة',
+            'storage_cabinets' => 'سليمة',
+            'boxes' => 'سليمة',
+            'podium' => 'سليم',
+            'teacher_chair' => 'سليم',
+            'teacher_desk' => 'سليم',
+            'office_desk' => 'سليم',
+            'office_chair' => 'سليمة',
+            'meeting_table' => 'سليمة',
+            'computer' => 'يعمل',
+            'printer' => 'تعمل',
+            'telephone' => 'يعمل',
+            'display_screen' => 'تعمل',
         ];
         return $workingWords[$itemKey] ?? 'يعمل';
     }
