@@ -3728,6 +3728,7 @@ return [
     'inspections_status_needs_cleaning' => 'Needs cleaning',
     'inspections_status_very_dirty' => 'Very dirty',
     'inspections_status_weak' => 'Weak',
+    'inspections_status_weak_f' => 'Weak',
     'inspections_status_not_working' => 'Not working',
     'inspections_status_working_f' => 'Working',
     'inspections_status_not_working_f' => 'Not working',

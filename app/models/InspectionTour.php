@@ -172,7 +172,10 @@ class InspectionTour
         $options = match (trim($itemKey)) {
             'cleanliness' => ['pending', 'working', 'needs_cleaning', 'very_dirty'],
             'air_conditioning' => ['pending', 'working', 'weak', 'not_working', 'needs_maintenance'],
-            'lighting', 'devices', 'monitors', 'speakers' => ['pending', 'working', 'partially_not_working', 'not_working', 'some_missing'],
+            // الإضاءة منظومة لا وحدات تُعدّ: لا «بعضها ناقص» ولا «غير موجود»
+            'lighting' => ['pending', 'working', 'partially_not_working', 'weak', 'not_working'],
+            // الأجهزة والشاشات والسماعات وحدات معدودة، فيصح نقص بعضها
+            'devices', 'monitors', 'speakers' => ['pending', 'working', 'partially_not_working', 'not_working', 'some_missing'],
             'network' => ['pending', 'working', 'slow', 'not_working'],
             // أجهزة مفردة: تعمل أو تحتاج صيانة أو لا تعمل أو غير موجودة
             'projector', 'teacher_computer', 'computer', 'printer',
@@ -190,11 +193,25 @@ class InspectionTour
             'projection_screen' => ['pending', 'good', 'not_working', 'torn', 'missing'],
             default => ['pending', 'working', 'needs_maintenance', 'missing', 'damaged'],
         };
-        $currentStatus = self::normalizeStatus($currentStatus);
+        $currentStatus = self::displayStatus($itemKey, $currentStatus);
         if ($currentStatus !== 'pending' && !in_array($currentStatus, $options, true)) {
             $options[] = $currentStatus;
         }
         return $options;
+    }
+
+    /**
+     * الحالة كما تُعرض وتُختار في الواجهة. قيم الإضاءة القديمة
+     * «بعضها ناقص/غير موجود» لا معنى لها لمنظومة إضاءة، فتظهر
+     * «لا تعمل» دون زر إضافي، وتبقى القيمة المخزنة كما هي.
+     */
+    public static function displayStatus(string $itemKey, string $status): string
+    {
+        $status = self::normalizeStatus($status);
+        if (trim($itemKey) === 'lighting' && in_array($status, ['some_missing', 'missing'], true)) {
+            return 'not_working';
+        }
+        return $status;
     }
 
     public static function isBadStatus(string $status): bool
@@ -224,8 +241,8 @@ class InspectionTour
 
     public static function statusLabel(string $status, string $itemKey = ''): string
     {
-        $status = self::normalizeStatus($status);
         $itemKey = trim($itemKey);
+        $status = self::displayStatus($itemKey, $status);
         $key = $status;
         $feminine = ['board', 'projection_screen', 'meeting_table', 'office_chair', 'teacher_chair', 'printer', 'display_screen'];
         if ($status === 'working' && $itemKey === 'cleanliness') {
@@ -240,6 +257,8 @@ class InspectionTour
             $key = 'needs_repair_f';
         } elseif ($status === 'broken' && in_array($itemKey, $feminine, true)) {
             $key = 'broken_f';
+        } elseif ($status === 'weak' && $itemKey === 'lighting') {
+            $key = 'weak_f';
         } elseif ($status === 'missing' && $itemKey !== '') {
             $key = in_array($itemKey, $feminine, true) ? 'not_present_f' : 'not_present';
         }
@@ -483,6 +502,12 @@ class InspectionTour
             // لا نقبل حالة لا تناسب البند؛ نبقي الحالة السابقة بدل
             // تحويلها صامتاً إلى «لم يُفحص» أو حالة غير منطقية.
             if (!in_array($status, self::optionsFor((string)$old->item_key, (string)$old->status), true)) {
+                $status = self::normalizeStatus((string)$old->status);
+            }
+            // إضاءة قديمة «بعضها ناقص/غير موجود» تظهر «لا تعمل»؛
+            // إرسالها كما هي معروضة لا يحوّل القيمة المخزنة صامتاً
+            if ($status === self::displayStatus((string)$old->item_key, (string)$old->status)
+                && $status !== self::normalizeStatus((string)$old->status)) {
                 $status = self::normalizeStatus((string)$old->status);
             }
             $notes = trim((string)($update['notes'] ?? ''));

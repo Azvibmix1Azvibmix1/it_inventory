@@ -176,7 +176,7 @@ $statusBtn = [
           ?>
             <input type="radio" class="btn-check insp-status" name="items[<?= (int)$item->id ?>][status]"
                    id="<?= $inputId ?>" value="<?= $status ?>"
-                   <?= (string)$item->status === $status ? 'checked' : '' ?>
+                   <?= InspectionTour::displayStatus((string)$item->item_key, (string)$item->status) === $status ? 'checked' : '' ?>
                    <?= $itemLocked ? 'disabled' : '' ?>>
             <label class="btn <?= $statusBtn[$status] ?>" for="<?= $inputId ?>">
               <?= $h(InspectionTour::statusLabel($status, (string)$item->item_key)) ?>
