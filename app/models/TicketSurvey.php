@@ -670,6 +670,30 @@ class TicketSurvey
     }
 
 
+    /** تقييمات مرسلة بين تاريخين ضمن عزل القسم؛ الكنترولر يصفّي بمعرّفات البلاغات الظاهرة. */
+    public function submittedBetween(string $from, string $toExclusive): array
+    {
+        try {
+            $this->ensureTable();
+            $binds = [':from_dt' => $from, ':to_dt' => $toExclusive];
+            $scope = $this->departmentScopeSql($binds, 'dept_survey_weekly');
+            $this->db->query("SELECT s.ticket_id, s.rating, s.team,
+                                     COALESCE(s.technician_id, t.assigned_to) AS technician_id,
+                                     tech.name AS technician_name, s.submitted_at
+                              FROM ticket_surveys s
+                              JOIN tickets t ON t.id = s.ticket_id
+                              LEFT JOIN users tech ON tech.id = COALESCE(s.technician_id, t.assigned_to)
+                              WHERE s.status = 'submitted' AND s.rating IS NOT NULL
+                                AND s.submitted_at >= :from_dt AND s.submitted_at < :to_dt {$scope}
+                              ORDER BY s.submitted_at ASC, s.id ASC");
+            foreach ($binds as $key => $value) $this->db->bind($key, $value);
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[TicketSurvey::submittedBetween] ' . $e->getMessage());
+            return [];
+        }
+    }
+
     /** متوسط تقييم فني واحد فقط، لبطاقة لوحته دون بيانات غيره. */
     public function statsForTechnician(int $technicianId): array
     {
