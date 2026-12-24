@@ -1246,13 +1246,15 @@ class InspectionsController extends Controller
         if ($status === 'pending') {
             return '';
         }
+        // إضاءة قديمة «بعضها ناقص/غير موجود» تُطبع وتُصدّر «لا تعمل»
+        $status = InspectionTour::displayStatus($itemKey, $status);
         $words = [
             'needs_maintenance' => 'يحتاج صيانة',
             'missing' => 'ناقص',
             'damaged' => 'تالف',
             'needs_cleaning' => 'تحتاج تنظيف',
             'very_dirty' => 'متسخة جداً',
-            'weak' => 'ضعيف',
+            'weak' => $itemKey === 'lighting' ? 'ضعيفة' : 'ضعيف',
             'partially_not_working' => 'بعضها لا يعمل',
             'slow' => 'بطيئة',
             'some_damaged' => 'بعضها تالف',

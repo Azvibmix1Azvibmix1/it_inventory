@@ -3728,6 +3728,7 @@ return [
     'inspections_status_needs_cleaning' => 'تحتاج تنظيف',
     'inspections_status_very_dirty' => 'متسخة جداً',
     'inspections_status_weak' => 'ضعيف',
+    'inspections_status_weak_f' => 'ضعيفة',
     'inspections_status_not_working' => 'لا يعمل',
     'inspections_status_working_f' => 'تعمل',
     'inspections_status_not_working_f' => 'لا تعمل',
