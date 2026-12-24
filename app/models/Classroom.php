@@ -1884,8 +1884,9 @@ class Classroom
         // حالات الجولة الوصفية تتحول هنا أيضاً إلى حالات العنصر
         // الأساسية، حتى لا تتحول حالة غير معروفة إلى «يعمل».
         $status = match (mb_strtolower(trim($status))) {
-            'needs_cleaning', 'weak', 'partially_not_working', 'slow' => 'needs_maintenance',
-            'very_dirty', 'not_working' => 'damaged',
+            'needs_cleaning', 'weak', 'partially_not_working', 'slow', 'some_damaged', 'some_missing', 'shortage', 'needs_repair' => 'needs_maintenance',
+            'very_dirty', 'not_working', 'broken', 'torn' => 'damaged',
+            'good' => 'working',
             default => self::normalizeStatus($status),
         };
         $note = trim($note);

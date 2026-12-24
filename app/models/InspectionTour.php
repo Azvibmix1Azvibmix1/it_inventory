@@ -26,17 +26,20 @@ class InspectionTour
     public const STATUSES = [
         'pending', 'working', 'needs_maintenance', 'missing', 'damaged',
         'needs_cleaning', 'very_dirty', 'weak', 'not_working',
-        'partially_not_working', 'slow',
+        'partially_not_working', 'slow', 'good', 'some_damaged',
+        'some_missing', 'shortage', 'needs_repair', 'broken', 'torn',
     ];
 
     /** حالات تستاهل بلاغ صيانة */
     public const BAD_STATUSES = [
         'needs_maintenance', 'missing', 'damaged', 'needs_cleaning',
         'very_dirty', 'weak', 'not_working', 'partially_not_working', 'slow',
+        'some_damaged', 'some_missing', 'shortage', 'needs_repair',
+        'broken', 'torn',
     ];
 
     /** حالات شديدة ترفع أولوية بلاغ الجولة */
-    public const SEVERE_STATUSES = ['missing', 'damaged', 'very_dirty', 'not_working'];
+    public const SEVERE_STATUSES = ['missing', 'damaged', 'very_dirty', 'not_working', 'broken', 'torn'];
 
     /** بنود فحص المستودع بالترتيب */
     public const WAREHOUSE_ITEMS = [
@@ -169,8 +172,22 @@ class InspectionTour
         $options = match (trim($itemKey)) {
             'cleanliness' => ['pending', 'working', 'needs_cleaning', 'very_dirty'],
             'air_conditioning' => ['pending', 'working', 'weak', 'not_working', 'needs_maintenance'],
-            'lighting' => ['pending', 'working', 'partially_not_working', 'not_working'],
+            'lighting', 'devices', 'monitors', 'speakers' => ['pending', 'working', 'partially_not_working', 'not_working', 'some_missing'],
             'network' => ['pending', 'working', 'slow', 'not_working'],
+            // أجهزة مفردة: تعمل أو تحتاج صيانة أو لا تعمل أو غير موجودة
+            'projector', 'teacher_computer', 'computer', 'printer',
+            'telephone', 'microphone', 'display_screen' =>
+                ['pending', 'working', 'needs_maintenance', 'not_working', 'missing'],
+            // أثاث جماعي: سلامة وتلف جزئي ونقص عدد، لا «يعمل/تالف» مفرداً
+            'student_chairs', 'meeting_chairs', 'shelves',
+            'storage_cabinets', 'boxes' =>
+                ['pending', 'good', 'some_damaged', 'shortage', 'needs_repair'],
+            // أثاث مفرد
+            'podium', 'teacher_chair', 'teacher_desk', 'office_desk',
+            'office_chair', 'meeting_table' =>
+                ['pending', 'good', 'needs_repair', 'broken', 'missing'],
+            'board' => ['pending', 'good', 'needs_cleaning', 'needs_repair', 'broken', 'missing'],
+            'projection_screen' => ['pending', 'good', 'not_working', 'torn', 'missing'],
             default => ['pending', 'working', 'needs_maintenance', 'missing', 'damaged'],
         };
         $currentStatus = self::normalizeStatus($currentStatus);
@@ -197,9 +214,9 @@ class InspectionTour
     public static function canonicalStatus(string $status): string
     {
         return match (self::normalizeStatus($status)) {
-            'working' => 'working',
+            'working', 'good' => 'working',
             'missing' => 'missing',
-            'damaged', 'very_dirty', 'not_working' => 'damaged',
+            'damaged', 'very_dirty', 'not_working', 'broken', 'torn' => 'damaged',
             'pending' => 'pending',
             default => 'needs_maintenance',
         };
@@ -210,12 +227,21 @@ class InspectionTour
         $status = self::normalizeStatus($status);
         $itemKey = trim($itemKey);
         $key = $status;
+        $feminine = ['board', 'projection_screen', 'meeting_table', 'office_chair', 'teacher_chair', 'printer', 'display_screen'];
         if ($status === 'working' && $itemKey === 'cleanliness') {
             $key = 'clean';
-        } elseif ($status === 'working' && in_array($itemKey, ['lighting', 'network'], true)) {
+        } elseif ($status === 'working' && in_array($itemKey, ['lighting', 'network', 'devices', 'monitors', 'speakers', 'printer', 'display_screen'], true)) {
             $key = 'working_f';
-        } elseif ($status === 'not_working' && in_array($itemKey, ['lighting', 'network'], true)) {
+        } elseif ($status === 'not_working' && in_array($itemKey, ['lighting', 'network', 'devices', 'monitors', 'speakers', 'projection_screen', 'printer', 'display_screen'], true)) {
             $key = 'not_working_f';
+        } elseif ($status === 'good' && in_array($itemKey, [...$feminine, 'student_chairs', 'meeting_chairs', 'shelves', 'storage_cabinets', 'boxes'], true)) {
+            $key = 'good_f';
+        } elseif ($status === 'needs_repair' && in_array($itemKey, [...$feminine, 'student_chairs', 'meeting_chairs', 'shelves', 'storage_cabinets', 'boxes'], true)) {
+            $key = 'needs_repair_f';
+        } elseif ($status === 'broken' && in_array($itemKey, $feminine, true)) {
+            $key = 'broken_f';
+        } elseif ($status === 'missing' && $itemKey !== '') {
+            $key = in_array($itemKey, $feminine, true) ? 'not_present_f' : 'not_present';
         }
         return function_exists('t') ? t('inspections_status_' . $key) : $status;
     }
@@ -305,7 +331,7 @@ class InspectionTour
                        COUNT(i.id) AS items_total,
                        COALESCE(SUM(CASE WHEN i.status <> 'pending' THEN 1 ELSE 0 END), 0) AS items_checked,
                        COALESCE(SUM(CASE WHEN i.status = 'pending' THEN 1 ELSE 0 END), 0) AS items_pending,
-                       COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged','needs_cleaning','very_dirty','weak','not_working','partially_not_working','slow') THEN 1 ELSE 0 END), 0) AS items_bad,
+                       COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged','needs_cleaning','very_dirty','weak','not_working','partially_not_working','slow','some_damaged','some_missing','shortage','needs_repair','broken','torn') THEN 1 ELSE 0 END), 0) AS items_bad,
                        COUNT(DISTINCT i.ticket_id) AS tickets_count
                 FROM inspection_tours t
                 LEFT JOIN inspection_items i ON i.tour_id = t.id";
