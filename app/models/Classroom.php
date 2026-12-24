@@ -1881,7 +1881,13 @@ class Classroom
         if ($classroomId <= 0 || !in_array($itemKey, self::ITEM_TYPES, true)) {
             return false;
         }
-        $status = self::normalizeStatus($status);
+        // حالات الجولة الوصفية تتحول هنا أيضاً إلى حالات العنصر
+        // الأساسية، حتى لا تتحول حالة غير معروفة إلى «يعمل».
+        $status = match (mb_strtolower(trim($status))) {
+            'needs_cleaning', 'weak', 'partially_not_working', 'slow' => 'needs_maintenance',
+            'very_dirty', 'not_working' => 'damaged',
+            default => self::normalizeStatus($status),
+        };
         $note = trim($note);
         $segment = 'جولة ميدانية' . (trim($tourDate) !== '' ? ' ' . trim($tourDate) : '')
             . ($note !== '' ? ': ' . $note : '');
