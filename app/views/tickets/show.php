@@ -1072,17 +1072,33 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               <?php if ($canAssignTicket): ?>
               <div class="mb-2">
                 <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
-                <select class="form-select select-soft" name="assigned_to">
+                <select class="form-select select-soft" name="assigned_to" id="ticketAssigneeSelect">
                   <option value="" <?= empty($ticket->assigned_to) ? 'selected' : '' ?>><?= t('tickets_unassigned_opt') ?></option>
                   <?php foreach ($users as $u): ?>
                     <?php
                       $uid = (int)($u->id ?? 0);
                       $nm  = (string)($u->name ?? ('ID ' . $uid));
                       $sel = ((int)($ticket->assigned_to ?? 0) === $uid) ? 'selected' : '';
+                      $availability = $u->availability_today ?? null;
+                      $onLeave = $availability && (string)$availability->type === 'leave';
+                      $optionLabel = $onLeave
+                        ? t('availability_option_on_leave', ['name' => $nm, 'date' => (string)$availability->end_date])
+                        : ($availability ? t('availability_option_on_shift', ['name' => $nm]) : $nm);
+                      $suggestion = $u->availability_suggestion ?? null;
                     ?>
-                    <option value="<?= $uid ?>" <?= $sel ?>><?= h($nm) ?></option>
+                    <option value="<?= $uid ?>" <?= $sel ?>
+                            <?= $onLeave && $sel === '' ? 'disabled' : '' ?>
+                            data-availability-suggestion="<?= $suggestion ? (int)$suggestion->id : '' ?>"
+                            data-availability-suggestion-name="<?= h($suggestion->name ?? '') ?>"
+                            data-availability-suggestion-load="<?= $suggestion ? (int)($suggestion->open_ticket_load ?? 0) : '' ?>"><?= h($optionLabel) ?></option>
                   <?php endforeach; ?>
                 </select>
+                <div class="alert alert-warning py-2 mt-2 availability-suggestion" id="ticketAvailabilitySuggestion" hidden>
+                  <span id="ticketAvailabilitySuggestionText"></span>
+                  <button type="button" class="btn btn-sm btn-outline-primary ms-2" id="ticketAvailabilityUseSuggestion">
+                    <?= t('availability_use_suggestion') ?>
+                  </button>
+                </div>
               </div>
               <?php endif; ?>
 
@@ -1197,6 +1213,30 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
         hint.classList.toggle('is-internal', radio.value === 'internal');
       });
     });
+  }
+  var assigneeSelect = document.getElementById('ticketAssigneeSelect');
+  var suggestionBox = document.getElementById('ticketAvailabilitySuggestion');
+  var suggestionText = document.getElementById('ticketAvailabilitySuggestionText');
+  var useSuggestion = document.getElementById('ticketAvailabilityUseSuggestion');
+  if (assigneeSelect && suggestionBox && suggestionText && useSuggestion) {
+    var suggestedId = '';
+    var refreshSuggestion = function () {
+      var option = assigneeSelect.options[assigneeSelect.selectedIndex];
+      suggestedId = option ? option.dataset.availabilitySuggestion || '' : '';
+      if (suggestedId) {
+        suggestionText.textContent = <?= json_encode(t('availability_suggested_alternative', ['name'=>'{name}','count'=>'{count}'])) ?>
+          .replace('{name}', option.dataset.availabilitySuggestionName || '')
+          .replace('{count}', option.dataset.availabilitySuggestionLoad || '0');
+        suggestionBox.hidden = false;
+      } else {
+        suggestionBox.hidden = true;
+      }
+    };
+    assigneeSelect.addEventListener('change', refreshSuggestion);
+    useSuggestion.addEventListener('click', function () {
+      if (suggestedId) { assigneeSelect.value = suggestedId; refreshSuggestion(); }
+    });
+    refreshSuggestion();
   }
   var photo = document.getElementById('ticketComposerPhoto');
   var photoName = document.getElementById('ticketComposerPhotoName');

@@ -1159,6 +1159,52 @@ class DashboardController extends Controller
     };
   }
 
+
+  /** توفر الفريق اليوم ضمن رؤية المستخدم، للوحة المتابعة. */
+  private function teamAvailability(): ?array
+  {
+    if ((function_exists('isLecturer') && isLecturer())
+        || (!$this->can('tickets.view')
+            && !(function_exists('isManager') && isManager())
+            && !(function_exists('isSuperAdmin') && isSuperAdmin()))) {
+      return null;
+    }
+    $model = $this->loadModel('EmployeeAvailability');
+    if (!$model) return null;
+    try {
+      $all = (function_exists('isSuperAdmin') && isSuperAdmin())
+        || (function_exists('isManager') && isManager());
+      $employees = $model->visibleEmployees($this->uid, $this->role, $all);
+      if ($employees === []) return null;
+      $today = $model->todayForUsers(array_map(fn($u) => (int)$u->id, $employees));
+      $leave = [];
+      $shift = [];
+      foreach ($employees as $employee) {
+        $entry = $today[(int)$employee->id] ?? null;
+        if (!$entry) continue;
+        if ((string)$entry->type === 'leave') $leave[] = [$employee, $entry];
+        if ((string)$entry->type === 'shift') $shift[] = [$employee, $entry];
+      }
+      return ['team' => count($employees), 'leave' => $leave, 'shift' => $shift];
+    } catch (Throwable $e) {
+      error_log('[DashboardController::teamAvailability] ' . $e->getMessage());
+      return null;
+    }
+  }
+
+  /** إجازتي أو مناوبتي اليوم والقادمة خلال أسبوع، لمهام اليوم. */
+  private function myAvailability(): array
+  {
+    if (function_exists('isLecturer') && isLecturer()) return [];
+    $model = $this->loadModel('EmployeeAvailability');
+    if (!$model) return [];
+    try {
+      return $model->upcomingForUser($this->uid, 7);
+    } catch (Throwable $e) {
+      return [];
+    }
+  }
+
   /** مهام اليوم: بلاغاتي وطلبات الاستخدام والجولات والمتابعة، بالأولوية. */
   public function myDay()
   {
@@ -1221,6 +1267,7 @@ class DashboardController extends Controller
         'can_tickets' => $this->can('tickets.view'),
         'can_bookings' => $this->can('labs.view') || $this->can('classrooms.view')
           || $bookings !== [],
+        'my_availability' => $this->myAvailability(),
         'can_tours' => !(function_exists('isLecturer') && isLecturer())
           && ($this->can('labs.view') || $this->can('classrooms.view')
               || $this->can('warehouses_offices.view')),
@@ -1229,7 +1276,7 @@ class DashboardController extends Controller
       error_log('[DashboardController::myDay] ' . get_class($e) . ': ' . $e->getMessage());
       $this->view('dashboard/my_day', [
         'assigned' => [], 'followups' => [], 'followup_days' => 3,
-        'bookings' => [], 'tours' => [], 'actions' => [],
+        'bookings' => [], 'tours' => [], 'actions' => [], 'my_availability' => [],
         'can_tickets' => false, 'can_bookings' => false, 'can_tours' => false,
       ]);
     }
@@ -1318,6 +1365,7 @@ class DashboardController extends Controller
         'recent_tickets' => [], 'asset_chart_data' => [], 'side' => null,
         'show_tickets_list' => false,
         'subtitle_key' => 'dash_subtitle',
+        'team_availability' => null,
       ]);
     }
   }
@@ -1854,6 +1902,7 @@ class DashboardController extends Controller
       'can_view_users' => $this->can('users.view'),
       'recent_activity' => $this->recentActivity(),
       'today_bookings' => $todayBookings,
+      'team_availability' => $this->teamAvailability(),
     ];
 
     $this->view('dashboard/index', $data);

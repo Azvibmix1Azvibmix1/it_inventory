@@ -5970,3 +5970,24 @@ body.print-landscape {
 [data-theme="dark"] .ticket-template-chip,body.theme-dark .ticket-template-chip{background:#111827;color:#F2F4F7;border-color:#475569}
 [data-theme="dark"] .ticket-template-chip.is-active,body.theme-dark .ticket-template-chip.is-active{background:#451A03;color:#FDE68A;border-color:#F59E0B}
 @media (max-width:575.98px){.ticket-template-box{padding:13px}.ticket-template-chip{flex:1 1 calc(50% - 5px);justify-content:center;padding-inline:9px;font-size:.9rem}}
+
+/* توفر الفريق: الإجازات والمناوبات */
+.availability-people{display:flex;flex-wrap:wrap;gap:9px}
+.availability-person{display:inline-flex;align-items:center;flex-wrap:wrap;gap:7px;min-height:44px;padding:8px 13px;border:1.5px solid;border-radius:999px;font-weight:700;line-height:1.35}
+.availability-person.is-leave{background:#FEF2F2;border-color:#FCA5A5;color:#7F1D1D}
+.availability-person.is-shift{background:#F0FDF4;border-color:#86EFAC;color:#14532D}
+.availability-calendar{display:grid;gap:14px}
+.availability-day{border:1px solid var(--border,#CBD5E1);border-radius:16px;padding:13px;background:var(--surface,#fff);color:var(--text,#0A0E15)}
+.availability-day.is-today{border-color:#2563EB;box-shadow:0 0 0 2px rgba(37,99,235,.14)}
+.availability-day-head{display:flex;align-items:center;gap:9px;margin-bottom:10px;font-size:1rem}
+.availability-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;border-inline-start:5px solid;margin-top:8px}
+.availability-entry.is-leave{background:#FEF2F2;border-inline-start-color:#DC2626}
+.availability-entry.is-shift{background:#F0FDF4;border-inline-start-color:#16A34A}
+.availability-entry-main{display:flex;align-items:center;flex-wrap:wrap;gap:7px 10px;min-width:0;overflow-wrap:anywhere}
+.availability-suggestion{line-height:1.6}
+[data-theme="dark"] .availability-person.is-leave,body.theme-dark .availability-person.is-leave{background:#450A0A;border-color:#B91C1C;color:#FECACA}
+[data-theme="dark"] .availability-person.is-shift,body.theme-dark .availability-person.is-shift{background:#052E16;border-color:#15803D;color:#BBF7D0}
+[data-theme="dark"] .availability-day,body.theme-dark .availability-day{background:#111827;border-color:#475569;color:#F2F4F7}
+[data-theme="dark"] .availability-entry.is-leave,body.theme-dark .availability-entry.is-leave{background:#450A0A}
+[data-theme="dark"] .availability-entry.is-shift,body.theme-dark .availability-entry.is-shift{background:#052E16}
+@media (max-width:575.98px){.availability-person{width:100%;border-radius:14px}.availability-entry{align-items:flex-start;flex-direction:column}.availability-entry form,.availability-entry button{width:100%}}
