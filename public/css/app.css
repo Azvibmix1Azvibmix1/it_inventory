@@ -5991,3 +5991,32 @@ body.print-landscape {
 [data-theme="dark"] .availability-entry.is-leave,body.theme-dark .availability-entry.is-leave{background:#450A0A}
 [data-theme="dark"] .availability-entry.is-shift,body.theme-dark .availability-entry.is-shift{background:#052E16}
 @media (max-width:575.98px){.availability-person{width:100%;border-radius:14px}.availability-entry{align-items:flex-start;flex-direction:column}.availability-entry form,.availability-entry button{width:100%}}
+
+/* التقرير الأسبوعي للإدارة */
+.weekly-report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;margin-bottom:20px}
+.weekly-report-head h2{font-weight:900;margin:0 0 6px}.weekly-report-head p{color:var(--muted,#64748B);margin:0 0 8px;max-width:760px}
+.weekly-report-period{display:flex;gap:8px 18px;flex-wrap:wrap;margin-bottom:4px}.weekly-report-actions{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.weekly-report-picker{display:flex;gap:8px;align-items:end}.weekly-report-picker label{font-weight:800;font-size:.86rem}
+.weekly-report-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.weekly-report-card{border:1px solid var(--border,#E2E8F0);border-radius:16px;padding:16px;background:var(--surface,#fff);display:grid;gap:3px;min-height:132px}
+.weekly-report-card i{font-size:1.35rem;color:var(--accent,#0F766E)}.weekly-report-card span{font-weight:800;color:var(--muted,#64748B);font-size:.88rem}
+.weekly-report-card strong{font-size:1.9rem;line-height:1.15}.weekly-report-card small{color:var(--muted,#64748B)}
+.weekly-report-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.weekly-report-section{border:1px solid var(--border,#E2E8F0);border-radius:16px;padding:18px;background:var(--surface,#fff);margin-bottom:14px;break-inside:avoid}
+.weekly-report-section h3{font-size:1.08rem;font-weight:900;margin:0 0 14px}
+.weekly-report-table{margin:0;min-width:560px}.weekly-report-table th{white-space:nowrap}.weekly-report-table td,.weekly-report-table th{vertical-align:middle}
+.weekly-report-list{margin:0;display:grid;gap:10px}.weekly-report-list>div{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--border,#E2E8F0);padding-bottom:8px}
+.weekly-report-list dt{font-weight:700;color:var(--muted,#64748B)}.weekly-report-list dd{margin:0;font-weight:900;text-align:end}
+.weekly-report-method{color:var(--muted,#64748B);font-size:.86rem;line-height:1.8}
+html[data-theme="dark"] .weekly-report-card,html[data-theme="dark"] .weekly-report-section{background:var(--surface,#111827)}
+@media(max-width:1199.98px){.weekly-report-cards{grid-template-columns:repeat(3,minmax(0,1fr))}.weekly-report-grid{grid-template-columns:1fr}}
+@media(max-width:767.98px){.weekly-report-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-report-actions,.weekly-report-picker{width:100%}.weekly-report-picker input{flex:1}.weekly-report-table{min-width:520px}}
+@media(max-width:420px){.weekly-report-cards{grid-template-columns:1fr}.weekly-report-card{min-height:0}}
+@media print{
+ @page{size:A4 portrait;margin:12mm}
+ .weekly-report{color:#000}.weekly-report-head{margin-bottom:12px}.weekly-report-head p,.weekly-report-method{color:#333}
+ .weekly-report-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.weekly-report-card,.weekly-report-section{border-color:#999;background:#fff!important;box-shadow:none!important;padding:11px;border-radius:8px}
+ .weekly-report-card{min-height:0}.weekly-report-card strong{font-size:1.45rem}.weekly-report-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .weekly-report-table{min-width:0;font-size:9.5pt}.weekly-report-table th,.weekly-report-table td{color:#000!important;background:#fff!important;border-color:#999!important;padding:5px}
+ .weekly-report-section{margin-bottom:9px}.weekly-report-list>div{border-color:#bbb}
+}
