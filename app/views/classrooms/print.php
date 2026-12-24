@@ -83,6 +83,12 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t($isPlaces ? 'pla
     .sheet { max-width: none; margin: 0; padding: 0; }
     th { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
+
+  /* نموذج التقرير الفني: خلايا تسمية زرقاء فاتحة وحدود سوداء وعناوين رمادية */
+  table{border-collapse:collapse}
+  table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table th,table td{border:1px solid #000 !important}
+  h2,h3{background:#d9d9d9;border:1.5px solid #000;padding:4px 18px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style>
 </head>
 <body>

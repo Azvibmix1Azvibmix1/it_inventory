@@ -41,6 +41,7 @@ class OfficialReport
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
                 `body` MEDIUMTEXT NULL,
                 `team` TEXT NULL,
+                `form_data` TEXT NULL,
                 `created_by` INT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -70,6 +71,7 @@ class OfficialReport
                 ['official_reports', 'selected_labs', "ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`"],
                 ['official_reports', 'selected_classrooms', "ALTER TABLE `official_reports` ADD COLUMN `selected_classrooms` TEXT NULL AFTER `selected_labs`"],
                 ['official_reports', 'selected_warehouses_offices', "ALTER TABLE `official_reports` ADD COLUMN `selected_warehouses_offices` TEXT NULL AFTER `selected_classrooms`"],
+                ['official_reports', 'form_data', "ALTER TABLE `official_reports` ADD COLUMN `form_data` TEXT NULL AFTER `team`"],
                 ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` MEDIUMTEXT NULL AFTER `selected_labs`"],
                 ['official_report_photos', 'source_ticket_attachment_id', "ALTER TABLE `official_report_photos` ADD COLUMN `source_ticket_attachment_id` INT UNSIGNED NULL AFTER `sort_order`"],
             ];
@@ -608,9 +610,9 @@ class OfficialReport
         try {
             $d = self::normalizeData($data);
             $this->db->query("INSERT INTO official_reports
-                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_classrooms, selected_warehouses_offices, selected_tickets, org_line, body, team, created_by)
+                                (type, subject, semester, date_from, date_to, campuses, labs, selected_labs, selected_classrooms, selected_warehouses_offices, selected_tickets, org_line, body, team, form_data, created_by)
                               VALUES
-                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_classrooms, :selected_warehouses_offices, :selected_tickets, :org_line, :body, :team, :created_by)");
+                                (:type, :subject, :semester, :date_from, :date_to, :campuses, :labs, :selected_labs, :selected_classrooms, :selected_warehouses_offices, :selected_tickets, :org_line, :body, :team, :form_data, :created_by)");
             $this->bindData($d, true);
             $this->db->execute();
             return (int)$this->db->lastInsertId();
@@ -632,7 +634,7 @@ class OfficialReport
                                 type = :type, subject = :subject, semester = :semester,
                                 date_from = :date_from, date_to = :date_to,
                                 campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_classrooms = :selected_classrooms, selected_warehouses_offices = :selected_warehouses_offices, selected_tickets = :selected_tickets, org_line = :org_line,
-                                body = :body, team = :team
+                                body = :body, team = :team, form_data = :form_data
                               WHERE id = :id");
             $this->bindData($d, false);
             $this->db->bind(':id', $id);
@@ -695,6 +697,7 @@ class OfficialReport
             'date_from'  => $source->date_from,
             'date_to'    => $source->date_to,
             'campuses'   => $source->campuses_list,
+            'form_data'  => $source->form_data_list ?? [],
             'labs'       => (string)($source->labs ?? ''),
             'selected_labs' => $source->selected_labs_list ?? [],
             'selected_classrooms' => $source->selected_classrooms_list ?? [],
@@ -842,6 +845,8 @@ class OfficialReport
     private static function decodeRow(object $row): void
     {
         $row->campuses_list = self::decodeList($row->campuses ?? null);
+        $decodedForm = json_decode((string)($row->form_data ?? ''), true);
+        $row->form_data_list = self::normalizeFormData(is_array($decodedForm) ? $decodedForm : []);
         $row->team_list = self::decodeList($row->team ?? null);
         $row->selected_labs_list = self::normalizeSelectedLabs($row->selected_labs ?? null);
         $row->selected_classrooms_list = self::normalizeSelectedClassrooms($row->selected_classrooms ?? null);
@@ -1931,6 +1936,19 @@ class OfficialReport
         return $value;
     }
 
+    /** حقول نموذج التقرير الفني (الجهة/المبنى/المعمل/الجهاز/التوصية) */
+    public static function normalizeFormData($raw): array
+    {
+        $raw = is_array($raw) ? $raw : [];
+        $out = [];
+        foreach (['entity','building','lab','request_no','manufacturer','model','quantity','device_status','description'] as $key) {
+            $out[$key] = mb_substr(trim((string)($raw[$key] ?? '')), 0, $key === 'description' ? 2000 : 190);
+        }
+        $rec = trim((string)($raw['recommendation'] ?? ''));
+        $out['recommendation'] = in_array($rec, ['none','repair','software','replace'], true) ? $rec : '';
+        return $out;
+    }
+
     private static function normalizeData(array $data): array
     {
         $type = trim((string)($data['type'] ?? ''));
@@ -1978,6 +1996,7 @@ class OfficialReport
             'org_line'   => mb_substr(trim((string)($data['org_line'] ?? '')), 0, 190),
             'body'       => $body,
             'team'       => json_encode(self::normalizeList($data['team'] ?? []), JSON_UNESCAPED_UNICODE) ?: '[]',
+            'form_data'  => json_encode(self::normalizeFormData($data['form_data'] ?? []), JSON_UNESCAPED_UNICODE) ?: '{}',
             'created_by' => $createdBy > 0 ? $createdBy : null,
         ];
     }
@@ -1985,7 +2004,7 @@ class OfficialReport
     private function bindData(array $d, bool $withCreator): void
     {
         foreach (['type', 'subject', 'semester', 'date_from', 'date_to',
-                  'campuses', 'labs', 'selected_labs', 'selected_classrooms', 'selected_warehouses_offices', 'selected_tickets', 'org_line', 'body', 'team'] as $field) {
+                  'campuses', 'labs', 'selected_labs', 'selected_classrooms', 'selected_warehouses_offices', 'selected_tickets', 'org_line', 'body', 'team', 'form_data'] as $field) {
             $this->db->bind(':' . $field, $d[$field]);
         }
         if ($withCreator) {
