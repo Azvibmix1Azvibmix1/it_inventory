@@ -151,7 +151,7 @@ class SettingsController extends Controller
                         'warranty_days'         => 'أيام تنبيه الضمان',
                         'notify_low_stock'      => 'تنبيه نقص قطع الغيار',
                         'notify_sla'            => 'تنبيه SLA للبلاغات',
-                        'sla_hours_critical'    => 'SLA حرجة (ساعات)',
+                        'sla_hours_critical'    => 'SLA عالية جداً (ساعات)',
                         'sla_hours_high'        => 'SLA عالية (ساعات)',
                         'sla_hours_medium'      => 'SLA متوسطة (ساعات)',
                         'sla_hours_low'         => 'SLA منخفضة (ساعات)',
