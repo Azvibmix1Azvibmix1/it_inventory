@@ -2337,6 +2337,18 @@ class ReportsController extends Controller
             'org_line'   => $orgLine,
             'body'       => $body,
             'team'       => $team,
+            'form_data'  => [
+                'entity' => trim((string)($_POST['form_entity'] ?? '')),
+                'building' => trim((string)($_POST['form_building'] ?? '')),
+                'lab' => trim((string)($_POST['form_lab'] ?? '')),
+                'request_no' => trim((string)($_POST['form_request_no'] ?? '')),
+                'manufacturer' => trim((string)($_POST['form_manufacturer'] ?? '')),
+                'model' => trim((string)($_POST['form_model'] ?? '')),
+                'quantity' => trim((string)($_POST['form_quantity'] ?? '')),
+                'device_status' => trim((string)($_POST['form_device_status'] ?? '')),
+                'recommendation' => trim((string)($_POST['form_recommendation'] ?? '')),
+                'description' => trim((string)($_POST['form_description'] ?? '')),
+            ],
             'created_by' => $existing
                 ? (int)($this->extractField($existing, 'created_by') ?? ($_SESSION['user_id'] ?? 0))
                 : (int)($_SESSION['user_id'] ?? 0),

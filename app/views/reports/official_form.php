@@ -263,6 +263,8 @@ foreach (['selectedTickets', 'prefillTickets', 'ticketRows'] as $extraKey) {
 }
 $prefill = (!$isEdit && !$hasOldInput && is_array($data['prefill'] ?? null)) ? $data['prefill'] : [];
 $hasPrefill = !empty($prefill);
+$formData = $field('form_data_list', []);
+$formData = is_array($formData) ? $formData : [];
 $savedTickets = $field('selected_tickets_list', []);
 $savedTickets = is_array($savedTickets) ? $savedTickets : [];
 if ($hasOldInput && array_key_exists('selected_ticket_ids', $oldInput)) {
@@ -929,6 +931,39 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <label class="visually-hidden" for="officialWorkDetails"><?= t('official_work_details') ?></label>
         <textarea name="work_details" id="officialWorkDetails" class="form-control" rows="3"
                   placeholder="<?= h(t('official_work_details_placeholder')) ?>"><?= h($field('labs', (string)($prefill['work_details'] ?? ''))) ?></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- نموذج التقرير الفني -->
+  <div class="cardx p-4 mb-3">
+    <h5 class="fw-bold mb-3"><i class="bi bi-file-earmark-text text-primary ms-1"></i> <?= t('official_form_section') ?></h5>
+    <div class="row g-3">
+      <?php foreach ([
+        ['form_entity','official_form_entity'],['form_building','official_form_building'],
+        ['form_lab','official_form_lab'],['form_request_no','official_form_request_no'],
+        ['form_manufacturer','official_form_manufacturer'],['form_model','official_form_model'],
+        ['form_quantity','official_form_quantity'],['form_device_status','official_form_device_status'],
+      ] as [$inputName,$labelKey]): $formKey = substr($inputName,5); ?>
+      <div class="col-md-3 col-6">
+        <label class="form-label small fw-bold" for="official<?= h($inputName) ?>"><?= t($labelKey) ?></label>
+        <input type="text" name="<?= h($inputName) ?>" id="official<?= h($inputName) ?>" class="form-control"
+               value="<?= h($formData[$formKey] ?? '') ?>">
+      </div>
+      <?php endforeach; ?>
+      <div class="col-12">
+        <label class="form-label small fw-bold d-block"><?= t('official_form_recommendation') ?></label>
+        <?php foreach (['none'=>'official_form_rec_none','repair'=>'official_form_rec_repair','software'=>'official_form_rec_software','replace'=>'official_form_rec_replace'] as $recValue=>$recKey): ?>
+        <label class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="form_recommendation" value="<?= h($recValue) ?>"
+                 <?= (($formData['recommendation'] ?? '') === $recValue) ? 'checked' : '' ?>>
+          <span class="form-check-label"><?= t($recKey) ?></span>
+        </label>
+        <?php endforeach; ?>
+      </div>
+      <div class="col-12">
+        <label class="form-label small fw-bold" for="officialFormDescription"><?= t('official_form_description') ?></label>
+        <textarea name="form_description" id="officialFormDescription" class="form-control" rows="3"><?= h($formData['description'] ?? '') ?></textarea>
       </div>
     </div>
   </div>

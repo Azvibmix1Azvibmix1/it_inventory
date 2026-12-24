@@ -6044,3 +6044,10 @@ html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-da
   .official-print-head { break-after: avoid; }
   .official-print-foot { break-before: avoid; }
 }
+
+/* نموذج التقرير الفني لكل التقارير */
+@media print{
+  table{border-collapse:collapse}
+  table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table th,table td{border:1px solid #000 !important}
+}
