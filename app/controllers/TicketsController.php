@@ -186,7 +186,7 @@ class TicketsController extends Controller
     }
 
     /** رسالة حظر إسناد جديد لموظف في إجازة اليوم، مع البديل المقترح. */
-    private function assigneeLeaveBlockMessage(int $userId, array $sections = []): string
+    private function assigneeLeaveBlockMessage(int $userId, array $sections = [], $ticket = null): string
     {
         if ($userId <= 0) return '';
         $model = $this->availabilityModel();
@@ -194,7 +194,7 @@ class TicketsController extends Controller
         try {
             $leave = $model->onLeaveToday($userId);
             if (!$leave) return '';
-            $users = $this->decorateAssigneeAvailability($this->getUsersForForm(), $sections);
+            $users = $this->decorateAssigneeAvailability($this->getUsersForForm($ticket), $sections);
             $assignee = null;
             foreach ($users as $user) {
                 if ((int)($user->id ?? 0) === $userId) { $assignee = $user; break; }
@@ -2385,7 +2385,7 @@ class TicketsController extends Controller
                     exit;
                 }
                 if ($postedAssignee !== $oldAssignee) {
-                    $leaveBlock = $this->assigneeLeaveBlockMessage($postedAssignee, $ticketSections);
+                    $leaveBlock = $this->assigneeLeaveBlockMessage($postedAssignee, $ticketSections, $ticket);
                     if ($leaveBlock !== '') {
                         flash('ticket_msg', $leaveBlock, 'alert alert-danger');
                         redirect(url('tickets/show', ['id' => $ticketId]));

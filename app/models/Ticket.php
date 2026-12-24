@@ -2082,7 +2082,7 @@ class Ticket
         $escReset = self::$hasManagerEscalationColumns
             ? ', manager_escalated_to = NULL, manager_escalated_at = NULL' : '';
         if ($status === 'Closed' || $status === 'Resolved') {
-            $this->db->query("UPDATE tickets SET status = :status, closed_at = NOW(), updated_at = NOW(){$escReset} WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status, closed_at = COALESCE(closed_at, NOW()), updated_at = NOW(){$escReset} WHERE id = :id");
         } else {
             $this->db->query("UPDATE tickets SET status = :status, closed_at = NULL, updated_at = NOW() WHERE id = :id");
         }
@@ -2108,7 +2108,7 @@ class Ticket
             return false;
         }
         $isClosed = in_array($canonical, ['Closed', 'Resolved'], true);
-        $closedSql = $isClosed ? 'closed_at = NOW()' : 'closed_at = NULL';
+        $closedSql = $isClosed ? 'closed_at = COALESCE(closed_at, NOW())' : 'closed_at = NULL';
         // إغلاق البلاغ أو تغيير مسؤول يصفّر تصعيد المدير: المسؤول
         // الجديد له مديره، ولو تأخر من جديد يتصعّد له مرة وحدة.
         $escSql = '';
@@ -2168,7 +2168,7 @@ class Ticket
         }
         if ($canonical !== null) {
             $closedSql = in_array($canonical, ['Closed', 'Resolved'], true)
-                ? 'closed_at = NOW()' : 'closed_at = NULL';
+                ? 'closed_at = COALESCE(closed_at, NOW())' : 'closed_at = NULL';
             $this->db->query("UPDATE tickets SET team = :team, status = :status, {$closedSql}, updated_at = NOW() WHERE id = :id");
             $this->db->bind(':status', $canonical);
         } else {

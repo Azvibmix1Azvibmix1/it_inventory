@@ -40,7 +40,8 @@
 
   <?php if ($myAvailability !== []): ?>
     <?php foreach ($myAvailability as $entry): ?>
-      <?php $isToday = (string)$entry->start_date <= date('Y-m-d') && (string)$entry->end_date >= date('Y-m-d'); ?>
+      <?php $todayRiyadh = (new DateTimeImmutable('now', new DateTimeZone('Asia/Riyadh')))->format('Y-m-d');
+            $isToday = (string)$entry->start_date <= $todayRiyadh && (string)$entry->end_date >= $todayRiyadh; ?>
       <div class="alert <?= (string)$entry->type === 'leave' ? 'alert-warning' : 'alert-success' ?> d-flex flex-wrap align-items-center gap-2">
         <i class="bi <?= (string)$entry->type === 'leave' ? 'bi-calendar-x' : 'bi-calendar-check' ?>"></i>
         <span>
@@ -56,9 +57,13 @@
           <?php endif; ?>
           <?php if (trim((string)($entry->note ?? '')) !== ''): ?> · <?= $h($entry->note) ?><?php endif; ?>
         </span>
+        <?php if ((function_exists('can') && can('tickets.view'))
+            || (function_exists('isSuperAdmin') && isSuperAdmin())
+            || (function_exists('isManager') && isManager())): ?>
         <a class="btn btn-sm btn-outline-primary rounded-pill px-3 ms-auto no-print" href="<?= url('availability/index') ?>">
           <?= t('availability_dashboard_open') ?>
         </a>
+        <?php endif; ?>
       </div>
     <?php endforeach; ?>
   <?php endif; ?>

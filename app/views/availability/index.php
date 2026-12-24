@@ -158,7 +158,9 @@
                       <?= t((string)$entry->type === 'leave' ? 'availability_leave' : 'availability_shift') ?>
                     </span>
                     <span class="small td-muted" dir="ltr"><?= $h($entry->start_date) ?> – <?= $h($entry->end_date) ?></span>
-                    <?php if (trim((string)($entry->note ?? '')) !== ''): ?>
+                    <?php if (trim((string)($entry->note ?? '')) !== ''
+                        && ((int)$entry->user_id === (int)($_SESSION['user_id'] ?? 0)
+                            || in_array((int)$entry->user_id, $manageableIds, true))): ?>
                       <span class="small td-muted"><?= $h($entry->note) ?></span>
                     <?php endif; ?>
                   </div>

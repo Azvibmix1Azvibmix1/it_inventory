@@ -109,7 +109,7 @@ $cards = [
     <section class="weekly-report-section">
       <h3><?= t('weekly_report_repeat') ?></h3>
       <dl class="weekly-report-list">
-        <div><dt><?= t('weekly_report_repeat_active') ?></dt><dd><?= (int)$data['repeat']['active'] ?></dd></div>
+        <div><dt><?= t('weekly_report_repeat_active') ?></dt><dd><?= (int)$data['repeat']['active'] ?><?= !empty($data['repeat']['active_capped']) ? '+' : '' ?></dd></div>
         <div><dt><?= t('weekly_report_repeat_new') ?></dt><dd><?= (int)$data['repeat']['new_latest'] ?></dd></div>
       </dl>
       <?php if ($data['repeat']['groups'] === []): ?><p class="text-muted mb-0"><?= t('weekly_report_repeat_empty') ?></p>

@@ -40,6 +40,12 @@ class EmployeeAvailability
         }
     }
 
+    /** «اليوم» بتوقيت الرياض دائماً، لا بتوقيت سيرفر الاستضافة. */
+    public static function todayRiyadh(): string
+    {
+        return (new DateTimeImmutable('now', new DateTimeZone('Asia/Riyadh')))->format('Y-m-d');
+    }
+
     public static function cleanDate($value): ?string
     {
         $value = trim((string)$value);
@@ -113,6 +119,7 @@ class EmployeeAvailability
             $id = (int)$employee->id;
             if ($id === $actorId) return true;
             if ((int)($employee->manager_id ?? 0) === $actorId) return true;
+            if ($managerId > 0 && (int)$employee->id === $managerId) return true;
             if ($section !== null) {
                 return self::sectionForRole((string)($employee->role ?? '')) === $section;
             }
@@ -174,6 +181,11 @@ class EmployeeAvailability
     {
         $clean = self::clean($data);
         if ($clean === null || !$this->ensureTable()) return false;
+        // لا سجلين متداخلين لنفس الموظف: إجازة ومناوبة بنفس اليوم متناقضتان،
+        // والمكرر يبقى يمنع الإسناد حتى بعد حذف نسخته الأولى.
+        if ($this->entriesForUsers([$clean['user_id']], $clean['start_date'], $clean['end_date']) !== []) {
+            return false;
+        }
         try {
             $this->db->query('INSERT INTO employee_availability
                 (user_id,type,start_date,end_date,note,created_by)
@@ -206,7 +218,7 @@ class EmployeeAvailability
     /** خريطة user_id => سجل اليوم، والإجازة تتقدم على المناوبة عند التعارض. */
     public function todayForUsers(array $userIds, ?string $date = null): array
     {
-        $date = self::cleanDate($date ?? date('Y-m-d')) ?? date('Y-m-d');
+        $date = self::cleanDate($date ?? self::todayRiyadh()) ?? self::todayRiyadh();
         $out = [];
         foreach ($this->entriesForUsers($userIds, $date, $date) as $entry) {
             $id = (int)$entry->user_id;
@@ -232,8 +244,10 @@ class EmployeeAvailability
     public function upcomingForUser(int $userId, int $days = 7): array
     {
         $days = max(0, min(60, $days));
+        $today = new DateTimeImmutable(self::todayRiyadh());
         return $this->entriesForUsers(
-            [$userId], date('Y-m-d'), date('Y-m-d', strtotime('+' . $days . ' days'))
+            [$userId], $today->format('Y-m-d'),
+            $today->modify('+' . $days . ' days')->format('Y-m-d')
         );
     }
 
@@ -284,6 +298,10 @@ class EmployeeAvailability
             if (mb_strtolower(trim((string)($candidate->role ?? ''))) === 'lecturer') continue;
             $today = $todayByUser[$id] ?? null;
             if ($today && (string)$today->type === 'leave') continue;
+            // مسؤول قسم آخر لا يُقترح بديلاً لمسؤول قسم، ولو شاركه المدير:
+            // إسناد بلاغ القسم له ينرفض بعزل الأقسام عند الإرسال.
+            $candidateSection = self::sectionForRole((string)($candidate->role ?? ''));
+            if ($section !== null && $candidateSection !== null && $candidateSection !== $section) continue;
             $sameManager = $managerId > 0 && (int)($candidate->manager_id ?? 0) === $managerId;
             $isManager = $managerId > 0 && $id === $managerId;
             $sameSection = $section !== null

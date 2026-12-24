@@ -76,8 +76,8 @@ class AvailabilityController extends Controller
     {
         $employees = $this->visibleEmployees();
         $employeeIds = array_map(fn($u) => (int)$u->id, $employees);
-        $today = date('Y-m-d');
-        $rangeEnd = date('Y-m-d', strtotime('+30 days'));
+        $today = EmployeeAvailability::todayRiyadh();
+        $rangeEnd = (new DateTimeImmutable($today))->modify('+30 days')->format('Y-m-d');
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (function_exists('verify_csrf')) {
@@ -115,6 +115,9 @@ class AvailabilityController extends Controller
                 flash('availability_msg', t('msg_availability_no_perm'), 'alert alert-danger');
             } elseif (EmployeeAvailability::clean($data) === null) {
                 flash('availability_msg', t('msg_availability_invalid'), 'alert alert-danger');
+            } elseif ($this->model->entriesForUsers(
+                    [(int)$employee->id], $data['start_date'], $data['end_date']) !== []) {
+                flash('availability_msg', t('msg_availability_overlap'), 'alert alert-danger');
             } elseif ($this->model->save($data, $this->uid)) {
                 $this->recordLog('create', 'توفر الموظف: ' . (string)$employee->name,
                     ($data['type'] === 'leave' ? 'إجازة' : 'مناوبة')

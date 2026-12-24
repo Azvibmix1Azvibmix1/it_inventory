@@ -5,6 +5,7 @@ class TicketTemplate
 {
     private $db;
     private bool $ready = false;
+    private static bool $readyStatic = false;
 
     public const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
     public const ICONS = [
@@ -30,9 +31,8 @@ class TicketTemplate
 
     private function ensureTable(): bool
     {
-        if ($this->ready) return true;
+        if ($this->ready || self::$readyStatic) { $this->ready = true; return true; }
         try {
-            $existed = $this->tableExists();
             $this->db->query("CREATE TABLE IF NOT EXISTS `ticket_templates` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
                 `code` VARCHAR(60) NULL,
@@ -55,12 +55,19 @@ class TicketTemplate
                 KEY `idx_ticket_template_enabled_sort` (`is_enabled`, `sort_order`, `id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
             $this->db->execute();
-            if (!$existed) {
-                foreach (self::defaults() as $row) {
-                    $this->insert($row);
+            // استكمال الافتراضيات الناقصة: لو انقطع أول بذر أو تزامن طلبان
+            // يبقى الجدول ناقصاً للأبد لولا هذا. لا حذف للقوالب أصلاً،
+            // فغياب كود افتراضي يعني بذراً لم يكتمل، لا قراراً من الأدمن.
+            $this->db->query('SELECT code FROM ticket_templates WHERE code IS NOT NULL');
+            $existing = [];
+            foreach ($this->db->resultSet() ?: [] as $row) $existing[(string)$row->code] = true;
+            foreach (self::defaults() as $row) {
+                if (empty($existing[(string)($row['code'] ?? '')])) {
+                    try { $this->insert($row); } catch (Throwable $e) { /* تزامن بذر */ }
                 }
             }
             $this->ready = true;
+            self::$readyStatic = true;
             return true;
         } catch (Throwable $e) {
             error_log('[TicketTemplate ensureTable] ' . $e->getMessage());

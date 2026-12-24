@@ -517,7 +517,9 @@ class ReportsController extends Controller
             }
             // الأسبوع الحالي لا يُحسب حتى نهايته المستقبلية: التأخير والمفتوح حتى الآن فقط
             $asOf = min($to, time());
-            $openAtEnd = $created < $asOf && ($closedAt === null || $closedAt >= $asOf);
+            // أسبوع مستقبلي لم يبدأ: مفتوحه ومتأخره صفر، لا أرقام اليوم.
+            $openAtEnd = $from <= time() && $created < $asOf
+                && ($closedAt === null || $closedAt >= $asOf);
             if ($openAtEnd) {
                 $out['open_at_end']++;
                 if (($asOf - $created) / 3600 > $sla) $out['delayed']++;
@@ -710,11 +712,12 @@ class ReportsController extends Controller
         usort($teamRows, fn($a, $b) => [$b['current']['closed'], $b['current']['opened']]
             <=> [$a['current']['closed'], $a['current']['opened']]);
 
-        $repeat = ['active' => 0, 'new_latest' => 0, 'groups' => []];
+        $repeat = ['active' => 0, 'active_capped' => false, 'new_latest' => 0, 'groups' => []];
         try {
             $repeatModel = $this->model('RepeatFault');
-            $groups = $repeatModel->groupsForCurrentUser(true, 200);
+            $groups = $repeatModel->groupsForCurrentUser(true, 500);
             $repeat['active'] = count($groups);
+            $repeat['active_capped'] = count($groups) >= 500;
             foreach ($groups as $group) {
                 $latest = $this->weeklyTs($group['latest_at'] ?? null);
                 if ($latest !== null && $latest >= $start->getTimestamp() && $latest < $end->getTimestamp()) {

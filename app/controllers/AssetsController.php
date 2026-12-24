@@ -479,11 +479,37 @@ class AssetsController extends Controller
       $allowed = $this->getAllowedLocationIdsForAssets();
       if (is_array($allowed)) $allowed = $this->expandIdsWithDescendants($allowed, $childrenMap);
       $rows = [];
+      // MAC بفواصل مختلفة (AA-BB مقابل AA:BB) يجب أن يطابق المحفوظ:
+      // جرّب صيغ الفواصل بالبحث، وقارن بعد حذف الفواصل.
+      $searchCodes = [$code];
+      $hexOnly = preg_replace('/[^0-9a-fA-F]/', '', $code);
+      if (strlen((string)$hexOnly) === 12 && preg_match('/^[0-9a-fA-F:.-]+$/', $code)) {
+        $pairs = str_split(strtolower((string)$hexOnly), 2);
+        $searchCodes[] = implode(':', $pairs);
+        $searchCodes[] = implode('-', $pairs);
+        $searchCodes = array_values(array_unique($searchCodes));
+      }
       try {
-        $rows = method_exists($this->assetModel, 'getAssetsFiltered')
-          ? (array)$this->assetModel->getAssetsFiltered(['q' => $code], $allowed) : [];
+        $seenRowIds = [];
+        foreach ($searchCodes as $searchCode) {
+          $found = method_exists($this->assetModel, 'getAssetsFiltered')
+            ? (array)$this->assetModel->getAssetsFiltered(['q' => $searchCode], $allowed) : [];
+          foreach ($found as $foundRow) {
+            $rid = (int)($foundRow->id ?? 0);
+            if ($rid > 0 && isset($seenRowIds[$rid])) continue;
+            $seenRowIds[$rid] = true;
+            $rows[] = $foundRow;
+          }
+        }
       } catch (Throwable $e) { $rows = []; }
-      $norm = static fn($v) => mb_strtolower(trim((string)$v));
+      $norm = static function ($v) {
+        $v = mb_strtolower(trim((string)$v));
+        // عنوان MAC: الفواصل لا تفرق
+        if (preg_match('/^[0-9a-f]{2}([:.-][0-9a-f]{2}){5}$/', $v)) {
+          $v = str_replace([':', '-', '.'], '', $v);
+        }
+        return $v;
+      };
       $matches = [];
       foreach ($rows as $row) {
         foreach (['asset_tag','serial_no','mac_address','host_name'] as $field) {

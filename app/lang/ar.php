@@ -4790,6 +4790,7 @@ return [
     'msg_availability_invalid' => 'يُرجى اختيار الموظف والنوع وتاريخين صحيحين، على ألا يتجاوز الفرق بينهما سنة.',
     'msg_availability_save_error' => 'تعذر حفظ سجل التوفر. يُرجى المحاولة مرة أخرى.',
     'msg_availability_no_perm' => 'ليست لديك صلاحية إدارة توفر هذا الموظف.',
+    'msg_availability_overlap' => 'يوجد سجل توفر متداخل مع هذه الفترة لنفس الموظف. احذف السجل الحالي أولاً أو عدّل التواريخ.',
     'availability_assignee_on_leave' => '{name} في إجازة اليوم حتى {date}، ولا يمكن إسناد بلاغ جديد إليه.',
     'availability_suggested_alternative' => 'البديل المقترح من الفريق نفسه والأقل حملاً: {name} ({count} بلاغ مفتوح).',
     'availability_no_alternative' => 'لا يوجد بديل متاح من الفريق نفسه اليوم.',

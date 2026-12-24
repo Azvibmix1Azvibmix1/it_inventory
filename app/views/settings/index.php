@@ -503,7 +503,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         </select></div>
       <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_sort') ?></label>
         <input type="number" name="sort_order" class="form-control" min="-9999" max="9999"
-               value="<?= (int)($templateEdit->sort_order ?? 0) ?>"></div>
+               value="<?= (int)($templateEdit->sort_order ?? (($ticketTemplates ? max(array_map(fn($x) => (int)($x->sort_order ?? 0), $ticketTemplates)) : 0) + 10)) ?>"></div>
       <div class="col-md-6">
         <label class="d-block small mb-2"><input type="checkbox" name="is_enabled" value="1"
           <?= !$templateEdit || !empty($templateEdit->is_enabled) ? 'checked' : '' ?>> <?= t('ticket_templates_enabled') ?></label>
