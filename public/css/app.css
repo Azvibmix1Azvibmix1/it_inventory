@@ -6013,8 +6013,8 @@ html[data-theme="dark"] .weekly-report-card,html[data-theme="dark"] .weekly-repo
 @media(max-width:767.98px){.weekly-report-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-report-actions,.weekly-report-picker{width:100%}.weekly-report-picker input{flex:1}.weekly-report-table{min-width:520px}}
 @media(max-width:420px){.weekly-report-cards{grid-template-columns:1fr}.weekly-report-card{min-height:0}}
 @media print{
- @page{size:A4 portrait;margin:12mm}
- .weekly-report{color:#000}.weekly-report-head{margin-bottom:12px}.weekly-report-head p,.weekly-report-method{color:#333}
+ @page weekly-report{size:A4 portrait;margin:12mm}
+ .weekly-report{page:weekly-report;color:#000}.weekly-report-head{margin-bottom:12px}.weekly-report-head p,.weekly-report-method{color:#333}
  .weekly-report-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.weekly-report-card,.weekly-report-section{border-color:#999;background:#fff!important;box-shadow:none!important;padding:11px;border-radius:8px}
  .weekly-report-card{min-height:0}.weekly-report-card strong{font-size:1.45rem}.weekly-report-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
  .weekly-report-table{min-width:0;font-size:9.5pt}.weekly-report-table th,.weekly-report-table td{color:#000!important;background:#fff!important;border-color:#999!important;padding:5px}

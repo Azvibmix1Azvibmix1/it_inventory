@@ -902,6 +902,14 @@ class SettingsController extends Controller
                 break;
             }
         }
+        if (!$validDepartment && $id > 0 && $department !== '' && class_exists('TicketTemplate')) {
+            // قسم حُذف/أُعيدت تسميته في الإعدادات: يبقى قالبُه قابلاً للتعديل بقسمه الحالي
+            $existing = (new TicketTemplate())->find($id);
+            if ($existing && mb_strtolower((string)$existing->department) === mb_strtolower($department)) {
+                $department = (string)$existing->department;
+                $validDepartment = true;
+            }
+        }
         $data = [
             'name_ar' => $_POST['name_ar'] ?? '',
             'name_en' => $_POST['name_en'] ?? '',

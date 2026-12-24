@@ -210,7 +210,12 @@ class EmployeeAvailability
         $out = [];
         foreach ($this->entriesForUsers($userIds, $date, $date) as $entry) {
             $id = (int)$entry->user_id;
-            if (!isset($out[$id]) || (string)$entry->type === 'leave') {
+            $current = $out[$id] ?? null;
+            // الإجازة تتقدم على المناوبة، وبين إجازتين متداخلتين تظهر الأطول
+            if ($current === null
+                || ((string)$entry->type === 'leave' && (string)$current->type !== 'leave')
+                || ((string)$entry->type === (string)$current->type
+                    && (string)$entry->end_date > (string)$current->end_date)) {
                 $out[$id] = $entry;
             }
         }
@@ -241,11 +246,14 @@ class EmployeeAvailability
         try {
             $placeholders = [];
             foreach ($userIds as $i => $id) $placeholders[] = ':uid' . $i;
+            // تعريف «المفتوح» نفسه المستخدم في بقية الموقع بكل صيغ الحالة القديمة
+            $openSql = class_exists('Ticket') && method_exists('Ticket', 'openStatusSql')
+                ? Ticket::openStatusSql('status')
+                : "LOWER(TRIM(COALESCE(status, ''))) NOT IN ('closed','resolved','مغلق','مغلقة','تم الحل')";
             $this->db->query("SELECT assigned_to AS uid, COUNT(*) AS cnt
                               FROM tickets
                               WHERE assigned_to IN (" . implode(',', $placeholders) . ")
-                                AND LOWER(TRIM(COALESCE(status, ''))) NOT IN
-                                    ('closed','resolved','مغلق','مغلقة','تم الحل')
+                                AND " . $openSql . "
                               GROUP BY assigned_to");
             foreach ($userIds as $i => $id) $this->db->bind(':uid' . $i, $id);
             foreach ($this->db->resultSet() ?: [] as $row) {

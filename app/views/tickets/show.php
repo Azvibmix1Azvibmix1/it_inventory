@@ -1087,7 +1087,6 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                       $suggestion = $u->availability_suggestion ?? null;
                     ?>
                     <option value="<?= $uid ?>" <?= $sel ?>
-                            <?= $onLeave && $sel === '' ? 'disabled' : '' ?>
                             data-availability-suggestion="<?= $suggestion ? (int)$suggestion->id : '' ?>"
                             data-availability-suggestion-name="<?= h($suggestion->name ?? '') ?>"
                             data-availability-suggestion-load="<?= $suggestion ? (int)($suggestion->open_ticket_load ?? 0) : '' ?>"><?= h($optionLabel) ?></option>

@@ -515,10 +515,12 @@ class ReportsController extends Controller
                 $hours[] = $elapsed;
                 if ($elapsed > $sla) $out['sla_breach']++;
             }
-            $openAtEnd = $created < $to && ($closedAt === null || $closedAt >= $to);
+            // الأسبوع الحالي لا يُحسب حتى نهايته المستقبلية: التأخير والمفتوح حتى الآن فقط
+            $asOf = min($to, time());
+            $openAtEnd = $created < $asOf && ($closedAt === null || $closedAt >= $asOf);
             if ($openAtEnd) {
                 $out['open_at_end']++;
-                if (($to - $created) / 3600 > $sla) $out['delayed']++;
+                if (($asOf - $created) / 3600 > $sla) $out['delayed']++;
             }
         }
         if ($out['closed'] > 0) {
@@ -657,10 +659,10 @@ class ReportsController extends Controller
             $row['readiness'] = $row['places'] ? (int)round($row['sum'] / $row['places']) : 0;
             $row['status'] = $row['readiness'] >= 90 ? 'ready'
                 : ($row['readiness'] >= 60 ? 'attention' : 'critical');
-            unset($row['sum']);
             $rows[] = $row;
             $totalPlaces += $row['places'];
-            $totalSum += $row['readiness'] * $row['places'];
+            $totalSum += (float)($row['sum'] ?? 0); // المجموع الخام قبل تقريب كل مبنى
+            unset($rows[count($rows) - 1]['sum']);
         }
         usort($rows, fn($a, $b) => [$a['readiness'], $a['campus'], $a['building']]
             <=> [$b['readiness'], $b['campus'], $b['building']]);
@@ -814,7 +816,7 @@ class ReportsController extends Controller
                 (int)($group['open_count'] ?? 0), substr((string)($group['latest_at'] ?? ''), 0, 10)];
         }
         $sheets = [
-            ['name' => t('weekly_report_sheet_summary'), 'rows' => $summary, 'widths' => [34, 20, 20]],
+            ['name' => t('weekly_report_sheet_summary'), 'rows' => $summary, 'widths' => [34, 20, 20], 'header_row' => 7],
             ['name' => t('weekly_report_sheet_teams'), 'rows' => $teamRows, 'widths' => [30, 16, 16, 16, 20, 20]],
             ['name' => t('weekly_report_sheet_buildings'), 'rows' => $buildingRows, 'widths' => [28, 24, 16, 18, 16]],
             ['name' => t('weekly_report_sheet_repeat'), 'rows' => $repeatRows, 'widths' => [36, 18, 18, 18]],
@@ -829,7 +831,7 @@ class ReportsController extends Controller
                         'format' => $xlsx !== null ? 'XLSX' : 'CSV', 'week' => $data['week_start']])]);
             } catch (Throwable $e) {}
         }
-        ExcelExport::send($xlsx, $sheets, 'weekly_management_report_' . $data['week_start'], $summary);
+        ExcelExport::send($xlsx, $sheets, 'weekly_management_report_' . $data['week_start']);
     }
 
     public function printReport()

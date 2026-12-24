@@ -336,7 +336,6 @@ $steps = [
                   $suggestion = $u->availability_suggestion ?? null;
                 ?>
                   <option value="<?= $uid ?>" <?= $selectedAssigned === $uid ? 'selected' : '' ?>
-                          <?= $onLeave ? 'disabled' : '' ?>
                           data-availability-suggestion="<?= $suggestion ? (int)$suggestion->id : '' ?>"
                           data-availability-suggestion-name="<?= h($suggestion->name ?? '') ?>"
                           data-availability-suggestion-load="<?= $suggestion ? (int)($suggestion->open_ticket_load ?? 0) : '' ?>"><?= h($optionLabel) ?></option>
