@@ -70,7 +70,7 @@ $canLocations = !empty($data['can_locations']);
     tag:<?= json_encode(t('assets_field_tag')) ?>, serial:<?= json_encode(t('assets_field_serial')) ?>,
     status:<?= json_encode(t('assets_status_label')) ?>, loc:<?= json_encode(t('assets_field_location')) ?>
   };
-  const users=<?= json_encode(array_map(static fn($u)=>['id'=>(int)($u->id??0),'name'=>(string)($u->name??$u->username??'')], $users), JSON_UNESCAPED_UNICODE) ?>;
+  const users=<?= json_encode(array_map(static fn($u)=>['id'=>(int)($u->id??0),'name'=>(string)($u->name??$u->username??'')], $users), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
   const canAssign=<?= $canAssign ? 'true' : 'false' ?>, canTicket=<?= $canTicket ? 'true' : 'false' ?>,
     canLocations=<?= $canLocations ? 'true' : 'false' ?>;
   const csrf=<?= json_encode(function_exists('csrf_token') ? csrf_token() : '') ?>;

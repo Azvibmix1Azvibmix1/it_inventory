@@ -59,7 +59,7 @@ $canInspections = !$isLecturerNav && ($canLabs || $canClassrooms || $canPlaces);
 $canBookings = $canLabs || $canClassrooms; // الحجز للمعامل والقاعات فقط
 $canBuildingReadiness = ($canLabs || $canClassrooms)
   && !(function_exists('departmentScopeSection') && departmentScopeSection() === 'warehouses_offices');
-$canAvailability = $logged && !$isLecturerNav && $canTickets;
+$canAvailability = $logged && !$isLecturerNav && ($canTickets || (function_exists('isSuperAdmin') && isSuperAdmin()) || (function_exists('isManager') && isManager()));
 $canArchive = !$isLecturerNav && $logged && function_exists('featureArchiveEnabled') && featureArchiveEnabled() && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canPlaces || $canAssets || can('users.view'));
 $canStocktake  = $logged && function_exists('featureStocktakeEnabled') && featureStocktakeEnabled() && (function_exists('can') ? can('stocktake.view') : false);
 $canImport     = $logged && (function_exists('can') ? can('import.view') : false);
@@ -764,7 +764,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         <?php endif; ?>
 
         <?php if ($canAssets): ?>
-          <a class="<?= activeClass('assets') ?>" href="<?= url('assets/index') ?>" data-label="الأصول الأجهزة العهد">
+          <a class="<?= isActive('assets/scan') ? '' : activeClass('assets') ?>" href="<?= url('assets/index') ?>" data-label="الأصول الأجهزة العهد">
             <div class="l">
               <i class="bi bi-pc-display"></i><span><?= t('nav.assets') ?></span>
               <?php if (!empty($assetsCount)): ?>
