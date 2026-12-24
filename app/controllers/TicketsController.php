@@ -26,6 +26,29 @@ class TicketsController extends Controller
 
     // ---------------- Helpers ----------------
 
+    /** قوالب سريعة مفعّلة، دون قالب يوجه مسؤول قسم إلى قسم آخر. */
+    private function ticketTemplates(): array
+    {
+        try {
+            if (!class_exists('TicketTemplate') && defined('APPROOT')
+                && is_file(APPROOT . '/models/TicketTemplate.php')) {
+                require_once APPROOT . '/models/TicketTemplate.php';
+            }
+            if (!class_exists('TicketTemplate')) return [];
+            $templates = (new TicketTemplate())->all(true);
+        } catch (Throwable $e) {
+            return [];
+        }
+        $section = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
+        if ($section === null || !function_exists('departmentScopeDepartmentSection')) {
+            return $templates;
+        }
+        return array_values(array_filter($templates, static function ($template) use ($section) {
+            $templateSection = departmentScopeDepartmentSection((string)($template->department ?? ''));
+            return $templateSection === null || $templateSection === $section;
+        }));
+    }
+
     /**
      * هل يقدر المستخدم الحالي يربط هالأصل ببلاغ؟ لازم يوجد، وعنده
      * assets.view، وداخل نطاق مواقعه/عهدته (canAccessAssetRow — نفس
@@ -1547,6 +1570,7 @@ class TicketsController extends Controller
                     'start_step'            => 3,
                     'prefilled'             => false,
                     'upload_limits'         => $uploadLimits,
+                    'ticket_templates'      => $this->ticketTemplates(),
                 ]);
                 return;
             }
@@ -1710,6 +1734,7 @@ class TicketsController extends Controller
             $data['requested_for_user_id'] = !empty($_POST['requested_for_user_id']) ? (int)$_POST['requested_for_user_id'] : '';
             $data['assigned_to'] = !empty($_POST['assigned_to']) ? (int)$_POST['assigned_to'] : '';
             $data['upload_limits'] = $uploadLimits;
+            $data['ticket_templates'] = $this->ticketTemplates();
 
             $this->view('tickets/add', $data);
             return;
@@ -1757,6 +1782,7 @@ class TicketsController extends Controller
             'start_step'            => ($labId || $classroomId || $woPlace) ? ($subject !== '' ? 3 : 2) : 1,
             'prefilled'             => (bool)($labId || $classroomId || $woPlace || $subject !== ''),
             'upload_limits'         => $this->ticketUploadLimits(),
+            'ticket_templates'      => $this->ticketTemplates(),
         ]);
     }
 
