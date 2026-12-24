@@ -262,40 +262,6 @@
     <?php endif; ?>
   </div>
 
-  <!-- توفر الفريق اليوم -->
-  <?php if (isset($data['team_availability']) && is_array($data['team_availability'])): ?>
-  <?php $teamAvailability = $data['team_availability']; ?>
-  <div class="card mt-3 availability-dashboard-card">
-    <div class="card-header d-flex justify-content-between align-items-center gap-2">
-      <div class="d-flex align-items-center gap-2">
-        <i class="bi bi-calendar2-check text-primary"></i>
-        <span><?= t('availability_dashboard_title') ?></span>
-        <span class="badgex danger"><?= t('availability_dashboard_leave_count', ['count' => count($teamAvailability['leave'] ?? [])]) ?></span>
-        <span class="badgex ok"><?= t('availability_dashboard_shift_count', ['count' => count($teamAvailability['shift'] ?? [])]) ?></span>
-      </div>
-      <a href="<?= url('availability/index') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print">
-        <?= t('availability_dashboard_open') ?> <i class="bi bi-arrow-<?= currentLang() === 'ar' ? 'left' : 'right' ?> me-1"></i>
-      </a>
-    </div>
-    <div class="card-body">
-      <?php if (empty($teamAvailability['leave']) && empty($teamAvailability['shift'])): ?>
-        <div class="text-center py-3 td-muted"><?= t('availability_dashboard_empty') ?></div>
-      <?php else: ?>
-        <div class="availability-people">
-          <?php foreach (array_merge($teamAvailability['leave'] ?? [], $teamAvailability['shift'] ?? []) as [$employee, $entry]): ?>
-            <span class="availability-person <?= (string)$entry->type === 'leave' ? 'is-leave' : 'is-shift' ?>">
-              <i class="bi <?= (string)$entry->type === 'leave' ? 'bi-calendar-x' : 'bi-calendar-check' ?>"></i>
-              <strong><?= $h($employee->name ?? '') ?></strong>
-              <span><?= t((string)$entry->type === 'leave' ? 'availability_leave' : 'availability_shift') ?></span>
-              <span dir="ltr"><?= $h($entry->start_date) ?> – <?= $h($entry->end_date) ?></span>
-            </span>
-          <?php endforeach; ?>
-        </div>
-      <?php endif; ?>
-    </div>
-  </div>
-  <?php endif; ?>
-
   <!-- حجوزات اليوم -->
   <?php if (isset($data['today_bookings']) && is_array($data['today_bookings'])): ?>
   <div class="card mt-3">

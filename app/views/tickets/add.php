@@ -324,30 +324,11 @@ $steps = [
               <label class="form-label fw-bold"><?= t('tickets_assign_optional') ?></label>
               <select name="assigned_to" id="assignedToSelect" class="form-select select-soft">
                 <option value=""><?= t('tickets_no_assign_now') ?></option>
-                <?php foreach ($data['users'] as $u): $uid=(int)($u->id??0);
-                  $availability = $u->availability_today ?? null;
-                  $onLeave = $availability && (string)$availability->type === 'leave';
-                  $optionName = (string)($u->name ?? ($u->username ?? $u->email ?? ''));
-                  $optionLabel = $onLeave
-                    ? t('availability_option_on_leave', ['name' => $optionName, 'date' => (string)$availability->end_date])
-                    : ($availability
-                      ? t('availability_option_on_shift', ['name' => $optionName])
-                      : $optionName);
-                  $suggestion = $u->availability_suggestion ?? null;
-                ?>
-                  <option value="<?= $uid ?>" <?= $selectedAssigned === $uid ? 'selected' : '' ?>
-                          data-availability-suggestion="<?= $suggestion ? (int)$suggestion->id : '' ?>"
-                          data-availability-suggestion-name="<?= h($suggestion->name ?? '') ?>"
-                          data-availability-suggestion-load="<?= $suggestion ? (int)($suggestion->open_ticket_load ?? 0) : '' ?>"><?= h($optionLabel) ?></option>
+                <?php foreach ($data['users'] as $u): $uid=(int)($u->id??0); ?>
+                  <option value="<?= $uid ?>" <?= $selectedAssigned === $uid ? 'selected' : '' ?>><?= h($u->name ?? ($u->username ?? $u->email ?? '')) ?></option>
                 <?php endforeach; ?>
               </select>
               <div class="help"><?= t('tickets_assign_help') ?></div>
-              <div class="alert alert-warning py-2 mt-2 availability-suggestion" id="availabilitySuggestion" hidden>
-                <span id="availabilitySuggestionText"></span>
-                <button type="button" class="btn btn-sm btn-outline-primary ms-2" id="availabilityUseSuggestion">
-                  <?= t('availability_use_suggestion') ?>
-                </button>
-              </div>
             </div>
           </div>
         <?php endif; ?>
@@ -767,33 +748,6 @@ $steps = [
   // حتى تبقى بعد التحديث أو تجاوز post_max. والمستعادة تُحفظ بعد إلغاء الأصل إن وجدت أماكن.
   if(form.dataset.prefilled==='1'||draftRestored) saveDraft();
   showStep(step); scheduleDupCheck();
-})();
-</script>
-<script>
-(function(){
-  var select=document.getElementById('assignedToSelect');
-  var box=document.getElementById('availabilitySuggestion');
-  var text=document.getElementById('availabilitySuggestionText');
-  var use=document.getElementById('availabilityUseSuggestion');
-  if(!select||!box||!text||!use) return;
-  var suggestedId='';
-  function refresh(){
-    var option=select.options[select.selectedIndex];
-    suggestedId=option?option.dataset.availabilitySuggestion||'':'';
-    if(suggestedId){
-      text.textContent=<?= json_encode(t('availability_suggested_alternative', ['name'=>'{name}','count'=>'{count}'])) ?>
-        .replace('{name}',option.dataset.availabilitySuggestionName||'')
-        .replace('{count}',option.dataset.availabilitySuggestionLoad||'0');
-      box.hidden=false;
-    } else {
-      box.hidden=true;
-    }
-  }
-  select.addEventListener('change',refresh);
-  use.addEventListener('click',function(){
-    if(suggestedId){select.value=suggestedId;refresh();}
-  });
-  refresh();
 })();
 </script>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>
