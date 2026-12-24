@@ -22,6 +22,8 @@ if (!function_exists('officialPrintHeader')) {
             . '.oph-title{text-align:center;font-size:16pt;font-weight:700;margin:14px 0 12px}'
             . '.oph-table,.oph-sign{width:100%;border-collapse:collapse;font-size:11pt}'
             . '.oph-table td,.oph-table th,.oph-sign td{border:1.5px solid #000;padding:6px 10px;vertical-align:middle}'
+            . '.oph-sign td{height:34px}.oph-sign .oph-label{width:auto}'
+            . '.oph-sign col.c-name-label{width:24%}.oph-sign col.c-name{width:26%}.oph-sign col.c-sign-label{width:12%}.oph-sign col.c-sign{width:18%}.oph-sign col.c-date-label{width:10%}.oph-sign col.c-date{width:10%}'
             . '.oph-label{background:#dcebf7;font-weight:600;white-space:nowrap;width:16%}'
             . '.oph-section{display:inline-block;background:#d9d9d9;border:1.5px solid #000;font-size:13pt;font-weight:700;padding:4px 42px;margin:14px 0 0}'
             . '.official-print-foot{margin-top:22px}'
@@ -31,7 +33,8 @@ if (!function_exists('officialPrintHeader')) {
             . '@media print{.official-print-head,.official-print-foot{display:block !important}'
             . 'table{border-collapse:collapse}table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
             . 'table th,table td{border:1px solid #000 !important}'
-            . '.oph-label,.oph-section,.oph-blue{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
+            . '.oph-label,.oph-section,.oph-blue{-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+            . '.official-print-foot{padding-bottom:20mm}.oph-blue{position:fixed;bottom:0;left:0;right:0}.oph-sign{page-break-inside:avoid;break-inside:avoid}}'
             . '</style>';
     }
 
@@ -41,7 +44,13 @@ if (!function_exists('officialPrintHeader')) {
         $ref = $ref !== '' ? $ref : 'UJ-RPT-' . date('Ymd');
         $logoUrl = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
         $siteName = function_exists('siteName') ? trim((string)siteName()) : '';
-        $meta = array_values(array_filter(array_map(fn($m) => trim((string)$m), $meta), fn($m) => $m !== ''));
+        $today = date('Y-m-d');
+        $meta = array_values(array_filter(array_map(fn($m) => trim((string)$m), $meta), function ($m) use ($today, $ref) {
+            if ($m === '') return false;
+            // لا نكرر تاريخ الإصدار أو الرقم المرجعي داخل خانة البيانات
+            $bare = trim((string)preg_replace('/^[^:：]+[:：]\s*/u', '', $m));
+            return $bare !== $today && $bare !== $ref && $m !== $today && $m !== $ref;
+        }));
         echo officialPrintStyle();
         echo '<div class="official-print-head' . ($always ? ' oph-always' : '') . '" dir="rtl">';
         echo '<div class="oph-top">';
@@ -70,7 +79,7 @@ if (!function_exists('officialPrintHeader')) {
         $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         echo officialPrintStyle();
         echo '<div class="official-print-foot' . ($always ? ' oph-always' : '') . '" dir="rtl">';
-        echo '<table class="oph-sign">'
+        echo '<table class="oph-sign"><colgroup><col class="c-name-label"><col class="c-name"><col class="c-sign-label"><col class="c-sign"><col class="c-date-label"><col class="c-date"></colgroup>'
             . '<tr><td class="oph-label">' . $esc(t('print_template_technician')) . '</td><td></td>'
             . '<td class="oph-label">' . $esc(t('print_template_signature')) . '</td><td></td>'
             . '<td class="oph-label">' . $esc(t('print_template_date')) . '</td><td></td></tr>'

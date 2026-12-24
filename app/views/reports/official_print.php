@@ -154,7 +154,10 @@ if ($semester !== '') {
     $metaParts[] = 'الفصل الدراسي: ' . $semester;
 }
 if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
-    $metaParts[] = 'التاريخ: ' . $dateFrom;
+    // لا نكرر تاريخاً واحداً ظهر أصلاً في خانة التاريخ أعلى النموذج
+    if (strtotime($dateFrom) === false || date('Y-m-d', strtotime($dateFrom)) !== $issueDate) {
+        $metaParts[] = 'التاريخ: ' . $dateFrom;
+    }
 } elseif ($dateFrom !== '' && $dateTo !== '') {
     $metaParts[] = 'الفترة: من ' . $dateFrom . ' إلى ' . $dateTo;
 } elseif ($dateFrom !== '') {
@@ -183,7 +186,7 @@ $recommendation = $formVal('recommendation');
 <style>
   @page {
     size: A4;
-    margin: 14mm 12mm 16mm;
+    margin: 14mm 12mm 24mm;
     @bottom-center {
       content: "<?= h($reportRef) ?> — صفحة " counter(page) " من " counter(pages);
       font-family: 'Cairo', Tahoma, Arial, sans-serif;
@@ -222,11 +225,11 @@ $recommendation = $formVal('recommendation');
   .photo { page-break-inside: avoid; break-inside: avoid; text-align: center; }
   .photo img { width: 100%; border: 1px solid #bbb; border-radius: 6px; }
   .photo .caption { font-size: 10pt; color: #333; margin-top: 4px; line-height: 1.6; }
-  .scope { margin-top: 20px; }
+  .scope { margin-top: 14px; line-height: 1.55; }
   .scope .scope-title { font-weight: 800; margin-bottom: 6px; }
-  .scope .campus-name { font-weight: 700; margin-top: 8px; }
-  .scope ul { margin: 2px 0 8px; padding-inline-start: 22px; }
-  .scope li { margin-bottom: 2px; }
+  .scope .campus-name { font-weight: 700; margin-top: 5px; }
+  .scope ul { margin: 1px 0 5px; padding-inline-start: 20px; }
+  .scope li { margin-bottom: 0; }
   .scope p { text-align: justify; margin: 0 0 8px; }
   .team { margin-top: 22px; page-break-inside: avoid; break-inside: avoid; }
   .team .team-title { font-weight: 800; margin-bottom: 6px; }
@@ -247,7 +250,9 @@ $recommendation = $formVal('recommendation');
   .photo { border:1.5px solid #000; min-height:150px; display:flex; flex-direction:column; justify-content:center; }
   .photo img { border:0; border-radius:0; }
   .sign-table { width:100%; border-collapse:collapse; margin-top:22px; font-size:11pt; }
-  .sign-table td { border:1.5px solid #000; padding:8px 10px; }
+  .sign-table td { border:1.5px solid #000; padding:8px 10px; vertical-align:middle; height:34px; }
+  .sign-table .form-label { width:auto; }
+  .sign-table col.c-name-label{width:24%} .sign-table col.c-name{width:26%} .sign-table col.c-sign-label{width:12%} .sign-table col.c-sign{width:18%} .sign-table col.c-date-label{width:10%} .sign-table col.c-date{width:10%}
   .blue-footer { background:#0d3d5c; color:#fff; padding:10px 14px; margin-top:14px; display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; font-size:9.5pt; line-height:1.6; }
   .blue-footer .contact { direction:ltr; text-align:left; }
   .letterhead { border-bottom:0; }
@@ -259,7 +264,9 @@ $recommendation = $formVal('recommendation');
   @media print { .form-label,.form-section,.blue-footer { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
   @media print {
     .no-print { display: none !important; }
-    .sheet { max-width: none; margin: 0; padding: 0; }
+    .sheet { max-width: none; margin: 0; padding: 0 0 20mm; }
+    .blue-footer { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; }
+    .sign-table { page-break-inside: avoid; break-inside: avoid; }
   }
 </style>
 </head>
@@ -429,6 +436,7 @@ $recommendation = $formVal('recommendation');
 
 
   <table class="sign-table">
+    <colgroup><col class="c-name-label"><col class="c-name"><col class="c-sign-label"><col class="c-sign"><col class="c-date-label"><col class="c-date"></colgroup>
     <tr>
       <td class="form-label">اسم الفني المختص:</td><td><?= h(implode('، ', $teamList)) ?></td>
       <td class="form-label">التوقيع:</td><td></td>
