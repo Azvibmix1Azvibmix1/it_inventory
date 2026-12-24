@@ -11,7 +11,7 @@ class InspectionTour
     private $db;
     private static bool $schemaChecked = false;
 
-    /** بنود فحص القاعة بالترتيب (نفس بنود ملف الجولة + ستارة العرض وكمبيوتر المعلم) */
+    /** بنود فحص القاعة بالترتيب (نفس بنود ملف الجولة + ستارة العرض وحاسب المعلم) */
     public const CLASSROOM_ITEMS = [
         'cleanliness', 'air_conditioning', 'lighting', 'student_chairs',
         'projector', 'board', 'projection_screen', 'teacher_computer',
@@ -159,6 +159,10 @@ class InspectionTour
 
     public static function itemLabel(string $itemKey): string
     {
+        // أسماء قديمة مخزنة كنص: تُعرض بالاسم الحالي دون تغيير البيانات
+        if (in_array(trim($itemKey), ['حاسوب المعلم', 'حاسوب معلم', 'كمبيوتر المعلم', 'كمبيوتر معلم'], true)) {
+            return function_exists('t') ? t('inspections_item_teacher_computer') : 'حاسب المعلم';
+        }
         return function_exists('t') ? t('inspections_item_' . $itemKey) : $itemKey;
     }
 
