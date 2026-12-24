@@ -291,6 +291,8 @@ class DashboardController extends Controller
         $stats['wo_open']++;
       }
     }
+    // الحجب بعد العدّ (كشف QR يعتمد حقول المبلّغ) وقبل أي عرض
+    $this->maskReporterNames($tickets);
     $stats['all'] = $tickets;
     // عدّادات العاجلة/المتابعة من نفس استعلام القائمة المفلترة
     // وبفلاتر رابط الضغط نفسه، فالرقم يطابق نتيجة الضغط بالضبط
@@ -317,6 +319,70 @@ class DashboardController extends Controller
       }
     }
     return $stats;
+  }
+
+  /**
+   * اسم المبلّغ للعرض باللوحة ومهام اليوم بنفس حجب صفحة البلاغات:
+   * user_name ببلاغات الباركود هو البريد نفسه، فلا يطلع خاماً
+   * لغير الطاقم — اسم المستفيد إن وجد، وإلا «المبلّغ».
+   */
+  private function maskReporterNames(array $tickets): void
+  {
+    $isLecturer = function_exists('isLecturer') && isLecturer();
+    $isStaffBase = !$isLecturer
+      && ((function_exists('isSuperAdmin') && isSuperAdmin())
+        || (function_exists('isManager') && isManager())
+        || $this->can('tickets.edit') || $this->can('tickets.assign'));
+    $beneficiaryModel = null;
+    $beneficiaryNames = [];
+    foreach ($tickets as $ticket) {
+      $isStaff = $isStaffBase
+        || (!$isLecturer && $this->uid > 0
+          && (int)($ticket->manager_escalated_to ?? 0) === $this->uid);
+      $beneficiaryId = (int)($ticket->beneficiary_id ?? 0);
+      $beneficiaryName = '';
+      if ($beneficiaryId > 0) {
+        if (!array_key_exists($beneficiaryId, $beneficiaryNames)) {
+          $beneficiaryModel = $beneficiaryModel ?: $this->loadModel('Beneficiary');
+          $name = '';
+          if ($beneficiaryModel && method_exists($beneficiaryModel, 'getById')) {
+            try {
+              $beneficiary = $beneficiaryModel->getById($beneficiaryId);
+              $name = trim((string)($beneficiary->name ?? ''));
+            } catch (Throwable $e) {
+              $name = '';
+            }
+          }
+          $beneficiaryNames[$beneficiaryId] = $name;
+        }
+        $beneficiaryName = $beneficiaryNames[$beneficiaryId];
+      }
+      if ($beneficiaryName !== '') {
+        $ticket->user_name = $beneficiaryName;
+        continue;
+      }
+      $name = trim((string)($ticket->user_name ?? ''));
+      $looksLikeContact = $name === ''
+        || str_contains($name, '@')
+        || preg_match('/^[+0-9][0-9\s\-()]{6,}$/', $name) === 1
+        || ($name !== '' && in_array($name, [
+          trim((string)($ticket->reporter_email ?? '')),
+          trim((string)($ticket->reporter_phone ?? '')),
+          trim((string)($ticket->contact_info ?? '')),
+        ], true));
+      if ($looksLikeContact && !($isStaff && $name !== '')) {
+        $ticket->user_name = function_exists('t')
+          ? t('tickets_activity_reporter') : 'المبلّغ';
+      }
+      if (!$isStaff) {
+        $ticket->reporter_email = '';
+        $ticket->reporter_phone = '';
+        $ticket->contact_info = '';
+        if (isset($ticket->user_email)) {
+          $ticket->user_email = '';
+        }
+      }
+    }
   }
 
   private function classroomStats(): ?array
@@ -806,7 +872,9 @@ class DashboardController extends Controller
 
   /**
    * طلبات مهام اليوم: طلباتي اليوم (مؤكدة أو معلّقة) وطلبات
-   * بانتظار قراري خلال 60 يوماً. لا تظهر طلبات غيري لغير مسؤول
+   * بانتظار قراري خلال 60 يوماً، والمعلّقة الماضية ضمن سنة
+   * (نفس حد قائمة «بانتظار الموافقة» بصفحة الطلبات) حتى لا
+   * يختفي قرار مضى يومه. لا تظهر طلبات غيري لغير مسؤول
    * القرار، والمحاضر لطلباته فقط.
    */
   private function bookingTasks(): array
@@ -821,6 +889,20 @@ class DashboardController extends Controller
         'date_from' => $today,
         'date_to'   => date('Y-m-d', strtotime('+60 days')),
       ], 1000);
+      $pastPending = $model->listBookings([
+        'date_from' => date('Y-m-d', strtotime('-366 days')),
+        'date_to'   => date('Y-m-d', strtotime('-1 day')),
+        'status'    => 'pending',
+      ], 1000);
+      $seen = [];
+      foreach ((array)$rows as $row) {
+        $seen[(int)($row->id ?? 0)] = true;
+      }
+      foreach ((array)$pastPending as $row) {
+        if (!isset($seen[(int)($row->id ?? 0)])) {
+          $rows[] = $row;
+        }
+      }
     } catch (Throwable $e) {
       error_log('[DashboardController::bookingTasks] ' . $e->getMessage());
       return [];
@@ -859,6 +941,142 @@ class DashboardController extends Controller
                     (string)($b->booking_date ?? '') . (string)($b->start_time ?? ''));
     });
     return $out;
+  }
+
+  /** نطاق مواقع الجولات بنفس حساب صفحة الجولات (قاعات + مستودعات/مكاتب). */
+  private function tourAllowedLocs(): ?array
+  {
+    $scope = $this->roleScope();
+    if (($scope['mode'] ?? 'all') !== 'locations') {
+      return null;
+    }
+    $allowed = function_exists('getAllowedLocationIds') ? getAllowedLocationIds() : null;
+    if ($allowed === null) {
+      return null;
+    }
+    if ($allowed === [] || !$this->roomModel) {
+      return $allowed === [] ? [] : array_map('intval', $allowed);
+    }
+    try {
+      $extra = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+      $extraWo = $this->roomModel->classroomLocationIdsForBuildingScope(
+        $scope['location_ids'] ?? [], ['warehouse', 'office']);
+    } catch (Throwable $e) {
+      $extra = [];
+      $extraWo = [];
+    }
+    return array_values(array_unique(array_merge(
+      array_map('intval', $allowed),
+      array_map('intval', (array)$extra),
+      array_map('intval', (array)$extraWo)
+    )));
+  }
+
+  /** هل مكان قاعة/مستودع/مكتب داخل نطاق الجولات؟ نفس roomInScope بصفحة الجولات. */
+  private function tourRoomInScope($room, array $allowed): bool
+  {
+    if ($allowed === [] || !$this->roomModel) {
+      return false;
+    }
+    $allowed = array_map('intval', $allowed);
+    $locId = (int)($room->location_id ?? 0);
+    if ($locId > 0 && in_array($locId, $allowed, true)) {
+      return true;
+    }
+    try {
+      if (!$this->roomModel->campusHasAllowedLocation((string)($room->campus ?? ''), $allowed)) {
+        return false;
+      }
+      $campusLocId = $this->roomModel->campusLocationId((string)($room->campus ?? ''));
+      if ($campusLocId !== null && in_array($campusLocId, $allowed, true)) {
+        return true;
+      }
+      if ($locId > 0) {
+        return false;
+      }
+      $scope = $this->roleScope();
+      $matched = $this->roomModel->classroomLocationIdsForBuildingScope($scope['location_ids'] ?? []);
+      [$roomBuilding] = Classroom::normalizeIdentity(
+        (string)($room->building ?? ''), (string)($room->name ?? ''));
+      return $matched === [] && $roomBuilding === '';
+    } catch (Throwable $e) {
+      return false;
+    }
+  }
+
+  /**
+   * مجاميع الجولة بمهام اليوم من البنود المرئية فقط، بنفس شرط
+   * صفحة الجولات: مجاميع SQL تشمل كل البنود، فعند نقص صلاحية
+   * نوع أو وجود نطاق مواقع تُعاد من المرئي (نوع + نطاق مكان).
+   */
+  private function recomputeTourTotals($model, $labModel, array $tours): void
+  {
+    if ($tours === [] || !$model || !method_exists($model, 'getItems')) {
+      return;
+    }
+    $tourAllowed = $this->tourAllowedLocs();
+    $labAllowed = $labModel && method_exists($labModel, 'allowedLocationIdsForCurrentUser')
+      ? $labModel->allowedLocationIdsForCurrentUser() : null;
+    if ($this->can('labs.view') && $this->can('classrooms.view')
+        && $this->can('warehouses_offices.view')
+        && $tourAllowed === null && $labAllowed === null) {
+      return;
+    }
+    $canViewType = fn(string $type): bool => $this->can(match ($type) {
+      'lab' => 'labs.view',
+      'warehouse', 'office', 'warehouses_offices' => 'warehouses_offices.view',
+      default => 'classrooms.view',
+    });
+    $isManagerOrSuper = (function_exists('isSuperAdmin') && isSuperAdmin())
+      || in_array($this->role, ['manager', 'superadmin', 'super_admin'], true);
+    $roomScopeCache = [];
+    $labScopeCache = [];
+    foreach ($tours as $tour) {
+      $snapshotViewer = (int)($tour->supervisor_id ?? 0) === $this->uid
+        || $isManagerOrSuper;
+      $places = [];
+      $total = 0;
+      $checked = 0;
+      foreach ((array)$model->getItems((int)$tour->id) as $item) {
+        $itemType = (string)($item->place_type ?? '');
+        if (!$canViewType($itemType)) {
+          continue;
+        }
+        if (in_array($itemType, ['classroom', 'warehouse', 'office'], true)
+            && $tourAllowed !== null) {
+          $roomId = (int)($item->place_id ?? 0);
+          if (!array_key_exists($roomId, $roomScopeCache)) {
+            $room = $this->roomModel ? $this->roomModel->getById($roomId) : null;
+            $roomScopeCache[$roomId] = $room
+              ? $this->tourRoomInScope($room, $tourAllowed) : null;
+          }
+          $state = $roomScopeCache[$roomId];
+          if (!($state === true || ($state === null && $snapshotViewer))) {
+            continue;
+          }
+        }
+        if ($itemType === 'lab' && $labAllowed !== null) {
+          $labId = (int)($item->place_id ?? 0);
+          if (!array_key_exists($labId, $labScopeCache)) {
+            $lab = $labModel ? $labModel->getById($labId) : null;
+            $labScopeCache[$labId] = $lab
+              ? $labModel->labInCurrentScope($lab) : null;
+          }
+          $state = $labScopeCache[$labId];
+          if (!($state === true || ($state === null && $snapshotViewer))) {
+            continue;
+          }
+        }
+        $total++;
+        $places[$itemType . ':' . (int)($item->place_id ?? 0)] = true;
+        if ((string)($item->status ?? '') !== 'pending') {
+          $checked++;
+        }
+      }
+      $tour->items_total = $total;
+      $tour->items_checked = $checked;
+      $tour->places_count = count($places);
+    }
   }
 
   /** جولات مهام اليوم: جولاتي غير المنجزة وجولات اليوم المرئية لي. */
@@ -918,6 +1136,7 @@ class DashboardController extends Controller
       $tour->day_today = $date === $today;
       $out[] = $tour;
     }
+    $this->recomputeTourTotals($model, $labModel, $out);
     usort($out, function ($a, $b) use ($today) {
       $rank = fn($t) => (string)($t->tour_date ?? '') < $today ? 0
         : ((string)($t->tour_date ?? '') === $today ? 1 : 2);
