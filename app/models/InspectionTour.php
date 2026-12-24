@@ -23,10 +23,20 @@ class InspectionTour
         'cleanliness', 'air_conditioning', 'lighting',
     ];
 
-    public const STATUSES = ['pending', 'working', 'needs_maintenance', 'missing', 'damaged'];
+    public const STATUSES = [
+        'pending', 'working', 'needs_maintenance', 'missing', 'damaged',
+        'needs_cleaning', 'very_dirty', 'weak', 'not_working',
+        'partially_not_working', 'slow',
+    ];
 
     /** حالات تستاهل بلاغ صيانة */
-    public const BAD_STATUSES = ['needs_maintenance', 'missing', 'damaged'];
+    public const BAD_STATUSES = [
+        'needs_maintenance', 'missing', 'damaged', 'needs_cleaning',
+        'very_dirty', 'weak', 'not_working', 'partially_not_working', 'slow',
+    ];
+
+    /** حالات شديدة ترفع أولوية بلاغ الجولة */
+    public const SEVERE_STATUSES = ['missing', 'damaged', 'very_dirty', 'not_working'];
 
     /** بنود فحص المستودع بالترتيب */
     public const WAREHOUSE_ITEMS = [
@@ -149,10 +159,65 @@ class InspectionTour
         return function_exists('t') ? t('inspections_item_' . $itemKey) : $itemKey;
     }
 
-    public static function statusLabel(string $status): string
+    /**
+     * خيارات الحالة المناسبة لكل بند. القيمة الحالية القديمة تُضاف
+     * إن لم تكن ضمن خيارات البند الجديدة، حتى لا تختفي نتيجة سابقة
+     * أو تتغير عند الحفظ دون اختيار صريح من الموظف.
+     */
+    public static function optionsFor(string $itemKey, string $currentStatus = ''): array
+    {
+        $options = match (trim($itemKey)) {
+            'cleanliness' => ['pending', 'working', 'needs_cleaning', 'very_dirty'],
+            'air_conditioning' => ['pending', 'working', 'weak', 'not_working', 'needs_maintenance'],
+            'lighting' => ['pending', 'working', 'partially_not_working', 'not_working'],
+            'network' => ['pending', 'working', 'slow', 'not_working'],
+            default => ['pending', 'working', 'needs_maintenance', 'missing', 'damaged'],
+        };
+        $currentStatus = self::normalizeStatus($currentStatus);
+        if ($currentStatus !== 'pending' && !in_array($currentStatus, $options, true)) {
+            $options[] = $currentStatus;
+        }
+        return $options;
+    }
+
+    public static function isBadStatus(string $status): bool
+    {
+        return in_array(self::normalizeStatus($status), self::BAD_STATUSES, true);
+    }
+
+    public static function isSevereStatus(string $status): bool
+    {
+        return in_array(self::normalizeStatus($status), self::SEVERE_STATUSES, true);
+    }
+
+    /**
+     * تحويل حالة الجولة الوصفية إلى حالة عنصر المكان الأساسية،
+     * حتى تبقى الجاهزية والتقارير على القيم المعروفة سابقاً.
+     */
+    public static function canonicalStatus(string $status): string
+    {
+        return match (self::normalizeStatus($status)) {
+            'working' => 'working',
+            'missing' => 'missing',
+            'damaged', 'very_dirty', 'not_working' => 'damaged',
+            'pending' => 'pending',
+            default => 'needs_maintenance',
+        };
+    }
+
+    public static function statusLabel(string $status, string $itemKey = ''): string
     {
         $status = self::normalizeStatus($status);
-        return function_exists('t') ? t('inspections_status_' . $status) : $status;
+        $itemKey = trim($itemKey);
+        $key = $status;
+        if ($status === 'working' && $itemKey === 'cleanliness') {
+            $key = 'clean';
+        } elseif ($status === 'working' && in_array($itemKey, ['lighting', 'network'], true)) {
+            $key = 'working_f';
+        } elseif ($status === 'not_working' && in_array($itemKey, ['lighting', 'network'], true)) {
+            $key = 'not_working_f';
+        }
+        return function_exists('t') ? t('inspections_status_' . $key) : $status;
     }
 
     /**
@@ -240,7 +305,7 @@ class InspectionTour
                        COUNT(i.id) AS items_total,
                        COALESCE(SUM(CASE WHEN i.status <> 'pending' THEN 1 ELSE 0 END), 0) AS items_checked,
                        COALESCE(SUM(CASE WHEN i.status = 'pending' THEN 1 ELSE 0 END), 0) AS items_pending,
-                       COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged') THEN 1 ELSE 0 END), 0) AS items_bad,
+                       COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged','needs_cleaning','very_dirty','weak','not_working','partially_not_working','slow') THEN 1 ELSE 0 END), 0) AS items_bad,
                        COUNT(DISTINCT i.ticket_id) AS tickets_count
                 FROM inspection_tours t
                 LEFT JOIN inspection_items i ON i.tour_id = t.id";
@@ -387,9 +452,14 @@ class InspectionTour
             if (!isset($current[$itemId])) {
                 continue;
             }
-            $status = self::normalizeStatus((string)($update['status'] ?? 'pending'));
-            $notes = trim((string)($update['notes'] ?? ''));
             $old = $current[$itemId];
+            $status = self::normalizeStatus((string)($update['status'] ?? 'pending'));
+            // لا نقبل حالة لا تناسب البند؛ نبقي الحالة السابقة بدل
+            // تحويلها صامتاً إلى «لم يُفحص» أو حالة غير منطقية.
+            if (!in_array($status, self::optionsFor((string)$old->item_key, (string)$old->status), true)) {
+                $status = self::normalizeStatus((string)$old->status);
+            }
+            $notes = trim((string)($update['notes'] ?? ''));
             if ((string)$old->status === $status && trim((string)($old->notes ?? '')) === $notes) {
                 continue;
             }

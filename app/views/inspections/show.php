@@ -23,22 +23,19 @@ foreach ($places as $placeRow) {
     }
 }
 $statusBtn = [
-    'pending'           => 'btn-outline-secondary',
-    'working'           => 'btn-outline-success',
-    'needs_maintenance' => 'btn-outline-warning',
-    'missing'           => 'btn-outline-danger',
-    'damaged'           => 'btn-outline-danger',
+    'pending'               => 'btn-outline-secondary',
+    'working'               => 'btn-outline-success',
+    'needs_maintenance'     => 'btn-outline-warning',
+    'needs_cleaning'        => 'btn-outline-warning',
+    'weak'                  => 'btn-outline-warning',
+    'partially_not_working' => 'btn-outline-warning',
+    'slow'                  => 'btn-outline-warning',
+    'missing'               => 'btn-outline-danger',
+    'damaged'               => 'btn-outline-danger',
+    'very_dirty'            => 'btn-outline-danger',
+    'not_working'           => 'btn-outline-danger',
 ];
 ?>
-
-<style>
-  .insp-status-group { display: flex; flex-wrap: wrap; gap: .4rem; }
-  .insp-status-group .btn { min-height: 48px; padding: .55rem .9rem; font-weight: 700; flex: 1 1 auto; }
-  .insp-item { padding: .85rem 0; border-bottom: 1px solid var(--bs-border-color, #dee2e6); }
-  .insp-item:last-child { border-bottom: 0; }
-  .insp-actions { position: sticky; bottom: 0; z-index: 20; }
-  .insp-actions .btn { min-height: 52px; font-weight: 800; }
-</style>
 
 <div class="page-wrap">
   <div class="page-head">
@@ -167,7 +164,7 @@ $statusBtn = [
           </div>
         </div>
         <div class="insp-status-group" role="group" aria-label="<?= $h(InspectionTour::itemLabel((string)$item->item_key)) ?>">
-          <?php foreach (InspectionTour::STATUSES as $status):
+          <?php foreach (InspectionTour::optionsFor((string)$item->item_key, (string)$item->status) as $status):
             $inputId = 'insp-' . (int)$item->id . '-' . $status;
           ?>
             <input type="radio" class="btn-check insp-status" name="items[<?= (int)$item->id ?>][status]"
@@ -175,7 +172,7 @@ $statusBtn = [
                    <?= (string)$item->status === $status ? 'checked' : '' ?>
                    <?= $itemLocked ? 'disabled' : '' ?>>
             <label class="btn <?= $statusBtn[$status] ?>" for="<?= $inputId ?>">
-              <?= t('inspections_status_' . $status) ?>
+              <?= $h(InspectionTour::statusLabel($status, (string)$item->item_key)) ?>
             </label>
           <?php endforeach; ?>
         </div>

@@ -944,7 +944,7 @@ class InspectionsController extends Controller
                 $this->roomModel->applyInspectionStatus(
                     (int)$item->place_id,
                     (string)$item->item_key,
-                    (string)$item->status,
+                    InspectionTour::canonicalStatus((string)$item->status),
                     trim((string)($item->notes ?? '')),
                     (string)$tour->tour_date
                 );
@@ -1051,7 +1051,7 @@ class InspectionsController extends Controller
                     $pending++;
                 } elseif (in_array((string)$item->status, InspectionTour::BAD_STATUSES, true)) {
                     $line = InspectionTour::itemLabel((string)$item->item_key)
-                        . ': ' . InspectionTour::statusLabel((string)$item->status);
+                        . ': ' . InspectionTour::statusLabel((string)$item->status, (string)$item->item_key);
                     if (trim((string)($item->notes ?? '')) !== '') {
                         $line .= ' (' . trim((string)$item->notes) . ')';
                     }
@@ -1109,12 +1109,12 @@ class InspectionsController extends Controller
             $priority = 'Medium';
             foreach ($badItems as $item) {
                 $line = '- ' . InspectionTour::itemLabel((string)$item->item_key)
-                    . ': ' . InspectionTour::statusLabel((string)$item->status);
+                    . ': ' . InspectionTour::statusLabel((string)$item->status, (string)$item->item_key);
                 if (trim((string)($item->notes ?? '')) !== '') {
                     $line .= ' — ' . trim((string)$item->notes);
                 }
                 $lines[] = $line;
-                if (in_array((string)$item->status, ['missing', 'damaged'], true)) {
+                if (InspectionTour::isSevereStatus((string)$item->status)) {
                     $priority = 'High';
                 }
             }
@@ -1246,17 +1246,23 @@ class InspectionsController extends Controller
         if ($status === 'pending') {
             return '';
         }
-        if ($status === 'needs_maintenance') {
-            return 'يحتاج صيانة';
-        }
-        if ($status === 'missing') {
-            return 'ناقص';
-        }
-        if ($status === 'damaged') {
-            return 'تالف';
+        $words = [
+            'needs_maintenance' => 'يحتاج صيانة',
+            'missing' => 'ناقص',
+            'damaged' => 'تالف',
+            'needs_cleaning' => 'تحتاج تنظيف',
+            'very_dirty' => 'متسخة جداً',
+            'weak' => 'ضعيف',
+            'partially_not_working' => 'بعضها لا يعمل',
+            'slow' => 'بطيئة',
+            'not_working' => in_array($itemKey, ['lighting', 'network'], true)
+                ? 'لا تعمل' : 'لا يعمل',
+        ];
+        if (isset($words[$status])) {
+            return $words[$status];
         }
         $workingWords = [
-            'cleanliness' => 'نظيف',
+            'cleanliness' => 'نظيفة',
             'air_conditioning' => 'يعمل',
             'lighting' => 'تعمل',
             'student_chairs' => 'جيدة',

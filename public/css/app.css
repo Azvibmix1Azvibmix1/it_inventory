@@ -6022,3 +6022,18 @@ body.theme-dark .ticket-closure-approval{background:rgba(245,158,11,.12)}
   .team-board .kpi-stat .card-body{padding:14px}
   .ticket-closure-approval .btn{min-height:44px}
 }
+
+/* خيارات بنود الجولة بحسب نوع البند */
+.insp-status-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:.45rem}
+.insp-status-group .btn{min-height:48px;padding:.55rem .75rem;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.35;overflow-wrap:anywhere}
+.insp-item{padding:.85rem 0;border-bottom:1px solid var(--border,#DEE2E6)}
+.insp-item:last-child{border-bottom:0}
+.insp-actions{position:sticky;bottom:0;z-index:20}
+.insp-actions .btn{min-height:52px;font-weight:800}
+html[data-theme="dark"] .insp-item,body.theme-dark .insp-item{border-bottom-color:#334155}
+html[data-theme="dark"] .insp-status-group .btn-outline-secondary,body.theme-dark .insp-status-group .btn-outline-secondary{color:#CBD5E1;border-color:#64748B}
+html[data-theme="dark"] .insp-status-group .btn-outline-success,body.theme-dark .insp-status-group .btn-outline-success{color:#86EFAC;border-color:#22C55E}
+html[data-theme="dark"] .insp-status-group .btn-outline-warning,body.theme-dark .insp-status-group .btn-outline-warning{color:#FDE68A;border-color:#F59E0B}
+html[data-theme="dark"] .insp-status-group .btn-outline-danger,body.theme-dark .insp-status-group .btn-outline-danger{color:#FCA5A5;border-color:#EF4444}
+html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-dark .insp-status-group .btn-check:checked+.btn{color:#fff}
+@media(max-width:575.98px){.insp-status-group{grid-template-columns:repeat(2,minmax(0,1fr))}.insp-status-group .btn{min-height:46px;padding-inline:.45rem;font-size:.92rem}}
