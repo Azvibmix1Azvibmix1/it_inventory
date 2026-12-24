@@ -6020,3 +6020,12 @@ html[data-theme="dark"] .weekly-report-card,html[data-theme="dark"] .weekly-repo
  .weekly-report-table{min-width:0;font-size:9.5pt}.weekly-report-table th,.weekly-report-table td{color:#000!important;background:#fff!important;border-color:#999!important;padding:5px}
  .weekly-report-section{margin-bottom:9px}.weekly-report-list>div{border-color:#bbb}
 }
+
+/* مسح باركود الجهاز بالجوال */
+.device-scan-frame{position:relative;min-height:320px;border-radius:16px;overflow:hidden;background:#0f172a;display:flex;align-items:center;justify-content:center}
+.device-scan-frame video{width:100%;height:100%;min-height:320px;object-fit:cover}
+.device-scan-placeholder{color:#cbd5e1;text-align:center;padding:2rem;display:flex;flex-direction:column;gap:.75rem;align-items:center}
+.device-scan-placeholder i{font-size:3rem}
+.device-scan-line{position:absolute;inset-inline:8%;top:50%;height:2px;background:#22c55e;box-shadow:0 0 14px #22c55e;animation:deviceScanLine 1.8s ease-in-out infinite alternate}
+@keyframes deviceScanLine{from{transform:translateY(-90px)}to{transform:translateY(90px)}}
+@media(max-width:575.98px){.device-scan-frame,.device-scan-frame video{min-height:280px}.device-scan-page .btn{min-height:44px}}
