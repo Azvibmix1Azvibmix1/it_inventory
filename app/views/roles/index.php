@@ -50,6 +50,7 @@ $users        = $data['users'] ?? [];
 $selectedUser = $data['selected_user'] ?? null;
 $userEff      = $data['user_effective'] ?? null;
 $allOverrides = $data['all_active_overrides'] ?? [];
+$permReview   = $data['permission_review'] ?? ['rows' => [], 'warning_count' => 0, 'sensitive_count' => 0];
 
 $isSuperRole  = ($selectedSlug === 'superadmin');
 $isSelfRole   = (!isSuperAdmin() && $selectedSlug === normalizedUserRole());
@@ -123,7 +124,7 @@ $moduleHint = function (string $modKey, array $def): string {
 <?php if (function_exists('flash')) { flash('roles_msg'); } ?>
 
 <!-- شريط اختيار الدور -->
-<?php if ($activeTab !== 'users' && $activeTab !== 'audit') { ?>
+<?php if ($activeTab !== 'users' && $activeTab !== 'audit' && $activeTab !== 'review') { ?>
 <div class="cardx p-3 mb-4">
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
     <div class="d-flex flex-wrap gap-2">
@@ -206,6 +207,13 @@ $moduleHint = function (string $modKey, array $def): string {
       <?php if (!empty($allOverrides)) { ?>
         <span class="badge bg-warning text-dark ms-1"><?= count($allOverrides) ?></span>
       <?php } ?>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link <?= $activeTab === 'review' ? 'active fw-bold' : 'bg-body-tertiary text-body border' ?>"
+       style="border-radius: 12px;"
+       href="<?= url('roles/index', ['role' => $selectedSlug, 'tab' => 'review']) ?>">
+      <i class="bi bi-shield-exclamation ms-1"></i> <?= t('roles_tab_review') ?>
     </a>
   </li>
 </ul>
@@ -518,6 +526,82 @@ $moduleHint = function (string $modKey, array $def): string {
       </table>
     </div>
   </div>
+
+
+<?php } elseif ($activeTab === 'review') { ?>
+  <!-- مراجعة الصلاحيات الحساسة: من يحملها ولماذا، وتنبيه التجاوز -->
+  <div class="cardx p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <div class="fw-bold"><i class="bi bi-shield-exclamation text-warning ms-1"></i><?= t('roles_review_title') ?></div>
+        <div class="small text-muted"><?= t('roles_review_hint') ?></div>
+      </div>
+      <span class="badge <?= (int)($permReview['warning_count'] ?? 0) > 0 ? 'bg-warning text-dark' : 'bg-success' ?>">
+        <?= t('roles_review_warnings', ['count' => (int)($permReview['warning_count'] ?? 0)]) ?>
+      </span>
+    </div>
+  </div>
+  <?php foreach ((array)($permReview['rows'] ?? []) as $reviewRow) { ?>
+    <?php $holders = (array)($reviewRow['holders'] ?? []); ?>
+    <div class="cardx mb-3">
+      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+        <span class="fw-bold small">
+          <i class="bi bi-key text-danger ms-1"></i>
+          <?= htmlspecialchars($permFullLabel((string)$reviewRow['perm_key'], (string)$reviewRow['perm_key']), ENT_QUOTES, 'UTF-8') ?>
+          <span class="text-muted" dir="ltr"><?= htmlspecialchars((string)$reviewRow['perm_key'], ENT_QUOTES, 'UTF-8') ?></span>
+        </span>
+        <span class="badge bg-secondary-subtle text-body"><?= t('roles_review_holders', ['count' => count($holders)]) ?></span>
+      </div>
+      <?php if ($holders === []) { ?>
+        <div class="p-3 small text-muted"><?= t('roles_review_none') ?></div>
+      <?php } else { ?>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0 small">
+            <thead><tr>
+              <th><?= t('roles_review_user') ?></th>
+              <th><?= t('roles_review_why') ?></th>
+              <th><?= t('roles_review_warning') ?></th>
+            </tr></thead>
+            <tbody>
+            <?php foreach ($holders as $holder) { ?>
+              <?php $hu = $holder['user']; ?>
+              <tr>
+                <td>
+                  <div class="fw-bold"><?= htmlspecialchars((string)($hu->name ?? $hu->username ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                  <div class="text-muted"><?= htmlspecialchars((string)$roleDisplayName((string)$holder['role_slug']), ENT_QUOTES, 'UTF-8') ?></div>
+                </td>
+                <td>
+                  <?php if ($holder['source'] === 'superadmin') { ?>
+                    <?= t('roles_review_source_super') ?>
+                  <?php } elseif ($holder['source'] === 'override') { ?>
+                    <?= t('roles_review_source_override') ?>
+                    <?php if (trim((string)$holder['reason']) !== '') { ?>
+                      <div class="text-muted"><?= t('roles_review_reason') ?>: <?= htmlspecialchars((string)$holder['reason'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <?php } ?>
+                    <?php if (trim((string)$holder['expires_at']) !== '') { ?>
+                      <div class="text-muted"><?= t('roles_review_expires') ?>: <span dir="ltr"><?= htmlspecialchars((string)$holder['expires_at'], ENT_QUOTES, 'UTF-8') ?></span></div>
+                    <?php } ?>
+                  <?php } else { ?>
+                    <?= t('roles_review_source_role') ?>
+                  <?php } ?>
+                </td>
+                <td>
+                  <?php if (empty($holder['warnings'])) { ?>
+                    <span class="text-muted">—</span>
+                  <?php } else { foreach ((array)$holder['warnings'] as $warn) { ?>
+                    <span class="badge bg-warning text-dark d-inline-block mb-1">
+                      <i class="bi bi-exclamation-triangle ms-1"></i><?= t('roles_review_warn_' . $warn) ?>
+                    </span>
+                  <?php } } ?>
+                </td>
+              </tr>
+            <?php } ?>
+            </tbody>
+          </table>
+        </div>
+      <?php } ?>
+    </div>
+  <?php } ?>
 
 <?php } else { ?>
   <!-- ==================== التبويب 4: المستخدمون، الاستثناءات المؤقتة، والمعاينة الحية ==================== -->

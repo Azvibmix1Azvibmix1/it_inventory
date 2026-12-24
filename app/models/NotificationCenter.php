@@ -479,6 +479,7 @@ class NotificationCenter
         $out = [];
         $uid = (int)($_SESSION['user_id'] ?? 0);
         if ($uid <= 0) return $out;
+        if (function_exists('can') && !can('tickets.close_approve')) return $out;
         try {
             $this->db->query("SHOW COLUMNS FROM `tickets` LIKE 'closure_approval_manager_id'");
             if (!$this->db->single()) return $out;

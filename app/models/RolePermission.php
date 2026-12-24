@@ -28,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '11';
+    private const SCHEMA_VERSION = '12';
 
     public function ensureTablesAndSeed(): void
     {
@@ -172,9 +172,12 @@ class RolePermission
             // 11) v11: وحدة المستودعات والمكاتب ودور مسؤولها الجاهز
             $warehousesOfficesOk = $this->ensureWarehousesOfficesV11();
 
+            // 12) v12: صلاحيات صريحة للتحديثات الجديدة دون تكرار مفاتيح قائمة
+            $newFeaturesOk = $this->ensureNewFeaturePermissionsV12();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk || !$warehousesOfficesOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk || !$warehousesOfficesOk || !$newFeaturesOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
@@ -544,6 +547,16 @@ class RolePermission
                 'classrooms.create'   => ['labs.create', 8],
                 'classrooms.edit'     => ['labs.edit', 8],
                 'classrooms.delete'   => ['labs.delete', 8],
+                // v12: كل مفتاح جديد يرث من المفتاح الذي كان يحكم
+                // الميزة فعلياً، فلا يفقد أي دور وصوله الحالي، ويقدر
+                // المشرف سحبه وحده بعدها من المصفوفة دون تكرار صلاحية
+                'dashboard.my_day'    => ['tickets.view', 12],
+                'dashboard.team'      => ['tickets.view', 12],
+                'assets.scan'         => ['assets.view', 12],
+                'reports.weekly'      => ['reports.view', 12],
+                'ratings.view'        => ['reports.view', 12],
+                'ratings.comments'    => ['reports.view', 12],
+                'tickets.templates'   => ['settings.edit', 12],
             ];
             $this->db->query("SELECT perm_key FROM `permissions`");
             $existingKeys = array_map(
@@ -810,6 +823,55 @@ class RolePermission
         }
     }
 
+
+    /**
+     * ترحيل v12: مفاتيح لا مفتاح قديماً واحداً يحكمها:
+     * - building_readiness.view كانت بصلاحية عرض المعامل أو القاعات،
+     *   فيرثها من عنده أيٌّ منهما (منح دور واستثناءات فردية).
+     * - tickets.close_approve وbookings.approve كانتا بالعلاقة وحدها
+     *   (مدير مباشر / مسؤول قسم)، فتُمنحان مرة واحدة لكل دور قائم
+     *   عدا المحاضر حتى لا تتعطل قرارات قائمة، وتبقى العلاقة شرطاً
+     *   إضافياً في الكود. الأدوار الجديدة تأخذها من الافتراضي أو
+     *   الاستنساخ، والمشرف يقدر سحبها من أي دور بعدها.
+     * علامة إنجاز واحدة تمنع إعادة المنح بعد سحب يدوي.
+     */
+    private function ensureNewFeaturePermissionsV12(): bool
+    {
+        try {
+            if ($this->migrationDone('new_feature_permissions_v12')
+                || $this->priorSchemaVersion >= 12 || $this->freshSeed) {
+                return $this->markMigrationDone('new_feature_permissions_v12');
+            }
+            // خريطة الجاهزية: وراثة من عرض المعامل أو القاعات
+            $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
+                              SELECT DISTINCT role_slug, 'building_readiness.view'
+                              FROM role_permissions
+                              WHERE perm_key IN ('labs.view', 'classrooms.view')");
+            $this->db->execute();
+            $this->db->query("INSERT IGNORE INTO user_permissions
+                                (user_id, perm_key, effect, expires_at, reason, granted_by)
+                              SELECT user_id, 'building_readiness.view', effect,
+                                     expires_at, reason, granted_by
+                              FROM user_permissions
+                              WHERE perm_key IN ('labs.view', 'classrooms.view')
+                                AND effect = 'allow'");
+            $this->db->execute();
+            // اعتمادا الإغلاق وطلب الاستخدام: كل دور قائم عدا المحاضر
+            foreach (['tickets.close_approve', 'bookings.approve'] as $permKey) {
+                $this->db->query("INSERT IGNORE INTO role_permissions (role_slug, perm_key)
+                                  SELECT slug, :pk FROM roles
+                                  WHERE slug <> 'lecturer'");
+                $this->db->bind(':pk', $permKey);
+                $this->db->execute();
+            }
+            self::$permCache = [];
+            return $this->markMigrationDone('new_feature_permissions_v12');
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureNewFeaturePermissionsV12] ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /**
      * صلاحيات كل دور جاهز الافتراضية (null = دور مخصص ما له افتراضي).
      * المدير شبه كامل: كل الصلاحيات إلا إدارة الأدوار نفسها.
@@ -824,24 +886,33 @@ class RolePermission
             'labs_manager' => [
                 'labs.view', 'labs.create', 'labs.edit', 'labs.delete',
                 'device_types.view', 'device_types.create', 'device_types.edit',
-                'assets.view',
+                'assets.view', 'assets.scan',
                 'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
-                'reports.view', 'reports.create', 'reports.export',
+                'tickets.templates', 'tickets.close_approve',
+                'reports.view', 'reports.create', 'reports.export', 'reports.weekly',
+                'dashboard.my_day', 'dashboard.team', 'building_readiness.view',
+                'ratings.view', 'ratings.comments', 'bookings.approve',
                 'locations.view',
             ],
             'classrooms_manager' => [
                 'classrooms.view', 'classrooms.create', 'classrooms.edit', 'classrooms.delete',
                 'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
-                'reports.view', 'reports.create', 'reports.export',
+                'tickets.templates', 'tickets.close_approve',
+                'reports.view', 'reports.create', 'reports.export', 'reports.weekly',
+                'dashboard.my_day', 'dashboard.team', 'building_readiness.view',
+                'ratings.view', 'ratings.comments', 'bookings.approve',
                 'locations.view',
             ],
-            // مسؤول مستودعات ومكاتب: 12 صلاحية (المستودعات والمكاتب 4
-            // + البلاغات 4 + التقارير 3 + عرض المواقع)
+            // مسؤول مستودعات ومكاتب: المستودعات والمكاتب والبلاغات والتقارير
+            // ومهام اليوم ولوحة فريقي والتقييمات والاعتمادات وعرض المواقع
             'warehouses_offices_manager' => [
                 'warehouses_offices.view', 'warehouses_offices.create',
                 'warehouses_offices.edit', 'warehouses_offices.delete',
                 'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.assign',
-                'reports.view', 'reports.create', 'reports.export',
+                'tickets.templates', 'tickets.close_approve',
+                'reports.view', 'reports.create', 'reports.export', 'reports.weekly',
+                'dashboard.my_day', 'dashboard.team',
+                'ratings.view', 'ratings.comments', 'bookings.approve',
                 'locations.view',
             ],
             'technician' => [
@@ -855,6 +926,9 @@ class RolePermission
                 'warehouses_offices.view', 'warehouses_offices.edit',
                 'stocktake.view', 'stocktake.edit',
                 'reports.view', 'reports.create',
+                'dashboard.my_day', 'dashboard.team', 'building_readiness.view',
+                'assets.scan', 'ratings.view',
+                'tickets.close_approve', 'bookings.approve',
                 'locations.view',
             ],
             'storekeeper' => [
@@ -863,28 +937,35 @@ class RolePermission
                 'spare_parts.view', 'spare_parts.create', 'spare_parts.edit', 'spare_parts.adjust',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit',
                 'labs.view', 'classrooms.view', 'warehouses_offices.view',
+                'dashboard.my_day', 'assets.scan',
                 'locations.view',
             ],
             'stock_auditor' => [
                 'assets.view', 'device_types.view',
                 'spare_parts.view',
                 'stocktake.view', 'stocktake.create', 'stocktake.edit', 'stocktake.complete', 'labs.view', 'classrooms.view', 'warehouses_offices.view',
-                'reports.view', 'reports.export', 'reports.actions',
+                'reports.view', 'reports.export', 'reports.actions', 'reports.weekly',
+                'dashboard.my_day', 'building_readiness.view', 'assets.scan',
                 'locations.view',
             ],
             'auditor' => [
                 'assets.view', 'device_types.view', 'tickets.view', 'spare_parts.view', 'licenses.view', 'labs.view', 'classrooms.view', 'warehouses_offices.view',
-                'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'locations.view', 'users.view',
+                'stocktake.view', 'reports.view', 'reports.export', 'reports.actions', 'reports.weekly',
+                'dashboard.my_day', 'building_readiness.view', 'assets.scan',
+                'ratings.view', 'ratings.comments',
+                'locations.view', 'users.view',
             ],
             'user' => [
-                'assets.view', 'device_types.view',
+                'assets.view', 'assets.scan', 'device_types.view',
                 'tickets.view', 'tickets.create',
+                'dashboard.my_day',
             ],
             // محاضر/دكتور: بلاغاته وحجوزاته بس (نطاق own)،
             // وعرض المعامل والقاعات عشان يبلّغ ويحجز
             'lecturer' => [
                 'tickets.view', 'tickets.create',
                 'labs.view', 'classrooms.view',
+                'dashboard.my_day', 'building_readiness.view',
             ],
         ];
 
@@ -925,7 +1006,7 @@ class RolePermission
                 'icon'    => 'bi-pc-display',
                 'hint'    => 'الأجهزة المسجلة وعهدتها عند الموظفين',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل', 'delete' => 'حذف'],
-                'special' => ['assign' => 'تعيين عهدة'],
+                'special' => ['assign' => 'تعيين عهدة', 'scan' => 'مسح باركود الجهاز'],
                 'danger'  => ['delete'],
             ],
             'device_types' => [
@@ -947,8 +1028,9 @@ class RolePermission
                 'label'   => 'البلاغات',
                 'icon'    => 'bi-ticket-perforated',
                 'crud'    => ['view' => 'عرض', 'create' => 'إضافة', 'edit' => 'تعديل الحالة'],
-                'special' => ['assign' => 'إسناد وتسكير'],
-                'danger'  => [],
+                'special' => ['assign' => 'إسناد وتسكير', 'templates' => 'إدارة قوالب البلاغات السريعة',
+                              'close_approve' => 'اعتماد إغلاق البلاغات العاجلة'],
+                'danger'  => ['close_approve'],
             ],
             'licenses' => [
                 'label'   => 'التراخيص',
@@ -1016,8 +1098,40 @@ class RolePermission
                 'icon'    => 'bi-bar-chart-line',
                 'hint'    => 'إنشاء التقارير الرسمية وطباعتها من «إنشاء تقارير رسمية»، وتصدير Excel يشمل الأصول وأنواع الأجهزة والمعامل وقطع الغيار والتقارير',
                 'crud'    => ['view' => 'عرض التقارير'],
-                'special' => ['create' => 'إنشاء تقارير رسمية', 'export' => 'تصدير Excel', 'actions' => 'سجل الحركات'],
+                'special' => ['create' => 'إنشاء تقارير رسمية', 'export' => 'تصدير Excel وطباعة التقارير', 'actions' => 'سجل الحركات', 'weekly' => 'التقرير الأسبوعي للإدارة'],
                 'danger'  => [],
+            ],
+            'dashboard' => [
+                'label'   => 'لوحة المتابعة',
+                'icon'    => 'bi-grid',
+                'hint'    => 'مهام اليوم ولوحة فريقي؛ لوحة فريقي لا تظهر إلا لمن لديه مرؤوسون مباشرون',
+                'crud'    => [],
+                'special' => ['my_day' => 'مهام اليوم', 'team' => 'لوحة فريقي'],
+                'danger'  => [],
+            ],
+            'building_readiness' => [
+                'label'   => 'خريطة جاهزية المباني',
+                'icon'    => 'bi-buildings',
+                'hint'    => 'تظهر المعامل أو القاعات بحسب صلاحية عرضها وعزل القسم، والتصدير والطباعة بصلاحية «تصدير Excel» من التقارير',
+                'crud'    => ['view' => 'عرض الخريطة'],
+                'special' => [],
+                'danger'  => [],
+            ],
+            'ratings' => [
+                'label'   => 'تقييمات رضا المستفيدين',
+                'icon'    => 'bi-star-half',
+                'hint'    => 'عرض التقييمات منفصل عن تعليقات المستفيدين النصية',
+                'crud'    => ['view' => 'عرض التقييمات'],
+                'special' => ['comments' => 'عرض تعليقات المستفيدين'],
+                'danger'  => ['comments'],
+            ],
+            'bookings' => [
+                'label'   => 'طلبات استخدام المعامل والقاعات',
+                'icon'    => 'bi-calendar-check',
+                'hint'    => 'العرض والإنشاء يتبعان صلاحية عرض المعامل والقاعات، وهذه الصلاحية للاعتماد فقط ولا تكفي وحدها دون كون المعتمد مديراً مباشراً أو مسؤول القسم',
+                'crud'    => [],
+                'special' => ['approve' => 'اعتماد طلبات الاستخدام'],
+                'danger'  => ['approve'],
             ],
             'settings' => [
                 'label'   => 'الإعدادات والصلاحيات',
@@ -1629,6 +1743,122 @@ class RolePermission
         } catch (Throwable $e) {
             return [];
         }
+    }
+
+
+    /** الصلاحيات الحساسة لصفحة المراجعة: خطرة بالكتالوج + اعتمادات وتصدير وتعليقات. */
+    public static function sensitivePermissionKeys(): array
+    {
+        $keys = ['settings.view', 'settings.edit', 'settings.roles', 'settings.backup',
+            'users.delete', 'users.requests', 'reports.export', 'reports.actions',
+            'ratings.comments', 'tickets.templates', 'tickets.close_approve',
+            'bookings.approve'];
+        foreach (self::modulesCatalog() as $mod => $def) {
+            foreach (($def['danger'] ?? []) as $act) {
+                $keys[] = $mod . '.' . $act;
+            }
+        }
+        return array_values(array_intersect(
+            array_unique($keys), self::visiblePermissionKeys()));
+    }
+
+    /**
+     * مراجعة الصلاحيات الحساسة: لكل صلاحية من يحملها فعلياً ولماذا
+     * (دور أساسي أو استثناء فردي بسببه وانتهائه أو مشرف عام)، مع
+     * تنبيه تجاوز: صلاحية حساسة خارج افتراضي الدور الجاهز، أو منح
+     * فردي حساس، أو اعتماد بلا مرؤوسين ولا قسم. قراءة فقط.
+     */
+    public function permissionReview(): array
+    {
+        $sensitive = self::sensitivePermissionKeys();
+        $users = [];
+        $rolePerms = [];
+        $overrides = [];
+        $managerIds = [];
+        try {
+            $this->db->query("SELECT id, name, username, role, manager_id,
+                                     COALESCE(is_active, 1) AS is_active
+                              FROM users ORDER BY name ASC");
+            $users = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {}
+        try {
+            $this->db->query("SELECT role_slug, perm_key FROM role_permissions
+                              WHERE perm_key IS NOT NULL");
+            foreach ($this->db->resultSet() ?: [] as $rp) {
+                $rolePerms[self::normalizeRoleSlug((string)$rp->role_slug)]
+                    [(string)$rp->perm_key] = true;
+            }
+        } catch (Throwable $e) {}
+        foreach ($this->getAllActiveOverrides() as $ov) {
+            $overrides[(int)$ov->user_id][(string)$ov->perm_key] = $ov;
+        }
+        foreach ($users as $u) {
+            if ((int)($u->manager_id ?? 0) > 0) {
+                $managerIds[(int)$u->manager_id] = true;
+            }
+        }
+        $sectionRoles = ['labs_manager', 'classrooms_manager',
+            'warehouses_offices_manager', 'manager'];
+        $rows = [];
+        $warningCount = 0;
+        foreach ($sensitive as $permKey) {
+            $holders = [];
+            foreach ($users as $u) {
+                if ((int)($u->is_active ?? 1) !== 1) {
+                    continue;
+                }
+                $uid = (int)$u->id;
+                $slug = self::normalizeRoleSlug((string)($u->role ?? 'user'));
+                $override = $overrides[$uid][$permKey] ?? null;
+                $source = '';
+                $reason = '';
+                $expires = '';
+                if ($slug === 'superadmin') {
+                    $source = 'superadmin';
+                } elseif ($override !== null) {
+                    if (($override->effect ?? '') !== 'allow') {
+                        continue;
+                    }
+                    $source = 'override';
+                    $reason = trim((string)($override->reason ?? ''));
+                    $expires = trim((string)($override->expires_at ?? ''));
+                } elseif (!empty($rolePerms[$slug][$permKey])) {
+                    $source = 'role';
+                } else {
+                    continue;
+                }
+                $warnings = [];
+                $defaults = self::defaultPermissionsFor($slug);
+                if ($source === 'role' && $defaults !== null
+                    && !in_array($permKey, $defaults, true)) {
+                    $warnings[] = 'beyond_default';
+                }
+                if ($source === 'override') {
+                    $warnings[] = 'individual_grant';
+                    if ($reason === '') {
+                        $warnings[] = 'no_reason';
+                    }
+                }
+                if (in_array($permKey, ['tickets.close_approve', 'bookings.approve'], true)
+                    && $slug !== 'superadmin'
+                    && !isset($managerIds[$uid])
+                    && !in_array($slug, $sectionRoles, true)) {
+                    $warnings[] = 'approve_without_team';
+                }
+                if ($slug === 'lecturer') {
+                    $warnings[] = 'lecturer_sensitive';
+                }
+                $warningCount += count($warnings);
+                $holders[] = [
+                    'user' => $u, 'role_slug' => $slug, 'source' => $source,
+                    'reason' => $reason, 'expires_at' => $expires,
+                    'warnings' => $warnings,
+                ];
+            }
+            $rows[] = ['perm_key' => $permKey, 'holders' => $holders];
+        }
+        return ['rows' => $rows, 'warning_count' => $warningCount,
+                'sensitive_count' => count($sensitive)];
     }
 
     /**

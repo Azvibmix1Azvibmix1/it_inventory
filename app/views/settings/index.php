@@ -5,7 +5,9 @@ $s           = $data['settings'] ?? [];
 $alertsCount = (int)($data['alerts_count'] ?? 0);
 $backups     = $data['backups'] ?? [];
 $lastBackup  = $backups[0] ?? null;
-$canEditSettings = !function_exists('can') || can('settings.edit');
+$canViewSettings = !empty($data['can_view_settings']);
+$canEditSettings = $canViewSettings && (!function_exists('can') || can('settings.edit'));
+$canManageTemplates = function_exists('can') && can('tickets.templates');
 $canBackupSettings = !function_exists('can') || can('settings.backup');
 $fmtSize = function (int $bytes): string {
     if ($bytes >= 1048576) return number_format($bytes / 1048576, 2) . ' MB';
@@ -37,6 +39,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 </div>
 
 <?php if (function_exists('flash')) { flash('settings_msg'); } ?>
+<?php if ($canViewSettings): ?>
 
 <form method="POST" action="<?= url('settings/save') ?>">
   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
@@ -399,6 +402,8 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <?php } ?>
 </div>
 
+<?php endif; ?>
+
 <!-- بطاقة قوالب البلاغات السريعة -->
 <div class="cardx p-4 mb-4" id="ticket-templates">
   <div class="mb-3">
@@ -429,7 +434,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <th><?= t('ticket_templates_priority') ?></th>
         <th><?= t('ticket_templates_department') ?></th>
         <th><?= t('ticket_templates_status') ?></th>
-        <?php if ($canEditSettings): ?><th class="text-end"><?= t('ticket_templates_actions') ?></th><?php endif; ?>
+        <?php if ($canManageTemplates): ?><th class="text-end"><?= t('ticket_templates_actions') ?></th><?php endif; ?>
       </tr></thead>
       <tbody>
       <?php foreach ($ticketTemplates as $template): ?>
@@ -441,7 +446,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <td><?= htmlspecialchars(function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$template->department) : (string)$template->department, ENT_QUOTES, 'UTF-8') ?></td>
           <td><span class="badge <?= !empty($template->is_enabled) ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' ?>">
             <?= t(!empty($template->is_enabled) ? 'ticket_templates_enabled' : 'ticket_templates_disabled') ?></span></td>
-          <?php if ($canEditSettings): ?>
+          <?php if ($canManageTemplates): ?>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-primary" href="<?= url('settings/index', ['template_edit' => (int)$template->id]) ?>#ticket-templates">
               <i class="bi bi-pencil ms-1"></i><?= t('ticket_templates_edit') ?></a>
@@ -461,7 +466,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   </div>
   <?php endif; ?>
 
-  <?php if ($canEditSettings): ?>
+  <?php if ($canManageTemplates): ?>
   <form method="POST" action="<?= url('settings/ticket_template_save') ?>" class="border rounded p-3">
     <?= function_exists('csrf_field') ? csrf_field() : '' ?>
     <input type="hidden" name="template_id" value="<?= $templateEdit ? (int)$templateEdit->id : 0 ?>">
@@ -522,6 +527,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <?php endif; ?>
 </div>
 
+<?php if ($canViewSettings): ?>
 <!-- بطاقة أقسام التذاكر -->
 <div class="cardx p-4 mb-4">
   <div class="mb-3">
@@ -920,4 +926,5 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
+<?php endif; ?>
 <?php require APPROOT . '/views/layouts/footer.php'; ?>

@@ -398,7 +398,7 @@ $statusOptions = [
           <i class="bi bi-plus-lg ms-1"></i> <?= t('specs_add') ?>
         </button>
       <?php endif; ?>
-      <?php if ($viewMode !== 'catalog'): ?>
+      <?php if ($viewMode !== 'catalog' && function_exists('can') && can('assets.scan')): ?>
         <a href="<?= url('assets/scan') ?>" class="btn btn-outline-primary btn-soft">
           <i class="bi bi-upc-scan ms-1"></i> <?= t('nav.device_scan') ?>
         </a>

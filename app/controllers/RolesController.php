@@ -103,6 +103,9 @@ class RolesController extends Controller
         }
 
         $allActiveOverrides = $this->rpModel->getAllActiveOverrides();
+        $permissionReview = $activeTab === 'review'
+            ? $this->rpModel->permissionReview()
+            : ['rows' => [], 'warning_count' => 0, 'sensitive_count' => 0];
 
         $this->view('roles/index', [
             'roles'                => $roles,
@@ -118,6 +121,7 @@ class RolesController extends Controller
             'selected_user'        => $selectedUser,
             'user_effective'       => $userEffective,
             'all_active_overrides' => $allActiveOverrides,
+            'permission_review'    => $permissionReview,
         ]);
     }
 

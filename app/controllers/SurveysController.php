@@ -22,12 +22,18 @@ class SurveysController extends Controller
     public function index()
     {
         if (function_exists('requireCan')) {
-            requireCan('reports.view', 'dashboard/index');
+            requireCan('ratings.view', 'dashboard/index');
         } elseif (function_exists('requireLogin')) {
             requireLogin();
         }
 
         $stats = $this->surveyModel->getAllWithStats();
+        $stats['can_rating_comments'] = function_exists('can') && can('ratings.comments');
+        if (empty($stats['can_rating_comments'])) {
+            foreach ((array)($stats['surveys'] ?? []) as $row) {
+                $row->comment = null;
+            }
+        }
         $this->view('surveys/index', $stats);
     }
 
