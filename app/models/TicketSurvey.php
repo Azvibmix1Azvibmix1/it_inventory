@@ -128,7 +128,7 @@ class TicketSurvey
 
     private function tableColumns(string $table): array
     {
-        if (!in_array($table, ['ticket_surveys', 'tickets', 'beneficiaries'], true)) {
+        if (!in_array($table, ['ticket_surveys', 'tickets', 'beneficiaries', 'users'], true)) {
             return [];
         }
         try {
@@ -309,6 +309,13 @@ class TicketSurvey
             if ($viewerUserId > 0 && (int)($latest->technician_id ?? 0) === $viewerUserId) {
                 $canRate = false;
             }
+            // مستفيد QR هو الفني نفسه: لا تقييم ذاتي ولو viewer=0
+            if ($viewerBeneficiaryId > 0
+                && (int)($latest->beneficiary_id ?? 0) === $viewerBeneficiaryId
+                && $this->beneficiaryIsTechnician(
+                    $viewerBeneficiaryId, (int)($latest->technician_id ?? 0))) {
+                $canRate = false;
+            }
         }
         return ['latest' => $latest, 'history' => $history, 'can_rate' => $canRate];
     }
@@ -433,6 +440,12 @@ class TicketSurvey
         $beneficiaryId = (int)($_SESSION['qr_reporter']['beneficiary_id'] ?? 0);
         $technicianId = (int)($survey->technician_id ?? $survey->ticket_assigned_to ?? 0);
         if ($uid > 0 && $technicianId === $uid) return 'self';
+        // طلب مستفيد QR هو الفني نفسه لا يُجاب ولو وصل الرابط إليه
+        if ((int)($survey->beneficiary_id ?? 0) > 0
+            && $this->beneficiaryIsTechnician(
+                (int)$survey->beneficiary_id, $technicianId)) {
+            return 'self';
+        }
         if ($uid > 0 && (int)($survey->user_id ?? 0) !== $uid) return 'forbidden';
         if ($beneficiaryId > 0 && (int)($survey->beneficiary_id ?? 0) !== $beneficiaryId) {
             return 'forbidden';
@@ -683,6 +696,72 @@ class TicketSurvey
         }
     }
 
+    /** تطبيع رقم جوال للمقارنة: آخر 9 أرقام (05.. و9665.. و+9665.. واحد). */
+    private static function phoneKey(string $raw): string
+    {
+        $raw = strtr(trim($raw), ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+            '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        return strlen($digits) >= 9 ? substr($digits, -9) : '';
+    }
+
+    /** هل تتطابق بيانات تواصل طرفين (بريد أو جوال)؟ */
+    private static function contactsMatch(array $a, array $b): bool
+    {
+        $emails = [];
+        $phones = [];
+        foreach ($a as $value) {
+            $value = mb_strtolower(trim((string)$value));
+            if ($value === '') continue;
+            if (str_contains($value, '@')) $emails[$value] = true;
+            $key = self::phoneKey($value);
+            if ($key !== '') $phones[$key] = true;
+        }
+        foreach ($b as $value) {
+            $value = mb_strtolower(trim((string)$value));
+            if ($value === '') continue;
+            if (str_contains($value, '@') && isset($emails[$value])) return true;
+            $key = self::phoneKey($value);
+            if ($key !== '' && isset($phones[$key])) return true;
+        }
+        return false;
+    }
+
+    /**
+     * هل مستفيد QR هو الفني المسؤول نفسه؟ المستفيد بلا حساب،
+     * فالمطابقة ببريد/جوال حساب الفني. تمنع تقييم الفني لعمله
+     * إن بلّغ بالباركود ثم أُسند إليه البلاغ وحلّه.
+     */
+    public function beneficiaryIsTechnician(int $beneficiaryId, int $technicianId): bool
+    {
+        if ($beneficiaryId <= 0 || $technicianId <= 0) return false;
+        static $cache = [];
+        $cacheKey = $beneficiaryId . ':' . $technicianId;
+        if (array_key_exists($cacheKey, $cache)) return $cache[$cacheKey];
+        $match = false;
+        try {
+            $userCols = $this->tableColumns('users');
+            $phoneCol = in_array('phone', $userCols, true) ? 'u.phone' : "'' AS phone";
+            $this->db->query("SELECT b.email AS b_email, b.whatsapp AS b_whatsapp,
+                                     u.email AS u_email, {$phoneCol}
+                              FROM beneficiaries b, users u
+                              WHERE b.id = :bid AND u.id = :uid LIMIT 1");
+            $this->db->bind(':bid', $beneficiaryId);
+            $this->db->bind(':uid', $technicianId);
+            $row = $this->db->single();
+            if ($row) {
+                $match = self::contactsMatch(
+                    [$row->b_email ?? '', $row->b_whatsapp ?? ''],
+                    [$row->u_email ?? '', $row->phone ?? '']
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('[TicketSurvey::beneficiaryIsTechnician] ' . $e->getMessage());
+            $match = false;
+        }
+        return $cache[$cacheKey] = $match;
+    }
+
     private function resolveTicketAndRecipient(int $ticketId): ?array
     {
         try {
@@ -720,6 +799,13 @@ class TicketSurvey
             $beneficiaryId = (int)($row->beneficiary_id ?? 0);
             $requestedId = (int)($row->requested_for_user_id ?? 0);
             $creatorId = (int)($row->created_by ?? 0);
+
+            // مستفيد QR إن كان هو الفني نفسه (نفس البريد/الجوال)
+            // لا يقيّم عمله: يسقط من الترشيح ويمر للمطلوب له/المنشئ.
+            if ($beneficiaryId > 0
+                && $this->beneficiaryIsTechnician($beneficiaryId, $technicianId)) {
+                $beneficiaryId = 0;
+            }
 
             // المطلوب له البلاغ هو المستفيد الفعلي، حتى لو أنشأه موظف
             // أو نفّذه المنشئ نفسه. QR يبقى مستفيداً بلا حساب.
@@ -782,11 +868,15 @@ class TicketSurvey
             . htmlspecialchars($surveyUrl, ENT_QUOTES, 'UTF-8') . "'>"
             . htmlspecialchars($surveyUrl, ENT_QUOTES, 'UTF-8') . '</a></p></div>';
 
-        foreach (['sendSystemMail', 'sendMail', 'send_mail'] as $fn) {
-            if (function_exists($fn)) {
-                return (bool)$fn($to, "تقييم الخدمة — بلاغ دعم فني #{$ticketId}", $body);
-            }
+        // الدالة الفعلية في mail_helper.php وترجع مصفوفة فيها ok
+        // (نفس توصيل RepeatFault)، لا دوال sendMail غير الموجودة.
+        if (!function_exists('send_html_email')) return false;
+        try {
+            $result = send_html_email($to, "تقييم الخدمة — بلاغ دعم فني #{$ticketId}", $body);
+            return !empty($result['ok']);
+        } catch (Throwable $e) {
+            error_log('[TicketSurvey::sendSurveyEmail] ' . $e->getMessage());
+            return false;
         }
-        return false;
     }
 }

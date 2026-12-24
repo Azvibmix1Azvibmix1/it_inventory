@@ -291,42 +291,68 @@ class RepeatFault
         ];
     }
 
-    /** هل المستخدم الحالي مدير/مشرف/مسؤول قسم يخصه التنبيه؟ */
-    public function currentUserCanSee(array $group, bool $report = false): bool
+    /** قسم العزل من slug الدور (نفس departmentScopeSection). */
+    private static function sectionForRole(string $role): ?string
     {
-        if (function_exists('isLecturer') && isLecturer()) return false;
-        if (function_exists('can') && !can('tickets.view')) return false;
-        if ($report && function_exists('can') && !can('reports.view')) return false;
+        return match ($role) {
+            'classrooms_manager' => 'classrooms',
+            'labs_manager' => 'labs',
+            'warehouses_offices_manager' => 'warehouses_offices',
+            default => null,
+        };
+    }
 
-        $role = function_exists('normalizedUserRole') ? normalizedUserRole() : mb_strtolower((string)($_SESSION['user_role'] ?? ''));
-        $isGeneralManager = in_array($role, ['manager','superadmin','super_admin','admin'], true)
-            || (function_exists('isManager') && isManager())
-            || (function_exists('isSuperAdmin') && isSuperAdmin());
-        $mySection = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
-        if (!$isGeneralManager && ($mySection === null || $mySection !== ($group['section'] ?? null))) {
-            // التقرير متاح لمن لديه reports.view ضمن قسمه؛ غير مسؤول القسم
-            // لا يرى مجموعات قسم آخر، والمدير العام يرى الكل.
-            if (!$report || $mySection !== null) return false;
-            // موظف تقارير بلا عزل قسم: نطاقه العام فقط يرى الكل؛
-            // نطاق own/المواقع لا يفتح له مجموعات خارج نطاقه.
-            $scopeMode = 'all';
-            if (class_exists('RolePermission')) {
+    /**
+     * هل مستخدم بعينه يرى المجموعة؟ مصدر واحد للجرس والبريد:
+     * صلاحية tickets.view مع استثناءات deny، عزل القسم، ونطاق
+     * المواقع — فلا يصل بريد لمن لا يرى التنبيه في جرسته.
+     */
+    public function userCanSee(array $group, int $userId, string $role, bool $report = false): bool
+    {
+        if (!class_exists('RolePermission') && defined('APPROOT')
+            && is_file(APPROOT . '/models/RolePermission.php')) {
+            require_once APPROOT . '/models/RolePermission.php';
+        }
+        if (!class_exists('RolePermission') || $userId <= 0) return false;
+        $role = RolePermission::normalizeRoleSlug($role);
+        if ($role === 'lecturer') return false;
+        try {
+            $perms = new RolePermission();
+            if (!$perms->userCan($userId, $role, 'tickets.view')) return false;
+            if ($report && !$perms->userCan($userId, $role, 'reports.view')) return false;
+
+            $isGeneralManager = in_array($role, ['manager', 'superadmin', 'admin'], true);
+            $mySection = self::sectionForRole($role);
+            if (!$isGeneralManager && ($mySection === null || $mySection !== ($group['section'] ?? null))) {
+                // التقرير متاح لمن لديه reports.view ضمن قسمه؛ غير مسؤول القسم
+                // لا يرى مجموعات قسم آخر، والمدير العام يرى الكل.
+                if (!$report || $mySection !== null) return false;
+                // موظف تقارير بلا عزل قسم: نطاقه العام فقط يرى الكل؛
+                // نطاق own/المواقع لا يفتح له مجموعات خارج نطاقه.
                 try {
-                    $scopeMode = (string)((new RolePermission())->getRoleScope($role)['mode'] ?? 'all');
+                    $scopeMode = (string)($perms->getRoleScope($role)['mode'] ?? 'all');
                 } catch (Throwable $e) {
                     $scopeMode = 'own';
                 }
+                if ($scopeMode === 'own') return false;
             }
-            if ($scopeMode === 'own') return false;
-        }
-        if (function_exists('getAllowedLocationIds')) {
-            $allowed = getAllowedLocationIds();
+            $allowed = $role === 'superadmin'
+                ? null : $perms->getExpandedLocationIdsForRole($role);
             if (is_array($allowed)) {
                 $locationId = (int)($group['location_id'] ?? 0);
                 if ($locationId <= 0 || !in_array($locationId, array_map('intval', $allowed), true)) return false;
             }
+        } catch (Throwable $e) {
+            return false;
         }
         return true;
+    }
+
+    /** هل المستخدم الحالي مدير/مشرف/مسؤول قسم يخصه التنبيه؟ */
+    public function currentUserCanSee(array $group, bool $report = false): bool
+    {
+        $role = function_exists('normalizedUserRole') ? normalizedUserRole() : mb_strtolower((string)($_SESSION['user_role'] ?? ''));
+        return $this->userCanSee($group, (int)($_SESSION['user_id'] ?? 0), $role, $report);
     }
 
     public function groupsForCurrentUser(bool $report = false, int $limit = 100): array
@@ -432,6 +458,10 @@ class RepeatFault
         } catch (Throwable $e) {
             return false;
         }
+        // نفس رؤية الجرس لكل مستلم: نطاق المواقع وtickets.view
+        // واستثناءات deny، لا الدور وحده.
+        $users = array_values(array_filter($users, fn($user) => $this->userCanSee(
+            $group, (int)($user->id ?? 0), (string)($user->role ?? ''))));
         $subject = function_exists('t')
             ? t('repeat_fault_email_subject', ['name' => $group['name']])
             : 'تنبيه عطل متكرر: ' . $group['name'];

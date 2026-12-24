@@ -96,6 +96,9 @@ $activityEntries = is_array($activity['entries'] ?? null) ? $activity['entries']
 $ratingState = is_array($data['rating_state'] ?? null) ? $data['rating_state'] : [];
 $ratingLatest = $ratingState['latest'] ?? null;
 $ratingHistory = is_array($ratingState['history'] ?? null) ? $ratingState['history'] : [];
+// «بانتظار الرد» للطلب المعلّق فعلاً بس؛ الملغي بعد إعادة الفتح/الإحالة لا يظهر معلّقاً
+$ratingPending = $ratingLatest && ($ratingLatest->status ?? '') === 'active'
+  && $ratingLatest->rating === null;
 
 $prefix  = urlroot_prefix();
 $backUrl = url('tickets/index');
@@ -719,8 +722,10 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
             <span class="badgex <?= (int)$ratingLatest->rating >= 4 ? 'ok' : ((int)$ratingLatest->rating === 3 ? 'warn' : 'danger') ?>" dir="ltr">
               <?= (int)$ratingLatest->rating ?> / 5 ★
             </span>
-          <?php elseif ($ratingLatest): ?>
+          <?php elseif ($ratingPending): ?>
             <span class="badgex warn"><?= t('surveys_awaiting_reply') ?></span>
+          <?php elseif ($ratingLatest): ?>
+            <span class="badgex muted"><?= t('surveys_cycle_superseded') ?></span>
           <?php endif; ?>
         </div>
         <div class="cardx-body">
@@ -757,8 +762,10 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
             <?php if (trim((string)($ratingLatest->comment ?? '')) !== ''): ?>
               <p class="mb-0 mt-2"><?= h($ratingLatest->comment) ?></p>
             <?php endif; ?>
-          <?php else: ?>
+          <?php elseif ($ratingPending): ?>
             <p class="td-muted small mb-0"><?= t('surveys_ticket_waiting') ?></p>
+          <?php else: ?>
+            <p class="td-muted small mb-0"><?= t('surveys_cycle_superseded') ?></p>
           <?php endif; ?>
 
           <?php if (count($ratingHistory) > 1): ?>

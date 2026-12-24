@@ -130,12 +130,15 @@ class QrReportController extends Controller
                 array_map(fn($t) => (int)$t->id, $tickets));
         }
         $ratings = [];
+        $surveyModel = null;
         if ($tickets !== [] && class_exists('TicketSurvey')) {
             try {
-                $ratings = (new TicketSurvey())->latestForTickets(
+                $surveyModel = new TicketSurvey();
+                $ratings = $surveyModel->latestForTickets(
                     array_map(fn($t) => (int)$t->id, $tickets));
             } catch (Throwable $e) {
                 $ratings = [];
+                $surveyModel = null;
             }
         }
         $beneficiaryId = (int)($_SESSION['qr_reporter']['beneficiary_id'] ?? 0);
@@ -148,7 +151,10 @@ class QrReportController extends Controller
                 && $rating->rating === null
                 && $beneficiaryId > 0
                 && (int)($rating->beneficiary_id ?? 0) === $beneficiaryId
-                && TicketSurvey::isClosedStatus($t->status ?? '');
+                && TicketSurvey::isClosedStatus($t->status ?? '')
+                // الفني لا يقيّم عمله ولو بلّغ هو بالباركود
+                && !($surveyModel && $surveyModel->beneficiaryIsTechnician(
+                    $beneficiaryId, (int)($rating->technician_id ?? 0)));
         }
         return $tickets;
     }
