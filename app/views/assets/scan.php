@@ -60,7 +60,7 @@ $canLocations = !empty($data['can_locations']);
   const labels={
     start:<?= json_encode(t('device_scan_start')) ?>, stop:<?= json_encode(t('device_scan_stop')) ?>,
     searching:<?= json_encode(t('device_scan_searching')) ?>, found:<?= json_encode(t('device_scan_found')) ?>,
-    unsupported:<?= json_encode(t('device_scan_unsupported')) ?>, denied:<?= json_encode(t('device_scan_denied')) ?>,
+    unsupported:<?= json_encode(t('device_scan_unsupported')) ?>, denied:<?= json_encode(t('device_scan_denied')) ?>, invalid:<?= json_encode(t('device_scan_invalid')) ?>,
     again:<?= json_encode(t('device_scan_again')) ?>, card:<?= json_encode(t('device_scan_open_card')) ?>,
     ticket:<?= json_encode(t('device_scan_open_ticket')) ?>, label:<?= json_encode(t('device_scan_print_label')) ?>,
     location:<?= json_encode(t('device_scan_location')) ?>, history:<?= json_encode(t('device_scan_history')) ?>,
@@ -74,7 +74,7 @@ $canLocations = !empty($data['can_locations']);
   const canAssign=<?= $canAssign ? 'true' : 'false' ?>, canTicket=<?= $canTicket ? 'true' : 'false' ?>,
     canLocations=<?= $canLocations ? 'true' : 'false' ?>;
   const csrf=<?= json_encode(function_exists('csrf_token') ? csrf_token() : '') ?>;
-  let stream=null, detector=null, raf=0, busy=false, lastCode='', lastAt=0, torchOn=false;
+  let stream=null, detector=null, raf=0, busy=false, lastCode='', lastAt=0, torchOn=false, starting=false;
   const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
   function setFeedback(text, cls){ feedback.className='alert mt-3 mb-0 '+(cls||'alert-light border'); feedback.textContent=text; }
   function stopCamera(){
@@ -95,6 +95,11 @@ $canLocations = !empty($data['can_locations']);
     raf=requestAnimationFrame(detectLoop);
   }
   async function startCamera(){
+    if(starting || stream) return;
+    starting=true;
+    try{ await startCameraInner(); }finally{ starting=false; }
+  }
+  async function startCameraInner(){
     if(!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
       setFeedback(labels.unsupported,'alert-warning'); input.focus(); return;
     }
@@ -149,7 +154,7 @@ $canLocations = !empty($data['can_locations']);
     busy=true; setFeedback(labels.searching,'alert-info');
     try{
       const body=new URLSearchParams({code,csrf_token:csrf});
-      const res=await fetch(<?= json_encode(url('assets/scan_lookup')) ?>,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+      const res=await fetch(<?= json_encode(url('assets/scan_lookup')) ?>,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json','X-Requested-With':'XMLHttpRequest'},body});
       const data=await res.json();
       if(data.ok && data.asset){
         setFeedback(labels.found,'alert-success');
@@ -158,7 +163,7 @@ $canLocations = !empty($data['can_locations']);
       }else{
         setFeedback(data.message||labels.unsupported,'alert-warning'); result.hidden=true;
       }
-    }catch(e){ setFeedback(labels.denied,'alert-danger'); }
+    }catch(e){ setFeedback(labels.invalid,'alert-danger'); }
     busy=false;
   }
   manual.addEventListener('submit',e=>{ e.preventDefault(); stopCamera(); lookup(input.value); });

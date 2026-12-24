@@ -434,7 +434,10 @@ class AssetsController extends Controller
     requireCan('assets.view', 'dashboard/index');
     $users = [];
     if ($this->userCanAssignCustody() && method_exists($this->userModel, 'getUsers')) {
-      try { $users = (array)$this->userModel->getUsers(); } catch (Throwable $e) { $users = []; }
+      try {
+        $users = array_values(array_filter((array)$this->userModel->getUsers(),
+          static fn($u) => (int)($u->is_active ?? 1) === 1));
+      } catch (Throwable $e) { $users = []; }
     }
     $this->view('assets/scan', [
       'users' => $users,
@@ -522,7 +525,9 @@ class AssetsController extends Controller
       'serial' => (string)($asset->serial_no ?? ''),
       'name' => trim((string)($asset->brand ?? '') . ' ' . (string)($asset->model ?? '')) ?: (string)($asset->type ?? ''),
       'type' => (string)($asset->type ?? ''),
-      'status' => (string)($asset->status ?? ''),
+      'status' => ['Active' => t('assets_status_active'), 'Repair' => t('assets_status_repair'),
+        'Inactive' => t('assets_status_inactive'), 'Lost' => t('assets_status_lost')]
+        [(string)($asset->status ?? '')] ?? (string)($asset->status ?? ''),
       'location' => (string)($asset->location_name ?? ''),
       'location_id' => (int)($asset->location_id ?? 0),
       'assigned' => (string)($asset->assigned_name ?? ''),
@@ -639,7 +644,6 @@ class AssetsController extends Controller
       redirect(url('assets/index'));
       return;
     }
-
     $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
@@ -1037,6 +1041,14 @@ class AssetsController extends Controller
 
     $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
+
+    // لا تُنقل العهدة إلى حساب معطّل أو غير موجود
+    $targetUser = method_exists($this->userModel, 'getUserById') ? $this->userModel->getUserById($userId) : null;
+    if (!$targetUser || (int)($targetUser->is_active ?? 1) !== 1) {
+      flash('asset_msg', t('msg_invalid_data'), 'alert alert-danger');
+      redirect(url('assets/show', ['id' => $assetId]));
+      return;
+    }
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_assign'), 'alert alert-danger');

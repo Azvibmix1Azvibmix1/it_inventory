@@ -38,7 +38,8 @@ $cards = [
         <bdi><?= $esc($data['week_start']) ?></bdi> – <bdi><?= $esc($data['week_end']) ?></bdi>
         <span><?= t('weekly_report_previous_period') ?>: <bdi><?= $esc($data['prev_start']) ?></bdi> – <bdi><?= $esc($data['prev_end']) ?></bdi></span>
       </div>
-      <div class="small text-muted"><?= t('weekly_report_generated', ['date' => $data['generated_at'], 'user' => $data['generated_by']]) ?></div>
+      <div class="small text-muted"><?= $esc(t('weekly_report_generated', ['date' => $data['generated_at'], 'user' => $data['generated_by']])) ?></div>
+      <div class="small text-muted"><?= t('weekly_report_as_of_now') ?></div>
     </div>
     <?php if (!$printMode): ?>
     <div class="weekly-report-actions no-print">

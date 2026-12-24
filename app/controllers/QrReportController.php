@@ -72,11 +72,26 @@ class QrReportController extends Controller
         $this->beneficiaryModel = new Beneficiary();
     }
 
+    /** قالب يناسب هذا المكان: عام أو لقسم المكان، وبدون بروجكتر/سبورة خارج القاعات */
+    private function templateFitsRoom($template, $room): bool
+    {
+        $isClassroom = $this->placeTypeOf($room) === 'classroom';
+        if (!$isClassroom && in_array((string)($template->code ?? ''), ['projector', 'smart_board'], true)) {
+            return false;
+        }
+        if (!function_exists('departmentScopeDepartmentSection')) return true;
+        $section = departmentScopeDepartmentSection((string)($template->department ?? ''));
+        return $section === null || $section === ($isClassroom ? 'classrooms' : 'warehouses_offices');
+    }
+
     private function render(array $data): void
     {
         $data['problems'] = $this->problemsForRoom($data['room'] ?? null);
-        $data['ticket_templates'] = (($data['step'] ?? '') === 'tickets' && class_exists('TicketTemplate'))
+        $templates = (($data['step'] ?? '') === 'tickets' && class_exists('TicketTemplate'))
             ? (new TicketTemplate())->all(true, true) : [];
+        $room = $data['room'] ?? null;
+        $data['ticket_templates'] = array_values(array_filter(
+            $templates, fn($template) => $this->templateFitsRoom($template, $room)));
         require APPROOT . '/views/qr/report.php';
     }
 
@@ -531,7 +546,7 @@ class QrReportController extends Controller
         $templateId = (int)($_POST['template_id'] ?? 0);
         if ($templateId > 0 && class_exists('TicketTemplate')) {
             $candidate = (new TicketTemplate())->find($templateId, true);
-            if ($candidate && !empty($candidate->show_in_qr)) {
+            if ($candidate && !empty($candidate->show_in_qr) && $this->templateFitsRoom($candidate, $room)) {
                 $template = $candidate;
             }
         }

@@ -4850,6 +4850,7 @@ return [
     'weekly_report_teams_empty' => 'لا توجد بلاغات للفرق في هذا الأسبوع ضمن نطاقك.',
     'weekly_report_vs_previous' => 'مقارنة بالأسبوع السابق',
     'weekly_report_no_data' => 'لا توجد بيانات',
+    'weekly_report_as_of_now' => 'جاهزية المباني والأعطال المتكررة تعكس الوضع الحالي وقت إصدار التقرير، لا نهاية الأسبوع المختار.',
     'weekly_report_sheet_summary' => 'الملخص',
     'weekly_report_sheet_teams' => 'أداء الفرق',
     'weekly_report_sheet_buildings' => 'جاهزية المباني',

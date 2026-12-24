@@ -86,7 +86,7 @@
   <div class="card mb-3 no-print">
     <div class="card-header"><i class="bi bi-plus-circle text-primary ms-1"></i><?= t('availability_add') ?></div>
     <div class="card-body">
-      <form method="post" action="<?= h(url('availability/index')) ?>" class="row g-3 align-items-end">
+      <form method="post" action="<?= $h(url('availability/index')) ?>" class="row g-3 align-items-end">
         <?= function_exists('csrf_field') ? csrf_field() : '' ?>
         <input type="hidden" name="action" value="save">
         <div class="col-12 col-md-4">
@@ -123,7 +123,7 @@
         <div class="col-12">
           <label class="form-label fw-bold" for="availabilityNote"><?= t('availability_note') ?></label>
           <input class="form-control input-soft" id="availabilityNote" type="text" name="note" maxlength="255"
-                 placeholder="<?= h(t('availability_note_placeholder')) ?>">
+                 placeholder="<?= $h(t('availability_note_placeholder')) ?>">
           <div class="help mt-1"><?= t('availability_manage_hint') ?></div>
         </div>
       </form>
@@ -164,8 +164,8 @@
                   </div>
                   <?php if ($date === max($today, (string)$entry->start_date)
                       && in_array((int)$entry->user_id, $manageableIds, true)): ?>
-                    <form method="post" action="<?= h(url('availability/index')) ?>" class="no-print"
-                          onsubmit="return confirm(<?= h(json_encode(t('availability_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+                    <form method="post" action="<?= $h(url('availability/index')) ?>" class="no-print"
+                          onsubmit="return confirm(<?= $h(json_encode(t('availability_delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
                       <?= function_exists('csrf_field') ? csrf_field() : '' ?>
                       <input type="hidden" name="action" value="delete">
                       <input type="hidden" name="id" value="<?= (int)$entry->id ?>">
