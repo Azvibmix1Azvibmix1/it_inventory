@@ -1350,7 +1350,7 @@ class InspectionsController extends Controller
             'projector' => 'البروجيكتر',
             'board' => 'السبورة',
             'projection_screen' => 'ستارة العرض',
-            'teacher_computer' => 'كمبيوتر المعلم',
+            'teacher_computer' => 'حاسب المعلم',
         ];
     }
 

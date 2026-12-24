@@ -1580,7 +1580,7 @@ class ClassroomsController extends Controller
         $t = $this->normalizeArabicForMatch($type);
         $synonyms = [
             'teacher_computer' => ['teacher_computer', 'كمبيوتر معلم', 'كمبيوتر المعلم', 'حاسب معلم',
-                'حاسب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
+                'حاسب المعلم', 'حاسوب معلم', 'حاسوب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
                 'teacher pc', 'computer', 'pc'],
             'board' => ['board', 'سبورة', 'السبورة', 'سبوره', 'سبورة ثابتة', 'سبورة ذكية',
                 'whiteboard', 'blackboard', 'smart board'],
@@ -2042,6 +2042,7 @@ class ClassroomsController extends Controller
             'ستارة عرض' => 'projection_screen', 'ستاره عرض' => 'projection_screen',
             'كمبيوتر المعلم' => 'teacher_computer', 'كمبيوتر معلم' => 'teacher_computer',
             'حاسب المعلم' => 'teacher_computer', 'حاسب معلم' => 'teacher_computer',
+            'حاسوب المعلم' => 'teacher_computer', 'حاسوب معلم' => 'teacher_computer',
             'الملاحظات' => 'notes', 'ملاحظات' => 'notes',
         ];
         $headerMap = [];
@@ -2121,7 +2122,7 @@ class ClassroomsController extends Controller
             'projector' => ['projector', 'البروجيكتر'],
             'board' => ['board', 'السبورة'],
             'projection_screen' => ['projection_screen', 'ستارة العرض'],
-            'teacher_computer' => ['teacher_computer', 'كمبيوتر المعلم'],
+            'teacher_computer' => ['teacher_computer', 'حاسب المعلم'],
         ];
         $colByField = array_flip($colMap);
         $rooms = [];

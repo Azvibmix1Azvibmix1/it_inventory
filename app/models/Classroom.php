@@ -331,6 +331,11 @@ class Classroom
         if (in_array($type, self::ITEM_TYPES, true) && function_exists('t')) {
             return t('classrooms_item_' . $type);
         }
+        // أسماء قديمة مخزنة كنص: تُعرض بالاسم الحالي دون تغيير البيانات
+        if (in_array(trim($type), ['حاسوب المعلم', 'حاسوب معلم', 'كمبيوتر المعلم', 'كمبيوتر معلم'], true)
+            && function_exists('t')) {
+            return t('classrooms_item_teacher_computer');
+        }
         return $type;
     }
 
