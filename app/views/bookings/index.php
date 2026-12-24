@@ -286,8 +286,26 @@ $bookingCard = function ($booking, bool $compact = false) use (
         </div>
         <?php if ((string)$booking->status === 'pending'): ?>
           <div>
-            <dt><i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= t('bookings_status_pending') ?></dt>
-            <dd><?= t('bookings_pending_hold') ?></dd>
+            <dt><i class="bi bi-hourglass-split" aria-hidden="true"></i> <?= t((string)($booking->approval_stage ?? '') === 'direct_manager'
+              ? 'bookings_approval_stage_direct' : 'bookings_approval_stage_section') ?></dt>
+            <dd>
+              <span><?= t('bookings_pending_hold') ?></span>
+              <?php if (!empty($booking->can_see_private)
+                  && trim((string)($booking->direct_manager_name ?? '')) !== ''): ?>
+                <span><?= $h(t('bookings_approval_direct_manager', [
+                  'name' => (string)$booking->direct_manager_name])) ?></span>
+              <?php endif; ?>
+              <?php if (!empty($booking->can_see_private)
+                  && trim((string)($booking->direct_approval_by_name ?? '')) !== ''): ?>
+                <span><?= $h(t('bookings_approval_direct_approved_by', [
+                  'name' => (string)$booking->direct_approval_by_name])) ?></span>
+              <?php endif; ?>
+              <?php if (!empty($booking->can_see_private)
+                  && trim((string)($booking->direct_approval_reason ?? '')) !== ''): ?>
+                <span><?= $h(t('bookings_approval_direct_decision_reason', [
+                  'reason' => (string)$booking->direct_approval_reason])) ?></span>
+              <?php endif; ?>
+            </dd>
           </div>
         <?php endif; ?>
         <?php if (!empty($booking->can_see_private)

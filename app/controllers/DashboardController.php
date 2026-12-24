@@ -17,6 +17,7 @@ class DashboardController extends Controller
   private $roomModel = null;
   private $allowedLocsCache;
   private $allowedLocsLoaded = false;
+  private $directManagerCache = [];
 
   public function __construct()
   {
@@ -775,6 +776,9 @@ class DashboardController extends Controller
   /** رؤية طلب الاستخدام في اللوحة ومهام اليوم، بنفس عزل صفحة الطلبات. */
   private function bookingVisibleHere($booking, array $visible): bool
   {
+    if ($this->isDirectBookingApprovalManager($booking)) {
+      return true;
+    }
     $type = (string)($booking->place_type ?? '');
     $isMine = $this->bookingIsMine($booking);
     // طلب مكتب قديم لصاحبه يظهر مثل قائمة الطلبات، حتى لو ما
@@ -839,12 +843,48 @@ class DashboardController extends Controller
     return array_slice($out, 0, 5);
   }
 
-  /** هل أنا مسؤول قرار لهذا الطلب المعلّق؟ نفس قاعدة صفحة الطلبات. */
+  private function isDirectBookingApprovalManager($booking): bool
+  {
+    if (!$booking
+        || (string)($booking->status ?? '') !== 'pending'
+        || (string)($booking->approval_stage ?? '') !== 'direct_manager'
+        || (int)($booking->direct_manager_id ?? 0) !== $this->uid
+        || (function_exists('isLecturer') && isLecturer())) {
+      return false;
+    }
+    $subjectId = (int)($booking->booked_by_user_id ?? 0);
+    if ($subjectId <= 0) $subjectId = (int)($booking->created_by ?? 0);
+    if ($subjectId <= 0) return false;
+    if (!array_key_exists($subjectId, $this->directManagerCache)) {
+      $managerId = 0;
+      try {
+        $userModel = $this->loadModel('User');
+        $subject = $userModel && method_exists($userModel, 'getUserById')
+          ? $userModel->getUserById($subjectId) : null;
+        $managerId = (int)($subject->manager_id ?? 0);
+      } catch (Throwable $e) {
+        $managerId = 0;
+      }
+      $this->directManagerCache[$subjectId] = $managerId;
+    }
+    return $this->directManagerCache[$subjectId] === $this->uid;
+  }
+
+  /** هل أنا مسؤول قرار لهذا الطلب المعلّق؟ نفس مرحلة صفحة الطلبات. */
   private function canApproveBookingHere($booking, array $visible): bool
   {
     if (!$booking || (string)($booking->status ?? '') !== 'pending'
-        || (function_exists('isLecturer') && isLecturer())
-        || !$this->bookingVisibleHere($booking, $visible)) {
+        || (function_exists('isLecturer') && isLecturer())) {
+      return false;
+    }
+    $isSuper = $this->role === 'super_admin' || $this->role === 'superadmin'
+      || (function_exists('isSuperAdmin') && isSuperAdmin());
+    if ((string)($booking->approval_stage ?? '') === 'direct_manager') {
+      return $isSuper
+        || ($this->isDirectBookingApprovalManager($booking)
+          && !$this->bookingIsMine($booking));
+    }
+    if (!$this->bookingVisibleHere($booking, $visible)) {
       return false;
     }
     $type = (string)($booking->place_type ?? '');
@@ -866,7 +906,6 @@ class DashboardController extends Controller
     if (!in_array($role, ['manager', 'superadmin'], true) && $role !== $sectionRole) {
       return false;
     }
-    // لا اعتماد ذاتي إلا للمشرف العام
     return $role === 'superadmin' || !$this->bookingIsMine($booking);
   }
 
@@ -907,10 +946,7 @@ class DashboardController extends Controller
       error_log('[DashboardController::bookingTasks] ' . $e->getMessage());
       return [];
     }
-    $visible = $this->visibleBookingPlaces();
-    if ($visible === null) {
-      return [];
-    }
+    $visible = $this->visibleBookingPlaces() ?? ['lab' => [], 'classroom' => [], 'office' => []];
     $out = [];
     foreach ((array)$rows as $booking) {
       $status = (string)($booking->status ?? '');
@@ -1160,6 +1196,110 @@ class DashboardController extends Controller
   }
 
 
+  private function hasDirectReports(): bool
+  {
+    if ($this->uid <= 0 || !$this->can('tickets.view')
+        || (function_exists('isLecturer') && isLecturer())) {
+      return false;
+    }
+    $userModel = $this->loadModel('User');
+    try {
+      return $userModel && method_exists($userModel, 'hasDirectReports')
+        && $userModel->hasDirectReports($this->uid);
+    } catch (Throwable $e) {
+      return false;
+    }
+  }
+
+  /**
+   * لوحة فريقي: المرؤوسون المباشرون فقط، وبلاغاتهم المفتوحة
+   * المسندة إليهم ضمن صلاحية البلاغات ونطاق المواقع وعزل القسم
+   * (ticketStats/getAll)، مع الحمل والمتأخر والعاجل والتقييم.
+   */
+  public function team()
+  {
+    $members = [];
+    $tickets = [];
+    $totals = ['members' => 0, 'open' => 0, 'overdue' => 0,
+      'urgent' => 0, 'closure_pending' => 0];
+    try {
+      if ($this->can('tickets.view')
+          && !(function_exists('isLecturer') && isLecturer())) {
+        $userModel = $this->loadModel('User');
+        $reports = $userModel && method_exists($userModel, 'getUsersByManager')
+          ? (array)$userModel->getUsersByManager($this->uid) : [];
+        $reports = array_values(array_filter($reports,
+          fn($u) => (int)($u->is_active ?? 0) === 1));
+        usort($reports, fn($a, $b) => strcmp(
+          (string)($a->name ?? $a->username ?? ''),
+          (string)($b->name ?? $b->username ?? '')));
+        $memberIds = [];
+        foreach ($reports as $report) {
+          $id = (int)$report->id;
+          $memberIds[$id] = true;
+          $members[$id] = [
+            'user' => $report, 'open' => 0, 'overdue' => 0,
+            'urgent' => 0, 'closure_pending' => 0,
+            'rating' => ['count' => 0, 'avg' => 0.0, 'low' => 0],
+          ];
+        }
+        if ($members !== []) {
+          $stats = $this->ticketStats();
+          foreach ((array)($stats['all'] ?? []) as $ticket) {
+            $assigneeId = (int)($ticket->assigned_to ?? 0);
+            if (empty($ticket->dash_open) || !isset($memberIds[$assigneeId])) {
+              continue;
+            }
+            $ticket->team_urgent = class_exists('Ticket')
+              && Ticket::isUrgentPriority($ticket->priority ?? '');
+            $ticket->team_closure_pending =
+              (int)($ticket->closure_approval_manager_id ?? 0) > 0;
+            $tickets[] = $ticket;
+            $members[$assigneeId]['open']++;
+            if (!empty($ticket->dash_overdue)) $members[$assigneeId]['overdue']++;
+            if (!empty($ticket->team_urgent)) $members[$assigneeId]['urgent']++;
+            if (!empty($ticket->team_closure_pending)) {
+              $members[$assigneeId]['closure_pending']++;
+            }
+          }
+          usort($tickets, function ($a, $b) {
+            $byClosure = (!empty($b->team_closure_pending) ? 1 : 0)
+              <=> (!empty($a->team_closure_pending) ? 1 : 0);
+            if ($byClosure !== 0) return $byClosure;
+            $byOverdue = (!empty($b->dash_overdue) ? 1 : 0)
+              <=> (!empty($a->dash_overdue) ? 1 : 0);
+            if ($byOverdue !== 0) return $byOverdue;
+            $byPriority = $this->priorityRank($a) <=> $this->priorityRank($b);
+            return $byPriority !== 0 ? $byPriority
+              : strcmp((string)($a->created_at ?? ''), (string)($b->created_at ?? ''));
+          });
+          $surveyModel = $this->loadModel('TicketSurvey');
+          if ($surveyModel && method_exists($surveyModel, 'statsForTechnicians')) {
+            $ratings = $surveyModel->statsForTechnicians(array_keys($members));
+            foreach ($ratings as $id => $rating) {
+              if (isset($members[$id])) $members[$id]['rating'] = $rating;
+            }
+          }
+        }
+        $totals['members'] = count($members);
+        $totals['open'] = count($tickets);
+        foreach ($members as $member) {
+          $totals['overdue'] += (int)$member['overdue'];
+          $totals['urgent'] += (int)$member['urgent'];
+          $totals['closure_pending'] += (int)$member['closure_pending'];
+        }
+      }
+    } catch (Throwable $e) {
+      error_log('[DashboardController::team] ' . $e->getMessage());
+    }
+    $this->view('dashboard/team', [
+      'title' => function_exists('t') ? t('team_title') : 'لوحة فريقي',
+      'members' => array_values($members),
+      'tickets' => $tickets,
+      'totals' => $totals,
+    ]);
+  }
+
   /** مهام اليوم: بلاغاتي وطلبات الاستخدام والجولات والمتابعة، بالأولوية. */
   public function myDay()
   {
@@ -1168,6 +1308,7 @@ class DashboardController extends Controller
       $now = time();
       $assigned = [];
       $followups = [];
+      $closureApprovals = [];
       foreach ($tickets['all'] as $ticket) {
         if (empty($ticket->dash_open)) {
           continue;
@@ -1177,6 +1318,9 @@ class DashboardController extends Controller
           && (!function_exists('ticketFollowupEnabled') || ticketFollowupEnabled())
           && ticketNeedsFollowup($ticket, $tickets['followup_days'], $now)
           && ticketFollowupRelevantToMe($ticket);
+        if ((int)($ticket->closure_approval_manager_id ?? 0) === $this->uid) {
+          $closureApprovals[] = $ticket;
+        }
         if (!empty($ticket->dash_mine)) {
           $assigned[] = $ticket;
         } elseif ($ticket->day_followup) {
@@ -1194,6 +1338,7 @@ class DashboardController extends Controller
       };
       usort($assigned, $sortTickets);
       usort($followups, $sortTickets);
+      usort($closureApprovals, $sortTickets);
 
       $bookings = $this->bookingTasks();
       $tours = $this->tourTasks();
@@ -1209,12 +1354,16 @@ class DashboardController extends Controller
               || $this->can('warehouses_offices.edit'))) {
         $actions[] = $this->action('dash_action_start_tour', 'bi-clipboard2-check', url('inspections/index'));
       }
+      if ($this->hasDirectReports()) {
+        $actions[] = $this->action('nav.my_team', 'bi-people', url('dashboard/team'));
+      }
       $actions[] = $this->action('nav.dashboard', 'bi-grid', url('dashboard/index'));
 
       $this->view('dashboard/my_day', [
         'title' => function_exists('t') ? t('nav.my_day') : 'مهام اليوم',
         'assigned' => $assigned,
         'followups' => $followups,
+        'closure_approvals' => $closureApprovals,
         'followup_days' => $tickets['followup_days'],
         'bookings' => $bookings,
         'tours' => $tours,
@@ -1229,7 +1378,7 @@ class DashboardController extends Controller
     } catch (Throwable $e) {
       error_log('[DashboardController::myDay] ' . get_class($e) . ': ' . $e->getMessage());
       $this->view('dashboard/my_day', [
-        'assigned' => [], 'followups' => [], 'followup_days' => 3,
+        'assigned' => [], 'followups' => [], 'closure_approvals' => [], 'followup_days' => 3,
         'bookings' => [], 'tours' => [], 'actions' => [],
         'can_tickets' => false, 'can_bookings' => false, 'can_tours' => false,
       ]);
@@ -1359,6 +1508,9 @@ class DashboardController extends Controller
     $alerts = [];
     $actions = [];
     $actions[] = $this->action('nav.my_day', 'bi-list-check', $u('dashboard/my-day'), true);
+    if ($this->hasDirectReports()) {
+      $actions[] = $this->action('nav.my_team', 'bi-people', $u('dashboard/team'));
+    }
     $ratingKpi = function () use (&$kpis, $rating, $u) {
       if ($rating !== null) {
         $kpis[] = $this->kpi('dash_kpi_satisfaction',

@@ -109,12 +109,22 @@ class TicketsController extends Controller
             && !(function_exists('isLecturer') && isLecturer());
     }
 
+    /** أنا المدير المباشر المطلوب منه اعتماد إغلاق هذا البلاغ؟ */
+    private function isClosureApprovalManager($ticket): bool
+    {
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        return $me > 0 && $ticket
+            && (int)($ticket->closure_approval_manager_id ?? 0) === $me
+            && !(function_exists('isLecturer') && isLecturer());
+    }
+
     private function getUsersForForm($ticket = null): array
     {
         $canManageTickets = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && can('tickets.assign'))
             || (function_exists('isManager') && isManager())
-            || $this->isEscalatedManager($ticket);
+            || $this->isEscalatedManager($ticket)
+            || $this->isClosureApprovalManager($ticket);
 
         if (!$canManageTickets) {
             return [];
@@ -151,7 +161,8 @@ class TicketsController extends Controller
         }
 
         // بلاغ تصعّد لي كمدير مباشر: أفتحه ولو برا نطاقي/قسمي
-        if ($this->isEscalatedManager($ticket)) {
+        if ($this->isEscalatedManager($ticket)
+            || $this->isClosureApprovalManager($ticket)) {
             return true;
         }
 
@@ -223,7 +234,7 @@ class TicketsController extends Controller
     {
         if (!$ticket) return false;
         if (function_exists('isLecturer') && isLecturer()) return false;
-        if ($this->isEscalatedManager($ticket)) return true;
+        if ($this->isEscalatedManager($ticket) || $this->isClosureApprovalManager($ticket)) return true;
         if ((function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('isManager') && isManager())
             || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))) {
@@ -267,7 +278,8 @@ class TicketsController extends Controller
             && ((function_exists('isSuperAdmin') && isSuperAdmin())
                 || (function_exists('isManager') && isManager())
                 || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
-                || $this->isEscalatedManager($ticket));
+                || $this->isEscalatedManager($ticket)
+                || $this->isClosureApprovalManager($ticket));
     }
 
     /**
@@ -1677,7 +1689,6 @@ class TicketsController extends Controller
                     && !$this->assigneeCanAccessSections((int)$data['requested_for_user_id'], $ticketSections))) {
                 $data['place_err'] = t('msg_ticket_department_isolation');
             }
-            }
             $data['photo_err'] = $this->validateTicketPhotos();
 
             if ($data['subject'] === '') {
@@ -1942,10 +1953,15 @@ class TicketsController extends Controller
             // نفس بوابات الخادم: الحالة تعديل/تعيين، والتعيين/التصعيد تعيين
             'can_update_status' => (function_exists('isSuperAdmin') && isSuperAdmin())
                 || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
-                || $this->isEscalatedManager($ticket),
+                || $this->isEscalatedManager($ticket)
+                || $this->isClosureApprovalManager($ticket),
             'can_assign_ticket' => (function_exists('isSuperAdmin') && isSuperAdmin())
                 || (function_exists('can') && can('tickets.assign'))
-                || $this->isEscalatedManager($ticket),
+                || $this->isEscalatedManager($ticket)
+                || $this->isClosureApprovalManager($ticket),
+            'can_decide_closure' => (int)($ticket->closure_approval_manager_id ?? 0) > 0
+                && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                    || $this->isClosureApprovalManager($ticket)),
             'updates'     => $updates,
             'attachments' => $attachments,
             'users'       => $users,
@@ -2253,7 +2269,8 @@ class TicketsController extends Controller
 
         $canEditOrAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
-            || $this->isEscalatedManager($ticket);
+            || $this->isEscalatedManager($ticket)
+            || $this->isClosureApprovalManager($ticket);
 
         // إذا لم يملك المستخدم صلاحية تعديل التذاكر، نسمح له بإضافة تعليق فقط إذا كان طرفاً في التذكرة دون تغيير الحالة
         // (المقارنة بالصيغة الرسمية، فحالة عربية قديمة ما تنحسب تغييراً)
@@ -2269,7 +2286,8 @@ class TicketsController extends Controller
 
         $canAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && can('tickets.assign'))
-            || $this->isEscalatedManager($ticket);
+            || $this->isEscalatedManager($ticket)
+            || $this->isClosureApprovalManager($ticket);
 
         // حقل المسؤول موجود بالنموذج وفاضي = إلغاء التعيين فعلاً.
         // غياب الحقل أصلاً (طلب قديم) = ما يتغير المسؤول.
@@ -2299,10 +2317,142 @@ class TicketsController extends Controller
                     redirect(url('tickets/show', ['id' => $ticketId]));
                     exit;
                 }
-                }
             }
             $newAssignee = $postedAssignee;
             $changeAssignee = true;
+        }
+
+        // اعتماد إغلاق البلاغات العاجلة من المدير المباشر للمسؤول:
+        // يبقى البلاغ مفتوحاً بانتظار القرار، ولا يُتجاوز بتغيير
+        // الحالة أو إعادة الإسناد والإغلاق في إرسال واحد.
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $isSuper = function_exists('isSuperAdmin') && isSuperAdmin();
+        $wasOpen = !in_array($oldStatus, ['Closed', 'Resolved'], true);
+        $targetClosed = in_array($status, ['Closed', 'Resolved'], true);
+        $pendingClosureManagerId = (int)($ticket->closure_approval_manager_id ?? 0);
+        $assigneeChanged = $changeAssignee && $newAssignee !== $oldAssignee;
+        if ($wasOpen && $pendingClosureManagerId > 0) {
+            $canDecideClosure = $isSuper || $this->isClosureApprovalManager($ticket);
+            if ($targetClosed && $canDecideClosure) {
+                // إغلاق المدير من نموذج الحالة اعتماد صريح بالحالة
+                // المختارة، ويمر بمسار القرار الذري نفسه
+                $this->performClosureDecision($ticket, true, $comment, $status);
+                redirect(url('tickets/show', ['id' => $ticketId]));
+                exit;
+            }
+            if ($targetClosed
+                || (!$assigneeChanged && $status !== $oldStatus && !$canDecideClosure)) {
+                flash('ticket_msg', t('tickets_closure_already_pending'),
+                    'alert alert-warning');
+                redirect(url('tickets/show', ['id' => $ticketId]));
+                exit;
+            }
+            // تغيير المسؤول وحده يلغي طلب الاعتماد في النموذج،
+            // والتعليق دون تغيير حالة/مسؤول يبقيه قائماً
+        } elseif ($wasOpen && $targetClosed
+            && class_exists('Ticket') && Ticket::isUrgentPriority($ticket->priority ?? '')) {
+            $effectiveAssignee = $changeAssignee ? $newAssignee : $oldAssignee;
+            $manager = null;
+            if ($effectiveAssignee !== null && (int)$effectiveAssignee > 0) {
+                try {
+                    $assigneeUser = $this->userModel->getUserById((int)$effectiveAssignee);
+                    $managerId = (int)($assigneeUser->manager_id ?? 0);
+                    if ($managerId > 0 && $managerId !== (int)$effectiveAssignee) {
+                        $candidate = $this->userModel->getUserById($managerId);
+                        if ($candidate && (int)($candidate->is_active ?? 1) === 1
+                            && mb_strtolower(trim((string)($candidate->role ?? ''))) !== 'lecturer') {
+                            $manager = $candidate;
+                        }
+                    }
+                } catch (Throwable $e) {
+                    $manager = null;
+                }
+            }
+            if ($manager !== null && (int)$manager->id !== $me && !$isSuper) {
+                if ($assigneeChanged) {
+                    // طبّق الإسناد أولاً وبقاء البلاغ قيد المعالجة،
+                    // ثم اطلب اعتماد مدير المسؤول الجديد
+                    $reassigned = $this->ticketModel->updateStatusAndAssignee(
+                        $ticketId, 'In Progress', $newAssignee, true);
+                    if (!$reassigned) {
+                        flash('ticket_msg', t('msg_ticket_update_error'),
+                            'alert alert-danger');
+                        redirect(url('tickets/show', ['id' => $ticketId]));
+                        exit;
+                    }
+                    if (method_exists($this->ticketModel, 'addUpdate')) {
+                        $this->ticketModel->addUpdate([
+                            'ticket_id' => $ticketId,
+                            'user_id' => $me,
+                            'old_status' => $oldStatus,
+                            'new_status' => 'In Progress',
+                            'comment' => $comment,
+                            'old_assignee_id' => $oldAssignee,
+                            'new_assignee_id' => $newAssignee,
+                            'is_internal' => ($commentInternal && $comment !== ''
+                                && $this->canSeeInternalComments($ticket)) ? 1 : 0,
+                        ]);
+                    }
+                    $ticket = $this->ticketModel->getTicketById($ticketId) ?: $ticket;
+                    $oldStatus = 'In Progress';
+                    $oldAssignee = $newAssignee;
+                }
+                $result = method_exists($this->ticketModel, 'requestClosureApproval')
+                    ? $this->ticketModel->requestClosureApproval(
+                        $ticketId, (int)$manager->id, $me,
+                        (int)$effectiveAssignee, $status)
+                    : 'unavailable';
+                if ($result === 'created') {
+                    if (method_exists($this->ticketModel, 'addUpdate')) {
+                        $this->ticketModel->addUpdate([
+                            'ticket_id' => $ticketId,
+                            'user_id' => $me,
+                            'old_status' => $oldStatus,
+                            'new_status' => $oldStatus,
+                            'comment' => t('tickets_closure_request_note', [
+                                'manager' => (string)($manager->name ?? $manager->username ?? ''),
+                            ]) . ($comment !== '' ? "\n" . $comment : ''),
+                            'old_assignee_id' => $effectiveAssignee,
+                            'new_assignee_id' => $effectiveAssignee,
+                            'is_internal' => 1,
+                        ]);
+                    }
+                    if (!class_exists('ActionLog') && defined('APPROOT')
+                        && is_file(APPROOT . '/models/ActionLog.php')) {
+                        require_once APPROOT . '/models/ActionLog.php';
+                    }
+                    if (class_exists('ActionLog')) {
+                        ActionLog::record([
+                            'module' => 'tickets',
+                            'action_type' => 'update',
+                            'item_id' => $ticketId,
+                            'item_name' => 'بلاغ #' . $ticketId . ': '
+                                . (string)($ticket->subject ?? ''),
+                            'location_id' => !empty($ticket->asset_location_id)
+                                ? (int)$ticket->asset_location_id : null,
+                            'note' => 'طلب اعتماد إغلاق بلاغ عاجل من المدير المباشر',
+                        ]);
+                    }
+                    if (method_exists($this->ticketModel, 'sendClosureApprovalEmail')) {
+                        $this->ticketModel->sendClosureApprovalEmail(
+                            (int)$manager->id, $ticketId,
+                            t('tickets_closure_alert_title', ['id' => $ticketId]),
+                            t('tickets_closure_alert_message', [
+                                'subject' => (string)($ticket->subject ?? ''),
+                                'assignee' => (string)($ticket->assigned_to_name ?? ''),
+                            ]));
+                    }
+                    flash('ticket_msg', t('tickets_closure_requested'));
+                } elseif ($result === 'already') {
+                    flash('ticket_msg', t('tickets_closure_already_pending'),
+                        'alert alert-warning');
+                } else {
+                    flash('ticket_msg', t('msg_ticket_update_error'),
+                        'alert alert-danger');
+                }
+                redirect(url('tickets/show', ['id' => $ticketId]));
+                exit;
+            }
         }
 
         // الحالة والمسؤول بضربة وحدة، منها تصفير المسؤول عند الإلغاء
@@ -2420,6 +2570,146 @@ class TicketsController extends Controller
             flash('ticket_msg', t('msg_ticket_update_error'), 'alert alert-danger');
         }
 
+        redirect(url('tickets/show', ['id' => $ticketId]));
+        exit;
+    }
+
+    /**
+     * تنفيذ قرار اعتماد الإغلاق بعد التحقق من صلاحية القرار.
+     * الاعتماد يغلق ويطلق التقييم، والرفض يعيد البلاغ للعمل.
+     */
+    private function performClosureDecision($ticket, bool $approve, string $reason, ?string $targetOverride = null): bool
+    {
+        $ticketId = (int)($ticket->id ?? 0);
+        $managerId = (int)($ticket->closure_approval_manager_id ?? 0);
+        $assigneeId = (int)($ticket->assigned_to ?? 0);
+        $requestedBy = (int)($ticket->closure_requested_by ?? 0);
+        $target = in_array($targetOverride, ['Resolved', 'Closed'], true)
+            ? $targetOverride
+            : ($this->normalizeTicketStatus($ticket->closure_target_status ?? '')
+                ?: 'Resolved');
+        $oldStatus = $this->normalizeTicketStatus($ticket->status ?? '')
+            ?: trim((string)($ticket->status ?? 'Open'));
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $actorName = trim((string)($_SESSION['user_name'] ?? ''));
+        if ($actorName === '') {
+            try {
+                $actor = $this->userModel->getUserById($me);
+                $actorName = trim((string)($actor->name ?? $actor->username ?? ''));
+            } catch (Throwable $e) {
+            }
+        }
+        $done = method_exists($this->ticketModel, 'decideClosureApproval')
+            && $this->ticketModel->decideClosureApproval(
+                $ticketId, $managerId, $assigneeId, $approve,
+                $me, $actorName, $reason, $target);
+        if (!$done) {
+            flash('ticket_msg', t('tickets_closure_not_allowed'),
+                'alert alert-danger');
+            return false;
+        }
+        $newStatus = $approve ? $target : 'In Progress';
+        if (method_exists($this->ticketModel, 'addUpdate')) {
+            $this->ticketModel->addUpdate([
+                'ticket_id' => $ticketId,
+                'user_id' => $me,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'comment' => $approve
+                    ? t('tickets_closure_approved_note')
+                        . ($reason !== '' ? "\n" . $reason : '')
+                    : t('tickets_closure_rejected_note', ['reason' => $reason]),
+                'old_assignee_id' => $assigneeId > 0 ? $assigneeId : null,
+                'new_assignee_id' => $assigneeId > 0 ? $assigneeId : null,
+                'is_internal' => 1,
+            ]);
+        }
+        if ($approve) {
+            try {
+                if (defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
+                    require_once APPROOT . '/models/TicketSurvey.php';
+                    (new TicketSurvey())->triggerForClosedTicket($ticketId);
+                }
+            } catch (Throwable $e) {
+                error_log('[Tickets closure rating trigger] ' . $e->getMessage());
+            }
+        }
+        if (!class_exists('ActionLog') && defined('APPROOT')
+            && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+            ActionLog::recordDiff(
+                [
+                    'module' => 'tickets',
+                    'action_type' => 'update',
+                    'item_id' => $ticketId,
+                    'item_name' => 'بلاغ #' . $ticketId . ': '
+                        . (string)($ticket->subject ?? ''),
+                    'location_id' => !empty($ticket->asset_location_id)
+                        ? (int)$ticket->asset_location_id : null,
+                    'note' => $approve
+                        ? 'اعتماد المدير المباشر إغلاق بلاغ عاجل'
+                        : 'رفض المدير المباشر إغلاق بلاغ عاجل وإعادته للعمل',
+                ],
+                ['status' => $oldStatus, 'closure_approval' => 'بانتظار الاعتماد'],
+                ['status' => $newStatus, 'closure_approval' => $approve ? 'معتمد' : 'مرفوض'],
+                ['status' => 'حالة البلاغ', 'closure_approval' => 'اعتماد الإغلاق']
+            );
+        }
+        if (method_exists($this->ticketModel, 'sendClosureApprovalEmail')) {
+            $recipients = array_values(array_unique(array_filter(
+                [$assigneeId, $requestedBy], fn($id) => $id > 0 && $id !== $me)));
+            foreach ($recipients as $recipientId) {
+                $this->ticketModel->sendClosureApprovalEmail(
+                    $recipientId, $ticketId,
+                    t($approve ? 'tickets_closure_approved' : 'tickets_closure_rejected'),
+                    (string)($ticket->subject ?? '')
+                        . ($approve ? '' : "\n" . t('tickets_closure_rejected_note', [
+                            'reason' => $reason,
+                        ])));
+            }
+        }
+        flash('ticket_msg', t($approve
+            ? 'tickets_closure_approved' : 'tickets_closure_rejected'));
+        return true;
+    }
+
+    /** قرار المدير المباشر أو المشرف العام في اعتماد إغلاق بلاغ عاجل. */
+    public function closure_decision()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('tickets/index'));
+            exit;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('tickets/index'));
+        }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        $decision = trim((string)($_POST['decision'] ?? ''));
+        $reason = mb_substr(trim((string)($_POST['closure_reason'] ?? $_POST['reason'] ?? '')), 0, 500);
+        $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
+        if (!$ticket || !$this->canAccessTicket($ticket)
+            || (int)($ticket->closure_approval_manager_id ?? 0) <= 0
+            || !((function_exists('isSuperAdmin') && isSuperAdmin())
+                || $this->isClosureApprovalManager($ticket))) {
+            flash('access_denied', t('tickets_closure_not_allowed'),
+                'alert alert-danger');
+            redirect(url('tickets/index'));
+            exit;
+        }
+        if (!in_array($decision, ['approve', 'reject'], true)) {
+            flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        if ($decision === 'reject' && $reason === '') {
+            flash('ticket_msg', t('tickets_closure_reason_required'),
+                'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        $this->performClosureDecision($ticket, $decision === 'approve', $reason);
         redirect(url('tickets/show', ['id' => $ticketId]));
         exit;
     }

@@ -90,6 +90,7 @@ class NotificationCenter
 
         if (!$forDigest && $this->canSeeAlerts('tickets.view', $forDigest)) {
             $alerts = array_merge($alerts, $this->checkManagerEscalations());
+            $alerts = array_merge($alerts, $this->checkClosureApprovals());
         }
 
         if (($this->settings['notify_followup'] ?? '1') === '1'
@@ -472,6 +473,52 @@ class NotificationCenter
         return $out;
     }
 
+    /** بلاغات عاجلة بانتظار اعتماد إغلاقي كمدير مباشر. */
+    private function checkClosureApprovals(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) return $out;
+        try {
+            $this->db->query("SHOW COLUMNS FROM `tickets` LIKE 'closure_approval_manager_id'");
+            if (!$this->db->single()) return $out;
+            if (!class_exists('Ticket') && defined('APPROOT')
+                && is_file(APPROOT . '/models/Ticket.php')) {
+                require_once APPROOT . '/models/Ticket.php';
+            }
+            $openSql = class_exists('Ticket')
+                ? Ticket::openStatusSql()
+                : "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved')";
+            $this->db->query("SELECT t.id, t.subject, au.name AS assignee_name
+                              FROM tickets t
+                              LEFT JOIN users au ON au.id = t.assigned_to
+                              WHERE t.closure_approval_manager_id = :uid AND {$openSql}
+                              ORDER BY t.closure_requested_at DESC
+                              LIMIT 25");
+            $this->db->bind(':uid', $uid);
+            foreach (($this->db->resultSet() ?: []) as $t) {
+                $out[] = [
+                    'key' => 'ticket_closure_approval_' . $t->id,
+                    'category' => function_exists('t') ? t('tickets_closure_category') : 'اعتماد إغلاق البلاغات',
+                    'level' => 'warning',
+                    'icon' => 'bi-patch-check-fill',
+                    'title' => function_exists('t')
+                        ? t('tickets_closure_alert_title', ['id' => (int)$t->id])
+                        : 'بلاغ عاجل بانتظار اعتماد الإغلاق: #' . (int)$t->id,
+                    'message' => function_exists('t')
+                        ? t('tickets_closure_alert_message', [
+                            'subject' => (string)($t->subject ?? ''),
+                            'assignee' => (string)($t->assignee_name ?? ''),
+                        ])
+                        : (string)($t->subject ?? ''),
+                    'url' => url('tickets/show', ['id' => '']) . (int)$t->id,
+                ];
+            }
+        } catch (Throwable $e) {
+        }
+        return $out;
+    }
+
     /**
      * 3) بلاغات مفتوحة ما تحدثت من أيام (تنبيه متابعة المسؤول).
      * تنبيهات محسوبة من الحالة مثل SLA: ما تنشأ صفوف جديدة كل تحميل،
@@ -668,7 +715,7 @@ class NotificationCenter
                 $out[] = [
                     'key'      => 'booking_' . $kind . '_' . (int)($b->alert_id ?? 0),
                     'category' => function_exists('t')
-                        ? t(in_array($kind, ['approval_requested', 'approved', 'rejected'], true)
+                        ? t(in_array($kind, ['approval_requested', 'approved', 'rejected', 'direct_approved'], true)
                             ? 'alert_cat_booking_approval'
                             : ($kind === 'waitlist_available'
                                 ? 'bookings_waitlist_category'
@@ -693,12 +740,13 @@ class NotificationCenter
                                 'waitlist_available' => 'bookings_waitlist_alert_title',
                                 'approval_requested' => 'alert_booking_approval_requested_title',
                                 'approved' => 'alert_booking_approved_title',
+                                'direct_approved' => 'alert_booking_direct_approved_title',
                                 'rejected' => 'alert_booking_rejected_title',
                                 default => 'bookings_moved_alert_title',
                             }, ['place' => $place])
                         : $place,
                     'message'  => function_exists('t')
-                        ? (in_array($kind, ['approval_requested', 'approved', 'rejected'], true)
+                        ? (in_array($kind, ['approval_requested', 'approved', 'rejected', 'direct_approved'], true)
                             ? t('alert_booking_' . $kind . '_msg', [
                                 'title' => (string)($b->title ?? ''),
                                 'place' => $place,

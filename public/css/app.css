@@ -6009,3 +6009,16 @@ html[data-theme="dark"] .weekly-report-card,html[data-theme="dark"] .weekly-repo
 .device-scan-line{position:absolute;inset-inline:8%;top:50%;height:2px;background:#22c55e;box-shadow:0 0 14px #22c55e;animation:deviceScanLine 1.8s ease-in-out infinite alternate}
 @keyframes deviceScanLine{from{transform:translateY(-90px)}to{transform:translateY(90px)}}
 @media(max-width:575.98px){.device-scan-frame,.device-scan-frame video{min-height:280px}.device-scan-page .btn{min-height:44px}}
+
+/* لوحة فريقي واعتماد إغلاق البلاغات العاجلة */
+.team-board .team-table{min-width:760px}
+.team-board .team-table th{white-space:nowrap}
+.team-board .team-ticket-row{align-items:flex-start}
+.ticket-closure-approval{border:1px solid rgba(245,158,11,.45);border-radius:14px;padding:14px;background:rgba(245,158,11,.08)}
+html[data-theme="dark"] .ticket-closure-approval,
+body.theme-dark .ticket-closure-approval{background:rgba(245,158,11,.12)}
+@media(max-width:767.98px){
+  .team-board .team-table{min-width:680px}
+  .team-board .kpi-stat .card-body{padding:14px}
+  .ticket-closure-approval .btn{min-height:44px}
+}

@@ -720,6 +720,58 @@ class TicketSurvey
         }
     }
 
+    /**
+     * تقييمات مجموعة فنيين محددة (فريق المدير المباشر) مع عزل
+     * القسم نفسه في تقارير التقييم، فلا تتسرب تقييمات قسم آخر.
+     * يرجع [technician_id => stats].
+     */
+    public function statsForTechnicians(array $technicianIds): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $technicianIds), fn($v) => $v > 0)));
+        $out = [];
+        foreach ($ids as $id) {
+            $out[$id] = ['count' => 0, 'avg' => 0.0, 'satisfaction' => 0, 'low' => 0];
+        }
+        if ($ids === []) return $out;
+        try {
+            $binds = [];
+            $scope = $this->departmentScopeSql($binds, 'dept_survey_team');
+            $holders = [];
+            foreach ($ids as $i => $id) {
+                $key = ':tech' . $i;
+                $holders[] = $key;
+                $binds[$key] = $id;
+            }
+            $this->db->query("SELECT COALESCE(s.technician_id, t.assigned_to) AS technician_id,
+                                     COUNT(*) AS cnt, AVG(s.rating) AS avg_rating,
+                                     SUM(CASE WHEN s.rating >= 4 THEN 1 ELSE 0 END) AS satisfied,
+                                     SUM(CASE WHEN s.rating <= 2 THEN 1 ELSE 0 END) AS low_count
+                              FROM ticket_surveys s
+                              JOIN tickets t ON t.id = s.ticket_id
+                              WHERE s.status = 'submitted' AND s.rating IS NOT NULL
+                                AND COALESCE(s.technician_id, t.assigned_to) IN ("
+                                . implode(',', $holders) . ") {$scope}
+                              GROUP BY COALESCE(s.technician_id, t.assigned_to)");
+            foreach ($binds as $key => $value) $this->db->bind($key, $value);
+            foreach (($this->db->resultSet() ?: []) as $row) {
+                $id = (int)($row->technician_id ?? 0);
+                if (!isset($out[$id])) continue;
+                $count = (int)($row->cnt ?? 0);
+                $out[$id] = [
+                    'count' => $count,
+                    'avg' => $count ? round((float)$row->avg_rating, 1) : 0.0,
+                    'satisfaction' => $count
+                        ? (int)round((int)$row->satisfied / $count * 100) : 0,
+                    'low' => (int)($row->low_count ?? 0),
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[TicketSurvey::statsForTechnicians] ' . $e->getMessage());
+        }
+        return $out;
+    }
+
     /** تطبيع رقم جوال للمقارنة: آخر 9 أرقام (05.. و9665.. و+9665.. واحد). */
     private static function phoneKey(string $raw): string
     {
