@@ -107,7 +107,7 @@ if (!function_exists('defaultTicketDepartments')) {
             ['code' => 'IT',          'ar' => 'الدعم الميداني (IT)', 'en' => 'Field Support (IT)'],
             ['code' => 'network',     'ar' => 'الشبكات',             'en' => 'Network'],
             ['code' => 'security',    'ar' => 'الأمن السيبراني',      'en' => 'Cybersecurity'],
-            ['code' => 'electricity', 'ar' => 'الكهرباء',            'en' => 'Electricity'],
+            ['code' => 'electricity', 'ar' => 'الصيانة',            'en' => 'Maintenance'],
         ];
     }
 }
@@ -158,20 +158,23 @@ if (!function_exists('ticketDepartments')) {
 if (!function_exists('renamedTicketDepartmentLabel')) {
     /**
      * إعادة تسمية للعرض بس: «قسم القاعات» صارت «فريق القاعات» و«قسم
-     * المعامل» صارت «فريق المعامل». الكود والقيمة المخزنة (team)
-     * والعزل ما يتغيرون، والإعداد المخصص ما يُعاد كتابته: التبديل
-     * يصير بس لو الاسم العربي هو الافتراضي القديم حرفياً، فأي اسم
-     * مخصص ثاني يبقى مثل ما كتبه المستخدم.
+     * المعامل» صارت «فريق المعامل» و«الكهرباء» صارت «الصيانة».
+     * الكود (electricity) والقيمة المخزنة (team) والعزل ما يتغيرون،
+     * والإعداد المخصص ما يُعاد كتابته: التبديل يصير بس لو الاسم هو
+     * الافتراضي القديم حرفياً، فأي اسم مخصص ثاني يبقى مثل ما كتبه
+     * المستخدم.
      */
     function renamedTicketDepartmentLabel(string $code, string $label, string $lang = 'ar'): string
     {
-        if ($lang === 'en') {
-            return $label;
-        }
-        $renames = [
-            'classrooms' => ['قسم القاعات', 'فريق القاعات'],
-            'labs'       => ['قسم المعامل', 'فريق المعامل'],
-        ];
+        $renames = $lang === 'en'
+            ? [
+                'electricity' => ['Electricity', 'Maintenance'],
+            ]
+            : [
+                'classrooms'  => ['قسم القاعات', 'فريق القاعات'],
+                'labs'        => ['قسم المعامل', 'فريق المعامل'],
+                'electricity' => ['الكهرباء', 'الصيانة'],
+            ];
         $rename = $renames[mb_strtolower(trim($code))] ?? null;
         if ($rename !== null && trim($label) === $rename[0]) {
             return $rename[1];
@@ -202,6 +205,9 @@ if (!function_exists('ticketDepartmentLabel')) {
             'قسم القاعات' => 'tickets_team_classrooms',
             'قسم المعامل' => 'tickets_team_labs',
             'قسم المستودعات والمكاتب' => 'tickets_team_warehouses_offices',
+            'الكهرباء' => 'tickets_team_electricity',
+            'قسم الكهرباء' => 'tickets_team_electricity',
+            'الكهرباء والصيانة' => 'tickets_team_electricity',
         ];
         if (isset($arabicLegacy[$code]) && function_exists('t')) {
             return t($arabicLegacy[$code]);
