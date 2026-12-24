@@ -66,7 +66,8 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
 ?>
 
 <div class="page-wrap booking-print">
-  <div class="page-head">
+  <?php officialPrintHeader(t('bookings_print_title'), 'UJ-BKG-' . date('Ymd'), [t('bookings_print_range', ['from' => (string)($data['from'] ?? ''), 'to' => (string)($data['to'] ?? '')]), t('bookings_print_count', ['count' => (int)($data['count'] ?? 0)])]); ?>
+  <div class="page-head no-print">
     <div>
       <h1 class="page-title">
         <i class="bi bi-calendar-week text-primary no-print"></i>
@@ -135,6 +136,7 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
   <?php endif; ?>
 </div>
 
+<?php officialPrintFooter(); ?>
 <script>
 window.addEventListener('load', function () { window.print(); });
 </script>

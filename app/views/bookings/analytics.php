@@ -49,7 +49,8 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
 ?>
 
 <div class="page-wrap booking-analytics<?= $printMode ? ' booking-analytics--print' : '' ?>">
-  <div class="page-head">
+  <?php officialPrintHeader(t('bookings_analytics_title'), 'UJ-USE-' . date('Ymd'), [t('bookings_analytics_period_value', ['from' => (string)($filters['date_from'] ?? ''), 'to' => (string)($filters['date_to'] ?? ''), 'days' => (int)($analytics['days'] ?? 0)])], $printMode); ?>
+  <div class="page-head no-print">
     <div>
       <h1 class="page-title">
         <i class="bi bi-bar-chart-line text-primary"></i> <?= t('bookings_analytics_title') ?>
@@ -424,4 +425,5 @@ $topPlaces = array_slice($analytics['places'] ?? [], 0, 20);
   <?php endif; ?>
 })();
 </script>
+<?php officialPrintFooter($printMode); ?>
 <?php require APPROOT . '/views/layouts/footer.php'; ?>

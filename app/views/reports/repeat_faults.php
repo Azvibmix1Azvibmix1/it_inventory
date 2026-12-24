@@ -19,12 +19,14 @@ $typeLabels = [
   <?php if (function_exists('can') && can('ratings.view')): ?><li class="nav-item"><a class="nav-link" href="<?= url('surveys/index') ?>"><i class="bi bi-star-half ms-1"></i><?= t('surveys_title') ?></a></li><?php endif; ?>
 </ul>
 
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+<?php officialPrintHeader(t('repeat_fault_title'), 'UJ-RPT-' . date('Ymd'), [t('repeat_fault_subtitle', ['count' => $threshold, 'days' => $windowDays]), t('repeat_fault_groups_count', ['count' => count($groups)])]); ?>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 no-print">
   <div>
     <h3 class="fw-bold mb-1"><i class="bi bi-arrow-repeat text-warning ms-2"></i><?= t('repeat_fault_title') ?></h3>
     <p class="text-muted small mb-0"><?= t('repeat_fault_subtitle', ['count' => $threshold, 'days' => $windowDays]) ?></p>
   </div>
-  <span class="badgex warn"><i class="bi bi-exclamation-triangle"></i><?= t('repeat_fault_groups_count', ['count' => count($groups)]) ?></span>
+  <span class="d-flex gap-2 align-items-center"><span class="badgex warn"><i class="bi bi-exclamation-triangle"></i><?= t('repeat_fault_groups_count', ['count' => count($groups)]) ?></span>
+  <button type="button" class="btn btn-outline-primary btn-sm" onclick="window.print()"><i class="bi bi-printer ms-1"></i><?= t('official_print') ?></button></span>
 </div>
 
 <?php if ($groups === []): ?>
@@ -67,4 +69,5 @@ $typeLabels = [
   </div>
 <?php endif; ?>
 
+<?php officialPrintFooter(); ?>
 <?php require APPROOT . '/views/layouts/footer.php'; ?>

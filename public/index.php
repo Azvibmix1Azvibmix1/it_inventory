@@ -127,6 +127,7 @@ $helpers = [
   APPROOT . '/helpers/feature_flags_helper.php',
   APPROOT . '/helpers/guided_tour_helper.php',
   APPROOT . '/helpers/help_helper.php',
+  APPROOT . '/helpers/print_template_helper.php',
 ];
 
 foreach ($helpers as $h) {

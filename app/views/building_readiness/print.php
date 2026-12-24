@@ -18,7 +18,8 @@ $backParams = array_filter([
 ]);
 ?>
 <div class="page-wrap building-readiness-page building-readiness-print">
-  <div class="page-head">
+  <?php officialPrintHeader(t('building_readiness_title'), 'UJ-RDY-' . date('Ymd'), [t('building_readiness_print_subtitle', ['date' => date('Y-m-d'), 'percent' => (int)($totals['readiness'] ?? 0), 'count' => (int)($totals['buildings'] ?? 0)]), $filterSummary]); ?>
+  <div class="page-head no-print">
     <div>
       <h1 class="page-title"><i class="bi bi-buildings text-primary ms-2"></i><?= t('building_readiness_title') ?></h1>
       <div class="page-sub"><?= t('building_readiness_print_subtitle', ['date' => date('Y-m-d'), 'percent' => (int)($totals['readiness'] ?? 0), 'count' => (int)($totals['buildings'] ?? 0)]) ?></div>
@@ -69,5 +70,6 @@ $backParams = array_filter([
   </section>
   <?php endforeach; ?>
   <p class="small text-muted"><?= t('building_readiness_method') ?></p>
+  <?php officialPrintFooter(); ?>
 </div>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

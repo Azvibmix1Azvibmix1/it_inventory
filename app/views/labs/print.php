@@ -51,7 +51,8 @@ if (strpos($labsPrintCount, 'labs_print_count') === 0) {
 </head>
 <body>
 
-  <div class="topbar">
+  <?php officialPrintHeader($labsPrintTitle, 'UJ-LAB-' . date('Ymd'), [$labsPrintCount], true); ?>
+  <div class="topbar no-print">
     <div>
       <h2><?= h(t('labs_title')) ?></h2>
       <div class="muted"><?= h($labsPrintCount) ?> · <?= h(t('labs_kpi_devices')) ?>: <?= (int)($totals['devices'] ?? 0) ?> · <?= h(t('labs_kpi_monitors')) ?>: <?= (int)($totals['monitors'] ?? 0) ?></div>
@@ -93,5 +94,6 @@ if (strpos($labsPrintCount, 'labs_print_count') === 0) {
     <?php endforeach; ?>
   <?php endif; ?>
 
+  <?php officialPrintFooter(true); ?>
 </body>
 </html>

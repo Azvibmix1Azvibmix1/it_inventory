@@ -29,7 +29,8 @@ $cards = [
 </ul>
 
 <main class="weekly-report<?= $printMode ? ' is-print' : '' ?>">
-  <header class="weekly-report-head">
+  <?php officialPrintHeader(t('weekly_report_title'), 'UJ-WKL-' . str_replace('-', '', (string)$data['week_start']), [t('weekly_report_period') . ': ' . $data['week_start'] . ' – ' . $data['week_end'], t('weekly_report_generated', ['date' => $data['generated_at'], 'user' => $data['generated_by']]), t('weekly_report_as_of_now')], $printMode); ?>
+  <header class="weekly-report-head no-print">
     <div>
       <h2><i class="bi bi-calendar-week"></i> <?= t('weekly_report_title') ?></h2>
       <p><?= t('weekly_report_subtitle') ?></p>
@@ -142,6 +143,7 @@ $cards = [
   </section>
 
   <p class="weekly-report-method"><?= t('weekly_report_method') ?></p>
+  <?php officialPrintFooter($printMode); ?>
 </main>
 <?php if ($printMode): ?><script>window.addEventListener('load',function(){setTimeout(function(){window.print();},250);});</script><?php endif; ?>
 <?php require APPROOT . '/views/layouts/footer.php'; ?>
