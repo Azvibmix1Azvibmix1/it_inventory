@@ -198,7 +198,7 @@ class BuildingReadinessController extends Controller
 
         $campuses = array_values(array_unique(array_map(
             fn($place) => (string)$place['campus'], $places)));
-        sort($campuses, SORT_NATURAL | SORT_FLAG_CASE);
+        usort($campuses, fn($a, $b) => Location::compareCampusNames((string)$a, (string)$b));
         $campusKey = fn($name) => class_exists('Location')
             ? (Location::normalizeMergeName((string)$name) ?: (string)$name) : (string)$name;
         if ($campusFilter !== ''
@@ -308,9 +308,14 @@ class BuildingReadinessController extends Controller
         foreach ($byCampus as $campus => $campusBlock) {
             $buildings = [];
             foreach ($campusBlock['buildings'] as $building) {
+                // الأماكن بترتيب طبيعي ثابت: المعامل ثم القاعات،
+                // وداخل كل نوع برقم المكان واسمه (2 قبل 10).
                 usort($building['places'], function ($a, $b) {
-                    return [(int)$a['readiness'], (string)$a['type'], (string)$a['name']]
-                        <=> [(int)$b['readiness'], (string)$b['type'], (string)$b['name']];
+                    $typeOrder = ['lab' => 0, 'classroom' => 1];
+                    $cmp = ($typeOrder[$a['type']] ?? 2) <=> ($typeOrder[$b['type']] ?? 2);
+                    if ($cmp !== 0) return $cmp;
+                    $cmp = Location::compareNaturalNames((string)$a['name'], (string)$b['name']);
+                    return $cmp !== 0 ? $cmp : ((int)$a['id'] <=> (int)$b['id']);
                 });
                 $sum = array_sum(array_map(fn($p) => (int)$p['readiness'], $building['places']));
                 $building['readiness'] = $building['places'] !== []
@@ -335,10 +340,8 @@ class BuildingReadinessController extends Controller
                 unset($byCampus[$campus]);
                 continue;
             }
-            usort($buildings, function ($a, $b) {
-                return [(int)$a['readiness'], (string)$a['name']]
-                    <=> [(int)$b['readiness'], (string)$b['name']];
-            });
+            usort($buildings, fn($a, $b) => Location::compareBuildingNames(
+                (string)$a['name'], (string)$b['name']));
             $byCampus[$campus]['buildings'] = $buildings;
             $campusPlaces = array_merge(...array_map(fn($b) => $b['places'], $buildings));
             $byCampus[$campus]['places'] = count($campusPlaces);
@@ -348,7 +351,7 @@ class BuildingReadinessController extends Controller
             $byCampus[$campus]['status'] = $this->statusFor($byCampus[$campus]['readiness']);
             $totals['campuses']++;
         }
-        uasort($byCampus, fn($a, $b) => strnatcasecmp((string)$a['name'], (string)$b['name']));
+        uasort($byCampus, fn($a, $b) => Location::compareCampusNames((string)$a['name'], (string)$b['name']));
         $totals['open_tickets'] = count($allTicketIds);
         $visiblePlaces = [];
         foreach ($byCampus as $campusBlock) {

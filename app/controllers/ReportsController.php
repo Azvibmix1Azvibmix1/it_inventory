@@ -666,8 +666,13 @@ class ReportsController extends Controller
             $totalSum += (float)($row['sum'] ?? 0); // المجموع الخام قبل تقريب كل مبنى
             unset($rows[count($rows) - 1]['sum']);
         }
-        usort($rows, fn($a, $b) => [$a['readiness'], $a['campus'], $a['building']]
-            <=> [$b['readiness'], $b['campus'], $b['building']]);
+        // نفس ترتيب خريطة الجاهزية: المقر الرئيسي أولاً ثم المقرات
+        // أبجدياً، والمباني طبيعياً و«دون مبنى» أخيراً.
+        usort($rows, function ($a, $b) {
+            $cmp = Location::compareCampusNames((string)$a['campus'], (string)$b['campus']);
+            return $cmp !== 0 ? $cmp : Location::compareBuildingNames(
+                (string)$a['building'], (string)$b['building']);
+        });
         return ['buildings' => $rows, 'places' => $totalPlaces,
             'readiness' => $totalPlaces ? (int)round($totalSum / $totalPlaces) : null];
     }
