@@ -6,6 +6,7 @@
   $bookings  = $data['bookings'] ?? [];
   $tours     = $data['tours'] ?? [];
   $actions   = $data['actions'] ?? [];
+  $myAvailability = $data['my_availability'] ?? [];
   $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
   $total = count($assigned) + count($followups) + count($bookings) + count($tours);
   $cap = 10;
@@ -35,6 +36,31 @@
       </a>
     <?php endforeach; ?>
   </div>
+  <?php endif; ?>
+
+  <?php if ($myAvailability !== []): ?>
+    <?php foreach ($myAvailability as $entry): ?>
+      <?php $isToday = (string)$entry->start_date <= date('Y-m-d') && (string)$entry->end_date >= date('Y-m-d'); ?>
+      <div class="alert <?= (string)$entry->type === 'leave' ? 'alert-warning' : 'alert-success' ?> d-flex flex-wrap align-items-center gap-2">
+        <i class="bi <?= (string)$entry->type === 'leave' ? 'bi-calendar-x' : 'bi-calendar-check' ?>"></i>
+        <span>
+          <?php if ($isToday): ?>
+            <?= t((string)$entry->type === 'leave' ? 'availability_my_today_leave' : 'availability_my_today_shift',
+              ['date' => (string)$entry->end_date]) ?>
+          <?php else: ?>
+            <?= t('availability_my_upcoming', [
+              'type' => t((string)$entry->type === 'leave' ? 'availability_leave' : 'availability_shift'),
+              'start' => (string)$entry->start_date,
+              'end' => (string)$entry->end_date,
+            ]) ?>
+          <?php endif; ?>
+          <?php if (trim((string)($entry->note ?? '')) !== ''): ?> · <?= $h($entry->note) ?><?php endif; ?>
+        </span>
+        <a class="btn btn-sm btn-outline-primary rounded-pill px-3 ms-auto no-print" href="<?= url('availability/index') ?>">
+          <?= t('availability_dashboard_open') ?>
+        </a>
+      </div>
+    <?php endforeach; ?>
   <?php endif; ?>
 
   <?php if ($total === 0): ?>

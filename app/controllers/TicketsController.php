@@ -133,10 +133,90 @@ class TicketsController extends Controller
                 $users = array_values(array_filter($users, fn($u) =>
                     !in_array(mb_strtolower(trim((string)($u->role ?? ''))), $otherRoles, true)));
             }
-            return $users;
+            $sections = $ticket && function_exists('departmentTicketSections')
+                ? departmentTicketSections($ticket) : [];
+            return $this->decorateAssigneeAvailability($users, $sections);
         }
 
         return [];
+    }
+
+
+    private function availabilityModel(): ?EmployeeAvailability
+    {
+        try {
+            if (!class_exists('EmployeeAvailability') && defined('APPROOT')
+                && is_file(APPROOT . '/models/EmployeeAvailability.php')) {
+                require_once APPROOT . '/models/EmployeeAvailability.php';
+            }
+            return class_exists('EmployeeAvailability') ? new EmployeeAvailability() : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** تزيين منتقي الإسناد بتوفر اليوم وبديل مقترح لمن هو في إجازة. */
+    private function decorateAssigneeAvailability(array $users, array $sections = []): array
+    {
+        $model = $this->availabilityModel();
+        if (!$model || $users === []) return $users;
+        try {
+            $today = $model->todayForUsers(array_map(fn($u) => (int)($u->id ?? 0), $users));
+        } catch (Throwable $e) {
+            return $users;
+        }
+        foreach ($users as $user) {
+            $id = (int)($user->id ?? 0);
+            $user->availability_today = $today[$id] ?? null;
+            $user->availability_suggestion = null;
+            if ($user->availability_today
+                && (string)$user->availability_today->type === 'leave') {
+                $candidates = $sections === [] ? $users : array_values(array_filter(
+                    $users,
+                    fn($candidate) => $this->assigneeCanAccessSections((int)($candidate->id ?? 0), $sections)
+                ));
+                try {
+                    $user->availability_suggestion = $model->suggestAlternative($user, $candidates, $today);
+                } catch (Throwable $e) {
+                    $user->availability_suggestion = null;
+                }
+            }
+        }
+        return $users;
+    }
+
+    /** رسالة حظر إسناد جديد لموظف في إجازة اليوم، مع البديل المقترح. */
+    private function assigneeLeaveBlockMessage(int $userId, array $sections = []): string
+    {
+        if ($userId <= 0) return '';
+        $model = $this->availabilityModel();
+        if (!$model) return '';
+        try {
+            $leave = $model->onLeaveToday($userId);
+            if (!$leave) return '';
+            $users = $this->decorateAssigneeAvailability($this->getUsersForForm(), $sections);
+            $assignee = null;
+            foreach ($users as $user) {
+                if ((int)($user->id ?? 0) === $userId) { $assignee = $user; break; }
+            }
+            $name = trim((string)($assignee->name ?? $leave->user_name ?? ''));
+            $message = t('availability_assignee_on_leave', [
+                'name' => $name !== '' ? $name : ('#' . $userId),
+                'date' => (string)$leave->end_date,
+            ]);
+            $suggestion = $assignee->availability_suggestion ?? null;
+            if ($suggestion) {
+                $message .= ' ' . t('availability_suggested_alternative', [
+                    'name' => (string)($suggestion->name ?? ''),
+                    'count' => (int)($suggestion->open_ticket_load ?? 0),
+                ]);
+            } else {
+                $message .= ' ' . t('availability_no_alternative');
+            }
+            return $message;
+        } catch (Throwable $e) {
+            return '';
+        }
     }
 
     private function canAccessTicket($ticket): bool
@@ -1676,6 +1756,13 @@ class TicketsController extends Controller
                     && !$this->assigneeCanAccessSections((int)$data['requested_for_user_id'], $ticketSections))) {
                 $data['place_err'] = t('msg_ticket_department_isolation');
             }
+            if ($data['place_err'] === '' && !empty($data['assigned_to'])) {
+                $leaveBlock = $this->assigneeLeaveBlockMessage(
+                    (int)$data['assigned_to'], $ticketSections);
+                if ($leaveBlock !== '') {
+                    $data['place_err'] = $leaveBlock;
+                }
+            }
             $data['photo_err'] = $this->validateTicketPhotos();
 
             if ($data['subject'] === '') {
@@ -2296,6 +2383,14 @@ class TicketsController extends Controller
                     flash('access_denied', t('msg_ticket_department_isolation'), 'alert alert-danger');
                     redirect(url('tickets/show', ['id' => $ticketId]));
                     exit;
+                }
+                if ($postedAssignee !== $oldAssignee) {
+                    $leaveBlock = $this->assigneeLeaveBlockMessage($postedAssignee, $ticketSections);
+                    if ($leaveBlock !== '') {
+                        flash('ticket_msg', $leaveBlock, 'alert alert-danger');
+                        redirect(url('tickets/show', ['id' => $ticketId]));
+                        exit;
+                    }
                 }
             }
             $newAssignee = $postedAssignee;

@@ -479,6 +479,10 @@ $routes = [
   'dashboard/announce' => [DashboardController::class, 'add_announcement'],
   'dashboard/my-day'   => [DashboardController::class, 'myDay'],
 
+  // توفر الفريق: الإجازات والمناوبات
+  'availability'       => [AvailabilityController::class, 'index'],
+  'availability/index' => [AvailabilityController::class, 'index'],
+
   // خريطة جاهزية المباني
   'building-readiness'        => [BuildingReadinessController::class, 'index'],
   'building-readiness/index'  => [BuildingReadinessController::class, 'index'],
