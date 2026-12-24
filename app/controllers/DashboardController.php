@@ -265,7 +265,7 @@ class DashboardController extends Controller
         }
       }
       $priority = mb_strtolower(trim((string)($ticket->priority ?? '')));
-      if (in_array($priority, ['critical', 'high', 'حرجة', 'عاجلة', 'عالية'], true)) {
+      if (in_array($priority, ['critical', 'high', 'حرجة', 'عاجلة', 'عالية', 'عالية جداً', 'عالية جدا', 'very high'], true)) {
         $stats['high_open']++;
       }
       $source = mb_strtolower(trim((string)($ticket->source ?? '')));
@@ -1192,7 +1192,7 @@ class DashboardController extends Controller
   {
     $priority = mb_strtolower(trim((string)($ticket->priority ?? '')));
     return match (true) {
-      in_array($priority, ['critical', 'حرجة'], true) => 0,
+      in_array($priority, ['critical', 'حرجة', 'عالية جداً', 'عالية جدا', 'very high'], true) => 0,
       in_array($priority, ['high', 'عاجلة', 'عالية'], true) => 1,
       in_array($priority, ['medium', 'normal', 'متوسطة'], true) => 2,
       in_array($priority, ['low', 'منخفضة'], true) => 3,

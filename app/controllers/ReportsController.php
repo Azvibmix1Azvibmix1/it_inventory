@@ -238,7 +238,7 @@ class ReportsController extends Controller
 
             if (in_array($pr, ['high', 'عالية', 'عالي'], true)) {
                 $counts['high']++;
-            } elseif (in_array($pr, ['urgent', 'critical', 'عاجلة', 'حرجة'], true)) {
+            } elseif (in_array($pr, ['urgent', 'critical', 'عاجلة', 'حرجة', 'عالية جداً', 'عالية جدا', 'very high'], true)) {
                 $counts['urgent']++;
                 $counts['critical']++;
             } elseif (in_array($pr, ['medium', 'normal', 'متوسطة', 'متوسط', 'عادية'], true)) {

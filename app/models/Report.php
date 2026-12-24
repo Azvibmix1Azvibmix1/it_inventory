@@ -76,7 +76,7 @@ class Report
             'normal'   => ['medium', 'normal', 'متوسطة', 'متوسط', 'عادية', 'عادي'],
             'high'     => ['high', 'عالية', 'عالي'],
             'urgent'   => ['urgent', 'عاجلة', 'عاجل'],
-            'critical' => ['critical', 'حرجة', 'حرج'],
+            'critical' => ['critical', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'],
             'منخفضة'   => ['low', 'منخفضة', 'منخفض'],
             'منخفض'    => ['low', 'منخفضة', 'منخفض'],
             'متوسطة'   => ['medium', 'normal', 'متوسطة', 'متوسط', 'عادية', 'عادي'],
@@ -86,8 +86,11 @@ class Report
             'عالي'     => ['high', 'عالية', 'عالي'],
             'عاجلة'    => ['urgent', 'عاجلة', 'عاجل'],
             'عاجل'     => ['urgent', 'عاجلة', 'عاجل'],
-            'حرجة'     => ['critical', 'حرجة', 'حرج'],
-            'حرج'      => ['critical', 'حرجة', 'حرج'],
+            'حرجة'     => ['critical', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'],
+            'حرج'      => ['critical', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'],
+            'عالية جداً' => ['critical', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'],
+            'عالية جدا'  => ['critical', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'],
+            'very high'  => ['critical', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'],
         ];
         return $groups[$key] ?? null;
     }
@@ -99,7 +102,7 @@ class Report
         if (in_array($key, ['low', 'منخفضة', 'منخفض'], true)) return 'low';
         if (in_array($key, ['medium', 'normal', 'متوسطة', 'متوسط', 'عادية', 'عادي'], true)) return 'medium';
         if (in_array($key, ['high', 'عالية', 'عالي'], true)) return 'high';
-        if (in_array($key, ['urgent', 'critical', 'عاجلة', 'عاجل', 'حرجة', 'حرج'], true)) return 'urgent';
+        if (in_array($key, ['urgent', 'critical', 'عاجلة', 'عاجل', 'حرجة', 'حرج', 'عالية جداً', 'عالية جدا', 'very high'], true)) return 'urgent';
         return '';
     }
 
@@ -604,7 +607,7 @@ class Report
             'normal' => 'عادية',
             'high'   => 'عالية',
             'urgent' => 'عاجلة',
-            'critical' => 'حرجة',
+            'critical' => 'عالية جداً', 'حرجة' => 'عالية جداً', 'حرج' => 'عالية جداً', 'عالية جدا' => 'عالية جداً', 'very high' => 'عالية جداً',
         ];
         $key = mb_strtolower(trim($p));
         return $map[$key] ?? ($p !== '' ? $p : 'عادية');

@@ -1393,7 +1393,7 @@ class Ticket
         $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'urg';
         $open = $this->urgentOpenSql();
         if ($kind === 'critical') {
-            return "({$open} AND LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة'))";
+            return "({$open} AND LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high'))";
         }
         if ($kind === 'unassigned') {
             return "({$open} AND (t.assigned_to IS NULL OR t.assigned_to = 0))";
@@ -1410,7 +1410,7 @@ class Ticket
         $binds[':' . $prefix . '_sla_default'] = $hours('', 72);
         $prio = "LOWER(COALESCE(t.priority, ''))";
         $groups = [
-            ["'critical', 'urgent', 'حرجة', 'عاجلة'", 'critical'],
+            ["'critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high'", 'critical'],
             ["'high', 'عالية'", 'high'],
             ["'medium', 'normal', 'متوسطة'", 'medium'],
             ["'low', 'منخفضة', 'منخفض'", 'low'],
@@ -1432,7 +1432,7 @@ class Ticket
      * نفس استعلام القائمة المفلترة (countSearchAll: نطاق المواقع/
      * الشخصي + عزل القسم + كل فلاتر الواجهة الحالية)، وبنفس تعديلات
      * رابط الشريحة (تفعيل urgent، إلغاء followup والحالة، وإلغاء
-     * الأولوية لشريحة الحرجة والمسؤول لشريحة بدون مسؤول). كذا الرقم
+     * الأولوية لشريحة العالية جداً والمسؤول لشريحة بدون مسؤول). كذا الرقم
      * يطابق نتيجة الضغط ولو فيه بحث/قسم/مكان/مسؤول مفلتر.
      */
     public function urgentCounts(array $filters = []): array
@@ -1483,7 +1483,7 @@ class Ticket
                 ? max(1, min(2160, slaHoursForPriority($priority))) : $fallback;
         };
         $slaHours = "(CASE"
-            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة') THEN " . $hours('Critical', 4)
+            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high') THEN " . $hours('Critical', 4)
             . " WHEN LOWER(COALESCE(t.priority, '')) IN ('high', 'عالية') THEN " . $hours('High', 24)
             . " WHEN LOWER(COALESCE(t.priority, '')) IN ('medium', 'normal', 'متوسطة') THEN " . $hours('Medium', 72)
             . " WHEN LOWER(COALESCE(t.priority, '')) IN ('low', 'منخفضة', 'منخفض') THEN " . $hours('Low', 168)
@@ -1863,7 +1863,7 @@ class Ticket
                 ? "LOWER(COALESCE(t.source, '')) LIKE 'qr\\_%'" : '1=0';
         }
 
-        // فلتر مركز العاجلة: حرجة / متأخرة عن SLA / بدون مسؤول (مفتوحة بس)
+        // فلتر مركز العاجلة: عالية جداً / متأخرة عن SLA / بدون مسؤول (مفتوحة بس)
         if (!empty($filters['urgent'])
             && in_array($filters['urgent'], ['critical', 'overdue', 'unassigned'], true)) {
             $where[] = $this->urgentConditionSql((string)$filters['urgent'], $binds, 'flt_urg');
@@ -2275,7 +2275,7 @@ class Ticket
     public static function isUrgentPriority($priority): bool
     {
         return in_array(mb_strtolower(trim((string)$priority)),
-            ['critical', 'urgent', 'high', 'حرجة', 'عاجلة', 'عالية'], true);
+            ['critical', 'urgent', 'high', 'حرجة', 'عاجلة', 'عالية', 'عالية جداً', 'عالية جدا', 'very high'], true);
     }
 
     public function hasClosureApprovalColumns(): bool
@@ -2487,7 +2487,7 @@ class Ticket
             };
             $prio = "LOWER(TRIM(COALESCE(t.priority, '')))";
             $slaCase = "CASE"
-                . " WHEN {$prio} IN ('critical', 'urgent', 'حرجة', 'عاجلة') THEN :sla_critical"
+                . " WHEN {$prio} IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high') THEN :sla_critical"
                 . " WHEN {$prio} IN ('high', 'عالية') THEN :sla_high"
                 . " WHEN {$prio} IN ('medium', 'normal', 'متوسطة') THEN :sla_medium"
                 . " WHEN {$prio} IN ('low', 'منخفضة', 'منخفض') THEN :sla_low"
