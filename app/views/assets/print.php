@@ -34,7 +34,8 @@ function h($v){ return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 </head>
 <body>
 
-  <div class="topbar">
+  <?php officialPrintHeader(t('assets_print_heading'), 'UJ-AST-' . date('Ymd'), [t('assets_print_count', ['count' => (int)count($assets)])], true); ?>
+  <div class="topbar no-print">
     <div>
       <h2><?= t('assets_print_heading') ?></h2>
       <div class="muted"><?= t('assets_print_count', ['count' => (int)count($assets)]) ?></div>
@@ -85,5 +86,6 @@ function h($v){ return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
     </tbody>
   </table>
 
+  <?php officialPrintFooter(true); ?>
 </body>
 </html>

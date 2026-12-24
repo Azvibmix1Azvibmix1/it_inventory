@@ -355,8 +355,8 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
 ?>
 
 <div class="page-wrap">
-
-  <div class="page-head">
+  <?php officialPrintHeader(t('parts_title'), 'UJ-SPR-' . date('Ymd')); ?>
+  <div class="page-head no-print">
     <div>
       <h1 class="page-title">
         <i class="bi bi-cpu text-primary ms-2"></i> <?= t('parts_title') ?>
@@ -1142,4 +1142,5 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
   </script>
 <?php endif; ?>
 
+<?php officialPrintFooter(); ?>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

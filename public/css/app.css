@@ -6037,3 +6037,10 @@ html[data-theme="dark"] .insp-status-group .btn-outline-warning,body.theme-dark 
 html[data-theme="dark"] .insp-status-group .btn-outline-danger,body.theme-dark .insp-status-group .btn-outline-danger{color:#FCA5A5;border-color:#EF4444}
 html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-dark .insp-status-group .btn-check:checked+.btn{color:#fff}
 @media(max-width:575.98px){.insp-status-group{grid-template-columns:repeat(2,minmax(0,1fr))}.insp-status-group .btn{min-height:46px;padding-inline:.45rem;font-size:.92rem}}
+
+/* قالب الطباعة الرسمي الموحد */
+@media print {
+  .official-print-head, .official-print-foot { display: block !important; }
+  .official-print-head { break-after: avoid; }
+  .official-print-foot { break-before: avoid; }
+}
