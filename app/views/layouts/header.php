@@ -308,7 +308,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=84') : 'css/app.css?V=84', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=85') : 'css/app.css?V=85', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */
@@ -771,6 +771,12 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
                 <span class="badge bg-primary ms-auto"><?= htmlspecialchars((string)$assetsCount) ?></span>
               <?php endif; ?>
             </div>
+          </a>
+        <?php endif; ?>
+
+        <?php if ($canAssets): ?>
+          <a class="<?= activeClass('assets/scan') ?>" href="<?= url('assets/scan') ?>" data-label="مسح باركود جهاز جوال كاميرا رقم عهدة تسلسلي scan barcode device">
+            <div class="l"><i class="bi bi-upc-scan"></i><span><?= t('nav.device_scan') ?></span></div>
           </a>
         <?php endif; ?>
 
