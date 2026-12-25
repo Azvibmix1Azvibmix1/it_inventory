@@ -5,7 +5,9 @@ $s           = $data['settings'] ?? [];
 $alertsCount = (int)($data['alerts_count'] ?? 0);
 $backups     = $data['backups'] ?? [];
 $lastBackup  = $backups[0] ?? null;
-$canEditSettings = !function_exists('can') || can('settings.edit');
+$canViewSettings = !empty($data['can_view_settings']);
+$canEditSettings = $canViewSettings && (!function_exists('can') || can('settings.edit'));
+$canManageTemplates = function_exists('can') && can('tickets.templates');
 $canBackupSettings = !function_exists('can') || can('settings.backup');
 $fmtSize = function (int $bytes): string {
     if ($bytes >= 1048576) return number_format($bytes / 1048576, 2) . ' MB';
@@ -37,6 +39,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 </div>
 
 <?php if (function_exists('flash')) { flash('settings_msg'); } ?>
+<?php if ($canViewSettings): ?>
 
 <form method="POST" action="<?= url('settings/save') ?>">
   <?= function_exists('csrf_field') ? csrf_field() : '' ?>
@@ -154,6 +157,35 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <label class="form-label small fw-bold"><?= t('settings_followup_days') ?></label>
         <input type="number" name="followup_days" class="form-control" min="1" max="90"
                value="<?= function_exists('followupAlertDays') ? followupAlertDays($s) : max(1, min(90, (int)($s['followup_days'] ?? 3))) ?>">
+      </div>
+    </div>
+
+    <!-- 5. العطل المتكرر -->
+    <div class="col-md-6 col-xl-3">
+      <div class="cardx p-4 h-100 repeat-fault-settings">
+        <div class="d-flex justify-content-between align-items-start mb-3">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-arrow-repeat fs-4 text-warning"></i>
+            <h6 class="fw-bold mb-0"><?= t('settings_repeat_fault_title') ?></h6>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" name="notify_repeat_fault" value="1"
+                   <?= (($s['notify_repeat_fault'] ?? '1') === '1') ? 'checked' : '' ?>>
+          </div>
+        </div>
+        <p class="small text-muted"><?= t('settings_repeat_fault_desc') ?></p>
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_repeat_fault_threshold') ?></label>
+            <input type="number" name="repeat_fault_threshold" class="form-control" min="2" max="20"
+                   value="<?= max(2, min(20, (int)($s['repeat_fault_threshold'] ?? 3))) ?>">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold"><?= t('settings_repeat_fault_window') ?></label>
+            <input type="number" name="repeat_fault_window_days" class="form-control" min="7" max="365"
+                   value="<?= max(7, min(365, (int)($s['repeat_fault_window_days'] ?? 90))) ?>">
+          </div>
+        </div>
       </div>
     </div>
 
@@ -370,6 +402,132 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
   <?php } ?>
 </div>
 
+<?php endif; ?>
+
+<!-- بطاقة قوالب البلاغات السريعة -->
+<div class="cardx p-4 mb-4" id="ticket-templates">
+  <div class="mb-3">
+    <h6 class="fw-bold mb-1"><i class="bi bi-lightning-charge text-warning ms-2"></i><?= t('ticket_templates_title') ?></h6>
+    <div class="text-muted small"><?= t('ticket_templates_desc') ?></div>
+  </div>
+  <?php
+    $ticketTemplates = is_array($data['ticket_templates'] ?? null) ? $data['ticket_templates'] : [];
+    $templateEdit = $data['ticket_template_edit'] ?? null;
+    $templateDepartments = function_exists('ticketDepartmentOptions') ? ticketDepartmentOptions() : [];
+    if ($templateEdit && !isset($templateDepartments[(string)$templateEdit->department])) {
+        $templateDepartments[(string)$templateEdit->department] = function_exists('ticketDepartmentLabel')
+            ? ticketDepartmentLabel((string)$templateEdit->department) : (string)$templateEdit->department;
+    }
+    $templatePriorities = [
+        'Low' => t('tickets_priority_low'), 'Medium' => t('tickets_priority_medium'),
+        'High' => t('tickets_priority_high'), 'Critical' => t('tickets_priority_critical'),
+    ];
+    $templateIcons = class_exists('TicketTemplate') ? TicketTemplate::ICONS : ['bi-tools'];
+  ?>
+  <?php if ($ticketTemplates === []): ?>
+    <div class="small text-muted border rounded p-3 mb-3"><?= t('ticket_templates_empty') ?></div>
+  <?php else: ?>
+  <div class="table-responsive mb-3">
+    <table class="table table-hover align-middle mb-0 small ticket-template-table">
+      <thead><tr>
+        <th><?= t('ticket_templates_title') ?></th>
+        <th><?= t('ticket_templates_priority') ?></th>
+        <th><?= t('ticket_templates_department') ?></th>
+        <th><?= t('ticket_templates_status') ?></th>
+        <?php if ($canManageTemplates): ?><th class="text-end"><?= t('ticket_templates_actions') ?></th><?php endif; ?>
+      </tr></thead>
+      <tbody>
+      <?php foreach ($ticketTemplates as $template): ?>
+        <tr>
+          <td><i class="bi <?= htmlspecialchars((string)$template->icon, ENT_QUOTES, 'UTF-8') ?> ms-1"></i>
+            <span class="fw-bold"><?= htmlspecialchars((string)$template->name, ENT_QUOTES, 'UTF-8') ?></span>
+            <div class="text-muted"><?= htmlspecialchars((string)$template->subject, ENT_QUOTES, 'UTF-8') ?></div></td>
+          <td><?= htmlspecialchars($templatePriorities[(string)$template->priority] ?? (string)$template->priority, ENT_QUOTES, 'UTF-8') ?></td>
+          <td><?= htmlspecialchars(function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$template->department) : (string)$template->department, ENT_QUOTES, 'UTF-8') ?></td>
+          <td><span class="badge <?= !empty($template->is_enabled) ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' ?>">
+            <?= t(!empty($template->is_enabled) ? 'ticket_templates_enabled' : 'ticket_templates_disabled') ?></span></td>
+          <?php if ($canManageTemplates): ?>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="<?= url('settings/index', ['template_edit' => (int)$template->id]) ?>#ticket-templates">
+              <i class="bi bi-pencil ms-1"></i><?= t('ticket_templates_edit') ?></a>
+            <form method="POST" action="<?= url('settings/ticket_template_toggle') ?>" class="d-inline m-0">
+              <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+              <input type="hidden" name="template_id" value="<?= (int)$template->id ?>">
+              <input type="hidden" name="enabled" value="<?= !empty($template->is_enabled) ? '0' : '1' ?>">
+              <button type="submit" class="btn btn-sm <?= !empty($template->is_enabled) ? 'btn-outline-secondary' : 'btn-outline-success' ?>">
+                <?= t(!empty($template->is_enabled) ? 'ticket_templates_disable' : 'ticket_templates_enable') ?></button>
+            </form>
+          </td>
+          <?php endif; ?>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+  <?php endif; ?>
+
+  <?php if ($canManageTemplates): ?>
+  <form method="POST" action="<?= url('settings/ticket_template_save') ?>" class="border rounded p-3">
+    <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+    <input type="hidden" name="template_id" value="<?= $templateEdit ? (int)$templateEdit->id : 0 ?>">
+    <div class="fw-bold small mb-3"><?= t($templateEdit ? 'ticket_templates_edit' : 'ticket_templates_add') ?></div>
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label small fw-bold"><?= t('ticket_templates_name_ar') ?></label>
+        <input type="text" name="name_ar" class="form-control" maxlength="120" required
+               value="<?= htmlspecialchars((string)($templateEdit->name_ar ?? ''), ENT_QUOTES, 'UTF-8') ?>"></div>
+      <div class="col-md-6"><label class="form-label small fw-bold"><?= t('ticket_templates_name_en') ?></label>
+        <input type="text" name="name_en" class="form-control" maxlength="120" dir="ltr"
+               value="<?= htmlspecialchars((string)($templateEdit->name_en ?? ''), ENT_QUOTES, 'UTF-8') ?>"></div>
+      <div class="col-md-6"><label class="form-label small fw-bold"><?= t('ticket_templates_subject_ar') ?></label>
+        <input type="text" name="subject_ar" class="form-control" maxlength="190" required
+               value="<?= htmlspecialchars((string)($templateEdit->subject_ar ?? ''), ENT_QUOTES, 'UTF-8') ?>"></div>
+      <div class="col-md-6"><label class="form-label small fw-bold"><?= t('ticket_templates_subject_en') ?></label>
+        <input type="text" name="subject_en" class="form-control" maxlength="190" dir="ltr"
+               value="<?= htmlspecialchars((string)($templateEdit->subject_en ?? ''), ENT_QUOTES, 'UTF-8') ?>"></div>
+      <div class="col-md-6"><label class="form-label small fw-bold"><?= t('ticket_templates_description_ar') ?></label>
+        <textarea name="description_ar" class="form-control" rows="3" maxlength="2000" required><?= htmlspecialchars((string)($templateEdit->description_ar ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea></div>
+      <div class="col-md-6"><label class="form-label small fw-bold"><?= t('ticket_templates_description_en') ?></label>
+        <textarea name="description_en" class="form-control" rows="3" maxlength="2000" dir="ltr"><?= htmlspecialchars((string)($templateEdit->description_en ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea></div>
+      <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_priority') ?></label>
+        <select name="priority" class="form-select">
+          <?php foreach ($templatePriorities as $value => $label): ?>
+          <option value="<?= $value ?>" <?= (string)($templateEdit->priority ?? 'Medium') === $value ? 'selected' : '' ?>><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option>
+          <?php endforeach; ?>
+        </select></div>
+      <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_department') ?></label>
+        <select name="department" class="form-select">
+          <?php foreach ($templateDepartments as $value => $label): ?>
+          <option value="<?= htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8') ?>" <?= (string)($templateEdit->department ?? '') === (string)$value ? 'selected' : '' ?>><?= htmlspecialchars((string)$label, ENT_QUOTES, 'UTF-8') ?></option>
+          <?php endforeach; ?>
+        </select></div>
+      <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_icon') ?></label>
+        <select name="icon" class="form-select" dir="ltr">
+          <?php foreach ($templateIcons as $icon): ?>
+          <option value="<?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>" <?= (string)($templateEdit->icon ?? 'bi-tools') === $icon ? 'selected' : '' ?>><?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?></option>
+          <?php endforeach; ?>
+        </select></div>
+      <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_sort') ?></label>
+        <input type="number" name="sort_order" class="form-control" min="-9999" max="9999"
+               value="<?= (int)($templateEdit->sort_order ?? (($ticketTemplates ? max(array_map(fn($x) => (int)($x->sort_order ?? 0), $ticketTemplates)) : 0) + 10)) ?>"></div>
+      <div class="col-md-6">
+        <label class="d-block small mb-2"><input type="checkbox" name="is_enabled" value="1"
+          <?= !$templateEdit || !empty($templateEdit->is_enabled) ? 'checked' : '' ?>> <?= t('ticket_templates_enabled') ?></label>
+        <label class="d-block small"><input type="checkbox" name="show_in_qr" value="1"
+          <?= !$templateEdit || !empty($templateEdit->show_in_qr) ? 'checked' : '' ?>> <?= t('ticket_templates_show_qr') ?></label>
+      </div>
+      <div class="col-md-6 d-flex flex-wrap gap-2 align-items-end justify-content-end">
+        <?php if ($templateEdit): ?>
+        <a class="btn btn-outline-secondary" href="<?= url('settings/index') ?>#ticket-templates"><?= t('ticket_templates_cancel_edit') ?></a>
+        <?php endif; ?>
+        <button type="submit" class="btn btn-primary px-4">
+          <i class="bi bi-check2-circle ms-1"></i><?= t('ticket_templates_save') ?></button>
+      </div>
+    </div>
+  </form>
+  <?php endif; ?>
+</div>
+
+<?php if ($canViewSettings): ?>
 <!-- بطاقة أقسام التذاكر -->
 <div class="cardx p-4 mb-4">
   <div class="mb-3">
@@ -404,7 +562,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
             </td>
             <td>
               <input type="text" name="dept_en[]" class="form-control form-control-sm" maxlength="120" dir="ltr"
-                     value="<?= htmlspecialchars((string)$dept['en'], ENT_QUOTES, 'UTF-8') ?>">
+                     value="<?= htmlspecialchars(function_exists('renamedTicketDepartmentLabel') ? renamedTicketDepartmentLabel((string)$dept['code'], (string)$dept['en'], 'en') : (string)$dept['en'], ENT_QUOTES, 'UTF-8') ?>">
             </td>
             <td class="text-center">
               <input class="form-check-input" type="checkbox" name="dept_delete[<?= (int)$di ?>]" value="1"
@@ -768,4 +926,5 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
+<?php endif; ?>
 <?php require APPROOT . '/views/layouts/footer.php'; ?>

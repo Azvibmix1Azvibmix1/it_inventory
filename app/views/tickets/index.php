@@ -71,6 +71,10 @@ if (!function_exists('statusUi')) {
 if (!function_exists('priorityUi')) {
   function priorityUi(string $pr): array {
     $pr = trim($pr);
+    // أولويات عربية مخزنة قديمة تُعرض بنفس تسمية الكود الإنجليزي
+    $pr = ['حرجة' => 'Critical', 'عالية جداً' => 'Critical',
+        'عالية جدا' => 'Critical', 'عاجلة' => 'Critical',
+        'عالية' => 'High', 'متوسطة' => 'Medium', 'منخفضة' => 'Low'][$pr] ?? $pr;
     if ($pr === 'Critical') return ['urgent', t('tickets_priority_critical'), 'bi-fire'];
     if ($pr === 'High')     return ['high',   t('tickets_priority_high'),     'bi-exclamation-triangle-fill'];
     if ($pr === 'Medium')   return ['medium', t('tickets_priority_medium'),   'bi-dash-circle'];
@@ -545,6 +549,8 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                   <?php if ($isOverdue): ?><span class="badgex urgent"><i class="bi bi-alarm"></i> <?= t('tickets_overdue_badge') ?></span><?php endif; ?>
                   <?php if ($needsFollowup): ?><span class="badgex followup" data-tour="tickets-badge"><i class="bi bi-hourglass-split"></i> <?= t('tickets_followup_badge') ?></span><?php endif; ?>
                   <?php if (!empty($ticket->manager_escalated_to)): ?><span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span><?php endif; ?>
+                  <?php if (!empty($ticket->closure_approval_manager_id)): ?><span class="badgex pending"><i class="bi bi-patch-check"></i> <?= t('tickets_closure_pending_badge') ?></span><?php endif; ?>
+                  <?php if (!empty($data['repeat_fault_map'][(int)$ticket->id])): ?><span class="badgex repeat-fault"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_badge') ?></span><?php endif; ?>
                 </span>
               </div>
               <a class="ticket-card-subject" href="<?= h($showUrl) ?>"><?= h($subject !== '' ? $subject : '—') ?></a>
@@ -707,6 +713,9 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                     </span>
                     <?php if (!empty($ticket->manager_escalated_to)): ?>
                       <div class="mt-1"><span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span></div>
+                    <?php endif; ?>
+                    <?php if (!empty($ticket->closure_approval_manager_id)): ?>
+                      <div class="mt-1"><span class="badgex pending"><i class="bi bi-patch-check"></i> <?= t('tickets_closure_pending_badge') ?></span></div>
                     <?php endif; ?>
                     <?php if (function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays)): ?>
                       <div class="mt-1">

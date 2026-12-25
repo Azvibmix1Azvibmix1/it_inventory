@@ -5876,3 +5876,178 @@ body.print-landscape {
   .booking-form-actions { flex-wrap:wrap; }
   .booking-form-actions .btn { flex:1 1 100%; }
 }
+
+/* مهام اليوم */
+.my-day-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#E2E8F0)}
+.my-day-row:last-child{border-bottom:0}
+.my-day-row-main{min-width:0}
+.my-day-row-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+.my-day-empty{border:1px solid var(--border,#E2E8F0)}
+@media (max-width:767.98px){
+  .my-day-row{align-items:flex-start;flex-direction:column}
+  .my-day-row-badges{justify-content:flex-start}
+  .my-day-summary .h2{font-size:1.5rem}
+}
+
+/* تقييم رضا المستفيد */
+.ticket-rating-stars{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ticket-rating-stars label{margin:0;position:relative}
+.ticket-rating-stars input{position:absolute;opacity:0;pointer-events:none}
+.ticket-rating-stars label>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span{display:grid;place-items:center;width:44px;height:44px;border:1.5px solid var(--border,#CBD5E1);border-radius:12px;background:var(--surface,#fff);color:#94A3B8;font-size:1.25rem;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),.ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span.is-active{background:#FEF9C3;border-color:#EAB308;color:#CA8A04}
+.ticket-rating-stars input:focus-visible+span{outline:3px solid #818CF8;outline-offset:2px}
+.ticket-rating-result{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ticket-rating-history summary{cursor:pointer;font-weight:700}
+[data-theme="dark"] .ticket-rating-stars label>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars.is-readonly>span,body.theme-dark .ticket-rating-stars.is-readonly>span{background:#111827;border-color:#475569;color:#94A3B8}
+[data-theme="dark"] .ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label:has(input:checked)>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),body.theme-dark .ticket-rating-stars label:has(~label input:checked)>span:not(.visually-hidden),[data-theme="dark"] .ticket-rating-stars.is-readonly>span.is-active,body.theme-dark .ticket-rating-stars.is-readonly>span.is-active{background:#422006;border-color:#EAB308;color:#FACC15}
+@media (max-width:767.98px){.ticket-rating-stars label>span:not(.visually-hidden),.ticket-rating-stars.is-readonly>span{width:40px;height:40px}}
+
+/* خريطة جاهزية المباني */
+.building-readiness-legend{display:flex;flex-wrap:wrap;gap:10px 18px;margin:14px 0;font-weight:700}
+.building-readiness-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-inline-end:6px;vertical-align:-1px}
+.building-readiness-dot.is-ready{background:#16A34A}.building-readiness-dot.is-attention{background:#D97706}.building-readiness-dot.is-critical{background:#DC2626}
+.building-readiness-filters{border:1px solid var(--border,#E2E8F0)}
+.building-readiness-campus{margin-top:26px}
+.building-readiness-campus-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.building-readiness-campus-head h2{font-size:1.25rem;font-weight:900;margin:0;overflow-wrap:anywhere}
+.building-readiness-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 11px;font-size:.84rem;font-weight:800;border:1px solid}
+.building-readiness-badge.is-ready{background:#DCFCE7;border-color:#16A34A;color:#14532D}
+.building-readiness-badge.is-attention{background:#FEF3C7;border-color:#D97706;color:#78350F}
+.building-readiness-badge.is-critical{background:#FEE2E2;border-color:#DC2626;color:#7F1D1D}
+.building-readiness-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.building-readiness-card{--readiness:#16A34A;--readiness-soft:#F0FDF4;border:1px solid color-mix(in srgb,var(--readiness) 45%,transparent);border-top:6px solid var(--readiness);border-radius:16px;background:var(--readiness-soft);color:var(--text,#0A0E15);overflow:hidden}
+.building-readiness-card.is-attention{--readiness:#D97706;--readiness-soft:#FFFBEB}
+.building-readiness-card.is-critical{--readiness:#DC2626;--readiness-soft:#FEF2F2}
+.building-readiness-card summary{list-style:none;cursor:pointer;padding:16px;min-height:44px}
+.building-readiness-card summary::-webkit-details-marker{display:none}
+.building-readiness-card summary:focus-visible{outline:3px solid #818CF8;outline-offset:-3px}
+.building-readiness-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.building-readiness-building{font-size:1.08rem;font-weight:900;overflow-wrap:anywhere}
+.building-readiness-percent{font-size:1.55rem;line-height:1;font-weight:900;color:var(--readiness)}
+.building-readiness-meter{display:block;height:10px;border-radius:999px;background:rgba(100,116,139,.22);overflow:hidden;margin:14px 0}
+.building-readiness-meter>span{display:block;height:100%;border-radius:inherit;background:var(--readiness)}
+.building-readiness-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:.88rem;font-weight:700}
+.building-readiness-meta .is-alert,.building-readiness-place-meta .is-alert{color:#B91C1C;font-weight:900}
+.building-readiness-drill{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--readiness) 28%,transparent);font-weight:800;color:var(--readiness)}
+.building-readiness-card[open] .building-readiness-drill i{transform:rotate(180deg)}
+.building-readiness-places{display:grid;gap:8px;padding:0 12px 12px}
+.building-readiness-place{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid var(--border,#CBD5E1);border-inline-start:5px solid #16A34A;border-radius:12px;background:var(--surface,#fff);color:var(--text,#0A0E15);text-decoration:none}
+.building-readiness-place:hover,.building-readiness-place:focus-visible{color:var(--text,#0A0E15);border-color:#64748B}
+.building-readiness-place.is-attention{border-inline-start-color:#D97706}.building-readiness-place.is-critical{border-inline-start-color:#DC2626}
+.building-readiness-place-main{min-width:0}.building-readiness-place-name{display:block;font-weight:900;overflow-wrap:anywhere}
+.building-readiness-place-meta{display:block;color:var(--muted,#64748B);font-size:.84rem;margin-top:2px;overflow-wrap:anywhere}
+.building-readiness-place-score{font-weight:900;flex-shrink:0}
+.building-readiness-table{--bs-table-bg:transparent}
+[data-theme="dark"] .building-readiness-card,body.theme-dark .building-readiness-card{--readiness-soft:#0C2417;color:#F2F4F7}
+[data-theme="dark"] .building-readiness-card.is-attention,body.theme-dark .building-readiness-card.is-attention{--readiness-soft:#2A1D05}
+[data-theme="dark"] .building-readiness-card.is-critical,body.theme-dark .building-readiness-card.is-critical{--readiness-soft:#2A0B0B}
+[data-theme="dark"] .building-readiness-place,body.theme-dark .building-readiness-place{background:#111827;color:#F2F4F7;border-color:#475569}
+[data-theme="dark"] .building-readiness-place:hover,body.theme-dark .building-readiness-place:hover{color:#fff}
+[data-theme="dark"] .building-readiness-place-meta,body.theme-dark .building-readiness-place-meta{color:#CBD5E1}
+[data-theme="dark"] .building-readiness-meta .is-alert,body.theme-dark .building-readiness-meta .is-alert,[data-theme="dark"] .building-readiness-place-meta .is-alert,body.theme-dark .building-readiness-place-meta .is-alert{color:#FCA5A5}
+[data-theme="dark"] .building-readiness-badge.is-ready,body.theme-dark .building-readiness-badge.is-ready{background:#14532D;color:#DCFCE7}
+[data-theme="dark"] .building-readiness-badge.is-attention,body.theme-dark .building-readiness-badge.is-attention{background:#78350F;color:#FEF3C7}
+[data-theme="dark"] .building-readiness-badge.is-critical,body.theme-dark .building-readiness-badge.is-critical{background:#7F1D1D;color:#FEE2E2}
+@media (max-width:1199.98px){.building-readiness-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:767.98px){.building-readiness-grid{grid-template-columns:minmax(0,1fr)}.building-readiness-card summary{padding:14px}.building-readiness-percent{font-size:1.35rem}.building-readiness-campus-head{align-items:flex-start;flex-direction:column}}
+@media print{.building-readiness-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.building-readiness-card{break-inside:avoid;box-shadow:none}.building-readiness-card summary{padding:10px}.building-readiness-places{padding:0 8px 8px}.building-readiness-place{padding:7px 8px}}
+
+/* العطل المتكرر */
+.badgex.repeat-fault{background:rgba(234,88,12,.15);color:#C2410C;border:1px solid rgba(234,88,12,.35)}
+[data-theme="dark"] .badgex.repeat-fault,body.theme-dark .badgex.repeat-fault{background:rgba(251,146,60,.18);color:#FDBA74}
+.repeat-fault-card{border-inline-start:5px solid #EA580C}
+@media (max-width:767.98px){.repeat-fault-card{padding:14px!important}}
+
+/* قوالب البلاغات السريعة */
+.ticket-template-box{border:1px solid rgba(245,158,11,.38);background:rgba(245,158,11,.07);border-radius:16px;padding:16px}
+.ticket-template-chips{display:flex;flex-wrap:wrap;gap:9px}
+.ticket-template-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:9px 14px;border:1.5px solid var(--border-strong,#CBD5E1);border-radius:999px;background:var(--surface,#fff);color:var(--text,#0A0E15);font-weight:800;line-height:1.35;text-align:start}
+.ticket-template-chip:hover{border-color:#D97706}
+.ticket-template-chip:focus-visible{outline:3px solid #818CF8;outline-offset:2px}
+.ticket-template-chip.is-active{border-color:#D97706;background:#FEF3C7;color:#92400E;box-shadow:0 4px 14px rgba(217,119,6,.16)}
+.ticket-template-table td{overflow-wrap:anywhere}
+[data-theme="dark"] .ticket-template-box,body.theme-dark .ticket-template-box{background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.45)}
+[data-theme="dark"] .ticket-template-chip,body.theme-dark .ticket-template-chip{background:#111827;color:#F2F4F7;border-color:#475569}
+[data-theme="dark"] .ticket-template-chip.is-active,body.theme-dark .ticket-template-chip.is-active{background:#451A03;color:#FDE68A;border-color:#F59E0B}
+@media (max-width:575.98px){.ticket-template-box{padding:13px}.ticket-template-chip{flex:1 1 calc(50% - 5px);justify-content:center;padding-inline:9px;font-size:.9rem}}
+
+
+/* التقرير الأسبوعي للإدارة */
+.weekly-report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;margin-bottom:20px}
+.weekly-report-head h2{font-weight:900;margin:0 0 6px}.weekly-report-head p{color:var(--muted,#64748B);margin:0 0 8px;max-width:760px}
+.weekly-report-period{display:flex;gap:8px 18px;flex-wrap:wrap;margin-bottom:4px}.weekly-report-actions{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.weekly-report-picker{display:flex;gap:8px;align-items:end}.weekly-report-picker label{font-weight:800;font-size:.86rem}
+.weekly-report-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.weekly-report-card{border:1px solid var(--border,#E2E8F0);border-radius:16px;padding:16px;background:var(--surface,#fff);display:grid;gap:3px;min-height:132px}
+.weekly-report-card i{font-size:1.35rem;color:var(--accent,#0F766E)}.weekly-report-card span{font-weight:800;color:var(--muted,#64748B);font-size:.88rem}
+.weekly-report-card strong{font-size:1.9rem;line-height:1.15}.weekly-report-card small{color:var(--muted,#64748B)}
+.weekly-report-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.weekly-report-section{border:1px solid var(--border,#E2E8F0);border-radius:16px;padding:18px;background:var(--surface,#fff);margin-bottom:14px;break-inside:avoid}
+.weekly-report-section h3{font-size:1.08rem;font-weight:900;margin:0 0 14px}
+.weekly-report-table{margin:0;min-width:560px}.weekly-report-table th{white-space:nowrap}.weekly-report-table td,.weekly-report-table th{vertical-align:middle}
+.weekly-report-list{margin:0;display:grid;gap:10px}.weekly-report-list>div{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--border,#E2E8F0);padding-bottom:8px}
+.weekly-report-list dt{font-weight:700;color:var(--muted,#64748B)}.weekly-report-list dd{margin:0;font-weight:900;text-align:end}
+.weekly-report-method{color:var(--muted,#64748B);font-size:.86rem;line-height:1.8}
+html[data-theme="dark"] .weekly-report-card,html[data-theme="dark"] .weekly-report-section{background:var(--surface,#111827)}
+@media(max-width:1199.98px){.weekly-report-cards{grid-template-columns:repeat(3,minmax(0,1fr))}.weekly-report-grid{grid-template-columns:1fr}}
+@media(max-width:767.98px){.weekly-report-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-report-actions,.weekly-report-picker{width:100%}.weekly-report-picker input{flex:1}.weekly-report-table{min-width:520px}}
+@media(max-width:420px){.weekly-report-cards{grid-template-columns:1fr}.weekly-report-card{min-height:0}}
+@media print{
+ @page weekly-report{size:A4 portrait;margin:12mm}
+ .weekly-report{page:weekly-report;color:#000}.weekly-report-head{margin-bottom:12px}.weekly-report-head p,.weekly-report-method{color:#333}
+ .weekly-report-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.weekly-report-card,.weekly-report-section{border-color:#999;background:#fff!important;box-shadow:none!important;padding:11px;border-radius:8px}
+ .weekly-report-card{min-height:0}.weekly-report-card strong{font-size:1.45rem}.weekly-report-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .weekly-report-table{min-width:0;font-size:9.5pt}.weekly-report-table th,.weekly-report-table td{color:#000!important;background:#fff!important;border-color:#999!important;padding:5px}
+ .weekly-report-section{margin-bottom:9px}.weekly-report-list>div{border-color:#bbb}
+}
+
+/* مسح باركود الجهاز بالجوال */
+.device-scan-frame{position:relative;min-height:320px;border-radius:16px;overflow:hidden;background:#0f172a;display:flex;align-items:center;justify-content:center}
+.device-scan-frame video{width:100%;height:100%;min-height:320px;object-fit:cover}
+.device-scan-placeholder{color:#cbd5e1;text-align:center;padding:2rem;display:flex;flex-direction:column;gap:.75rem;align-items:center}
+.device-scan-placeholder i{font-size:3rem}
+.device-scan-line{position:absolute;inset-inline:8%;top:50%;height:2px;background:#22c55e;box-shadow:0 0 14px #22c55e;animation:deviceScanLine 1.8s ease-in-out infinite alternate}
+@keyframes deviceScanLine{from{transform:translateY(-90px)}to{transform:translateY(90px)}}
+@media(max-width:575.98px){.device-scan-frame,.device-scan-frame video{min-height:280px}.device-scan-page .btn{min-height:44px}}
+
+/* لوحة فريقي واعتماد إغلاق البلاغات العاجلة */
+.team-board .team-table{min-width:760px}
+.team-board .team-table th{white-space:nowrap}
+.team-board .team-ticket-row{align-items:flex-start}
+.ticket-closure-approval{border:1px solid rgba(245,158,11,.45);border-radius:14px;padding:14px;background:rgba(245,158,11,.08)}
+html[data-theme="dark"] .ticket-closure-approval,
+body.theme-dark .ticket-closure-approval{background:rgba(245,158,11,.12)}
+@media(max-width:767.98px){
+  .team-board .team-table{min-width:680px}
+  .team-board .kpi-stat .card-body{padding:14px}
+  .ticket-closure-approval .btn{min-height:44px}
+}
+
+/* خيارات بنود الجولة بحسب نوع البند */
+.insp-status-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:.45rem}
+.insp-status-group .btn{min-height:48px;padding:.55rem .75rem;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.35;overflow-wrap:anywhere}
+.insp-item{padding:.85rem 0;border-bottom:1px solid var(--border,#DEE2E6)}
+.insp-item:last-child{border-bottom:0}
+.insp-actions{position:sticky;bottom:0;z-index:20}
+.insp-actions .btn{min-height:52px;font-weight:800}
+html[data-theme="dark"] .insp-item,body.theme-dark .insp-item{border-bottom-color:#334155}
+html[data-theme="dark"] .insp-status-group .btn-outline-secondary,body.theme-dark .insp-status-group .btn-outline-secondary{color:#CBD5E1;border-color:#64748B}
+html[data-theme="dark"] .insp-status-group .btn-outline-success,body.theme-dark .insp-status-group .btn-outline-success{color:#86EFAC;border-color:#22C55E}
+html[data-theme="dark"] .insp-status-group .btn-outline-warning,body.theme-dark .insp-status-group .btn-outline-warning{color:#FDE68A;border-color:#F59E0B}
+html[data-theme="dark"] .insp-status-group .btn-outline-danger,body.theme-dark .insp-status-group .btn-outline-danger{color:#FCA5A5;border-color:#EF4444}
+html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-dark .insp-status-group .btn-check:checked+.btn{color:#fff}
+@media(max-width:575.98px){.insp-status-group{grid-template-columns:repeat(2,minmax(0,1fr))}.insp-status-group .btn{min-height:46px;padding-inline:.45rem;font-size:.92rem}}
+
+/* قالب الطباعة الرسمي الموحد */
+@media print {
+  .official-print-head, .official-print-foot { display: block !important; }
+  .official-print-head { break-after: avoid; }
+  .official-print-foot { break-before: avoid; }
+}
+
+/* نموذج التقرير الفني لكل التقارير */
+@media print{
+  table{border-collapse:collapse}
+  table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table th,table td{border:1px solid #000 !important}
+}

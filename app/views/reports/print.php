@@ -16,7 +16,7 @@ if (!empty($filters['date_from']) && !empty($filters['date_to'])) {
     $periodLabel = t('reports_period_to', ['to' => $filters['date_to']]);
 }
 
-$prioMap = ['حرجة' => 'reports_priority_critical', 'عاجلة' => 'reports_priority_urgent', 'عالية' => 'reports_priority_high', 'متوسطة' => 'reports_priority_medium', 'منخفضة' => 'reports_priority_low', 'critical' => 'reports_priority_critical', 'urgent' => 'reports_priority_urgent', 'high' => 'reports_priority_high', 'medium' => 'reports_priority_medium', 'low' => 'reports_priority_low'];
+$prioMap = ['عالية جداً' => 'reports_priority_critical', 'عالية جدا' => 'reports_priority_critical', 'very high' => 'reports_priority_critical', 'حرجة' => 'reports_priority_critical', 'عاجلة' => 'reports_priority_urgent', 'عالية' => 'reports_priority_high', 'متوسطة' => 'reports_priority_medium', 'منخفضة' => 'reports_priority_low', 'critical' => 'reports_priority_critical', 'urgent' => 'reports_priority_urgent', 'high' => 'reports_priority_high', 'medium' => 'reports_priority_medium', 'low' => 'reports_priority_low'];
 $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_status_new', 'قيد المعالجة' => 'reports_status_progress', 'جاري الشغل عليها' => 'reports_status_progress', 'تم الحل' => 'reports_status_resolved', 'انحلّت' => 'reports_status_resolved', 'مغلقة' => 'reports_status_closed', 'مقفلة' => 'reports_status_closed', 'open' => 'reports_status_open', 'new' => 'reports_status_new', 'in progress' => 'reports_status_progress', 'in_progress' => 'reports_status_progress', 'resolved' => 'reports_status_resolved', 'closed' => 'reports_status_closed', 'escalated' => 'tickets_status_escalated', 'مصعّدة' => 'tickets_status_escalated', 'مصعّد لقسم ثاني' => 'tickets_status_escalated', 'مصعّد إلى قسم آخر' => 'tickets_status_escalated', 'مصعدة' => 'tickets_status_escalated', 'محال' => 'tickets_status_escalated', 'محالة' => 'tickets_status_escalated', 'محال إلى قسم آخر' => 'tickets_status_escalated'];
 
 // قراءة حقل من صف (مصفوفة أو كائن) مع بدائل للأسماء القديمة
@@ -103,6 +103,12 @@ $departmentDisplay = function (string $code, string $label): string {
     .sheet { max-width: none; margin: 0; padding: 0; }
     th { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
+
+  /* نموذج التقرير الفني: خلايا تسمية زرقاء فاتحة وحدود سوداء وعناوين رمادية */
+  table{border-collapse:collapse}
+  table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table th,table td{border:1px solid #000 !important}
+  h2,h3{background:#d9d9d9;border:1.5px solid #000;padding:4px 18px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style>
 </head>
 <body>

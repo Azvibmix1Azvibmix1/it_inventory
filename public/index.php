@@ -127,6 +127,7 @@ $helpers = [
   APPROOT . '/helpers/feature_flags_helper.php',
   APPROOT . '/helpers/guided_tour_helper.php',
   APPROOT . '/helpers/help_helper.php',
+  APPROOT . '/helpers/print_template_helper.php',
 ];
 
 foreach ($helpers as $h) {
@@ -477,6 +478,15 @@ $routes = [
   'dashboard'          => [DashboardController::class, 'index'],
   'dashboard/index'    => [DashboardController::class, 'index'],
   'dashboard/announce' => [DashboardController::class, 'add_announcement'],
+  'dashboard/my-day'   => [DashboardController::class, 'myDay'],
+  'dashboard/team'     => [DashboardController::class, 'team'],
+
+
+  // خريطة جاهزية المباني
+  'building-readiness'        => [BuildingReadinessController::class, 'index'],
+  'building-readiness/index'  => [BuildingReadinessController::class, 'index'],
+  'building-readiness/print'  => [BuildingReadinessController::class, 'printMap'],
+  'building-readiness/export' => [BuildingReadinessController::class, 'export'],
 
   // Assets (الأجهزة)
   'assets'           => [AssetsController::class, 'index'],
@@ -484,6 +494,8 @@ $routes = [
   'assets/add'       => [AssetsController::class, 'add'],
   'assets/edit'      => [AssetsController::class, 'edit'],
   'assets/show'      => [AssetsController::class, 'show'],
+  'assets/scan'      => [AssetsController::class, 'scan'],
+  'assets/scan_lookup' => [AssetsController::class, 'scanLookup'],
   'assets/delete'    => [AssetsController::class, 'delete'],
   'assets/exportcsv' => [AssetsController::class, 'exportCsv'],
   'assets/generate_tag' => [AssetsController::class, 'generate_tag'],
@@ -535,6 +547,7 @@ $routes = [
   'tickets/print'         => [TicketsController::class, 'printTicket'],
   'tickets/print_list'    => [TicketsController::class, 'printList'],
   'tickets/update_status' => [TicketsController::class, 'update_status'],
+  'tickets/closure_decision' => [TicketsController::class, 'closure_decision'],
   'tickets/comment'       => [TicketsController::class, 'comment'],
   'tickets/escalate'      => [TicketsController::class, 'escalate'],
   'tickets/upload'        => [TicketsController::class, 'upload'],
@@ -577,6 +590,10 @@ $routes = [
   // Reports
   'reports'                    => [ReportsController::class, 'index'],
   'reports/index'              => [ReportsController::class, 'index'],
+  'reports/repeat_faults'      => [ReportsController::class, 'repeatFaults'],
+  'reports/weekly'             => [ReportsController::class, 'weekly'],
+  'reports/weekly_print'       => [ReportsController::class, 'weeklyPrint'],
+  'reports/weekly_export'      => [ReportsController::class, 'weeklyExport'],
   'reports/export'             => [ReportsController::class, 'export'],
   'reports/print'              => [ReportsController::class, 'printReport'],
   'reports/official_from_tickets' => [ReportsController::class, 'officialFromTickets'],
@@ -615,6 +632,8 @@ $routes = [
   'settings/departments_save'    => [SettingsController::class, 'departmentsSave'],
   'settings/mgmt_link'           => [SettingsController::class, 'mgmtLink'],
   'settings/booking_approval_save' => [SettingsController::class, 'bookingApprovalSave'],
+  'settings/ticket_template_save' => [SettingsController::class, 'ticketTemplateSave'],
+  'settings/ticket_template_toggle' => [SettingsController::class, 'ticketTemplateToggle'],
 
   // لوحة إدارة برابط سري بدون دخول (الرمز بالمسار mgmt/<token> أو ?k=)
   'mgmt'                         => [MgmtController::class, 'index'],
@@ -775,6 +794,8 @@ $routes = [
   'surveys/index'  => [SurveysController::class, 'index'],
   'surveys/rate'   => [SurveysController::class, 'rate'],
   'surveys/submit' => [SurveysController::class, 'submit'],
+  'surveys/submit_ticket' => [SurveysController::class, 'submitTicket'],
+  'qr/rate'        => [QrReportController::class, 'rate'],
 
   // Roles & Permissions (الصلاحيات والأدوار)
   'roles'             => [RolesController::class, 'index'],

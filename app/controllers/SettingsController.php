@@ -9,6 +9,9 @@ if (!class_exists('NotificationCenter') && defined('APPROOT') && is_file(APPROOT
 if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
     require_once APPROOT . '/models/ActionLog.php';
 }
+if (!class_exists('TicketTemplate') && defined('APPROOT') && is_file(APPROOT . '/models/TicketTemplate.php')) {
+    require_once APPROOT . '/models/TicketTemplate.php';
+}
 
 class SettingsController extends Controller
 {
@@ -16,27 +19,46 @@ class SettingsController extends Controller
 
     public function __construct()
     {
-        if (function_exists('requireCan')) {
-            requireCan('settings.view', 'dashboard/index');
-        } elseif (function_exists('requirePermission')) {
-            requirePermission('settings.view', 'dashboard/index');
-        } elseif (function_exists('requireLogin')) {
-            requireLogin();
+        // إدارة قوالب البلاغات صلاحية مستقلة: صاحبها يدخل الصفحة
+        // ويرى بطاقة القوالب فقط دون بقية الإعدادات
+        $canSettings = function_exists('can') && can('settings.view');
+        $canTemplates = function_exists('can') && can('tickets.templates');
+        if (!$canSettings && !$canTemplates) {
+            if (function_exists('requireCan')) {
+                requireCan('settings.view', 'dashboard/index');
+            } elseif (function_exists('requireLogin')) {
+                requireLogin();
+                redirect(url('dashboard/index'));
+                exit;
+            }
         }
 
         $this->settingModel = new Setting();
     }
 
+    private function canViewSettings(): bool
+    {
+        return function_exists('can') && can('settings.view');
+    }
+
+    private function requireTicketTemplates(): void
+    {
+        if (function_exists('requireCan')) {
+            requireCan('tickets.templates', 'dashboard/index');
+        }
+    }
+
     public function index()
     {
-        $settings = $this->settingModel->all();
-        $alerts   = class_exists('NotificationCenter')
+        $canViewSettings = $this->canViewSettings();
+        $settings = $canViewSettings ? $this->settingModel->all() : [];
+        $alerts   = $canViewSettings && class_exists('NotificationCenter')
             ? (new NotificationCenter())->getActiveAlerts()
             : [];
 
         $backups = [];
         try {
-            if (class_exists('Backup') && (!function_exists('can') || can('settings.backup'))) {
+            if ($canViewSettings && class_exists('Backup') && (!function_exists('can') || can('settings.backup'))) {
                 $backups = Backup::listBackups();
             }
         } catch (Throwable $e) {
@@ -59,9 +81,13 @@ class SettingsController extends Controller
             'settings'     => $settings,
             'alerts_count' => count($alerts),
             'backups'      => $backups,
-            'can_mgmt_link' => $this->canManageMgmtLink(),
-            'can_booking_approval_settings' => $this->canManageMgmtLink(),
+            'can_view_settings' => $canViewSettings,
+            'can_mgmt_link' => $canViewSettings && $this->canManageMgmtLink(),
+            'can_booking_approval_settings' => $canViewSettings && $this->canManageMgmtLink(),
             'mgmt_link_once' => $mgmtLinkOnce,
+            'ticket_templates' => class_exists('TicketTemplate') ? (new TicketTemplate())->all() : [],
+            'ticket_template_edit' => class_exists('TicketTemplate')
+                ? (new TicketTemplate())->find((int)($_GET['template_edit'] ?? 0)) : null,
         ]);
     }
 
@@ -99,6 +125,9 @@ class SettingsController extends Controller
             'sla_hours'             => (string)max(1, min(2160, (int)($_POST['sla_hours_high'] ?? ($_POST['sla_hours'] ?? 24)))),
             'notify_followup'       => isset($_POST['notify_followup']) ? '1' : '0',
             'followup_days'         => (string)max(1, min(90, (int)($_POST['followup_days'] ?? 3))),
+            'notify_repeat_fault'   => isset($_POST['notify_repeat_fault']) ? '1' : '0',
+            'repeat_fault_threshold'=> (string)max(2, min(20, (int)($_POST['repeat_fault_threshold'] ?? 3))),
+            'repeat_fault_window_days'=> (string)max(7, min(365, (int)($_POST['repeat_fault_window_days'] ?? 90))),
             'notify_email_enabled'  => isset($_POST['notify_email_enabled']) ? '1' : '0',
             'notify_email_to'       => trim((string)($_POST['notify_email_to'] ?? '')),
         ];
@@ -122,12 +151,15 @@ class SettingsController extends Controller
                         'warranty_days'         => 'أيام تنبيه الضمان',
                         'notify_low_stock'      => 'تنبيه نقص قطع الغيار',
                         'notify_sla'            => 'تنبيه SLA للبلاغات',
-                        'sla_hours_critical'    => 'SLA حرجة (ساعات)',
+                        'sla_hours_critical'    => 'SLA عالية جداً (ساعات)',
                         'sla_hours_high'        => 'SLA عالية (ساعات)',
                         'sla_hours_medium'      => 'SLA متوسطة (ساعات)',
                         'sla_hours_low'         => 'SLA منخفضة (ساعات)',
                         'notify_followup'       => 'تنبيه متابعة البلاغات',
                         'followup_days'         => 'أيام تنبيه المتابعة',
+                        'notify_repeat_fault'   => 'تنبيه العطل المتكرر',
+                        'repeat_fault_threshold'=> 'حد العطل المتكرر',
+                        'repeat_fault_window_days'=> 'فترة العطل المتكرر (أيام)',
                         'notify_email_enabled'  => 'إرسال ملخص البريد',
                         'notify_email_to'       => 'البريد المستلم',
                     ],
@@ -137,6 +169,7 @@ class SettingsController extends Controller
                         'notify_low_stock'      => $boolMap,
                         'notify_sla'            => $boolMap,
                         'notify_followup'       => $boolMap,
+                        'notify_repeat_fault'   => $boolMap,
                         'notify_email_enabled'  => $boolMap,
                     ]
                 );
@@ -866,6 +899,94 @@ class SettingsController extends Controller
         }
 
         redirect(url('settings/index'));
+    }
+
+    /** إضافة أو تعديل قالب بلاغ سريع (POST + CSRF + tickets.templates) */
+    public function ticketTemplateSave()
+    {
+        $this->requireTicketTemplates();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('settings/index'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('settings/index'));
+        }
+        $id = (int)($_POST['template_id'] ?? 0);
+        $department = trim((string)($_POST['department'] ?? ''));
+        $validDepartment = false;
+        foreach ((function_exists('ticketDepartments') ? ticketDepartments() : []) as $dept) {
+            if (mb_strtolower((string)$dept['code']) === mb_strtolower($department)) {
+                $department = (string)$dept['code'];
+                $validDepartment = true;
+                break;
+            }
+        }
+        if (!$validDepartment && $id > 0 && $department !== '' && class_exists('TicketTemplate')) {
+            // قسم حُذف/أُعيدت تسميته في الإعدادات: يبقى قالبُه قابلاً للتعديل بقسمه الحالي
+            $existing = (new TicketTemplate())->find($id);
+            if ($existing && mb_strtolower((string)$existing->department) === mb_strtolower($department)) {
+                $department = (string)$existing->department;
+                $validDepartment = true;
+            }
+        }
+        $data = [
+            'name_ar' => $_POST['name_ar'] ?? '',
+            'name_en' => $_POST['name_en'] ?? '',
+            'subject_ar' => $_POST['subject_ar'] ?? '',
+            'subject_en' => $_POST['subject_en'] ?? '',
+            'description_ar' => $_POST['description_ar'] ?? '',
+            'description_en' => $_POST['description_en'] ?? '',
+            'priority' => $_POST['priority'] ?? 'Medium',
+            'department' => $validDepartment ? $department : '',
+            'icon' => $_POST['icon'] ?? 'bi-tools',
+            'sort_order' => $_POST['sort_order'] ?? 0,
+            'is_enabled' => isset($_POST['is_enabled']),
+            'show_in_qr' => isset($_POST['show_in_qr']),
+        ];
+        $saved = $validDepartment && class_exists('TicketTemplate')
+            && (new TicketTemplate())->save($data, $id);
+        if ($saved && class_exists('ActionLog')) {
+            ActionLog::record([
+                'module' => 'settings',
+                'action_type' => $id > 0 ? 'update' : 'create',
+                'item_id' => $id,
+                'item_name' => 'قالب بلاغ سريع: ' . mb_substr(trim((string)$data['name_ar']), 0, 120),
+                'note' => $id > 0 ? 'تم تعديل قالب البلاغ السريع' : 'تمت إضافة قالب بلاغ سريع',
+            ]);
+        }
+        flash('settings_msg', t($saved ? 'ticket_templates_saved' : 'ticket_templates_save_error'),
+            $saved ? 'alert alert-success' : 'alert alert-danger');
+        redirect(url('settings/index') . '#ticket-templates');
+    }
+
+    /** تفعيل أو تعطيل قالب بلاغ سريع (POST + CSRF + tickets.templates) */
+    public function ticketTemplateToggle()
+    {
+        $this->requireTicketTemplates();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('settings/index'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('settings/index'));
+        }
+        $id = (int)($_POST['template_id'] ?? 0);
+        $enabled = (string)($_POST['enabled'] ?? '') === '1';
+        $saved = class_exists('TicketTemplate')
+            && (new TicketTemplate())->setEnabled($id, $enabled);
+        if ($saved && class_exists('ActionLog')) {
+            ActionLog::record([
+                'module' => 'settings',
+                'action_type' => 'update',
+                'item_id' => $id,
+                'item_name' => 'قالب بلاغ سريع',
+                'note' => $enabled ? 'تم تفعيل قالب البلاغ السريع' : 'تم تعطيل قالب البلاغ السريع',
+            ]);
+        }
+        flash('settings_msg', t($saved ? 'ticket_templates_saved' : 'ticket_templates_save_error'),
+            $saved ? 'alert alert-success' : 'alert alert-danger');
+        redirect(url('settings/index') . '#ticket-templates');
     }
 
 }

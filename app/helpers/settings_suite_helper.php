@@ -104,10 +104,10 @@ if (!function_exists('defaultTicketDepartments')) {
     function defaultTicketDepartments(): array
     {
         return [
-            ['code' => 'IT',          'ar' => 'الدعم الميداني (IT)', 'en' => 'Field Support (IT)'],
+            ['code' => 'IT',          'ar' => 'فريق المعامل',       'en' => 'Labs Team'],
             ['code' => 'network',     'ar' => 'الشبكات',             'en' => 'Network'],
             ['code' => 'security',    'ar' => 'الأمن السيبراني',      'en' => 'Cybersecurity'],
-            ['code' => 'electricity', 'ar' => 'الكهرباء',            'en' => 'Electricity'],
+            ['code' => 'electricity', 'ar' => 'الصيانة',            'en' => 'Maintenance'],
         ];
     }
 }
@@ -158,22 +158,28 @@ if (!function_exists('ticketDepartments')) {
 if (!function_exists('renamedTicketDepartmentLabel')) {
     /**
      * إعادة تسمية للعرض بس: «قسم القاعات» صارت «فريق القاعات» و«قسم
-     * المعامل» صارت «فريق المعامل». الكود والقيمة المخزنة (team)
-     * والعزل ما يتغيرون، والإعداد المخصص ما يُعاد كتابته: التبديل
-     * يصير بس لو الاسم العربي هو الافتراضي القديم حرفياً، فأي اسم
-     * مخصص ثاني يبقى مثل ما كتبه المستخدم.
+     * المعامل» و«الدعم الميداني (IT)» صارتا «فريق المعامل» و«الكهرباء»
+     * صارت «الصيانة». الأكواد (IT/electricity/labs) والقيمة المخزنة
+     * (team) والعزل ما يتغيرون،
+     * والإعداد المخصص ما يُعاد كتابته: التبديل يصير بس لو الاسم هو
+     * الافتراضي القديم حرفياً، فأي اسم مخصص ثاني يبقى مثل ما كتبه
+     * المستخدم.
      */
     function renamedTicketDepartmentLabel(string $code, string $label, string $lang = 'ar'): string
     {
-        if ($lang === 'en') {
-            return $label;
-        }
-        $renames = [
-            'classrooms' => ['قسم القاعات', 'فريق القاعات'],
-            'labs'       => ['قسم المعامل', 'فريق المعامل'],
-        ];
+        $renames = $lang === 'en'
+            ? [
+                'it'          => [['Field Support (IT)', 'Field Support'], 'Labs Team'],
+                'electricity' => [['Electricity'], 'Maintenance'],
+            ]
+            : [
+                'it'          => [['الدعم الميداني (IT)', 'الدعم الميداني', 'قسم الدعم الميداني'], 'فريق المعامل'],
+                'classrooms'  => [['قسم القاعات'], 'فريق القاعات'],
+                'labs'        => [['قسم المعامل'], 'فريق المعامل'],
+                'electricity' => [['الكهرباء', 'قسم الكهرباء'], 'الصيانة'],
+            ];
         $rename = $renames[mb_strtolower(trim($code))] ?? null;
-        if ($rename !== null && trim($label) === $rename[0]) {
+        if ($rename !== null && in_array(trim($label), $rename[0], true)) {
             return $rename[1];
         }
         return $label;
@@ -202,6 +208,14 @@ if (!function_exists('ticketDepartmentLabel')) {
             'قسم القاعات' => 'tickets_team_classrooms',
             'قسم المعامل' => 'tickets_team_labs',
             'قسم المستودعات والمكاتب' => 'tickets_team_warehouses_offices',
+            'الكهرباء' => 'tickets_team_electricity',
+            'قسم الكهرباء' => 'tickets_team_electricity',
+            'الكهرباء والصيانة' => 'tickets_team_electricity',
+            'الدعم الميداني (IT)' => 'tickets_team_it_field',
+            'الدعم الميداني' => 'tickets_team_it_field',
+            'قسم الدعم الميداني' => 'tickets_team_it_field',
+            'Field Support (IT)' => 'tickets_team_it_field',
+            'Field Support' => 'tickets_team_it_field',
         ];
         if (isset($arabicLegacy[$code]) && function_exists('t')) {
             return t($arabicLegacy[$code]);
@@ -282,7 +296,7 @@ if (!function_exists('slaHoursForPriority')) {
         $fallback = max(1, (int)($s['sla_hours'] ?? 24));
         $p = mb_strtolower(trim((string)$priority));
         $map = [
-            'critical' => 'sla_hours_critical', 'حرجة' => 'sla_hours_critical', 'عاجلة' => 'sla_hours_critical', 'urgent' => 'sla_hours_critical',
+            'critical' => 'sla_hours_critical', 'حرجة' => 'sla_hours_critical', 'عالية جداً' => 'sla_hours_critical', 'عالية جدا' => 'sla_hours_critical', 'very high' => 'sla_hours_critical', 'عاجلة' => 'sla_hours_critical', 'urgent' => 'sla_hours_critical',
             'high'     => 'sla_hours_high',     'عالية' => 'sla_hours_high',
             'medium'   => 'sla_hours_medium',   'متوسطة' => 'sla_hours_medium', 'normal' => 'sla_hours_medium',
             'low'      => 'sla_hours_low',      'منخفضة' => 'sla_hours_low', 'منخفض' => 'sla_hours_low',

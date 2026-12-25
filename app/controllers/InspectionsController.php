@@ -944,7 +944,7 @@ class InspectionsController extends Controller
                 $this->roomModel->applyInspectionStatus(
                     (int)$item->place_id,
                     (string)$item->item_key,
-                    (string)$item->status,
+                    InspectionTour::canonicalStatus((string)$item->status),
                     trim((string)($item->notes ?? '')),
                     (string)$tour->tour_date
                 );
@@ -1051,7 +1051,7 @@ class InspectionsController extends Controller
                     $pending++;
                 } elseif (in_array((string)$item->status, InspectionTour::BAD_STATUSES, true)) {
                     $line = InspectionTour::itemLabel((string)$item->item_key)
-                        . ': ' . InspectionTour::statusLabel((string)$item->status);
+                        . ': ' . InspectionTour::statusLabel((string)$item->status, (string)$item->item_key);
                     if (trim((string)($item->notes ?? '')) !== '') {
                         $line .= ' (' . trim((string)$item->notes) . ')';
                     }
@@ -1109,12 +1109,12 @@ class InspectionsController extends Controller
             $priority = 'Medium';
             foreach ($badItems as $item) {
                 $line = '- ' . InspectionTour::itemLabel((string)$item->item_key)
-                    . ': ' . InspectionTour::statusLabel((string)$item->status);
+                    . ': ' . InspectionTour::statusLabel((string)$item->status, (string)$item->item_key);
                 if (trim((string)($item->notes ?? '')) !== '') {
                     $line .= ' — ' . trim((string)$item->notes);
                 }
                 $lines[] = $line;
-                if (in_array((string)$item->status, ['missing', 'damaged'], true)) {
+                if (InspectionTour::isSevereStatus((string)$item->status)) {
                     $priority = 'High';
                 }
             }
@@ -1246,27 +1246,57 @@ class InspectionsController extends Controller
         if ($status === 'pending') {
             return '';
         }
-        if ($status === 'needs_maintenance') {
-            return 'يحتاج صيانة';
-        }
-        if ($status === 'missing') {
-            return 'ناقص';
-        }
-        if ($status === 'damaged') {
-            return 'تالف';
+        // إضاءة قديمة «بعضها ناقص/غير موجود» تُطبع وتُصدّر «لا تعمل»
+        $status = InspectionTour::displayStatus($itemKey, $status);
+        $words = [
+            'needs_maintenance' => 'يحتاج صيانة',
+            'missing' => 'ناقص',
+            'damaged' => 'تالف',
+            'needs_cleaning' => 'تحتاج تنظيف',
+            'very_dirty' => 'متسخة جداً',
+            'weak' => $itemKey === 'lighting' ? 'ضعيفة' : 'ضعيف',
+            'partially_not_working' => 'بعضها لا يعمل',
+            'slow' => 'بطيئة',
+            'some_damaged' => 'بعضها تالف',
+            'some_missing' => 'بعضها ناقص',
+            'shortage' => 'نقص في العدد',
+            'needs_repair' => in_array($itemKey, ['board','projection_screen','meeting_table','office_chair','teacher_chair','student_chairs','meeting_chairs','shelves','storage_cabinets','boxes'], true) ? 'تحتاج إصلاح' : 'يحتاج إصلاح',
+            'broken' => in_array($itemKey, ['board','projection_screen','meeting_table','office_chair','teacher_chair'], true) ? 'مكسورة' : 'مكسور',
+            'torn' => 'ممزقة',
+            'missing' => in_array($itemKey, ['board','projection_screen'], true) ? 'غير موجودة' : 'غير موجود',
+            'not_working' => in_array($itemKey, ['lighting', 'network', 'devices', 'monitors', 'speakers', 'projection_screen'], true)
+                ? 'لا تعمل' : 'لا يعمل',
+        ];
+        if (isset($words[$status])) {
+            return $words[$status];
         }
         $workingWords = [
-            'cleanliness' => 'نظيف',
+            'cleanliness' => 'نظيفة',
             'air_conditioning' => 'يعمل',
             'lighting' => 'تعمل',
-            'student_chairs' => 'جيدة',
             'projector' => 'يعمل',
-            'board' => 'جيدة',
-            'projection_screen' => 'جيدة',
+            'board' => 'سليمة',
+            'projection_screen' => 'سليمة',
             'teacher_computer' => 'يعمل',
             'devices' => 'تعمل',
             'monitors' => 'تعمل',
             'network' => 'تعمل',
+            'speakers' => 'تعمل',
+            'student_chairs' => 'سليمة',
+            'meeting_chairs' => 'سليمة',
+            'shelves' => 'سليمة',
+            'storage_cabinets' => 'سليمة',
+            'boxes' => 'سليمة',
+            'podium' => 'سليم',
+            'teacher_chair' => 'سليم',
+            'teacher_desk' => 'سليم',
+            'office_desk' => 'سليم',
+            'office_chair' => 'سليمة',
+            'meeting_table' => 'سليمة',
+            'computer' => 'يعمل',
+            'printer' => 'تعمل',
+            'telephone' => 'يعمل',
+            'display_screen' => 'تعمل',
         ];
         return $workingWords[$itemKey] ?? 'يعمل';
     }
@@ -1320,7 +1350,7 @@ class InspectionsController extends Controller
             'projector' => 'البروجيكتر',
             'board' => 'السبورة',
             'projection_screen' => 'ستارة العرض',
-            'teacher_computer' => 'كمبيوتر المعلم',
+            'teacher_computer' => 'حاسب المعلم',
         ];
     }
 

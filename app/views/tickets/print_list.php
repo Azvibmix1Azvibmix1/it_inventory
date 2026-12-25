@@ -70,7 +70,8 @@ $priorityLabels = [
 </head>
 <body>
 
-  <div class="topbar">
+  <?php officialPrintHeader($printListTitle, 'UJ-TKT-' . date('Ymd'), [$printListCount], true); ?>
+  <div class="topbar no-print">
     <div>
       <h2><?= h($printListTitle) ?></h2>
       <div class="muted"><?= h($printListCount) ?></div>
@@ -151,5 +152,6 @@ $priorityLabels = [
     </tbody>
   </table>
 
+  <?php officialPrintFooter(true); ?>
 </body>
 </html>

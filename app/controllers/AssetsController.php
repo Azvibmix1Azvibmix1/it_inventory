@@ -428,6 +428,149 @@ class AssetsController extends Controller
     }
   }
 
+  /** صفحة مسح باركود الجهاز بالجوال */
+  public function scan()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    requireCan('assets.scan', 'assets/index');
+    $users = [];
+    if ($this->userCanAssignCustody() && method_exists($this->userModel, 'getUsers')) {
+      try {
+        $users = array_values(array_filter((array)$this->userModel->getUsers(),
+          static fn($u) => (int)($u->is_active ?? 1) === 1));
+      } catch (Throwable $e) { $users = []; }
+    }
+    $this->view('assets/scan', [
+      'users' => $users,
+      'can_assign' => $this->userCanAssignCustody(),
+      'can_edit' => !function_exists('can') || can('assets.edit'),
+      'can_ticket' => function_exists('can') && can('tickets.create'),
+      'can_locations' => function_exists('can') && can('locations.view'),
+    ]);
+  }
+
+  /** بحث جهاز برمز ممسوح: رابط QR أو رقم عهدة أو رقم تسلسلي، ضمن النطاق فقط */
+  public function scanLookup()
+  {
+    requireCan('assets.view', 'dashboard/index');
+    requireCan('assets.scan', 'assets/index');
+    header('Content-Type: application/json; charset=utf-8');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      http_response_code(405);
+      echo json_encode(['ok' => false, 'message' => t('device_scan_invalid')]);
+      return;
+    }
+    if (function_exists('verify_csrf')) verify_csrf(url('assets/scan'));
+    $code = trim((string)($_POST['code'] ?? ''));
+    $code = mb_substr($code, 0, 500);
+    if ($code === '') {
+      echo json_encode(['ok' => false, 'message' => t('device_scan_enter_code')]);
+      return;
+    }
+    $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
+    [$childrenMap] = $this->buildLocationMaps($locationsAll);
+    $asset = null;
+    // رابط ملصق النظام: assets/show?id=N أو ?page=assets/show&id=N
+    if (preg_match('/assets\/show[^0-9]*[?&]id=(\d+)/i', $code, $m)
+        || preg_match('/[?&]page=assets%2Fshow[^0-9]*[?&]id=(\d+)/i', $code, $m)
+        || preg_match('/[?&]id=(\d+)(?:&|$)/', $code, $m) && stripos($code, 'asset') !== false) {
+      $candidate = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById((int)$m[1]) : null;
+      if ($candidate && $this->canAccessAsset($candidate, $childrenMap)) $asset = $candidate;
+    }
+    if (!$asset) {
+      $allowed = $this->getAllowedLocationIdsForAssets();
+      if (is_array($allowed)) $allowed = $this->expandIdsWithDescendants($allowed, $childrenMap);
+      $rows = [];
+      // MAC بفواصل مختلفة (AA-BB مقابل AA:BB) يجب أن يطابق المحفوظ:
+      // جرّب صيغ الفواصل بالبحث، وقارن بعد حذف الفواصل.
+      $searchCodes = [$code];
+      $hexOnly = preg_replace('/[^0-9a-fA-F]/', '', $code);
+      if (strlen((string)$hexOnly) === 12 && preg_match('/^[0-9a-fA-F:.-]+$/', $code)) {
+        $pairs = str_split(strtolower((string)$hexOnly), 2);
+        $searchCodes[] = implode(':', $pairs);
+        $searchCodes[] = implode('-', $pairs);
+        $searchCodes = array_values(array_unique($searchCodes));
+      }
+      try {
+        $seenRowIds = [];
+        foreach ($searchCodes as $searchCode) {
+          $found = method_exists($this->assetModel, 'getAssetsFiltered')
+            ? (array)$this->assetModel->getAssetsFiltered(['q' => $searchCode], $allowed) : [];
+          foreach ($found as $foundRow) {
+            $rid = (int)($foundRow->id ?? 0);
+            if ($rid > 0 && isset($seenRowIds[$rid])) continue;
+            $seenRowIds[$rid] = true;
+            $rows[] = $foundRow;
+          }
+        }
+      } catch (Throwable $e) { $rows = []; }
+      $norm = static function ($v) {
+        $v = mb_strtolower(trim((string)$v));
+        // عنوان MAC: الفواصل لا تفرق
+        if (preg_match('/^[0-9a-f]{2}([:.-][0-9a-f]{2}){5}$/', $v)) {
+          $v = str_replace([':', '-', '.'], '', $v);
+        }
+        return $v;
+      };
+      $matches = [];
+      foreach ($rows as $row) {
+        foreach (['asset_tag','serial_no','mac_address','host_name'] as $field) {
+          if ($norm($row->$field ?? '') === $norm($code) && $norm($code) !== '') { $matches[] = $row; break; }
+        }
+      }
+      // رقم داخلي وحده يقبل فقط إن طابق معرّفاً ظاهراً للمستخدم
+      if (!$matches && ctype_digit($code)) {
+        $candidate = method_exists($this->assetModel, 'getAssetById') ? $this->assetModel->getAssetById((int)$code) : null;
+        if ($candidate && $this->canAccessAsset($candidate, $childrenMap)) $matches[] = $candidate;
+      }
+      if (count($matches) > 1) {
+        echo json_encode(['ok' => false, 'message' => t('device_scan_multiple'), 'count' => count($matches)]);
+        return;
+      }
+      $asset = $matches[0] ?? null;
+    }
+    if (!$asset) {
+      echo json_encode(['ok' => false, 'message' => t('device_scan_not_found')]);
+      return;
+    }
+    $id = (int)$asset->id;
+    $logs = [];
+    if ($this->assetLogModel && method_exists($this->assetLogModel, 'getByAsset')) {
+      try {
+        foreach ((array)$this->assetLogModel->getByAsset($id, 8) as $log) {
+          $logs[] = [
+            'action' => (string)($log->action ?? ''),
+            'details' => (string)($log->details ?? ''),
+            'user' => (string)($log->user_name ?? $log->name ?? ''),
+            'at' => (string)($log->created_at ?? ''),
+          ];
+        }
+      } catch (Throwable $e) { $logs = []; }
+    }
+    echo json_encode(['ok' => true, 'asset' => [
+      'id' => $id,
+      'tag' => (string)($asset->asset_tag ?? ''),
+      'serial' => (string)($asset->serial_no ?? ''),
+      'name' => trim((string)($asset->brand ?? '') . ' ' . (string)($asset->model ?? '')) ?: (string)($asset->type ?? ''),
+      'type' => (string)($asset->type ?? ''),
+      'status' => ['Active' => t('assets_status_active'), 'Repair' => t('assets_status_repair'),
+        'Inactive' => t('assets_status_inactive'), 'Lost' => t('assets_status_lost')]
+        [(string)($asset->status ?? '')] ?? (string)($asset->status ?? ''),
+      'location' => (string)($asset->location_name ?? ''),
+      'location_id' => (int)($asset->location_id ?? 0),
+      'assigned' => (string)($asset->assigned_name ?? ''),
+      'assigned_id' => (int)($asset->assigned_to ?? 0),
+      'warranty' => (string)($asset->warranty_expiry ?? ''),
+      'show_url' => url('assets/show', ['id' => $id]),
+      'edit_url' => url('assets/edit', ['id' => $id]),
+      'ticket_url' => url('tickets/add', ['asset_id' => $id]),
+      'label_url' => url('assets/labels', ['id' => $id]),
+      'location_url' => url('locations/index'),
+      'logs' => $logs,
+    ]], JSON_UNESCAPED_UNICODE);
+  }
+
+
   public function show($id = null)
   {
     requireCan('assets.view', 'dashboard/index');
@@ -529,7 +672,6 @@ class AssetsController extends Controller
       redirect(url('assets/index'));
       return;
     }
-
     $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
 
@@ -927,6 +1069,14 @@ class AssetsController extends Controller
 
     $locationsAll = method_exists($this->locationModel, 'getAll') ? $this->locationModel->getAll() : [];
     [$childrenMap, $parentMap] = $this->buildLocationMaps($locationsAll);
+
+    // لا تُنقل العهدة إلى حساب معطّل أو غير موجود
+    $targetUser = method_exists($this->userModel, 'getUserById') ? $this->userModel->getUserById($userId) : null;
+    if (!$targetUser || (int)($targetUser->is_active ?? 1) !== 1) {
+      flash('asset_msg', t('msg_invalid_data'), 'alert alert-danger');
+      redirect(url('assets/show', ['id' => $assetId]));
+      return;
+    }
 
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_assign'), 'alert alert-danger');

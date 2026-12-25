@@ -127,6 +127,15 @@ if (!function_exists('departmentScopeDepartmentSection')) {
         if ($code === '') {
             return null;
         }
+        // الأقسام العامة الافتراضية تبقى عامة مهما كان اسمها المعروض:
+        // «فريق المعامل» هو اسم قسم IT العام بعد إعادة التسمية، ومطابقة
+        // كلمة «معامل» في الاسم كانت تصنّفه قسم معامل فتختفي قوالبه من
+        // القاعات والمستودعات وينحرف توجيه بلاغاته. مطابقة الكلمات
+        // تبقى للأكواد المخصصة وأكواد الأقسام الثلاثة نفسها.
+        if (in_array(mb_strtolower($code),
+            ['it', 'network', 'security', 'electricity'], true)) {
+            return null;
+        }
         if (function_exists('ticketDepartments')) {
             foreach (ticketDepartments() as $dept) {
                 if (mb_strtolower((string)($dept['code'] ?? '')) === mb_strtolower($code)) {
@@ -331,6 +340,7 @@ if (!function_exists('departmentTicketScopeSql')) {
         $hasReporter = $schema['reporter'] ?? true;
         $hasBeneficiary = $schema['beneficiary_id'] ?? true;
         $hasManagerEscalated = $schema['manager_escalated'] ?? false;
+        $hasClosureApproval = $schema['closure_approval'] ?? false;
         $ownerColumns = $schema['owner_columns'] ?? ['created_by', 'requested_for_user_id', 'assigned_to'];
 
         // المكان هو المرجع: تعبيرا المكان منفصلان عن تعبيري القسم/المصدر،
@@ -447,10 +457,19 @@ if (!function_exists('departmentTicketScopeSql')) {
 
         // بلاغ تصعّد لمدير مباشر من قسم ثاني يظهر له هو بس، رغم العزل
         $escExpr = '1=0';
-        if ($hasManagerEscalated && $uid > 0) {
-            $escKey = ':' . $prefix . '_mgr_esc_uid';
-            $binds[$escKey] = $uid;
-            $escExpr = "{$alias}.manager_escalated_to = {$escKey}";
+        if ($uid > 0 && ($hasManagerEscalated || $hasClosureApproval)) {
+            $escParts = [];
+            if ($hasManagerEscalated) {
+                $escKey = ':' . $prefix . '_mgr_esc_uid';
+                $binds[$escKey] = $uid;
+                $escParts[] = "{$alias}.manager_escalated_to = {$escKey}";
+            }
+            if ($hasClosureApproval) {
+                $closureKey = ':' . $prefix . '_closure_mgr_uid';
+                $binds[$closureKey] = $uid;
+                $escParts[] = "{$alias}.closure_approval_manager_id = {$closureKey}";
+            }
+            $escExpr = '(' . implode(' OR ', $escParts) . ')';
         }
 
         return " AND (({$myPlace} AND {$notOtherPlace})"

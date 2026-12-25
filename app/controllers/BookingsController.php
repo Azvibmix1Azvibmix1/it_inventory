@@ -39,6 +39,8 @@ class BookingsController extends Controller
         if (!$this->canViewType('lab') && !$this->canViewType('classroom')
             && !$this->canViewType('office')
             && !$this->bookingModel->hasLegacyOfficeBookingForUser(
+                $this->currentUserId())
+            && !$this->bookingModel->hasPendingDirectApprovalForUser(
                 $this->currentUserId())) {
             flash('access_denied', t('bookings_no_permission'), 'alert alert-danger');
             redirect(url('dashboard/index'));
@@ -91,6 +93,15 @@ class BookingsController extends Controller
             $event = 'edited';
             if ($beforeSnap !== null && $afterSnap !== null) {
                 if ($beforeSnap['status'] === 'pending'
+                    && ($beforeSnap['approval_stage'] ?? '') === 'direct_manager'
+                    && $afterSnap['status'] === 'pending'
+                    && ($afterSnap['approval_stage'] ?? '') === 'section') {
+                    $event = 'direct_approved';
+                } elseif ($beforeSnap['status'] === 'pending'
+                    && ($beforeSnap['approval_stage'] ?? '') === 'direct_manager'
+                    && $afterSnap['status'] === 'rejected') {
+                    $event = 'direct_rejected';
+                } elseif ($beforeSnap['status'] === 'pending'
                     && $afterSnap['status'] === 'confirmed') {
                     $event = 'approved';
                 } elseif ($beforeSnap['status'] === 'pending'
@@ -219,6 +230,13 @@ class BookingsController extends Controller
                     default => 'bookings_status_confirmed',
                 }),
             ],
+            'approval_stage' => [
+                t('bookings_history_approval_stage'),
+                fn(array $snap): string => ($snap['approval_stage'] ?? '') === 'direct_manager'
+                    ? t('bookings_approval_stage_direct')
+                    : (($snap['approval_stage'] ?? '') === 'section'
+                        ? t('bookings_approval_stage_section') : $empty),
+            ],
             'booked_by_name' => [
                 t('bookings_booker'),
                 fn(array $snap): string => $value((string)$snap['booked_by_name']),
@@ -280,7 +298,7 @@ class BookingsController extends Controller
                 $actor = $this->userNameById((int)($row->actor_user_id ?? 0));
             }
             if (!$entitled
-                && in_array($eventType, ['approved', 'rejected'], true)) {
+                && in_array($eventType, ['approved', 'rejected', 'direct_approved', 'direct_rejected'], true)) {
                 $actor = '';
             }
             $when = strtotime((string)($row->created_at ?? ''));
@@ -297,7 +315,7 @@ class BookingsController extends Controller
                 ]),
                 'changes' => $this->historyChanges($row),
                 'legacy_note' => $legacyNote !== ''
-                    ? t(in_array($eventType, ['approved', 'rejected'], true)
+                    ? t(in_array($eventType, ['approved', 'rejected', 'direct_approved', 'direct_rejected'], true)
                         ? 'bookings_history_approval_reason'
                         : 'bookings_history_legacy_note',
                         ['reason' => $legacyNote, 'note' => $legacyNote])
@@ -421,6 +439,23 @@ class BookingsController extends Controller
             || (int)($booking->booked_by_user_id ?? 0) === $uid);
     }
 
+    /**
+     * صاحب الطلب فعلياً: المحجوز له، وإلا المنشئ. الاعتماد الذاتي
+     * يُقاس به لا بالمنشئ، فالمدير الذي أنشأ طلباً لمرؤوسه يقدر
+     * يقرر بعد تعديل المرؤوس الجوهري ولا يعلق الطلب بلا قرار.
+     */
+    private function bookingSubjectId($booking): int
+    {
+        $subjectId = (int)($booking->booked_by_user_id ?? 0);
+        return $subjectId > 0 ? $subjectId : (int)($booking->created_by ?? 0);
+    }
+
+    private function isBookingSubject($booking): bool
+    {
+        $uid = $this->currentUserId();
+        return $uid > 0 && $this->bookingSubjectId($booking) === $uid;
+    }
+
     /** إدارة الحجز: صاحبه أو المدير، بصلاحية تعديل نوعه أو محاضر صاحبه */
     private function canManage($booking): bool
     {
@@ -517,11 +552,30 @@ class BookingsController extends Controller
             || $role === $this->sectionManagerRoleForType($placeType);
     }
 
+    /** صلاحية اعتماد طلبات الاستخدام الصريحة لمستخدم بعينه. */
+    private function userHasBookingApprove(int $userId, string $role): bool
+    {
+        if ($this->normalizedRoleValue($role) === 'superadmin') {
+            return true;
+        }
+        if ($userId === $this->currentUserId()) {
+            return function_exists('can') && can('bookings.approve');
+        }
+        try {
+            return class_exists('RolePermission')
+                && (new RolePermission())->userCan(
+                    $userId, $this->normalizedRoleValue($role), 'bookings.approve');
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     private function currentCanApproveType(string $placeType): bool
     {
         return !$this->isLecturer()
             && $this->roleCanApproveType($this->currentRoleValue(), $placeType)
-            && $this->canEditType($placeType);
+            && $this->canEditType($placeType)
+            && (function_exists('can') && can('bookings.approve'));
     }
 
     private function userRoleById(int $userId): string
@@ -609,6 +663,84 @@ class BookingsController extends Controller
      * - الإلغاء من النموذج لصاحب الحجز والمدير/المشرف كما كان،
      *   ومسؤول القرار وحده لا يلغي حجز غيره المعلّق من التعديل.
      */
+    /** مستخدم بمعرّفه أو null، دون كسر مسار الحجز عند خطأ قراءة. */
+    private function userRowById(int $userId)
+    {
+        if ($userId <= 0 || !class_exists('User')) {
+            return null;
+        }
+        try {
+            return (new User())->getUserById($userId) ?: null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * المدير المباشر لصاحب الطلب: المحجوز له أولاً، وإلا المنشئ.
+     * المدير غير النشط أو المحاضر أو المدير الذاتي يُتجاوز. إذا
+     * أنشأ المدير الطلب لمرؤوسه فموافقته ضمنية.
+     */
+    private function directManagerForBookingData(array $data): ?array
+    {
+        $subjectId = (int)($data['booked_by_user_id'] ?? 0);
+        if ($subjectId <= 0) {
+            $subjectId = (int)($data['created_by'] ?? $this->currentUserId());
+        }
+        if ($subjectId <= 0) {
+            return null;
+        }
+        $subject = $this->userRowById($subjectId);
+        $managerId = (int)($subject->manager_id ?? 0);
+        if (!$subject || $managerId <= 0 || $managerId === $subjectId) {
+            return null;
+        }
+        $manager = $this->userRowById($managerId);
+        if (!$manager || (int)($manager->is_active ?? 1) !== 1
+            || $this->normalizedRoleValue($manager->role ?? '') === 'lecturer'
+            || !$this->userHasBookingApprove(
+                $managerId, (string)($manager->role ?? ''))) {
+            // بلا صلاحية اعتماد صريحة تُتجاوز مرحلته ولا يعلق الطلب
+            return null;
+        }
+        $name = trim((string)($manager->name ?? $manager->username ?? ''));
+        return [
+            'id' => $managerId,
+            'name' => $name,
+            'subject_id' => $subjectId,
+            'implicit' => $managerId === $this->currentUserId(),
+        ];
+    }
+
+    private function clearDirectApprovalDecision(array &$data): void
+    {
+        $data['direct_approval_by'] = 0;
+        $data['direct_approval_by_name'] = '';
+        $data['direct_approval_at'] = '';
+        $data['direct_approval_reason'] = '';
+    }
+
+    private function stampDirectApproval(array &$data, ?array $manager): void
+    {
+        if ($manager === null) {
+            return;
+        }
+        $data['direct_manager_id'] = (int)$manager['id'];
+        $data['direct_manager_name'] = (string)$manager['name'];
+        $data['direct_approval_by'] = $this->currentUserId();
+        $data['direct_approval_by_name'] = $this->currentUserName();
+        $data['direct_approval_at'] = date('Y-m-d H:i:s');
+        $data['direct_approval_reason'] = '';
+    }
+
+    /**
+     * تطبيق موافقة على مرحلتين قبل الحفظ:
+     * 1) المدير المباشر لصاحب الطلب إن وجد.
+     * 2) مسؤول القسم إن طابق الطلب قاعدة موافقة قائمة.
+     * المعلّق يبقى معلّقاً عند التعديل، والتعديل الجوهري يعيد
+     * الطلب إلى مرحلة المدير المباشر ويمسح القرارات السابقة.
+     * لا اعتماد ذاتياً إلا للمشرف العام كما كان.
+     */
     private function applyApprovalStatus(
         array $data,
         $existing = null,
@@ -620,64 +752,140 @@ class BookingsController extends Controller
         $data['approval_by_name'] = trim((string)($existing->approval_by_name ?? ''));
         $data['approval_at'] = trim((string)($existing->approval_at ?? ''));
         $data['approval_requested_at'] = trim((string)($existing->approval_requested_at ?? ''));
+        $data['approval_stage'] = Booking::normalizeApprovalStage(
+            $existing->approval_stage ?? '', (string)($existing->status ?? ''));
+        $data['direct_manager_id'] = (int)($existing->direct_manager_id ?? 0);
+        $data['direct_manager_name'] = trim((string)($existing->direct_manager_name ?? ''));
+        $data['direct_approval_by'] = (int)($existing->direct_approval_by ?? 0);
+        $data['direct_approval_by_name'] = trim((string)($existing->direct_approval_by_name ?? ''));
+        $data['direct_approval_at'] = trim((string)($existing->direct_approval_at ?? ''));
+        $data['direct_approval_reason'] = trim((string)($existing->direct_approval_reason ?? ''));
+        $data['section_approval_required'] = !empty($existing->section_approval_required) ? 1 : 0;
         $existingStatus = (string)($existing->status ?? '');
+        $existingStage = $data['approval_stage'];
+
         if ($requested === 'cancelled'
             && !($existing && $existingStatus === 'pending'
                 && $this->isApproverOnlyEditor($existing))) {
             $data['status'] = 'cancelled';
+            $data['approval_stage'] = '';
             return $data;
         }
-        if ($existing && $existingStatus === 'pending'
-            && !($this->isMine($existing) && $this->isSuperAdminUser())) {
-            $data['status'] = 'pending';
-            if ($materialChange || $data['approval_requested_at'] === '') {
-                $data['approval_requested_at'] = date('Y-m-d H:i:s');
+
+        $superAdminMine = $existing && $this->isMine($existing)
+            && $this->isSuperAdminUser();
+        if ($existing && $existingStatus === 'pending' && !$superAdminMine) {
+            if (!$materialChange) {
+                $data['status'] = 'pending';
+                if ($data['approval_requested_at'] === '') {
+                    $data['approval_requested_at'] = date('Y-m-d H:i:s');
+                }
+                return $data;
             }
-            // قرار سابق لا يبقى ملتصقاً بطلب تغيّر جوهرياً
-            if ($materialChange) {
-                $data['approval_reason'] = '';
-                $data['approval_by'] = 0;
-                $data['approval_by_name'] = '';
-                $data['approval_at'] = '';
+            $manager = $this->approvalRules()['enabled']
+                ? $this->directManagerForBookingData($data) : null;
+            $sectionRequired = $this->approvalRequired(
+                $data, substr((string)$data['booking_date'], 0, 10));
+            // مسؤول قرار يعدّل جوهرياً لا يلغي مرحلة القسم ضمنياً،
+            // والطلب الذي وصل مرحلة القسم لا يفقدها بالتعديل.
+            if ($existingStage === 'section'
+                || $this->isApproverOnlyEditor($existing)
+                || ($manager !== null && !empty($manager['implicit']))) {
+                $sectionRequired = $sectionRequired
+                    || !empty($existing->section_approval_required)
+                    || $existingStage === 'section';
             }
-            return $data;
-        }
-        if ($existing && $existingStatus === 'confirmed' && !$materialChange) {
-            $data['status'] = 'confirmed';
-            return $data;
-        }
-        $required = $this->approvalRequired(
-            $data, substr((string)$data['booking_date'], 0, 10));
-        if ($required) {
-            $data['status'] = 'pending';
-            $data['approval_requested_at'] = date('Y-m-d H:i:s');
+            $data['section_approval_required'] = $sectionRequired ? 1 : 0;
             $data['approval_reason'] = '';
             $data['approval_by'] = 0;
             $data['approval_by_name'] = '';
             $data['approval_at'] = '';
+            $data['approval_requested_at'] = date('Y-m-d H:i:s');
+            if ($manager !== null) {
+                $data['direct_manager_id'] = (int)$manager['id'];
+                $data['direct_manager_name'] = (string)$manager['name'];
+                if (!empty($manager['implicit']) && $this->canManage($existing)) {
+                    $this->stampDirectApproval($data, $manager);
+                    $data['status'] = $sectionRequired ? 'pending' : 'confirmed';
+                    $data['approval_stage'] = $sectionRequired ? 'section' : '';
+                    if (!$sectionRequired) {
+                        $data['approval_by'] = $this->currentUserId();
+                        $data['approval_by_name'] = $this->currentUserName();
+                        $data['approval_at'] = date('Y-m-d H:i:s');
+                    }
+                } else {
+                    $this->clearDirectApprovalDecision($data);
+                    $data['status'] = 'pending';
+                    $data['approval_stage'] = 'direct_manager';
+                }
+            } else {
+                $data['direct_manager_id'] = 0;
+                $data['direct_manager_name'] = '';
+                $this->clearDirectApprovalDecision($data);
+                // صاحب الطلب لا يتجاوز موافقة قائمة بتعديل جوهري
+                $data['section_approval_required'] = 1;
+                $data['status'] = 'pending';
+                $data['approval_stage'] = 'section';
+            }
             return $data;
         }
+
+        if ($existing && $existingStatus === 'confirmed' && !$materialChange) {
+            $data['status'] = 'confirmed';
+            $data['approval_stage'] = '';
+            return $data;
+        }
+
+        $sectionRequired = $this->approvalRequired(
+            $data, substr((string)$data['booking_date'], 0, 10));
+        $manager = $this->approvalRules()['enabled'] && !$superAdminMine
+            ? $this->directManagerForBookingData($data) : null;
+        $data['section_approval_required'] = $sectionRequired ? 1 : 0;
+        $data['approval_reason'] = '';
+        $data['approval_by'] = 0;
+        $data['approval_by_name'] = '';
+        $data['approval_at'] = '';
+
+        if ($manager !== null && empty($manager['implicit'])) {
+            $data['direct_manager_id'] = (int)$manager['id'];
+            $data['direct_manager_name'] = (string)$manager['name'];
+            $this->clearDirectApprovalDecision($data);
+            $data['status'] = 'pending';
+            $data['approval_stage'] = 'direct_manager';
+            $data['approval_requested_at'] = date('Y-m-d H:i:s');
+            return $data;
+        }
+
+        if ($manager !== null && !empty($manager['implicit'])) {
+            $this->stampDirectApproval($data, $manager);
+        } elseif ($manager === null) {
+            $data['direct_manager_id'] = 0;
+            $data['direct_manager_name'] = '';
+            $this->clearDirectApprovalDecision($data);
+        }
+
+        if ($sectionRequired) {
+            $data['status'] = 'pending';
+            $data['approval_stage'] = 'section';
+            $data['approval_requested_at'] = date('Y-m-d H:i:s');
+            return $data;
+        }
+
         $data['status'] = 'confirmed';
-        if ($existing
-            && (($existingStatus === 'rejected'
-                    && $this->currentCanApproveType((string)$data['place_type'])
-                    && !$this->isMine($existing))
-                || ($existingStatus === 'pending' && $this->isMine($existing)
-                    && $this->isSuperAdminUser()))) {
-            // مسؤول القرار أعاد تأكيد مرفوض بتعديله، أو المشرف العام
-            // أكّد حجزه المعلّق (يجوز له القرار أصلاً): يُختم قراره
-            // ويُمسح سبب سابق حتى لا يلتصق بالمؤكد
+        $data['approval_stage'] = '';
+        $data['approval_requested_at'] = '';
+        if ($manager !== null && !empty($manager['implicit'])) {
             $data['approval_by'] = $this->currentUserId();
             $data['approval_by_name'] = $this->currentUserName();
             $data['approval_at'] = date('Y-m-d H:i:s');
-            $data['approval_reason'] = '';
-        } elseif ($existing && ($materialChange
-            || in_array($existingStatus, ['pending', 'rejected', 'cancelled'], true))) {
-            // تأكيد بلا قرار: ختم وسبب سابقان لا يُنسبان للموعد الجديد
-            $data['approval_reason'] = '';
-            $data['approval_by'] = 0;
-            $data['approval_by_name'] = '';
-            $data['approval_at'] = '';
+        } elseif ($existing
+            && (($existingStatus === 'rejected'
+                    && $this->currentCanApproveType((string)$data['place_type'])
+                    && !$this->isMine($existing))
+                || ($existingStatus === 'pending' && $superAdminMine))) {
+            $data['approval_by'] = $this->currentUserId();
+            $data['approval_by_name'] = $this->currentUserName();
+            $data['approval_at'] = date('Y-m-d H:i:s');
         }
         return $data;
     }
@@ -707,24 +915,87 @@ class BookingsController extends Controller
                     !== trim((string)($data['booked_by_name'] ?? '')));
     }
 
-    /** قرار الموافقة: مسؤول القسم/المدير المرئي له الحجز، بلا اعتماد ذاتي إلا للمشرف العام. */
-    private function canApproveBooking($booking): bool
+    /** مرحلة الطلب المعلّق الحالية، والقديم بلا مرحلة = مسؤول القسم. */
+    private function bookingApprovalStage($booking): string
+    {
+        return Booking::normalizeApprovalStage(
+            $booking->approval_stage ?? '', (string)($booking->status ?? ''));
+    }
+
+    /** هل أنا المدير المباشر المسجل لطلب بمرحلته الأولى؟ */
+    private function isDirectApprovalManager($booking): bool
     {
         if (!$booking || (string)($booking->status ?? '') !== 'pending'
-            || $this->isLecturer() || !$this->bookingVisible($booking)
-            || !$this->currentCanApproveType((string)$booking->place_type)) {
+            || $this->bookingApprovalStage($booking) !== 'direct_manager'
+            || $this->isLecturer()) {
             return false;
         }
-        return $this->isSuperAdminUser() || !$this->isMine($booking);
+        $uid = $this->currentUserId();
+        if ($uid <= 0 || (int)($booking->direct_manager_id ?? 0) !== $uid) {
+            return false;
+        }
+        // تغيّر مدير صاحب الطلب بعد الإرسال: الطلب ينتقل لمديره
+        // الجديد أو لمرحلة القسم عند حفظ التغيير، والمدير القديم
+        // يفقد القرار هنا احتياطاً لأي سجل قديم لم يُنقل
+        $subjectId = (int)($booking->booked_by_user_id ?? 0);
+        if ($subjectId <= 0) {
+            $subjectId = (int)($booking->created_by ?? 0);
+        }
+        $subject = $this->userRowById($subjectId);
+        return $subject && (int)($subject->manager_id ?? 0) === $uid;
     }
 
     /**
-     * مستلمو طلب الموافقة: مدير/مشرف ومسؤول قسم المكان، بشرط
-     * صلاحية تعديل النوع ونطاق مواقع يشمل مكان الحجز. من لا يثبت
-     * نطاقه لا يصله عنوان الحجز في الجرس أو البريد.
+     * قرار الموافقة بحسب المرحلة: المدير المباشر أولاً، ثم مسؤول
+     * القسم. لا اعتماد ذاتياً إلا للمشرف العام، ولا قرار من مسؤول
+     * القسم في مرحلة المدير المباشر.
+     */
+    private function canApproveBooking($booking): bool
+    {
+        if (!$booking || (string)($booking->status ?? '') !== 'pending'
+            || $this->isLecturer()) {
+            return false;
+        }
+        if ($this->bookingApprovalStage($booking) === 'direct_manager') {
+            if ($this->isSuperAdminUser()) {
+                return true;
+            }
+            return $this->isDirectApprovalManager($booking)
+                && !$this->isBookingSubject($booking)
+                && (function_exists('can') && can('bookings.approve'));
+        }
+        if (!$this->bookingVisible($booking)
+            || !$this->currentCanApproveType((string)$booking->place_type)) {
+            return false;
+        }
+        return $this->isSuperAdminUser() || !$this->isBookingSubject($booking);
+    }
+
+    /**
+     * مستلمو طلب الموافقة بحسب المرحلة الحالية فقط: المدير
+     * المباشر في الأولى، ومدير/مشرف ومسؤول قسم المكان في الثانية
+     * بشرط صلاحية تعديل النوع ونطاق مواقع يشمل مكان الحجز.
      */
     private function approvalRecipientIds($booking): array
     {
+        if ($this->bookingApprovalStage($booking) === 'direct_manager') {
+            $managerId = (int)($booking->direct_manager_id ?? 0);
+            if ($managerId <= 0
+                || $managerId === $this->bookingSubjectId($booking)) {
+                return [];
+            }
+            $manager = $this->userRowById($managerId);
+            // مدير ما عاد مدير صاحب الطلب لا يُنبَّه بطلب لا يقدر يقرره
+            $subject = $this->userRowById($this->bookingSubjectId($booking));
+            if (!$subject || (int)($subject->manager_id ?? 0) !== $managerId) {
+                return [];
+            }
+            return $manager && (int)($manager->is_active ?? 1) === 1
+                && $this->normalizedRoleValue($manager->role ?? '') !== 'lecturer'
+                && $this->userHasBookingApprove(
+                    $managerId, (string)($manager->role ?? ''))
+                ? [$managerId] : [];
+        }
         $type = (string)$booking->place_type;
         $place = $type === 'office'
             ? $this->legacyOfficePlace((int)$booking->place_id)
@@ -740,14 +1011,14 @@ class BookingsController extends Controller
                 $role = $this->normalizedRoleValue($user->role ?? '');
                 if ($uid <= 0 || empty($user->is_active)
                     || !$this->roleCanApproveType($role, $type)
-                    || $uid === (int)($booking->created_by ?? 0)
-                    || $uid === (int)($booking->booked_by_user_id ?? 0)) {
+                    || $uid === $this->bookingSubjectId($booking)) {
                     continue;
                 }
                 if ($role !== 'superadmin' && class_exists('RolePermission')) {
                     $rp = new RolePermission();
                     if (!$rp->userCan($uid, $role,
-                        $this->permForType($type, 'edit'))) {
+                        $this->permForType($type, 'edit'))
+                        || !$rp->userCan($uid, $role, 'bookings.approve')) {
                         continue;
                     }
                     $expanded = $rp->getExpandedLocationIdsForRole($role);
@@ -772,7 +1043,12 @@ class BookingsController extends Controller
             return;
         }
         if ((string)($after->status ?? '') === 'pending') {
-            if ((string)($before->status ?? '') !== 'pending' || $materialChange) {
+            $stageChanged = $this->bookingApprovalStage($before)
+                !== $this->bookingApprovalStage($after)
+                || (int)($before->direct_manager_id ?? 0)
+                    !== (int)($after->direct_manager_id ?? 0);
+            if ((string)($before->status ?? '') !== 'pending'
+                || $materialChange || $stageChanged) {
                 $this->safeMaintenance(fn($m) => $m->resolveApprovalRequests((int)$after->id));
                 $this->notifyApprovalRequested([$after]);
             }
@@ -1331,6 +1607,11 @@ class BookingsController extends Controller
      */
     private function bookingVisible($booking): bool
     {
+        // المدير المباشر يرى الطلب بمرحلته الأولى فقط، ولو كان
+        // المكان خارج نطاقه أو قسمه أو لا يملك عرض نوعه
+        if ($this->isDirectApprovalManager($booking)) {
+            return true;
+        }
         $type = (string)$booking->place_type;
         // صاحب طلب مكتب قديم يشوف طلبه للإلغاء والسجل حتى لو ما
         // عنده عرض مكاتب (محاضر مثلاً حُجز له قبل الإزالة)،
@@ -2687,6 +2968,7 @@ class BookingsController extends Controller
             return false;
         }
         return $this->isManagerOrSuper()
+            || $this->canApproveBooking($booking)
             || $this->canEditType((string)$booking->place_type);
     }
 
@@ -2736,7 +3018,16 @@ class BookingsController extends Controller
     {
         $status = Booking::normalizeStatus((string)$booking->status);
         if ($status === 'pending') {
-            return t('bookings_status_pending');
+            $label = t($this->bookingApprovalStage($booking) === 'direct_manager'
+                ? 'bookings_approval_stage_direct'
+                : 'bookings_approval_stage_section');
+            if ($entitled
+                && trim((string)($booking->direct_approval_by_name ?? '')) !== '') {
+                $label .= ' — ' . t('bookings_approval_direct_approved_by', [
+                    'name' => (string)$booking->direct_approval_by_name,
+                ]);
+            }
+            return $label;
         }
         if ($status === 'cancelled') {
             return t('bookings_approval_none');
@@ -3855,11 +4146,13 @@ class BookingsController extends Controller
         $data['recurrence_group'] = count($dates) > 1
             ? 'bk-' . $this->currentUserId() . '-' . bin2hex(random_bytes(8)) : '';
         $statusesByDate = [];
+        $approvalByDate = [];
         foreach ($dates as $date) {
             $occurrenceData = $data;
             $occurrenceData['booking_date'] = $date;
             $occurrenceData = $this->applyApprovalStatus($occurrenceData);
             $statusesByDate[$date] = $occurrenceData['status'];
+            $approvalByDate[$date] = $occurrenceData;
             if ($date === $data['booking_date']) {
                 $data = $occurrenceData;
             }
@@ -3871,7 +4164,7 @@ class BookingsController extends Controller
         if ($chosenPlace !== null) {
             $healthWarning = $this->placeHealthWarning($chosenPlace);
         }
-        $result = $this->bookingModel->createSeries($data, $dates, $statusesByDate);
+        $result = $this->bookingModel->createSeries($data, $dates, $statusesByDate, $approvalByDate);
         if (!$result['ok']) {
             $this->rememberBookingInput();
             if (!empty($result['conflicts'])) {
@@ -3893,6 +4186,8 @@ class BookingsController extends Controller
         $createdBookings = [];
         foreach (array_values((array)($result['ids'] ?? [])) as $i => $newId) {
             $occurrence = $data;
+            $occurrence['booking_date'] = $dates[$i] ?? $data['booking_date'];
+            $occurrence = $approvalByDate[$occurrence['booking_date']] ?? $occurrence;
             $occurrence['booking_date'] = $dates[$i] ?? $data['booking_date'];
             $occurrence['status'] = $statusesByDate[$occurrence['booking_date']]
                 ?? $data['status'];
@@ -4292,7 +4587,9 @@ class BookingsController extends Controller
         $moved = $this->bookingModel->getById($id) ?: $booking;
         $this->recordBookingHistory($id, $booking, $moved,
             (string)$moved->status === 'pending'
-                && (string)$booking->status !== 'pending'
+                && ((string)$booking->status !== 'pending'
+                    || $this->bookingApprovalStage($booking)
+                        !== $this->bookingApprovalStage($moved))
                 ? 'approval_requested' : 'moved');
         $this->afterApprovalTransition($booking, $moved, true);
         $this->log('update', $id, $this->bookingTitle($moved),
@@ -4407,23 +4704,49 @@ class BookingsController extends Controller
             return;
         }
         $freed = [];
+        $pendingSectionCount = 0;
+        $directDecisionCount = 0;
         foreach ($changedIds as $changedId) {
             $before = $beforeById[$changedId] ?? $booking;
             $after = $this->bookingModel->getById($changedId) ?: $before;
+            $beforeStage = $this->bookingApprovalStage($before);
+            $afterPendingSection = $approve
+                && $beforeStage === 'direct_manager'
+                && (string)$after->status === 'pending'
+                && $this->bookingApprovalStage($after) === 'section';
+            if ($beforeStage === 'direct_manager') {
+                $directDecisionCount++;
+            }
+            if ($afterPendingSection) {
+                $pendingSectionCount++;
+            }
+            $historyEvent = $afterPendingSection
+                ? 'direct_approved'
+                : (!$approve && $beforeStage === 'direct_manager'
+                    ? 'direct_rejected'
+                    : ($approve ? 'approved' : 'rejected'));
             $this->recordBookingHistory($changedId, $before, $after,
-                $approve ? 'approved' : 'rejected', $reason);
-            $this->safeMaintenance(function ($m) use ($approve, $after, $before) {
-                $m->notifyBookingChange($after,
-                    $approve ? 'approved' : 'rejected',
-                    $this->currentUserId(), $before);
-                if (!$approve) {
-                    $m->resolveBookingAlerts((int)$after->id);
-                }
-            });
-            if ($approve) {
+                $historyEvent, $reason);
+            $this->safeMaintenance(fn($m) => $m->resolveApprovalRequests($changedId));
+            if ($afterPendingSection) {
+                $this->notifyApprovalRequested([$after]);
+                $this->safeMaintenance(fn($m) => $m->notifyBookingChange(
+                    $after, 'direct_approved', $this->currentUserId(), $before));
                 $this->syncBookingMaintenance([$changedId]);
             } else {
-                $freed[] = $this->freedSlot($before);
+                $this->safeMaintenance(function ($m) use ($approve, $after, $before) {
+                    $m->notifyBookingChange($after,
+                        $approve ? 'approved' : 'rejected',
+                        $this->currentUserId(), $before);
+                    if (!$approve) {
+                        $m->resolveBookingAlerts((int)$after->id);
+                    }
+                });
+                if ($approve) {
+                    $this->syncBookingMaintenance([$changedId]);
+                } else {
+                    $freed[] = $this->freedSlot($before);
+                }
             }
         }
         if ($freed !== []) {
@@ -4431,16 +4754,29 @@ class BookingsController extends Controller
         }
         // سبب القرار لا يُكتب في سجل الإجراءات العام: يبقى في
         // الحجز وسجلّه المحجوبين ببوابة الحقول الخاصة
+        $logEvent = $pendingSectionCount > 0
+            ? 'bookings_history_event_direct_approved'
+            : (!$approve && $directDecisionCount > 0
+                ? 'bookings_history_event_direct_rejected'
+                : ($approve ? 'bookings_history_event_approved'
+                    : 'bookings_history_event_rejected'));
         $this->log('update', $id, $this->bookingTitle($booking),
-            t($approve ? 'bookings_history_event_approved'
-                : 'bookings_history_event_rejected')
+            t($logEvent)
             . (count($changedIds) > 1 ? ' × ' . count($changedIds) : ''));
-        flash('bookings_msg', count($changedIds) > 1
-            ? t($approve ? 'bookings_msg_approved_count'
-                : 'bookings_msg_rejected_count', ['count' => count($changedIds)])
-            : t($approve ? 'bookings_msg_approved' : 'bookings_msg_rejected'),
-            'alert alert-success');
-        redirect(url('bookings/index', $approve
+        if ($pendingSectionCount > 0) {
+            flash('bookings_msg', count($changedIds) > 1
+                ? t('bookings_msg_direct_approved_count_pending_section',
+                    ['count' => count($changedIds)])
+                : t('bookings_msg_direct_approved_pending_section'),
+                'alert alert-success');
+        } else {
+            flash('bookings_msg', count($changedIds) > 1
+                ? t($approve ? 'bookings_msg_approved_count'
+                    : 'bookings_msg_rejected_count', ['count' => count($changedIds)])
+                : t($approve ? 'bookings_msg_approved' : 'bookings_msg_rejected'),
+                'alert alert-success');
+        }
+        redirect(url('bookings/index', $approve && $pendingSectionCount === 0
             ? ['week' => (string)$booking->booking_date]
             : ['quick' => 'pending']));
     }
@@ -4577,7 +4913,7 @@ class BookingsController extends Controller
         ];
         $claimData = $this->applyApprovalStatus($claimData);
         $result = $this->bookingModel->claimWaitlist(
-            $id, $this->currentUserId(), (string)$claimData['status']);
+            $id, $this->currentUserId(), $claimData);
         if (empty($result['ok'])) {
             $this->processWaitlistOffers([$this->freedSlot($entry)]);
             $message = match ((string)($result['error'] ?? '')) {

@@ -154,7 +154,10 @@ if ($semester !== '') {
     $metaParts[] = 'الفصل الدراسي: ' . $semester;
 }
 if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
-    $metaParts[] = 'التاريخ: ' . $dateFrom;
+    // لا نكرر تاريخاً واحداً ظهر أصلاً في خانة التاريخ أعلى النموذج
+    if (strtotime($dateFrom) === false || date('Y-m-d', strtotime($dateFrom)) !== $issueDate) {
+        $metaParts[] = 'التاريخ: ' . $dateFrom;
+    }
 } elseif ($dateFrom !== '' && $dateTo !== '') {
     $metaParts[] = 'الفترة: من ' . $dateFrom . ' إلى ' . $dateTo;
 } elseif ($dateFrom !== '') {
@@ -162,6 +165,16 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
 } elseif ($dateTo !== '') {
     $metaParts[] = 'الفترة: حتى ' . $dateTo;
 }
+$formData = $field('form_data_list', []);
+$formData = is_array($formData) ? $formData : [];
+$formVal = fn($k) => trim((string)($formData[$k] ?? ''));
+$firstPlace = $combinedPlaces[0] ?? [];
+$entityVal = $formVal('entity') !== '' ? $formVal('entity') : implode('، ', (array)$field('campuses_list', []));
+$buildingVal = $formVal('building') !== '' ? $formVal('building') : (string)($firstPlace['building'] ?? '');
+$labVal = $formVal('lab') !== '' ? $formVal('lab') : (string)($firstPlace['name'] ?? '');
+$requestVal = $formVal('request_no') !== '' ? $formVal('request_no') : $reportRef;
+$hasDevice = $formVal('manufacturer') !== '' || $formVal('model') !== '' || $formVal('quantity') !== '' || $formVal('device_status') !== '';
+$recommendation = $formVal('recommendation');
 ?>
 <!doctype html>
 <html lang="ar" dir="rtl">
@@ -173,7 +186,7 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
 <style>
   @page {
     size: A4;
-    margin: 14mm 12mm 16mm;
+    margin: 14mm 12mm 24mm;
     @bottom-center {
       content: "<?= h($reportRef) ?> — صفحة " counter(page) " من " counter(pages);
       font-family: 'Cairo', Tahoma, Arial, sans-serif;
@@ -212,11 +225,11 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
   .photo { page-break-inside: avoid; break-inside: avoid; text-align: center; }
   .photo img { width: 100%; border: 1px solid #bbb; border-radius: 6px; }
   .photo .caption { font-size: 10pt; color: #333; margin-top: 4px; line-height: 1.6; }
-  .scope { margin-top: 20px; }
+  .scope { margin-top: 14px; line-height: 1.55; }
   .scope .scope-title { font-weight: 800; margin-bottom: 6px; }
-  .scope .campus-name { font-weight: 700; margin-top: 8px; }
-  .scope ul { margin: 2px 0 8px; padding-inline-start: 22px; }
-  .scope li { margin-bottom: 2px; }
+  .scope .campus-name { font-weight: 700; margin-top: 5px; }
+  .scope ul { margin: 1px 0 5px; padding-inline-start: 20px; }
+  .scope li { margin-bottom: 0; }
   .scope p { text-align: justify; margin: 0 0 8px; }
   .team { margin-top: 22px; page-break-inside: avoid; break-inside: avoid; }
   .team .team-title { font-weight: 800; margin-bottom: 6px; }
@@ -224,9 +237,36 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
   .team li { margin-bottom: 2px; }
   .sheet-footer { border-top: 1px solid #999; margin-top: 36px; padding-top: 10px;
     text-align: center; font-size: 10pt; color: #333; }
+  .form-title { text-align:center; font-size:16pt; font-weight:700; margin:14px 0 12px; }
+  .form-table { width:100%; border-collapse:collapse; font-size:11.5pt; margin-bottom:6px; }
+  .form-table td { border:1.5px solid #000; padding:7px 10px; }
+  .form-label { background:#dcebf7; font-weight:600; white-space:nowrap; width:16%; }
+  .form-section { display:inline-block; background:#d9d9d9; border:1.5px solid #000; font-size:13pt; font-weight:700; padding:4px 42px; margin:16px 0 0; }
+  .rec-box { border:1.5px solid #000; padding:16px 18px 28px; min-height:150px; }
+  .rec-options { display:flex; gap:34px; flex-wrap:wrap; margin-bottom:22px; }
+  .rec-check { display:inline-block; width:15px; height:15px; border:1.5px solid #000; vertical-align:-2px; margin-inline-end:6px; text-align:center; line-height:13px; font-weight:800; }
+  .desc-line { border-bottom:1.5px dotted #000; padding-bottom:4px; }
+  .photos { grid-template-columns:1fr 1fr 1fr; }
+  .photo { border:1.5px solid #000; min-height:150px; display:flex; flex-direction:column; justify-content:center; }
+  .photo img { border:0; border-radius:0; }
+  .sign-table { width:100%; border-collapse:collapse; margin-top:22px; font-size:11pt; }
+  .sign-table td { border:1.5px solid #000; padding:8px 10px; vertical-align:middle; height:34px; }
+  .sign-table .form-label { width:auto; }
+  .sign-table col.c-name-label{width:24%} .sign-table col.c-name{width:26%} .sign-table col.c-sign-label{width:12%} .sign-table col.c-sign{width:18%} .sign-table col.c-date-label{width:10%} .sign-table col.c-date{width:10%}
+  .blue-footer { background:#0d3d5c; color:#fff; padding:10px 14px; margin-top:14px; display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; font-size:9.5pt; line-height:1.6; }
+  .blue-footer .contact { direction:ltr; text-align:left; }
+  .letterhead { border-bottom:0; }
+  .letterhead .dept-side { color:#14506e; border-inline-start:2px solid #7fc4e8; padding-inline-start:12px; margin-top:10px; }
+  .letterhead .dept-side .dept-ar { font-size:13pt; font-weight:800; }
+  .letterhead .dept-side .dept-en { font-size:9.5pt; direction:ltr; text-align:left; }
+  .letterhead .logo .uni { font-size:16pt; font-weight:800; color:#14506e; line-height:1.25; }
+  .letterhead .logo .uni-en { font-size:9.5pt; color:#14506e; direction:ltr; }
+  @media print { .form-label,.form-section,.blue-footer { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
   @media print {
     .no-print { display: none !important; }
-    .sheet { max-width: none; margin: 0; padding: 0; }
+    .sheet { max-width: none; margin: 0; padding: 0 0 20mm; }
+    .blue-footer { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; }
+    .sign-table { page-break-inside: avoid; break-inside: avoid; }
   }
 </style>
 </head>
@@ -239,35 +279,59 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
 
 <div class="sheet">
   <div class="letterhead">
-    <div>
-      <div class="kingdom">المملكة العربية السعودية — وزارة التعليم</div>
-      <div class="university">جامعة جدة</div>
-      <div class="department"><?= h($orgLine) ?></div>
+    <div class="logo">
+      <?php if ($logoUrl) { ?><img src="<?= h($logoUrl) ?>" alt="<?= h($siteName) ?>"><?php } ?>
+      <div class="uni">جامعة جدة</div>
+      <div class="uni-en">University of Jeddah</div>
     </div>
-    <?php if ($logoUrl) { ?>
-      <div class="logo"><img src="<?= h($logoUrl) ?>" alt="<?= h($siteName) ?>"></div>
-    <?php } ?>
-    <div class="english">
-      <div>Kingdom of Saudi Arabia — Ministry of Education</div>
-      <div class="university-en">University of Jeddah</div>
-      <div>Administration of Labs &amp; Educational Media</div>
+    <div class="dept-side">
+      <div class="dept-ar"><?= h($orgLine) ?></div>
+      <div class="dept-en">Administration of Labs &amp; Educational Media</div>
     </div>
   </div>
 
-  <div class="ref-line">
-    <div><strong>الرقم المرجعي:</strong> <span dir="ltr"><?= h($reportRef) ?></span></div>
-    <div><strong>التاريخ:</strong> <?= h($issueDate) ?></div>
+  <div class="form-title"><?= h($subject !== '' ? $subject : 'نموذج تقرير فني لأجهزة الحاسب الآلي') ?></div>
+
+  <table class="form-table">
+    <tr>
+      <td class="form-label">الجهة:</td><td><?= h($entityVal) ?></td>
+      <td class="form-label">المبنى:</td><td><?= h($buildingVal) ?></td>
+      <td class="form-label">المعمل:</td><td><?= h($labVal) ?></td>
+    </tr>
+    <tr>
+      <td class="form-label">التاريخ:</td><td colspan="2"><?= h($issueDate) ?></td>
+      <td class="form-label">رقم الطلب:</td><td colspan="2"><span dir="ltr"><?= h($requestVal) ?></span></td>
+    </tr>
+    <?php if (!empty($metaParts)): ?>
+    <tr><td class="form-label">البيانات:</td><td colspan="5"><?= implode(' &nbsp;|&nbsp; ', array_map('h', $metaParts)) ?></td></tr>
+    <?php endif; ?>
+  </table>
+
+  <?php if ($hasDevice): ?>
+  <div class="form-section">بيانات الجهاز</div>
+  <table class="form-table">
+    <tr>
+      <td class="form-label">الشركة المصنعة:</td><td><?= h($formVal('manufacturer')) ?></td>
+      <td class="form-label">الموديل:</td><td><?= h($formVal('model')) ?></td>
+    </tr>
+    <tr>
+      <td class="form-label">العدد:</td><td><?= h($formVal('quantity')) ?></td>
+      <td class="form-label">حالة الجهاز:</td><td><?= h($formVal('device_status')) ?></td>
+    </tr>
+  </table>
+  <?php endif; ?>
+
+  <?php if ($recommendation !== '' || $formVal('description') !== ''): ?>
+  <div class="form-section">التوصية</div>
+  <div class="rec-box">
+    <div class="rec-options">
+      <?php foreach (['none'=>'لا يوجد','repair'=>'إصلاح الجهاز','software'=>'تنزيل البرامج','replace'=>'استبدال الجهاز بسبب'] as $recValue=>$recLabel): ?>
+      <span><span class="rec-check"><?= $recommendation === $recValue ? '✓' : '' ?></span><?= h($recLabel) ?></span>
+      <?php endforeach; ?>
+    </div>
+    <div class="desc-line">الوصف: <?= h($formVal('description')) ?></div>
   </div>
-
-  <?php if ($subject !== ''): ?>
-    <div class="subject">الموضوع: <span><?= h($subject) ?></span></div>
   <?php endif; ?>
-
-  <?php if (!empty($metaParts)): ?>
-    <div class="meta-line"><?= implode(' &nbsp;|&nbsp; ', array_map('h', $metaParts)) ?></div>
-  <?php endif; ?>
-
-  <div class="greeting">السلام عليكم ورحمة الله وبركاته</div>
 
   <div class="body">
     <?php foreach ($paragraphs as $paragraph): ?>
@@ -356,7 +420,8 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
   <?php endif; ?>
 
   <?php if (!empty($photos)): ?>
-    <div class="photos<?= count((array)$photos) === 1 ? ' single' : '' ?>">
+    <div class="form-section">الصور الداعمة</div>
+    <div class="photos">
       <?php foreach ((array)$photos as $photo): ?>
         <?php $p = (array)$photo; ?>
         <figure class="photo" style="margin: 0;">
@@ -369,19 +434,23 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom === $dateTo) {
     </div>
   <?php endif; ?>
 
-  <?php if (!empty($teamList)): ?>
-    <div class="team">
-      <div class="team-title">فريق العمل:</div>
-      <ul>
-        <?php foreach ($teamList as $memberName): ?>
-          <li>* <?= h($memberName) ?></li>
-        <?php endforeach; ?>
-      </ul>
-    </div>
-  <?php endif; ?>
 
-  <div class="sheet-footer">
-    جامعة جدة — إدارة المعامل والوسائل التعليمية<?php if ($siteName !== ''): ?> &nbsp;|&nbsp; <?= h($siteName) ?><?php endif; ?>
+  <table class="sign-table">
+    <colgroup><col class="c-name-label"><col class="c-name"><col class="c-sign-label"><col class="c-sign"><col class="c-date-label"><col class="c-date"></colgroup>
+    <tr>
+      <td class="form-label">اسم الفني المختص:</td><td><?= h(implode('، ', $teamList)) ?></td>
+      <td class="form-label">التوقيع:</td><td></td>
+      <td class="form-label">التاريخ:</td><td></td>
+    </tr>
+    <tr>
+      <td class="form-label">إدارة المعامل والوسائل التعليمية:</td><td></td>
+      <td class="form-label">التوقيع:</td><td></td>
+      <td class="form-label">التاريخ:</td><td></td>
+    </tr>
+  </table>
+  <div class="blue-footer">
+    <div><strong>المملكة العربية السعودية - وزارة التعليم</strong><br><span dir="ltr">Kingdom of Saudi Arabia - Ministry of Education</span></div>
+    <div class="contact">www.uj.edu.sa &nbsp;|&nbsp; info@uj.edu.sa &nbsp;|&nbsp; +966 12 2334444 &nbsp;|&nbsp; @uofjeddah</div>
   </div>
 </div>
 

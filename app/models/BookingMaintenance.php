@@ -784,7 +784,7 @@ class BookingMaintenance
      * مطابقة نص بلاغ (عنوانه) بحجز: لازم مبنى ورقم مكان صريحين
      * بالنص ويطابقون لقطة الحجز/هويته، والمقر متوافق لو معروف
      * بالطرفين، ونوع المكان المذكور من نفس العائلة. مثال:
-     * «بلاغ الدعم الميداني (IT) — المقر الرئيسي عسفان - مبنى 8 -
+     * «بلاغ فريق المعامل — المقر الرئيسي عسفان - مبنى 8 -
      * معمل 1» يطابق حجز «مبنى 8 - معمل 1» بالمقر الرئيسي عسفان،
      * وما يطابق معمل 2 ولا مبنى ثاني.
      */
@@ -1276,7 +1276,7 @@ class BookingMaintenance
                               FROM booking_maintenance_alerts a
                               LEFT JOIN bookings b ON b.id = a.booking_id
                               WHERE a.owner_user_id = :uid AND a.status = 'active'
-                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour', 'waitlist_available', 'approval_requested', 'approved', 'rejected')
+                                AND a.kind IN ('cancelled', 'moved', 'updated', 'reminder_day', 'reminder_hour', 'waitlist_available', 'approval_requested', 'approved', 'rejected', 'direct_approved')
                                 AND a.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                               ORDER BY a.created_at DESC
                               LIMIT 25");
@@ -1293,7 +1293,15 @@ class BookingMaintenance
             }));
             $rows = array_values(array_filter($rows, function ($row) {
                 if ((string)($row->kind ?? '') === 'approval_requested') {
-                    return (string)($row->status ?? '') === 'pending';
+                    if ((string)($row->status ?? '') !== 'pending') {
+                        return false;
+                    }
+                    $snapshot = json_decode((string)($row->alert_snapshot ?? ''), true);
+                    $snapshotStage = is_array($snapshot)
+                        ? (string)($snapshot['approval_stage'] ?? '') : '';
+                    $currentStage = (string)($row->approval_stage ?? '') === 'direct_manager'
+                        ? 'direct_manager' : 'section';
+                    return $snapshotStage === '' || $snapshotStage === $currentStage;
                 }
                 return true;
             }));
@@ -1667,6 +1675,13 @@ class BookingMaintenance
             'status' => (string)($booking->status ?? ''),
             'approval_reason' => (string)($booking->approval_reason ?? ''),
             'approval_by_name' => (string)($booking->approval_by_name ?? ''),
+            'approval_stage' => (string)($booking->status ?? '') === 'pending'
+                ? ((string)($booking->approval_stage ?? '') === 'direct_manager'
+                    ? 'direct_manager' : 'section') : '',
+            'direct_manager_id' => (int)($booking->direct_manager_id ?? 0),
+            'direct_manager_name' => (string)($booking->direct_manager_name ?? ''),
+            'direct_approval_by_name' => (string)($booking->direct_approval_by_name ?? ''),
+            'direct_approval_reason' => (string)($booking->direct_approval_reason ?? ''),
             'event_at' => date('Y-m-d H:i:s'),
         ];
         return (string)json_encode($snapshot, JSON_UNESCAPED_UNICODE);
@@ -2096,7 +2111,7 @@ class BookingMaintenance
     public function notifyBookingChange($booking, string $kind, int $actorUserId,
                                         $beforeBooking = null): int
     {
-        if (!in_array($kind, ['cancelled', 'moved', 'updated', 'approved', 'rejected'], true) || !$booking) {
+        if (!in_array($kind, ['cancelled', 'moved', 'updated', 'approved', 'rejected', 'direct_approved'], true) || !$booking) {
             return 0;
         }
         try {
@@ -2113,6 +2128,10 @@ class BookingMaintenance
                     [':bid' => (int)$booking->id]);
                 $this->invalidateStaleReminders($booking);
                 $this->processDueReminders(20, [(int)$booking->id]);
+            } elseif ($kind === 'direct_approved') {
+                // طلب مرحلة المدير المباشر انتهى؛ طلب مرحلة القسم
+                // الجديد أنشأه الكنترولر قبل هذا الإشعار فلا يُغلق هنا
+                $this->invalidateStaleReminders($booking);
             } else {
                 $this->invalidateStaleReminders($booking);
                 $this->processDueReminders(20, [(int)$booking->id]);
@@ -2620,7 +2639,15 @@ class BookingMaintenance
             $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1');
             $this->db->bind(':id', (int)$alert->booking_id);
             $booking = $this->db->single();
-            if (!$booking || (string)$booking->status !== 'pending') {
+            $currentStage = $booking
+                && (string)($booking->approval_stage ?? '') === 'direct_manager'
+                ? 'direct_manager' : 'section';
+            $snapshotStage = is_array($snapshot)
+                ? (string)($snapshot['approval_stage'] ?? '') : '';
+            if (!$booking || (string)$booking->status !== 'pending'
+                || ($snapshotStage !== '' && $snapshotStage !== $currentStage)
+                || ($currentStage === 'direct_manager'
+                    && (int)($booking->direct_manager_id ?? 0) !== $recipient['user_id'])) {
                 $this->resolveWhere('id = :id', [':id' => (int)$alert->id]);
                 return null;
             }
@@ -2708,6 +2735,11 @@ class BookingMaintenance
                     . ' ' . htmlspecialchars(substr((string)($b['start_time'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8')
                     . '–' . htmlspecialchars(substr((string)($b['end_time'] ?? ''), 0, 5), ENT_QUOTES, 'UTF-8')
                     . '</span></li>';
+                if ($kind === 'direct_approved' && trim((string)($b['direct_approval_reason'] ?? '')) !== '') {
+                    $lines .= '<li>ملاحظة المدير المباشر: '
+                        . htmlspecialchars((string)$b['direct_approval_reason'], ENT_QUOTES, 'UTF-8')
+                        . '</li>';
+                }
                 if ($kind === 'rejected' && trim((string)($b['approval_reason'] ?? '')) !== '') {
                     $lines .= '<li>سبب الرفض: '
                         . htmlspecialchars((string)$b['approval_reason'], ENT_QUOTES, 'UTF-8')
@@ -2723,6 +2755,7 @@ class BookingMaintenance
                 'waitlist_available' => 'أصبح الوقت الذي تنتظره متاحاً، وهو مخصص لك مؤقتاً حتى انتهاء المهلة الموضحة في صفحة طلبات الاستخدام. يُرجى تأكيد الطلب قبل انتهاء المهلة:',
                 'approval_requested' => 'يوجد طلب استخدام بانتظار موافقتك، ووقته مخصص مؤقتاً حتى صدور القرار. فيما يلي تفاصيله:',
                 'approved' => 'تم اعتماد طلبك الموضح أدناه:',
+                'direct_approved' => 'وافق المدير المباشر على طلبك الموضح أدناه، وهو الآن بانتظار موافقة مسؤول القسم:',
                 'rejected' => 'تم رفض طلبك الموضح أدناه وتحرير وقته. سبب الرفض موضح في صفحة طلبات الاستخدام:',
                 default => 'تم فتح بلاغ صيانة' . ($group['ticket_id'] > 0 ? ' رقم #' . $group['ticket_id'] : '')
                     . ' على المكان المطلوب في طلبك، فقد لا يكون جاهزاً في الوقت المطلوب. '
@@ -2737,6 +2770,7 @@ class BookingMaintenance
                 'waitlist_available' => 'أصبح الوقت المطلوب متاحاً — رَفد',
                 'approval_requested' => 'طلب استخدام بانتظار الموافقة — رَفد',
                 'approved' => 'تم اعتماد طلبك — رَفد',
+                'direct_approved' => 'وافق المدير المباشر على طلبك — رَفد',
                 'rejected' => 'تم رفض طلبك — رَفد',
                 default => 'تنبيه صيانة على المكان المطلوب — رَفد',
             };

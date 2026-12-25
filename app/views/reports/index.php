@@ -73,7 +73,7 @@ $departmentDisplay = function (string $code, string $label): string {
     return $label;
 };
 
-$prioMap = ['حرجة' => 'reports_priority_critical', 'عاجلة' => 'reports_priority_urgent', 'عالية' => 'reports_priority_high', 'متوسطة' => 'reports_priority_medium', 'منخفضة' => 'reports_priority_low', 'critical' => 'reports_priority_critical', 'urgent' => 'reports_priority_urgent', 'high' => 'reports_priority_high', 'medium' => 'reports_priority_medium', 'normal' => 'reports_priority_medium', 'low' => 'reports_priority_low'];
+$prioMap = ['عالية جداً' => 'reports_priority_critical', 'عالية جدا' => 'reports_priority_critical', 'very high' => 'reports_priority_critical', 'حرجة' => 'reports_priority_critical', 'عاجلة' => 'reports_priority_urgent', 'عالية' => 'reports_priority_high', 'متوسطة' => 'reports_priority_medium', 'منخفضة' => 'reports_priority_low', 'critical' => 'reports_priority_critical', 'urgent' => 'reports_priority_urgent', 'high' => 'reports_priority_high', 'medium' => 'reports_priority_medium', 'normal' => 'reports_priority_medium', 'low' => 'reports_priority_low'];
 $statMap = ['مفتوحة' => 'reports_status_open', 'جديدة' => 'reports_status_new', 'قيد المعالجة' => 'reports_status_progress', 'جاري الشغل عليها' => 'reports_status_progress', 'تم الحل' => 'reports_status_resolved', 'انحلّت' => 'reports_status_resolved', 'مغلقة' => 'reports_status_closed', 'مقفلة' => 'reports_status_closed', 'open' => 'reports_status_open', 'new' => 'reports_status_new', 'in progress' => 'reports_status_progress', 'in_progress' => 'reports_status_progress', 'resolved' => 'reports_status_resolved', 'closed' => 'reports_status_closed', 'escalated' => 'tickets_status_escalated', 'مصعّدة' => 'tickets_status_escalated', 'مصعّد لقسم ثاني' => 'tickets_status_escalated', 'مصعّد إلى قسم آخر' => 'tickets_status_escalated', 'مصعدة' => 'tickets_status_escalated', 'محال' => 'tickets_status_escalated', 'محالة' => 'tickets_status_escalated', 'محال إلى قسم آخر' => 'tickets_status_escalated'];
 
 // سلة الحالة لحساب الملخص بالجافاسكربت: open تشمل قيد المعالجة والمصعّد
@@ -181,6 +181,17 @@ $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
       <i class="bi bi-file-earmark-text ms-1"></i> <?= t('official_tab_official') ?>
     </a>
   </li>
+  <?php if (function_exists('can') && can('reports.weekly')): ?><li class="nav-item"><a class="nav-link" href="<?= url('reports/weekly') ?>"><i class="bi bi-calendar-week ms-1"></i><?= t('weekly_report_title') ?></a></li><?php endif; ?>
+  <li class="nav-item">
+    <a class="nav-link" href="<?= url('reports/repeat_faults') ?>">
+      <i class="bi bi-arrow-repeat ms-1"></i> <?= t('repeat_fault_title') ?>
+    </a>
+  </li>
+  <?php if (function_exists('can') && can('ratings.view')): ?><li class="nav-item">
+    <a class="nav-link" href="<?= url('surveys/index') ?>">
+      <i class="bi bi-star-half ms-1"></i> <?= t('surveys_title') ?>
+    </a>
+  </li><?php endif; ?>
 </ul>
 
 <div class="no-print"><?php if (function_exists('flash')) { flash('reports_msg'); flash('access_denied'); } ?></div>

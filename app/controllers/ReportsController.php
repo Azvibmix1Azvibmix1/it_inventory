@@ -238,7 +238,7 @@ class ReportsController extends Controller
 
             if (in_array($pr, ['high', 'عالية', 'عالي'], true)) {
                 $counts['high']++;
-            } elseif (in_array($pr, ['urgent', 'critical', 'عاجلة', 'حرجة'], true)) {
+            } elseif (in_array($pr, ['urgent', 'critical', 'عاجلة', 'حرجة', 'عالية جداً', 'عالية جدا', 'very high'], true)) {
                 $counts['urgent']++;
                 $counts['critical']++;
             } elseif (in_array($pr, ['medium', 'normal', 'متوسطة', 'متوسط', 'عادية'], true)) {
@@ -438,6 +438,413 @@ class ReportsController extends Controller
             'canExport' => $this->canExportReports(),
             'selectedIds' => $this->parseReportSelectedIds($filters['selected_ids'], 10000),
         ]);
+    }
+
+    public function repeatFaults()
+    {
+        $groups = [];
+        $threshold = 3;
+        $windowDays = 90;
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (class_exists('RepeatFault')) {
+                $model = new RepeatFault();
+                $threshold = $model->threshold();
+                $windowDays = $model->windowDays();
+                $groups = $model->groupsForCurrentUser(true, 200);
+            }
+        } catch (Throwable $e) {
+            error_log('[Reports repeat faults] ' . $e->getMessage());
+        }
+        $this->view('reports/repeat_faults', [
+            'groups' => $groups,
+            'threshold' => $threshold,
+            'window_days' => $windowDays,
+        ]);
+    }
+
+    // ============================================================
+    // التقرير الأسبوعي للإدارة
+    // ============================================================
+
+    private function weeklyPeriod(): array
+    {
+        $raw = is_scalar($_GET['week_start'] ?? null) ? trim((string)$_GET['week_start']) : '';
+        $date = $this->officialValidDate($raw);
+        $base = $date !== null ? new DateTimeImmutable($date) : new DateTimeImmutable('today');
+        // الأسبوع يبدأ الأحد؛ أي تاريخ مختار يُرجع لبداية أسبوعه.
+        $start = $base->modify('-' . (int)$base->format('w') . ' days')->setTime(0, 0);
+        return [
+            'start' => $start,
+            'end' => $start->modify('+7 days'),
+            'prev_start' => $start->modify('-7 days'),
+        ];
+    }
+
+    private function weeklyTs($value): ?int
+    {
+        $value = trim((string)($value ?? ''));
+        if ($value === '' || str_starts_with($value, '0000-00-00')) return null;
+        $ts = strtotime($value);
+        return $ts === false ? null : $ts;
+    }
+
+    private function weeklyTicketBucket(array $tickets, int $from, int $to): array
+    {
+        $out = ['opened' => 0, 'closed' => 0, 'delayed' => 0, 'open_at_end' => 0,
+            'sla_breach' => 0, 'sla_compliance' => null, 'avg_hours' => null];
+        $hours = [];
+        foreach ($tickets as $ticket) {
+            $created = $this->weeklyTs($ticket->created_at ?? null);
+            if ($created === null) continue;
+            $closedAt = $this->weeklyTs($ticket->closed_at ?? null);
+            $isClosed = class_exists('Ticket') && Ticket::isClosedStatus($ticket->status ?? '');
+            if ($isClosed && $closedAt === null) {
+                $closedAt = $this->weeklyTs($ticket->updated_at ?? null) ?? $created;
+            }
+            if (!$isClosed) $closedAt = null;
+            if ($created >= $from && $created < $to) $out['opened']++;
+            $sla = function_exists('slaHoursForPriority')
+                ? max(1, slaHoursForPriority((string)($ticket->priority ?? ''))) : 72;
+            if ($closedAt !== null && $closedAt >= $from && $closedAt < $to) {
+                $out['closed']++;
+                $elapsed = max(0, ($closedAt - $created) / 3600);
+                $hours[] = $elapsed;
+                if ($elapsed > $sla) $out['sla_breach']++;
+            }
+            // الأسبوع الحالي لا يُحسب حتى نهايته المستقبلية: التأخير والمفتوح حتى الآن فقط
+            $asOf = min($to, time());
+            // أسبوع مستقبلي لم يبدأ: مفتوحه ومتأخره صفر، لا أرقام اليوم.
+            $openAtEnd = $from <= time() && $created < $asOf
+                && ($closedAt === null || $closedAt >= $asOf);
+            if ($openAtEnd) {
+                $out['open_at_end']++;
+                if (($asOf - $created) / 3600 > $sla) $out['delayed']++;
+            }
+        }
+        if ($out['closed'] > 0) {
+            $out['sla_compliance'] = (int)round(($out['closed'] - $out['sla_breach']) / $out['closed'] * 100);
+            $out['avg_hours'] = round(array_sum($hours) / count($hours), 1);
+        }
+        return $out;
+    }
+
+    private function weeklySatisfaction(array $rows, int $from, int $to): array
+    {
+        $ratings = [];
+        foreach ($rows as $row) {
+            $ts = $this->weeklyTs($row->submitted_at ?? null);
+            if ($ts !== null && $ts >= $from && $ts < $to) $ratings[] = (int)$row->rating;
+        }
+        $count = count($ratings);
+        return [
+            'count' => $count,
+            'avg' => $count ? round(array_sum($ratings) / $count, 1) : null,
+            'rate' => $count ? (int)round(count(array_filter($ratings, fn($r) => $r >= 4)) / $count * 100) : null,
+            'low' => count(array_filter($ratings, fn($r) => $r <= 2)),
+        ];
+    }
+
+    private function weeklyVisiblePlaceKeys(): array
+    {
+        $keys = [];
+        $section = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
+        $can = fn($key) => function_exists('can') && can($key);
+        try {
+            if ($can('labs.view') && ($section === null || $section === 'labs')) {
+                $labModel = $this->model('Lab');
+                $allowed = method_exists($labModel, 'allowedLocationIdsForCurrentUser')
+                    ? $labModel->allowedLocationIdsForCurrentUser() : null;
+                foreach ((array)$labModel->getAll('', '', $allowed) as $lab) {
+                    $keys['lab:' . (int)$lab->id] = true;
+                }
+            }
+        } catch (Throwable $e) { error_log('[Weekly places labs] ' . $e->getMessage()); }
+        try {
+            if ($can('classrooms.view') && ($section === null || $section === 'classrooms')) {
+                $roomModel = $this->model('Classroom');
+                $allowed = $this->officialClassroomAllowedLocs($roomModel);
+                foreach ((array)$roomModel->getAll('', '', $allowed, ['classroom']) as $room) {
+                    $keys['classroom:' . (int)$room->id] = true;
+                }
+            }
+        } catch (Throwable $e) { error_log('[Weekly places classrooms] ' . $e->getMessage()); }
+        return $keys;
+    }
+
+    private function weeklyUsage(array $placeKeys, string $from, string $toExclusive): array
+    {
+        $empty = ['total' => 0, 'confirmed' => 0, 'pending' => 0, 'rejected' => 0,
+            'cancelled' => 0, 'confirmed_hours' => 0.0];
+        $out = ['current' => $empty, 'previous' => $empty];
+        if ($placeKeys === []) return $out;
+        try {
+            $bookingModel = $this->model('Booking');
+            $prevFrom = date('Y-m-d', strtotime($from . ' -7 days'));
+            $rows = $bookingModel->listBookingsForAnalytics([
+                'date_from' => $prevFrom,
+                'date_to' => date('Y-m-d', strtotime($toExclusive . ' -1 day')),
+                'mine_user_id' => (function_exists('isLecturer') && isLecturer())
+                    ? (int)($_SESSION['user_id'] ?? 0) : 0,
+            ], 50000);
+            foreach ((array)$rows as $row) {
+                $key = (string)$row->place_type . ':' . (int)$row->place_id;
+                if (!isset($placeKeys[$key])) continue;
+                $bucket = (string)$row->booking_date >= $from ? 'current' : 'previous';
+                $status = Booking::normalizeStatus((string)$row->status);
+                $out[$bucket]['total']++;
+                if (isset($out[$bucket][$status])) $out[$bucket][$status]++;
+                if ($status === 'confirmed') {
+                    $start = strtotime((string)$row->booking_date . ' ' . (string)$row->start_time);
+                    $end = strtotime((string)$row->booking_date . ' ' . (string)$row->end_time);
+                    if ($start !== false && $end !== false && $end > $start) {
+                        $out[$bucket]['confirmed_hours'] += ($end - $start) / 3600;
+                    }
+                }
+            }
+            foreach (['current', 'previous'] as $bucket) {
+                $out[$bucket]['confirmed_hours'] = round($out[$bucket]['confirmed_hours'], 1);
+            }
+        } catch (Throwable $e) { error_log('[Weekly usage] ' . $e->getMessage()); }
+        return $out;
+    }
+
+    private function weeklyReadiness(): array
+    {
+        $buildings = [];
+        $section = function_exists('departmentScopeSection') ? departmentScopeSection() : null;
+        $can = fn($key) => function_exists('can') && can($key);
+        $add = function (string $campus, string $building, int $readiness) use (&$buildings): void {
+            $campus = trim($campus) !== '' ? trim($campus) : t('building_readiness_no_campus');
+            $building = trim($building) !== '' ? trim($building) : t('building_readiness_no_building');
+            $key = $campus . "\0" . $building;
+            if (!isset($buildings[$key])) {
+                $buildings[$key] = ['campus' => $campus, 'building' => $building,
+                    'places' => 0, 'sum' => 0, 'ready' => 0];
+            }
+            $buildings[$key]['places']++;
+            $buildings[$key]['sum'] += $readiness;
+            if ($readiness >= 90) $buildings[$key]['ready']++;
+        };
+        try {
+            if ($can('labs.view') && ($section === null || $section === 'labs')) {
+                $labModel = $this->model('Lab');
+                $allowed = method_exists($labModel, 'allowedLocationIdsForCurrentUser')
+                    ? $labModel->allowedLocationIdsForCurrentUser() : null;
+                foreach ((array)$labModel->getAll('', '', $allowed) as $lab) {
+                    $building = '';
+                    if (class_exists('Location')) {
+                        [$building] = Location::parseBuildingPrefix((string)($lab->name ?? ''));
+                    }
+                    $add((string)($lab->campus ?? ''), $building,
+                        (int)($lab->devices_total ?? 0) > 0 ? 100 : 0);
+                }
+            }
+        } catch (Throwable $e) { error_log('[Weekly readiness labs] ' . $e->getMessage()); }
+        try {
+            if ($can('classrooms.view') && ($section === null || $section === 'classrooms')) {
+                $roomModel = $this->model('Classroom');
+                $allowed = $this->officialClassroomAllowedLocs($roomModel);
+                foreach ((array)$roomModel->getAll('', '', $allowed, ['classroom']) as $room) {
+                    [$building] = Classroom::normalizeIdentity(
+                        (string)($room->building ?? ''), (string)($room->name ?? ''));
+                    $add((string)($room->campus ?? ''), $building, Classroom::roomReadiness($room));
+                }
+            }
+        } catch (Throwable $e) { error_log('[Weekly readiness classrooms] ' . $e->getMessage()); }
+        $rows = [];
+        $totalPlaces = 0; $totalSum = 0;
+        foreach ($buildings as $row) {
+            $row['readiness'] = $row['places'] ? (int)round($row['sum'] / $row['places']) : 0;
+            $row['status'] = $row['readiness'] >= 90 ? 'ready'
+                : ($row['readiness'] >= 60 ? 'attention' : 'critical');
+            $rows[] = $row;
+            $totalPlaces += $row['places'];
+            $totalSum += (float)($row['sum'] ?? 0); // المجموع الخام قبل تقريب كل مبنى
+            unset($rows[count($rows) - 1]['sum']);
+        }
+        // نفس ترتيب خريطة الجاهزية: المقر الرئيسي أولاً ثم المقرات
+        // أبجدياً، والمباني طبيعياً و«دون مبنى» أخيراً.
+        usort($rows, function ($a, $b) {
+            $cmp = Location::compareCampusNames((string)$a['campus'], (string)$b['campus']);
+            return $cmp !== 0 ? $cmp : Location::compareBuildingNames(
+                (string)$a['building'], (string)$b['building']);
+        });
+        return ['buildings' => $rows, 'places' => $totalPlaces,
+            'readiness' => $totalPlaces ? (int)round($totalSum / $totalPlaces) : null];
+    }
+
+    private function weeklyData(): array
+    {
+        $period = $this->weeklyPeriod();
+        $start = $period['start']; $end = $period['end']; $prev = $period['prev_start'];
+        $tickets = [];
+        try {
+            $ticketModel = $this->model('Ticket');
+            $tickets = (array)$ticketModel->getAll();
+        } catch (Throwable $e) { error_log('[Weekly tickets] ' . $e->getMessage()); }
+        $visibleIds = [];
+        foreach ($tickets as $ticket) $visibleIds[(int)$ticket->id] = true;
+
+        $surveyRows = [];
+        try {
+            $surveyModel = $this->model('TicketSurvey');
+            $surveyRows = array_values(array_filter(
+                $surveyModel->submittedBetween($prev->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s')),
+                fn($row) => isset($visibleIds[(int)$row->ticket_id])
+            ));
+        } catch (Throwable $e) { error_log('[Weekly surveys] ' . $e->getMessage()); }
+
+        $teams = [];
+        foreach ($tickets as $ticket) {
+            $code = trim((string)($ticket->team ?? ''));
+            $label = $code !== '' && function_exists('ticketDepartmentLabel')
+                ? ticketDepartmentLabel($code) : ($code !== '' ? $code : t('weekly_report_no_team'));
+            $key = mb_strtolower($label);
+            if (!isset($teams[$key])) $teams[$key] = ['label' => $label, 'tickets' => []];
+            $teams[$key]['tickets'][] = $ticket;
+        }
+        $teamRows = [];
+        foreach ($teams as $team) {
+            $cur = $this->weeklyTicketBucket($team['tickets'], $start->getTimestamp(), $end->getTimestamp());
+            $old = $this->weeklyTicketBucket($team['tickets'], $prev->getTimestamp(), $start->getTimestamp());
+            if ($cur['opened'] + $cur['closed'] + $cur['open_at_end'] === 0) continue;
+            $teamRows[] = ['label' => $team['label'], 'current' => $cur, 'previous' => $old];
+        }
+        usort($teamRows, fn($a, $b) => [$b['current']['closed'], $b['current']['opened']]
+            <=> [$a['current']['closed'], $a['current']['opened']]);
+
+        $repeat = ['active' => 0, 'active_capped' => false, 'new_latest' => 0, 'groups' => []];
+        try {
+            $repeatModel = $this->model('RepeatFault');
+            $groups = $repeatModel->groupsForCurrentUser(true, 500);
+            $repeat['active'] = count($groups);
+            $repeat['active_capped'] = count($groups) >= 500;
+            foreach ($groups as $group) {
+                $latest = $this->weeklyTs($group['latest_at'] ?? null);
+                if ($latest !== null && $latest >= $start->getTimestamp() && $latest < $end->getTimestamp()) {
+                    $repeat['new_latest']++;
+                    if (count($repeat['groups']) < 10) $repeat['groups'][] = $group;
+                }
+            }
+        } catch (Throwable $e) { error_log('[Weekly repeat] ' . $e->getMessage()); }
+
+        return [
+            'week_start' => $start->format('Y-m-d'),
+            'week_end' => $end->modify('-1 day')->format('Y-m-d'),
+            'prev_start' => $prev->format('Y-m-d'),
+            'prev_end' => $start->modify('-1 day')->format('Y-m-d'),
+            'current' => $this->weeklyTicketBucket($tickets, $start->getTimestamp(), $end->getTimestamp()),
+            'previous' => $this->weeklyTicketBucket($tickets, $prev->getTimestamp(), $start->getTimestamp()),
+            'satisfaction' => [
+                'current' => $this->weeklySatisfaction($surveyRows, $start->getTimestamp(), $end->getTimestamp()),
+                'previous' => $this->weeklySatisfaction($surveyRows, $prev->getTimestamp(), $start->getTimestamp()),
+            ],
+            'usage' => $this->weeklyUsage($this->weeklyVisiblePlaceKeys(),
+                $start->format('Y-m-d'), $end->format('Y-m-d')),
+            'readiness' => $this->weeklyReadiness(),
+            'teams' => $teamRows,
+            'repeat' => $repeat,
+            'can_export' => $this->canExportReports(),
+            'generated_at' => date('Y-m-d H:i'),
+            'generated_by' => (string)($_SESSION['user_name'] ?? t('reports_system_user')),
+        ];
+    }
+
+    public function weekly()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('reports.weekly', 'reports/index');
+        }
+        $data = $this->weeklyData();
+        $data['print_mode'] = false;
+        $this->view('reports/weekly', $data);
+    }
+
+    public function weeklyPrint()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('reports.weekly', 'reports/index');
+            requireCan('reports.export', 'reports/weekly');
+        }
+        $data = $this->weeklyData();
+        $data['print_mode'] = true;
+        $this->view('reports/weekly', $data);
+    }
+
+    public function weeklyExport()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('reports.weekly', 'reports/index');
+            requireCan('reports.export', 'reports/weekly');
+        }
+        $data = $this->weeklyData();
+        $cur = $data['current']; $old = $data['previous'];
+        $sat = $data['satisfaction']['current']; $satOld = $data['satisfaction']['previous'];
+        $use = $data['usage']['current']; $useOld = $data['usage']['previous'];
+        $summary = [
+            [t('weekly_report_title')],
+            [t('weekly_report_period'), $data['week_start'], $data['week_end']],
+            [t('weekly_report_previous_period'), $data['prev_start'], $data['prev_end']],
+            [t('bookings_analytics_generated_at'), $data['generated_at']],
+            [t('bookings_analytics_generated_by'), $data['generated_by']],
+            [],
+            [t('weekly_report_metric'), t('weekly_report_current'), t('weekly_report_previous')],
+            [t('weekly_report_opened'), $cur['opened'], $old['opened']],
+            [t('weekly_report_closed'), $cur['closed'], $old['closed']],
+            [t('weekly_report_delayed'), $cur['delayed'], $old['delayed']],
+            [t('weekly_report_open_at_end'), $cur['open_at_end'], $old['open_at_end']],
+            [t('weekly_report_sla_compliance'), $cur['sla_compliance'] === null ? '' : $cur['sla_compliance'] . '%',
+                $old['sla_compliance'] === null ? '' : $old['sla_compliance'] . '%'],
+            [t('weekly_report_avg_hours'), $cur['avg_hours'] ?? '', $old['avg_hours'] ?? ''],
+            [t('weekly_report_satisfaction_avg'), $sat['avg'] ?? '', $satOld['avg'] ?? ''],
+            [t('weekly_report_satisfaction_rate'), $sat['rate'] === null ? '' : $sat['rate'] . '%',
+                $satOld['rate'] === null ? '' : $satOld['rate'] . '%'],
+            [t('weekly_report_usage_total'), $use['total'], $useOld['total']],
+            [t('weekly_report_usage_confirmed'), $use['confirmed'], $useOld['confirmed']],
+            [t('weekly_report_usage_hours'), $use['confirmed_hours'], $useOld['confirmed_hours']],
+            [t('weekly_report_repeat_active'), $data['repeat']['active'], ''],
+            [t('weekly_report_readiness'), $data['readiness']['readiness'] === null ? '' : $data['readiness']['readiness'] . '%', ''],
+        ];
+        $teamRows = [[t('weekly_report_team'), t('weekly_report_opened'), t('weekly_report_closed'),
+            t('weekly_report_delayed'), t('weekly_report_sla_compliance'), t('weekly_report_avg_hours')]];
+        foreach ($data['teams'] as $team) {
+            $c = $team['current'];
+            $teamRows[] = [$team['label'], $c['opened'], $c['closed'], $c['delayed'],
+                $c['sla_compliance'] === null ? '' : $c['sla_compliance'] . '%', $c['avg_hours'] ?? ''];
+        }
+        $buildingRows = [[t('building_readiness_campus'), t('building_readiness_building'),
+            t('building_readiness_percent'), t('building_readiness_state'), t('weekly_report_places')]];
+        foreach ($data['readiness']['buildings'] as $building) {
+            $buildingRows[] = [$building['campus'], $building['building'], $building['readiness'] . '%',
+                t('building_readiness_status_' . $building['status']), $building['places']];
+        }
+        $repeatRows = [[t('weekly_report_repeat_place'), t('weekly_report_repeat_count'),
+            t('weekly_report_repeat_open'), t('weekly_report_repeat_latest')]];
+        foreach ($data['repeat']['groups'] as $group) {
+            $repeatRows[] = [(string)($group['name'] ?? ''), (int)($group['ticket_count'] ?? 0),
+                (int)($group['open_count'] ?? 0), substr((string)($group['latest_at'] ?? ''), 0, 10)];
+        }
+        $sheets = [
+            ['name' => t('weekly_report_sheet_summary'), 'rows' => $summary, 'widths' => [34, 20, 20], 'header_row' => 7],
+            ['name' => t('weekly_report_sheet_teams'), 'rows' => $teamRows, 'widths' => [30, 16, 16, 16, 20, 20]],
+            ['name' => t('weekly_report_sheet_buildings'), 'rows' => $buildingRows, 'widths' => [28, 24, 16, 18, 16]],
+            ['name' => t('weekly_report_sheet_repeat'), 'rows' => $repeatRows, 'widths' => [36, 18, 18, 18]],
+        ];
+        $rtl = !function_exists('currentLang') || currentLang() === 'ar';
+        $xlsx = ExcelExport::build($sheets, $rtl);
+        if (class_exists('ActionLog')) {
+            try {
+                ActionLog::record(['module' => 'reports', 'action_type' => 'export', 'item_id' => 0,
+                    'item_name' => t('weekly_report_title'),
+                    'note' => t('weekly_report_export_log', [
+                        'format' => $xlsx !== null ? 'XLSX' : 'CSV', 'week' => $data['week_start']])]);
+            } catch (Throwable $e) {}
+        }
+        ExcelExport::send($xlsx, $sheets, 'weekly_management_report_' . $data['week_start']);
     }
 
     public function printReport()
@@ -1930,6 +2337,18 @@ class ReportsController extends Controller
             'org_line'   => $orgLine,
             'body'       => $body,
             'team'       => $team,
+            'form_data'  => [
+                'entity' => trim((string)($_POST['form_entity'] ?? '')),
+                'building' => trim((string)($_POST['form_building'] ?? '')),
+                'lab' => trim((string)($_POST['form_lab'] ?? '')),
+                'request_no' => trim((string)($_POST['form_request_no'] ?? '')),
+                'manufacturer' => trim((string)($_POST['form_manufacturer'] ?? '')),
+                'model' => trim((string)($_POST['form_model'] ?? '')),
+                'quantity' => trim((string)($_POST['form_quantity'] ?? '')),
+                'device_status' => trim((string)($_POST['form_device_status'] ?? '')),
+                'recommendation' => trim((string)($_POST['form_recommendation'] ?? '')),
+                'description' => trim((string)($_POST['form_description'] ?? '')),
+            ],
             'created_by' => $existing
                 ? (int)($this->extractField($existing, 'created_by') ?? ($_SESSION['user_id'] ?? 0))
                 : (int)($_SESSION['user_id'] ?? 0),

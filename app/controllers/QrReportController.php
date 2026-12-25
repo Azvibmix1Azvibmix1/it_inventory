@@ -12,6 +12,12 @@ if (!class_exists('Beneficiary') && defined('APPROOT') && is_file(APPROOT . '/mo
 if (!class_exists('Ticket') && defined('APPROOT') && is_file(APPROOT . '/models/Ticket.php')) {
     require_once APPROOT . '/models/Ticket.php';
 }
+if (!class_exists('TicketSurvey') && defined('APPROOT') && is_file(APPROOT . '/models/TicketSurvey.php')) {
+    require_once APPROOT . '/models/TicketSurvey.php';
+}
+if (!class_exists('TicketTemplate') && defined('APPROOT') && is_file(APPROOT . '/models/TicketTemplate.php')) {
+    require_once APPROOT . '/models/TicketTemplate.php';
+}
 
 /**
  * بلاغ مشكلة قاعة بالباركود على الباب.
@@ -66,9 +72,26 @@ class QrReportController extends Controller
         $this->beneficiaryModel = new Beneficiary();
     }
 
+    /** قالب يناسب هذا المكان: عام أو لقسم المكان، وبدون بروجكتر/سبورة خارج القاعات */
+    private function templateFitsRoom($template, $room): bool
+    {
+        $isClassroom = $this->placeTypeOf($room) === 'classroom';
+        if (!$isClassroom && in_array((string)($template->code ?? ''), ['projector', 'smart_board'], true)) {
+            return false;
+        }
+        if (!function_exists('departmentScopeDepartmentSection')) return true;
+        $section = departmentScopeDepartmentSection((string)($template->department ?? ''));
+        return $section === null || $section === ($isClassroom ? 'classrooms' : 'warehouses_offices');
+    }
+
     private function render(array $data): void
     {
         $data['problems'] = $this->problemsForRoom($data['room'] ?? null);
+        $templates = (($data['step'] ?? '') === 'tickets' && class_exists('TicketTemplate'))
+            ? (new TicketTemplate())->all(true, true) : [];
+        $room = $data['room'] ?? null;
+        $data['ticket_templates'] = array_values(array_filter(
+            $templates, fn($template) => $this->templateFitsRoom($template, $room)));
         require APPROOT . '/views/qr/report.php';
     }
 
@@ -126,8 +149,32 @@ class QrReportController extends Controller
             $updates = $this->ticketModel->getVisibleUpdatesForTickets(
                 array_map(fn($t) => (int)$t->id, $tickets));
         }
+        $ratings = [];
+        $surveyModel = null;
+        if ($tickets !== [] && class_exists('TicketSurvey')) {
+            try {
+                $surveyModel = new TicketSurvey();
+                $ratings = $surveyModel->latestForTickets(
+                    array_map(fn($t) => (int)$t->id, $tickets));
+            } catch (Throwable $e) {
+                $ratings = [];
+                $surveyModel = null;
+            }
+        }
+        $beneficiaryId = (int)($_SESSION['qr_reporter']['beneficiary_id'] ?? 0);
         foreach ($tickets as $t) {
             $t->visible_updates = $updates[(int)$t->id] ?? [];
+            $rating = $ratings[(int)$t->id] ?? null;
+            $t->rating = $rating;
+            $t->can_rate = $rating
+                && ($rating->status ?? '') === 'active'
+                && $rating->rating === null
+                && $beneficiaryId > 0
+                && (int)($rating->beneficiary_id ?? 0) === $beneficiaryId
+                && TicketSurvey::isClosedStatus($t->status ?? '')
+                // الفني لا يقيّم عمله ولو بلّغ هو بالباركود
+                && !($surveyModel && $surveyModel->beneficiaryIsTechnician(
+                    $beneficiaryId, (int)($rating->technician_id ?? 0)));
         }
         return $tickets;
     }
@@ -495,9 +542,21 @@ class QrReportController extends Controller
         if (!isset($problems[$problem])) {
             $problem = 'other';
         }
+        $template = null;
+        $templateId = (int)($_POST['template_id'] ?? 0);
+        if ($templateId > 0 && class_exists('TicketTemplate')) {
+            $candidate = (new TicketTemplate())->find($templateId, true);
+            if ($candidate && !empty($candidate->show_in_qr) && $this->templateFitsRoom($candidate, $room)) {
+                $template = $candidate;
+            }
+        }
         $description = mb_substr(trim((string)($_POST['description'] ?? '')), 0, 2000);
+        if ($description === '' && $template) {
+            $description = (string)$template->description;
+        }
+        $postedSubject = mb_substr(trim((string)($_POST['subject'] ?? '')), 0, 190);
         $phone = mb_substr(preg_replace('/[^0-9+]/', '', (string)($_POST['phone'] ?? '')) ?? '', 0, 50);
-        $problemLabel = t($problems[$problem]);
+        $problemLabel = $template ? (string)$template->name : t($problems[$problem]);
         $roomLabel = trim((string)$room->campus . ' - ' . (string)$room->building . ' - ' . (string)$room->name, ' -');
 
         // صورة اختيارية: تحقق قبل إنشاء التذكرة حتى لا تضيع الصورة بصمت
@@ -540,19 +599,32 @@ class QrReportController extends Controller
 
         $placeType = $this->placeTypeOf($room);
         $isClassroom = $placeType === 'classroom';
+        $placeTeam = $isClassroom
+            ? QrReporter::classroomsDepartmentCode()
+            : QrReporter::warehousesOfficesDepartmentCode();
+        $team = $placeTeam;
+        if ($template && function_exists('departmentScopeDepartmentSection')) {
+            $placeSection = $isClassroom ? 'classrooms' : 'warehouses_offices';
+            // قالب عام أو لقسم المكان نفسه يوجّه البلاغ؛ قالب قسم آخر
+            // لا يكسر عزل القاعات والمستودعات والمكاتب في بلاغ الباركود.
+            if (departmentScopeDepartmentSection((string)$template->department) === $placeSection) {
+                $team = (string)$template->department;
+            }
+        }
+        $subject = $postedSubject !== '' ? $postedSubject
+            : ($template ? (string)$template->subject
+                : t('qr_ticket_subject', ['problem' => $problemLabel, 'room' => (string)$room->name]));
         $ticketId = $this->ticketModel->add([
             'beneficiary_id' => (int)$beneficiary->id,
             'created_by' => $this->reporterModel->systemUserId(),
             // المستودع/المكتب ما يعبّي classroom_id أبداً
             'classroom_id' => $isClassroom ? (int)$room->id : null,
             'places' => [['type' => $placeType, 'id' => (int)$room->id]],
-            'subject' => t('qr_ticket_subject', ['problem' => $problemLabel, 'room' => (string)$room->name]),
+            'subject' => $subject,
             'description' => $fullDescription,
             'contact_info' => $phone !== '' ? $phone : (string)$reporter['email'],
-            'team' => $isClassroom
-                ? QrReporter::classroomsDepartmentCode()
-                : QrReporter::warehousesOfficesDepartmentCode(),
-            'priority' => 'Medium',
+            'team' => $team,
+            'priority' => $template ? (string)$template->priority : 'Medium',
             'reporter_email' => $isWhatsapp ? '' : (string)$reporter['email'],
             'reporter_phone' => $phone,
             'source' => $isClassroom
@@ -634,6 +706,70 @@ class QrReportController extends Controller
             return false;
         }
         return true;
+    }
+
+
+    /** تقييم بلاغ QR بعد حله، مرة واحدة لكل دورة إغلاق. */
+    public function rate(): void
+    {
+        $reporter = $this->reporterSession();
+        if ($reporter === null) {
+            redirect(url('qr/classroom', ['id' => '']) . (int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? 0));
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('qr/tickets'));
+            return;
+        }
+        $room = $this->roomOr404((int)($_POST['place_id'] ?? $_POST['classroom_id'] ?? $reporter['place_id'] ?? $reporter['classroom_id'] ?? 0));
+        verify_csrf(url('qr/tickets'));
+        [$wa, $em] = $this->identityParts((string)$reporter['email'], (string)($reporter['channel'] ?? 'email'));
+        if ($this->beneficiaryModel->isBlocked($wa, $em)) {
+            $this->renderBlocked($room);
+            return;
+        }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        $rating = (int)($_POST['rating'] ?? 0);
+        $comment = trim((string)($_POST['comment'] ?? ''));
+        $beneficiaryId = (int)($reporter['beneficiary_id'] ?? 0);
+        // البلاغ يجب أن يكون ضمن بلاغات هذا المبلّغ أصلاً.
+        $ownIds = array_map(fn($t) => (int)$t->id,
+            $this->reporterModel->ticketsForReporter((string)$reporter['email']));
+        $result = in_array($ticketId, $ownIds, true) && class_exists('TicketSurvey')
+            ? (new TicketSurvey())->submitForTicketResult($ticketId, $rating, $comment, 0, $beneficiaryId)
+            : 'forbidden';
+        if ($result === 'saved') {
+            if (!class_exists('ActionLog') && defined('APPROOT')
+                && is_file(APPROOT . '/models/ActionLog.php')) {
+                require_once APPROOT . '/models/ActionLog.php';
+            }
+            if (class_exists('ActionLog')) {
+                ActionLog::record([
+                    'module' => 'tickets', 'action_type' => 'update',
+                    'item_id' => $ticketId, 'item_name' => 'تقييم بلاغ #' . $ticketId,
+                    'user_name' => trim((string)($reporter['name'] ?? '')) !== ''
+                        ? (string)$reporter['name'] : 'مستفيد',
+                    'note' => "تقييم الرضا: ({$rating}/5 نجوم)"
+                        . ($comment !== '' ? " — ملاحظة: {$comment}" : ''),
+                ]);
+            }
+            $notice = t('surveys_rate_saved_title');
+            $error = '';
+        } else {
+            $errors = [
+                'already' => t('surveys_rate_already'),
+                'reopened' => t('surveys_rate_reopened'),
+                'forbidden' => t('surveys_rate_forbidden'),
+                'invalid_rating' => t('surveys_rate_invalid_rating'),
+            ];
+            $notice = '';
+            $error = $errors[$result] ?? t('surveys_rate_failed');
+        }
+        $this->render($this->pageData($room, 'tickets', [
+            'my_tickets' => $this->myTicketsWithUpdates((string)$reporter['email']),
+            'notice' => $notice,
+            'error' => $error,
+        ]));
     }
 
     public function logout(): void

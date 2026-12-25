@@ -1580,7 +1580,7 @@ class ClassroomsController extends Controller
         $t = $this->normalizeArabicForMatch($type);
         $synonyms = [
             'teacher_computer' => ['teacher_computer', 'كمبيوتر معلم', 'كمبيوتر المعلم', 'حاسب معلم',
-                'حاسب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
+                'حاسب المعلم', 'حاسوب معلم', 'حاسوب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
                 'teacher pc', 'computer', 'pc'],
             'board' => ['board', 'سبورة', 'السبورة', 'سبوره', 'سبورة ثابتة', 'سبورة ذكية',
                 'whiteboard', 'blackboard', 'smart board'],
@@ -1660,16 +1660,16 @@ class ClassroomsController extends Controller
         }
         $map = [
             'working' => ['working', 'شغال', 'يعمل', 'تعمل', 'نظيف', 'نظيفة', 'جيدة', 'جيد',
-                'سليم', 'جاهز', 'ok', 'good'],
+                'سليم', 'سليمة', 'جاهز', 'ok', 'good'],
             'needs_maintenance' => ['needs_maintenance', 'needs maintenance', 'يحتاج صيانة',
                 'تحتاج صيانة', 'يحتاج إلى صيانة', 'تحتاج إلى صيانة', 'صيانة',
                 'يحتاج إلى نظافة', 'تحتاج إلى نظافة', 'تحتاج إلى تنظيف', 'يحتاج إلى تنظيف',
-                'تحتاج تنظيف', 'يحتاج تنظيف', 'تحتاج إلى تغير', 'يحتاج إلى تغير',
-                'تحتاج إلى تغيير', 'يحتاج إلى تغيير', 'maintenance', 'under maintenance'],
+                'تحتاج تنظيف', 'يحتاج تنظيف', 'ضعيف', 'ضعيفة', 'بعضها لا يعمل', 'بطيئة', 'بطيء', 'تحتاج إلى تغير', 'يحتاج إلى تغير',
+                'تحتاج إلى تغيير', 'يحتاج إلى تغيير', 'بعضها تالف', 'بعضها ناقص', 'يحتاج إصلاح', 'تحتاج إصلاح', 'maintenance', 'under maintenance'],
             'missing' => ['missing', 'ناقص', 'مفقود', 'غير موجود', 'يوجد نقص في العدد',
-                'نقص في العدد', 'not available'],
+                'نقص في العدد', 'غير موجودة', 'not available'],
             'damaged' => ['damaged', 'تالف', 'معطل', 'خربان', 'مكسور', 'مقطوعة', 'مقطوع',
-                'لا يعمل', 'لا تعمل', 'broken', 'faulty'],
+                'لا يعمل', 'لا تعمل', 'مكسورة', 'ممزقة', 'متسخة جداً', 'متسخة جدا', 'broken', 'faulty'],
         ];
         foreach ($map as $key => $names) {
             foreach ($names as $name) {
@@ -2042,6 +2042,7 @@ class ClassroomsController extends Controller
             'ستارة عرض' => 'projection_screen', 'ستاره عرض' => 'projection_screen',
             'كمبيوتر المعلم' => 'teacher_computer', 'كمبيوتر معلم' => 'teacher_computer',
             'حاسب المعلم' => 'teacher_computer', 'حاسب معلم' => 'teacher_computer',
+            'حاسوب المعلم' => 'teacher_computer', 'حاسوب معلم' => 'teacher_computer',
             'الملاحظات' => 'notes', 'ملاحظات' => 'notes',
         ];
         $headerMap = [];
@@ -2121,7 +2122,7 @@ class ClassroomsController extends Controller
             'projector' => ['projector', 'البروجيكتر'],
             'board' => ['board', 'السبورة'],
             'projection_screen' => ['projection_screen', 'ستارة العرض'],
-            'teacher_computer' => ['teacher_computer', 'كمبيوتر المعلم'],
+            'teacher_computer' => ['teacher_computer', 'حاسب المعلم'],
         ];
         $colByField = array_flip($colMap);
         $rooms = [];

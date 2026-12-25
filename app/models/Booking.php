@@ -32,7 +32,7 @@ class Booking
         }
         self::$schemaChecked = true;
         if (session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_booking_schema_v4_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_booking_schema_v5_checked'] ?? 0)) < 3600) {
             return;
         }
         try {
@@ -58,6 +58,14 @@ class Booking
                 `approval_by_name` VARCHAR(190) NOT NULL DEFAULT '',
                 `approval_at` DATETIME NULL,
                 `approval_requested_at` DATETIME NULL,
+                `approval_stage` VARCHAR(30) NOT NULL DEFAULT '',
+                `direct_manager_id` INT UNSIGNED NULL,
+                `direct_manager_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `direct_approval_by` INT UNSIGNED NULL,
+                `direct_approval_by_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `direct_approval_at` DATETIME NULL,
+                `direct_approval_reason` VARCHAR(500) NOT NULL DEFAULT '',
+                `section_approval_required` TINYINT(1) NOT NULL DEFAULT 0,
                 `recurrence_group` VARCHAR(64) NOT NULL DEFAULT '',
                 `notes` TEXT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -67,7 +75,8 @@ class Booking
                 KEY `idx_booking_campus` (`campus`),
                 KEY `idx_booking_created_by` (`created_by`),
                 KEY `idx_booking_booked_by` (`booked_by_user_id`),
-                KEY `idx_booking_group` (`recurrence_group`)
+                KEY `idx_booking_group` (`recurrence_group`),
+                KEY `idx_booking_direct_approval` (`approval_stage`, `direct_manager_id`, `status`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
             $this->db->query("CREATE TABLE IF NOT EXISTS `booking_waitlist` (
@@ -109,6 +118,14 @@ class Booking
                 'approval_by_name' => "VARCHAR(190) NOT NULL DEFAULT ''",
                 'approval_at' => 'DATETIME NULL',
                 'approval_requested_at' => 'DATETIME NULL',
+                'approval_stage' => "VARCHAR(30) NOT NULL DEFAULT ''",
+                'direct_manager_id' => 'INT UNSIGNED NULL',
+                'direct_manager_name' => "VARCHAR(190) NOT NULL DEFAULT ''",
+                'direct_approval_by' => 'INT UNSIGNED NULL',
+                'direct_approval_by_name' => "VARCHAR(190) NOT NULL DEFAULT ''",
+                'direct_approval_at' => 'DATETIME NULL',
+                'direct_approval_reason' => "VARCHAR(500) NOT NULL DEFAULT ''",
+                'section_approval_required' => 'TINYINT(1) NOT NULL DEFAULT 0',
             ] as $col => $definition) {
                 try {
                     $this->db->query("SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
@@ -143,7 +160,7 @@ class Booking
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             $this->db->execute();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_booking_schema_v4_checked'] = time();
+                $_SESSION['_booking_schema_v5_checked'] = time();
             }
         } catch (Throwable $e) {
             error_log('[Booking::ensureTables] ' . $e->getMessage());
@@ -165,6 +182,33 @@ class Booking
     {
         $status = mb_strtolower(trim($status));
         return in_array($status, self::STATUSES, true) ? $status : 'confirmed';
+    }
+
+    /** مرحلة موافقة معلّقة: direct_manager ثم section، والقديم بلا مرحلة = section. */
+    public static function normalizeApprovalStage($stage, string $status = 'pending'): string
+    {
+        if (self::normalizeStatus($status) !== 'pending') {
+            return '';
+        }
+        $stage = mb_strtolower(trim((string)$stage));
+        return $stage === 'direct_manager' ? 'direct_manager' : 'section';
+    }
+
+    /** هل لدى الموظف طلب معلّق بانتظار قراره كمدير مباشر؟ لدخول الصفحة فقط. */
+    public function hasPendingDirectApprovalForUser(int $userId): bool
+    {
+        if ($userId <= 0) return false;
+        try {
+            $this->db->query("SELECT id FROM bookings
+                              WHERE status = 'pending'
+                                AND approval_stage = 'direct_manager'
+                                AND direct_manager_id = :uid
+                              LIMIT 1");
+            $this->db->bind(':uid', $userId);
+            return (bool)$this->db->single();
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
     /**
@@ -499,6 +543,19 @@ class Booking
         $requestedAt = trim((string)($data['approval_requested_at'] ?? ''));
         $this->db->bind(':approval_requested_at', $requestedAt !== '' && strtotime($requestedAt) !== false
             ? date('Y-m-d H:i:s', strtotime($requestedAt)) : null);
+        $this->db->bind(':approval_stage', self::normalizeApprovalStage(
+            $data['approval_stage'] ?? '', (string)($data['status'] ?? 'confirmed')));
+        $directManagerId = (int)($data['direct_manager_id'] ?? 0);
+        $this->db->bind(':direct_manager_id', $directManagerId > 0 ? $directManagerId : null);
+        $this->db->bind(':direct_manager_name', mb_substr(trim((string)($data['direct_manager_name'] ?? '')), 0, 190));
+        $directApprovalBy = (int)($data['direct_approval_by'] ?? 0);
+        $this->db->bind(':direct_approval_by', $directApprovalBy > 0 ? $directApprovalBy : null);
+        $this->db->bind(':direct_approval_by_name', mb_substr(trim((string)($data['direct_approval_by_name'] ?? '')), 0, 190));
+        $directApprovalAt = trim((string)($data['direct_approval_at'] ?? ''));
+        $this->db->bind(':direct_approval_at', $directApprovalAt !== '' && strtotime($directApprovalAt) !== false
+            ? date('Y-m-d H:i:s', strtotime($directApprovalAt)) : null);
+        $this->db->bind(':direct_approval_reason', mb_substr(trim((string)($data['direct_approval_reason'] ?? '')), 0, 500));
+        $this->db->bind(':section_approval_required', !empty($data['section_approval_required']) ? 1 : 0);
         if ($withCreateFields) {
             $this->db->bind(':recurrence_group', mb_substr(trim((string)($data['recurrence_group'] ?? '')), 0, 64));
         }
@@ -513,11 +570,17 @@ class Booking
              booked_by_user_id, beneficiary_id, booked_by_name, created_by,
              booking_date, start_time, end_time, status, approval_reason,
              approval_by, approval_by_name, approval_at, approval_requested_at,
+             approval_stage, direct_manager_id, direct_manager_name,
+             direct_approval_by, direct_approval_by_name, direct_approval_at,
+             direct_approval_reason, section_approval_required,
              recurrence_group, notes)
             VALUES (:place_type, :place_id, :place_name, :campus, :building, :title, :purpose,
              :booked_by_user_id, :beneficiary_id, :booked_by_name, :created_by,
              :booking_date, :start_time, :end_time, :status, :approval_reason,
              :approval_by, :approval_by_name, :approval_at, :approval_requested_at,
+             :approval_stage, :direct_manager_id, :direct_manager_name,
+             :direct_approval_by, :direct_approval_by_name, :direct_approval_at,
+             :direct_approval_reason, :section_approval_required,
              :recurrence_group, :notes)");
         $this->bindBooking($data);
         $this->db->execute();
@@ -531,7 +594,7 @@ class Booking
      * ([['date'=>..., 'conflict'=>row], ...]) إضافة إلى conflict/date
      * لأول تعارض حفاظاً على التوافق مع الاستدعاءات السابقة.
      */
-    public function createSeries(array $data, array $dates, array $statusesByDate = []): array
+    public function createSeries(array $data, array $dates, array $statusesByDate = [], array $approvalByDate = []): array
     {
         $dates = array_values(array_unique(array_filter(array_map('strval', $dates))));
         sort($dates);
@@ -590,18 +653,31 @@ class Booking
             foreach ($dates as $date) {
                 $row = $data;
                 $row['booking_date'] = $date;
+                if (isset($approvalByDate[$date]) && is_array($approvalByDate[$date])) {
+                    foreach (['status', 'approval_reason', 'approval_by',
+                              'approval_by_name', 'approval_at', 'approval_requested_at',
+                              'approval_stage', 'direct_manager_id', 'direct_manager_name',
+                              'direct_approval_by', 'direct_approval_by_name',
+                              'direct_approval_at', 'direct_approval_reason',
+                              'section_approval_required'] as $approvalField) {
+                        if (array_key_exists($approvalField, $approvalByDate[$date])) {
+                            $row[$approvalField] = $approvalByDate[$date][$approvalField];
+                        }
+                    }
+                }
                 if (isset($statusesByDate[$date])) {
                     $row['status'] = self::normalizeStatus((string)$statusesByDate[$date]);
                     if ($row['status'] === 'pending') {
                         if (trim((string)($row['approval_requested_at'] ?? '')) === '') {
                             $row['approval_requested_at'] = date('Y-m-d H:i:s');
                         }
-                    } else {
+                    } elseif (!isset($approvalByDate[$date])) {
                         $row['approval_requested_at'] = '';
                         $row['approval_reason'] = '';
                         $row['approval_by'] = 0;
                         $row['approval_by_name'] = '';
                         $row['approval_at'] = '';
+                        $row['approval_stage'] = '';
                     }
                 }
                 $ids[] = $this->insertOne($row);
@@ -682,7 +758,14 @@ class Booking
                 start_time = :start_time, end_time = :end_time, status = :status,
                 approval_reason = :approval_reason, approval_by = :approval_by,
                 approval_by_name = :approval_by_name, approval_at = :approval_at,
-                approval_requested_at = :approval_requested_at, notes = :notes
+                approval_requested_at = :approval_requested_at,
+                approval_stage = :approval_stage, direct_manager_id = :direct_manager_id,
+                direct_manager_name = :direct_manager_name,
+                direct_approval_by = :direct_approval_by,
+                direct_approval_by_name = :direct_approval_by_name,
+                direct_approval_at = :direct_approval_at,
+                direct_approval_reason = :direct_approval_reason,
+                section_approval_required = :section_approval_required, notes = :notes
                 WHERE id = :id");
             // created_by وrecurrence_group ما يتغيرون بالتعديل
             $this->bindBooking($data, false);
@@ -850,7 +933,14 @@ class Booking
                     start_time = :start_time, end_time = :end_time, status = :status,
                     approval_reason = :approval_reason, approval_by = :approval_by,
                     approval_by_name = :approval_by_name, approval_at = :approval_at,
-                    approval_requested_at = :approval_requested_at, notes = :notes
+                    approval_requested_at = :approval_requested_at,
+                approval_stage = :approval_stage, direct_manager_id = :direct_manager_id,
+                direct_manager_name = :direct_manager_name,
+                direct_approval_by = :direct_approval_by,
+                direct_approval_by_name = :direct_approval_by_name,
+                direct_approval_at = :direct_approval_at,
+                direct_approval_reason = :direct_approval_reason,
+                section_approval_required = :section_approval_required, notes = :notes
                     WHERE id = :id");
                 $this->bindBooking($rows[$id], false);
                 $this->db->bind(':id', $id);
@@ -882,7 +972,7 @@ class Booking
     public function cancel(int $id): bool
     {
         try {
-            $this->db->query("UPDATE bookings SET status = 'cancelled'
+            $this->db->query("UPDATE bookings SET status = 'cancelled', approval_stage = ''
                               WHERE id = :id
                                 AND status IN ('pending', 'confirmed')");
             $this->db->bind(':id', $id);
@@ -914,7 +1004,7 @@ class Booking
             }
             $changed = [];
             foreach ($ids as $id) {
-                $this->db->query("UPDATE bookings SET status = 'cancelled'
+                $this->db->query("UPDATE bookings SET status = 'cancelled', approval_stage = ''
                                   WHERE id = :id
                                     AND status IN ('pending', 'confirmed')");
                 $this->db->bind(':id', $id);
@@ -964,18 +1054,82 @@ class Booking
             }
             $changed = [];
             foreach ($ids as $id) {
-                $this->db->query("UPDATE bookings SET
-                        status = :status, approval_reason = :reason,
-                        approval_by = :actor, approval_by_name = :actor_name,
-                        approval_at = NOW()
-                    WHERE id = :id AND status = 'pending'");
-                $this->db->bind(':status', $approve ? 'confirmed' : 'rejected');
-                $this->db->bind(':reason',
-                    mb_substr(trim($reason), 0, 500));
-                $this->db->bind(':actor',
-                    $actorUserId > 0 ? $actorUserId : null);
-                $this->db->bind(':actor_name',
-                    mb_substr(trim($actorName), 0, 190));
+                // اقفل الصف واقرأ مرحلته الحالية داخل المعاملة؛
+                // قرار متزامن أو تعديل جوهري سبقنا يغيّر المرحلة
+                // فيُرفض القرار القديم بدل تطبيقه على مرحلة جديدة.
+                $this->db->query('SELECT * FROM bookings WHERE id = :id LIMIT 1 FOR UPDATE');
+                $this->db->bind(':id', $id);
+                $current = $this->db->single();
+                if (!$current || (string)$current->status !== 'pending') {
+                    continue;
+                }
+                $stage = self::normalizeApprovalStage(
+                    $current->approval_stage ?? '', (string)$current->status);
+                $reasonText = mb_substr(trim($reason), 0, 500);
+                $actorNameText = mb_substr(trim($actorName), 0, 190);
+                if ($stage === 'direct_manager') {
+                    // لا قرار إلا من المدير المباشر المسجل، ما عدا
+                    // المشرف العام الذي يتحقق منه الكنترولر قبل النداء
+                    // ويمرر معرّفه؛ لذلك نقبل actor مختلفاً فقط إن
+                    // كان الصف ما زال بمرحلة المدير المباشر نفسها.
+                    if ($approve && !empty($current->section_approval_required)) {
+                        $this->db->query("UPDATE bookings SET
+                                status = 'pending', approval_stage = 'section',
+                                direct_approval_by = :actor,
+                                direct_approval_by_name = :actor_name,
+                                direct_approval_at = NOW(),
+                                direct_approval_reason = :reason,
+                                approval_requested_at = NOW(),
+                                approval_reason = '', approval_by = NULL,
+                                approval_by_name = '', approval_at = NULL
+                            WHERE id = :id AND status = 'pending'
+                              AND approval_stage = 'direct_manager'");
+                    } elseif ($approve) {
+                        $this->db->query("UPDATE bookings SET
+                                status = 'confirmed', approval_stage = '',
+                                direct_approval_by = :actor,
+                                direct_approval_by_name = :actor_name,
+                                direct_approval_at = NOW(),
+                                direct_approval_reason = :reason,
+                                approval_reason = :reason2,
+                                approval_by = :actor2,
+                                approval_by_name = :actor_name2,
+                                approval_at = NOW()
+                            WHERE id = :id AND status = 'pending'
+                              AND approval_stage = 'direct_manager'");
+                        $this->db->bind(':reason2', $reasonText);
+                        $this->db->bind(':actor2', $actorUserId > 0 ? $actorUserId : null);
+                        $this->db->bind(':actor_name2', $actorNameText);
+                    } else {
+                        $this->db->query("UPDATE bookings SET
+                                status = 'rejected', approval_stage = '',
+                                direct_approval_by = :actor,
+                                direct_approval_by_name = :actor_name,
+                                direct_approval_at = NOW(),
+                                direct_approval_reason = :reason,
+                                approval_reason = :reason2,
+                                approval_by = :actor2,
+                                approval_by_name = :actor_name2,
+                                approval_at = NOW()
+                            WHERE id = :id AND status = 'pending'
+                              AND approval_stage = 'direct_manager'");
+                        $this->db->bind(':reason2', $reasonText);
+                        $this->db->bind(':actor2', $actorUserId > 0 ? $actorUserId : null);
+                        $this->db->bind(':actor_name2', $actorNameText);
+                    }
+                } else {
+                    $this->db->query("UPDATE bookings SET
+                            status = :status, approval_stage = '',
+                            approval_reason = :reason,
+                            approval_by = :actor, approval_by_name = :actor_name,
+                            approval_at = NOW()
+                        WHERE id = :id AND status = 'pending'
+                          AND COALESCE(approval_stage, '') <> 'direct_manager'");
+                    $this->db->bind(':status', $approve ? 'confirmed' : 'rejected');
+                }
+                $this->db->bind(':reason', $reasonText);
+                $this->db->bind(':actor', $actorUserId > 0 ? $actorUserId : null);
+                $this->db->bind(':actor_name', $actorNameText);
                 $this->db->bind(':id', $id);
                 $this->db->execute();
                 if ($this->db->rowCount() > 0) {
@@ -1002,7 +1156,8 @@ class Booking
 
     public const HISTORY_EVENTS = ['created', 'edited', 'moved',
         'cancelled', 'reconfirmed', 'waitlist_claimed',
-        'approval_requested', 'approved', 'rejected'];
+        'approval_requested', 'approved', 'rejected',
+        'direct_approved', 'direct_rejected'];
 
     /**
      * لقطة الحقول الظاهرة فقط من صف حجز أو مصفوفة بيانات:
@@ -1025,6 +1180,8 @@ class Booking
             'start_time' => substr($get('start_time'), 0, 5),
             'end_time' => substr($get('end_time'), 0, 5),
             'status' => self::normalizeStatus($get('status')),
+            'approval_stage' => self::normalizeApprovalStage(
+                $get('approval_stage'), $get('status')),
             'booked_by_name' => $get('booked_by_name'),
         ];
     }
@@ -1758,7 +1915,7 @@ class Booking
      * تأكيد الوقت المعروض بنقرة واحدة داخل معاملة تقفل المكان
      * وصف الانتظار وتعيد فحص التعارض والعرض والمهلة.
      */
-    public function claimWaitlist(int $id, int $userId, string $bookingStatus = 'confirmed'): array
+    public function claimWaitlist(int $id, int $userId, $bookingStatus = 'confirmed'): array
     {
         $result = ['ok' => false, 'booking_id' => 0, 'entry' => null,
                    'conflict' => null, 'error' => ''];
@@ -1846,9 +2003,25 @@ class Booking
                 'booking_date' => substr((string)$row->booking_date, 0, 10),
                 'start_time' => (string)$row->start_time,
                 'end_time' => (string)$row->end_time,
-                'status' => self::normalizeStatus($bookingStatus),
-                'approval_requested_at' => self::normalizeStatus($bookingStatus) === 'pending'
-                    ? date('Y-m-d H:i:s') : '',
+                'status' => self::normalizeStatus(is_array($bookingStatus)
+                    ? (string)($bookingStatus['status'] ?? 'confirmed')
+                    : (string)$bookingStatus),
+                'approval_reason' => is_array($bookingStatus) ? (string)($bookingStatus['approval_reason'] ?? '') : '',
+                'approval_by' => is_array($bookingStatus) ? (int)($bookingStatus['approval_by'] ?? 0) : 0,
+                'approval_by_name' => is_array($bookingStatus) ? (string)($bookingStatus['approval_by_name'] ?? '') : '',
+                'approval_at' => is_array($bookingStatus) ? (string)($bookingStatus['approval_at'] ?? '') : '',
+                'approval_requested_at' => is_array($bookingStatus)
+                    ? (string)($bookingStatus['approval_requested_at'] ?? '')
+                    : (self::normalizeStatus((string)$bookingStatus) === 'pending'
+                        ? date('Y-m-d H:i:s') : ''),
+                'approval_stage' => is_array($bookingStatus) ? (string)($bookingStatus['approval_stage'] ?? '') : '',
+                'direct_manager_id' => is_array($bookingStatus) ? (int)($bookingStatus['direct_manager_id'] ?? 0) : 0,
+                'direct_manager_name' => is_array($bookingStatus) ? (string)($bookingStatus['direct_manager_name'] ?? '') : '',
+                'direct_approval_by' => is_array($bookingStatus) ? (int)($bookingStatus['direct_approval_by'] ?? 0) : 0,
+                'direct_approval_by_name' => is_array($bookingStatus) ? (string)($bookingStatus['direct_approval_by_name'] ?? '') : '',
+                'direct_approval_at' => is_array($bookingStatus) ? (string)($bookingStatus['direct_approval_at'] ?? '') : '',
+                'direct_approval_reason' => is_array($bookingStatus) ? (string)($bookingStatus['direct_approval_reason'] ?? '') : '',
+                'section_approval_required' => is_array($bookingStatus) ? (int)($bookingStatus['section_approval_required'] ?? 0) : 0,
                 'recurrence_group' => '',
                 'notes' => (string)($row->notes ?? ''),
             ]);
@@ -2079,7 +2252,15 @@ class Booking
                 status = :status, approval_reason = :approval_reason,
                 approval_by = :approval_by, approval_by_name = :approval_by_name,
                 approval_at = :approval_at,
-                approval_requested_at = :approval_requested_at
+                approval_requested_at = :approval_requested_at,
+                approval_stage = :approval_stage,
+                direct_manager_id = :direct_manager_id,
+                direct_manager_name = :direct_manager_name,
+                direct_approval_by = :direct_approval_by,
+                direct_approval_by_name = :direct_approval_by_name,
+                direct_approval_at = :direct_approval_at,
+                direct_approval_reason = :direct_approval_reason,
+                section_approval_required = :section_approval_required
                 WHERE id = :id AND status IN ('pending', 'confirmed')");
             $this->db->bind(':place_type', self::normalizePlaceType((string)$data['place_type']));
             $this->db->bind(':place_id', (int)$data['place_id']);
@@ -2108,6 +2289,19 @@ class Booking
             $this->db->bind(':approval_requested_at',
                 $requestedAt !== '' && strtotime($requestedAt) !== false
                     ? date('Y-m-d H:i:s', strtotime($requestedAt)) : null);
+            $this->db->bind(':approval_stage', self::normalizeApprovalStage(
+                $data['approval_stage'] ?? $current->approval_stage ?? '', $moveStatus));
+            $directManagerId = (int)($data['direct_manager_id'] ?? $current->direct_manager_id ?? 0);
+            $this->db->bind(':direct_manager_id', $directManagerId > 0 ? $directManagerId : null);
+            $this->db->bind(':direct_manager_name', mb_substr(trim((string)($data['direct_manager_name'] ?? $current->direct_manager_name ?? '')), 0, 190));
+            $directApprovalBy = (int)($data['direct_approval_by'] ?? $current->direct_approval_by ?? 0);
+            $this->db->bind(':direct_approval_by', $directApprovalBy > 0 ? $directApprovalBy : null);
+            $this->db->bind(':direct_approval_by_name', mb_substr(trim((string)($data['direct_approval_by_name'] ?? $current->direct_approval_by_name ?? '')), 0, 190));
+            $directApprovalAt = trim((string)($data['direct_approval_at'] ?? $current->direct_approval_at ?? ''));
+            $this->db->bind(':direct_approval_at', $directApprovalAt !== '' && strtotime($directApprovalAt) !== false
+                ? date('Y-m-d H:i:s', strtotime($directApprovalAt)) : null);
+            $this->db->bind(':direct_approval_reason', mb_substr(trim((string)($data['direct_approval_reason'] ?? $current->direct_approval_reason ?? '')), 0, 500));
+            $this->db->bind(':section_approval_required', !empty($data['section_approval_required'] ?? $current->section_approval_required) ? 1 : 0);
             $this->db->bind(':id', $id);
             $this->db->execute();
             $moved = $this->db->rowCount() > 0;

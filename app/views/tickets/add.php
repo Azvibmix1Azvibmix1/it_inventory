@@ -101,6 +101,28 @@ $steps = [
     <section class="cardx official-wizard-panel" data-step-panel="1" tabindex="-1">
       <div class="cardx-body">
         <h2 class="h5 fw-bold mb-3"><?= t('tickets_wizard_step1') ?></h2>
+        <?php $ticketTemplates = is_array($data['ticket_templates'] ?? null) ? $data['ticket_templates'] : []; ?>
+        <?php if ($ticketTemplates !== []): ?>
+          <div class="ticket-template-box mb-4">
+            <div class="fw-bold mb-1"><i class="bi bi-lightning-charge text-warning ms-1"></i><?= t('ticket_templates_title') ?></div>
+            <div class="help mb-2"><?= t('ticket_templates_hint') ?></div>
+            <div class="ticket-template-chips" role="group" aria-label="<?= h(t('ticket_templates_title')) ?>">
+              <?php foreach ($ticketTemplates as $template): ?>
+                <button type="button" class="ticket-template-chip"
+                        data-ticket-template
+                        data-subject="<?= h($template->subject ?? '') ?>"
+                        data-description="<?= h($template->description ?? '') ?>"
+                        data-priority="<?= h($template->priority ?? 'Medium') ?>"
+                        data-department="<?= h($template->department ?? '') ?>"
+                        aria-pressed="false">
+                  <i class="bi <?= h($template->icon ?? 'bi-tools') ?>" aria-hidden="true"></i>
+                  <span><?= h($template->name ?? '') ?></span>
+                </button>
+              <?php endforeach; ?>
+            </div>
+            <div class="small text-success mt-2" id="ticketTemplateApplied" hidden><?= t('ticket_templates_applied') ?></div>
+          </div>
+        <?php endif; ?>
         <label class="form-label fw-bold"><?= t('tickets_team_category') ?></label>
         <div class="ticket-choice-grid mb-3" id="teamChoices">
           <?php foreach ($teamOptions as $val => $lbl): ?>
@@ -364,6 +386,24 @@ $steps = [
   var subject=document.getElementById('ticketSubject');
   if(subject.value.trim()!=='') subjectTouched=true;
   subject.addEventListener('input',function(){subjectTouched=true;});
+  form.querySelectorAll('[data-ticket-template]').forEach(function(chip){
+    chip.addEventListener('click',function(){
+      form.querySelectorAll('[data-ticket-template]').forEach(function(other){
+        other.classList.toggle('is-active',other===chip);
+        other.setAttribute('aria-pressed',other===chip?'true':'false');
+      });
+      var team=form.querySelector('input[name="team"][value="'+CSS.escape(chip.dataset.department||'')+'"]');
+      if(team) team.checked=true;
+      var priority=form.querySelector('input[name="priority"][value="'+CSS.escape(chip.dataset.priority||'Medium')+'"]');
+      if(priority) priority.checked=true;
+      subject.value=chip.dataset.subject||'';
+      subjectTouched=true;
+      document.getElementById('ticketDescription').value=chip.dataset.description||'';
+      var applied=document.getElementById('ticketTemplateApplied');
+      if(applied) applied.hidden=false;
+      saveDraft(); scheduleDupCheck();
+    });
+  });
 
   function checked(name){return form.querySelector('input[name="'+name+'"]:checked');}
   function selectedPlaces(){
@@ -692,6 +732,11 @@ $steps = [
       var sel=document.getElementById(id); if(sel)sel.value='';
     });
     placeType.value='general';
+    form.querySelectorAll('[data-ticket-template]').forEach(function(chip){
+      chip.classList.remove('is-active'); chip.setAttribute('aria-pressed','false');
+    });
+    var applied=document.getElementById('ticketTemplateApplied');
+    if(applied) applied.hidden=true;
     dupTickets=[]; dupSignature=''; renderDupWarning();
     document.getElementById('ticketDupConfirm').checked=false;
     warn.hidden=true;

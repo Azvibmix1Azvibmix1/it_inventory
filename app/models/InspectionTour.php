@@ -11,7 +11,7 @@ class InspectionTour
     private $db;
     private static bool $schemaChecked = false;
 
-    /** بنود فحص القاعة بالترتيب (نفس بنود ملف الجولة + ستارة العرض وكمبيوتر المعلم) */
+    /** بنود فحص القاعة بالترتيب (نفس بنود ملف الجولة + ستارة العرض وحاسب المعلم) */
     public const CLASSROOM_ITEMS = [
         'cleanliness', 'air_conditioning', 'lighting', 'student_chairs',
         'projector', 'board', 'projection_screen', 'teacher_computer',
@@ -23,10 +23,23 @@ class InspectionTour
         'cleanliness', 'air_conditioning', 'lighting',
     ];
 
-    public const STATUSES = ['pending', 'working', 'needs_maintenance', 'missing', 'damaged'];
+    public const STATUSES = [
+        'pending', 'working', 'needs_maintenance', 'missing', 'damaged',
+        'needs_cleaning', 'very_dirty', 'weak', 'not_working',
+        'partially_not_working', 'slow', 'good', 'some_damaged',
+        'some_missing', 'shortage', 'needs_repair', 'broken', 'torn',
+    ];
 
     /** حالات تستاهل بلاغ صيانة */
-    public const BAD_STATUSES = ['needs_maintenance', 'missing', 'damaged'];
+    public const BAD_STATUSES = [
+        'needs_maintenance', 'missing', 'damaged', 'needs_cleaning',
+        'very_dirty', 'weak', 'not_working', 'partially_not_working', 'slow',
+        'some_damaged', 'some_missing', 'shortage', 'needs_repair',
+        'broken', 'torn',
+    ];
+
+    /** حالات شديدة ترفع أولوية بلاغ الجولة */
+    public const SEVERE_STATUSES = ['missing', 'damaged', 'very_dirty', 'not_working', 'broken', 'torn'];
 
     /** بنود فحص المستودع بالترتيب */
     public const WAREHOUSE_ITEMS = [
@@ -146,13 +159,114 @@ class InspectionTour
 
     public static function itemLabel(string $itemKey): string
     {
+        // أسماء قديمة مخزنة كنص: تُعرض بالاسم الحالي دون تغيير البيانات
+        if (in_array(trim($itemKey), ['حاسوب المعلم', 'حاسوب معلم', 'كمبيوتر المعلم', 'كمبيوتر معلم'], true)) {
+            return function_exists('t') ? t('inspections_item_teacher_computer') : 'حاسب المعلم';
+        }
         return function_exists('t') ? t('inspections_item_' . $itemKey) : $itemKey;
     }
 
-    public static function statusLabel(string $status): string
+    /**
+     * خيارات الحالة المناسبة لكل بند. القيمة الحالية القديمة تُضاف
+     * إن لم تكن ضمن خيارات البند الجديدة، حتى لا تختفي نتيجة سابقة
+     * أو تتغير عند الحفظ دون اختيار صريح من الموظف.
+     */
+    public static function optionsFor(string $itemKey, string $currentStatus = ''): array
+    {
+        $options = match (trim($itemKey)) {
+            'cleanliness' => ['pending', 'working', 'needs_cleaning', 'very_dirty'],
+            'air_conditioning' => ['pending', 'working', 'weak', 'not_working', 'needs_maintenance'],
+            // الإضاءة منظومة لا وحدات تُعدّ: لا «بعضها ناقص» ولا «غير موجود»
+            'lighting' => ['pending', 'working', 'partially_not_working', 'weak', 'not_working'],
+            // الأجهزة والشاشات والسماعات وحدات معدودة، فيصح نقص بعضها
+            'devices', 'monitors', 'speakers' => ['pending', 'working', 'partially_not_working', 'not_working', 'some_missing'],
+            'network' => ['pending', 'working', 'slow', 'not_working'],
+            // أجهزة مفردة: تعمل أو تحتاج صيانة أو لا تعمل أو غير موجودة
+            'projector', 'teacher_computer', 'computer', 'printer',
+            'telephone', 'microphone', 'display_screen' =>
+                ['pending', 'working', 'needs_maintenance', 'not_working', 'missing'],
+            // أثاث جماعي: سلامة وتلف جزئي ونقص عدد، لا «يعمل/تالف» مفرداً
+            'student_chairs', 'meeting_chairs', 'shelves',
+            'storage_cabinets', 'boxes' =>
+                ['pending', 'good', 'some_damaged', 'shortage', 'needs_repair'],
+            // أثاث مفرد
+            'podium', 'teacher_chair', 'teacher_desk', 'office_desk',
+            'office_chair', 'meeting_table' =>
+                ['pending', 'good', 'needs_repair', 'broken', 'missing'],
+            'board' => ['pending', 'good', 'needs_cleaning', 'needs_repair', 'broken', 'missing'],
+            'projection_screen' => ['pending', 'good', 'not_working', 'torn', 'missing'],
+            default => ['pending', 'working', 'needs_maintenance', 'missing', 'damaged'],
+        };
+        $currentStatus = self::displayStatus($itemKey, $currentStatus);
+        if ($currentStatus !== 'pending' && !in_array($currentStatus, $options, true)) {
+            $options[] = $currentStatus;
+        }
+        return $options;
+    }
+
+    /**
+     * الحالة كما تُعرض وتُختار في الواجهة. قيم الإضاءة القديمة
+     * «بعضها ناقص/غير موجود» لا معنى لها لمنظومة إضاءة، فتظهر
+     * «لا تعمل» دون زر إضافي، وتبقى القيمة المخزنة كما هي.
+     */
+    public static function displayStatus(string $itemKey, string $status): string
     {
         $status = self::normalizeStatus($status);
-        return function_exists('t') ? t('inspections_status_' . $status) : $status;
+        if (trim($itemKey) === 'lighting' && in_array($status, ['some_missing', 'missing'], true)) {
+            return 'not_working';
+        }
+        return $status;
+    }
+
+    public static function isBadStatus(string $status): bool
+    {
+        return in_array(self::normalizeStatus($status), self::BAD_STATUSES, true);
+    }
+
+    public static function isSevereStatus(string $status): bool
+    {
+        return in_array(self::normalizeStatus($status), self::SEVERE_STATUSES, true);
+    }
+
+    /**
+     * تحويل حالة الجولة الوصفية إلى حالة عنصر المكان الأساسية،
+     * حتى تبقى الجاهزية والتقارير على القيم المعروفة سابقاً.
+     */
+    public static function canonicalStatus(string $status): string
+    {
+        return match (self::normalizeStatus($status)) {
+            'working', 'good' => 'working',
+            'missing' => 'missing',
+            'damaged', 'very_dirty', 'not_working', 'broken', 'torn' => 'damaged',
+            'pending' => 'pending',
+            default => 'needs_maintenance',
+        };
+    }
+
+    public static function statusLabel(string $status, string $itemKey = ''): string
+    {
+        $itemKey = trim($itemKey);
+        $status = self::displayStatus($itemKey, $status);
+        $key = $status;
+        $feminine = ['board', 'projection_screen', 'meeting_table', 'office_chair', 'teacher_chair', 'printer', 'display_screen'];
+        if ($status === 'working' && $itemKey === 'cleanliness') {
+            $key = 'clean';
+        } elseif ($status === 'working' && in_array($itemKey, ['lighting', 'network', 'devices', 'monitors', 'speakers', 'printer', 'display_screen'], true)) {
+            $key = 'working_f';
+        } elseif ($status === 'not_working' && in_array($itemKey, ['lighting', 'network', 'devices', 'monitors', 'speakers', 'projection_screen', 'printer', 'display_screen'], true)) {
+            $key = 'not_working_f';
+        } elseif ($status === 'good' && in_array($itemKey, [...$feminine, 'student_chairs', 'meeting_chairs', 'shelves', 'storage_cabinets', 'boxes'], true)) {
+            $key = 'good_f';
+        } elseif ($status === 'needs_repair' && in_array($itemKey, [...$feminine, 'student_chairs', 'meeting_chairs', 'shelves', 'storage_cabinets', 'boxes'], true)) {
+            $key = 'needs_repair_f';
+        } elseif ($status === 'broken' && in_array($itemKey, $feminine, true)) {
+            $key = 'broken_f';
+        } elseif ($status === 'weak' && $itemKey === 'lighting') {
+            $key = 'weak_f';
+        } elseif ($status === 'missing' && $itemKey !== '') {
+            $key = in_array($itemKey, $feminine, true) ? 'not_present_f' : 'not_present';
+        }
+        return function_exists('t') ? t('inspections_status_' . $key) : $status;
     }
 
     /**
@@ -240,7 +354,7 @@ class InspectionTour
                        COUNT(i.id) AS items_total,
                        COALESCE(SUM(CASE WHEN i.status <> 'pending' THEN 1 ELSE 0 END), 0) AS items_checked,
                        COALESCE(SUM(CASE WHEN i.status = 'pending' THEN 1 ELSE 0 END), 0) AS items_pending,
-                       COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged') THEN 1 ELSE 0 END), 0) AS items_bad,
+                       COALESCE(SUM(CASE WHEN i.status IN ('needs_maintenance','missing','damaged','needs_cleaning','very_dirty','weak','not_working','partially_not_working','slow','some_damaged','some_missing','shortage','needs_repair','broken','torn') THEN 1 ELSE 0 END), 0) AS items_bad,
                        COUNT(DISTINCT i.ticket_id) AS tickets_count
                 FROM inspection_tours t
                 LEFT JOIN inspection_items i ON i.tour_id = t.id";
@@ -387,9 +501,20 @@ class InspectionTour
             if (!isset($current[$itemId])) {
                 continue;
             }
-            $status = self::normalizeStatus((string)($update['status'] ?? 'pending'));
-            $notes = trim((string)($update['notes'] ?? ''));
             $old = $current[$itemId];
+            $status = self::normalizeStatus((string)($update['status'] ?? 'pending'));
+            // لا نقبل حالة لا تناسب البند؛ نبقي الحالة السابقة بدل
+            // تحويلها صامتاً إلى «لم يُفحص» أو حالة غير منطقية.
+            if (!in_array($status, self::optionsFor((string)$old->item_key, (string)$old->status), true)) {
+                $status = self::normalizeStatus((string)$old->status);
+            }
+            // إضاءة قديمة «بعضها ناقص/غير موجود» تظهر «لا تعمل»؛
+            // إرسالها كما هي معروضة لا يحوّل القيمة المخزنة صامتاً
+            if ($status === self::displayStatus((string)$old->item_key, (string)$old->status)
+                && $status !== self::normalizeStatus((string)$old->status)) {
+                $status = self::normalizeStatus((string)$old->status);
+            }
+            $notes = trim((string)($update['notes'] ?? ''));
             if ((string)$old->status === $status && trim((string)($old->notes ?? '')) === $notes) {
                 continue;
             }

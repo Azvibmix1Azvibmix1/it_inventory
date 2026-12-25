@@ -50,6 +50,10 @@ $statusLegacyMap = [
 ];
 $statusRaw = $statusLegacyMap[mb_strtolower($statusRaw)] ?? $statusRaw;
 $priorityRaw = trim((string)($ticket->priority ?? ''));
+$priorityRaw = ['حرجة' => 'Critical', 'عالية جداً' => 'Critical',
+    'عالية جدا' => 'Critical', 'عاجلة' => 'Critical',
+    'عالية' => 'High', 'متوسطة' => 'Medium',
+    'منخفضة' => 'Low'][$priorityRaw] ?? $priorityRaw;
 $statusLabel   = $statusLabels[$statusRaw] ?? ($statusRaw !== '' ? $statusRaw : '—');
 $priorityLabel = $priorityLabels[$priorityRaw] ?? ($priorityRaw !== '' ? $priorityRaw : '—');
 $priorityUrgent = in_array($priorityRaw, ['Critical', 'High'], true);
@@ -215,6 +219,12 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
       -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
   }
+
+  /* نموذج التقرير الفني: خلايا تسمية زرقاء فاتحة وحدود سوداء وعناوين رمادية */
+  table{border-collapse:collapse}
+  table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table th,table td{border:1px solid #000 !important}
+  h2,h3{background:#d9d9d9;border:1.5px solid #000;padding:4px 18px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style>
 </head>
 <body>

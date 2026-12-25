@@ -149,6 +149,7 @@ $actionLabels = [
 </style>
 
 <div class="page-wrap user-card-page">
+  <?php officialPrintHeader(t('users_card_title'), 'UJ-USR-' . (int)($u->id ?? 0), [$name]); ?>
 
   <!-- رأس الصفحة -->
   <div class="page-head user-card-head no-print">
@@ -643,4 +644,5 @@ $actionLabels = [
   ?>
 <?php endif; ?>
 
+<?php officialPrintFooter(); ?>
 <?php require_once APPROOT . '/views/layouts/footer.php'; ?>

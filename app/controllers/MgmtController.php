@@ -170,7 +170,7 @@ class MgmtController extends Controller
             'default' => max(1, (int)($settings['sla_hours'] ?? 24)),
         ];
         $overdueSql = "({$openSql} AND created_at IS NOT NULL AND created_at < DATE_SUB(NOW(), INTERVAL "
-            . "(CASE WHEN LOWER(COALESCE(priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة') THEN {$sla['critical']}"
+            . "(CASE WHEN LOWER(COALESCE(priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high') THEN {$sla['critical']}"
             . " WHEN LOWER(COALESCE(priority, '')) IN ('high', 'عالية') THEN {$sla['high']}"
             . " WHEN LOWER(COALESCE(priority, '')) IN ('medium', 'normal', 'متوسطة') THEN {$sla['medium']}"
             . " WHEN LOWER(COALESCE(priority, '')) IN ('low', 'منخفضة', 'منخفض') THEN {$sla['low']}"

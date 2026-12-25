@@ -692,6 +692,142 @@ public function getSpareStocksByLocation($locationId)
     return trim(preg_replace('/\s+/u', ' ', $name) ?? $name);
   }
 
+  /**
+   * مقارنة طبيعية للأسماء العربية والإنجليزية: الأرقام بقيمتها
+   * (2 قبل 10، وتُحوّل الأرقام العربية المشرقية)، والحروف العربية
+   * بترتيبها الأبجدي بعد توحيد صور الهمزة والتاء المربوطة والألف
+   * المقصورة. تُستخدم لترتيب المقرات والمباني والأماكن بثبات في
+   * الشاشة والطباعة والتصدير بدل ترتيب نسبة الجاهزية أو البايتات.
+   */
+  public static function compareNaturalNames(string $a, string $b): int
+  {
+    $chunksA = self::naturalSortChunks($a);
+    $chunksB = self::naturalSortChunks($b);
+    $count = max(count($chunksA), count($chunksB));
+    for ($i = 0; $i < $count; $i++) {
+      if (!isset($chunksA[$i])) return -1;
+      if (!isset($chunksB[$i])) return 1;
+      [$aNumber, $aText] = $chunksA[$i];
+      [$bNumber, $bText] = $chunksB[$i];
+      if ($aNumber && $bNumber) {
+        $aDigits = ltrim($aText, '0');
+        $bDigits = ltrim($bText, '0');
+        $cmp = strlen($aDigits) <=> strlen($bDigits);
+        if ($cmp === 0) $cmp = strcmp($aDigits, $bDigits) <=> 0;
+        if ($cmp !== 0) return $cmp;
+        continue;
+      }
+      if ($aNumber !== $bNumber) return $aNumber ? -1 : 1;
+      $cmp = self::compareNaturalText($aText, $bText);
+      if ($cmp !== 0) return $cmp;
+    }
+    return strcmp(trim($a), trim($b)) <=> 0;
+  }
+
+  private static function naturalSortChunks(string $name): array
+  {
+    $name = strtr($name, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+      '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+    $name = self::normalizeMergeName($name);
+    if ($name === '') return [];
+    preg_match_all('/\d+|[^\d]+/u', $name, $matches);
+    $chunks = [];
+    foreach ($matches[0] ?? [] as $chunk) {
+      $chunk = trim($chunk);
+      if ($chunk === '') continue;
+      $chunks[] = [ctype_digit($chunk), $chunk];
+    }
+    return $chunks;
+  }
+
+  private static function compareNaturalText(string $a, string $b): int
+  {
+    $aLatin = (bool)preg_match('/^[a-z]/', $a);
+    $bLatin = (bool)preg_match('/^[a-z]/', $b);
+    // أكواد المباني اللاتينية (A2-11 وG) قبل الأسماء العربية.
+    if ($aLatin !== $bLatin) return $aLatin ? -1 : 1;
+    if ($aLatin) return strcasecmp($a, $b) <=> 0;
+    return strcmp(self::arabicSortRank($a), self::arabicSortRank($b)) <=> 0;
+  }
+
+  private static function arabicSortRank(string $text): string
+  {
+    static $order = null;
+    if ($order === null) {
+      $order = [];
+      foreach (mb_str_split('ابتثجحخدذرزسشصضطظعغفقكلمنهوي') as $i => $letter) {
+        $order[$letter] = $i;
+      }
+      $order['ؤ'] = $order['و'];
+      $order['ئ'] = $order['ي'];
+      $order['ء'] = -1;
+    }
+    $rank = '';
+    foreach (mb_str_split($text) as $char) {
+      if ($char === ' ') {
+        $rank .= '00';
+      } elseif (isset($order[$char])) {
+        $rank .= sprintf('%02d', $order[$char] + 1);
+      } else {
+        // أي حرف آخر بعد الحروف العربية المعروفة، بترتيب ثابت.
+        $rank .= '99' . sprintf('%06d', mb_ord($char));
+      }
+    }
+    return $rank;
+  }
+
+  /**
+   * ترتيب المقرات: المقر الرئيسي أولاً بصوره كلها، ثم بقية المقرات
+   * أبجدياً مع تجاهل «ال» التعريف، و«دون مقر» أخيراً دائماً.
+   */
+  public static function compareCampusNames(string $a, string $b): int
+  {
+    $rank = function (string $name): int {
+      $key = self::normalizeMergeName($name);
+      if ($key === '' || in_array($key, ['دون مقر', 'no campus'], true)) return 2;
+      if (preg_match('/^(?:المقر الرئيسي|مقر رئيسي|main campus)(?:\s|$)/u', $key)) return 0;
+      return 1;
+    };
+    $cmp = $rank($a) <=> $rank($b);
+    if ($cmp !== 0) return $cmp;
+    $stripArticle = function (string $name): string {
+      $words = explode(' ', self::normalizeMergeName($name));
+      foreach ($words as &$word) {
+        if (mb_strlen($word) > 3 && str_starts_with($word, 'ال')) {
+          $word = mb_substr($word, 2);
+        }
+      }
+      unset($word);
+      return implode(' ', $words);
+    };
+    $cmp = self::compareNaturalNames($stripArticle($a), $stripArticle($b));
+    return $cmp !== 0 ? $cmp : self::compareNaturalNames($a, $b);
+  }
+
+  /**
+   * ترتيب المباني طبيعياً برقمها أو كودها أو حرفها
+   * (1 ثم 2 ثم 10 ثم A2-11 ثم G ثم أ)، و«دون مبنى» أخيراً دائماً.
+   */
+  public static function compareBuildingNames(string $a, string $b): int
+  {
+    $suffix = function (string $name): ?string {
+      $key = self::normalizeMergeName($name);
+      if ($key === '' || in_array($key, ['دون مبنى', 'دون مبني', 'no building'], true)) {
+        return null;
+      }
+      $normalized = self::normalizeBuildingName($name);
+      $normalized = preg_replace('/^مبن[يى]\s+/u', '', $normalized) ?? $normalized;
+      return trim($normalized);
+    };
+    $aSuffix = $suffix($a);
+    $bSuffix = $suffix($b);
+    if ($aSuffix === null || $bSuffix === null) {
+      return ($aSuffix === null) <=> ($bSuffix === null);
+    }
+    $cmp = self::compareNaturalNames($aSuffix, $bSuffix);
+    return $cmp !== 0 ? $cmp : self::compareNaturalNames($a, $b);
+  }
+
   private function mergeTree(bool $lock = false): array
   {
     $rows = $this->mergeRows("SELECT * FROM locations ORDER BY id ASC" . ($lock ? " FOR UPDATE" : ""));
