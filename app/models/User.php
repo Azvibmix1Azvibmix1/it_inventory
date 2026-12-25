@@ -400,8 +400,131 @@ class User
                 }
             } catch (Throwable $ignored) {
             }
+            // طلبات الاستخدام المعلّقة عند المدير القديم تنتقل للجديد
+            // أو لمرحلة مسؤول القسم، ما تعلق عنده
+            $this->movePendingBookingApprovalsForSubject($assigneeId, $keepManagerId);
         } catch (Throwable $e) {
             error_log('[User::clearStaleManagerEscalations] ' . $e->getMessage());
+        }
+    }
+
+
+    /** أعمدة اعتماد المدير المباشر موجودة بجدول طلبات الاستخدام؟ */
+    private function bookingsHaveDirectApproval(): bool
+    {
+        try {
+            $this->db->query("SHOW COLUMNS FROM `bookings`");
+            $cols = array_map(
+                fn($c) => is_object($c) ? (string)$c->Field : (string)($c['Field'] ?? ''),
+                $this->db->resultSet() ?: []);
+            return in_array('approval_stage', $cols, true)
+                && in_array('direct_manager_id', $cols, true)
+                && in_array('direct_manager_name', $cols, true);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** هل يقدر هذا المدير يقرر طلبات الاستخدام فعلاً؟ */
+    private function managerCanDecideBookings($manager): bool
+    {
+        if (!$manager || (int)($manager->is_active ?? 1) !== 1) {
+            return false;
+        }
+        $role = mb_strtolower(trim((string)($manager->role ?? '')));
+        if ($role === 'lecturer') {
+            return false;
+        }
+        if (in_array($role, ['super_admin', 'superadmin'], true)) {
+            return true;
+        }
+        try {
+            if (!class_exists('RolePermission') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RolePermission.php')) {
+                require_once APPROOT . '/models/RolePermission.php';
+            }
+            return class_exists('RolePermission')
+                && (new RolePermission())->userCan(
+                    (int)$manager->id,
+                    RolePermission::normalizeRoleSlug($role),
+                    'bookings.approve');
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * طلبات استخدام معلّقة بمرحلة المدير المباشر لصاحبها هذا الموظف:
+     * تنتقل لمديره الجديد إن كان يقدر يقرر، وإلا تنزل لمرحلة مسؤول
+     * القسم، بدل ما تعلق عند مدير ما عاد مديره ولا يقدر يقررها.
+     */
+    private function movePendingBookingApprovalsForSubject(int $subjectId, ?int $newManagerId): void
+    {
+        if ($subjectId <= 0) {
+            return;
+        }
+        try {
+            if (!$this->bookingsHaveDirectApproval()) {
+                return;
+            }
+            $subjectSql = "(booked_by_user_id = :uid
+                OR (COALESCE(booked_by_user_id, 0) = 0 AND created_by = :uid2))";
+            $manager = ($newManagerId !== null && $newManagerId > 0
+                && $newManagerId !== $subjectId)
+                ? $this->getUserById($newManagerId) : null;
+            if ($manager && $this->managerCanDecideBookings($manager)) {
+                $this->db->query("UPDATE bookings
+                                  SET direct_manager_id = :mid,
+                                      direct_manager_name = :mname
+                                  WHERE status = 'pending'
+                                    AND approval_stage = 'direct_manager'
+                                    AND COALESCE(direct_manager_id, 0) <> :mid2
+                                    AND {$subjectSql}");
+                $this->db->bind(':mid', (int)$manager->id);
+                $this->db->bind(':mid2', (int)$manager->id);
+                $this->db->bind(':mname', mb_substr(trim((string)(
+                    $manager->name ?? $manager->username ?? '')), 0, 190));
+            } else {
+                $this->db->query("UPDATE bookings
+                                  SET approval_stage = 'section',
+                                      direct_manager_id = NULL,
+                                      direct_manager_name = ''
+                                  WHERE status = 'pending'
+                                    AND approval_stage = 'direct_manager'
+                                    AND {$subjectSql}");
+            }
+            $this->db->bind(':uid', $subjectId);
+            $this->db->bind(':uid2', $subjectId);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[User::movePendingBookingApprovalsForSubject] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * طلبات معلّقة عند هذا المدير وهو ما عاد يقدر يقرر (صار محاضراً
+     * أو تعطّل حسابه): تنزل لمرحلة مسؤول القسم بدل التعليق عنده.
+     */
+    private function movePendingBookingApprovalsFromManager(int $managerId): void
+    {
+        if ($managerId <= 0) {
+            return;
+        }
+        try {
+            if (!$this->bookingsHaveDirectApproval()) {
+                return;
+            }
+            $this->db->query("UPDATE bookings
+                              SET approval_stage = 'section',
+                                  direct_manager_id = NULL,
+                                  direct_manager_name = ''
+                              WHERE status = 'pending'
+                                AND approval_stage = 'direct_manager'
+                                AND direct_manager_id = :mid");
+            $this->db->bind(':mid', $managerId);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[User::movePendingBookingApprovalsFromManager] ' . $e->getMessage());
         }
     }
 
@@ -439,6 +562,7 @@ class User
                 }
             } catch (Throwable $ignored) {
             }
+            $this->movePendingBookingApprovalsFromManager($userId);
         } catch (Throwable $e) {
             error_log('[User::detachLecturerAsManager] ' . $e->getMessage());
         }
@@ -508,7 +632,13 @@ class User
         $this->db->query('UPDATE users SET is_active = :active WHERE id = :id AND COALESCE(is_active, 1) IN (0, 1)');
         $this->db->bind(':active', (int)$active);
         $this->db->bind(':id', (int)$id);
-        return $this->db->execute();
+        $ok = (bool)$this->db->execute();
+        if ($ok && (int)$active === 0) {
+            // مدير تعطّل حسابه: طلبات مرؤوسيه المعلّقة عنده تنزل
+            // لمرحلة مسؤول القسم بدل ما تعلق بلا قرار
+            $this->movePendingBookingApprovalsFromManager((int)$id);
+        }
+        return $ok;
     }
 
     // إعادة تعيين كلمة المرور فقط (القيمة الواردة مجزأة مسبقاً)

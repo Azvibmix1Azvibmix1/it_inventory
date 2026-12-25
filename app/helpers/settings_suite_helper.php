@@ -173,10 +173,10 @@ if (!function_exists('renamedTicketDepartmentLabel')) {
                 'electricity' => [['Electricity'], 'Maintenance'],
             ]
             : [
-                'it'          => [['الدعم الميداني (IT)', 'الدعم الميداني'], 'فريق المعامل'],
+                'it'          => [['الدعم الميداني (IT)', 'الدعم الميداني', 'قسم الدعم الميداني'], 'فريق المعامل'],
                 'classrooms'  => [['قسم القاعات'], 'فريق القاعات'],
                 'labs'        => [['قسم المعامل'], 'فريق المعامل'],
-                'electricity' => [['الكهرباء'], 'الصيانة'],
+                'electricity' => [['الكهرباء', 'قسم الكهرباء'], 'الصيانة'],
             ];
         $rename = $renames[mb_strtolower(trim($code))] ?? null;
         if ($rename !== null && in_array(trim($label), $rename[0], true)) {

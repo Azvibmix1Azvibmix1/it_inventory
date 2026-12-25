@@ -13,6 +13,10 @@
     'Escalated' => 'tickets_status_escalated',
   ];
   $priorityLabels = [
+    'حرجة' => 'tickets_priority_critical', 'عالية جداً' => 'tickets_priority_critical',
+    'عالية جدا' => 'tickets_priority_critical', 'عاجلة' => 'tickets_priority_critical',
+    'عالية' => 'tickets_priority_high', 'متوسطة' => 'tickets_priority_medium',
+    'منخفضة' => 'tickets_priority_low',
     'Critical' => 'tickets_priority_critical',
     'High' => 'tickets_priority_high',
     'Medium' => 'tickets_priority_medium',

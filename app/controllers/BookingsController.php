@@ -934,8 +934,9 @@ class BookingsController extends Controller
         if ($uid <= 0 || (int)($booking->direct_manager_id ?? 0) !== $uid) {
             return false;
         }
-        // تغيّر مدير صاحب الطلب بعد الإرسال: المدير القديم يفقد
-        // القرار، ويبقى للمشرف العام أو تعديل جوهري يعيد الإرسال
+        // تغيّر مدير صاحب الطلب بعد الإرسال: الطلب ينتقل لمديره
+        // الجديد أو لمرحلة القسم عند حفظ التغيير، والمدير القديم
+        // يفقد القرار هنا احتياطاً لأي سجل قديم لم يُنقل
         $subjectId = (int)($booking->booked_by_user_id ?? 0);
         if ($subjectId <= 0) {
             $subjectId = (int)($booking->created_by ?? 0);
@@ -984,6 +985,11 @@ class BookingsController extends Controller
                 return [];
             }
             $manager = $this->userRowById($managerId);
+            // مدير ما عاد مدير صاحب الطلب لا يُنبَّه بطلب لا يقدر يقرره
+            $subject = $this->userRowById($this->bookingSubjectId($booking));
+            if (!$subject || (int)($subject->manager_id ?? 0) !== $managerId) {
+                return [];
+            }
             return $manager && (int)($manager->is_active ?? 1) === 1
                 && $this->normalizedRoleValue($manager->role ?? '') !== 'lecturer'
                 && $this->userHasBookingApprove(

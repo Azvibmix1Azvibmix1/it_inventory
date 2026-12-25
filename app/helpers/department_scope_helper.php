@@ -127,6 +127,15 @@ if (!function_exists('departmentScopeDepartmentSection')) {
         if ($code === '') {
             return null;
         }
+        // الأقسام العامة الافتراضية تبقى عامة مهما كان اسمها المعروض:
+        // «فريق المعامل» هو اسم قسم IT العام بعد إعادة التسمية، ومطابقة
+        // كلمة «معامل» في الاسم كانت تصنّفه قسم معامل فتختفي قوالبه من
+        // القاعات والمستودعات وينحرف توجيه بلاغاته. مطابقة الكلمات
+        // تبقى للأكواد المخصصة وأكواد الأقسام الثلاثة نفسها.
+        if (in_array(mb_strtolower($code),
+            ['it', 'network', 'security', 'electricity'], true)) {
+            return null;
+        }
         if (function_exists('ticketDepartments')) {
             foreach (ticketDepartments() as $dept) {
                 if (mb_strtolower((string)($dept['code'] ?? '')) === mb_strtolower($code)) {

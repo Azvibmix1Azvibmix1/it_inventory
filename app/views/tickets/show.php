@@ -57,6 +57,10 @@ if (!function_exists('ticketStatusUi')) {
 if (!function_exists('ticketPriorityUi')) {
   function ticketPriorityUi(string $pr): array {
     $pr = trim($pr);
+    // أولويات عربية مخزنة قديمة تُعرض بنفس تسمية الكود الإنجليزي
+    $pr = ['حرجة' => 'Critical', 'عالية جداً' => 'Critical',
+        'عالية جدا' => 'Critical', 'عاجلة' => 'Critical',
+        'عالية' => 'High', 'متوسطة' => 'Medium', 'منخفضة' => 'Low'][$pr] ?? $pr;
     if ($pr === 'Critical') return ['urgent', t('tickets_priority_critical'), 'bi-fire'];
     if ($pr === 'High')     return ['high',   t('tickets_priority_high'),     'bi-exclamation-triangle-fill'];
     if ($pr === 'Medium')   return ['medium', t('tickets_priority_medium'),   'bi-dash-circle'];

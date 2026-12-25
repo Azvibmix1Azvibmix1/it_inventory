@@ -50,6 +50,10 @@ $statusLegacyMap = [
 ];
 $statusRaw = $statusLegacyMap[mb_strtolower($statusRaw)] ?? $statusRaw;
 $priorityRaw = trim((string)($ticket->priority ?? ''));
+$priorityRaw = ['حرجة' => 'Critical', 'عالية جداً' => 'Critical',
+    'عالية جدا' => 'Critical', 'عاجلة' => 'Critical',
+    'عالية' => 'High', 'متوسطة' => 'Medium',
+    'منخفضة' => 'Low'][$priorityRaw] ?? $priorityRaw;
 $statusLabel   = $statusLabels[$statusRaw] ?? ($statusRaw !== '' ? $statusRaw : '—');
 $priorityLabel = $priorityLabels[$priorityRaw] ?? ($priorityRaw !== '' ? $priorityRaw : '—');
 $priorityUrgent = in_array($priorityRaw, ['Critical', 'High'], true);
