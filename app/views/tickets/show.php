@@ -1126,7 +1126,18 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                 <label class="form-label fw-bold small"><?= t('tickets_assign_to_optional') ?></label>
                 <select class="form-select select-soft" name="assigned_to" id="ticketAssigneeSelect">
                   <option value="" <?= empty($ticket->assigned_to) ? 'selected' : '' ?>><?= t('tickets_unassigned_opt') ?></option>
-                  <?php foreach ($users as $u): ?>
+                  <?php $assignReports = array_values(array_filter($users, fn($u) => !empty($u->is_direct_report))); ?>
+                  <?php $assignOthers = array_values(array_filter($users, fn($u) => empty($u->is_direct_report))); ?>
+                  <?php if ($assignReports !== []): ?>
+                  <optgroup label="<?= h(t('tickets_assign_my_team')) ?>">
+                    <?php foreach ($assignReports as $u): ?>
+                      <?php $uid = (int)($u->id ?? 0); $nm = (string)($u->name ?? ('ID ' . $uid)); ?>
+                      <option value="<?= $uid ?>" <?= (int)($ticket->assigned_to ?? 0) === $uid ? 'selected' : '' ?>><?= h($nm) ?> — <?= h(t('tickets_assign_open_load', ['count' => (int)($u->open_load ?? 0)])) ?></option>
+                    <?php endforeach; ?>
+                  </optgroup>
+                  <optgroup label="<?= h(t('tickets_assign_others')) ?>">
+                  <?php endif; ?>
+                  <?php foreach ($assignOthers as $u): ?>
                     <?php
                       $uid = (int)($u->id ?? 0);
                       $nm  = (string)($u->name ?? ('ID ' . $uid));
@@ -1134,6 +1145,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                     ?>
                     <option value="<?= $uid ?>" <?= $sel ?>><?= h($nm) ?></option>
                   <?php endforeach; ?>
+                  <?php if ($assignReports !== []): ?></optgroup><?php endif; ?>
                 </select>
               </div>
               <?php endif; ?>

@@ -385,6 +385,17 @@ class InspectionTour
             $where[] = 't.supervisor_id = :supervisor_id';
             $params[':supervisor_id'] = $supervisorId;
         }
+        $supervisorIds = array_values(array_unique(array_filter(
+            array_map('intval', (array)($filters['supervisor_ids'] ?? [])),
+            fn($id) => $id > 0)));
+        if ($supervisorIds !== []) {
+            $holders = [];
+            foreach ($supervisorIds as $i => $id) {
+                $holders[] = ':supervisor_ids_' . $i;
+                $params[':supervisor_ids_' . $i] = $id;
+            }
+            $where[] = 't.supervisor_id IN (' . implode(',', $holders) . ')';
+        }
         foreach (['date_from' => 't.tour_date >= :date_from', 'date_to' => 't.tour_date <= :date_to'] as $key => $cond) {
             $value = trim((string)($filters[$key] ?? ''));
             if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {

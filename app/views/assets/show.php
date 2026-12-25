@@ -136,6 +136,46 @@ $bm = trim($brand . ' ' . $model);
   </div>
 
   <?php if (function_exists('flash')) { flash('asset_msg'); flash('asset_message'); flash('access_denied'); } ?>
+  <?php $custodyPending = $data['custody_pending'] ?? null; ?>
+  <?php if ($custodyPending): ?>
+    <?php $meId = (int)($_SESSION['user_id'] ?? 0); ?>
+    <div class="cardx mb-3">
+      <div class="card-header d-flex align-items-center gap-2">
+        <i class="bi bi-arrow-left-right text-warning"></i>
+        <span><?= t('custody_pending_title') ?></span>
+        <span class="badgex warn"><?= t('custody_pending_badge') ?></span>
+      </div>
+      <div class="cardx-body">
+        <div class="mb-2"><?= t('custody_pending_text', [
+          'from' => (string)($custodyPending->from_name ?? ''),
+          'to' => trim((string)($custodyPending->to_name ?? '')) !== ''
+            ? (string)$custodyPending->to_name : t('custody_clear'),
+          'manager' => (string)($custodyPending->manager_name ?? ''),
+        ]) ?></div>
+        <?php if ((int)$custodyPending->manager_id === $meId
+            || (function_exists('isSuperAdmin') && isSuperAdmin())): ?>
+          <form method="post" action="<?= url('assets/custody_decide') ?>" class="d-flex flex-wrap gap-2 align-items-center no-print">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <input type="hidden" name="request_id" value="<?= (int)$custodyPending->id ?>">
+            <input type="text" name="reason" class="form-control" style="max-width:320px"
+                   placeholder="<?= t('custody_reason_placeholder') ?>" maxlength="500">
+            <button type="submit" name="decision" value="approve" class="btn btn-success btn-soft">
+              <i class="bi bi-check2 ms-1"></i> <?= t('custody_approve') ?>
+            </button>
+            <button type="submit" name="decision" value="reject" class="btn btn-outline-danger btn-soft">
+              <i class="bi bi-x-lg ms-1"></i> <?= t('custody_reject') ?>
+            </button>
+          </form>
+        <?php elseif ((int)($custodyPending->requested_by ?? 0) === $meId): ?>
+          <form method="post" action="<?= url('assets/custody_cancel') ?>" class="no-print">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <input type="hidden" name="request_id" value="<?= (int)$custodyPending->id ?>">
+            <button type="submit" class="btn btn-outline-secondary btn-soft"><?= t('custody_cancel_request') ?></button>
+          </form>
+        <?php endif; ?>
+      </div>
+    </div>
+  <?php endif; ?>
 <?php
 $repeatFaultGroup = null;
 try {

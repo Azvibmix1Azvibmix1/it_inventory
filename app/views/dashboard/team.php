@@ -3,6 +3,7 @@
 <?php
   $members = $data['members'] ?? [];
   $tickets = $data['tickets'] ?? [];
+  $tours = $data['tours'] ?? [];
   $totals = $data['totals'] ?? [];
   $h = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
   $statusLabels = [
@@ -192,6 +193,48 @@
         <?php endif; ?>
       </div>
     </div>
+
+    <?php if ($tours !== []): ?>
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-clipboard2-check text-primary ms-1"></i> <?= t('team_tours') ?></span>
+        <span class="badgex muted" dir="ltr"><?= count($tours) ?></span>
+      </div>
+      <div class="card-body py-2">
+        <?php foreach ($tours as $tour): ?>
+          <div class="my-day-row team-ticket-row">
+            <div class="my-day-row-main">
+              <a class="fw-bold text-decoration-none" href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>">
+                <bdi class="booking-place-bidi"><?= $h($tour->campus ?? '') ?></bdi>
+                <?php if (trim((string)($tour->building ?? '')) !== ''): ?>
+                  — <bdi class="booking-place-bidi"><?= $h($tour->building) ?></bdi>
+                <?php endif; ?>
+              </a>
+              <div class="small td-muted">
+                <?= $h($tour->supervisor_name ?? '') ?>
+                · <span dir="ltr"><?= $h($tour->tour_date ?? '') ?></span>
+                · <?= t('my_day_tour_progress', [
+                  'checked' => (int)($tour->items_checked ?? 0),
+                  'total' => (int)($tour->items_total ?? 0),
+                  'places' => (int)($tour->places_count ?? 0),
+                ]) ?>
+              </div>
+            </div>
+            <div class="my-day-row-badges">
+              <?php if ((int)($tour->items_bad ?? 0) > 0): ?>
+                <span class="badgex danger"><?= t('team_tour_followup_items', ['count' => (int)$tour->items_bad]) ?></span>
+              <?php endif; ?>
+              <span class="badgex <?= (string)($tour->status ?? '') === 'completed' ? 'ok' : 'warn' ?>">
+                <?= t((string)($tour->status ?? '') === 'completed' ? 'team_tour_completed' : 'my_day_tour_unfinished') ?>
+              </span>
+              <a class="btn btn-sm btn-outline-primary rounded-pill px-3 no-print"
+                 href="<?= url('inspections/show', ['id' => (int)$tour->id]) ?>"><?= t('my_day_open') ?></a>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    </div>
+    <?php endif; ?>
 
     <div class="small td-muted"><?= t('team_scope_note') ?></div>
   <?php endif; ?>

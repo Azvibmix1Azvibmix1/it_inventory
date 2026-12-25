@@ -144,6 +144,41 @@ class Ticket
         return "LOWER(TRIM(COALESCE({$col}, ''))) NOT IN (" . self::closedStatusSqlList() . ')';
     }
 
+    /**
+     * حمل البلاغات المفتوحة المسندة لموظفين محددين (لاقتراح
+     * الإسناد من فريق المدير). عدد فقط، بدون أي بيانات بلاغ.
+     * يرجع [user_id => count] والصفر لمن لا بلاغات له.
+     */
+    public function openLoadForUsers(array $userIds): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $userIds), fn($id) => $id > 0)));
+        $out = array_fill_keys($ids, 0);
+        if ($ids === []) {
+            return $out;
+        }
+        try {
+            $holders = [];
+            foreach ($ids as $i => $id) {
+                $holders[] = ':load_user_' . $i;
+            }
+            $this->db->query('SELECT t.assigned_to AS user_id, COUNT(*) AS open_count
+                              FROM tickets t
+                              WHERE t.assigned_to IN (' . implode(',', $holders) . ')
+                                AND ' . self::openStatusSql() . '
+                              GROUP BY t.assigned_to');
+            foreach ($ids as $i => $id) {
+                $this->db->bind(':load_user_' . $i, $id);
+            }
+            foreach (($this->db->resultSet() ?: []) as $row) {
+                $out[(int)$row->user_id] = (int)$row->open_count;
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::openLoadForUsers] ' . $e->getMessage());
+        }
+        return $out;
+    }
+
     /** هل بالتحديث حركة حالة/مسؤول تنشاف للمبلّغ حتى لو تعليقه داخلي؟ */
     public static function updateHasVisibleEvent($row): bool
     {

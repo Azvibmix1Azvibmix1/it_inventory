@@ -324,9 +324,20 @@ $steps = [
               <label class="form-label fw-bold"><?= t('tickets_assign_optional') ?></label>
               <select name="assigned_to" id="assignedToSelect" class="form-select select-soft">
                 <option value=""><?= t('tickets_no_assign_now') ?></option>
-                <?php foreach ($data['users'] as $u): $uid=(int)($u->id??0); ?>
+                <?php $assignReports = array_values(array_filter($data['users'], fn($u) => !empty($u->is_direct_report))); ?>
+                <?php $assignOthers = array_values(array_filter($data['users'], fn($u) => empty($u->is_direct_report))); ?>
+                <?php if ($assignReports !== []): ?>
+                <optgroup label="<?= h(t('tickets_assign_my_team')) ?>">
+                  <?php foreach ($assignReports as $u): $uid=(int)($u->id??0); ?>
+                    <option value="<?= $uid ?>" <?= $selectedAssigned === $uid ? 'selected' : '' ?>><?= h($u->name ?? ($u->username ?? $u->email ?? '')) ?> — <?= h(t('tickets_assign_open_load', ['count' => (int)($u->open_load ?? 0)])) ?></option>
+                  <?php endforeach; ?>
+                </optgroup>
+                <optgroup label="<?= h(t('tickets_assign_others')) ?>">
+                <?php endif; ?>
+                <?php foreach ($assignOthers as $u): $uid=(int)($u->id??0); ?>
                   <option value="<?= $uid ?>" <?= $selectedAssigned === $uid ? 'selected' : '' ?>><?= h($u->name ?? ($u->username ?? $u->email ?? '')) ?></option>
                 <?php endforeach; ?>
+                <?php if ($assignReports !== []): ?></optgroup><?php endif; ?>
               </select>
               <div class="help"><?= t('tickets_assign_help') ?></div>
             </div>
