@@ -165,6 +165,43 @@ class TicketsController extends Controller
                 $users = array_values(array_filter($users, fn($u) =>
                     !in_array(mb_strtolower(trim((string)($u->role ?? ''))), $otherRoles, true)));
             }
+            // اقتراح الإسناد من فريقي: تابعيّ المباشرون النشطون أولاً
+            // مرتبين بالأقل حملاً (بلاغات مفتوحة مسندة)، وبقية
+            // الموظفين بعدهم كما هم. عزل القسم أعلاه يبقى كما هو.
+            $me = (int)($_SESSION['user_id'] ?? 0);
+            $reportIds = [];
+            foreach ($users as $u) {
+                $u->is_direct_report = $me > 0
+                    && (int)($u->manager_id ?? 0) === $me
+                    && (int)($u->is_active ?? 0) === 1
+                    && mb_strtolower(trim((string)($u->role ?? ''))) !== 'lecturer';
+                $u->open_load = null;
+                if ($u->is_direct_report) {
+                    $reportIds[] = (int)$u->id;
+                }
+            }
+            if ($reportIds !== [] && method_exists($this->ticketModel, 'openLoadForUsers')) {
+                try {
+                    $loads = $this->ticketModel->openLoadForUsers($reportIds);
+                    foreach ($users as $u) {
+                        if (!empty($u->is_direct_report)) {
+                            $u->open_load = (int)($loads[(int)$u->id] ?? 0);
+                        }
+                    }
+                } catch (Throwable $e) {
+                }
+                $reports = array_values(array_filter($users,
+                    fn($u) => !empty($u->is_direct_report)));
+                $others = array_values(array_filter($users,
+                    fn($u) => empty($u->is_direct_report)));
+                usort($reports, function ($a, $b) {
+                    $byLoad = (int)($a->open_load ?? 0) <=> (int)($b->open_load ?? 0);
+                    return $byLoad !== 0 ? $byLoad : strcmp(
+                        (string)($a->name ?? $a->username ?? ''),
+                        (string)($b->name ?? $b->username ?? ''));
+                });
+                $users = array_merge($reports, $others);
+            }
             return $users;
         }
 

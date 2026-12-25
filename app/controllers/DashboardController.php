@@ -1078,6 +1078,10 @@ class DashboardController extends Controller
       $places = [];
       $total = 0;
       $checked = 0;
+      $bad = 0;
+      $badStatuses = ['needs_maintenance','missing','damaged','needs_cleaning',
+        'very_dirty','weak','not_working','partially_not_working','slow',
+        'some_damaged','some_missing','shortage','needs_repair','broken','torn'];
       foreach ((array)$model->getItems((int)$tour->id) as $item) {
         $itemType = (string)($item->place_type ?? '');
         if (!$canViewType($itemType)) {
@@ -1113,9 +1117,14 @@ class DashboardController extends Controller
         if ((string)($item->status ?? '') !== 'pending') {
           $checked++;
         }
+        if (in_array((string)($item->status ?? ''), $badStatuses, true)) {
+          $bad++;
+        }
       }
       $tour->items_total = $total;
       $tour->items_checked = $checked;
+      $tour->items_pending = $total - $checked;
+      $tour->items_bad = $bad;
       $tour->places_count = count($places);
     }
   }
@@ -1217,6 +1226,66 @@ class DashboardController extends Controller
   }
 
   /**
+   * جولات التابعين المباشرين للوحة فريقي: أحدث عشر جولات سوّاها
+   * التابعون، ضمن صلاحية عرض النوع وعزل القسم ونطاق المقر نفسه
+   * بصفحة الجولات (بدون استثناء صاحب الجولة، فهو التابع لا المدير).
+   */
+  private function teamTours(array $memberIds): array
+  {
+    if ($memberIds === []
+        || (!$this->can('labs.view') && !$this->can('classrooms.view')
+            && !$this->can('warehouses_offices.view'))) {
+      return [];
+    }
+    if (($this->can('classrooms.view') || $this->can('warehouses_offices.view'))
+        && !$this->roomModel) {
+      $this->roomModel = $this->loadModel('Classroom');
+    }
+    $model = $this->loadModel('InspectionTour');
+    if (!$model || !method_exists($model, 'listTours')) {
+      return [];
+    }
+    try {
+      $tours = $model->listTours(['supervisor_ids' => $memberIds], 100);
+    } catch (Throwable $e) {
+      return [];
+    }
+    $labModel = $this->can('labs.view') ? $this->loadModel('Lab') : null;
+    $out = [];
+    foreach ((array)$tours as $tour) {
+      if (!in_array((int)($tour->supervisor_id ?? 0), $memberIds, true)) {
+        continue;
+      }
+      $type = (string)($tour->place_type ?? 'classroom');
+      if ($this->section === 'classrooms' && !in_array($type, ['classroom', 'both'], true)) {
+        continue;
+      }
+      if ($this->section === 'labs' && !in_array($type, ['lab', 'both'], true)) {
+        continue;
+      }
+      if ($this->section === 'warehouses_offices' && $type !== 'warehouses_offices') {
+        continue;
+      }
+      $inScope = $this->campusInScope((string)($tour->campus ?? ''));
+      $labInScope = $labModel
+        && method_exists($labModel, 'campusInCurrentScope')
+        && $labModel->campusInCurrentScope((string)($tour->campus ?? ''));
+      $visible = ($this->can('labs.view') && in_array($type, ['lab', 'both'], true) && $labInScope)
+        || ($this->can('classrooms.view') && in_array($type, ['classroom', 'both'], true) && $inScope)
+        || ($this->can('warehouses_offices.view') && $type === 'warehouses_offices' && $inScope);
+      if (!$visible) {
+        continue;
+      }
+      $out[] = $tour;
+      if (count($out) >= 10) {
+        break;
+      }
+    }
+    $this->recomputeTourTotals($model, $labModel, $out);
+    return $out;
+  }
+
+  /**
    * لوحة فريقي: المرؤوسون المباشرون فقط، وبلاغاتهم المفتوحة
    * المسندة إليهم ضمن صلاحية البلاغات ونطاق المواقع وعزل القسم
    * (ticketStats/getAll)، مع الحمل والمتأخر والعاجل والتقييم.
@@ -1230,6 +1299,7 @@ class DashboardController extends Controller
     $tickets = [];
     $totals = ['members' => 0, 'open' => 0, 'overdue' => 0,
       'urgent' => 0, 'closure_pending' => 0];
+    $teamTours = [];
     try {
       if ($this->can('dashboard.team') && $this->can('tickets.view')
           && !(function_exists('isLecturer') && isLecturer())) {
@@ -1290,6 +1360,7 @@ class DashboardController extends Controller
             }
           }
         }
+        $teamTours = $this->teamTours(array_keys($members));
         $totals['members'] = count($members);
         $totals['open'] = count($tickets);
         foreach ($members as $member) {
@@ -1305,12 +1376,61 @@ class DashboardController extends Controller
       'title' => function_exists('t') ? t('team_title') : 'لوحة فريقي',
       'members' => array_values($members),
       'tickets' => $tickets,
+      'tours' => $teamTours,
       'totals' => $totals,
       'can_ratings' => $this->can('ratings.view'),
     ]);
   }
 
-  /** مهام اليوم: بلاغاتي وطلبات الاستخدام والجولات والمتابعة، بالأولوية. */
+  /**
+   * طلبات نقل العهدة بانتظار قراري كمدير مباشر (والمشرف العام
+   * يراها كلها حتى لا يعلق طلب). لو تغيّر مدير صاحب العهدة بعد
+   * الطلب ينتقل الطلب للمدير الجديد ولا يظهر للقديم.
+   */
+  private function custodyDecisions(): array
+  {
+    if (function_exists('isLecturer') && isLecturer()) {
+      return [];
+    }
+    $model = $this->loadModel('CustodyTransfer');
+    if (!$model || !method_exists($model, 'pendingForManager')) {
+      return [];
+    }
+    $isSuper = (function_exists('isSuperAdmin') && isSuperAdmin())
+      || in_array($this->role, ['super_admin', 'superadmin'], true);
+    try {
+      $rows = $isSuper && method_exists($model, 'pendingAll')
+        ? $model->pendingAll() : $model->pendingForManager($this->uid);
+    } catch (Throwable $e) {
+      return [];
+    }
+    $userModel = $this->loadModel('User');
+    $out = [];
+    foreach ((array)$rows as $row) {
+      try {
+        $holder = $userModel && method_exists($userModel, 'getUserById')
+          ? $userModel->getUserById((int)$row->from_user_id) : null;
+        $currentManagerId = (int)($holder->manager_id ?? 0);
+        if ($currentManagerId > 0
+            && $currentManagerId !== (int)$row->manager_id
+            && $currentManagerId !== (int)($row->requested_by ?? 0)) {
+          $manager = $userModel->getUserById($currentManagerId);
+          if ($manager && (int)($manager->is_active ?? 0) === 1
+              && mb_strtolower(trim((string)($manager->role ?? ''))) !== 'lecturer') {
+            $model->reassignManager((int)$row->id, $currentManagerId);
+            $row->manager_id = $currentManagerId;
+          }
+        }
+      } catch (Throwable $e) {
+      }
+      if ($isSuper || (int)$row->manager_id === $this->uid) {
+        $out[] = $row;
+      }
+    }
+    return $out;
+  }
+
+  /** مهام اليوم: قراراتي وبلاغاتي وطلبات الاستخدام والجولات والمتابعة، بالأولوية. */
   public function myDay()
   {
     if (function_exists('requireCan')) {
@@ -1322,6 +1442,7 @@ class DashboardController extends Controller
       $assigned = [];
       $followups = [];
       $closureApprovals = [];
+      $referredTickets = [];
       foreach ($tickets['all'] as $ticket) {
         if (empty($ticket->dash_open)) {
           continue;
@@ -1331,9 +1452,18 @@ class DashboardController extends Controller
           && (!function_exists('ticketFollowupEnabled') || ticketFollowupEnabled())
           && ticketNeedsFollowup($ticket, $tickets['followup_days'], $now)
           && ticketFollowupRelevantToMe($ticket);
-        if ((int)($ticket->closure_approval_manager_id ?? 0) === $this->uid
-            && $this->can('tickets.close_approve')) {
+        $isClosureDecision = (int)($ticket->closure_approval_manager_id ?? 0) === $this->uid
+          && $this->can('tickets.close_approve');
+        $isReferred = (int)($ticket->manager_escalated_to ?? 0) === $this->uid
+          && !(function_exists('isLecturer') && isLecturer());
+        if ($isClosureDecision) {
           $closureApprovals[] = $ticket;
+        } elseif ($isReferred) {
+          $referredTickets[] = $ticket;
+        }
+        // ما يظهر بقسم القرارات لا يتكرر ببلاغاتي ولا المتابعة
+        if ($isClosureDecision || $isReferred) {
+          continue;
         }
         if (!empty($ticket->dash_mine)) {
           $assigned[] = $ticket;
@@ -1353,8 +1483,32 @@ class DashboardController extends Controller
       usort($assigned, $sortTickets);
       usort($followups, $sortTickets);
       usort($closureApprovals, $sortTickets);
+      usort($referredTickets, $sortTickets);
 
       $bookings = $this->bookingTasks();
+      // طلبات مرحلة المدير المباشر تنتقل لقسم القرارات ولا تتكرر
+      $decisionBookings = [];
+      $bookings = array_values(array_filter($bookings, function ($booking) use (&$decisionBookings) {
+        if (!empty($booking->day_approve)
+            && (string)($booking->approval_stage ?? '') === 'direct_manager') {
+          $decisionBookings[] = $booking;
+          return false;
+        }
+        return true;
+      }));
+      $decisions = [];
+      foreach ($closureApprovals as $ticket) {
+        $decisions[] = ['kind' => 'closure', 'ticket' => $ticket];
+      }
+      foreach ($this->custodyDecisions() as $custody) {
+        $decisions[] = ['kind' => 'custody', 'custody' => $custody];
+      }
+      foreach ($decisionBookings as $booking) {
+        $decisions[] = ['kind' => 'booking', 'booking' => $booking];
+      }
+      foreach ($referredTickets as $ticket) {
+        $decisions[] = ['kind' => 'referred', 'ticket' => $ticket];
+      }
       $tours = $this->tourTasks();
       $actions = [];
       if ($this->can('tickets.create')) {
@@ -1377,6 +1531,7 @@ class DashboardController extends Controller
         'title' => function_exists('t') ? t('nav.my_day') : 'مهام اليوم',
         'assigned' => $assigned,
         'followups' => $followups,
+        'decisions' => $decisions,
         'closure_approvals' => $closureApprovals,
         'followup_days' => $tickets['followup_days'],
         'bookings' => $bookings,
@@ -1392,7 +1547,7 @@ class DashboardController extends Controller
     } catch (Throwable $e) {
       error_log('[DashboardController::myDay] ' . get_class($e) . ': ' . $e->getMessage());
       $this->view('dashboard/my_day', [
-        'assigned' => [], 'followups' => [], 'closure_approvals' => [], 'followup_days' => 3,
+        'assigned' => [], 'followups' => [], 'decisions' => [], 'closure_approvals' => [], 'followup_days' => 3,
         'bookings' => [], 'tours' => [], 'actions' => [],
         'can_tickets' => false, 'can_bookings' => false, 'can_tours' => false,
       ]);

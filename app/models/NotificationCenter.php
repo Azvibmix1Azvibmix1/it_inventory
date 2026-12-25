@@ -101,6 +101,7 @@ class NotificationCenter
         // حجوزاتي المتأثرة بصيانة + إلغاء/نقل من غيري: جرس صاحب
         // الحجز بس، مو ملخص البريد الإداري (فيه أسماء أصحاب حجوزات)
         if (!$forDigest && (int)($_SESSION['user_id'] ?? 0) > 0) {
+            $alerts = array_merge($alerts, $this->checkCustodyTransfers());
             $alerts = array_merge($alerts, $this->checkBookingMaintenance());
             $alerts = array_merge($alerts, $this->checkTicketRatings());
             $alerts = array_merge($alerts, $this->checkRepeatFaults());
@@ -513,6 +514,52 @@ class NotificationCenter
                         ])
                         : (string)($t->subject ?? ''),
                     'url' => url('tickets/show', ['id' => '']) . (int)$t->id,
+                ];
+            }
+        } catch (Throwable $e) {
+        }
+        return $out;
+    }
+
+    /** طلبات نقل عهدة بانتظار اعتمادي كمدير مباشر لصاحب العهدة. */
+    private function checkCustodyTransfers(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) return $out;
+        try {
+            $this->db->query("SHOW TABLES LIKE 'custody_transfers'");
+            if (!$this->db->single()) return $out;
+            $this->db->query("SELECT ct.id, ct.asset_id, a.asset_tag, a.brand, a.model,
+                                     fu.name AS from_name, tu.name AS to_name
+                              FROM custody_transfers ct
+                              JOIN assets a ON a.id = ct.asset_id
+                              LEFT JOIN users fu ON fu.id = ct.from_user_id
+                              LEFT JOIN users tu ON tu.id = ct.to_user_id
+                              WHERE ct.status = 'pending' AND ct.manager_id = :uid
+                              ORDER BY ct.created_at ASC
+                              LIMIT 25");
+            $this->db->bind(':uid', $uid);
+            foreach (($this->db->resultSet() ?: []) as $row) {
+                $assetName = trim((string)($row->brand ?? '') . ' ' . (string)($row->model ?? ''));
+                if ($assetName === '') $assetName = (string)($row->asset_tag ?? '');
+                $out[] = [
+                    'key' => 'custody_transfer_' . $row->id,
+                    'category' => function_exists('t') ? t('custody_category') : 'اعتماد نقل العهدة',
+                    'level' => 'warning',
+                    'icon' => 'bi-arrow-left-right',
+                    'title' => function_exists('t')
+                        ? t('custody_alert_title', ['asset' => $assetName])
+                        : 'نقل عهدة بانتظار اعتمادك: ' . $assetName,
+                    'message' => function_exists('t')
+                        ? t('custody_alert_message', [
+                            'from' => (string)($row->from_name ?? ''),
+                            'to' => trim((string)($row->to_name ?? '')) !== ''
+                                ? (string)$row->to_name
+                                : (function_exists('t') ? t('custody_clear') : 'إخلاء العهدة'),
+                        ])
+                        : (string)($row->from_name ?? ''),
+                    'url' => url('dashboard/my-day'),
                 ];
             }
         } catch (Throwable $e) {

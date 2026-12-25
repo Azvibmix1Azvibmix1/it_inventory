@@ -638,8 +638,20 @@ class AssetsController extends Controller
     }
 
     $assetSpecId = (int)($asset->spec_id ?? 0);
+    $custodyPending = null;
+    $custodyModel = $this->custodyTransferModel();
+    if ($custodyModel) {
+      $custodyPending = $custodyModel->pendingForAsset($assetId);
+      if ($custodyPending) {
+        $custodyPending->from_name = $this->getUserDisplayName((int)$custodyPending->from_user_id);
+        $custodyPending->to_name = (int)($custodyPending->to_user_id ?? 0) > 0
+          ? $this->getUserDisplayName((int)$custodyPending->to_user_id) : '';
+        $custodyPending->manager_name = $this->getUserDisplayName((int)$custodyPending->manager_id);
+      }
+    }
     $data = [
       'asset'        => $asset,
+      'custody_pending' => $custodyPending,
       'qrUrl'        => $qrUrl,
       'users'        => $users,
       'logs'         => $logs,
@@ -735,6 +747,28 @@ class AssetsController extends Controller
         $assignedTo = (int)($asset->assigned_to ?? 0);
       }
 
+      // تغيير العهدة من نموذج التعديل يمر ببوابة اعتماد المدير
+      // نفسها: بقية التعديلات تُحفظ والعهدة تبقى حتى الاعتماد
+      $custodyNotice = '';
+      if ($canAssignCustody
+          && $assignedTo !== (int)($asset->assigned_to ?? 0)) {
+        if ($assignedTo > 0) {
+          $targetUser = method_exists($this->userModel, 'getUserById')
+            ? $this->userModel->getUserById($assignedTo) : null;
+          if (!$targetUser || (int)($targetUser->is_active ?? 1) !== 1) {
+            flash('asset_msg', t('msg_invalid_data'), 'alert alert-danger');
+            redirect(url('assets/edit', ['id' => $assetId]));
+            return;
+          }
+        }
+        $gate = $this->custodyTransferGate($asset, $assignedTo > 0 ? $assignedTo : null);
+        if ($gate !== 'direct') {
+          $custodyNotice = ' ' . t($gate === 'pending' ? 'custody_msg_pending'
+            : ($gate === 'exists' ? 'custody_msg_exists' : 'custody_msg_failed'));
+          $assignedTo = (int)($asset->assigned_to ?? 0);
+        }
+      }
+
       $postedTag = trim((string)($_POST['asset_tag'] ?? ''));
       $data = [
         'id'              => $assetId,
@@ -819,7 +853,8 @@ class AssetsController extends Controller
           );
         }
 
-        flash('asset_msg', t('msg_asset_updated'));
+        flash('asset_msg', t('msg_asset_updated') . $custodyNotice,
+          $custodyNotice !== '' ? 'alert alert-warning' : 'alert alert-success');
         redirect(url('assets/index'));
         return;
       } else {
@@ -1038,6 +1073,168 @@ class AssetsController extends Controller
     exit;
   }
 
+  private function custodyTransferModel()
+  {
+    try {
+      if (!class_exists('CustodyTransfer') && defined('APPROOT')
+          && is_file(APPROOT . '/models/CustodyTransfer.php')) {
+        require_once APPROOT . '/models/CustodyTransfer.php';
+      }
+      return class_exists('CustodyTransfer') ? new CustodyTransfer() : null;
+    } catch (Throwable $e) {
+      return null;
+    }
+  }
+
+  /**
+   * مدير صاحب العهدة الحالي الصالح للاعتماد: نشط ومو محاضر،
+   * ومو هو المنفّذ نفسه. صفر = النقل يمشي مباشرة كما كان
+   * (لا صاحب عهدة، أو لا مدير، أو المدير هو المنفّذ).
+   */
+  private function custodyApprovalManagerId(int $fromUserId, int $actorId): int
+  {
+    if ($fromUserId <= 0) {
+      return 0;
+    }
+    try {
+      $holder = method_exists($this->userModel, 'getUserById')
+        ? $this->userModel->getUserById($fromUserId) : null;
+      $managerId = (int)($holder->manager_id ?? 0);
+      if ($managerId <= 0 || $managerId === $actorId || $managerId === $fromUserId) {
+        return 0;
+      }
+      $manager = $this->userModel->getUserById($managerId);
+      if (!$manager || (int)($manager->is_active ?? 0) !== 1
+          || mb_strtolower(trim((string)($manager->role ?? ''))) === 'lecturer') {
+        return 0;
+      }
+      return $managerId;
+    } catch (Throwable $e) {
+      return 0;
+    }
+  }
+
+  /**
+   * بوابة نقل العهدة: إذا الجهاز بعهدة موظف له مدير مباشر صالح
+   * غير المنفّذ، يُنشأ طلب اعتماد ولا يتغيّر صاحب العهدة الآن.
+   * ترجع: 'direct' يمشي النقل | 'pending' أُنشئ طلب |
+   * 'exists' فيه طلب معلّق أصلاً | 'failed' تعذّر إنشاء الطلب.
+   */
+  private function custodyTransferGate($asset, ?int $toUserId): string
+  {
+    $fromUserId = (int)($asset->assigned_to ?? 0);
+    $targetId = $toUserId !== null && $toUserId > 0 ? $toUserId : 0;
+    if ($fromUserId <= 0 || $fromUserId === $targetId) {
+      return 'direct';
+    }
+    $actorId = (int)($_SESSION['user_id'] ?? 0);
+    $managerId = $this->custodyApprovalManagerId($fromUserId, $actorId);
+    if ($managerId <= 0) {
+      return 'direct';
+    }
+    $model = $this->custodyTransferModel();
+    if (!$model) {
+      return 'failed';
+    }
+    if ($model->pendingForAsset((int)$asset->id)) {
+      return 'exists';
+    }
+    $requestId = $model->createPending(
+      (int)$asset->id, $fromUserId, $targetId > 0 ? $targetId : null,
+      $managerId, $actorId);
+    if ($requestId <= 0) {
+      return $model->pendingForAsset((int)$asset->id) ? 'exists' : 'failed';
+    }
+    $toName = $targetId > 0 ? $this->getUserDisplayName($targetId) : 'إخلاء العهدة';
+    $this->logAssetAction((int)$asset->id, 'transfer',
+      'طُلب اعتماد نقل العهدة من ' . $this->getUserDisplayName($fromUserId)
+      . ' إلى ' . $toName . ' من المدير المباشر '
+      . $this->getUserDisplayName($managerId), $asset);
+    return 'pending';
+  }
+
+  /** قرار المدير المباشر على طلب نقل عهدة (قبول ينفّذ، رفض بسبب). */
+  public function custody_decide()
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('dashboard/my-day'));
+      return;
+    }
+    if (function_exists('verify_csrf')) {
+      verify_csrf(url('dashboard/my-day'));
+    }
+    $requestId = (int)($_POST['request_id'] ?? 0);
+    $approve = (string)($_POST['decision'] ?? '') === 'approve';
+    $reason = trim((string)($_POST['reason'] ?? ''));
+    $me = (int)($_SESSION['user_id'] ?? 0);
+    $model = $this->custodyTransferModel();
+    $request = $model && $requestId > 0 ? $model->getById($requestId) : null;
+    if (!$request || (string)$request->status !== 'pending') {
+      flash('asset_msg', t('custody_msg_not_pending'), 'alert alert-danger');
+      redirect(url('dashboard/my-day'));
+      return;
+    }
+    $isSuper = function_exists('isSuperAdmin') && isSuperAdmin();
+    // لو تغيّر مدير صاحب العهدة بعد الطلب ينتقل القرار للمدير الجديد
+    $currentManagerId = $this->custodyApprovalManagerId(
+      (int)$request->from_user_id, (int)($request->requested_by ?? 0));
+    if ($currentManagerId > 0 && $currentManagerId !== (int)$request->manager_id) {
+      $model->reassignManager($requestId, $currentManagerId);
+      $request->manager_id = $currentManagerId;
+    }
+    if (!$isSuper && (int)$request->manager_id !== $me) {
+      flash('asset_msg', t('custody_msg_not_yours'), 'alert alert-danger');
+      redirect(url('dashboard/my-day'));
+      return;
+    }
+    if (!$approve && $reason === '') {
+      flash('asset_msg', t('custody_msg_reason_required'), 'alert alert-danger');
+      redirect(url('dashboard/my-day'));
+      return;
+    }
+    $result = $model->decide($requestId, $approve, $reason, $me);
+    if ($result === 'approved') {
+      $toId = (int)($request->to_user_id ?? 0);
+      $this->logAssetAction((int)$request->asset_id, 'transfer',
+        'اعتمد المدير المباشر نقل العهدة من '
+        . $this->getUserDisplayName((int)$request->from_user_id) . ' إلى '
+        . ($toId > 0 ? $this->getUserDisplayName($toId) : 'إخلاء العهدة'));
+      flash('asset_msg', t('custody_msg_approved'));
+    } elseif ($result === 'rejected') {
+      $this->logAssetAction((int)$request->asset_id, 'transfer',
+        'رفض المدير المباشر نقل العهدة: ' . $reason);
+      flash('asset_msg', t('custody_msg_rejected'));
+    } else {
+      flash('asset_msg', t('custody_msg_stale'), 'alert alert-danger');
+    }
+    redirect(url('dashboard/my-day'));
+  }
+
+  /** إلغاء طلب نقل معلّق من طالبه أو المشرف العام. */
+  public function custody_cancel()
+  {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('dashboard/my-day'));
+      return;
+    }
+    if (function_exists('verify_csrf')) {
+      verify_csrf(url('dashboard/my-day'));
+    }
+    $requestId = (int)($_POST['request_id'] ?? 0);
+    $me = (int)($_SESSION['user_id'] ?? 0);
+    $model = $this->custodyTransferModel();
+    $request = $model && $requestId > 0 ? $model->getById($requestId) : null;
+    $isSuper = function_exists('isSuperAdmin') && isSuperAdmin();
+    if ($request && (string)$request->status === 'pending'
+        && ($isSuper || (int)($request->requested_by ?? 0) === $me)) {
+      $model->markCancelled($requestId, $me);
+      flash('asset_msg', t('custody_msg_cancelled'));
+    } else {
+      flash('asset_msg', t('custody_msg_not_pending'), 'alert alert-danger');
+    }
+    redirect(url('dashboard/my-day'));
+  }
+
   public function assign()
   {
     requireCan('assets.assign', 'assets/index');
@@ -1081,6 +1278,16 @@ class AssetsController extends Controller
     if (!$this->canAccessAsset($asset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_assign'), 'alert alert-danger');
       redirect(url('assets/index'));
+      return;
+    }
+
+    // نقل من صاحب عهدة له مدير مباشر: اعتماد المدير أولاً
+    $gate = $this->custodyTransferGate($asset, $userId);
+    if ($gate !== 'direct') {
+      flash('asset_msg', t($gate === 'pending' ? 'custody_msg_pending'
+        : ($gate === 'exists' ? 'custody_msg_exists' : 'custody_msg_failed')),
+        $gate === 'failed' ? 'alert alert-danger' : 'alert alert-warning');
+      redirect(url('assets/show', ['id' => $assetId]));
       return;
     }
 
@@ -1154,6 +1361,17 @@ class AssetsController extends Controller
     if (!$this->canAccessAsset($oldAsset, $childrenMap)) {
       flash('asset_msg', t('msg_asset_no_perm_unassign'), 'alert alert-danger');
       redirect(url('assets/index'));
+      return;
+    }
+
+    // إخلاء عهدة موظف له مدير مباشر يمر باعتماده، حتى لا يكون
+    // الإخلاء ثم التسليم التفافاً على اعتماد النقل
+    $gate = $this->custodyTransferGate($oldAsset, null);
+    if ($gate !== 'direct') {
+      flash('asset_msg', t($gate === 'pending' ? 'custody_msg_pending'
+        : ($gate === 'exists' ? 'custody_msg_exists' : 'custody_msg_failed')),
+        $gate === 'failed' ? 'alert alert-danger' : 'alert alert-warning');
+      redirect(url('assets/show', ['id' => $assetId]));
       return;
     }
 
