@@ -64,7 +64,7 @@ class MgmtController extends Controller
 
         $siteName = trim((string)($settings[$lang === 'en' ? 'site_name_en' : 'site_name_ar'] ?? ''));
         if ($siteName === '') {
-            $siteName = $lang === 'en' ? 'Rafd' : 'رَفد';
+            $siteName = $lang === 'en' ? 'Rafd' : 'رِفد';
         }
         $orgName = trim((string)($settings[$lang === 'en' ? 'org_name_en' : 'org_name_ar'] ?? ''));
         $strings = function_exists('langStrings') ? langStrings($lang) : [];

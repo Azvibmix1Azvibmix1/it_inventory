@@ -19,12 +19,12 @@ if (!function_exists('announcementData') && defined('APPROOT') && is_file(APPROO
 }
 // الهوية والصلاحيات محسوبة داخل try: أي خطأ بيانات/استضافة هنا
 // ما يقتل الصفحة قبل ما يبدأ المحتوى (الفراغ الصامت بالاستضافة).
-$siteNameText = 'رَفد';
+$siteNameText = 'رِفد';
 $siteLogoUrl  = null;
 $siteLogoIsDefault = false;
 $orgNameText = null;
 try {
-  $siteNameText = function_exists('siteName') ? siteName() : 'رَفد';
+  $siteNameText = function_exists('siteName') ? siteName() : 'رِفد';
   $siteLogoUrl  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
   $siteLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
   $orgNameText = (function_exists('hasCustomOrgName') && hasCustomOrgName() && function_exists('orgName'))
