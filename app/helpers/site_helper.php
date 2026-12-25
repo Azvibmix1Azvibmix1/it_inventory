@@ -1,7 +1,7 @@
 <?php
 // app/helpers/site_helper.php
 // هوية الموقع: الاسم واسم الجهة والشعار من جدول الإعدادات،
-// والافتراضي هو «رَفد» (Rafd) وشعاره عند الفراغ أو أي خطأ.
+// والافتراضي هو «رِفد» (Rafd) وشعاره عند الفراغ أو أي خطأ.
 // أي اسم/شعار مخصّص محفوظ بالإعدادات يسبق الافتراضي دائماً.
 
 if (!function_exists('siteIdentitySettings')) {
@@ -56,7 +56,7 @@ if (!function_exists('defaultSiteName')) {
     function defaultSiteName(): string
     {
         $lang = function_exists('currentLang') ? currentLang() : 'ar';
-        return $lang === 'en' ? 'Rafd' : 'رَفد';
+        return $lang === 'en' ? 'Rafd' : 'رِفد';
     }
 }
 
@@ -127,7 +127,7 @@ if (!function_exists('siteLogoUrl')) {
 }
 
 if (!function_exists('defaultSiteLogoUrl')) {
-    /** رابط شعار «رَفد» الأساسي (public/img/rafd-logo.png)، أو null لو الملف مفقود */
+    /** رابط شعار «رِفد» الأساسي (public/img/rafd-logo.png)، أو null لو الملف مفقود */
     function defaultSiteLogoUrl(): ?string
     {
         $publicDir = defined('PUBLICROOT')
@@ -147,7 +147,7 @@ if (!function_exists('defaultSiteLogoUrl')) {
 }
 
 if (!function_exists('brandLogoUrl')) {
-    /** الشعار المعروض: المرفوع بالإعدادات أولاً، وإلا شعار «رَفد» الأساسي */
+    /** الشعار المعروض: المرفوع بالإعدادات أولاً، وإلا شعار «رِفد» الأساسي */
     function brandLogoUrl(): ?string
     {
         return siteLogoUrl() ?: defaultSiteLogoUrl();
@@ -155,7 +155,7 @@ if (!function_exists('brandLogoUrl')) {
 }
 
 if (!function_exists('brandLogoIsDefault')) {
-    /** هل الشعار المعروض هو شعار «رَفد» الأساسي (لا شعار مرفوع بالإعدادات)؟ */
+    /** هل الشعار المعروض هو شعار «رِفد» الأساسي (لا شعار مرفوع بالإعدادات)؟ */
     function brandLogoIsDefault(): bool
     {
         return siteLogoUrl() === null && defaultSiteLogoUrl() !== null;

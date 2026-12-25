@@ -28,7 +28,7 @@ if (!is_array($data)) $data = [];
         <i class="bi bi-person-plus"></i>
       <?php } ?>
     </div>
-    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : 'رَفد') ?></div>
+    <div class="fw-bold text-center mb-1"><?= h(function_exists('siteName') ? siteName() : 'رِفد') ?></div>
     <?php if (function_exists('hasCustomOrgName') && hasCustomOrgName()) { ?>
       <div class="text-muted small text-center mb-2"><?= h(orgName()) ?></div>
     <?php } ?>

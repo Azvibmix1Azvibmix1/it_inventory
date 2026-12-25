@@ -3,7 +3,7 @@
 // مفاتيح error_404_* تنضاف لملفات اللغة؛ لين تنضاف يظهر النص العربي.
 $nfLang  = function_exists('currentLang') ? currentLang() : 'ar';
 $nfDir   = function_exists('langDir') ? langDir() : 'rtl';
-$nfSite  = function_exists('siteName') ? siteName() : 'رَفد';
+$nfSite  = function_exists('siteName') ? siteName() : 'رِفد';
 $nfLogo  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
 $nfLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;
 $nfTitle = function_exists('t') ? t('error_404_title') : 'error_404_title';

@@ -21,7 +21,7 @@ define('PRETTY_URLS', true);
 // أو عرّفه false لو تبغى إطفاء التحويل التلقائي نهائياً.
 // define('FORCE_HTTPS', true);
 
-define('SITENAME', 'Rafd'); // الاسم الأساسي: رَفد / Rafd (المحفوظ بإعدادات الموقع يسبقه)
+define('SITENAME', 'Rafd'); // الاسم الأساسي: رِفد / Rafd (المحفوظ بإعدادات الموقع يسبقه)
 define('DB_HOST', 'localhost');
 define('DB_USER', 'root');
 define('DB_PASS', '');

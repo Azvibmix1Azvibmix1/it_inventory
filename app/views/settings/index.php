@@ -654,7 +654,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
       <div class="col-md-6">
         <label class="form-label small fw-bold"><?= t('settings_identity_name_ar') ?></label>
         <input type="text" name="site_name_ar" class="form-control" maxlength="120"
-               placeholder="رَفد"
+               placeholder="رِفد"
                value="<?= htmlspecialchars((string)($s['site_name_ar'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       </div>
       <div class="col-md-6">

@@ -2,7 +2,7 @@
 // صفحة صيانة مستقلة (503) — بدون هيكل الموقع
 $mntLang  = function_exists('currentLang') ? currentLang() : 'ar';
 $mntDir   = function_exists('langDir') ? langDir() : 'rtl';
-$mntSite  = function_exists('siteName') ? siteName() : 'رَفد';
+$mntSite  = function_exists('siteName') ? siteName() : 'رِفد';
 $mntOrg   = function_exists('orgName') ? orgName() : '';
 $mntLogo  = function_exists('brandLogoUrl') ? brandLogoUrl() : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
 $mntLogoIsDefault = function_exists('brandLogoIsDefault') ? brandLogoIsDefault() : false;

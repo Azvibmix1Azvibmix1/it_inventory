@@ -11,14 +11,14 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 
   <footer class="auth-footer no-print">
     <div>Version 1.0</div>
-    <div>© <?= htmlspecialchars(function_exists('orgName') ? orgName() : 'جامعة جدة', ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars(function_exists('siteName') ? siteName() : 'رَفد', ENT_QUOTES, 'UTF-8') ?></div>
+    <div>© <?= htmlspecialchars(function_exists('orgName') ? orgName() : 'جامعة جدة', ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars(function_exists('siteName') ? siteName() : 'رِفد', ENT_QUOTES, 'UTF-8') ?></div>
   </footer>
 <?php } else { ?>
       </main>
 
       <footer class="app-footer no-print">
         <div>Version 1.0</div>
-        <div>© جامعة جدة — <?= htmlspecialchars(function_exists('siteName') ? siteName() : 'رَفد', ENT_QUOTES, 'UTF-8') ?>. كل الحقوق محفوظة.</div>
+        <div>© جامعة جدة — <?= htmlspecialchars(function_exists('siteName') ? siteName() : 'رِفد', ENT_QUOTES, 'UTF-8') ?>. كل الحقوق محفوظة.</div>
       </footer>
 
     </div><!-- /.app-content -->

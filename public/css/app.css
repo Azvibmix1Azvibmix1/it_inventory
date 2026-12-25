@@ -3631,7 +3631,7 @@ body.theme-dark .dash-alert-ok > .bi:first-child { color: #34D399; }
   .help-details-body { padding: 0 14px 14px; }
 }
 
-/* شعار «رَفد» الأساسي: المربع الأخضر نفسه هو الشارة، بدون صندوق أبيض حوله.
+/* شعار «رِفد» الأساسي: المربع الأخضر نفسه هو الشارة، بدون صندوق أبيض حوله.
    الشعار المرفوع بالإعدادات يبقى contain على أبيض مثل قبل. */
 .brand-logo { display: block; flex: 0 0 auto; }
 .brand-logo--default {
