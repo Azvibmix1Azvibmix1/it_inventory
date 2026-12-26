@@ -115,16 +115,28 @@ if (!function_exists('officialPrintHeader')) {
         echo '</div>';
     }
 
-    function officialPrintFooter(bool $always = false): void
+    // تذييل طباعات القوائم والجداول: إعداد (المستخدم الحالي وتوقيعه المحفوظ
+    // وتاريخ الطباعة) + اعتماد الإدارة (خانة فارغة للتوقيع اليدوي).
+    // التقارير الفنية والبلاغات والجولات لها جداول توقيعها الخاصة ولا تمر هنا.
+    function officialPrintFooter(bool $always = false, string $preparedLabelKey = 'print_template_prepared'): void
     {
         $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+        // بوضع «عرض كمستخدم» المُعدّ الحقيقي هو المشرف المعايِن، لا صاحب الحساب المعروض
+        $impersonator = (!empty($_SESSION['impersonator']) && is_array($_SESSION['impersonator']))
+            ? $_SESSION['impersonator'] : null;
+        $preparerId = (int)($impersonator['user_id'] ?? ($_SESSION['user_id'] ?? 0));
+        $preparerName = trim((string)($impersonator['user_name'] ?? ($_SESSION['user_name'] ?? '')));
+        $preparerSignature = '';
+        if ($preparerId > 0 && function_exists('signatureDataUri') && function_exists('signatureImgHtml')) {
+            $preparerSignature = signatureImgHtml(signatureDataUri($preparerId));
+        }
         echo officialPrintStyle();
         echo '<div class="official-print-foot' . ($always ? ' oph-always' : '') . '" dir="rtl">';
         echo '<table class="oph-sign"><colgroup><col class="c-name-label"><col class="c-name"><col class="c-sign-label"><col class="c-sign"><col class="c-date-label"><col class="c-date"></colgroup>'
-            . '<tr><td class="oph-label">' . $esc(t('print_template_technician')) . '</td><td></td>'
-            . '<td class="oph-label">' . $esc(t('print_template_signature')) . '</td><td></td>'
-            . '<td class="oph-label">' . $esc(t('print_template_date')) . '</td><td></td></tr>'
-            . '<tr><td class="oph-label">' . $esc(t('print_template_department')) . '</td><td></td>'
+            . '<tr><td class="oph-label">' . $esc(t($preparedLabelKey)) . '</td><td>' . $esc($preparerName) . '</td>'
+            . '<td class="oph-label">' . $esc(t('print_template_signature')) . '</td><td>' . $preparerSignature . '</td>'
+            . '<td class="oph-label">' . $esc(t('print_template_date')) . '</td><td>' . $esc(date('Y-m-d')) . '</td></tr>'
+            . '<tr><td class="oph-label">' . $esc(t('print_template_approval')) . '</td><td>' . $esc(t('print_template_department')) . '</td>'
             . '<td class="oph-label">' . $esc(t('print_template_signature')) . '</td><td></td>'
             . '<td class="oph-label">' . $esc(t('print_template_date')) . '</td><td></td></tr></table>';
         echo '<div class="oph-blue"><div><strong>' . $esc(t('print_template_kingdom')) . '</strong><br>'
