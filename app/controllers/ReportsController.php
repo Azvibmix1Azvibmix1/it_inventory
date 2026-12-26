@@ -1288,6 +1288,7 @@ class ReportsController extends Controller
             'form_exam_start', 'form_exam_end',
             'form_technician_name_exams', 'form_admin_name_exams',
             'form_branch', 'form_inspection_date', 'form_findings',
+            'signature_mode', 'signature_admin_user_id',
             'photo_captions', 'caption', 'photo_order', 'delete_photo', 'selected_ticket_ids',
         ];
         $clean = function ($value, int $depth = 0) use (&$clean) {
@@ -2329,6 +2330,47 @@ class ReportsController extends Controller
             $ticketPhotoNotice = implode(' ', $noticeParts);
         }
 
+        // ---- التوقيع على التقرير ----
+        // لقطة صورة التوقيع تنحفظ مع التقرير نفسه، فلا تتأثر التقارير
+        // السابقة بتبديل/حذف التوقيع المحفوظ لاحقاً.
+        $currentUserId = (int)($_SESSION['user_id'] ?? 0);
+        $creatorId = $existing
+            ? (int)($this->extractField($existing, 'created_by') ?? $currentUserId)
+            : $currentUserId;
+        $existingFormData = $existing ? (array)($this->extractField($existing, 'form_data_list') ?? []) : [];
+        $signatureMode = (string)($_POST['signature_mode'] ?? 'none');
+        if (!in_array($signatureMode, ['saved', 'drawn', 'none'], true)) {
+            $signatureMode = 'none';
+        }
+        $signatureTechData = '';
+        if ($signatureMode === 'drawn') {
+            $drawn = function_exists('signatureValidateDataUri')
+                ? signatureValidateDataUri((string)($_POST['signature_drawn_data'] ?? '')) : '';
+            // رسم جديد من صاحب التقرير نفسه، أو إبقاء توقيع التقرير
+            // الحالي عند التحرير بدون رسم جديد/من محرّر آخر
+            $signatureTechData = ($drawn !== '' && $currentUserId === $creatorId) ? $drawn
+                : (string)($existingFormData['signature_tech_data'] ?? '');
+            if ($drawn !== '' && !empty($_POST['signature_save_as_mine'])
+                && function_exists('signatureSaveBinary')) {
+                $binary = base64_decode(substr(strstr($drawn, ','), 1), true);
+                if ($binary !== false) {
+                    signatureSaveBinary($currentUserId, $binary, 'drawn');
+                }
+            }
+        } elseif ($signatureMode === 'saved') {
+            // التوقيع المحفوظ لصاحب التقرير نفسه فقط؛ محرّر آخر لا يوقّع باسمه
+            if ($currentUserId === $creatorId && function_exists('signatureDataUri')) {
+                $signatureTechData = signatureDataUri($currentUserId);
+            } else {
+                $signatureTechData = (string)($existingFormData['signature_tech_data'] ?? '');
+            }
+        }
+        $signatureAdminUserId = max(0, (int)($_POST['signature_admin_user_id'] ?? 0));
+        $signatureAdminData = '';
+        if ($signatureAdminUserId > 0 && function_exists('signatureDataUri')) {
+            $signatureAdminData = signatureDataUri($signatureAdminUserId);
+        }
+
         // ---- حفظ التقرير ----
         $data = [
             'type'       => $type,
@@ -2368,6 +2410,10 @@ class ReportsController extends Controller
                 'technician_name' => trim((string)($_POST[$type === 'exams' ? 'form_technician_name_exams' : 'form_technician_name'] ?? '')),
                 'admin_name' => trim((string)($_POST[$type === 'exams' ? 'form_admin_name_exams' : 'form_admin_name'] ?? '')),
                 'device_rows' => trim((string)($_POST['form_device_rows'] ?? '')),
+                'signature_mode' => $signatureMode,
+                'signature_tech_data' => $signatureTechData,
+                'signature_admin_user_id' => $signatureAdminUserId,
+                'signature_admin_data' => $signatureAdminData,
             ],
             'created_by' => $existing
                 ? (int)($this->extractField($existing, 'created_by') ?? ($_SESSION['user_id'] ?? 0))

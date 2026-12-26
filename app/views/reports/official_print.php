@@ -524,12 +524,12 @@ $findingsList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r
     <colgroup><col class="c-name-label"><col class="c-name"><col class="c-sign-label"><col class="c-sign"><col class="c-date-label"><col class="c-date"></colgroup>
     <tr>
       <td class="form-label">اسم الفني المختص:</td><td><?= h($formVal('technician_name') !== '' ? $formVal('technician_name') : implode('، ', $teamList)) ?></td>
-      <td class="form-label">التوقيع:</td><td></td>
+      <td class="form-label">التوقيع:</td><td><?= function_exists('signatureImgHtml') ? signatureImgHtml($formVal('signature_tech_data')) : '' ?></td>
       <td class="form-label">التاريخ:</td><td></td>
     </tr>
     <tr>
       <td class="form-label">إدارة المعامل والوسائل التعليمية:</td><td><?= h($formVal('admin_name')) ?></td>
-      <td class="form-label">التوقيع:</td><td></td>
+      <td class="form-label">التوقيع:</td><td><?= function_exists('signatureImgHtml') ? signatureImgHtml($formVal('signature_admin_data')) : '' ?></td>
       <td class="form-label">التاريخ:</td><td></td>
     </tr>
   </table>
