@@ -101,6 +101,16 @@ $steps = [
     <section class="cardx official-wizard-panel" data-step-panel="1" tabindex="-1">
       <div class="cardx-body">
         <h2 class="h5 fw-bold mb-3"><?= t('tickets_wizard_step1') ?></h2>
+        <label class="form-label fw-bold"><?= t('tickets_team_category') ?></label>
+        <div class="ticket-choice-grid mb-3" id="teamChoices">
+          <?php foreach ($teamOptions as $val => $lbl): ?>
+            <label class="ticket-choice">
+              <input type="radio" name="team" value="<?= h($val) ?>" data-label="<?= h($lbl) ?>" <?= $selectedTeam === (string)$val ? 'checked' : '' ?>>
+              <span><?= h($lbl) ?></span>
+            </label>
+          <?php endforeach; ?>
+        </div>
+        <div class="help mb-3"><?= t('tickets_team_help') ?></div>
         <?php $ticketTemplates = is_array($data['ticket_templates'] ?? null) ? $data['ticket_templates'] : []; ?>
         <?php if ($ticketTemplates !== []): ?>
           <div class="ticket-template-box mb-4">
@@ -123,16 +133,6 @@ $steps = [
             <div class="small text-success mt-2" id="ticketTemplateApplied" hidden><?= t('ticket_templates_applied') ?></div>
           </div>
         <?php endif; ?>
-        <label class="form-label fw-bold"><?= t('tickets_team_category') ?></label>
-        <div class="ticket-choice-grid mb-3" id="teamChoices">
-          <?php foreach ($teamOptions as $val => $lbl): ?>
-            <label class="ticket-choice">
-              <input type="radio" name="team" value="<?= h($val) ?>" data-label="<?= h($lbl) ?>" <?= $selectedTeam === (string)$val ? 'checked' : '' ?>>
-              <span><?= h($lbl) ?></span>
-            </label>
-          <?php endforeach; ?>
-        </div>
-        <div class="help mb-3"><?= t('tickets_team_help') ?></div>
         <label class="form-label fw-bold"><?= t('tickets_priority_importance') ?></label>
         <div class="ticket-choice-grid" id="priorityChoices">
           <?php foreach ($priorityOptions as $val => $lbl): ?>
@@ -397,6 +397,27 @@ $steps = [
   var subject=document.getElementById('ticketSubject');
   if(subject.value.trim()!=='') subjectTouched=true;
   subject.addEventListener('input',function(){subjectTouched=true;});
+  function filterTemplatesByDepartment(){
+    var team=form.querySelector('input[name="team"]:checked');
+    var code=team?team.value:'';
+    var chips=Array.prototype.slice.call(form.querySelectorAll('[data-ticket-template]'));
+    var hasOwn=chips.some(function(chip){return (chip.dataset.department||'')===code && code!=='';});
+    chips.forEach(function(chip){
+      var dept=chip.dataset.department||'';
+      var show=dept===''||dept===code||!hasOwn;
+      chip.hidden=!show;
+      if(!show&&chip.classList.contains('is-active')){
+        chip.classList.remove('is-active');
+        chip.setAttribute('aria-pressed','false');
+        var applied=document.getElementById('ticketTemplateApplied');
+        if(applied) applied.hidden=true;
+      }
+    });
+  }
+  form.querySelectorAll('input[name="team"]').forEach(function(r){
+    r.addEventListener('change',filterTemplatesByDepartment);
+  });
+  filterTemplatesByDepartment();
   form.querySelectorAll('[data-ticket-template]').forEach(function(chip){
     chip.addEventListener('click',function(){
       form.querySelectorAll('[data-ticket-template]').forEach(function(other){
@@ -412,6 +433,7 @@ $steps = [
       document.getElementById('ticketDescription').value=chip.dataset.description||'';
       var applied=document.getElementById('ticketTemplateApplied');
       if(applied) applied.hidden=false;
+      filterTemplatesByDepartment();
       saveDraft(); scheduleDupCheck();
     });
   });
@@ -752,8 +774,10 @@ $steps = [
     document.getElementById('ticketDupConfirm').checked=false;
     warn.hidden=true;
     maxReached=1;
+    filterTemplatesByDepartment();
     refreshPlace(); showStep(1);
   });
+  filterTemplatesByDepartment();
   refreshPlace();
   // تعبئة مسبقة: لا تستعيد مسودة قديمة فوقها، بل احفظ حالتها الحالية مسودةً
   // حتى تبقى بعد التحديث أو تجاوز post_max. والمستعادة تُحفظ بعد إلغاء الأصل إن وجدت أماكن.

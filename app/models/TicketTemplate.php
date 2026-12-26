@@ -226,7 +226,7 @@ class TicketTemplate
             'description_en' => mb_substr(trim((string)($data['description_en'] ?? '')), 0, 2000),
             'priority' => in_array((string)($data['priority'] ?? ''), self::PRIORITIES, true)
                 ? (string)$data['priority'] : 'Medium',
-            'department' => mb_substr(trim((string)($data['department'] ?? 'IT')), 0, 60),
+            'department' => mb_substr(trim((string)($data['department'] ?? '')), 0, 60),
             'icon' => in_array((string)($data['icon'] ?? ''), self::ICONS, true)
                 ? (string)$data['icon'] : 'bi-tools',
             'sort_order' => max(-9999, min(9999, (int)($data['sort_order'] ?? 0))),
@@ -236,7 +236,7 @@ class TicketTemplate
         if ($clean['name_ar'] === '' && $clean['name_en'] === '') return null;
         if ($clean['subject_ar'] === '' && $clean['subject_en'] === '') return null;
         if ($clean['description_ar'] === '' && $clean['description_en'] === '') return null;
-        if ($clean['department'] === '') $clean['department'] = 'IT';
+        // قسم فارغ = قالب عام يظهر لكل الأقسام
         foreach ([['name_ar','name_en'],['subject_ar','subject_en'],['description_ar','description_en']] as [$ar,$en]) {
             if ($clean[$ar] === '') $clean[$ar] = $clean[$en];
             if ($clean[$en] === '') $clean[$en] = $clean[$ar];
