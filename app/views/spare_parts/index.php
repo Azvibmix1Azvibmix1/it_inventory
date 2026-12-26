@@ -355,7 +355,11 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
 ?>
 
 <div class="page-wrap">
-  <?php officialPrintHeader(t('parts_title'), 'UJ-SPR-' . date('Ymd')); ?>
+  <?php
+    $sparePrintMeta = [t('parts_records_count', ['count' => $filteredCount])];
+    foreach ($activeChips as $chip) { $sparePrintMeta[] = (string)$chip['label']; }
+    officialPrintHeader(t('parts_title'), 'UJ-SPR-' . date('Ymd'), $sparePrintMeta);
+  ?>
   <div class="page-head no-print">
     <div>
       <h1 class="page-title">
@@ -603,8 +607,74 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
     </div>
   </div>
 
+  <!-- جدول طباعة مخصص: بدون أسهم فرز أو شارات واجهة -->
+  <style>
+    .spare-print-only{display:none}
+    @media print{
+      .spare-print-only{display:block}
+      .spare-print-table{width:100%;border-collapse:collapse;font-size:10.5pt;table-layout:fixed}
+      .spare-print-table th,.spare-print-table td{border:1px solid #000;padding:5px 7px;vertical-align:middle;word-wrap:break-word}
+      .spare-print-table th{background:#dcebf7;text-align:center}
+      .spare-print-table .c-num{text-align:center;font-weight:700}
+      .spare-print-table .c-ltr{direction:ltr;text-align:left;unicode-bidi:isolate}
+      .spare-print-table .c-name{font-weight:700}
+      .spare-print-table .c-specs{font-weight:400;font-size:9pt;color:#333}
+      .spare-print-table .c-loc{font-size:9.5pt;line-height:1.5}
+      .spare-print-table .c-status{text-align:center;white-space:nowrap}
+      .spare-print-table .low-mark{font-weight:700}
+    }
+  </style>
+  <div class="spare-print-only" dir="rtl">
+    <table class="spare-print-table">
+      <colgroup>
+        <col style="width:24%"><col style="width:13%"><col style="width:12%">
+        <col style="width:8%"><col style="width:8%"><col style="width:19%">
+        <col style="width:9%"><col style="width:7%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th><?= t('parts_name') ?></th>
+          <th><?= t('parts_table_code') ?></th>
+          <th><?= t('parts_table_category') ?></th>
+          <th><?= t('parts_table_qty') ?></th>
+          <th><?= t('parts_min_level') ?></th>
+          <th><?= t('parts_table_location') ?></th>
+          <th><?= t('parts_status') ?></th>
+          <th><?= t('parts_table_updated') ?></th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php if (!empty($parts)): ?>
+          <?php foreach ($parts as $part): ?>
+            <?php $m = sparePartMeta($part); ?>
+            <tr>
+              <td class="c-name">
+                <span dir="auto"><?= h($part->name ?? '—') ?></span>
+                <?php if ($m['specsSummary'] !== ''): ?>
+                  <div class="c-specs" dir="auto"><?= h($m['specsSummary']) ?></div>
+                <?php endif; ?>
+              </td>
+              <td class="c-ltr"><?= h(($part->part_number ?? '') !== '' ? $part->part_number : '—') ?></td>
+              <td><?= h(spareCategoryLabel($m['catKey'])) ?></td>
+              <td class="c-num" dir="ltr"><?= $m['qty'] ?></td>
+              <td class="c-num" dir="ltr"><?= $m['min'] ?></td>
+              <td class="c-loc"><?php
+                $locParts = preg_split('/\s*(?:--|←)\s*/u', $m['locName'] !== '' ? $m['locName'] : t('parts_unspecified'));
+                echo implode('<br>', array_map(fn($x) => h($x), $locParts));
+              ?></td>
+              <td class="c-status"><?= h($m['tableStatusLbl']) ?><?php if ($m['qty'] <= $m['min']): ?> <span class="low-mark">!</span><?php endif; ?></td>
+              <td class="c-num" dir="ltr"><?= h($m['updatedTitle'] !== '' ? substr($m['updatedTitle'], 0, 10) : '—') ?></td>
+            </tr>
+          <?php endforeach; ?>
+        <?php else: ?>
+          <tr><td colspan="8" style="text-align:center"><?= t('parts_empty') ?></td></tr>
+        <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+
   <!-- قائمة القطع -->
-  <div class="cardx">
+  <div class="cardx no-print">
     <div class="card-header d-flex align-items-center justify-content-between">
       <div class="d-flex align-items-center gap-2">
         <i class="bi bi-box-seam text-primary"></i>
