@@ -50,6 +50,7 @@ $canLocations = !empty($data['can_locations']);
     </div>
   </div>
 </div>
+<script src="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('js/zxing-browser.min.js?V=1') : 'js/zxing-browser.min.js?V=1', ENT_QUOTES, 'UTF-8') ?>"></script>
 <script>
 (function(){
   const video=document.getElementById('scanVideo'), placeholder=document.getElementById('scanPlaceholder'),
@@ -74,11 +75,12 @@ $canLocations = !empty($data['can_locations']);
   const canAssign=<?= $canAssign ? 'true' : 'false' ?>, canTicket=<?= $canTicket ? 'true' : 'false' ?>,
     canLocations=<?= $canLocations ? 'true' : 'false' ?>;
   const csrf=<?= json_encode(function_exists('csrf_token') ? csrf_token() : '') ?>;
-  let stream=null, detector=null, raf=0, busy=false, lastCode='', lastAt=0, torchOn=false, starting=false;
+  let stream=null, detector=null, raf=0, busy=false, lastCode='', lastAt=0, torchOn=false, starting=false, zxingControls=null;
   const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
   function setFeedback(text, cls){ feedback.className='alert mt-3 mb-0 '+(cls||'alert-light border'); feedback.textContent=text; }
   function stopCamera(){
     cancelAnimationFrame(raf); raf=0;
+    if(zxingControls){ try{ zxingControls.stop(); }catch(e){} zxingControls=null; }
     if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
     video.hidden=true; line.hidden=true; placeholder.hidden=false; torchBtn.hidden=true; torchOn=false;
     toggle.innerHTML='<i class="bi bi-play-fill ms-1"></i>'+esc(labels.start);
@@ -87,10 +89,7 @@ $canLocations = !empty($data['can_locations']);
     if(!stream || !detector) return;
     try{
       const codes=await detector.detect(video);
-      if(codes && codes.length && codes[0].rawValue){
-        const code=String(codes[0].rawValue).trim(), now=Date.now();
-        if(code && (code!==lastCode || now-lastAt>3000)){ lastCode=code; lastAt=now; stopCamera(); lookup(code); return; }
-      }
+      if(codes && codes.length && codes[0].rawValue){ onScanned(codes[0].rawValue); if(!stream) return; }
     }catch(e){}
     raf=requestAnimationFrame(detectLoop);
   }
@@ -99,17 +98,28 @@ $canLocations = !empty($data['can_locations']);
     starting=true;
     try{ await startCameraInner(); }finally{ starting=false; }
   }
+  function onScanned(raw){
+    const code=String(raw||'').trim(), now=Date.now();
+    if(code && (code!==lastCode || now-lastAt>3000)){ lastCode=code; lastAt=now; stopCamera(); lookup(code); }
+  }
   async function startCameraInner(){
-    if(!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      setFeedback(labels.unsupported,'alert-warning'); input.focus(); return;
+    }
+    const hasNative=('BarcodeDetector' in window);
+    const hasFallback=!!(window.ZXingBrowser && ZXingBrowser.BrowserMultiFormatReader);
+    if(!hasNative && !hasFallback){
       setFeedback(labels.unsupported,'alert-warning'); input.focus(); return;
     }
     try{
-      let formats=['qr_code','code_128','code_39','ean_13','ean_8','upc_a','upc_e','itf','codabar','data_matrix','pdf417'];
-      if(BarcodeDetector.getSupportedFormats){
-        const supported=await BarcodeDetector.getSupportedFormats();
-        formats=formats.filter(f=>supported.includes(f));
+      if(hasNative){
+        let formats=['qr_code','code_128','code_39','ean_13','ean_8','upc_a','upc_e','itf','codabar','data_matrix','pdf417'];
+        if(BarcodeDetector.getSupportedFormats){
+          const supported=await BarcodeDetector.getSupportedFormats();
+          formats=formats.filter(f=>supported.includes(f));
+        }
+        detector=new BarcodeDetector(formats.length?{formats}:undefined);
       }
-      detector=new BarcodeDetector(formats.length?{formats}:undefined);
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
       video.srcObject=stream; await video.play();
       video.hidden=false; placeholder.hidden=true; line.hidden=false;
@@ -117,7 +127,17 @@ $canLocations = !empty($data['can_locations']);
       const track=stream.getVideoTracks()[0];
       const caps=track && track.getCapabilities ? track.getCapabilities() : {};
       torchBtn.hidden=!caps.torch;
-      detectLoop();
+      if(hasNative){
+        detectLoop();
+      }else{
+        // Safari/iOS has no BarcodeDetector: decode locally with ZXing.
+        // Frames stay on the device; nothing is sent anywhere.
+        const reader=new ZXingBrowser.BrowserMultiFormatReader();
+        zxingControls=await reader.decodeFromStream(stream, video, (result)=>{
+          if(result) onScanned(result.getText ? result.getText() : result.text);
+        });
+        if(!stream){ try{ zxingControls.stop(); }catch(e){} zxingControls=null; }
+      }
     }catch(e){ stopCamera(); setFeedback(labels.denied,'alert-danger'); input.focus(); }
   }
   toggle.addEventListener('click',()=>stream?stopCamera():startCamera());
