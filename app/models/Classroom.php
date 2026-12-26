@@ -336,6 +336,10 @@ class Classroom
             && function_exists('t')) {
             return t('classrooms_item_teacher_computer');
         }
+        if (in_array(trim($type), ['حاسوب', 'الحاسوب', 'حاسوب محمول', 'كمبيوتر', 'الكمبيوتر'], true)
+            && function_exists('t')) {
+            return trim($type) === 'حاسوب محمول' ? t('assets_type_laptop') : t('classrooms_item_computer');
+        }
         return $type;
     }
 

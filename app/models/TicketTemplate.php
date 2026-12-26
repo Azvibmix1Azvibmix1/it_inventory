@@ -66,6 +66,18 @@ class TicketTemplate
                     try { $this->insert($row); } catch (Throwable $e) { /* تزامن بذر */ }
                 }
             }
+            // إعادة تسمية «الحاسوب» إلى «الحاسب» بالقالب الافتراضي المزروع
+            // سابقاً: التحديث على النص الافتراضي القديم حرفياً بس، فأي قالب
+            // عدّله الأدمن بنفسه ما يُمس.
+            try {
+                $this->db->query("UPDATE ticket_templates SET
+                    name_ar = IF(name_ar = 'الحاسوب لا يعمل', 'الحاسب لا يعمل', name_ar),
+                    subject_ar = IF(subject_ar = 'الحاسوب لا يعمل', 'الحاسب لا يعمل', subject_ar),
+                    description_ar = IF(description_ar = 'الحاسوب لا يعمل عند التشغيل. يُرجى التحقق من مصدر الطاقة والجهاز.',
+                        'الحاسب لا يعمل عند التشغيل. يُرجى التحقق من مصدر الطاقة والجهاز.', description_ar)
+                    WHERE code = 'computer_wont_start'");
+                $this->db->execute();
+            } catch (Throwable $e) { /* التسمية ما توقف القوالب */ }
             $this->ready = true;
             self::$readyStatic = true;
             return true;
@@ -89,9 +101,9 @@ class TicketTemplate
              'description_ar'=>'لا يوجد اتصال بالإنترنت في المكان. يُرجى التحقق من نقطة الشبكة والتوصيلات.',
              'description_en'=>'There is no internet connection in this place. Please check the network point and connections.'],
             ['code'=>'computer_wont_start','icon'=>'bi-pc-display','priority'=>'High','department'=>'IT','sort_order'=>30,
-             'name_ar'=>'الحاسوب لا يعمل','name_en'=>'Computer will not start',
-             'subject_ar'=>'الحاسوب لا يعمل','subject_en'=>'Computer will not start',
-             'description_ar'=>'الحاسوب لا يعمل عند التشغيل. يُرجى التحقق من مصدر الطاقة والجهاز.',
+             'name_ar'=>'الحاسب لا يعمل','name_en'=>'Computer will not start',
+             'subject_ar'=>'الحاسب لا يعمل','subject_en'=>'Computer will not start',
+             'description_ar'=>'الحاسب لا يعمل عند التشغيل. يُرجى التحقق من مصدر الطاقة والجهاز.',
              'description_en'=>'The computer will not start. Please check the power source and the device.'],
             ['code'=>'printer','icon'=>'bi-printer','priority'=>'Medium','department'=>'IT','sort_order'=>40,
              'name_ar'=>'توجد مشكلة في الطابعة','name_en'=>'Printer problem',
