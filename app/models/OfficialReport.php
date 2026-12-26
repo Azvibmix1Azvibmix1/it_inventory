@@ -229,6 +229,32 @@ class OfficialReport
     }
 
     /**
+     * فصل المبنى عن اسم المعمل للعرض: اسم مخزن مثل «مبنى 8 - معمل 1»
+     * مع خانة مبنى فاضية يصير مبنى=«مبنى 8» ومعمل=«معمل 1»، ولو المبنى
+     * موجود أصلاً لا يتكرر داخل اسم المعمل. بدون تغيير بيانات مخزنة.
+     * @return array{0:string,1:string} [building, lab]
+     */
+    public static function splitBuildingLab(string $building, string $lab): array
+    {
+        $building = trim($building);
+        $lab = trim(preg_replace('/\s+/u', ' ', $lab) ?? $lab);
+        if ($lab === '') {
+            return [$building, $lab];
+        }
+        if (class_exists('Classroom')) {
+            return Classroom::normalizeIdentity($building, $lab);
+        }
+        if (class_exists('Location')) {
+            [$prefixBuilding, $cleanLab] = Location::parseBuildingPrefix($lab);
+            if ($prefixBuilding !== '' && ($building === ''
+                || Location::buildingNamesMatch($prefixBuilding, $building))) {
+                return [$prefixBuilding, $cleanLab];
+            }
+        }
+        return [$building, $lab];
+    }
+
+    /**
      * قسم أماكن واحد للمعاينة والطباعة: معامل وقاعات ومستودعات ومكاتب
      * مجمعة بالمقر، وكل مكان فعلي مرة واحدة حتى لو تكرر بسجلين أو نوعين.
      * @return array<string,array<int,array{label:string,meta:string,campus:string,building:string,name:string,type:string}>>
@@ -256,25 +282,30 @@ class OfficialReport
         };
 
         foreach (self::normalizeSelectedLabs($labs) as $lab) {
+            // اسم المعمل قد يحمل المبنى داخله («مبنى 8 - معمل 1»):
+            // افصلهما حتى تظهر خانة المبنى لحالها والمعمل لحاله
+            [$labBuilding, $labName] = self::splitBuildingLab('', $lab['name']);
             $add([
                 'label' => $lab['name'],
                 'meta' => $lab['devices_total'] > 0 ? $lab['devices_total'] . ' جهاز' : '',
-                'campus' => $lab['campus'], 'building' => '', 'name' => $lab['name'], 'type' => 'lab',
+                'campus' => $lab['campus'], 'building' => $labBuilding, 'name' => $labName, 'type' => 'lab',
             ]);
         }
         foreach (self::normalizeSelectedClassrooms($classrooms) as $room) {
+            [$roomBuilding, $roomName] = self::splitBuildingLab($room['building'], $room['name']);
             $add([
-                'label' => $room['building'] !== '' ? $room['building'] . ' - ' . $room['name'] : $room['name'],
+                'label' => $roomBuilding !== '' ? $roomBuilding . ' - ' . $roomName : $roomName,
                 'meta' => $room['capacity'] > 0 ? 'السعة ' . $room['capacity'] . ' طالب' : '',
-                'campus' => $room['campus'], 'building' => $room['building'], 'name' => $room['name'], 'type' => 'classroom',
+                'campus' => $room['campus'], 'building' => $roomBuilding, 'name' => $roomName, 'type' => 'classroom',
             ]);
         }
         foreach (self::normalizeSelectedWarehousesOffices($places) as $place) {
             $typeLabel = $place['place_type'] === 'office' ? 'مكتب' : 'مستودع';
+            [$placeBuilding, $placeName] = self::splitBuildingLab($place['building'], $place['name']);
             $add([
-                'label' => ($place['building'] !== '' ? $place['building'] . ' - ' : '') . $place['name'] . ' (' . $typeLabel . ')',
+                'label' => ($placeBuilding !== '' ? $placeBuilding . ' - ' : '') . $placeName . ' (' . $typeLabel . ')',
                 'meta' => '',
-                'campus' => $place['campus'], 'building' => $place['building'], 'name' => $place['name'], 'type' => $place['place_type'],
+                'campus' => $place['campus'], 'building' => $placeBuilding, 'name' => $placeName, 'type' => $place['place_type'],
             ]);
         }
 
@@ -1957,6 +1988,9 @@ class OfficialReport
         foreach (['entity','building','lab','request_no','manufacturer','model','quantity','device_status','description'] as $key) {
             $out[$key] = mb_substr(trim((string)($raw[$key] ?? '')), 0, $key === 'description' ? 2000 : 190);
         }
+        // المبنى لحاله والمعمل لحاله: «مبنى 8 - معمل 1» بخانة المعمل
+        // وخانة مبنى فاضية تنفصل عند الحفظ والقراءة والطباعة
+        [$out['building'], $out['lab']] = self::splitBuildingLab($out['building'], $out['lab']);
         $rec = trim((string)($raw['recommendation'] ?? ''));
         $out['recommendation'] = in_array($rec, ['none','repair','software','replace'], true) ? $rec : '';
         // تقرير سير الاختبارات
