@@ -71,11 +71,16 @@ if (!function_exists('officialPrintHeader')) {
             . '.oph-blue{background:#0d3d5c;color:#fff;padding:10px 14px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:9.5pt}'
             . '.oph-blue .oph-contact{direction:ltr;text-align:left}'
             . '@media screen{.official-print-head:not(.oph-always),.official-print-foot:not(.oph-always){display:none}}'
+            // هامش سفلي للصفحة يحجز مكان الشريط الأزرق الثابت حتى لا يغطي آخر الصفوف
+            . '@page{margin:12mm 10mm 26mm}'
             . '@media print{.official-print-head,.official-print-foot{display:block !important}'
             . 'table{border-collapse:collapse}table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
             . 'table th,table td{border:1px solid #000 !important}'
+            . 'thead{display:table-header-group}tfoot{display:table-footer-group}'
+            . 'tr{page-break-inside:avoid;break-inside:avoid}'
+            . '.table-responsive{overflow:visible !important}'
             . '.oph-label,.oph-section,.oph-blue{-webkit-print-color-adjust:exact;print-color-adjust:exact}'
-            . '.official-print-foot{padding-bottom:20mm}.oph-blue{position:fixed;bottom:0;left:0;right:0}.oph-sign{page-break-inside:avoid;break-inside:avoid}}'
+            . '.oph-blue{position:fixed;bottom:0;left:0;right:0}.oph-sign{page-break-inside:avoid;break-inside:avoid}}'
             . '</style>';
     }
 
