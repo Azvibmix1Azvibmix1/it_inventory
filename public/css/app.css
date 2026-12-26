@@ -6066,7 +6066,7 @@ html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-da
 
 /* منتقي أيقونات قوالب البلاغات: أيقونة واسم مفهوم بدل الاسم التقني */
 .icon-picker{display:flex;flex-wrap:wrap;gap:.4rem}
-.icon-picker-item{display:flex;align-items:center;gap:.4rem;border:1px solid var(--bs-border-color,#dee2e6);border-radius:.5rem;padding:.35rem .6rem;cursor:pointer;font-size:.85rem}
+.icon-picker-item{position:relative;display:flex;align-items:center;gap:.4rem;border:1px solid var(--bs-border-color,#dee2e6);border-radius:.5rem;padding:.35rem .6rem;cursor:pointer;font-size:.85rem}
 .icon-picker-item i{font-size:1.1rem}
 .icon-picker-item input{position:absolute;opacity:0;pointer-events:none}
 .icon-picker-item:has(input:checked){border-color:var(--bs-primary,#0d6efd);background:rgba(13,110,253,.08);font-weight:700}

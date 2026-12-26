@@ -340,14 +340,18 @@ $findingsList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r
   <?php if ($hasDevice && $reportType !== 'exams' && $reportType !== 'lab_inspection'): ?>
   <div class="form-section">بيانات الجهاز</div>
   <table class="form-table">
+    <?php if ($formVal('manufacturer') !== '' || $formVal('model') !== ''): ?>
     <tr>
       <td class="form-label">الشركة المصنعة:</td><td><?= h($formVal('manufacturer')) ?></td>
       <td class="form-label">الموديل:</td><td><?= h($formVal('model')) ?></td>
     </tr>
+    <?php endif; ?>
+    <?php if ($formVal('quantity') !== '' || $formVal('device_status') !== ''): ?>
     <tr>
       <td class="form-label">العدد:</td><td><?= h($formVal('quantity')) ?></td>
       <td class="form-label">حالة الجهاز:</td><td><?= h($formVal('device_status')) ?></td>
     </tr>
+    <?php endif; ?>
     <?php foreach ($deviceRows as $deviceRow): ?>
     <tr>
       <td class="form-label">المعمل:</td><td><?= h($deviceRow['lab'] ?? '') ?></td>
