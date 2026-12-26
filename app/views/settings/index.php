@@ -500,12 +500,16 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
           <option value="<?= htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8') ?>" <?= (string)($templateEdit->department ?? '') === (string)$value ? 'selected' : '' ?>><?= htmlspecialchars((string)$label, ENT_QUOTES, 'UTF-8') ?></option>
           <?php endforeach; ?>
         </select></div>
-      <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_icon') ?></label>
-        <select name="icon" class="form-select" dir="ltr">
-          <?php foreach ($templateIcons as $icon): ?>
-          <option value="<?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>" <?= (string)($templateEdit->icon ?? 'bi-tools') === $icon ? 'selected' : '' ?>><?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?></option>
+      <div class="col-md-6"><label class="form-label small fw-bold d-block"><?= t('ticket_templates_icon') ?></label>
+        <div class="icon-picker" role="radiogroup" aria-label="<?= t('ticket_templates_icon') ?>">
+          <?php foreach ($templateIcons as $icon): $iconKey = 'ticket_template_icon_' . str_replace('-', '_', substr($icon, 3)); ?>
+          <label class="icon-picker-item">
+            <input type="radio" name="icon" value="<?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>" <?= (string)($templateEdit->icon ?? 'bi-tools') === $icon ? 'checked' : '' ?>>
+            <i class="bi <?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i>
+            <span><?= t($iconKey) ?></span>
+          </label>
           <?php endforeach; ?>
-        </select></div>
+        </div></div>
       <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_sort') ?></label>
         <input type="number" name="sort_order" class="form-control" min="-9999" max="9999"
                value="<?= (int)($templateEdit->sort_order ?? (($ticketTemplates ? max(array_map(fn($x) => (int)($x->sort_order ?? 0), $ticketTemplates)) : 0) + 10)) ?>"></div>
