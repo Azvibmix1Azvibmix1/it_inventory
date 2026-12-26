@@ -48,6 +48,7 @@ if (strpos($labsPrintCount, 'labs_print_count') === 0) {
       th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>
+  <?= function_exists('reportFontsStyle') ? reportFontsStyle(true) : '' ?>
 </head>
 <body>
 

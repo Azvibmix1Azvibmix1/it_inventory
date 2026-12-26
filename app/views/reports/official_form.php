@@ -265,6 +265,28 @@ $prefill = (!$isEdit && !$hasOldInput && is_array($data['prefill'] ?? null)) ? $
 $hasPrefill = !empty($prefill);
 $formData = $field('form_data_list', []);
 $formData = is_array($formData) ? $formData : [];
+if ($hasOldInput) {
+    // خطأ خادم: حقول النموذج المرسلة ترجع كما كتبها المستخدم
+    $oldType = (string)($oldInput['type'] ?? '');
+    foreach (['building','lab','request_no','manufacturer','model','quantity',
+              'device_status','recommendation','description','exam_semester',
+              'exam_type','exam_start','exam_end','branch','inspection_date','findings'] as $oldFormKey) {
+        if (array_key_exists('form_' . $oldFormKey, $oldInput)) {
+            $formData[$oldFormKey] = (string)$oldInput['form_' . $oldFormKey];
+        }
+    }
+    $formData['entity'] = (string)($oldInput[$oldType === 'exams' ? 'form_entity_exams' : 'form_entity'] ?? ($formData['entity'] ?? ''));
+    $formData['technician_name'] = (string)($oldInput[$oldType === 'exams' ? 'form_technician_name_exams' : 'form_technician_name'] ?? ($formData['technician_name'] ?? ''));
+    $formData['admin_name'] = (string)($oldInput[$oldType === 'exams' ? 'form_admin_name_exams' : 'form_admin_name'] ?? ($formData['admin_name'] ?? ''));
+    if (array_key_exists('form_device_rows', $oldInput)) {
+        $formData['device_rows'] = [];
+        foreach (preg_split('/\r\n|\r|\n/', (string)$oldInput['form_device_rows']) ?: [] as $oldRowLine) {
+            $oldRowParts = array_map('trim', explode('|', $oldRowLine));
+            if (implode('', $oldRowParts) === '') continue;
+            $formData['device_rows'][] = ['lab' => $oldRowParts[0] ?? '', 'quantity' => $oldRowParts[1] ?? '', 'model' => $oldRowParts[2] ?? ''];
+        }
+    }
+}
 $savedTickets = $field('selected_tickets_list', []);
 $savedTickets = is_array($savedTickets) ? $savedTickets : [];
 if ($hasOldInput && array_key_exists('selected_ticket_ids', $oldInput)) {
@@ -1988,7 +2010,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     bodyInput.focus();
   });
 
-  function syncReportTypeSections() {
+  function syncReportTypeSections(fromChange) {
     var exams = document.getElementById('officialExamsSection');
     var inspection = document.getElementById('officialInspectionSection');
     var technical = document.getElementById('officialTechnicalSection');
@@ -1996,14 +2018,19 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (inspection) { inspection.hidden = typeSelect.value !== 'lab_inspection'; }
     if (technical) { technical.hidden = typeSelect.value === 'exams' || typeSelect.value === 'lab_inspection'; }
     var subjectInput = document.getElementById('officialSubject');
-    if (subjectInput && subjectInput.value.trim() === '') {
-      if (typeSelect.value === 'exams') { subjectInput.value = 'نموذج تقرير عن سير الاختبارات'; }
-      if (typeSelect.value === 'lab_inspection') { subjectInput.value = 'تقرير عن فحص معمل'; }
+    if (subjectInput) {
+      var autoSubjects = ['نموذج تقرير عن سير الاختبارات', 'تقرير عن فحص معمل'];
+      var currentSubject = subjectInput.value.trim();
+      if (currentSubject === '' || (fromChange && autoSubjects.indexOf(currentSubject) !== -1)) {
+        if (typeSelect.value === 'exams') { subjectInput.value = autoSubjects[0]; }
+        else if (typeSelect.value === 'lab_inspection') { subjectInput.value = autoSubjects[1]; }
+        else if (currentSubject !== '') { subjectInput.value = ''; }
+      }
     }
   }
   syncReportTypeSections();
   typeSelect.addEventListener('change', function () {
-    syncReportTypeSections();
+    syncReportTypeSections(true);
     if (bodyInput.value.trim() === '') {
       bodyInput.value = buildFromTemplate();
       saveDraft();
@@ -2692,7 +2719,13 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     if (isEditMode || !window.localStorage) { return; }
     var values = {};
     ['officialType', 'officialSubject', 'officialSemester', 'officialDateFrom', 'officialDateTo',
-     'officialOrgLine', 'officialCampusesExtra', 'officialWorkDetails', 'officialBody', 'officialTeamExtra']
+     'officialOrgLine', 'officialCampusesExtra', 'officialWorkDetails', 'officialBody', 'officialTeamExtra',
+     'officialform_entity', 'officialform_building', 'officialform_lab', 'officialform_request_no',
+     'officialform_manufacturer', 'officialform_model', 'officialform_quantity', 'officialform_device_status',
+     'officialFormDeviceRows', 'officialFormTechnicianName', 'officialFormAdminName', 'officialFormDescription',
+     'officialFormEntityExams', 'officialExamSemester', 'officialExamStart', 'officialExamEnd',
+     'officialExamTechnicianName', 'officialExamAdminName',
+     'officialFormBranch', 'officialInspectionDate', 'officialFormFindings']
       .forEach(function (id) {
         var element = document.getElementById(id);
         if (element) { values[id] = element.value; }
@@ -2707,6 +2740,8 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         places: checkedValues('.official-place-check'),
         tickets: checkedValues('.official-ticket-check'),
         teamUsers: checkedValues('.team-user-check'),
+        recommendation: checkedValues('input[name="form_recommendation"]'),
+        examType: checkedValues('input[name="form_exam_type"]'),
         savedAt: new Date().toISOString()
       }));
     } catch (error) {
@@ -2772,6 +2807,12 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     }
     restoreChecks('.official-ticket-check', draft.tickets);
     restoreChecks('.team-user-check', draft.teamUsers);
+    if (Array.isArray(draft.recommendation)) {
+      restoreChecks('input[name="form_recommendation"]', draft.recommendation);
+    }
+    if (Array.isArray(draft.examType)) {
+      restoreChecks('input[name="form_exam_type"]', draft.examType);
+    }
     manualCampusNames = new Set(
       Array.isArray(draft.manualCampuses)
         ? draft.manualCampuses.map(String)
@@ -2867,6 +2908,8 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   }
 
   restoreDraft();
+  // المسودة قد ترجع نوع التقرير بعد إظهار الأقسام: وازِن الأقسام مع النوع المستعاد
+  syncReportTypeSections();
   showStep(1, { scroll: false, focus: false });
 
 })();

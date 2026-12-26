@@ -31,6 +31,7 @@ function h($v){ return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
       th{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>
+  <?= function_exists('reportFontsStyle') ? reportFontsStyle(true) : '' ?>
 </head>
 <body>
 

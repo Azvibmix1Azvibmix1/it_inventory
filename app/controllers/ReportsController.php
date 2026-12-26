@@ -1280,6 +1280,14 @@ class ReportsController extends Controller
             'type', 'subject', 'semester', 'date_from', 'date_to', 'org_line',
             'campuses', 'campuses_extra', 'manual_campuses_json', 'selected_lab_ids', 'selected_classroom_ids', 'selected_warehouse_office_ids',
             'work_details', 'labs', 'body', 'team_users', 'team_extra',
+            'form_entity', 'form_building', 'form_lab', 'form_request_no',
+            'form_manufacturer', 'form_model', 'form_quantity', 'form_device_status',
+            'form_recommendation', 'form_description', 'form_device_rows',
+            'form_technician_name', 'form_admin_name',
+            'form_entity_exams', 'form_exam_semester', 'form_exam_type',
+            'form_exam_start', 'form_exam_end',
+            'form_technician_name_exams', 'form_admin_name_exams',
+            'form_branch', 'form_inspection_date', 'form_findings',
             'photo_captions', 'caption', 'photo_order', 'delete_photo', 'selected_ticket_ids',
         ];
         $clean = function ($value, int $depth = 0) use (&$clean) {
@@ -2338,7 +2346,9 @@ class ReportsController extends Controller
             'body'       => $body,
             'team'       => $team,
             'form_data'  => [
-                'entity' => trim((string)($_POST['form_entity_exams'] ?? '')) !== '' ? trim((string)$_POST['form_entity_exams']) : trim((string)($_POST['form_entity'] ?? '')),
+                // قسم الاختبارات هو مصدر الجهة والأسماء لنوعه فقط؛
+                // الحقول المخفية بالقسم الفني لا ترجع قيمة مسحها المستخدم
+                'entity' => trim((string)($_POST[$type === 'exams' ? 'form_entity_exams' : 'form_entity'] ?? '')),
                 'building' => trim((string)($_POST['form_building'] ?? '')),
                 'lab' => trim((string)($_POST['form_lab'] ?? '')),
                 'request_no' => trim((string)($_POST['form_request_no'] ?? '')),
@@ -2355,8 +2365,8 @@ class ReportsController extends Controller
                 'branch' => trim((string)($_POST['form_branch'] ?? '')),
                 'inspection_date' => trim((string)($_POST['form_inspection_date'] ?? '')),
                 'findings' => trim((string)($_POST['form_findings'] ?? '')),
-                'technician_name' => trim((string)($_POST['form_technician_name_exams'] ?? '')) !== '' ? trim((string)$_POST['form_technician_name_exams']) : trim((string)($_POST['form_technician_name'] ?? '')),
-                'admin_name' => trim((string)($_POST['form_admin_name_exams'] ?? '')) !== '' ? trim((string)$_POST['form_admin_name_exams']) : trim((string)($_POST['form_admin_name'] ?? '')),
+                'technician_name' => trim((string)($_POST[$type === 'exams' ? 'form_technician_name_exams' : 'form_technician_name'] ?? '')),
+                'admin_name' => trim((string)($_POST[$type === 'exams' ? 'form_admin_name_exams' : 'form_admin_name'] ?? '')),
                 'device_rows' => trim((string)($_POST['form_device_rows'] ?? '')),
             ],
             'created_by' => $existing
