@@ -200,6 +200,12 @@ if (!function_exists('renamedTicketSubject')) {
             'بلاغ فريق المعامل',
             $subject
         );
+        // عنوان مولّد من قالب/QR قبل إعادة التسمية: «الحاسوب لا يعمل»
+        $subject = (string)preg_replace(
+            '/^الحاسوب\s+لا\s+يعمل(?=\s*(?:—|–|-|:|$))/u',
+            'الحاسب لا يعمل',
+            trim($subject)
+        );
         return (string)preg_replace(
             '/\bField Support(?:\s*\(IT\))?\s+report(?=\s*(?:—|–|-|:|$))/i',
             'Labs Team report',
@@ -231,6 +237,10 @@ if (!function_exists('ticketSubjectSearchVariants')) {
     function ticketSubjectSearchVariants(string $q): array
     {
         $pairs = [
+            ['الحاسب', 'الحاسوب'],
+            ['الحاسوب', 'الحاسب'],
+            ['حاسب', 'حاسوب'],
+            ['حاسوب', 'حاسب'],
             ['فريق المعامل', 'الدعم الميداني'],
             ['الدعم الميداني', 'فريق المعامل'],
             ['Labs Team', 'Field Support'],

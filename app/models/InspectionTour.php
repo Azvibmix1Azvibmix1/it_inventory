@@ -163,6 +163,9 @@ class InspectionTour
         if (in_array(trim($itemKey), ['حاسوب المعلم', 'حاسوب معلم', 'كمبيوتر المعلم', 'كمبيوتر معلم'], true)) {
             return function_exists('t') ? t('inspections_item_teacher_computer') : 'حاسب المعلم';
         }
+        if (in_array(trim($itemKey), ['حاسوب', 'الحاسوب', 'كمبيوتر', 'الكمبيوتر'], true)) {
+            return function_exists('t') ? t('inspections_item_computer') : 'الحاسب';
+        }
         return function_exists('t') ? t('inspections_item_' . $itemKey) : $itemKey;
     }
 

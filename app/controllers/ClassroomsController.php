@@ -1580,7 +1580,7 @@ class ClassroomsController extends Controller
         $t = $this->normalizeArabicForMatch($type);
         $synonyms = [
             'teacher_computer' => ['teacher_computer', 'كمبيوتر معلم', 'كمبيوتر المعلم', 'حاسب معلم',
-                'حاسب المعلم', 'حاسوب معلم', 'حاسوب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'teacher computer',
+                'حاسب المعلم', 'حاسوب معلم', 'حاسوب المعلم', 'جهاز معلم', 'جهاز المعلم', 'كمبيوتر', 'حاسب', 'حاسوب', 'الحاسوب', 'الحاسب', 'teacher computer',
                 'teacher pc', 'computer', 'pc'],
             'board' => ['board', 'سبورة', 'السبورة', 'سبوره', 'سبورة ثابتة', 'سبورة ذكية',
                 'whiteboard', 'blackboard', 'smart board'],
@@ -1611,7 +1611,7 @@ class ClassroomsController extends Controller
             'storage_cabinets' => ['storage_cabinets', 'خزائن تخزين', 'خزائن', 'خزانة',
                 'دواليب تخزين', 'دولاب تخزين', 'دواليب', 'storage cabinets', 'cabinet'],
             'boxes' => ['boxes', 'صناديق', 'صندوق', 'كراتين', 'كرتون', 'box'],
-            'computer' => ['computer_pc', 'كمبيوتر مكتب', 'حاسب مكتب', 'desktop'],
+            'computer' => ['computer_pc', 'كمبيوتر مكتب', 'حاسب مكتب', 'حاسوب مكتب', 'desktop'],
             'printer' => ['printer', 'طابعة', 'الطابعة', 'طابعه'],
             'office_desk' => ['office_desk', 'مكتب موظف', 'طاولة مكتب', 'مكتب',
                 'office desk'],
@@ -1626,9 +1626,9 @@ class ClassroomsController extends Controller
         // بالقاعة كمبيوتر/طاولة معلم، وبالمستودع والمكتب كمبيوتر ومكتب موظف
         if ($placeType !== 'classroom') {
             $synonyms['teacher_computer'] = array_values(array_diff(
-                $synonyms['teacher_computer'], ['كمبيوتر', 'حاسب', 'computer', 'pc']));
+                $synonyms['teacher_computer'], ['كمبيوتر', 'حاسب', 'حاسوب', 'الحاسوب', 'الحاسب', 'computer', 'pc']));
             $synonyms['computer'] = array_merge(
-                $synonyms['computer'], ['كمبيوتر', 'حاسب', 'computer', 'pc']);
+                $synonyms['computer'], ['كمبيوتر', 'حاسب', 'حاسوب', 'الحاسوب', 'الحاسب', 'computer', 'pc']);
             $synonyms['teacher_desk'] = array_values(array_diff(
                 $synonyms['teacher_desk'], ['desk']));
         }
@@ -2043,6 +2043,9 @@ class ClassroomsController extends Controller
             'كمبيوتر المعلم' => 'teacher_computer', 'كمبيوتر معلم' => 'teacher_computer',
             'حاسب المعلم' => 'teacher_computer', 'حاسب معلم' => 'teacher_computer',
             'حاسوب المعلم' => 'teacher_computer', 'حاسوب معلم' => 'teacher_computer',
+            'الحاسب' => 'teacher_computer', 'حاسب' => 'teacher_computer',
+            'الحاسوب' => 'teacher_computer', 'حاسوب' => 'teacher_computer',
+            'الكمبيوتر' => 'teacher_computer', 'كمبيوتر' => 'teacher_computer',
             'الملاحظات' => 'notes', 'ملاحظات' => 'notes',
         ];
         $headerMap = [];
