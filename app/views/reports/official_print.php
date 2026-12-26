@@ -173,8 +173,13 @@ $entityVal = $formVal('entity') !== '' ? $formVal('entity') : implode('، ', (ar
 $buildingVal = $formVal('building') !== '' ? $formVal('building') : (string)($firstPlace['building'] ?? '');
 $labVal = $formVal('lab') !== '' ? $formVal('lab') : (string)($firstPlace['name'] ?? '');
 $requestVal = $formVal('request_no') !== '' ? $formVal('request_no') : $reportRef;
-$hasDevice = $formVal('manufacturer') !== '' || $formVal('model') !== '' || $formVal('quantity') !== '' || $formVal('device_status') !== '';
+$hasDevice = $formVal('manufacturer') !== '' || $formVal('model') !== '' || $formVal('quantity') !== '' || $formVal('device_status') !== '' || !empty($formData['device_rows']);
 $recommendation = $formVal('recommendation');
+$reportType = (string)$field('type');
+$deviceRows = is_array($formData['device_rows'] ?? null) ? $formData['device_rows'] : [];
+$examSemesterLabels = ['first' => 'الأول', 'second' => 'الثاني', 'summer' => 'الصيفي'];
+$examTypeLabels = ['periodic' => 'دوري', 'midterm' => 'نصفي', 'final' => 'نهائي', 'alternative' => 'بديل'];
+$findingsList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $formVal('findings')) ?: []), fn($line) => $line !== ''));
 ?>
 <!doctype html>
 <html lang="ar" dir="rtl">
@@ -182,7 +187,6 @@ $recommendation = $formVal('recommendation');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($subject !== '' ? $subject : 'تقرير رسمي') ?> — <?= h($reportRef) ?></title>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
   @page {
     size: A4;
@@ -269,6 +273,7 @@ $recommendation = $formVal('recommendation');
     .sign-table { page-break-inside: avoid; break-inside: avoid; }
   }
 </style>
+<?= function_exists('reportFontsStyle') ? reportFontsStyle(true) : '' ?>
 </head>
 <body>
 
@@ -292,6 +297,30 @@ $recommendation = $formVal('recommendation');
 
   <div class="form-title"><?= h($subject !== '' ? $subject : 'نموذج تقرير فني لأجهزة الحاسب الآلي') ?></div>
 
+  <?php if ($reportType === 'exams'): ?>
+  <table class="form-table">
+    <tr>
+      <td class="form-label">الجهة:</td><td><?= h($entityVal) ?></td>
+      <td class="form-label">الفصل الدراسي:</td><td><?= h($examSemesterLabels[$formVal('exam_semester')] ?? $semester) ?></td>
+    </tr>
+    <tr>
+      <td class="form-label">تاريخ بداية الاختبار:</td><td><?= h($formVal('exam_start')) ?></td>
+      <td class="form-label">تاريخ نهاية الاختبار:</td><td><?= h($formVal('exam_end')) ?></td>
+    </tr>
+  </table>
+  <?php elseif ($reportType === 'lab_inspection'): ?>
+  <table class="form-table">
+    <tr>
+      <td class="form-label">المعمل:</td><td><?= h($labVal) ?></td>
+      <td class="form-label">المبنى:</td><td><?= h($buildingVal) ?></td>
+      <td class="form-label">الفرع / المقر:</td><td><?= h($formVal('branch') !== '' ? $formVal('branch') : $entityVal) ?></td>
+    </tr>
+    <tr>
+      <td class="form-label">تاريخ الفحص:</td><td colspan="2"><?= h($formVal('inspection_date') !== '' ? $formVal('inspection_date') : $issueDate) ?></td>
+      <td class="form-label">رقم الطلب:</td><td colspan="2"><span dir="ltr"><?= h($requestVal) ?></span></td>
+    </tr>
+  </table>
+  <?php else: ?>
   <table class="form-table">
     <tr>
       <td class="form-label">الجهة:</td><td><?= h($entityVal) ?></td>
@@ -306,8 +335,9 @@ $recommendation = $formVal('recommendation');
     <tr><td class="form-label">البيانات:</td><td colspan="5"><?= implode(' &nbsp;|&nbsp; ', array_map('h', $metaParts)) ?></td></tr>
     <?php endif; ?>
   </table>
+  <?php endif; ?>
 
-  <?php if ($hasDevice): ?>
+  <?php if ($hasDevice && $reportType !== 'exams' && $reportType !== 'lab_inspection'): ?>
   <div class="form-section">بيانات الجهاز</div>
   <table class="form-table">
     <tr>
@@ -318,10 +348,19 @@ $recommendation = $formVal('recommendation');
       <td class="form-label">العدد:</td><td><?= h($formVal('quantity')) ?></td>
       <td class="form-label">حالة الجهاز:</td><td><?= h($formVal('device_status')) ?></td>
     </tr>
+    <?php foreach ($deviceRows as $deviceRow): ?>
+    <tr>
+      <td class="form-label">المعمل:</td><td><?= h($deviceRow['lab'] ?? '') ?></td>
+      <td class="form-label">العدد:</td><td><?= h($deviceRow['quantity'] ?? '') ?></td>
+    </tr>
+    <?php if (trim((string)($deviceRow['model'] ?? '')) !== ''): ?>
+    <tr><td class="form-label">الموديل:</td><td colspan="3"><?= h($deviceRow['model']) ?></td></tr>
+    <?php endif; ?>
+    <?php endforeach; ?>
   </table>
   <?php endif; ?>
 
-  <?php if ($recommendation !== '' || $formVal('description') !== ''): ?>
+  <?php if (($recommendation !== '' || $formVal('description') !== '') && $reportType !== 'exams' && $reportType !== 'lab_inspection'): ?>
   <div class="form-section">التوصية</div>
   <div class="rec-box">
     <div class="rec-options">
@@ -333,13 +372,45 @@ $recommendation = $formVal('recommendation');
   </div>
   <?php endif; ?>
 
+  <?php if ($reportType === 'exams'): ?>
+  <div class="form-section">الوصف</div>
+  <div class="rec-box">
+    <div class="rec-options">
+      <?php foreach ($examTypeLabels as $examTypeValue => $examTypeLabel): ?>
+      <span><span class="rec-check"><?= $formVal('exam_type') === $examTypeValue ? '✓' : '' ?></span><?= h($examTypeLabel) ?></span>
+      <?php endforeach; ?>
+    </div>
+    <div class="body">
+      <?php foreach ($paragraphs as $paragraph): ?>
+        <p><?= nl2br(h(trim($paragraph))) ?></p>
+      <?php endforeach; ?>
+      <?php if ($formVal('description') !== ''): ?><p><?= nl2br(h($formVal('description'))) ?></p><?php endif; ?>
+    </div>
+  </div>
+  <?php elseif ($reportType === 'lab_inspection'): ?>
+  <div class="greeting">السلام عليكم ورحمة الله وبركاته</div>
   <div class="body">
     <?php foreach ($paragraphs as $paragraph): ?>
       <p><?= nl2br(h(trim($paragraph))) ?></p>
     <?php endforeach; ?>
   </div>
+  <?php if (!empty($findingsList)): ?>
+  <div class="scope">
+    <div class="scope-title">نتائج الفحص:</div>
+    <ul>
+      <?php foreach ($findingsList as $finding): ?><li><?= h($finding) ?></li><?php endforeach; ?>
+    </ul>
+  </div>
+  <?php endif; ?>
+  <?php else: ?>
+  <div class="body">
+    <?php foreach ($paragraphs as $paragraph): ?>
+      <p><?= nl2br(h(trim($paragraph))) ?></p>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
 
-  <?php if (!empty($placesByCampus)): ?>
+  <?php if (!empty($placesByCampus) && $reportType !== 'exams' && $reportType !== 'lab_inspection'): ?>
     <div class="scope">
       <div class="scope-title">الأماكن المشمولة:</div>
       <?php foreach ($placesByCampus as $campusName => $campusPlaces): ?>
@@ -355,14 +426,14 @@ $recommendation = $formVal('recommendation');
     </div>
   <?php endif; ?>
 
-  <?php if ($workDetails !== ''): ?>
+  <?php if ($workDetails !== '' && $reportType !== 'exams' && $reportType !== 'lab_inspection'): ?>
     <div class="scope">
       <div class="scope-title">تفاصيل العمل:</div>
       <p><?= nl2br(h($workDetails)) ?></p>
     </div>
   <?php endif; ?>
 
-  <?php if (!empty($selectedTickets)): ?>
+  <?php if (!empty($selectedTickets) && $reportType !== 'exams' && $reportType !== 'lab_inspection'): ?>
     <div class="scope">
       <div class="scope-title"><?= $allSelectedTicketsClosed ? 'أعمال منجزة من التذاكر:' : 'البلاغات المشمولة بالتقرير:' ?></div>
       <ul>
@@ -435,15 +506,25 @@ $recommendation = $formVal('recommendation');
   <?php endif; ?>
 
 
+  <?php if ($reportType === 'lab_inspection' && !empty($teamList)): ?>
+  <div class="team">
+    <div class="team-title">فريق العمل:</div>
+    <ul>
+      <?php foreach ($teamList as $teamMember): ?><li>* <?= h($teamMember) ?></li><?php endforeach; ?>
+    </ul>
+    <?php if (strpos($body, 'والله ولي التوفيق') === false): ?><p>والله ولي التوفيق.</p><?php endif; ?>
+  </div>
+  <?php endif; ?>
+
   <table class="sign-table">
     <colgroup><col class="c-name-label"><col class="c-name"><col class="c-sign-label"><col class="c-sign"><col class="c-date-label"><col class="c-date"></colgroup>
     <tr>
-      <td class="form-label">اسم الفني المختص:</td><td><?= h(implode('، ', $teamList)) ?></td>
+      <td class="form-label">اسم الفني المختص:</td><td><?= h($formVal('technician_name') !== '' ? $formVal('technician_name') : implode('، ', $teamList)) ?></td>
       <td class="form-label">التوقيع:</td><td></td>
       <td class="form-label">التاريخ:</td><td></td>
     </tr>
     <tr>
-      <td class="form-label">إدارة المعامل والوسائل التعليمية:</td><td></td>
+      <td class="form-label">إدارة المعامل والوسائل التعليمية:</td><td><?= h($formVal('admin_name')) ?></td>
       <td class="form-label">التوقيع:</td><td></td>
       <td class="form-label">التاريخ:</td><td></td>
     </tr>

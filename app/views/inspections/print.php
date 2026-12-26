@@ -38,7 +38,6 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>الجولة الميدانية لمشرف الوسائل التعليمية — <?= $h($reportRef) ?></title>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
   @page {
     size: A4 landscape;
@@ -104,6 +103,7 @@ $placeCells = function (array $place, array $labels) use ($statusWord): array {
   table th,table td{border:1px solid #000 !important}
   h2,h3{background:#d9d9d9;border:1.5px solid #000;padding:4px 18px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style>
+<?= function_exists('reportFontsStyle') ? reportFontsStyle(true) : '' ?>
 </head>
 <body>
 

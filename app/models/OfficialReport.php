@@ -10,7 +10,7 @@ class OfficialReport
     private $db;
     private static bool $schemaChecked = false;
 
-    public const TYPES = ['software', 'systems', 'parts', 'tickets', 'custom'];
+    public const TYPES = ['software', 'systems', 'parts', 'tickets', 'exams', 'lab_inspection', 'custom'];
 
     public function __construct()
     {
@@ -116,6 +116,8 @@ class OfficialReport
             'systems'  => 'official_type_systems',
             'parts'    => 'official_type_parts',
             'tickets'  => 'official_type_tickets',
+            'exams'    => 'official_type_exams',
+            'lab_inspection' => 'official_type_lab_inspection',
             'custom'   => 'official_type_custom',
         ];
     }
@@ -164,6 +166,17 @@ class OfficialReport
                 'وتوضح قائمة البلاغات حالة كل بلاغ والمكان المرتبط به والمسؤول عنه، بما يتيح متابعة ما تم إنجازه وما لا يزال قيد المعالجة.',
                 'ومرفق لكم الصور التوثيقية المرتبطة بهذا التقرير.',
                 $closing,
+            ],
+            'exams' => [
+                'نفيد سعادتكم بأنه تمت متابعة سير الاختبارات في المكان المشمول بهذا التقرير، وذلك ' . $period . '.',
+                'وقد تم التعامل مع الملاحظات التقنية التي ظهرت أثناء الاختبار ومعالجتها بما يضمن استمرار الاختبار دون انقطاع.',
+                'ومرفق لكم الصور الداعمة المرتبطة بهذا التقرير.',
+                $closing,
+            ],
+            'lab_inspection' => [
+                'يهديكم فريق الدعم الفني في وحدة الفصول الدراسية أطيب تحياته وتقديره،',
+                'نفيدكم بأنه بعد فحص أجهزة الحاسب الآلي في المعمل المشمول بهذا التقرير، تبين لنا ما هو موضح في نتائج الفحص أدناه.',
+                'والله ولي التوفيق.',
             ],
             'custom' => [
                 'نفيد سعادتكم بأنه تم الانتهاء من الأعمال المنفذة في الأماكن المشمولة بهذا التقرير، وذلك ' . $period . '.',
@@ -1946,6 +1959,43 @@ class OfficialReport
         }
         $rec = trim((string)($raw['recommendation'] ?? ''));
         $out['recommendation'] = in_array($rec, ['none','repair','software','replace'], true) ? $rec : '';
+        // تقرير سير الاختبارات
+        $examSemester = trim((string)($raw['exam_semester'] ?? ''));
+        $out['exam_semester'] = in_array($examSemester, ['first','second','summer'], true) ? $examSemester : '';
+        $examType = trim((string)($raw['exam_type'] ?? ''));
+        $out['exam_type'] = in_array($examType, ['periodic','midterm','final','alternative'], true) ? $examType : '';
+        $out['exam_start'] = self::normalizeDate($raw['exam_start'] ?? null) ?? '';
+        $out['exam_end'] = self::normalizeDate($raw['exam_end'] ?? null) ?? '';
+        // تقرير فحص معمل + أسماء التوقيع
+        foreach (['branch','technician_name','admin_name'] as $key) {
+            $out[$key] = mb_substr(trim((string)($raw[$key] ?? '')), 0, 190);
+        }
+        $out['inspection_date'] = self::normalizeDate($raw['inspection_date'] ?? null) ?? '';
+        $out['findings'] = mb_substr(trim((string)($raw['findings'] ?? '')), 0, 4000);
+        // صفوف معامل متعددة بالتقرير الفني: معمل | عدد | موديل (سطر لكل معمل)
+        $rows = [];
+        $rawRows = $raw['device_rows'] ?? [];
+        if (is_string($rawRows)) {
+            $rawRows = preg_split('/\r\n|\r|\n/', $rawRows) ?: [];
+        }
+        foreach ((array)$rawRows as $row) {
+            if (is_string($row)) {
+                $parts = array_map('trim', explode('|', $row));
+                $row = ['lab' => $parts[0] ?? '', 'quantity' => $parts[1] ?? '', 'model' => $parts[2] ?? ''];
+            }
+            $row = is_array($row) ? $row : [];
+            $lab = mb_substr(trim((string)($row['lab'] ?? '')), 0, 120);
+            $qty = mb_substr(trim((string)($row['quantity'] ?? '')), 0, 60);
+            $modelName = mb_substr(trim((string)($row['model'] ?? '')), 0, 190);
+            if ($lab === '' && $qty === '' && $modelName === '') {
+                continue;
+            }
+            $rows[] = ['lab' => $lab, 'quantity' => $qty, 'model' => $modelName];
+            if (count($rows) >= 20) {
+                break;
+            }
+        }
+        $out['device_rows'] = $rows;
         return $out;
     }
 

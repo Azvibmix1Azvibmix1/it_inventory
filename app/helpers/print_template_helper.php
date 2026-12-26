@@ -3,13 +3,54 @@
 // عنوان متوسط، جداول بخلايا تسمية زرقاء فاتحة وحدود سوداء،
 // عناوين أقسام رمادية، جدول توقيع، وتذييل أزرق ببيانات التواصل.
 if (!function_exists('officialPrintHeader')) {
+    /**
+     * خطوط التقارير والطباعة (طلب عبدالعزيز 2026-12-26، رتّبها حسب الأفضل):
+     * العناوين Cairo Bold، قيم الجداول والحقول DIN Next LT Arabic،
+     * نص الوصف والخطاب Traditional Arabic، التذييل DIN Next.
+     * خطوط AL-Mohanad وAL-Hotham وMCS Taybah المرسلة بترميز قديم
+     * (بدون حروف عربية يونيكود ولا GSUB) فلا تظهر في المتصفح،
+     * لذلك لم تُركّب حتى لا تطلع مربعات.
+     */
+    function reportFontsStyle(bool $always = false): string
+    {
+        static $done = false;
+        if ($done && !$always) return '';
+        $done = true;
+        $fontUrl = function (string $file): string {
+            $path = 'fonts/' . $file;
+            return function_exists('assetUrl') ? assetUrl($path) : '/' . $path;
+        };
+        $face = function (string $family, string $file, string $weight) use ($fontUrl): string {
+            return "@font-face{font-family:'{$family}';src:url('"
+                . htmlspecialchars($fontUrl($file), ENT_QUOTES, 'UTF-8')
+                . "') format('truetype');font-weight:{$weight};font-style:normal;font-display:swap}";
+        };
+        return '<style>'
+            . $face('Rafd Cairo', 'cairo-bold.ttf', '700')
+            . $face('Rafd DIN', 'din-next-arabic-light.ttf', '300 400')
+            . $face('Rafd Traditional', 'traditional-arabic.ttf', '400')
+            . ($always ? '' : '@media print{')
+            // جسم التقرير وقيم الجداول
+            . 'body{font-family:\'Rafd DIN\',Tahoma,Arial,sans-serif}'
+            . 'table td{font-family:\'Rafd DIN\',Tahoma,Arial,sans-serif}'
+            // العناوين وعناوين الحقول والجداول والأقسام
+            . 'h1,h2,h3,h4,h5,.oph-title,.oph-uni,.oph-dept-ar,.oph-section,.form-title,.form-section,.subject,.greeting,'
+            . '.oph-label,.form-label,table th,.scope-title,.team-title,.campus-name{font-family:\'Rafd Cairo\',Tahoma,Arial,sans-serif;font-weight:700}'
+            // نص الوصف والخطاب رسمي أكبر
+            . '.body p,.rec-box,.desc-line,.scope p{font-family:\'Rafd Traditional\',\'Traditional Arabic\',Tahoma,serif;font-size:13.5pt;line-height:1.9}'
+            // التذييل والنصوص الصغيرة
+            . '.oph-blue,.blue-footer,.oph-uni-en,.oph-dept-en,.dept-en,.uni-en,.meta-line,.ref-line,.caption{font-family:\'Rafd DIN\',Tahoma,Arial,sans-serif}'
+            . ($always ? '' : '}')
+            . '</style>';
+    }
+
     function officialPrintStyle(): string
     {
         static $done = false;
         if ($done) return '';
         $done = true;
-        return '<style>'
-            . '.official-print-head,.official-print-foot{font-family:Cairo,Tahoma,Arial,sans-serif;color:#000}'
+        return reportFontsStyle() . '<style>'
+            . '.official-print-head,.official-print-foot{font-family:\'Rafd DIN\',Tahoma,Arial,sans-serif;color:#000}'
             . '.official-print-head{margin-bottom:12px}'
             . '.oph-top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px}'
             . '.oph-logo{text-align:center;min-width:150px}'

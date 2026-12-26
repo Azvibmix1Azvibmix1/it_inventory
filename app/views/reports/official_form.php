@@ -936,7 +936,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   </div>
 
   <!-- نموذج التقرير الفني -->
-  <div class="cardx p-4 mb-3">
+  <div class="cardx p-4 mb-3" id="officialTechnicalSection">
     <h5 class="fw-bold mb-3"><i class="bi bi-file-earmark-text text-primary ms-1"></i> <?= t('official_form_section') ?></h5>
     <div class="row g-3">
       <?php foreach ([
@@ -962,8 +962,85 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <?php endforeach; ?>
       </div>
       <div class="col-12">
+        <label class="form-label small fw-bold" for="officialFormDeviceRows"><?= t('official_form_device_rows') ?></label>
+        <textarea name="form_device_rows" id="officialFormDeviceRows" class="form-control" rows="2" placeholder="101 | 28 | Pro Desk"><?= h(implode("\n", array_map(fn($r) => trim(($r['lab'] ?? '') . ' | ' . ($r['quantity'] ?? '') . ' | ' . ($r['model'] ?? '')), (array)($formData['device_rows'] ?? [])))) ?></textarea>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold" for="officialFormTechnicianName"><?= t('official_form_technician_name') ?></label>
+        <input type="text" name="form_technician_name" id="officialFormTechnicianName" class="form-control" value="<?= h($formData['technician_name'] ?? '') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold" for="officialFormAdminName"><?= t('official_form_admin_name') ?></label>
+        <input type="text" name="form_admin_name" id="officialFormAdminName" class="form-control" value="<?= h($formData['admin_name'] ?? '') ?>">
+      </div>
+      <div class="col-12">
         <label class="form-label small fw-bold" for="officialFormDescription"><?= t('official_form_description') ?></label>
         <textarea name="form_description" id="officialFormDescription" class="form-control" rows="3"><?= h($formData['description'] ?? '') ?></textarea>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- نموذج تقرير سير الاختبارات -->
+  <div class="cardx p-4 mb-3" id="officialExamsSection" hidden>
+    <h5 class="fw-bold mb-3"><i class="bi bi-file-earmark-text text-primary ms-1"></i> <?= t('official_exams_section') ?></h5>
+    <div class="row g-3">
+      <div class="col-md-3 col-6">
+        <label class="form-label small fw-bold" for="officialFormEntityExams"><?= t('official_form_entity') ?></label>
+        <input type="text" name="form_entity_exams" id="officialFormEntityExams" class="form-control" value="<?= h($formData['entity'] ?? '') ?>">
+      </div>
+      <div class="col-md-3 col-6">
+        <label class="form-label small fw-bold" for="officialExamSemester"><?= t('official_exams_semester') ?></label>
+        <select name="form_exam_semester" id="officialExamSemester" class="form-select">
+          <option value=""></option>
+          <?php foreach (['first','second','summer'] as $sem): ?>
+          <option value="<?= $sem ?>" <?= (($formData['exam_semester'] ?? '') === $sem) ? 'selected' : '' ?>><?= t('official_exams_semester_' . $sem) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-3 col-6">
+        <label class="form-label small fw-bold" for="officialExamStart"><?= t('official_exams_start') ?></label>
+        <input type="date" name="form_exam_start" id="officialExamStart" class="form-control" value="<?= h($formData['exam_start'] ?? '') ?>">
+      </div>
+      <div class="col-md-3 col-6">
+        <label class="form-label small fw-bold" for="officialExamEnd"><?= t('official_exams_end') ?></label>
+        <input type="date" name="form_exam_end" id="officialExamEnd" class="form-control" value="<?= h($formData['exam_end'] ?? '') ?>">
+      </div>
+      <div class="col-12">
+        <label class="form-label small fw-bold d-block"><?= t('official_exams_type') ?></label>
+        <?php foreach (['periodic','midterm','final','alternative'] as $examType): ?>
+        <label class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="form_exam_type" value="<?= $examType ?>" <?= (($formData['exam_type'] ?? '') === $examType) ? 'checked' : '' ?>>
+          <span class="form-check-label"><?= t('official_exams_type_' . $examType) ?></span>
+        </label>
+        <?php endforeach; ?>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold" for="officialExamTechnicianName"><?= t('official_form_technician_name') ?></label>
+        <input type="text" name="form_technician_name_exams" id="officialExamTechnicianName" class="form-control" value="<?= h($formData['technician_name'] ?? '') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small fw-bold" for="officialExamAdminName"><?= t('official_form_admin_name') ?></label>
+        <input type="text" name="form_admin_name_exams" id="officialExamAdminName" class="form-control" value="<?= h($formData['admin_name'] ?? '') ?>">
+      </div>
+    </div>
+  </div>
+
+  <!-- تقرير فحص معمل -->
+  <div class="cardx p-4 mb-3" id="officialInspectionSection" hidden>
+    <h5 class="fw-bold mb-3"><i class="bi bi-clipboard-check text-primary ms-1"></i> <?= t('official_inspection_section') ?></h5>
+    <div class="row g-3">
+      <div class="col-md-4 col-6">
+        <label class="form-label small fw-bold" for="officialFormBranch"><?= t('official_inspection_branch') ?></label>
+        <input type="text" name="form_branch" id="officialFormBranch" class="form-control" value="<?= h($formData['branch'] ?? '') ?>">
+      </div>
+      <div class="col-md-4 col-6">
+        <label class="form-label small fw-bold" for="officialInspectionDate"><?= t('official_inspection_date') ?></label>
+        <input type="date" name="form_inspection_date" id="officialInspectionDate" class="form-control" value="<?= h($formData['inspection_date'] ?? '') ?>">
+      </div>
+      <div class="col-12">
+        <label class="form-label small fw-bold" for="officialFormFindings"><?= t('official_inspection_findings') ?></label>
+        <textarea name="form_findings" id="officialFormFindings" class="form-control" rows="4"><?= h($formData['findings'] ?? '') ?></textarea>
       </div>
     </div>
   </div>
@@ -1911,7 +1988,22 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     bodyInput.focus();
   });
 
+  function syncReportTypeSections() {
+    var exams = document.getElementById('officialExamsSection');
+    var inspection = document.getElementById('officialInspectionSection');
+    var technical = document.getElementById('officialTechnicalSection');
+    if (exams) { exams.hidden = typeSelect.value !== 'exams'; }
+    if (inspection) { inspection.hidden = typeSelect.value !== 'lab_inspection'; }
+    if (technical) { technical.hidden = typeSelect.value === 'exams' || typeSelect.value === 'lab_inspection'; }
+    var subjectInput = document.getElementById('officialSubject');
+    if (subjectInput && subjectInput.value.trim() === '') {
+      if (typeSelect.value === 'exams') { subjectInput.value = 'نموذج تقرير عن سير الاختبارات'; }
+      if (typeSelect.value === 'lab_inspection') { subjectInput.value = 'تقرير عن فحص معمل'; }
+    }
+  }
+  syncReportTypeSections();
   typeSelect.addEventListener('change', function () {
+    syncReportTypeSections();
     if (bodyInput.value.trim() === '') {
       bodyInput.value = buildFromTemplate();
       saveDraft();
