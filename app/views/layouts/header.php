@@ -314,7 +314,7 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
   <!-- ملف التصميم الموحّد -->
-  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=96') : 'css/app.css?V=96', ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('css/app.css?V=97') : 'css/app.css?V=97', ENT_QUOTES, 'UTF-8') ?>">
 
   <style>
     /* ضبط كبسولة الترحيب والصورة الشخصية في الشريط العلوي */

@@ -443,7 +443,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
             <span class="fw-bold"><?= htmlspecialchars((string)$template->name, ENT_QUOTES, 'UTF-8') ?></span>
             <div class="text-muted"><?= htmlspecialchars((string)$template->subject, ENT_QUOTES, 'UTF-8') ?></div></td>
           <td><?= htmlspecialchars($templatePriorities[(string)$template->priority] ?? (string)$template->priority, ENT_QUOTES, 'UTF-8') ?></td>
-          <td><?= htmlspecialchars(function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$template->department) : (string)$template->department, ENT_QUOTES, 'UTF-8') ?></td>
+          <td><?= htmlspecialchars((string)$template->department === '' ? t('ticket_templates_department_general') : (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$template->department) : (string)$template->department), ENT_QUOTES, 'UTF-8') ?></td>
           <td><span class="badge <?= !empty($template->is_enabled) ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' ?>">
             <?= t(!empty($template->is_enabled) ? 'ticket_templates_enabled' : 'ticket_templates_disabled') ?></span></td>
           <?php if ($canManageTemplates): ?>
@@ -496,6 +496,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         </select></div>
       <div class="col-md-3"><label class="form-label small fw-bold"><?= t('ticket_templates_department') ?></label>
         <select name="department" class="form-select">
+          <option value="" <?= (string)($templateEdit->department ?? '') === '' && $templateEdit ? 'selected' : '' ?>><?= t('ticket_templates_department_general') ?></option>
           <?php foreach ($templateDepartments as $value => $label): ?>
           <option value="<?= htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8') ?>" <?= (string)($templateEdit->department ?? '') === (string)$value ? 'selected' : '' ?>><?= htmlspecialchars((string)$label, ENT_QUOTES, 'UTF-8') ?></option>
           <?php endforeach; ?>

@@ -5962,6 +5962,7 @@ body.print-landscape {
 .ticket-template-box{border:1px solid rgba(245,158,11,.38);background:rgba(245,158,11,.07);border-radius:16px;padding:16px}
 .ticket-template-chips{display:flex;flex-wrap:wrap;gap:9px}
 .ticket-template-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:9px 14px;border:1.5px solid var(--border-strong,#CBD5E1);border-radius:999px;background:var(--surface,#fff);color:var(--text,#0A0E15);font-weight:800;line-height:1.35;text-align:start}
+.ticket-template-chip[hidden]{display:none!important}
 .ticket-template-chip:hover{border-color:#D97706}
 .ticket-template-chip:focus-visible{outline:3px solid #818CF8;outline-offset:2px}
 .ticket-template-chip.is-active{border-color:#D97706;background:#FEF3C7;color:#92400E;box-shadow:0 4px 14px rgba(217,119,6,.16)}
