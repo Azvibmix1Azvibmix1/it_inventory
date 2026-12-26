@@ -611,9 +611,9 @@ class QrReportController extends Controller
                 $team = (string)$template->department;
             }
         }
-        $subject = $postedSubject !== '' ? $postedSubject
+        $subject = renamedTicketSubject($postedSubject !== '' ? $postedSubject
             : ($template ? (string)$template->subject
-                : t('qr_ticket_subject', ['problem' => $problemLabel, 'room' => (string)$room->name]));
+                : t('qr_ticket_subject', ['problem' => $problemLabel, 'room' => (string)$room->name])));
         $ticketId = $this->ticketModel->add([
             'beneficiary_id' => (int)$beneficiary->id,
             'created_by' => $this->reporterModel->systemUserId(),

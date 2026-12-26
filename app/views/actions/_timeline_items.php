@@ -58,7 +58,7 @@ $lastDay = null;
           <?php if (!$timelineCompact && $hasDiff): ?>
             <button type="button"
                     class="btn btn-sm btn-outline-primary btn-diff-view activity-diff-btn"
-                    data-item="<?= $h($row->item_name ?? '') ?>"
+                    data-item="<?= $h(renamedDepartmentNamesInText((string)($row->item_name ?? ''))) ?>"
                     data-user="<?= $h($row->user_name ?? '') ?>"
                     data-time="<?= $h($createdAt) ?>"
                     data-before="<?= $h($row->before_data) ?>"

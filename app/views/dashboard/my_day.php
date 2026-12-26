@@ -137,7 +137,7 @@
       <div class="my-day-row">
         <div class="my-day-row-main">
           <a class="fw-bold text-decoration-none" href="<?= url('tickets/show', ['id' => (int)$ticket->id]) ?>">
-            <span dir="ltr">#<?= (int)$ticket->id ?></span> · <?= $h($ticket->subject ?? '') ?>
+            <span dir="ltr">#<?= (int)$ticket->id ?></span> · <?= $h(renamedTicketSubject((string)($ticket->subject ?? ''))) ?>
           </a>
           <div class="small td-muted">
             <?= t('my_day_priority', ['priority' => (string)($ticket->priority ?? '-')]) ?>
@@ -185,7 +185,7 @@
           <div class="my-day-row">
             <div class="my-day-row-main">
               <a class="fw-bold text-decoration-none" href="<?= url('tickets/show', ['id' => (int)$ticket->id]) ?>">
-                <span dir="ltr">#<?= (int)$ticket->id ?></span> · <?= $h($ticket->subject ?? '') ?>
+                <span dir="ltr">#<?= (int)$ticket->id ?></span> · <?= $h(renamedTicketSubject((string)($ticket->subject ?? ''))) ?>
               </a>
               <div class="small td-muted">
                 <?= t('my_day_priority', ['priority' => (string)($ticket->priority ?? '-')]) ?>

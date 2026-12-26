@@ -151,7 +151,7 @@ $escUrl    = url('tickets/escalate');
 $uploadUrl = url('tickets/upload');
 $commentUrl = url('tickets/comment');
 
-$subject   = (string)($ticket->subject ?? '—');
+$subject   = renamedTicketSubject((string)($ticket->subject ?? '—'));
 $desc      = (string)($ticket->description ?? '—');
 $contact   = (string)($ticket->contact_info ?? '—');
 $team      = (string)($ticket->team ?? '');
@@ -691,7 +691,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                 ?>
                 <a class="ticket-related-item" href="<?= h(url('tickets/show', ['id' => (int)$related['id']])) ?>">
                   <span class="ticket-related-main">
-                    <span class="ticket-related-subject"><?= h($related['subject'] ?? '—') ?></span>
+                    <span class="ticket-related-subject"><?= h(renamedTicketSubject((string)($related['subject'] ?? '—'))) ?></span>
                     <span class="ticket-related-meta">
                       <span dir="ltr"><i class="bi bi-hash"></i><?= h($related['ticket_no'] ?? '') ?></span>
                       <span dir="ltr"><i class="bi bi-clock-history"></i> <?= h(fmt_dt($related['created_at'] ?? null)) ?></span>

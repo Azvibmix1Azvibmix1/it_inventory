@@ -441,7 +441,7 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
         <tr>
           <td><i class="bi <?= htmlspecialchars((string)$template->icon, ENT_QUOTES, 'UTF-8') ?> ms-1"></i>
             <span class="fw-bold"><?= htmlspecialchars((string)$template->name, ENT_QUOTES, 'UTF-8') ?></span>
-            <div class="text-muted"><?= htmlspecialchars((string)$template->subject, ENT_QUOTES, 'UTF-8') ?></div></td>
+            <div class="text-muted"><?= htmlspecialchars(renamedTicketSubject((string)$template->subject), ENT_QUOTES, 'UTF-8') ?></div></td>
           <td><?= htmlspecialchars($templatePriorities[(string)$template->priority] ?? (string)$template->priority, ENT_QUOTES, 'UTF-8') ?></td>
           <td><?= htmlspecialchars((string)$template->department === '' ? t('ticket_templates_department_general') : (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$template->department) : (string)$template->department), ENT_QUOTES, 'UTF-8') ?></td>
           <td><span class="badge <?= !empty($template->is_enabled) ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-secondary-subtle text-secondary border' ?>">

@@ -488,7 +488,7 @@ $findingsList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r
                 $ticketAssignee,
             ], fn($part) => $part !== '');
           ?>
-          <li><?= h($snapshotTicket['subject'] ?? '') ?><?php if (!empty($ticketMeta)): ?> (<?= h(implode(' — ', $ticketMeta)) ?>)<?php endif; ?></li>
+          <li><?= h(renamedTicketSubject((string)($snapshotTicket['subject'] ?? ''))) ?><?php if (!empty($ticketMeta)): ?> (<?= h(implode(' — ', $ticketMeta)) ?>)<?php endif; ?></li>
         <?php endforeach; ?>
       </ul>
     </div>

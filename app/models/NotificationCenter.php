@@ -415,7 +415,7 @@ class NotificationCenter
                     'level'    => $exceeded ? 'danger' : 'warning',
                     'icon'     => 'bi-alarm-fill',
                     'title'    => ($exceeded ? 'بلاغ تجاوز الوقت المستهدف: #' : 'أوشك وقت SLA على الانتهاء: بلاغ #') . $t->id,
-                    'message'  => ($t->subj ?? '') . " — مرّت {$elapsed} ساعة (والحد الأقصى {$slaHours} ساعة)",
+                    'message'  => renamedTicketSubject((string)($t->subj ?? '')) . " — مرّت {$elapsed} ساعة (والحد الأقصى {$slaHours} ساعة)",
                     'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
@@ -462,10 +462,10 @@ class NotificationCenter
                         : 'بلاغ متأخر أُحيل إليك: #' . (int)$t->id,
                     'message'  => function_exists('t')
                         ? t('tickets_manager_escalated_alert_message', [
-                            'subject' => (string)($t->subject ?? ''),
+                            'subject' => renamedTicketSubject((string)($t->subject ?? '')),
                             'assignee' => (string)($t->assignee_name ?? ''),
                         ])
-                        : (string)($t->subject ?? ''),
+                        : renamedTicketSubject((string)($t->subject ?? '')),
                     'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
@@ -509,10 +509,10 @@ class NotificationCenter
                         : 'بلاغ عاجل بانتظار اعتماد الإغلاق: #' . (int)$t->id,
                     'message' => function_exists('t')
                         ? t('tickets_closure_alert_message', [
-                            'subject' => (string)($t->subject ?? ''),
+                            'subject' => renamedTicketSubject((string)($t->subject ?? '')),
                             'assignee' => (string)($t->assignee_name ?? ''),
                         ])
-                        : (string)($t->subject ?? ''),
+                        : renamedTicketSubject((string)($t->subject ?? '')),
                     'url' => url('tickets/show', ['id' => '']) . (int)$t->id,
                 ];
             }
@@ -599,7 +599,7 @@ class NotificationCenter
                     'title'    => (function_exists('t')
                         ? t('tickets_followup_alert_title', ['id' => (int)$t->id])
                         : 'يحتاج متابعة: بلاغ #' . (int)$t->id),
-                    'message'  => trim((string)($t->subject ?? '')) . ' — '
+                    'message'  => renamedTicketSubject(trim((string)($t->subject ?? ''))) . ' — '
                         . (function_exists('t')
                             ? t('tickets_followup_alert_message', ['days' => $stale])
                             : "لم يتم تحديثه منذ {$stale} يوم"),
@@ -868,7 +868,7 @@ class NotificationCenter
                     'title' => function_exists('t')
                         ? t('surveys_bell_prompt_title', ['id' => (int)$survey->ticket_id])
                         : 'يُرجى تقييم خدمة البلاغ #' . (int)$survey->ticket_id,
-                    'message' => (string)($survey->ticket_subject ?? ''),
+                    'message' => renamedTicketSubject((string)($survey->ticket_subject ?? '')),
                     'url' => url('tickets/show', ['id' => (int)$survey->ticket_id]) . '#ticket-rating',
                 ];
             }
@@ -884,9 +884,9 @@ class NotificationCenter
                             'rating' => (int)$survey->rating,
                         ])
                         : 'تقييم منخفض للبلاغ #' . (int)$survey->ticket_id,
-                    'message' => trim((string)($survey->ticket_subject ?? '')
+                    'message' => renamedTicketSubject(trim((string)($survey->ticket_subject ?? '')))
                         . (trim((string)($survey->technician_name ?? '')) !== ''
-                            ? ' — ' . (string)$survey->technician_name : '')),
+                            ? ' — ' . (string)$survey->technician_name : ''),
                     'url' => url('tickets/show', ['id' => (int)$survey->ticket_id]) . '#ticket-rating',
                 ];
             }

@@ -733,7 +733,7 @@ class OfficialReport
             return 0;
         }
         $suffix = ' (نسخة)';
-        $subject = mb_substr((string)$source->subject, 0, 255 - mb_strlen($suffix)) . $suffix;
+        $subject = mb_substr(renamedTicketSubject((string)$source->subject), 0, 255 - mb_strlen($suffix)) . $suffix;
         $newId = $this->create([
             'type'       => (string)$source->type,
             'subject'    => $subject,
@@ -910,7 +910,7 @@ class OfficialReport
             $row->selected_tickets_list,
             $combinedPlaces,
             [
-                'subject' => (string)($row->subject ?? ''),
+                'subject' => renamedTicketSubject((string)($row->subject ?? '')),
                 'type' => (string)($row->type ?? ''),
                 'has_meta' => trim((string)($row->semester ?? '')) !== ''
                     || trim((string)($row->date_from ?? '')) !== ''
@@ -1677,7 +1677,7 @@ class OfficialReport
                 'ticket_no' => trim((string)($row->ticket_no ?? '')) !== ''
                     ? trim((string)$row->ticket_no)
                     : 'TCK-' . str_pad((string)(int)$row->id, 6, '0', STR_PAD_LEFT),
-                'subject' => trim((string)($row->subject ?? '')),
+                'subject' => renamedTicketSubject(trim((string)($row->subject ?? ''))),
                 'status' => trim((string)($row->status ?? '')),
                 'priority' => trim((string)($row->priority ?? '')),
                 'department' => $department,

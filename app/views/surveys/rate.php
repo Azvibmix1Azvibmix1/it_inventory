@@ -79,7 +79,7 @@ $currentRating = $survey && $survey->rating !== null ? (int)$survey->rating : (i
 
     <h4 class="fw-bold mb-1"><?= t('surveys_rate_question') ?></h4>
     <p class="text-muted small mb-4">
-      <?= t('surveys_rate_about') ?> <strong><?= htmlspecialchars((string)($survey->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?></strong>
+      <?= t('surveys_rate_about') ?> <strong><?= htmlspecialchars(renamedTicketSubject((string)($survey->ticket_subject ?? '')), ENT_QUOTES, 'UTF-8') ?></strong>
     </p>
 
     <?php if ($saved) { ?>

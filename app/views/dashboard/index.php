@@ -145,7 +145,7 @@
                     <td class="ps-3 td-muted small" dir="ltr">#<?= (int)($ticket->id ?? 0) ?></td>
                     <td class="fw-bold">
                       <a href="<?= url('tickets/show', ['id' => (int)($ticket->id ?? 0)]) ?>" class="text-decoration-none">
-                        <?= $h($ticket->subject ?? '') ?>
+                        <?= $h(renamedTicketSubject((string)($ticket->subject ?? ''))) ?>
                       </a>
                       <?php if (!empty($ticket->dash_overdue)): ?>
                         <span class="badgex danger ms-1"><?= t('dash_badge_overdue') ?></span>

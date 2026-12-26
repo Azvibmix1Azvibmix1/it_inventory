@@ -453,7 +453,7 @@ class Report
                 'id'       => '#' . $tid,
                 'ticket_id' => $tid,
                 'ticket_no' => $ticketNo,
-                'subject'  => $r->subject ?? '-',
+                'subject'  => renamedTicketSubject((string)($r->subject ?? '-')),
                 // المكان الفعلي أولاً، وموقع البلاغ احتياطاً بس
                 'location' => $placesText !== '' ? $placesText
                     : ($locationName !== '' ? $locationName : 'غير محدد'),

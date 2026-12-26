@@ -914,7 +914,7 @@ class TicketSurvey
                 'status' => (string)($row->status ?? ''),
                 'user_name' => $name !== '' ? $name : 'المستفيد',
                 'email' => $email,
-                'subject' => (string)($row->subj ?? ('بلاغ #' . $ticketId)),
+                'subject' => renamedTicketSubject((string)($row->subj ?? ('بلاغ #' . $ticketId))),
             ];
         } catch (Throwable $e) {
             error_log('[TicketSurvey::resolve] ' . $e->getMessage());

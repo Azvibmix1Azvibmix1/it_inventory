@@ -124,7 +124,7 @@ $statusLabel = function (string $status): string {
               <tr>
                 <td dir="ltr"><?= $esc($ticket->ticket_no ?: ('TCK-' . str_pad((string)$ticket->id, 6, '0', STR_PAD_LEFT))) ?></td>
                 <td>
-                  <a href="<?= url('tickets/show', ['id' => (int)$ticket->id]) ?>"><?= $esc($ticket->subject) ?></a>
+                  <a href="<?= url('tickets/show', ['id' => (int)$ticket->id]) ?>"><?= $esc(renamedTicketSubject((string)$ticket->subject)) ?></a>
                 </td>
                 <td><?= $esc($room !== '' ? $room : '—') ?></td>
                 <td><?= $esc($statusLabel((string)($ticket->status ?? ''))) ?></td>

@@ -1792,6 +1792,14 @@ class Ticket
 
         // q: بحث عام
         if (!empty($filters['q'])) {
+            // «فريق المعامل» يلقى العناوين القديمة «الدعم الميداني» والعكس
+            $variantSql = '';
+            if (function_exists('ticketSubjectSearchVariants')) {
+                foreach (ticketSubjectSearchVariants((string)$filters['q']) as $vi => $variant) {
+                    $variantSql .= " OR t.subject LIKE :q_variant{$vi}";
+                    $binds[':q_variant' . $vi] = Database::likeContains($variant);
+                }
+            }
             $where[] = "(t.ticket_no LIKE :q
                       OR t.subject LIKE :q
                       OR t.description LIKE :q
@@ -1799,7 +1807,7 @@ class Ticket
                       OR u.name LIKE :q
                       OR t.reporter_email LIKE :q
                       OR rf.name LIKE :q
-                      OR au.name LIKE :q" . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . $this->placesSearchSql() . ")";
+                      OR au.name LIKE :q" . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . $this->placesSearchSql() . $variantSql . ")";
             $binds[':q'] = Database::likeContains((string)$filters['q']);
         }
 
@@ -2627,9 +2635,9 @@ class Ticket
                             : 'بلاغ متأخر أُحيل إليك: #' . $ticketId;
                         $body = function_exists('t')
                             ? t('tickets_manager_escalated_alert_message', [
-                                'subject' => (string)($t->subject ?? ''),
+                                'subject' => renamedTicketSubject((string)($t->subject ?? '')),
                                 'assignee' => (string)($t->assignee_name ?? ''),
-                            ]) : (string)($t->subject ?? '');
+                            ]) : renamedTicketSubject((string)($t->subject ?? ''));
                         $link = function_exists('absoluteUrl')
                             ? absoluteUrl('tickets/show', ['id' => $ticketId]) : '';
                         $html = '<p dir="rtl">' . htmlspecialchars($body, ENT_QUOTES, 'UTF-8') . '</p>'
