@@ -136,7 +136,7 @@ $bookingLine = function ($booking) use ($h, $typeLabel, $statusLabel): string {
   <?php endif; ?>
 </div>
 
-<?php officialPrintFooter(); ?>
+<?php officialPrintFooter(false, 'print_template_prepared_schedule'); ?>
 <script>
 window.addEventListener('load', function () { window.print(); });
 </script>
