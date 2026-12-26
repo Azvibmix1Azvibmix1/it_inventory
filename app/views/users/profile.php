@@ -73,6 +73,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
   }
 }
 
+// ===== التوقيع للتقارير: رفع صورة / رسم / حذف (صاحب الحساب فقط) =====
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signature_action'])) {
+  if (function_exists('verify_csrf')) {
+    verify_csrf(url('users/profile'));
+  }
+  $sigAction = (string)$_POST['signature_action'];
+  if ($sigAction === 'delete' && function_exists('signatureDelete')) {
+    $success = signatureDelete($user_id) ? t('signature_deleted') : t('signature_none_saved');
+  } elseif ($sigAction === 'drawn' && function_exists('signatureValidateDataUri')) {
+    $drawn = signatureValidateDataUri((string)($_POST['signature_drawn_data'] ?? ''));
+    $binary = $drawn !== '' ? base64_decode(substr(strstr($drawn, ','), 1), true) : false;
+    if ($binary !== false && signatureSaveBinary($user_id, $binary, 'drawn')) {
+      $success = t('signature_saved');
+    } else {
+      $errors[] = t('signature_invalid');
+    }
+  } elseif ($sigAction === 'upload' && function_exists('signatureSaveBinary')) {
+    $file = $_FILES['signature_file'] ?? null;
+    $binary = ($file && (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK
+      && is_uploaded_file((string)$file['tmp_name']))
+      ? @file_get_contents((string)$file['tmp_name']) : false;
+    if ($binary !== false && signatureSaveBinary($user_id, $binary, 'upload')) {
+      $success = t('signature_saved');
+    } else {
+      $errors[] = t('signature_invalid');
+    }
+  }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile']) && $pdo) {
   $nameInput = trim((string)($_POST['name'] ?? ($user['name'] ?? '')));
   $email     = trim((string)($_POST['email'] ?? ($user['email'] ?? '')));
@@ -454,9 +483,96 @@ if (defined('APPROOT')) {
     </div>
   </form>
 
+  <!-- بطاقة التوقيع للتقارير -->
+  <div class="cardx mt-3">
+    <div class="card-header d-flex align-items-center gap-2">
+      <i class="bi bi-pen text-primary"></i>
+      <span><?= t('signature_title') ?></span>
+    </div>
+    <div class="cardx-body">
+      <div class="help mb-3"><?= t('signature_hint') ?></div>
+      <?php $savedSignature = function_exists('signatureDataUri') ? signatureDataUri($user_id) : ''; ?>
+      <?php if ($savedSignature !== ''): ?>
+        <div class="mb-3">
+          <div class="fw-bold small mb-1"><?= t('signature_current') ?></div>
+          <div class="border rounded p-2 d-inline-block" style="background:#fff">
+            <img src="<?= h($savedSignature) ?>" alt="" style="max-height:64px;max-width:280px;object-fit:contain">
+          </div>
+          <form method="POST" class="d-inline-block ms-2">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <button type="submit" name="signature_action" value="delete" class="btn btn-outline-danger btn-soft">
+              <i class="bi bi-trash ms-1"></i> <?= t('signature_delete') ?>
+            </button>
+          </form>
+        </div>
+      <?php else: ?>
+        <div class="help mb-3"><?= t('signature_none_saved') ?></div>
+      <?php endif; ?>
+
+      <div class="row g-3">
+        <div class="col-12 col-md-5">
+          <form method="POST" enctype="multipart/form-data">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <label class="form-label fw-bold" for="signatureFile"><?= t('signature_upload') ?></label>
+            <input type="file" name="signature_file" id="signatureFile" class="form-control" accept="image/png,image/jpeg,image/webp" required>
+            <div class="help mb-2"><?= t('signature_upload_hint') ?></div>
+            <button type="submit" name="signature_action" value="upload" class="btn btn-primary btn-soft">
+              <i class="bi bi-upload ms-1"></i> <?= t('signature_upload') ?>
+            </button>
+          </form>
+        </div>
+        <div class="col-12 col-md-7">
+          <form method="POST" id="signatureDrawForm">
+            <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+            <label class="form-label fw-bold"><?= t('signature_draw') ?></label>
+            <div class="help mb-2"><?= t('signature_draw_hint') ?></div>
+            <canvas id="signatureCanvas" width="640" height="200" class="border rounded w-100"
+                    style="background:#fff;touch-action:none;max-width:640px"></canvas>
+            <input type="hidden" name="signature_drawn_data" id="signatureDrawnData">
+            <div class="mt-2 d-flex gap-2 flex-wrap">
+              <button type="button" id="signatureClear" class="btn btn-light border btn-soft"><?= t('signature_clear') ?></button>
+              <button type="submit" name="signature_action" value="drawn" class="btn btn-primary btn-soft">
+                <i class="bi bi-check2-circle ms-1"></i> <?= t('signature_save_drawn') ?>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div>
 
 <script>
+// لوحة رسم التوقيع: ماوس ولمس، خلفية شفافة
+(function () {
+  var canvas = document.getElementById('signatureCanvas');
+  if (!canvas) return;
+  var ctx = canvas.getContext('2d');
+  ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#123';
+  var drawing = false, dirty = false, last = null;
+  function pos(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+  }
+  canvas.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!drawing) return;
+    var p = pos(e);
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    last = p; dirty = true; e.preventDefault();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+    canvas.addEventListener(ev, function () { drawing = false; });
+  });
+  var clear = document.getElementById('signatureClear');
+  if (clear) clear.addEventListener('click', function () { ctx.clearRect(0, 0, canvas.width, canvas.height); dirty = false; });
+  var form = document.getElementById('signatureDrawForm');
+  if (form) form.addEventListener('submit', function () {
+    document.getElementById('signatureDrawnData').value = dirty ? canvas.toDataURL('image/png') : '';
+  });
+})();
+
 function previewFile(input) {
   const preview = document.getElementById('previewImg');
   const hint    = document.getElementById('avatarHint');

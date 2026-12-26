@@ -278,6 +278,12 @@ if ($hasOldInput) {
     $formData['entity'] = (string)($oldInput[$oldType === 'exams' ? 'form_entity_exams' : 'form_entity'] ?? ($formData['entity'] ?? ''));
     $formData['technician_name'] = (string)($oldInput[$oldType === 'exams' ? 'form_technician_name_exams' : 'form_technician_name'] ?? ($formData['technician_name'] ?? ''));
     $formData['admin_name'] = (string)($oldInput[$oldType === 'exams' ? 'form_admin_name_exams' : 'form_admin_name'] ?? ($formData['admin_name'] ?? ''));
+    if (array_key_exists('signature_mode', $oldInput)) {
+        $formData['signature_mode'] = (string)$oldInput['signature_mode'];
+    }
+    if (array_key_exists('signature_admin_user_id', $oldInput)) {
+        $formData['signature_admin_user_id'] = (int)$oldInput['signature_admin_user_id'];
+    }
     if (array_key_exists('form_device_rows', $oldInput)) {
         $formData['device_rows'] = [];
         foreach (preg_split('/\r\n|\r|\n/', (string)$oldInput['form_device_rows']) ?: [] as $oldRowLine) {
@@ -1161,6 +1167,66 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     <label class="form-label small fw-bold" for="officialTeamExtra"><?= t('official_team_extra') ?></label>
     <textarea name="team_extra" id="officialTeamExtra" class="form-control" rows="3"
               placeholder="<?= h(t('official_team_extra_placeholder')) ?>"><?= h(implode("\n", $extraTeam)) ?></textarea>
+  </div>
+
+  <!-- التوقيع على التقرير -->
+  <?php
+    $mySignature = function_exists('signatureDataUri') ? signatureDataUri((int)($_SESSION['user_id'] ?? 0)) : '';
+    $signatureMode = (string)($formData['signature_mode'] ?? ($mySignature !== '' ? 'saved' : 'none'));
+    if (!in_array($signatureMode, ['saved', 'drawn', 'none'], true)) $signatureMode = 'none';
+    $existingDrawn = (string)($formData['signature_tech_data'] ?? '');
+  ?>
+  <div class="cardx p-4 mb-3">
+    <h5 class="fw-bold mb-3"><i class="bi bi-pen text-primary ms-1"></i> <?= t('signature_section') ?></h5>
+    <div class="d-flex flex-wrap gap-3 mb-3">
+      <?php foreach (['saved' => 'signature_mode_saved', 'drawn' => 'signature_mode_drawn', 'none' => 'signature_mode_none'] as $modeValue => $modeKey): ?>
+      <label class="form-check form-check-inline">
+        <input class="form-check-input signature-mode-radio" type="radio" name="signature_mode" value="<?= $modeValue ?>"
+               <?= $signatureMode === $modeValue ? 'checked' : '' ?>>
+        <span class="form-check-label"><?= t($modeKey) ?></span>
+      </label>
+      <?php endforeach; ?>
+    </div>
+    <div id="signatureSavedBox" <?= $signatureMode === 'saved' ? '' : 'hidden' ?>>
+      <?php if ($mySignature !== ''): ?>
+        <div class="border rounded p-2 d-inline-block" style="background:#fff">
+          <img src="<?= h($mySignature) ?>" alt="" style="max-height:56px;max-width:260px;object-fit:contain">
+        </div>
+      <?php else: ?>
+        <div class="help"><?= t('signature_no_saved_hint') ?></div>
+      <?php endif; ?>
+    </div>
+    <div id="signatureDrawBox" <?= $signatureMode === 'drawn' ? '' : 'hidden' ?>>
+      <?php if ($existingDrawn !== '' && function_exists('signatureImgHtml')): ?>
+        <div class="border rounded p-2 d-inline-block mb-2" style="background:#fff"><?= signatureImgHtml($existingDrawn) ?></div>
+      <?php endif; ?>
+      <div class="help mb-2"><?= t('signature_draw_hint') ?></div>
+      <canvas id="reportSignatureCanvas" width="640" height="200" class="border rounded w-100"
+              style="background:#fff;touch-action:none;max-width:640px"></canvas>
+      <input type="hidden" name="signature_drawn_data" id="reportSignatureData">
+      <div class="mt-2 d-flex flex-wrap gap-3 align-items-center">
+        <button type="button" id="reportSignatureClear" class="btn btn-light border btn-soft"><?= t('signature_clear') ?></button>
+        <label class="form-check">
+          <input class="form-check-input" type="checkbox" name="signature_save_as_mine" value="1">
+          <span class="form-check-label"><?= t('signature_save_as_mine') ?></span>
+        </label>
+      </div>
+    </div>
+    <div class="row g-3 mt-2">
+      <div class="col-md-6">
+        <label class="form-label small fw-bold" for="officialSignatureAdminUser"><?= t('signature_admin_user') ?></label>
+        <select name="signature_admin_user_id" id="officialSignatureAdminUser" class="form-select">
+          <option value="0"></option>
+          <?php foreach ((array)$users as $u): $uArr = (array)$u; ?>
+          <option value="<?= (int)($uArr['id'] ?? 0) ?>"
+            <?= (int)($formData['signature_admin_user_id'] ?? 0) === (int)($uArr['id'] ?? 0) ? 'selected' : '' ?>>
+            <?= h($uArr['name'] ?? '') ?>
+          </option>
+          <?php endforeach; ?>
+        </select>
+        <div class="form-text"><?= t('signature_admin_hint') ?></div>
+      </div>
+    </div>
   </div>
   </div>
 
@@ -2906,6 +2972,43 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       saveDraft();
     });
   }
+
+  // التوقيع: تبديل الخيار + لوحة رسم بالماوس/اللمس
+  (function () {
+    var canvas = document.getElementById('reportSignatureCanvas');
+    var savedBox = document.getElementById('signatureSavedBox');
+    var drawBox = document.getElementById('signatureDrawBox');
+    document.querySelectorAll('.signature-mode-radio').forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        if (savedBox) savedBox.hidden = radio.value !== 'saved';
+        if (drawBox) drawBox.hidden = radio.value !== 'drawn';
+      });
+    });
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#123';
+    var drawing = false, dirty = false, last = null;
+    function pos(e) {
+      var r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+    }
+    canvas.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!drawing) return;
+      var p = pos(e);
+      ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      last = p; dirty = true; e.preventDefault();
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      canvas.addEventListener(ev, function () { drawing = false; });
+    });
+    var clear = document.getElementById('reportSignatureClear');
+    if (clear) clear.addEventListener('click', function () { ctx.clearRect(0, 0, canvas.width, canvas.height); dirty = false; });
+    if (wizardForm) wizardForm.addEventListener('submit', function () {
+      var hidden = document.getElementById('reportSignatureData');
+      if (hidden) hidden.value = dirty ? canvas.toDataURL('image/png') : '';
+    });
+  })();
 
   restoreDraft();
   // المسودة قد ترجع نوع التقرير بعد إظهار الأقسام: وازِن الأقسام مع النوع المستعاد

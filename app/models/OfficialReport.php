@@ -2030,6 +2030,24 @@ class OfficialReport
             }
         }
         $out['device_rows'] = $rows;
+        // التوقيع: لقطة صورة مع التقرير (محفوظ/مرسوم/بدون) + توقيع الإدارة
+        $sigMode = trim((string)($raw['signature_mode'] ?? ''));
+        $out['signature_mode'] = in_array($sigMode, ['saved', 'drawn', 'none'], true) ? $sigMode : '';
+        foreach (['signature_tech_data', 'signature_admin_data'] as $sigKey) {
+            $sig = trim((string)($raw[$sigKey] ?? ''));
+            $valid = '';
+            if (preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$#', $sig, $m)) {
+                $binary = base64_decode($m[2], true);
+                if ($binary !== false && strlen($binary) <= 1024 * 1024) {
+                    $info = @getimagesizefromstring($binary);
+                    if (is_array($info) && in_array((string)($info['mime'] ?? ''), ['image/png', 'image/jpeg', 'image/webp'], true)) {
+                        $valid = $sig;
+                    }
+                }
+            }
+            $out[$sigKey] = $valid;
+        }
+        $out['signature_admin_user_id'] = max(0, (int)($raw['signature_admin_user_id'] ?? 0));
         return $out;
     }
 
