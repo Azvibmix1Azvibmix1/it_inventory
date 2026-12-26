@@ -768,7 +768,7 @@ class BookingMaintenance
     private function ticketPlaceText($ticket): string
     {
         $head = trim(implode(' - ', array_filter([
-            trim((string)($ticket->subject ?? '')),
+            renamedTicketSubject(trim((string)($ticket->subject ?? ''))),
             trim((string)($ticket->title ?? '')),
             trim((string)($ticket->location_name ?? '')),
             trim((string)($ticket->place_name ?? '')),

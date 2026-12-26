@@ -567,7 +567,7 @@ $actionLabels = [
                    href="<?= h(url('tickets/show', ['id' => (int)$tk->id])) ?>">
                   <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="fw-bold small flex-grow-1">
-                      <?= h((string)($tk->subject ?? '—')) ?>
+                      <?= h(renamedTicketSubject((string)($tk->subject ?? '—'))) ?>
                       <?php if (!empty($tk->ticket_no)): ?>
                         <span class="td-muted" dir="ltr">(<?= h((string)$tk->ticket_no) ?>)</span>
                       <?php endif; ?>

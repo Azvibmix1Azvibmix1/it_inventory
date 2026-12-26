@@ -215,7 +215,7 @@ $typeBadgeClass = [
             <tr>
               <td>
                 <a href="<?= url('reports/official_print', ['id' => $reportId]) ?>" target="_blank" rel="noopener" class="fw-bold text-decoration-none">
-                  <?= h($r['subject'] ?? '') ?>
+                  <?= h(renamedTicketSubject((string)($r['subject'] ?? ''))) ?>
                 </a>
                 <?php if (!empty($r['created_at'])): ?>
                   <div class="small text-muted"><?= t('official_created_at') ?>: <?= h(substr((string)$r['created_at'], 0, 10)) ?></div>

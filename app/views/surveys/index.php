@@ -153,7 +153,7 @@ $lowCount       = (int)($data['low_count'] ?? 0);
             <tr>
               <td>
                 <a href="<?= url('tickets/show', ['id' => (int)$sv->ticket_id]) ?>" class="fw-bold text-decoration-none">
-                  #<?= (int)$sv->ticket_id ?> · <?= t('surveys_cycle', ['count' => (int)($sv->cycle_no ?? 1)]) ?> — <?= htmlspecialchars((string)($sv->ticket_subject ?? ''), ENT_QUOTES, 'UTF-8') ?>
+                  #<?= (int)$sv->ticket_id ?> · <?= t('surveys_cycle', ['count' => (int)($sv->cycle_no ?? 1)]) ?> — <?= htmlspecialchars(renamedTicketSubject((string)($sv->ticket_subject ?? '')), ENT_QUOTES, 'UTF-8') ?>
                 </a>
               </td>
               <td><?= htmlspecialchars((string)($sv->user_name ?: ($sv->recipient_email ?: t('surveys_beneficiary_fallback'))), ENT_QUOTES, 'UTF-8') ?></td>

@@ -253,6 +253,9 @@ if (!function_exists('activitySentence')) {
             $user = t('actions_system');
         }
         $item = trim((string)(activityRowField($row, 'item_name') ?? ''));
+        if (function_exists('renamedDepartmentNamesInText')) {
+            $item = renamedDepartmentNamesInText($item);
+        }
 
         $icon = activityModuleIcon($module);
         $color = activityActionColor($action);

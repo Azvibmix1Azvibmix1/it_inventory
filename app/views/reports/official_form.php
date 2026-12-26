@@ -376,7 +376,7 @@ foreach (array_merge($completedTickets, $extraSelectedTickets) as $ticketRow) {
     $ticketRows[] = [
         'id' => $ticketId,
         'ticket_no' => (string)($ticketRow['ticket_no'] ?? ''),
-        'subject' => (string)$ticketRow['subject'],
+        'subject' => renamedTicketSubject((string)$ticketRow['subject']),
         'status' => $statusRaw,
         'status_label' => $ticketStatusLabel($statusRaw, $closedAt),
         'created_at' => (string)($ticketRow['created_at'] ?? $ticketRow['date'] ?? ''),
@@ -402,7 +402,7 @@ foreach ($savedTickets as $savedTicket) {
     $ticketRows[] = [
         'id' => $ticketId,
         'ticket_no' => (string)($savedTicket['ticket_no'] ?? ''),
-        'subject' => (string)$savedTicket['subject'],
+        'subject' => renamedTicketSubject((string)$savedTicket['subject']),
         'status' => $savedStatusRaw,
         'status_label' => $ticketStatusLabel($savedStatusRaw, $savedClosedAt),
         'created_at' => (string)($savedTicket['created_at'] ?? $savedTicket['date'] ?? ''),

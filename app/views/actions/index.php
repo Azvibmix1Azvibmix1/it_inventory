@@ -223,7 +223,7 @@ $actionLabels = [
               <td class="text-nowrap text-muted" dir="ltr"><?= htmlspecialchars((string)($row->created_at ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
               <td><span class="badge <?= $mBadge[1] ?>"><?= htmlspecialchars($mBadge[0]) ?></span></td>
               <td><span class="badge <?= $aBadge[1] ?>"><?= htmlspecialchars($aBadge[0]) ?></span></td>
-              <td class="fw-bold"><?= htmlspecialchars((string)($row->item_name ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
+              <td class="fw-bold"><?= htmlspecialchars(renamedDepartmentNamesInText((string)($row->item_name ?? '-')), ENT_QUOTES, 'UTF-8') ?></td>
               <td class="text-muted"><?= htmlspecialchars((string)($row->location_name ?? '-'), ENT_QUOTES, 'UTF-8') ?></td>
               <td>
                 <?php if ($row->qty_before !== null && $row->qty_after !== null) { ?>
@@ -238,7 +238,7 @@ $actionLabels = [
                   <button type="button"
                           class="btn btn-sm btn-outline-primary btn-diff-view"
                           style="border-radius: 10px;"
-                          data-item="<?= htmlspecialchars((string)($row->item_name ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                          data-item="<?= htmlspecialchars(renamedDepartmentNamesInText((string)($row->item_name ?? '')), ENT_QUOTES, 'UTF-8') ?>"
                           data-user="<?= htmlspecialchars((string)($row->user_name ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                           data-time="<?= htmlspecialchars((string)($row->created_at ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                           data-before="<?= htmlspecialchars((string)$row->before_data, ENT_QUOTES, 'UTF-8') ?>"

@@ -120,7 +120,7 @@ $steps = [
               <?php foreach ($ticketTemplates as $template): ?>
                 <button type="button" class="ticket-template-chip"
                         data-ticket-template
-                        data-subject="<?= h($template->subject ?? '') ?>"
+                        data-subject="<?= h(renamedTicketSubject((string)($template->subject ?? ''))) ?>"
                         data-description="<?= h($template->description ?? '') ?>"
                         data-priority="<?= h($template->priority ?? 'Medium') ?>"
                         data-department="<?= h($template->department ?? '') ?>"

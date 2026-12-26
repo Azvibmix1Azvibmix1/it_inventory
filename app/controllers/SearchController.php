@@ -695,16 +695,28 @@ class SearchController extends Controller
 
             $cleanId = (int)ltrim($q, '#');
             $kw      = Database::likeContains($q);
+            // «فريق المعامل» يلقى العناوين القديمة «الدعم الميداني» والعكس
+            $variantSql = '';
+            $variantBinds = [];
+            if (function_exists('ticketSubjectSearchVariants')) {
+                foreach (ticketSubjectSearchVariants($q) as $vi => $variant) {
+                    $variantSql .= " OR t.`{$titleCol}` LIKE :q_variant{$vi}";
+                    $variantBinds[':q_variant' . $vi] = Database::likeContains($variant);
+                }
+            }
             $joinSql = $hasAssetId ? "LEFT JOIN assets a ON a.id = t.asset_id" : "";
 
             $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status
                               FROM tickets t
                               {$joinSql}
-                              WHERE (t.`{$titleCol}` LIKE :q1 OR t.id = :tid)
+                              WHERE (t.`{$titleCol}` LIKE :q1{$variantSql} OR t.id = :tid)
                                 {$scopeSql}
                               ORDER BY t.id DESC
                               LIMIT 6");
             $this->db->bind(':q1', $kw);
+            foreach ($variantBinds as $k => $v) {
+                $this->db->bind($k, $v);
+            }
             $this->db->bind(':tid', $cleanId);
             foreach ($scopeBinds as $k => $v) {
                 $this->db->bind($k, $v);
@@ -712,7 +724,7 @@ class SearchController extends Controller
 
             foreach ($this->db->resultSet() ?: [] as $t) {
                 $items[] = [
-                    'title'    => 'بلاغ #' . (int)$t->id . ': ' . ($t->subj ?? ''),
+                    'title'    => 'بلاغ #' . (int)$t->id . ': ' . renamedTicketSubject((string)($t->subj ?? '')),
                     'subtitle' => 'الحالة: ' . ($t->status ?? '-'),
                     'badge'    => '#' . (int)$t->id,
                     'url'      => url('tickets/show', ['id' => '']) . (int)$t->id,

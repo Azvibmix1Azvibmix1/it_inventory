@@ -136,7 +136,7 @@ $priorityLabels = [
             <td><?= $i++; ?></td>
             <td class="ltr"><?= h($ticketNo) ?></td>
             <td>
-              <?= h(trim((string)($ticket->subject ?? '')) !== '' ? (string)$ticket->subject : '—') ?>
+              <?= h(trim((string)($ticket->subject ?? '')) !== '' ? renamedTicketSubject((string)$ticket->subject) : '—') ?>
               <?php if ($places !== []): ?>
                 <div class="places"><?= h(implode('، ', $places)) ?></div>
               <?php endif; ?>

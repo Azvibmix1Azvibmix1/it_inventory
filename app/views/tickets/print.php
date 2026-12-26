@@ -283,7 +283,7 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
 
   <div class="section-flow">
     <h2><?= h(t('tickets_col_subject')) ?></h2>
-    <div class="subject"><?= h(trim((string)($ticket->subject ?? '')) !== '' ? (string)$ticket->subject : '—') ?></div>
+    <div class="subject"><?= h(trim((string)($ticket->subject ?? '')) !== '' ? renamedTicketSubject((string)$ticket->subject) : '—') ?></div>
     <h2><?= h(t('tickets_description_label')) ?></h2>
     <div class="description"><?= h(trim((string)($ticket->description ?? '')) !== '' ? (string)$ticket->description : '—') ?></div>
   </div>

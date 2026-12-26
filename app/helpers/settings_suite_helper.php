@@ -186,6 +186,69 @@ if (!function_exists('renamedTicketDepartmentLabel')) {
     }
 }
 
+if (!function_exists('renamedTicketSubject')) {
+    /**
+     * عنوان بلاغ مولّد قبل إعادة التسمية: «بلاغ الدعم الميداني (IT) — …»
+     * يظهر «بلاغ فريق المعامل — …» للعرض بس، والقيمة المخزنة ما تتغير.
+     * التبديل على صيغة العنوان التلقائي فقط، فعنوان كتبه المستخدم وفيه
+     * «الدعم الميداني» بسياق ثاني يبقى مثل ما هو.
+     */
+    function renamedTicketSubject(string $subject): string
+    {
+        $subject = (string)preg_replace(
+            '/بلاغ\s+(?:قسم\s+)?الدعم\s+الميداني(?:\s*\(IT\))?(?=\s*(?:—|–|-|:|$))/u',
+            'بلاغ فريق المعامل',
+            $subject
+        );
+        return (string)preg_replace(
+            '/\bField Support(?:\s*\(IT\))?\s+report(?=\s*(?:—|–|-|:|$))/i',
+            'Labs Team report',
+            $subject
+        );
+    }
+}
+
+if (!function_exists('renamedDepartmentNamesInText')) {
+    /** ملاحظات وإشعارات تاريخية فيها اسم القسم القديم: تسميته للعرض بس */
+    function renamedDepartmentNamesInText(string $text): string
+    {
+        $text = renamedTicketSubject($text);
+        return str_replace(
+            ['قسم الدعم الميداني (IT)', 'الدعم الميداني (IT)', 'قسم الدعم الميداني', 'الدعم الميداني',
+             'Field Support (IT)', 'Field Support'],
+            ['فريق المعامل', 'فريق المعامل', 'فريق المعامل', 'فريق المعامل',
+             'Labs Team', 'Labs Team'],
+            $text
+        );
+    }
+}
+
+if (!function_exists('ticketSubjectSearchVariants')) {
+    /**
+     * صيغ بحث بديلة لعنوان البلاغ: البحث بـ«فريق المعامل» يلقى العناوين
+     * القديمة المخزنة بـ«الدعم الميداني» والعكس.
+     */
+    function ticketSubjectSearchVariants(string $q): array
+    {
+        $pairs = [
+            ['فريق المعامل', 'الدعم الميداني'],
+            ['الدعم الميداني', 'فريق المعامل'],
+            ['Labs Team', 'Field Support'],
+            ['Field Support', 'Labs Team'],
+        ];
+        $variants = [];
+        foreach ($pairs as [$from, $to]) {
+            if (mb_stripos($q, $from) !== false) {
+                $variant = str_ireplace($from, $to, $q);
+                if ($variant !== $q && !in_array($variant, $variants, true)) {
+                    $variants[] = $variant;
+                }
+            }
+        }
+        return $variants;
+    }
+}
+
 if (!function_exists('ticketDepartmentLabel')) {
     /** اسم القسم بلغة الواجهة، مع تسميات الأكواد القديمة كاحتياط */
     function ticketDepartmentLabel(string $code): string
@@ -259,9 +322,10 @@ if (!function_exists('ticketDepartmentLabel')) {
 }
 
 if (!function_exists('normalizeTicketDepartmentCodesInText')) {
-    /** ملاحظات تاريخية كتبت كود القسم خاماً: تسميته للعرض بس */
+    /** ملاحظات تاريخية كتبت كود القسم خاماً أو اسمه القديم: تسميته للعرض بس */
     function normalizeTicketDepartmentCodesInText(string $text): string
     {
+        $text = renamedDepartmentNamesInText($text);
         return (string)preg_replace_callback(
             '/(القسم:\s*|لقسم\s*\(|إلى:\s*)([A-Za-z][A-Za-z0-9_-]*)/u',
             function ($m) {

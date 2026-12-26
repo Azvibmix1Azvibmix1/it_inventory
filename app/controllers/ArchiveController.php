@@ -220,7 +220,7 @@ class ArchiveController extends Controller
                     $reportsById[(int)$report->id] = $report;
                     $items[] = [
                         'source' => 'official_report', 'id' => (int)$report->id,
-                        'title' => (string)($report->subject ?? ''),
+                        'title' => renamedTicketSubject((string)($report->subject ?? '')),
                         'category' => 'document', 'entity_type' => 'general', 'entity_id' => 0,
                         'entity_name' => t('archive_source_official'),
                         'file_name' => '', 'kind' => 'doc', 'size' => 0,
@@ -274,7 +274,7 @@ class ArchiveController extends Controller
                         'title' => $name,
                         'category' => $this->fileKind($name) === 'image' ? 'photo' : 'document',
                         'entity_type' => 'general', 'entity_id' => 0,
-                        'entity_name' => (string)($att->ticket_subject ?? ''),
+                        'entity_name' => renamedTicketSubject((string)($att->ticket_subject ?? '')),
                         'file_name' => $name, 'kind' => $this->fileKind($name),
                         'size' => $this->diskSize($full),
                         'date' => (string)($att->created_at ?? ''),

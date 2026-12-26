@@ -641,7 +641,7 @@ class TicketsController extends Controller
                 'ticket_no' => trim((string)($candidate->ticket_no ?? '')) !== ''
                     ? (string)$candidate->ticket_no
                     : 'TCK-' . str_pad((string)(int)$candidate->id, 6, '0', STR_PAD_LEFT),
-                'subject' => (string)($candidate->subject ?? ''),
+                'subject' => renamedTicketSubject((string)($candidate->subject ?? '')),
                 'status' => $status,
                 'priority' => trim((string)($candidate->priority ?? '')),
                 'created_at' => (string)($candidate->created_at ?? ''),
@@ -1679,7 +1679,7 @@ class TicketsController extends Controller
                     $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode()
                 ),
                 'priority'              => trim((string)($_POST['priority'] ?? 'Medium')),
-                'subject'               => trim((string)($_POST['subject'] ?? '')),
+                'subject'               => renamedTicketSubject(trim((string)($_POST['subject'] ?? ''))),
                 'description'           => trim((string)($_POST['description'] ?? '')),
                 'contact_info'          => trim((string)($_POST['contact_info'] ?? '')),
                 'assets'                => [],
@@ -2170,7 +2170,7 @@ class TicketsController extends Controller
                         t('tickets_whatsapp_msg_assignee', [
                             'name' => (string)($ticket->assigned_to_name ?? ''),
                             'no' => $ticketNo,
-                            'subject' => (string)($ticket->subject ?? ''),
+                            'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
                             'place' => $placeLabel,
                             'priority' => $priorityLabels[$priority] ?? $priority,
                             'status' => $statusLabels[$status] ?? $status,
@@ -2201,7 +2201,7 @@ class TicketsController extends Controller
             'ticket' => [
                 'id' => $ticketId,
                 'ticket_no' => $ticketNo,
-                'subject' => (string)($ticket->subject ?? ''),
+                'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
                 'description' => (string)($ticket->description ?? ''),
                 'status_label' => $statusLabels[$status] ?? $status,
                 'priority_label' => $priorityLabels[$priority] ?? $priority,
@@ -2536,7 +2536,7 @@ class TicketsController extends Controller
                             'action_type' => 'update',
                             'item_id' => $ticketId,
                             'item_name' => 'بلاغ #' . $ticketId . ': '
-                                . (string)($ticket->subject ?? ''),
+                                . renamedTicketSubject((string)($ticket->subject ?? '')),
                             'location_id' => !empty($ticket->asset_location_id)
                                 ? (int)$ticket->asset_location_id : null,
                             'note' => 'طلب اعتماد إغلاق بلاغ عاجل من المدير المباشر',
@@ -2547,7 +2547,7 @@ class TicketsController extends Controller
                             (int)$manager->id, $ticketId,
                             t('tickets_closure_alert_title', ['id' => $ticketId]),
                             t('tickets_closure_alert_message', [
-                                'subject' => (string)($ticket->subject ?? ''),
+                                'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
                                 'assignee' => (string)($ticket->assigned_to_name ?? ''),
                             ]));
                     }
@@ -2646,7 +2646,7 @@ class TicketsController extends Controller
                 require_once APPROOT . '/models/ActionLog.php';
             }
             if (class_exists('ActionLog')) {
-                $subj = $ticket->subject ?? ($ticket->title ?? "بلاغ #{$ticketId}");
+                $subj = renamedTicketSubject((string)($ticket->subject ?? ($ticket->title ?? "بلاغ #{$ticketId}")));
                 ActionLog::recordDiff(
                     [
                         'module'      => 'tickets',
@@ -2755,7 +2755,7 @@ class TicketsController extends Controller
                     'action_type' => 'update',
                     'item_id' => $ticketId,
                     'item_name' => 'بلاغ #' . $ticketId . ': '
-                        . (string)($ticket->subject ?? ''),
+                        . renamedTicketSubject((string)($ticket->subject ?? '')),
                     'location_id' => !empty($ticket->asset_location_id)
                         ? (int)$ticket->asset_location_id : null,
                     'note' => $approve
@@ -2774,7 +2774,7 @@ class TicketsController extends Controller
                 $this->ticketModel->sendClosureApprovalEmail(
                     $recipientId, $ticketId,
                     t($approve ? 'tickets_closure_approved' : 'tickets_closure_rejected'),
-                    (string)($ticket->subject ?? '')
+                    renamedTicketSubject((string)($ticket->subject ?? ''))
                         . ($approve ? '' : "\n" . t('tickets_closure_rejected_note', [
                             'reason' => $reason,
                         ])));
@@ -2900,7 +2900,7 @@ class TicketsController extends Controller
                 'module'      => 'tickets',
                 'action_type' => 'update',
                 'item_id'     => $ticketId,
-                'item_name'   => 'بلاغ #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
+                'item_name'   => 'بلاغ #' . $ticketId . ': ' . renamedTicketSubject((string)($ticket->subject ?? '')),
                 'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
                 // نص الداخلي ما يدخل سجل الحركات أبداً
                 'note'        => $isInternal ? 'تعليق داخلي على البلاغ' : 'تحديث ظاهر للمبلّغ على البلاغ',
@@ -3026,7 +3026,7 @@ class TicketsController extends Controller
             require_once APPROOT . '/models/ActionLog.php';
         }
         if (class_exists('ActionLog')) {
-            $subj = $ticket->subject ?? "بلاغ #{$ticketId}";
+            $subj = renamedTicketSubject((string)($ticket->subject ?? "بلاغ #{$ticketId}"));
             ActionLog::record([
                 'module'      => 'tickets',
                 'action_type' => 'update',
@@ -3238,7 +3238,7 @@ class TicketsController extends Controller
                     'module'      => 'tickets',
                     'action_type' => 'update',
                     'item_id'     => $ticketId,
-                    'item_name'   => 'بلاغ #' . $ticketId . ': ' . (string)($ticket->subject ?? ''),
+                    'item_name'   => 'بلاغ #' . $ticketId . ': ' . renamedTicketSubject((string)($ticket->subject ?? '')),
                     'location_id' => !empty($ticket->asset_location_id) ? (int)$ticket->asset_location_id : null,
                     'note'        => $note,
                 ]);
@@ -3303,7 +3303,7 @@ class TicketsController extends Controller
             $out[] = [
                 'id' => (int)$r->id,
                 'ticket_no' => (string)($r->ticket_no ?? ('TCK-' . str_pad((string)(int)$r->id, 6, '0', STR_PAD_LEFT))),
-                'subject' => (string)($r->subject ?? ''),
+                'subject' => renamedTicketSubject((string)($r->subject ?? '')),
                 'status' => (string)($r->status ?? ''),
                 'team' => function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)($r->team ?? '')) : (string)($r->team ?? ''),
                 'created_at' => (string)($r->created_at ?? ''),

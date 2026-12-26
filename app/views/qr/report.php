@@ -108,7 +108,7 @@ $statusLabel = static function (string $status): string {
       <div class="alert alert-warn">
         <strong><?= htmlspecialchars(t($isPlace ? 'qr_open_tickets_title_place' : 'qr_open_tickets_title'), ENT_QUOTES, 'UTF-8') ?></strong>
         <?php foreach ($openTickets as $ot): ?>
-          <div>• <?= htmlspecialchars((string)$ot->subject, ENT_QUOTES, 'UTF-8') ?>
+          <div>• <?= htmlspecialchars(renamedTicketSubject((string)$ot->subject), ENT_QUOTES, 'UTF-8') ?>
             <span class="small">(<?= htmlspecialchars($statusLabel((string)$ot->status), ENT_QUOTES, 'UTF-8') ?>)</span>
           </div>
         <?php endforeach; ?>
@@ -184,7 +184,7 @@ $statusLabel = static function (string $status): string {
             <?php foreach ($ticketTemplates as $template): ?>
               <label>
                 <input type="radio" name="template_id" value="<?= (int)$template->id ?>"
-                       data-template-subject="<?= htmlspecialchars((string)$template->subject, ENT_QUOTES, 'UTF-8') ?>"
+                       data-template-subject="<?= htmlspecialchars(renamedTicketSubject((string)$template->subject), ENT_QUOTES, 'UTF-8') ?>"
                        data-template-description="<?= htmlspecialchars((string)$template->description, ENT_QUOTES, 'UTF-8') ?>"
                        data-problem="other">
                 <span><?= htmlspecialchars((string)$template->name, ENT_QUOTES, 'UTF-8') ?></span>
@@ -232,7 +232,7 @@ $statusLabel = static function (string $status): string {
         <?php else: ?>
           <?php foreach ($myTickets as $mt): ?>
             <div class="ticket">
-              <div><strong><?= htmlspecialchars((string)$mt->subject, ENT_QUOTES, 'UTF-8') ?></strong></div>
+              <div><strong><?= htmlspecialchars(renamedTicketSubject((string)$mt->subject), ENT_QUOTES, 'UTF-8') ?></strong></div>
               <div class="small">
                 <?= htmlspecialchars(trim((string)($mt->campus ?? '') . ' - ' . (string)($mt->building ?? '') . ' - ' . (string)($mt->classroom_name ?? ''), ' -'), ENT_QUOTES, 'UTF-8') ?>
                 · <?= htmlspecialchars($statusLabel((string)$mt->status), ENT_QUOTES, 'UTF-8') ?>

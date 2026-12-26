@@ -480,7 +480,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
             <?php
               $id = (int)($ticket->id ?? 0);
               $ticketNo = (string)($ticket->ticket_number ?? ($ticket->ticket_no ?? ('TCK-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT))));
-              $subject = (string)($ticket->subject ?? '');
+              $subject = renamedTicketSubject((string)($ticket->subject ?? ''));
               $requester = (string)($ticket->user_name ?? $ticket->requester_name ?? '—');
               $assigned = (string)($ticket->assigned_to_name ?? t('tickets_unassigned'));
               $dept = (string)($ticket->department ?? ($ticket->team ?? ''));
@@ -638,7 +638,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                   $id = (int)($ticket->id ?? 0);
 
                   $ticketNo = (string)($ticket->ticket_number ?? ($ticket->ticket_no ?? ('TCK-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT))));
-                  $subject  = (string)($ticket->subject ?? '');
+                  $subject  = renamedTicketSubject((string)($ticket->subject ?? ''));
                   $desc     = (string)($ticket->description ?? '');
 
                   $requester = (string)($ticket->user_name ?? $ticket->requester_name ?? '—');
