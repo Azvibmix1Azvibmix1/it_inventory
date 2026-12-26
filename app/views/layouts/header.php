@@ -44,7 +44,7 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   'register', 'auth/register', 'users/register',
 ], true);
 $canAssets = $canTickets = $canSpareParts = $canLicenses = $canLabs = false;
-$canClassrooms = $canPlaces = $canInspections = $canBookings = $canBuildingReadiness = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
+$canClassrooms = $canPlaces = $canInspections = $canBookings = $canArchive = $canStocktake = $canImport = $canLocations = $canReports = false;
 $canUsers = $canSettings = $canRoles = $canBeneficiaries = $canMyTeam = $canMyDay = $canScan = false;
 try {
 $canAssets     = $logged && (function_exists('can') ? can('assets.view') : true);
@@ -57,9 +57,6 @@ $canPlaces     = $logged && (function_exists('can') ? can('warehouses_offices.vi
 $isLecturerNav = $logged && function_exists('isLecturer') && isLecturer();
 $canInspections = !$isLecturerNav && ($canLabs || $canClassrooms || $canPlaces);
 $canBookings = $canLabs || $canClassrooms; // الحجز للمعامل والقاعات فقط
-$canBuildingReadiness = $logged && (function_exists('can') ? can('building_readiness.view') : false)
-  && ($canLabs || $canClassrooms)
-  && !(function_exists('departmentScopeSection') && departmentScopeSection() === 'warehouses_offices');
 $canMyDay = $logged && (function_exists('can') ? can('dashboard.my_day') : false);
 $canScan = $canAssets && (function_exists('can') ? can('assets.scan') : false);
 $canArchive = !$isLecturerNav && $logged && function_exists('featureArchiveEnabled') && featureArchiveEnabled() && function_exists('can') && (can('reports.view') || can('tickets.view') || $canLabs || $canClassrooms || $canPlaces || $canAssets || can('users.view'));
@@ -583,11 +580,6 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         </button>
       <?php endif; ?>
 
-      <?php if ($canBuildingReadiness): ?>
-        <button class="rail-btn<?= activeClass('building-readiness') ?>" title="<?= t('nav.building_readiness') ?>" onclick="location.href='<?= url('building-readiness/index') ?>'">
-          <i class="bi bi-buildings"></i>
-        </button>
-      <?php endif; ?>
 
 
       <?php if ($canAssets): ?>
@@ -771,11 +763,6 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
           </a>
         <?php endif; ?>
 
-        <?php if ($canBuildingReadiness): ?>
-          <a class="<?= activeClass('building-readiness') ?>" href="<?= url('building-readiness/index') ?>" data-label="خريطة جاهزية المباني معامل قاعات مقر مبنى building readiness map">
-            <div class="l"><i class="bi bi-buildings"></i><span><?= t('nav.building_readiness') ?></span></div>
-          </a>
-        <?php endif; ?>
 
 
         <?php if ($canAssets): ?>
