@@ -268,8 +268,10 @@ $findingsList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r
   @media print { .form-label,.form-section,.blue-footer { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
   @media print {
     .no-print { display: none !important; }
-    .sheet { max-width: none; margin: 0; padding: 0 0 20mm; }
-    .blue-footer { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; }
+    .sheet { max-width: none; margin: 0; padding: 0; }
+    /* الشريط الأزرق بنهاية المستند لا ثابتاً أسفل الصفحة، حتى لا يغطي
+       محتوى الصفحات الوسطى في التقارير متعددة الصفحات */
+    .blue-footer { position: static; margin-top: 14px; page-break-inside: avoid; break-inside: avoid; }
     .sign-table { page-break-inside: avoid; break-inside: avoid; }
   }
 </style>

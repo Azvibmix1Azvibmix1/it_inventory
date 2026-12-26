@@ -71,8 +71,12 @@ if (!function_exists('officialPrintHeader')) {
             . '.oph-blue{background:#0d3d5c;color:#fff;padding:10px 14px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:9.5pt}'
             . '.oph-blue .oph-contact{direction:ltr;text-align:left}'
             . '@media screen{.official-print-head:not(.oph-always),.official-print-foot:not(.oph-always){display:none}}'
-            // هامش سفلي للصفحة يحجز مكان الشريط الأزرق الثابت حتى لا يغطي آخر الصفوف
-            . '@page{margin:12mm 10mm 26mm}'
+            // الشريط الأزرق جزء من تدفق المستند بنهاية المحتوى، لا ثابتاً
+            // أسفل الصفحة: الثابت كان يغطي آخر الصفوف (لقطة قطع الغيار
+            // 2026-12-26) لأن صفحات القوائم العرضية لها @page مسماة
+            // بهامش 10mm في app.css تلغي حجز الهامش السفلي هنا.
+            . '@page{margin:12mm 10mm}'
+            . '@page list-landscape{size:A4 landscape;margin:12mm 10mm}'
             . '@media print{.official-print-head,.official-print-foot{display:block !important}'
             . 'table{border-collapse:collapse}table th{background:#dcebf7 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
             . 'table th,table td{border:1px solid #000 !important}'
@@ -80,7 +84,9 @@ if (!function_exists('officialPrintHeader')) {
             . 'tr{page-break-inside:avoid;break-inside:avoid}'
             . '.table-responsive{overflow:visible !important}'
             . '.oph-label,.oph-section,.oph-blue{-webkit-print-color-adjust:exact;print-color-adjust:exact}'
-            . '.oph-blue{position:fixed;bottom:0;left:0;right:0}.oph-sign{page-break-inside:avoid;break-inside:avoid}}'
+            . '.oph-blue{position:static;margin-top:14px}'
+            . '.official-print-foot{page-break-inside:avoid;break-inside:avoid}'
+            . '.oph-sign{page-break-inside:avoid;break-inside:avoid}}'
             . '</style>';
     }
 
