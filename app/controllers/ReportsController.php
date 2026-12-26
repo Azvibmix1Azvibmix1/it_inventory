@@ -2338,7 +2338,7 @@ class ReportsController extends Controller
             'body'       => $body,
             'team'       => $team,
             'form_data'  => [
-                'entity' => trim((string)($_POST['form_entity'] ?? '')),
+                'entity' => trim((string)($_POST['form_entity_exams'] ?? '')) !== '' ? trim((string)$_POST['form_entity_exams']) : trim((string)($_POST['form_entity'] ?? '')),
                 'building' => trim((string)($_POST['form_building'] ?? '')),
                 'lab' => trim((string)($_POST['form_lab'] ?? '')),
                 'request_no' => trim((string)($_POST['form_request_no'] ?? '')),
@@ -2348,6 +2348,16 @@ class ReportsController extends Controller
                 'device_status' => trim((string)($_POST['form_device_status'] ?? '')),
                 'recommendation' => trim((string)($_POST['form_recommendation'] ?? '')),
                 'description' => trim((string)($_POST['form_description'] ?? '')),
+                'exam_semester' => trim((string)($_POST['form_exam_semester'] ?? '')),
+                'exam_type' => trim((string)($_POST['form_exam_type'] ?? '')),
+                'exam_start' => trim((string)($_POST['form_exam_start'] ?? '')),
+                'exam_end' => trim((string)($_POST['form_exam_end'] ?? '')),
+                'branch' => trim((string)($_POST['form_branch'] ?? '')),
+                'inspection_date' => trim((string)($_POST['form_inspection_date'] ?? '')),
+                'findings' => trim((string)($_POST['form_findings'] ?? '')),
+                'technician_name' => trim((string)($_POST['form_technician_name_exams'] ?? '')) !== '' ? trim((string)$_POST['form_technician_name_exams']) : trim((string)($_POST['form_technician_name'] ?? '')),
+                'admin_name' => trim((string)($_POST['form_admin_name_exams'] ?? '')) !== '' ? trim((string)$_POST['form_admin_name_exams']) : trim((string)($_POST['form_admin_name'] ?? '')),
+                'device_rows' => trim((string)($_POST['form_device_rows'] ?? '')),
             ],
             'created_by' => $existing
                 ? (int)($this->extractField($existing, 'created_by') ?? ($_SESSION['user_id'] ?? 0))

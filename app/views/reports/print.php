@@ -49,7 +49,6 @@ $departmentDisplay = function (string $code, string $label): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars(t('reports_title'), ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars($reportRef, ENT_QUOTES, 'UTF-8') ?></title>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
   @page {
     size: A4;
@@ -110,6 +109,7 @@ $departmentDisplay = function (string $code, string $label): string {
   table th,table td{border:1px solid #000 !important}
   h2,h3{background:#d9d9d9;border:1.5px solid #000;padding:4px 18px;display:inline-block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style>
+<?= function_exists('reportFontsStyle') ? reportFontsStyle(true) : '' ?>
 </head>
 <body>
 
