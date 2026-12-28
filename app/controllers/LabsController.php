@@ -160,7 +160,8 @@ class LabsController extends Controller
         $labs   = $this->labModel->getAll($q, $campus, $allowed);
 
         $byCampus = [];
-        $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0];
+        $totals   = ['labs' => 0, 'devices' => 0, 'monitors' => 0, 'groups' => 0,
+                     'device_types' => (int)($this->specCall('countAll') ?? 0)];
         foreach ($labs as $lab) {
             $c = trim((string)($lab->campus ?? '')) !== '' ? (string)$lab->campus : t('labs_no_campus');
             // شجرة العرض: مقر ← مبنى (من بادئة اسم المعمل) ← معامله

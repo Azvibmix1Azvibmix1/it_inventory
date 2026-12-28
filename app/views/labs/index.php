@@ -114,7 +114,7 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
   <div class="row g-3 mb-4">
     <?php foreach ([
         ['labs_kpi_labs', $totals['labs'], 'bi-easel2', 'text-primary'],
-        ['labs_kpi_devices', $totals['devices'], 'bi-pc-display', 'text-success'],
+        ['labs_kpi_device_types', $totals['device_types'] ?? 0, 'bi-pc-display', 'text-success'],
         ['labs_kpi_monitors', $totals['monitors'], 'bi-display', 'text-info'],
         ['labs_kpi_groups', $totals['groups'], 'bi-collection', 'text-warning'],
     ] as [$key, $val, $icon, $cls]): ?>

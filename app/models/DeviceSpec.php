@@ -468,6 +468,17 @@ class DeviceSpec
         return ['extras' => $extras, 'duplicates' => $duplicates];
     }
 
+    /** عدد أنواع الأجهزة في الكتالوج (لبطاقة «أنواع الأجهزة») */
+    public function countAll(): int
+    {
+        if (!$this->tableExists('device_specs')) {
+            return 0;
+        }
+        $this->db->query("SELECT COUNT(*) AS c FROM device_specs");
+        $row = $this->db->single();
+        return (int)($row->c ?? 0);
+    }
+
     public function getAll(string $q = ''): array
     {
         $hasAssets = $this->tableExists('assets');

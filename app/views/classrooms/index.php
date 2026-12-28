@@ -648,16 +648,16 @@ $roomDetailHtml = function ($room) use ($itemsByRoom, $readinessBadge, $roomIssu
   <div class="row g-3 mb-4">
     <?php foreach ([
         [$isPlaces ? 'places_kpi_rooms' : 'classrooms_kpi_rooms', $totals['rooms'], $isPlaces ? 'bi-box-seam' : 'bi-door-open', 'text-primary'],
-        ['classrooms_kpi_ready', $totals['readiness'] . '%', 'bi-check2-circle', 'text-success'],
+        [$isPlaces ? 'places_kpi_ready' : 'classrooms_kpi_ready', $totals['readiness'] . '%', 'bi-check2-circle', 'text-success'],
         ['classrooms_kpi_attention', (int)$totals['maintenance'] + (int)$totals['damaged'], 'bi-tools', 'text-warning'],
         ['classrooms_kpi_missing', $totals['missing'], 'bi-exclamation-triangle', 'text-danger'],
     ] as [$key, $val, $icon, $cls]): ?>
       <div class="col-6 col-lg-3">
-        <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between h-100"<?= $key === 'classrooms_kpi_ready' ? ' data-tour="rooms-readiness"' : '' ?>>
+        <div class="cardx p-3 d-flex flex-row align-items-center justify-content-between h-100"<?= in_array($key, ['classrooms_kpi_ready','places_kpi_ready'], true) ? ' data-tour="rooms-readiness"' : '' ?>>
           <div>
             <div class="small fw-bold <?= $cls ?> mb-1"><?= t($key) ?></div>
             <div class="h2 fw-bold mb-0" dir="ltr"><?= htmlspecialchars((string)$val, ENT_QUOTES, 'UTF-8') ?></div>
-            <?php if ($key === 'classrooms_kpi_ready'): ?>
+            <?php if (in_array($key, ['classrooms_kpi_ready','places_kpi_ready'], true)): ?>
               <div class="small text-muted"><?= t($isPlaces ? 'places_kpi_ready_rooms' : 'classrooms_kpi_ready_rooms', [
                   'ready' => (int)$totals['ready_rooms'], 'rooms' => (int)$totals['rooms'],
               ]) ?></div>
