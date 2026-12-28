@@ -465,6 +465,73 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   <div class="alert alert-info" role="alert"><?= h(t('official_tickets_prefill_notice', ['count' => count($selectedTicketIds)])) ?></div>
 <?php endif; ?>
 
+<?php
+  $approvalState = '';
+  $approvalApproverId = (int)($formData['signature_admin_user_id'] ?? 0);
+  if ($isEdit && $approvalApproverId > 0) {
+      $approvalState = class_exists('OfficialReport')
+          ? OfficialReport::adminApprovalState($formData)
+          : (string)($formData['signature_admin_status'] ?? '');
+  }
+  $approvalName = trim((string)($formData['signature_admin_name'] ?? ''));
+  if ($approvalName === '' && $approvalApproverId > 0) {
+      foreach ((array)$users as $approvalUser) {
+          $approvalUserArr = (array)$approvalUser;
+          if ((int)($approvalUserArr['id'] ?? 0) === $approvalApproverId) {
+              $approvalName = (string)($approvalUserArr['name'] ?? '');
+              break;
+          }
+      }
+  }
+  $approvalDecidedDate = substr((string)($formData['signature_admin_decided_at'] ?? ''), 0, 10);
+  $approvalMine = $approvalState === 'pending'
+      && $approvalApproverId === (int)($_SESSION['user_id'] ?? 0)
+      && empty($_SESSION['impersonator']);
+?>
+<?php if ($approvalState !== ''): ?>
+  <div class="alert <?= $approvalState === 'approved' ? 'alert-success' : ($approvalState === 'rejected' ? 'alert-danger' : 'alert-warning') ?>" role="alert">
+    <div class="fw-bold">
+      <i class="bi <?= $approvalState === 'approved' ? 'bi-patch-check' : ($approvalState === 'rejected' ? 'bi-x-octagon' : 'bi-hourglass-split') ?> ms-1"></i>
+      <?= t('signature_approval_' . ($approvalState === 'approved' ? 'approved_state' : ($approvalState === 'rejected' ? 'rejected_state' : 'pending'))) ?>
+    </div>
+    <div class="small mt-1">
+      <?php if ($approvalState === 'pending'): ?>
+        <?= h(t('signature_approval_pending_hint', ['name' => $approvalName])) ?>
+      <?php elseif ($approvalState === 'approved'): ?>
+        <?= h(t('signature_approval_approved_hint', ['name' => $approvalName, 'date' => $approvalDecidedDate])) ?>
+      <?php else: ?>
+        <?= h(t('signature_approval_rejected_hint', [
+            'name' => $approvalName,
+            'date' => $approvalDecidedDate,
+            'reason' => (string)($formData['signature_admin_reject_reason'] ?? ''),
+        ])) ?>
+      <?php endif; ?>
+    </div>
+    <?php if ($approvalMine): ?>
+      <div class="small mt-2"><?= t('signature_approval_yours') ?></div>
+      <form method="POST" action="<?= url('reports/official_approval_decision') ?>" class="mt-3">
+        <?= function_exists('csrf_field') ? csrf_field() : '' ?>
+        <input type="hidden" name="id" value="<?= (int)$field('id', 0) ?>">
+        <div class="row g-2 align-items-end">
+          <div class="col-md-6">
+            <label class="form-label small fw-bold" for="officialApprovalRejectReason"><?= t('signature_approval_reject_reason') ?></label>
+            <input type="text" name="reject_reason" id="officialApprovalRejectReason" class="form-control" maxlength="500">
+          </div>
+          <div class="col-md-6 d-flex flex-wrap gap-2">
+            <button type="submit" name="decision" value="approve" class="btn btn-success"
+                    onclick="return confirm(<?= h(json_encode(t('signature_approval_approve_confirm'), JSON_UNESCAPED_UNICODE)) ?>);">
+              <i class="bi bi-patch-check ms-1"></i><?= t('signature_approval_approve') ?>
+            </button>
+            <button type="submit" name="decision" value="reject" class="btn btn-outline-danger">
+              <i class="bi bi-x-octagon ms-1"></i><?= t('signature_approval_reject') ?>
+            </button>
+          </div>
+        </div>
+      </form>
+    <?php endif; ?>
+  </div>
+<?php endif; ?>
+
 <form method="POST" action="<?= url('reports/official_save') ?>" enctype="multipart/form-data"
       id="officialReportForm" class="official-wizard" novalidate
       data-is-edit="<?= $isEdit ? '1' : '0' ?>"
