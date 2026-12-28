@@ -603,6 +603,7 @@ $routes = [
   'reports/official'           => [ReportsController::class, 'officialIndex'],
   'reports/official_form'      => [ReportsController::class, 'officialForm'],
   'reports/official_save'      => [ReportsController::class, 'officialSave'],
+  'reports/official_approval_decision' => [ReportsController::class, 'officialApprovalDecision'],
   'reports/official_delete'    => [ReportsController::class, 'officialDelete'],
   'reports/official_duplicate' => [ReportsController::class, 'officialDuplicate'],
   'reports/official_print'     => [ReportsController::class, 'officialPrint'],

@@ -646,7 +646,12 @@ class OfficialReport
             return true;
         }
         $uid = (int)($_SESSION['user_id'] ?? 0);
-        return $uid > 0 && (int)($row->created_by ?? 0) === $uid;
+        if ($uid > 0 && (int)($row->created_by ?? 0) === $uid) {
+            return true;
+        }
+        // المسؤول المطلوب منه الاعتماد يفتح التقرير ليحسمه بنفسه
+        $formData = is_array($row->form_data_list ?? null) ? $row->form_data_list : [];
+        return $uid > 0 && (int)($formData['signature_admin_user_id'] ?? 0) === $uid;
     }
 
     public function create(array $data): int
@@ -738,6 +743,11 @@ class OfficialReport
         $copyFormData['signature_tech_data'] = '';
         $copyFormData['signature_admin_user_id'] = 0;
         $copyFormData['signature_admin_data'] = '';
+        $copyFormData['signature_admin_status'] = '';
+        $copyFormData['signature_admin_name'] = '';
+        $copyFormData['signature_admin_requested_at'] = '';
+        $copyFormData['signature_admin_decided_at'] = '';
+        $copyFormData['signature_admin_reject_reason'] = '';
         $suffix = ' (نسخة)';
         $subject = mb_substr(renamedTicketSubject((string)$source->subject), 0, 255 - mb_strlen($suffix)) . $suffix;
         $newId = $this->create([
@@ -2054,6 +2064,33 @@ class OfficialReport
             $out[$sigKey] = $valid;
         }
         $out['signature_admin_user_id'] = max(0, (int)($raw['signature_admin_user_id'] ?? 0));
+        // اعتماد الإدارة بفعل المسؤول نفسه: اختيار المسؤول طلب اعتماد
+        // (pending) لا ختم فوري، والمسؤول وحده يعتمد/يرفض من التقرير.
+        // تقارير قديمة مختومة مباشرة (لقطة بلا حالة) تبقى معتمدة كما هي.
+        $adminStatus = trim((string)($raw['signature_admin_status'] ?? ''));
+        $out['signature_admin_status'] = in_array($adminStatus, ['pending', 'approved', 'rejected'], true)
+            ? $adminStatus : '';
+        $out['signature_admin_name'] = mb_substr(trim((string)($raw['signature_admin_name'] ?? '')), 0, 190);
+        foreach (['signature_admin_requested_at', 'signature_admin_decided_at'] as $dtKey) {
+            $dt = trim((string)($raw[$dtKey] ?? ''));
+            $out[$dtKey] = preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/', $dt) ? $dt : '';
+        }
+        $out['signature_admin_reject_reason'] = mb_substr(
+            trim((string)($raw['signature_admin_reject_reason'] ?? '')), 0, 500
+        );
+        // لقطة توقيع الإدارة لا تعيش إلا مع اعتماد فعلي (أو ختم قديم)
+        if ($out['signature_admin_status'] === 'pending'
+            || $out['signature_admin_status'] === 'rejected') {
+            $out['signature_admin_data'] = '';
+        }
+        if ($out['signature_admin_user_id'] <= 0) {
+            $out['signature_admin_status'] = '';
+            $out['signature_admin_data'] = '';
+            $out['signature_admin_name'] = '';
+            $out['signature_admin_requested_at'] = '';
+            $out['signature_admin_decided_at'] = '';
+            $out['signature_admin_reject_reason'] = '';
+        }
         return $out;
     }
 
@@ -2107,6 +2144,39 @@ class OfficialReport
             'form_data'  => json_encode(self::normalizeFormData($data['form_data'] ?? []), JSON_UNESCAPED_UNICODE) ?: '{}',
             'created_by' => $createdBy > 0 ? $createdBy : null,
         ];
+    }
+
+    /** حالة اعتماد الإدارة: '' لا طلب، pending بانتظار المسؤول، approved، rejected. الختم القديم المباشر معتمد. */
+    public static function adminApprovalState(array $formData): string
+    {
+        $status = trim((string)($formData['signature_admin_status'] ?? ''));
+        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            return $status;
+        }
+        return trim((string)($formData['signature_admin_data'] ?? '')) !== '' ? 'approved' : '';
+    }
+
+    /**
+     * تحديث form_data فقط بشرط عدم تغيّره منذ القراءة، حتى لا يُحسم
+     * طلب اعتماد مرتين أو يُختم على محتوى تغيّر بين القراءة والحسم.
+     */
+    public function updateFormDataConditional(int $id, array $formData, string $expectedRaw): bool
+    {
+        if ($id <= 0) {
+            return false;
+        }
+        try {
+            $this->db->query('UPDATE official_reports SET form_data = :form_data
+                              WHERE id = :id AND form_data = :expected');
+            $this->db->bind(':form_data', json_encode(self::normalizeFormData($formData), JSON_UNESCAPED_UNICODE) ?: '{}');
+            $this->db->bind(':id', $id);
+            $this->db->bind(':expected', $expectedRaw);
+            $this->db->execute();
+            return $this->db->rowCount() > 0;
+        } catch (Throwable $e) {
+            error_log('[OfficialReport::updateFormDataConditional] ' . $e->getMessage());
+            return false;
+        }
     }
 
     private function bindData(array $d, bool $withCreator): void

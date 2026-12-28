@@ -575,6 +575,19 @@ if (!function_exists('canAccessDepartmentOfficialReport')) {
         if (!$report) {
             return false;
         }
+        // المسؤول المطلوب منه اعتماد الإدارة يفتح التقرير ليحسمه
+        // بنفسه ولو كان خارج قسمه، مثل اعتماد إغلاق البلاغ العاجل
+        $approverUid = (int)($_SESSION['user_id'] ?? 0);
+        if ($approverUid > 0) {
+            $formData = departmentScopeField($report, 'form_data_list');
+            if (!is_array($formData)) {
+                $decoded = json_decode((string)(departmentScopeField($report, 'form_data') ?? ''), true);
+                $formData = is_array($decoded) ? $decoded : [];
+            }
+            if ((int)($formData['signature_admin_user_id'] ?? 0) === $approverUid) {
+                return true;
+            }
+        }
         if ($tier === 'own') {
             // created_by فارغ/صفر (تقرير قديم) لا يطابق أي مستخدم
             $uid = (int)($_SESSION['user_id'] ?? 0);

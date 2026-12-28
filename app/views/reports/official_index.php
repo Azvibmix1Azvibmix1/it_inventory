@@ -220,6 +220,18 @@ $typeBadgeClass = [
                 <?php if (!empty($r['created_at'])): ?>
                   <div class="small text-muted"><?= t('official_created_at') ?>: <?= h(substr((string)$r['created_at'], 0, 10)) ?></div>
                 <?php endif; ?>
+                <?php
+                  $rowApprovalForm = is_array($r['form_data_list'] ?? null) ? $r['form_data_list'] : [];
+                  $rowApprovalState = class_exists('OfficialReport')
+                      ? OfficialReport::adminApprovalState($rowApprovalForm) : '';
+                ?>
+                <?php if ($rowApprovalState === 'pending' || $rowApprovalState === 'rejected'): ?>
+                  <div class="small">
+                    <span class="badge rounded-pill <?= $rowApprovalState === 'pending' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-danger-subtle text-danger-emphasis' ?>">
+                      <?= t($rowApprovalState === 'pending' ? 'signature_approval_pending' : 'signature_approval_rejected_state') ?>
+                    </span>
+                  </div>
+                <?php endif; ?>
               </td>
               <td><span class="badge rounded-pill <?= h($badgeClass) ?>"><?= h($typeLabel) ?></span></td>
               <td><?= h(($r['semester'] ?? '') !== '' ? $r['semester'] : '—') ?></td>

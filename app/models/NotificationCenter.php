@@ -102,6 +102,7 @@ class NotificationCenter
         // الحجز بس، مو ملخص البريد الإداري (فيه أسماء أصحاب حجوزات)
         if (!$forDigest && (int)($_SESSION['user_id'] ?? 0) > 0) {
             $alerts = array_merge($alerts, $this->checkCustodyTransfers());
+            $alerts = array_merge($alerts, $this->checkOfficialApprovals());
             $alerts = array_merge($alerts, $this->checkBookingMaintenance());
             $alerts = array_merge($alerts, $this->checkTicketRatings());
             $alerts = array_merge($alerts, $this->checkRepeatFaults());
@@ -560,6 +561,84 @@ class NotificationCenter
                         ])
                         : (string)($row->from_name ?? ''),
                     'url' => url('dashboard/my-day'),
+                ];
+            }
+        } catch (Throwable $e) {
+        }
+        return $out;
+    }
+
+    /** طلبات اعتماد إدارة على تقارير رسمية: للمسؤول المطلوب، وحسمها لصاحب التقرير. */
+    private function checkOfficialApprovals(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) return $out;
+        try {
+            $this->db->query("SHOW TABLES LIKE 'official_reports'");
+            if (!$this->db->single()) return $out;
+            // مطابقة معرّف المسؤول داخل JSON بحدود واضحة حتى لا يطابق 1 مع 12
+            $this->db->query("SELECT r.id, r.subject, r.created_by, r.form_data,
+                                     cu.name AS creator_name
+                              FROM official_reports r
+                              LEFT JOIN users cu ON cu.id = r.created_by
+                              WHERE r.form_data LIKE :pending
+                                AND (r.form_data LIKE :approver_comma
+                                     OR r.form_data LIKE :approver_end)
+                              ORDER BY r.id DESC
+                              LIMIT 25");
+            $this->db->bind(':pending', '%"signature_admin_status":"pending"%');
+            $this->db->bind(':approver_comma', '%"signature_admin_user_id":' . $uid . ',%');
+            $this->db->bind(':approver_end', '%"signature_admin_user_id":' . $uid . '}%');
+            foreach (($this->db->resultSet() ?: []) as $row) {
+                $out[] = [
+                    'key' => 'official_approval_' . $row->id,
+                    'category' => function_exists('t') ? t('signature_approval_bell_category') : 'اعتماد تقارير رسمية',
+                    'level' => 'warning',
+                    'icon' => 'bi-patch-check-fill',
+                    'title' => function_exists('t')
+                        ? t('signature_approval_bell_title', ['subject' => (string)($row->subject ?? '')])
+                        : 'تقرير بانتظار اعتمادك: ' . (string)($row->subject ?? ''),
+                    'message' => function_exists('t')
+                        ? t('signature_approval_bell_message', ['creator' => (string)($row->creator_name ?? '')])
+                        : (string)($row->creator_name ?? ''),
+                    'url' => url('reports/official_form', ['id' => (int)$row->id]),
+                ];
+            }
+            // حسم الاعتماد يصل صاحب التقرير: مفتاح القراءة يشمل وقت
+            // الحسم حتى يظهر من جديد عند كل قرار
+            $this->db->query("SELECT r.id, r.subject, r.form_data
+                              FROM official_reports r
+                              WHERE r.created_by = :uid
+                                AND (r.form_data LIKE :approved
+                                     OR r.form_data LIKE :rejected)
+                              ORDER BY r.id DESC
+                              LIMIT 25");
+            $this->db->bind(':uid', $uid);
+            $this->db->bind(':approved', '%"signature_admin_status":"approved"%');
+            $this->db->bind(':rejected', '%"signature_admin_status":"rejected"%');
+            foreach (($this->db->resultSet() ?: []) as $row) {
+                $formData = json_decode((string)($row->form_data ?? ''), true);
+                $formData = is_array($formData) ? $formData : [];
+                if ((int)($formData['signature_admin_user_id'] ?? 0) === $uid) {
+                    continue; // حسمته بنفسي، لا تنبيه لي
+                }
+                $rejected = ($formData['signature_admin_status'] ?? '') === 'rejected';
+                $decidedAt = (string)($formData['signature_admin_decided_at'] ?? '');
+                $out[] = [
+                    'key' => 'official_approval_decided_' . $row->id . '_' . md5($decidedAt),
+                    'category' => function_exists('t') ? t('signature_approval_bell_category') : 'اعتماد تقارير رسمية',
+                    'level' => $rejected ? 'danger' : 'success',
+                    'icon' => $rejected ? 'bi-x-octagon-fill' : 'bi-patch-check-fill',
+                    'title' => function_exists('t')
+                        ? t($rejected ? 'signature_approval_bell_rejected_title' : 'signature_approval_bell_approved_title',
+                            ['subject' => (string)($row->subject ?? '')])
+                        : (string)($row->subject ?? ''),
+                    'message' => function_exists('t')
+                        ? t('signature_approval_bell_decided_message',
+                            ['name' => (string)($formData['signature_admin_name'] ?? '')])
+                        : (string)($formData['signature_admin_name'] ?? ''),
+                    'url' => url('reports/official_form', ['id' => (int)$row->id]),
                 ];
             }
         } catch (Throwable $e) {

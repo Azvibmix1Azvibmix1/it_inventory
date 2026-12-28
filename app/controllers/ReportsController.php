@@ -1394,6 +1394,138 @@ class ReportsController extends Controller
         ]);
     }
 
+    /** هل المستخدم مسؤول إدارة فعلي نشط يصلح لاعتماد الإدارة؟ يرجع صف المستخدم أو null. */
+    private function officialAdminApprover(int $userId)
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+        try {
+            $userModel = $this->model('User');
+            $signer = method_exists($userModel, 'getUserById')
+                ? $userModel->getUserById($userId) : null;
+            if (!$signer) {
+                return null;
+            }
+            $role = mb_strtolower(trim((string)($this->extractField($signer, 'role') ?? '')));
+            $activeRaw = $this->extractField($signer, 'is_active');
+            $ok = ($activeRaw === null || (int)$activeRaw === 1)
+                && in_array($role, ['super_admin', 'superadmin', 'admin', 'manager',
+                    'labs_manager', 'classrooms_manager', 'warehouses_offices_manager'], true);
+            return $ok ? $signer : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    private function officialUserDisplayName($user): string
+    {
+        $name = trim((string)($this->extractField($user, 'name') ?? ''));
+        if ($name === '') {
+            $name = trim((string)($this->extractField($user, 'username') ?? ''));
+        }
+        return $name;
+    }
+
+    /**
+     * بصمة محتوى التقرير لكشف التعديل الجوهري بعد الاعتماد:
+     * أي تغيير بالمحتوى أو الصور يلغي الاعتماد ويرجعه للمسؤول،
+     * فلا يبقى توقيع على محتوى تغيّر بعد ختمه.
+     */
+    private function officialContentFingerprint(array $parts): string
+    {
+        $list = function ($value): array {
+            $items = [];
+            foreach ((array)$value as $item) {
+                $item = trim((string)$item);
+                if ($item !== '') {
+                    $items[] = $item;
+                }
+            }
+            $items = array_values(array_unique($items));
+            sort($items);
+            return $items;
+        };
+        $formData = OfficialReport::normalizeFormData((array)($parts['form_data'] ?? []));
+        foreach (['signature_admin_user_id', 'signature_admin_data', 'signature_admin_status',
+                  'signature_admin_name', 'signature_admin_requested_at',
+                  'signature_admin_decided_at', 'signature_admin_reject_reason'] as $adminKey) {
+            unset($formData[$adminKey]);
+        }
+        $canonical = [
+            'type' => trim((string)($parts['type'] ?? '')),
+            'subject' => trim((string)($parts['subject'] ?? '')),
+            'semester' => trim((string)($parts['semester'] ?? '')),
+            'date_from' => trim((string)($parts['date_from'] ?? '')),
+            'date_to' => trim((string)($parts['date_to'] ?? '')),
+            'campuses' => $list($parts['campuses'] ?? []),
+            'labs' => trim(str_replace("\r\n", "\n", (string)($parts['labs'] ?? ''))),
+            'selected_labs' => OfficialReport::normalizeSelectedLabs($parts['selected_labs'] ?? []),
+            'selected_classrooms' => OfficialReport::normalizeSelectedClassrooms($parts['selected_classrooms'] ?? []),
+            'selected_places' => OfficialReport::normalizeSelectedWarehousesOffices($parts['selected_places'] ?? []),
+            'selected_tickets' => OfficialReport::normalizeSelectedTickets($parts['selected_tickets'] ?? []),
+            'org_line' => trim((string)($parts['org_line'] ?? '')),
+            'body' => trim(str_replace("\r\n", "\n", (string)($parts['body'] ?? ''))),
+            'team' => $list($parts['team'] ?? []),
+            'form_data' => $formData,
+        ];
+        return hash('sha256', json_encode($canonical, JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
+    private function officialExistingFingerprint($existing): string
+    {
+        return $this->officialContentFingerprint([
+            'type' => $this->extractField($existing, 'type'),
+            'subject' => $this->extractField($existing, 'subject'),
+            'semester' => $this->extractField($existing, 'semester'),
+            'date_from' => $this->extractField($existing, 'date_from'),
+            'date_to' => $this->extractField($existing, 'date_to'),
+            'campuses' => $this->extractField($existing, 'campuses_list'),
+            'labs' => $this->extractField($existing, 'labs'),
+            'selected_labs' => $this->extractField($existing, 'selected_labs_list'),
+            'selected_classrooms' => $this->extractField($existing, 'selected_classrooms_list'),
+            'selected_places' => $this->extractField($existing, 'selected_warehouses_offices_list'),
+            'selected_tickets' => $this->extractField($existing, 'selected_tickets_list'),
+            'org_line' => $this->extractField($existing, 'org_line'),
+            'body' => $this->extractField($existing, 'body'),
+            'team' => $this->extractField($existing, 'team_list'),
+            'form_data' => $this->extractField($existing, 'form_data_list'),
+        ]);
+    }
+
+    /** بريد اعتماد الإدارة إن توفر SMTP؛ الجرس محسوب من حالة الطلب نفسها. */
+    private function officialApprovalEmail(int $recipientId, int $reportId, string $subjectText, string $bodyText): void
+    {
+        if ($recipientId <= 0 || $reportId <= 0) {
+            return;
+        }
+        try {
+            $userModel = $this->model('User');
+            $user = method_exists($userModel, 'getUserById')
+                ? $userModel->getUserById($recipientId) : null;
+            $email = trim((string)($this->extractField($user, 'email') ?? ''));
+            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                return;
+            }
+            if (!function_exists('send_html_email') && defined('APPROOT')
+                && is_file(APPROOT . '/helpers/mail_helper.php')) {
+                require_once APPROOT . '/helpers/mail_helper.php';
+            }
+            if (!function_exists('send_html_email')) {
+                return;
+            }
+            $link = function_exists('absoluteUrl')
+                ? absoluteUrl('reports/official_form', ['id' => $reportId]) : '';
+            $html = '<p dir="rtl">' . htmlspecialchars($bodyText, ENT_QUOTES, 'UTF-8') . '</p>'
+                . ($link !== '' ? '<p dir="rtl"><a href="'
+                    . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">'
+                    . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '</a></p>' : '');
+            send_html_email($email, $subjectText, $html);
+        } catch (Throwable $e) {
+            error_log('[ReportsController::officialApprovalEmail] ' . $e->getMessage());
+        }
+    }
+
     /** أرقام تذاكر نظيفة من نص CSV أو مصفوفة (تحويل من قائمة التذاكر أو النموذج) */
     private function officialParseTicketIds($raw, int $cap = 500): array
     {
@@ -1688,9 +1820,21 @@ class ReportsController extends Controller
 
     public function officialForm()
     {
-        $this->requireOfficialCreate();
-
         $model  = $this->officialModel();
+        // المسؤول المطلوب منه الاعتماد يفتح التقرير ليحسمه بنفسه ولو
+        // بلا صلاحية إنشاء تقارير؛ الحفظ نفسه يبقى مقيداً بالصلاحية
+        $formId = (int)($_GET['id'] ?? 0);
+        $isNamedApprover = false;
+        if ($formId > 0 && !$this->canCreateOfficial()) {
+            $peek = $model->getById($formId);
+            $peekForm = $peek ? (array)($this->extractField($peek, 'form_data_list') ?? []) : [];
+            $isNamedApprover = (int)($peekForm['signature_admin_user_id'] ?? 0) > 0
+                && (int)($peekForm['signature_admin_user_id'] ?? 0) === (int)($_SESSION['user_id'] ?? 0);
+        }
+        if (!$isNamedApprover) {
+            $this->requireOfficialCreate();
+        }
+
         $types  = $this->officialTypes();
         $id     = (int)($_GET['id'] ?? 0);
         $report = null;
@@ -2391,37 +2535,127 @@ class ReportsController extends Controller
                 $signatureMode = 'none';
             }
         }
+        // ---- اعتماد الإدارة بفعل المسؤول نفسه ----
+        // اختيار المسؤول طلب اعتماد لا ختم فوري: التقرير ينتظر،
+        // والمسؤول وحده يعتمد فيُختم توقيعه أو يرفض بسبب.
+        $formDataInput = [
+            // قسم الاختبارات هو مصدر الجهة والأسماء لنوعه فقط؛
+            // الحقول المخفية بالقسم الفني لا ترجع قيمة مسحها المستخدم
+            'entity' => trim((string)($_POST[$type === 'exams' ? 'form_entity_exams' : 'form_entity'] ?? '')),
+            'building' => trim((string)($_POST['form_building'] ?? '')),
+            'lab' => trim((string)($_POST['form_lab'] ?? '')),
+            'request_no' => trim((string)($_POST['form_request_no'] ?? '')),
+            'manufacturer' => trim((string)($_POST['form_manufacturer'] ?? '')),
+            'model' => trim((string)($_POST['form_model'] ?? '')),
+            'quantity' => trim((string)($_POST['form_quantity'] ?? '')),
+            'device_status' => trim((string)($_POST['form_device_status'] ?? '')),
+            'recommendation' => trim((string)($_POST['form_recommendation'] ?? '')),
+            'description' => trim((string)($_POST['form_description'] ?? '')),
+            'exam_semester' => trim((string)($_POST['form_exam_semester'] ?? '')),
+            'exam_type' => trim((string)($_POST['form_exam_type'] ?? '')),
+            'exam_start' => trim((string)($_POST['form_exam_start'] ?? '')),
+            'exam_end' => trim((string)($_POST['form_exam_end'] ?? '')),
+            'branch' => trim((string)($_POST['form_branch'] ?? '')),
+            'inspection_date' => trim((string)($_POST['form_inspection_date'] ?? '')),
+            'findings' => trim((string)($_POST['form_findings'] ?? '')),
+            'technician_name' => trim((string)($_POST[$type === 'exams' ? 'form_technician_name_exams' : 'form_technician_name'] ?? '')),
+            'admin_name' => trim((string)($_POST[$type === 'exams' ? 'form_admin_name_exams' : 'form_admin_name'] ?? '')),
+            'device_rows' => trim((string)($_POST['form_device_rows'] ?? '')),
+            'signature_mode' => $signatureMode,
+            'signature_tech_data' => $signatureTechData,
+        ];
         $signatureAdminUserId = max(0, (int)($_POST['signature_admin_user_id'] ?? 0));
-        $signatureAdminData = '';
         $existingAdminId = (int)($existingFormData['signature_admin_user_id'] ?? 0);
-        $existingAdminData = (string)($existingFormData['signature_admin_data'] ?? '');
-        if ($existing && $signatureAdminUserId > 0
-            && $signatureAdminUserId === $existingAdminId && $existingAdminData !== '') {
-            // اختيار لم يتغير: اللقطة تبقى حتى لو تعطّل المسؤول أو تغيّر دوره
-            $signatureAdminData = $existingAdminData;
-        } elseif ($signatureAdminUserId > 0 && function_exists('signatureDataUri')) {
-            // خانة «اعتماد الإدارة» لا تُختم إلا بتوقيع مسؤول فعلي نشط،
-            // لا أي مستخدم يرسل معرّفه بالنموذج
-            $adminSignerOk = false;
-            try {
-                $signerModel = $this->model('User');
-                $signer = method_exists($signerModel, 'getUserById')
-                    ? $signerModel->getUserById($signatureAdminUserId) : null;
-                $signerRole = mb_strtolower(trim((string)($this->extractField($signer, 'role') ?? '')));
-                $signerActiveRaw = $this->extractField($signer, 'is_active');
-                $adminSignerOk = $signer
-                    && ($signerActiveRaw === null || (int)$signerActiveRaw === 1)
-                    && in_array($signerRole, ['super_admin', 'superadmin', 'admin', 'manager',
-                        'labs_manager', 'classrooms_manager', 'warehouses_offices_manager'], true);
-            } catch (Throwable $e) {
-                $adminSignerOk = false;
-            }
-            if ($adminSignerOk) {
-                $signatureAdminData = signatureDataUri($signatureAdminUserId);
-            } else {
+        $existingAdminState = $existing
+            ? OfficialReport::adminApprovalState($existingFormData) : '';
+        $approvalStatus = '';
+        $approvalName = '';
+        $approvalRequestedAt = '';
+        $approvalDecidedAt = '';
+        $approvalRejectReason = '';
+        $signatureAdminData = '';
+        $approvalNotifyApprover = false;
+        $approvalInvalidApprover = false;
+        if ($signatureAdminUserId > 0) {
+            $approver = $this->officialAdminApprover($signatureAdminUserId);
+            $sameApprover = $existing && $signatureAdminUserId === $existingAdminId;
+            if (!$approver && !($sameApprover && $existingAdminState === 'approved')) {
+                // مسؤول غير صالح (ليس مسؤولاً/غير نشط): لا طلب ولا ختم.
+                // المعتمد سابقاً يبقى ولو تعطّل المسؤول بعد اعتماده
+                $approvalInvalidApprover = true;
                 $signatureAdminUserId = 0;
+            } else {
+                $approvalName = $approver
+                    ? $this->officialUserDisplayName($approver)
+                    : (string)($existingFormData['signature_admin_name'] ?? '');
+                // تعديل جوهري بعد الاعتماد يلغيه ويرجع الطلب للمسؤول
+                $photoChanged = !empty($uploads) || !empty($deletePhotoIds)
+                    || !empty($ticketPhotoCopies);
+                if (!$photoChanged && $existing) {
+                    $captionEditsNow = is_array($_POST['caption'] ?? null) ? $_POST['caption'] : [];
+                    $orderEditsNow = is_array($_POST['photo_order'] ?? null) ? $_POST['photo_order'] : [];
+                    foreach ($existingPhotos as $pidNow => $photoNow) {
+                        if (array_key_exists($pidNow, $captionEditsNow)
+                            && trim((string)$captionEditsNow[$pidNow])
+                                !== trim((string)$this->officialPhotoField($photoNow, ['caption'], ''))) {
+                            $photoChanged = true;
+                            break;
+                        }
+                        if (array_key_exists($pidNow, $orderEditsNow)
+                            && (int)$orderEditsNow[$pidNow]
+                                !== (int)$this->officialPhotoField($photoNow, ['sort_order'], 0)) {
+                            $photoChanged = true;
+                            break;
+                        }
+                    }
+                }
+                $materialChange = $photoChanged;
+                if (!$materialChange && $existing) {
+                    $newFingerprint = $this->officialContentFingerprint([
+                        'type' => $type, 'subject' => $subject, 'semester' => $semester,
+                        'date_from' => $dateFrom, 'date_to' => $dateTo,
+                        'campuses' => $campuses, 'labs' => $workDetails,
+                        'selected_labs' => $selectedLabs,
+                        'selected_classrooms' => $selectedClassrooms,
+                        'selected_places' => $selectedPlaces,
+                        'selected_tickets' => $selectedTickets,
+                        'org_line' => $orgLine, 'body' => $body, 'team' => $team,
+                        'form_data' => $formDataInput,
+                    ]);
+                    $materialChange = $newFingerprint !== $this->officialExistingFingerprint($existing);
+                }
+                if ($sameApprover && $existingAdminState === 'approved' && !$materialChange) {
+                    // اعتماد قائم على نفس المحتوى: اللقطة تبقى كما هي
+                    $approvalStatus = 'approved';
+                    $signatureAdminData = (string)($existingFormData['signature_admin_data'] ?? '');
+                    $approvalRequestedAt = (string)($existingFormData['signature_admin_requested_at'] ?? '');
+                    $approvalDecidedAt = (string)($existingFormData['signature_admin_decided_at'] ?? '');
+                    if ($approvalName === '') {
+                        $approvalName = (string)($existingFormData['signature_admin_name'] ?? '');
+                    }
+                } elseif ($sameApprover && $existingAdminState === 'pending' && !$materialChange) {
+                    // طلب قائم بلا تغيير: يبقى منتظراً بلا تنبيه جديد
+                    $approvalStatus = 'pending';
+                    $approvalRequestedAt = (string)($existingFormData['signature_admin_requested_at'] ?? '');
+                    if ($approvalRequestedAt === '') {
+                        $approvalRequestedAt = date('Y-m-d H:i:s');
+                    }
+                } else {
+                    // طلب جديد: أول اختيار، أو مسؤول آخر، أو إعادة بعد
+                    // رفض، أو تعديل جوهري بعد اعتماد/أثناء الانتظار
+                    $approvalStatus = 'pending';
+                    $approvalRequestedAt = date('Y-m-d H:i:s');
+                    $approvalNotifyApprover = $signatureAdminUserId !== $currentUserId;
+                }
             }
         }
+        $formDataInput['signature_admin_user_id'] = $signatureAdminUserId;
+        $formDataInput['signature_admin_data'] = $signatureAdminData;
+        $formDataInput['signature_admin_status'] = $approvalStatus;
+        $formDataInput['signature_admin_name'] = $approvalName;
+        $formDataInput['signature_admin_requested_at'] = $approvalRequestedAt;
+        $formDataInput['signature_admin_decided_at'] = $approvalDecidedAt;
+        $formDataInput['signature_admin_reject_reason'] = $approvalRejectReason;
 
         // ---- حفظ التقرير ----
         $data = [
@@ -2439,34 +2673,7 @@ class ReportsController extends Controller
             'org_line'   => $orgLine,
             'body'       => $body,
             'team'       => $team,
-            'form_data'  => [
-                // قسم الاختبارات هو مصدر الجهة والأسماء لنوعه فقط؛
-                // الحقول المخفية بالقسم الفني لا ترجع قيمة مسحها المستخدم
-                'entity' => trim((string)($_POST[$type === 'exams' ? 'form_entity_exams' : 'form_entity'] ?? '')),
-                'building' => trim((string)($_POST['form_building'] ?? '')),
-                'lab' => trim((string)($_POST['form_lab'] ?? '')),
-                'request_no' => trim((string)($_POST['form_request_no'] ?? '')),
-                'manufacturer' => trim((string)($_POST['form_manufacturer'] ?? '')),
-                'model' => trim((string)($_POST['form_model'] ?? '')),
-                'quantity' => trim((string)($_POST['form_quantity'] ?? '')),
-                'device_status' => trim((string)($_POST['form_device_status'] ?? '')),
-                'recommendation' => trim((string)($_POST['form_recommendation'] ?? '')),
-                'description' => trim((string)($_POST['form_description'] ?? '')),
-                'exam_semester' => trim((string)($_POST['form_exam_semester'] ?? '')),
-                'exam_type' => trim((string)($_POST['form_exam_type'] ?? '')),
-                'exam_start' => trim((string)($_POST['form_exam_start'] ?? '')),
-                'exam_end' => trim((string)($_POST['form_exam_end'] ?? '')),
-                'branch' => trim((string)($_POST['form_branch'] ?? '')),
-                'inspection_date' => trim((string)($_POST['form_inspection_date'] ?? '')),
-                'findings' => trim((string)($_POST['form_findings'] ?? '')),
-                'technician_name' => trim((string)($_POST[$type === 'exams' ? 'form_technician_name_exams' : 'form_technician_name'] ?? '')),
-                'admin_name' => trim((string)($_POST[$type === 'exams' ? 'form_admin_name_exams' : 'form_admin_name'] ?? '')),
-                'device_rows' => trim((string)($_POST['form_device_rows'] ?? '')),
-                'signature_mode' => $signatureMode,
-                'signature_tech_data' => $signatureTechData,
-                'signature_admin_user_id' => $signatureAdminUserId,
-                'signature_admin_data' => $signatureAdminData,
-            ],
+            'form_data'  => $formDataInput,
             'created_by' => $existing
                 ? (int)($this->extractField($existing, 'created_by') ?? ($_SESSION['user_id'] ?? 0))
                 : (int)($_SESSION['user_id'] ?? 0),
@@ -2583,15 +2790,141 @@ class ReportsController extends Controller
                 . (!empty($selectedTickets) ? ' — بلاغات منجزة: ' . count($selectedTickets) : '')
         );
 
+        if ($approvalNotifyApprover && $approvalStatus === 'pending') {
+            $this->officialApprovalEmail(
+                $signatureAdminUserId,
+                $reportId,
+                t('signature_approval_email_subject', ['subject' => $subject]),
+                t('signature_approval_email_body', ['subject' => $subject])
+            );
+            $this->officialLog('update', $reportId, $subject,
+                'طلب اعتماد إدارة بانتظار المسؤول: ' . $approvalName);
+        }
+
         $_SESSION['official_report_clear_draft'] = 1;
         if ($photoFailed) {
             flash('official_msg', t('official_save_error'), 'alert alert-danger');
         } elseif ($ticketPhotoNotice !== '') {
             flash('official_msg', t('official_saved') . ' ' . $ticketPhotoNotice, 'alert alert-warning');
+        } elseif ($approvalInvalidApprover) {
+            flash('official_msg', t('official_saved') . ' ' . t('signature_approval_invalid_approver'), 'alert alert-warning');
+        } elseif ($approvalStatus === 'pending' && $approvalNotifyApprover) {
+            flash('official_msg', t('official_saved') . ' ' . t('signature_approval_requested', ['name' => $approvalName]), 'alert alert-success');
         } else {
             flash('official_msg', t('official_saved'), 'alert alert-success');
         }
         redirect(url('reports/official_form', ['id' => $reportId]));
+    }
+
+    /**
+     * حسم اعتماد الإدارة بفعل المسؤول نفسه فقط:
+     * لا المنشئ ولا محرّر آخر ولا المشرف العام يعتمد باسم غيره.
+     * الاعتماد يختم توقيع المسؤول المحفوظ لقطةً مع تاريخه،
+     * والرفض بسبب يرجع لصاحب التقرير بتنبيه وبريد.
+     */
+    public function officialApprovalDecision()
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            redirect(url('reports/official'));
+            return;
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        $formUrl = url('reports/official_form', $id > 0 ? ['id' => $id] : []);
+        if (function_exists('verify_csrf')) {
+            verify_csrf($formUrl);
+        }
+        // معاينة حساب آخر للقراءة فقط، ولا اعتماد باسم صاحبها
+        if (!empty($_SESSION['impersonator'])) {
+            flash('official_msg', t('signature_approval_not_yours'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+        $model = $this->officialModel();
+        $report = $id > 0 ? $model->getById($id) : null;
+        if (!$report) {
+            flash('official_msg', t('official_not_found'), 'alert alert-danger');
+            redirect(url('reports/official'));
+            return;
+        }
+        $formData = (array)($this->extractField($report, 'form_data_list') ?? []);
+        $approverId = (int)($formData['signature_admin_user_id'] ?? 0);
+        $currentUserId = (int)($_SESSION['user_id'] ?? 0);
+        if ($approverId <= 0 || $currentUserId !== $approverId) {
+            flash('official_msg', t('signature_approval_not_yours'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+        if (OfficialReport::adminApprovalState($formData) !== 'pending') {
+            flash('official_msg', t('signature_approval_not_pending'), 'alert alert-warning');
+            redirect($formUrl);
+            return;
+        }
+        $approver = $this->officialAdminApprover($currentUserId);
+        if (!$approver) {
+            flash('official_msg', t('signature_approval_invalid_approver'), 'alert alert-danger');
+            redirect($formUrl);
+            return;
+        }
+        $decision = trim((string)($_POST['decision'] ?? ''));
+        $subject = (string)($this->extractField($report, 'subject') ?? '');
+        $creatorId = (int)($this->extractField($report, 'created_by') ?? 0);
+        $now = date('Y-m-d H:i:s');
+        if ($decision === 'approve') {
+            $signature = function_exists('signatureDataUri')
+                ? signatureDataUri($currentUserId) : '';
+            if ($signature === '') {
+                flash('official_msg', t('signature_approval_no_signature'), 'alert alert-warning');
+                redirect($formUrl);
+                return;
+            }
+            $formData['signature_admin_status'] = 'approved';
+            $formData['signature_admin_data'] = $signature;
+            $formData['signature_admin_name'] = $this->officialUserDisplayName($approver);
+            $formData['signature_admin_decided_at'] = $now;
+            $formData['signature_admin_reject_reason'] = '';
+        } elseif ($decision === 'reject') {
+            $reason = mb_substr(trim((string)($_POST['reject_reason'] ?? '')), 0, 500);
+            if ($reason === '') {
+                flash('official_msg', t('signature_approval_reason_required'), 'alert alert-warning');
+                redirect($formUrl);
+                return;
+            }
+            $formData['signature_admin_status'] = 'rejected';
+            $formData['signature_admin_data'] = '';
+            $formData['signature_admin_name'] = $this->officialUserDisplayName($approver);
+            $formData['signature_admin_decided_at'] = $now;
+            $formData['signature_admin_reject_reason'] = $reason;
+        } else {
+            redirect($formUrl);
+            return;
+        }
+        $expectedRaw = (string)($this->extractField($report, 'form_data') ?? '');
+        if (!$model->updateFormDataConditional($id, $formData, $expectedRaw)) {
+            flash('official_msg', t('signature_approval_not_pending'), 'alert alert-warning');
+            redirect($formUrl);
+            return;
+        }
+        $approved = $decision === 'approve';
+        $this->officialLog('update', $id, $subject, $approved
+            ? 'اعتماد الإدارة بتوقيع المسؤول نفسه: ' . $formData['signature_admin_name']
+            : 'رفض اعتماد الإدارة من المسؤول: ' . $formData['signature_admin_reject_reason']);
+        if ($creatorId > 0 && $creatorId !== $currentUserId) {
+            $this->officialApprovalEmail(
+                $creatorId,
+                $id,
+                t($approved ? 'signature_approval_approved_subject' : 'signature_approval_rejected_subject',
+                    ['subject' => $subject]),
+                t($approved ? 'signature_approval_approved_body' : 'signature_approval_rejected_body', [
+                    'subject' => $subject,
+                    'name' => $formData['signature_admin_name'],
+                    'reason' => $formData['signature_admin_reject_reason'],
+                ])
+            );
+        }
+        flash('official_msg',
+            t($approved ? 'signature_approval_approved' : 'signature_approval_rejected'),
+            $approved ? 'alert alert-success' : 'alert alert-warning');
+        redirect($formUrl);
     }
 
     public function officialDelete()
