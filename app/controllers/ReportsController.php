@@ -1288,7 +1288,8 @@ class ReportsController extends Controller
             'form_exam_start', 'form_exam_end',
             'form_technician_name_exams', 'form_admin_name_exams',
             'form_branch', 'form_inspection_date', 'form_findings',
-            'signature_mode', 'signature_admin_user_id',
+            'signature_mode', 'signature_admin_user_id', 'signature_drawn_data',
+            'signature_drawn_cleared', 'signature_save_as_mine',
             'photo_captions', 'caption', 'photo_order', 'delete_photo', 'selected_ticket_ids',
         ];
         $clean = function ($value, int $depth = 0) use (&$clean) {
@@ -1742,7 +1743,14 @@ class ReportsController extends Controller
                         $name = trim((string)($this->extractField($u, 'username') ?? ''));
                     }
                     if ($uid > 0 && $name !== '') {
-                        $users[] = ['id' => $uid, 'name' => $name];
+                        $activeRaw = $this->extractField($u, 'is_active');
+                        $users[] = [
+                            'id' => $uid,
+                            'name' => $name,
+                            'role' => mb_strtolower(trim((string)($this->extractField($u, 'role') ?? ''))),
+                            // NULL تعني نشطاً ببقية النظام (COALESCE(is_active,1))
+                            'is_active' => $activeRaw === null ? 1 : (int)$activeRaw,
+                        ];
                     }
                 }
             }
@@ -2343,32 +2351,76 @@ class ReportsController extends Controller
             $signatureMode = 'none';
         }
         $signatureTechData = '';
+        $pendingSignatureBinary = null;
         if ($signatureMode === 'drawn') {
             $drawn = function_exists('signatureValidateDataUri')
                 ? signatureValidateDataUri((string)($_POST['signature_drawn_data'] ?? '')) : '';
             // رسم جديد من صاحب التقرير نفسه، أو إبقاء توقيع التقرير
-            // الحالي عند التحرير بدون رسم جديد/من محرّر آخر
-            $signatureTechData = ($drawn !== '' && $currentUserId === $creatorId) ? $drawn
-                : (string)($existingFormData['signature_tech_data'] ?? '');
-            if ($drawn !== '' && !empty($_POST['signature_save_as_mine'])
-                && function_exists('signatureSaveBinary')) {
+            // الحالي عند التحرير بدون رسم جديد/من محرّر آخر؛ وزر المسح
+            // الصريح من صاحب التقرير يحذف الموجود فعلاً
+            if ($drawn !== '' && $currentUserId === $creatorId) {
+                $signatureTechData = $drawn;
+            } elseif (!empty($_POST['signature_drawn_cleared']) && $currentUserId === $creatorId) {
+                $signatureTechData = '';
+            } else {
+                $signatureTechData = (string)($existingFormData['signature_tech_data'] ?? '');
+            }
+            if ($drawn !== '' && $currentUserId === $creatorId
+                && !empty($_POST['signature_save_as_mine'])) {
                 $binary = base64_decode(substr(strstr($drawn, ','), 1), true);
                 if ($binary !== false) {
-                    signatureSaveBinary($currentUserId, $binary, 'drawn');
+                    // الاستبدال بعد نجاح حفظ التقرير، لا قبله
+                    $pendingSignatureBinary = $binary;
                 }
             }
         } elseif ($signatureMode === 'saved') {
-            // التوقيع المحفوظ لصاحب التقرير نفسه فقط؛ محرّر آخر لا يوقّع باسمه
-            if ($currentUserId === $creatorId && function_exists('signatureDataUri')) {
+            // لقطة محفوظة أصلاً بالتقرير تبقى كما هي عند التعديل؛
+            // لا تتغير بحذف/تبديل التوقيع المحفوظ لاحقاً
+            $existingTechData = (string)($existingFormData['signature_tech_data'] ?? '');
+            if ($existing && ($existingFormData['signature_mode'] ?? '') === 'saved'
+                && $existingTechData !== '') {
+                $signatureTechData = $existingTechData;
+            } elseif ($currentUserId === $creatorId && function_exists('signatureDataUri')) {
+                // التوقيع المحفوظ لصاحب التقرير نفسه فقط؛ محرّر آخر لا يوقّع باسمه
                 $signatureTechData = signatureDataUri($currentUserId);
             } else {
-                $signatureTechData = (string)($existingFormData['signature_tech_data'] ?? '');
+                $signatureTechData = $existingTechData;
+            }
+            if ($signatureTechData === '') {
+                // «محفوظ» بلا توقيع فعلي: الوضع الصادق «بدون توقيع»
+                $signatureMode = 'none';
             }
         }
         $signatureAdminUserId = max(0, (int)($_POST['signature_admin_user_id'] ?? 0));
         $signatureAdminData = '';
-        if ($signatureAdminUserId > 0 && function_exists('signatureDataUri')) {
-            $signatureAdminData = signatureDataUri($signatureAdminUserId);
+        $existingAdminId = (int)($existingFormData['signature_admin_user_id'] ?? 0);
+        $existingAdminData = (string)($existingFormData['signature_admin_data'] ?? '');
+        if ($existing && $signatureAdminUserId > 0
+            && $signatureAdminUserId === $existingAdminId && $existingAdminData !== '') {
+            // اختيار لم يتغير: اللقطة تبقى حتى لو تعطّل المسؤول أو تغيّر دوره
+            $signatureAdminData = $existingAdminData;
+        } elseif ($signatureAdminUserId > 0 && function_exists('signatureDataUri')) {
+            // خانة «اعتماد الإدارة» لا تُختم إلا بتوقيع مسؤول فعلي نشط،
+            // لا أي مستخدم يرسل معرّفه بالنموذج
+            $adminSignerOk = false;
+            try {
+                $signerModel = $this->model('User');
+                $signer = method_exists($signerModel, 'getUserById')
+                    ? $signerModel->getUserById($signatureAdminUserId) : null;
+                $signerRole = mb_strtolower(trim((string)($this->extractField($signer, 'role') ?? '')));
+                $signerActiveRaw = $this->extractField($signer, 'is_active');
+                $adminSignerOk = $signer
+                    && ($signerActiveRaw === null || (int)$signerActiveRaw === 1)
+                    && in_array($signerRole, ['super_admin', 'superadmin', 'admin', 'manager',
+                        'labs_manager', 'classrooms_manager', 'warehouses_offices_manager'], true);
+            } catch (Throwable $e) {
+                $adminSignerOk = false;
+            }
+            if ($adminSignerOk) {
+                $signatureAdminData = signatureDataUri($signatureAdminUserId);
+            } else {
+                $signatureAdminUserId = 0;
+            }
         }
 
         // ---- حفظ التقرير ----
@@ -2432,6 +2484,10 @@ class ReportsController extends Controller
         if (!$ok) {
             $this->officialSaveError($id, t('official_save_error'));
             return;
+        }
+
+        if ($pendingSignatureBinary !== null && function_exists('signatureSaveBinary')) {
+            signatureSaveBinary($currentUserId, $pendingSignatureBinary, 'drawn');
         }
 
         // ---- حذف/تعديل الصور الحالية ----

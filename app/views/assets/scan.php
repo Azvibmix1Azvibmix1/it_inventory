@@ -106,19 +106,25 @@ $canLocations = !empty($data['can_locations']);
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
       setFeedback(labels.unsupported,'alert-warning'); input.focus(); return;
     }
-    const hasNative=('BarcodeDetector' in window);
+    let hasNative=('BarcodeDetector' in window);
     const hasFallback=!!(window.ZXingBrowser && ZXingBrowser.BrowserMultiFormatReader);
     if(!hasNative && !hasFallback){
       setFeedback(labels.unsupported,'alert-warning'); input.focus(); return;
     }
     try{
       if(hasNative){
-        let formats=['qr_code','code_128','code_39','ean_13','ean_8','upc_a','upc_e','itf','codabar','data_matrix','pdf417'];
-        if(BarcodeDetector.getSupportedFormats){
-          const supported=await BarcodeDetector.getSupportedFormats();
-          formats=formats.filter(f=>supported.includes(f));
+        try{
+          let formats=['qr_code','code_128','code_39','ean_13','ean_8','upc_a','upc_e','itf','codabar','data_matrix','pdf417'];
+          if(BarcodeDetector.getSupportedFormats){
+            const supported=await BarcodeDetector.getSupportedFormats();
+            formats=formats.filter(f=>supported.includes(f));
+          }
+          detector=new BarcodeDetector(formats.length?{formats}:undefined);
+        }catch(e){
+          // كاشف أصلي معطوب: جرّب ZXing بدل إعلان رفض الكاميرا
+          detector=null; hasNative=false;
+          if(!hasFallback) throw e;
         }
-        detector=new BarcodeDetector(formats.length?{formats}:undefined);
       }
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
       video.srcObject=stream; await video.play();

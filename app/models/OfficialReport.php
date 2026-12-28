@@ -41,7 +41,7 @@ class OfficialReport
                 `org_line` VARCHAR(190) NOT NULL DEFAULT '',
                 `body` MEDIUMTEXT NULL,
                 `team` TEXT NULL,
-                `form_data` TEXT NULL,
+                `form_data` MEDIUMTEXT NULL,
                 `created_by` INT NULL,
                 `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -71,13 +71,13 @@ class OfficialReport
                 ['official_reports', 'selected_labs', "ALTER TABLE `official_reports` ADD COLUMN `selected_labs` TEXT NULL AFTER `labs`"],
                 ['official_reports', 'selected_classrooms', "ALTER TABLE `official_reports` ADD COLUMN `selected_classrooms` TEXT NULL AFTER `selected_labs`"],
                 ['official_reports', 'selected_warehouses_offices', "ALTER TABLE `official_reports` ADD COLUMN `selected_warehouses_offices` TEXT NULL AFTER `selected_classrooms`"],
-                ['official_reports', 'form_data', "ALTER TABLE `official_reports` ADD COLUMN `form_data` TEXT NULL AFTER `team`"],
+                ['official_reports', 'form_data', "ALTER TABLE `official_reports` ADD COLUMN `form_data` MEDIUMTEXT NULL AFTER `team`"],
                 ['official_reports', 'selected_tickets', "ALTER TABLE `official_reports` ADD COLUMN `selected_tickets` MEDIUMTEXT NULL AFTER `selected_labs`"],
                 ['official_report_photos', 'source_ticket_attachment_id', "ALTER TABLE `official_report_photos` ADD COLUMN `source_ticket_attachment_id` INT UNSIGNED NULL AFTER `sort_order`"],
             ];
-            // لقطة 500 بلاغ وتفاصيل عملها تتجاوز TEXT (64KB)؛ وسّع
+            // لقطة 500 بلاغ وتفاصيل عملها ولقطتا التوقيع (base64) تتجاوز TEXT (64KB)؛ وسّع
             // الأعمدة النصية الطويلة مرة وحدة للجداول القائمة
-            foreach (['labs', 'selected_tickets', 'body'] as $wideColumn) {
+            foreach (['labs', 'selected_tickets', 'body', 'form_data'] as $wideColumn) {
                 $this->db->query("SELECT COLUMN_TYPE AS column_type FROM INFORMATION_SCHEMA.COLUMNS
                                   WHERE TABLE_SCHEMA = DATABASE()
                                     AND TABLE_NAME = 'official_reports'
@@ -732,6 +732,12 @@ class OfficialReport
         if (!$source) {
             return 0;
         }
+        // النسخة تقرير جديد بمالك جديد: لا تنتقل توقيعات الأصل إليها
+        $copyFormData = (array)($source->form_data_list ?? []);
+        $copyFormData['signature_mode'] = 'none';
+        $copyFormData['signature_tech_data'] = '';
+        $copyFormData['signature_admin_user_id'] = 0;
+        $copyFormData['signature_admin_data'] = '';
         $suffix = ' (نسخة)';
         $subject = mb_substr(renamedTicketSubject((string)$source->subject), 0, 255 - mb_strlen($suffix)) . $suffix;
         $newId = $this->create([
@@ -741,7 +747,7 @@ class OfficialReport
             'date_from'  => $source->date_from,
             'date_to'    => $source->date_to,
             'campuses'   => $source->campuses_list,
-            'form_data'  => $source->form_data_list ?? [],
+            'form_data'  => $copyFormData,
             'labs'       => (string)($source->labs ?? ''),
             'selected_labs' => $source->selected_labs_list ?? [],
             'selected_classrooms' => $source->selected_classrooms_list ?? [],

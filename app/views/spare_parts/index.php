@@ -356,7 +356,7 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
 
 <div class="page-wrap">
   <?php
-    $sparePrintMeta = [t('parts_records_count', ['count' => $filteredCount])];
+    $sparePrintMeta = [t('parts_records_count', ['count' => $printMode ? $filteredCount : count($parts)])];
     foreach ($activeChips as $chip) { $sparePrintMeta[] = (string)$chip['label']; }
     officialPrintHeader(t('parts_title'), 'UJ-SPR-' . date('Ymd'), $sparePrintMeta);
   ?>
@@ -624,7 +624,7 @@ if ($selectedCompat > 0) $addChip($compatLabels[$selectedCompat] ?? ('#' . $sele
       .spare-print-table .low-mark{font-weight:700}
     }
   </style>
-  <div class="spare-print-only" dir="rtl">
+  <div class="spare-print-only" dir="<?= function_exists('langDir') ? langDir() : 'rtl' ?>">
     <table class="spare-print-table">
       <colgroup>
         <col style="width:24%"><col style="width:13%"><col style="width:12%">
