@@ -284,6 +284,13 @@ if ($hasOldInput) {
     if (array_key_exists('signature_admin_user_id', $oldInput)) {
         $formData['signature_admin_user_id'] = (int)$oldInput['signature_admin_user_id'];
     }
+    if (!empty($oldInput['signature_drawn_data']) && function_exists('signatureValidateDataUri')) {
+        // الرسم المرسل قبل خطأ الخادم يرجع مع النموذج، ما يضيع
+        $oldDrawn = signatureValidateDataUri((string)$oldInput['signature_drawn_data']);
+        if ($oldDrawn !== '') {
+            $formData['signature_drawn_data'] = $oldDrawn;
+        }
+    }
     if (array_key_exists('form_device_rows', $oldInput)) {
         $formData['device_rows'] = [];
         foreach (preg_split('/\r\n|\r|\n/', (string)$oldInput['form_device_rows']) ?: [] as $oldRowLine) {
@@ -1172,9 +1179,15 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
   <!-- التوقيع على التقرير -->
   <?php
     $mySignature = function_exists('signatureDataUri') ? signatureDataUri((int)($_SESSION['user_id'] ?? 0)) : '';
-    $signatureMode = (string)($formData['signature_mode'] ?? ($mySignature !== '' ? 'saved' : 'none'));
+    // تقرير قائم بلا وضع محفوظ يبقى بلا توقيع؛ الافتراضي «محفوظ» للجديد فقط
+    $signatureMode = (string)($formData['signature_mode'] ?? ((!$isEdit && $mySignature !== '') ? 'saved' : 'none'));
+    $reportCreatorId = $isEdit ? (int)$field('created_by', 0) : (int)($_SESSION['user_id'] ?? 0);
+    $editingOthersReport = $isEdit && $reportCreatorId > 0
+        && $reportCreatorId !== (int)($_SESSION['user_id'] ?? 0);
     if (!in_array($signatureMode, ['saved', 'drawn', 'none'], true)) $signatureMode = 'none';
-    $existingDrawn = (string)($formData['signature_tech_data'] ?? '');
+    $existingDrawn = (string)($formData['signature_drawn_data']
+        ?? ($formData['signature_tech_data'] ?? ''));
+    $savedAdminSignerId = (int)($formData['signature_admin_user_id'] ?? 0);
   ?>
   <div class="cardx p-4 mb-3">
     <h5 class="fw-bold mb-3"><i class="bi bi-pen text-primary ms-1"></i> <?= t('signature_section') ?></h5>
@@ -1188,7 +1201,9 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       <?php endforeach; ?>
     </div>
     <div id="signatureSavedBox" <?= $signatureMode === 'saved' ? '' : 'hidden' ?>>
-      <?php if ($mySignature !== ''): ?>
+      <?php if ($editingOthersReport && $existingDrawn !== '' && function_exists('signatureImgHtml')): ?>
+        <div class="border rounded p-2 d-inline-block" style="background:#fff"><?= signatureImgHtml($existingDrawn) ?></div>
+      <?php elseif (!$editingOthersReport && $mySignature !== ''): ?>
         <div class="border rounded p-2 d-inline-block" style="background:#fff">
           <img src="<?= h($mySignature) ?>" alt="" style="max-height:56px;max-width:260px;object-fit:contain">
         </div>
@@ -1198,12 +1213,14 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
     </div>
     <div id="signatureDrawBox" <?= $signatureMode === 'drawn' ? '' : 'hidden' ?>>
       <?php if ($existingDrawn !== '' && function_exists('signatureImgHtml')): ?>
-        <div class="border rounded p-2 d-inline-block mb-2" style="background:#fff"><?= signatureImgHtml($existingDrawn) ?></div>
+        <div id="reportSignatureExisting" class="border rounded p-2 d-inline-block mb-2" style="background:#fff"><?= signatureImgHtml($existingDrawn) ?></div>
       <?php endif; ?>
       <div class="help mb-2"><?= t('signature_draw_hint') ?></div>
       <canvas id="reportSignatureCanvas" width="640" height="200" class="border rounded w-100"
               style="background:#fff;touch-action:none;max-width:640px"></canvas>
-      <input type="hidden" name="signature_drawn_data" id="reportSignatureData">
+      <input type="hidden" name="signature_drawn_data" id="reportSignatureData"
+             value="<?= h($formData['signature_drawn_data'] ?? '') ?>">
+      <input type="hidden" name="signature_drawn_cleared" id="reportSignatureCleared" value="0">
       <div class="mt-2 d-flex flex-wrap gap-3 align-items-center">
         <button type="button" id="reportSignatureClear" class="btn btn-light border btn-soft"><?= t('signature_clear') ?></button>
         <label class="form-check">
@@ -1217,7 +1234,12 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
         <label class="form-label small fw-bold" for="officialSignatureAdminUser"><?= t('signature_admin_user') ?></label>
         <select name="signature_admin_user_id" id="officialSignatureAdminUser" class="form-select">
           <option value="0"></option>
-          <?php foreach ((array)$users as $u): $uArr = (array)$u; ?>
+          <?php foreach ((array)$users as $u): $uArr = (array)$u;
+            $isSavedSigner = $savedAdminSignerId > 0
+                && (int)($uArr['id'] ?? 0) === $savedAdminSignerId;
+            if (!$isSavedSigner
+                && (!in_array((string)($uArr['role'] ?? ''), ['super_admin', 'superadmin', 'admin', 'manager', 'labs_manager', 'classrooms_manager', 'warehouses_offices_manager'], true)
+                || (int)($uArr['is_active'] ?? 0) !== 1)) continue; ?>
           <option value="<?= (int)($uArr['id'] ?? 0) ?>"
             <?= (int)($formData['signature_admin_user_id'] ?? 0) === (int)($uArr['id'] ?? 0) ? 'selected' : '' ?>>
             <?= h($uArr['name'] ?? '') ?>
@@ -2992,7 +3014,7 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       var r = canvas.getBoundingClientRect();
       return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
     }
-    canvas.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+    canvas.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); var cl = document.getElementById('reportSignatureCleared'); if (cl) cl.value = '0'; ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(last.x + 0.1, last.y + 0.1); ctx.stroke(); dirty = true; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
     canvas.addEventListener('pointermove', function (e) {
       if (!drawing) return;
       var p = pos(e);
@@ -3003,10 +3025,19 @@ $previewSiteName = function_exists('siteName') ? trim((string)siteName()) : '';
       canvas.addEventListener(ev, function () { drawing = false; });
     });
     var clear = document.getElementById('reportSignatureClear');
-    if (clear) clear.addEventListener('click', function () { ctx.clearRect(0, 0, canvas.width, canvas.height); dirty = false; });
+    if (clear) clear.addEventListener('click', function () {
+      ctx.clearRect(0, 0, canvas.width, canvas.height); dirty = false;
+      var hidden = document.getElementById('reportSignatureData');
+      if (hidden) hidden.value = '';
+      var cl = document.getElementById('reportSignatureCleared');
+      if (cl) cl.value = '1';
+      var existing = document.getElementById('reportSignatureExisting');
+      if (existing) existing.hidden = true;
+    });
     if (wizardForm) wizardForm.addEventListener('submit', function () {
       var hidden = document.getElementById('reportSignatureData');
-      if (hidden) hidden.value = dirty ? canvas.toDataURL('image/png') : '';
+      // رسم جديد يغلب؛ وبدونه تبقى قيمة مرجعة من خطأ خادم كما هي
+      if (hidden && dirty) hidden.value = canvas.toDataURL('image/png');
     });
   })();
 

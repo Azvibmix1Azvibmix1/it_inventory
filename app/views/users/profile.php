@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
 }
 
 // ===== التوقيع للتقارير: رفع صورة / رسم / حذف (صاحب الحساب فقط) =====
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signature_action'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signature_action']) && empty($_SESSION['impersonator'])) {
   if (function_exists('verify_csrf')) {
     verify_csrf(url('users/profile'));
   }
@@ -483,7 +483,8 @@ if (defined('APPROOT')) {
     </div>
   </form>
 
-  <!-- بطاقة التوقيع للتقارير -->
+  <!-- بطاقة التوقيع للتقارير (تختفي أثناء المعاينة كمستخدم آخر) -->
+  <?php if (empty($_SESSION['impersonator'])): ?>
   <div class="cardx mt-3">
     <div class="card-header d-flex align-items-center gap-2">
       <i class="bi bi-pen text-primary"></i>
@@ -540,6 +541,7 @@ if (defined('APPROOT')) {
       </div>
     </div>
   </div>
+  <?php endif; ?>
 
 </div>
 
@@ -555,7 +557,7 @@ if (defined('APPROOT')) {
     var r = canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
   }
-  canvas.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+  canvas.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(last.x + 0.1, last.y + 0.1); ctx.stroke(); dirty = true; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
   canvas.addEventListener('pointermove', function (e) {
     if (!drawing) return;
     var p = pos(e);
