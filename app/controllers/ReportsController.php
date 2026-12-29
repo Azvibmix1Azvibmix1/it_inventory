@@ -11,6 +11,17 @@ class ReportsController extends Controller
 
     public function __construct()
     {
+        // فتح تقرير بانتظار اعتمادك وحسمه لا يشترطان reports.view:
+        // المسؤول المطلوب منه الاعتماد قد لا يملكها بدور مخصص،
+        // والنموذج وقرار الاعتماد يتحققان من هويته بنفسهما.
+        $routeKey = strtolower(trim(str_replace('\\', '/', (string)($_GET['page'] ?? '')), '/'));
+        $approvalRoute = in_array($routeKey,
+            ['reports/official_form', 'reports/official_approval_decision'], true)
+            && (int)($_SESSION['user_id'] ?? 0) > 0;
+        if ($approvalRoute) {
+            $this->reportModel = $this->model('Report');
+            return;
+        }
         if (function_exists('requireCan')) {
             requireCan('reports.view', 'dashboard/index');
         } elseif (function_exists('requirePermission')) {
@@ -990,6 +1001,31 @@ class ReportsController extends Controller
         redirect(url('reports/official'));
     }
 
+    /**
+     * وصول المستخدم لهذا التقرير بصفته المسؤول المطلوب منه الاعتماد
+     * فقط (خارج قسمه وليس منشئه): يفتح ويحسم، ولا يعدّل ولا يحذف
+     * ولا ينسخ، فلا يكسر عزل الأقسام ولا يعتمد محتوى عدّله بنفسه.
+     */
+    private function officialApproverOnly($report): bool
+    {
+        if (!$report) {
+            return false;
+        }
+        $formData = (array)($this->extractField($report, 'form_data_list') ?? []);
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0 || (int)($formData['signature_admin_user_id'] ?? 0) !== $uid) {
+            return false;
+        }
+        if (function_exists('canAccessDepartmentOfficialReport')) {
+            return !canAccessDepartmentOfficialReport($report, false);
+        }
+        if ((int)($this->extractField($report, 'created_by') ?? 0) === $uid) {
+            return false;
+        }
+        return !((function_exists('isManager') && isManager())
+            || (function_exists('isSuperAdmin') && isSuperAdmin()));
+    }
+
     private function officialTypes(): array
     {
         $types = $this->officialModel()->types();
@@ -1825,13 +1861,20 @@ class ReportsController extends Controller
         // بلا صلاحية إنشاء تقارير؛ الحفظ نفسه يبقى مقيداً بالصلاحية
         $formId = (int)($_GET['id'] ?? 0);
         $isNamedApprover = false;
-        if ($formId > 0 && !$this->canCreateOfficial()) {
+        $approverOnly = false;
+        if ($formId > 0) {
             $peek = $model->getById($formId);
             $peekForm = $peek ? (array)($this->extractField($peek, 'form_data_list') ?? []) : [];
             $isNamedApprover = (int)($peekForm['signature_admin_user_id'] ?? 0) > 0
                 && (int)($peekForm['signature_admin_user_id'] ?? 0) === (int)($_SESSION['user_id'] ?? 0);
+            $approverOnly = $peek ? $this->officialApproverOnly($peek) : false;
         }
         if (!$isNamedApprover) {
+            // الباب المفتوح بلا reports.view للمسؤول المطلوب بس
+            if (function_exists('can') && !can('reports.view')) {
+                redirect(url('dashboard/index'));
+                return;
+            }
             $this->requireOfficialCreate();
         }
 
@@ -1977,6 +2020,13 @@ class ReportsController extends Controller
             );
         }
 
+        if ($approverOnly || ($isNamedApprover && !$this->canCreateOfficial())) {
+            // المسؤول من خارج القسم يقرأ التقرير ويحسمه بس: قوائم
+            // الاختيار (مستخدمون/بلاغات/أماكن) ما تنعرض له
+            $labs = $classrooms = $places = $users = $completedTickets = [];
+            $campuses = [];
+        }
+
         $this->view('reports/official_form', [
             'report'    => $report,
             'photos'    => $photos,
@@ -2043,7 +2093,7 @@ class ReportsController extends Controller
         $existing = null;
         if ($id > 0) {
             $existing = $model->getById($id);
-            if (!$existing) {
+            if (!$existing || $this->officialApproverOnly($existing)) {
                 flash('official_msg', t('official_not_found'), 'alert alert-danger');
                 redirect(url('reports/official'));
                 return;
@@ -2681,7 +2731,9 @@ class ReportsController extends Controller
 
         $isUpdate = $id > 0;
         if ($isUpdate) {
-            $ok = (bool)$model->update($id, $data);
+            // لو حسم المسؤول الاعتماد أثناء تحريرك، لا يدهس حفظك قراره
+            $ok = (bool)$model->update($id, $data,
+                (string)($this->extractField($existing, 'form_data') ?? ''));
             $reportId = $id;
         } else {
             $reportId = (int)$model->create($data);
@@ -2899,7 +2951,7 @@ class ReportsController extends Controller
             return;
         }
         $expectedRaw = (string)($this->extractField($report, 'form_data') ?? '');
-        if (!$model->updateFormDataConditional($id, $formData, $expectedRaw)) {
+        if (!$model->updateFormDataConditional($id, $formData, $expectedRaw, $report)) {
             flash('official_msg', t('signature_approval_not_pending'), 'alert alert-warning');
             redirect($formUrl);
             return;
@@ -2942,7 +2994,7 @@ class ReportsController extends Controller
         $id    = (int)($_POST['id'] ?? 0);
 
         $report = $id > 0 ? $model->getById($id) : null;
-        if (!$report) {
+        if (!$report || $this->officialApproverOnly($report)) {
             flash('official_msg', t('official_not_found'), 'alert alert-danger');
             redirect(url('reports/official'));
             return;
@@ -2979,7 +3031,7 @@ class ReportsController extends Controller
         $id    = (int)($_POST['id'] ?? 0);
 
         $report = $id > 0 ? $model->getById($id) : null;
-        if (!$report) {
+        if (!$report || $this->officialApproverOnly($report)) {
             flash('official_msg', t('official_not_found'), 'alert alert-danger');
             redirect(url('reports/official'));
             return;

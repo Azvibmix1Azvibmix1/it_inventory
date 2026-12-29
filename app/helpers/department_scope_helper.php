@@ -566,7 +566,7 @@ if (!function_exists('departmentOfficialReportScopeTier')) {
 }
 
 if (!function_exists('canAccessDepartmentOfficialReport')) {
-    function canAccessDepartmentOfficialReport($report): bool
+    function canAccessDepartmentOfficialReport($report, bool $includeApprover = true): bool
     {
         $tier = departmentOfficialReportScopeTier();
         if ($tier === 'all') {
@@ -578,7 +578,7 @@ if (!function_exists('canAccessDepartmentOfficialReport')) {
         // المسؤول المطلوب منه اعتماد الإدارة يفتح التقرير ليحسمه
         // بنفسه ولو كان خارج قسمه، مثل اعتماد إغلاق البلاغ العاجل
         $approverUid = (int)($_SESSION['user_id'] ?? 0);
-        if ($approverUid > 0) {
+        if ($includeApprover && $approverUid > 0) {
             $formData = departmentScopeField($report, 'form_data_list');
             if (!is_array($formData)) {
                 $decoded = json_decode((string)(departmentScopeField($report, 'form_data') ?? ''), true);
@@ -629,7 +629,15 @@ if (!function_exists('departmentOfficialReportScopeSql')) {
             }
             $uidKey = ':' . $prefix . '_own_uid';
             $binds[$uidKey] = $uid;
-            return " AND {$alias}.created_by = {$uidKey} ";
+            // المسؤول المطلوب منه الاعتماد يجد التقرير بقائمته أيضاً،
+            // لا برابط الجرس بس (مطابقة JSON بحدود واضحة)
+            $apprA = ':' . $prefix . '_appr_a';
+            $apprB = ':' . $prefix . '_appr_b';
+            $binds[$apprA] = '%"signature_admin_user_id":' . $uid . ',%';
+            $binds[$apprB] = '%"signature_admin_user_id":' . $uid . '}%';
+            return " AND ({$alias}.created_by = {$uidKey}"
+                . " OR {$alias}.form_data LIKE {$apprA}"
+                . " OR {$alias}.form_data LIKE {$apprB}) ";
         }
         $section = departmentScopeSection();
         $jsonList = function (string $column) use ($alias): string {
@@ -663,7 +671,14 @@ if (!function_exists('departmentOfficialReportScopeSql')) {
         $uidKey = ':' . $prefix . '_uid';
         $binds[$uidKey] = (int)($_SESSION['user_id'] ?? 0);
         $own = (int)($_SESSION['user_id'] ?? 0) > 0 ? "{$alias}.created_by = {$uidKey}" : '1=0';
+        $apprUid = (int)($_SESSION['user_id'] ?? 0);
+        $apprA = ':' . $prefix . '_appr_a';
+        $apprB = ':' . $prefix . '_appr_b';
+        $binds[$apprA] = '%"signature_admin_user_id":' . $apprUid . ',%';
+        $binds[$apprB] = '%"signature_admin_user_id":' . $apprUid . '}%';
         return " AND (({$mine} AND {$other})"
-            . " OR (NOT {$mine} AND {$other} AND {$own})) ";
+            . " OR (NOT {$mine} AND {$other} AND {$own})"
+            . " OR {$alias}.form_data LIKE {$apprA}"
+            . " OR {$alias}.form_data LIKE {$apprB}) ";
     }
 }

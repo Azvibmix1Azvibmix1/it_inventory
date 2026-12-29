@@ -122,7 +122,7 @@ $filterLabel = $filterParts ? implode(' · ', $filterParts) : t($isPlaces ? 'pla
 
   <div class="stats">
     <div class="stat"><div class="label"><?= htmlspecialchars(t($isPlaces ? 'places_kpi_rooms' : 'classrooms_kpi_rooms'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['rooms'] ?></div></div>
-    <div class="stat"><div class="label"><?= htmlspecialchars(t('classrooms_kpi_ready'), ENT_QUOTES, 'UTF-8') ?></div><div class="value" dir="ltr"><?= (int)$totals['readiness'] ?>%</div></div>
+    <div class="stat"><div class="label"><?= htmlspecialchars(t($isPlaces ? 'places_kpi_ready' : 'classrooms_kpi_ready'), ENT_QUOTES, 'UTF-8') ?></div><div class="value" dir="ltr"><?= (int)$totals['readiness'] ?>%</div></div>
     <div class="stat"><div class="label"><?= htmlspecialchars(t('classrooms_items'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['items'] ?></div></div>
     <div class="stat"><div class="label"><?= htmlspecialchars(t($isPlaces ? 'places_print_attention_rooms' : 'classrooms_print_attention_rooms'), ENT_QUOTES, 'UTF-8') ?></div><div class="value"><?= (int)$totals['attention'] ?></div></div>
   </div>
