@@ -672,7 +672,7 @@ class OfficialReport
     }
 
     /** ملاحظة: created_by لا يتغير بالتعديل حتى يبقى المنشئ الأصلي موثقاً */
-    public function update(int $id, array $data): bool
+    public function update(int $id, array $data, ?string $expectedFormData = null): bool
     {
         if ($id <= 0) {
             return false;
@@ -684,10 +684,23 @@ class OfficialReport
                                 date_from = :date_from, date_to = :date_to,
                                 campuses = :campuses, labs = :labs, selected_labs = :selected_labs, selected_classrooms = :selected_classrooms, selected_warehouses_offices = :selected_warehouses_offices, selected_tickets = :selected_tickets, org_line = :org_line,
                                 body = :body, team = :team, form_data = :form_data
-                              WHERE id = :id");
+                              WHERE id = :id"
+                              . ($expectedFormData !== null
+                                  ? " AND form_data <=> :expected_form_data" : ""));
             $this->bindData($d, false);
             $this->db->bind(':id', $id);
-            return (bool)$this->db->execute();
+            if ($expectedFormData !== null) {
+                $this->db->bind(':expected_form_data',
+                    $expectedFormData !== '' ? $expectedFormData : null);
+            }
+            if (!$this->db->execute()) {
+                return false;
+            }
+            // شرط form_data لم يطابق: تغيّر التقرير (حسم اعتماد مثلاً)
+            // منذ القراءة، فلا ندهسه. بلا شرط، التنفيذ الناجح كافٍ
+            // حتى لو لم يتغير أي عمود فعلياً.
+            return $expectedFormData === null || $this->db->rowCount() > 0
+                || $this->formDataMatches($id, $d['form_data']);
         } catch (Throwable $e) {
             error_log('[OfficialReport::update] ' . $e->getMessage());
             return false;
@@ -2160,21 +2173,51 @@ class OfficialReport
      * تحديث form_data فقط بشرط عدم تغيّره منذ القراءة، حتى لا يُحسم
      * طلب اعتماد مرتين أو يُختم على محتوى تغيّر بين القراءة والحسم.
      */
-    public function updateFormDataConditional(int $id, array $formData, string $expectedRaw): bool
+    public function updateFormDataConditional(int $id, array $formData, string $expectedRaw, $expectedRow = null): bool
     {
         if ($id <= 0) {
             return false;
         }
         try {
-            $this->db->query('UPDATE official_reports SET form_data = :form_data
-                              WHERE id = :id AND form_data = :expected');
+            // الشرط على المحتوى كله لا form_data بس: تعديل متزامن
+            // بالموضوع/النص/الاختيارات يوقف الحسم بدل ختم محتوى جديد
+            $cols = ['type', 'subject', 'semester', 'date_from', 'date_to',
+                     'campuses', 'labs', 'selected_labs', 'selected_classrooms',
+                     'selected_warehouses_offices', 'selected_tickets',
+                     'org_line', 'body', 'team'];
+            $where = 'id = :id AND form_data <=> :expected';
+            $binds = [':expected' => $expectedRaw !== '' ? $expectedRaw : null];
+            if ($expectedRow !== null) {
+                foreach ($cols as $col) {
+                    $where .= " AND {$col} <=> :exp_{$col}";
+                    $binds[':exp_' . $col] = is_array($expectedRow)
+                        ? ($expectedRow[$col] ?? null)
+                        : ($expectedRow->{$col} ?? null);
+                }
+            }
+            $this->db->query("UPDATE official_reports SET form_data = :form_data WHERE {$where}");
             $this->db->bind(':form_data', json_encode(self::normalizeFormData($formData), JSON_UNESCAPED_UNICODE) ?: '{}');
             $this->db->bind(':id', $id);
-            $this->db->bind(':expected', $expectedRaw);
+            foreach ($binds as $key => $value) {
+                $this->db->bind($key, $value);
+            }
             $this->db->execute();
             return $this->db->rowCount() > 0;
         } catch (Throwable $e) {
             error_log('[OfficialReport::updateFormDataConditional] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** هل form_data الحالي يطابق قيمة معينة؟ (حفظ بلا أي تغيير فعلي) */
+    private function formDataMatches(int $id, $expected): bool
+    {
+        try {
+            $this->db->query('SELECT form_data FROM official_reports WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', $id);
+            $row = $this->db->single();
+            return $row && (string)($row->form_data ?? '') === (string)($expected ?? '');
+        } catch (Throwable $e) {
             return false;
         }
     }

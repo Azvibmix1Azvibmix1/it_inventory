@@ -532,12 +532,13 @@ $findingsList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r
     <?php
       $printApprovalState = class_exists('OfficialReport')
           ? OfficialReport::adminApprovalState($formData) : '';
-      $printAdminName = $formVal('admin_name') !== ''
-          ? $formVal('admin_name') : $formVal('signature_admin_name');
+      // مع حالة اعتماد، الاسم المطبوع اسم المسؤول نفسه لا نص حر آخر
+      $printAdminName = $printApprovalState !== '' && $formVal('signature_admin_name') !== ''
+          ? $formVal('signature_admin_name') : $formVal('admin_name');
     ?>
     <tr>
       <td class="form-label">إدارة المعامل والوسائل التعليمية:</td><td><?= h($printAdminName) ?></td>
-      <td class="form-label">التوقيع:</td><td><?php if ($printApprovalState === 'pending'): ?>بانتظار اعتماد الإدارة<?php elseif ($printApprovalState === 'approved'): ?><?= function_exists('signatureImgHtml') ? signatureImgHtml($formVal('signature_admin_data')) : '' ?><?php endif; ?></td>
+      <td class="form-label">التوقيع:</td><td><?php if ($printApprovalState === 'pending'): ?>بانتظار اعتماد الإدارة<?php elseif ($printApprovalState === 'approved'): ?><?= function_exists('signatureImgHtml') ? signatureImgHtml($formVal('signature_admin_data')) : '' ?><?php elseif ($printApprovalState === 'rejected'): ?>مرفوض من الإدارة<?php endif; ?></td>
       <td class="form-label">التاريخ:</td><td><?= h($printApprovalState === 'approved' ? substr($formVal('signature_admin_decided_at'), 0, 10) : '') ?></td>
     </tr>
   </table>

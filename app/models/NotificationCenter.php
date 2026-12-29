@@ -591,8 +591,16 @@ class NotificationCenter
             $this->db->bind(':approver_comma', '%"signature_admin_user_id":' . $uid . ',%');
             $this->db->bind(':approver_end', '%"signature_admin_user_id":' . $uid . '}%');
             foreach (($this->db->resultSet() ?: []) as $row) {
+                $pendingForm = json_decode((string)($row->form_data ?? ''), true);
+                $pendingForm = is_array($pendingForm) ? $pendingForm : [];
+                if ((int)($pendingForm['signature_admin_user_id'] ?? 0) !== $uid
+                    || ($pendingForm['signature_admin_status'] ?? '') !== 'pending') {
+                    continue;
+                }
                 $out[] = [
-                    'key' => 'official_approval_' . $row->id,
+                    // وقت الطلب بالمفتاح: طلب جديد بعد قراءة الأول يظهر من جديد
+                    'key' => 'official_approval_' . $row->id . '_'
+                        . md5((string)($pendingForm['signature_admin_requested_at'] ?? '')),
                     'category' => function_exists('t') ? t('signature_approval_bell_category') : 'اعتماد تقارير رسمية',
                     'level' => 'warning',
                     'icon' => 'bi-patch-check-fill',
