@@ -100,58 +100,95 @@ if (!function_exists('announcementData')) {
 }
 
 if (!function_exists('defaultTicketDepartments')) {
-    /** الأقسام الافتراضية الحالية (نفس أكواد نموذج فتح التذكرة) */
+    /** أقسام الصيانة الأربعة فقط (قرار 2026-12-30) */
     function defaultTicketDepartments(): array
     {
         return [
-            ['code' => 'IT',          'ar' => 'فريق المعامل',       'en' => 'Labs Team'],
-            ['code' => 'network',     'ar' => 'الشبكات',             'en' => 'Network'],
-            ['code' => 'security',    'ar' => 'الأمن السيبراني',      'en' => 'Cybersecurity'],
-            ['code' => 'electricity', 'ar' => 'الصيانة',            'en' => 'Maintenance'],
+            ['code' => 'classrooms',    'ar' => 'الفصول الدراسية',    'en' => 'Classrooms'],
+            ['code' => 'computer_labs', 'ar' => 'معامل الحاسب الآلي', 'en' => 'Computer Labs'],
+            ['code' => 'copiers',       'ar' => 'آلات التصوير',       'en' => 'Copiers & Printers'],
+            ['code' => 'science_labs',  'ar' => 'المعامل والمختبرات', 'en' => 'Labs & Laboratories'],
         ];
     }
 }
 
+if (!function_exists('mapTicketDepartmentCode')) {
+    /**
+     * خريطة ترحيل الأقسام القديمة إلى الأربعة، للعرض والفلترة والتوجيه
+     * بدون مسح القيمة المخزنة:
+     * - فريق القاعات/القاعات ← الفصول الدراسية.
+     * - فريق المعامل/الدعم الميداني/الشبكات/الأمن السيبراني ← معامل الحاسب الآلي
+     *   (شبكة أو أمن داخل قاعة يبقى عزله بالمكان، والقسم معامل الحاسب).
+     * - الطابعات/الناسخات (بالاسم أو الموضوع) ← آلات التصوير.
+     * - المعامل والمختبرات الصريحة ← المعامل والمختبرات، و«المعامل» القديمة
+     *   وحدها ← معامل الحاسب الآلي لأن معامل النظام المحصاة معامل حاسب.
+     * - الصيانة/الكهرباء (تكييف/إضاءة) ← حسب مكان البلاغ، وبدون مكان
+     *   الفصول الدراسية.
+     * - المستودعات والمكاتب وأي كود مخصص مجهول ← حسب الموضوع/المكان،
+     *   وبدون دليل معامل الحاسب الآلي حتى لا يضيع البلاغ.
+     * $placeSection: classrooms|labs|warehouses_offices أو null.
+     */
+    function mapTicketDepartmentCode(string $code, ?string $placeSection = null, string $hint = ''): string
+    {
+        $raw = trim($code);
+        $key = str_replace([' ', '-'], '_', mb_strtolower($raw));
+        $hintAll = $raw . ' ' . $hint;
+        if (preg_match('/(طابع|ناسخ|آلات التصوير|الات التصوير|copier|printer|photocop)/iu', $hintAll)) {
+            return 'copiers';
+        }
+        if (in_array($key, ['classrooms', 'classroom', 'classrooms_team'], true)
+            || str_contains($raw, 'الفصول') || str_contains($raw, 'قاعات') || str_contains($raw, 'قاعة')) {
+            return 'classrooms';
+        }
+        if ($key === 'science_labs' || str_contains($raw, 'مختبرات') || str_contains($raw, 'مختبر')) {
+            return 'science_labs';
+        }
+        if (in_array($key, ['computer_labs', 'it', 'network', 'security', 'cybersecurity',
+            'cyber_security', 'labs', 'lab', 'labs_team', 'field_it', 'it_field',
+            'field_support', 'it_support', 'support', 'software', 'hardware'], true)
+            || str_contains($raw, 'معامل الحاسب') || str_contains($raw, 'فريق المعامل')
+            || str_contains($raw, 'الدعم الميداني') || str_contains($raw, 'الشبكات')
+            || str_contains($raw, 'الأمن')) {
+            return 'computer_labs';
+        }
+        if ($key === 'copiers' || $key === 'copier' || $key === 'printers') {
+            return 'copiers';
+        }
+        if (in_array($key, ['electricity', 'maintenance', 'electricity_maintenance'], true)
+            || str_contains($raw, 'الصيانة') || str_contains($raw, 'الكهرباء')) {
+            return $placeSection === 'labs' ? 'computer_labs' : 'classrooms';
+        }
+        // مستودعات/مكاتب أو كود مخصص: المكان أولاً ثم الافتراضي الآمن
+        return match ($placeSection) {
+            'classrooms' => 'classrooms',
+            default => 'computer_labs',
+        };
+    }
+}
+
+if (!function_exists('ticketDepartmentLegacyCodes')) {
+    /** الأكواد القديمة التي تُعرض تحت قسم جديد، للفلترة بدون فقد بلاغات. */
+    function ticketDepartmentLegacyCodes(string $code): array
+    {
+        return match (mapTicketDepartmentCode($code)) {
+            'classrooms' => ['classrooms', 'classroom', 'electricity', 'maintenance'],
+            'copiers' => ['copiers', 'copier', 'printers', 'printer'],
+            'science_labs' => ['science_labs'],
+            default => ['computer_labs', 'it', 'network', 'security', 'cybersecurity',
+                'labs', 'lab', 'warehouses_offices', 'warehouse', 'office',
+                'warehouses', 'offices'],
+        };
+    }
+}
+
 if (!function_exists('ticketDepartments')) {
-    /** قائمة أقسام التذاكر من الإعدادات (JSON) مع رجوع آمن للافتراضية */
+    /**
+     * أقسام البلاغات: الأربعة فقط دائماً. إعداد قديم بأقسام أكثر لا يوسّع
+     * القائمة؛ أسماء الأربعة ثابتة كما قررها المستخدم.
+     */
     function ticketDepartments(): array
     {
-        static $cache = null;
-        if ($cache !== null) {
-            return $cache;
-        }
-        $cache = defaultTicketDepartments();
-        try {
-            $raw = trim(suiteSetting('ticket_departments'));
-            if ($raw !== '') {
-                $decoded = json_decode($raw, true);
-                if (is_array($decoded)) {
-                    $clean = [];
-                    $seen  = [];
-                    foreach ($decoded as $row) {
-                        if (!is_array($row)) continue;
-                        $code = trim((string)($row['code'] ?? ''));
-                        $ar   = trim((string)($row['ar'] ?? ''));
-                        $en   = trim((string)($row['en'] ?? ''));
-                        if ($code === '' || ($ar === '' && $en === '')) continue;
-                        $seenKey = mb_strtolower($code);
-                        if (isset($seen[$seenKey])) continue;
-                        $seen[$seenKey] = true;
-                        $clean[] = [
-                            'code' => $code,
-                            'ar'   => $ar !== '' ? $ar : $en,
-                            'en'   => $en !== '' ? $en : $ar,
-                        ];
-                    }
-                    if (!empty($clean)) {
-                        $cache = $clean;
-                    }
-                }
-            }
-        } catch (Throwable $e) {
-            // تبقى الافتراضية
-        }
-        return $cache;
+        return defaultTicketDepartments();
     }
 }
 
@@ -196,8 +233,13 @@ if (!function_exists('renamedTicketSubject')) {
     function renamedTicketSubject(string $subject): string
     {
         $subject = (string)preg_replace(
-            '/بلاغ\s+(?:قسم\s+)?الدعم\s+الميداني(?:\s*\(IT\))?(?=\s*(?:—|–|-|:|$))/u',
-            'بلاغ فريق المعامل',
+            '/بلاغ\s+(?:(?:قسم\s+)?الدعم\s+الميداني(?:\s*\(IT\))?|فريق\s+المعامل)(?=\s*(?:—|–|-|:|$))/u',
+            'بلاغ معامل الحاسب الآلي',
+            $subject
+        );
+        $subject = (string)preg_replace(
+            '/بلاغ\s+فريق\s+القاعات(?=\s*(?:—|–|-|:|$))/u',
+            'بلاغ الفصول الدراسية',
             $subject
         );
         // عنوان مولّد من قالب/QR قبل إعادة التسمية: «الحاسوب لا يعمل»
@@ -208,7 +250,7 @@ if (!function_exists('renamedTicketSubject')) {
         );
         return (string)preg_replace(
             '/\bField Support(?:\s*\(IT\))?\s+report(?=\s*(?:—|–|-|:|$))/i',
-            'Labs Team report',
+            'Computer Labs report',
             $subject
         );
     }
@@ -221,9 +263,9 @@ if (!function_exists('renamedDepartmentNamesInText')) {
         $text = renamedTicketSubject($text);
         return str_replace(
             ['قسم الدعم الميداني (IT)', 'الدعم الميداني (IT)', 'قسم الدعم الميداني', 'الدعم الميداني',
-             'Field Support (IT)', 'Field Support'],
-            ['فريق المعامل', 'فريق المعامل', 'فريق المعامل', 'فريق المعامل',
-             'Labs Team', 'Labs Team'],
+             'فريق المعامل', 'فريق القاعات', 'Field Support (IT)', 'Field Support', 'Labs Team'],
+            ['معامل الحاسب الآلي', 'معامل الحاسب الآلي', 'معامل الحاسب الآلي', 'معامل الحاسب الآلي',
+             'معامل الحاسب الآلي', 'الفصول الدراسية', 'Computer Labs', 'Computer Labs', 'Computer Labs'],
             $text
         );
     }
@@ -241,10 +283,12 @@ if (!function_exists('ticketSubjectSearchVariants')) {
             ['الحاسوب', 'الحاسب'],
             ['حاسب', 'حاسوب'],
             ['حاسوب', 'حاسب'],
-            ['فريق المعامل', 'الدعم الميداني'],
-            ['الدعم الميداني', 'فريق المعامل'],
-            ['Labs Team', 'Field Support'],
-            ['Field Support', 'Labs Team'],
+            ['معامل الحاسب الآلي', 'الدعم الميداني'],
+            ['معامل الحاسب الآلي', 'فريق المعامل'],
+            ['الدعم الميداني', 'معامل الحاسب الآلي'],
+            ['الفصول الدراسية', 'فريق القاعات'],
+            ['Computer Labs', 'Field Support'],
+            ['Field Support', 'Computer Labs'],
         ];
         $variants = [];
         foreach ($pairs as [$from, $to]) {
@@ -268,6 +312,7 @@ if (!function_exists('ticketDepartmentLabel')) {
             return '—';
         }
         $lang = function_exists('currentLang') ? currentLang() : 'ar';
+        $code = mapTicketDepartmentCode($code);
         foreach (ticketDepartments() as $dept) {
             if (mb_strtolower($dept['code']) === mb_strtolower($code)) {
                 return renamedTicketDepartmentLabel(

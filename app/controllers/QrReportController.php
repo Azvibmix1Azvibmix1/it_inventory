@@ -607,8 +607,11 @@ class QrReportController extends Controller
             $placeSection = $isClassroom ? 'classrooms' : 'warehouses_offices';
             // قالب عام أو لقسم المكان نفسه يوجّه البلاغ؛ قالب قسم آخر
             // لا يكسر عزل القاعات والمستودعات والمكاتب في بلاغ الباركود.
-            if (departmentScopeDepartmentSection((string)$template->department) === $placeSection) {
-                $team = (string)$template->department;
+            $templateDept = trim((string)$template->department);
+            if ($templateDept !== ''
+                && (departmentScopeDepartmentSection($templateDept) === $placeSection
+                    || $templateDept === 'copiers')) {
+                $team = $templateDept;
             }
         }
         $subject = renamedTicketSubject($postedSubject !== '' ? $postedSubject

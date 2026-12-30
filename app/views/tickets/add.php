@@ -278,10 +278,10 @@ $steps = [
             <?php if (!empty($data['description_err'])): ?><div class="invalid-feedback d-block"><?= h($data['description_err']) ?></div><?php endif; ?>
           </div>
           <div class="col-12 col-md-6">
-            <label class="form-label fw-bold"><?= t('tickets_contact_info') ?> <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold"><?= t('tickets_contact_info') ?> <span class="text-muted small">(<?= t('tickets_optional') ?>)</span></label>
             <input type="text" name="contact_info" id="ticketContact"
                    class="form-control input-soft <?= !empty($data['contact_err']) ? 'is-invalid' : '' ?>"
-                   placeholder="<?= t('tickets_contact_placeholder') ?>" value="<?= h($data['contact_info'] ?? '') ?>" required>
+                   placeholder="<?= t('tickets_contact_placeholder') ?>" value="<?= h($data['contact_info'] ?? '') ?>">
             <?php if (!empty($data['contact_err'])): ?><div class="invalid-feedback d-block"><?= h($data['contact_err']) ?></div>
             <?php else: ?><div class="help"><?= t('tickets_contact_help') ?></div><?php endif; ?>
           </div>

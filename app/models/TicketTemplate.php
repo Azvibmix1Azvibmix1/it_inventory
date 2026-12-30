@@ -90,42 +90,42 @@ class TicketTemplate
     public static function defaults(): array
     {
         return [
-            ['code'=>'projector','icon'=>'bi-projector','priority'=>'High','department'=>'IT','sort_order'=>10,
+            ['code'=>'projector','icon'=>'bi-projector','priority'=>'High','department'=>'classrooms','sort_order'=>10,
              'name_ar'=>'جهاز العرض لا يعمل','name_en'=>'Projector not working',
              'subject_ar'=>'جهاز العرض لا يعمل','subject_en'=>'Projector not working',
              'description_ar'=>'جهاز العرض لا يعمل. يُرجى التحقق من مصدر الطاقة والتوصيلات وإعدادات العرض.',
              'description_en'=>'The projector is not working. Please check the power source, connections, and display settings.'],
-            ['code'=>'no_internet','icon'=>'bi-wifi-off','priority'=>'High','department'=>'network','sort_order'=>20,
+            ['code'=>'no_internet','icon'=>'bi-wifi-off','priority'=>'High','department'=>'computer_labs','sort_order'=>20,
              'name_ar'=>'لا يوجد اتصال بالإنترنت','name_en'=>'No internet connection',
              'subject_ar'=>'لا يوجد اتصال بالإنترنت','subject_en'=>'No internet connection',
              'description_ar'=>'لا يوجد اتصال بالإنترنت في المكان. يُرجى التحقق من نقطة الشبكة والتوصيلات.',
              'description_en'=>'There is no internet connection in this place. Please check the network point and connections.'],
-            ['code'=>'computer_wont_start','icon'=>'bi-pc-display','priority'=>'High','department'=>'IT','sort_order'=>30,
+            ['code'=>'computer_wont_start','icon'=>'bi-pc-display','priority'=>'High','department'=>'computer_labs','sort_order'=>30,
              'name_ar'=>'الحاسب لا يعمل','name_en'=>'Computer will not start',
              'subject_ar'=>'الحاسب لا يعمل','subject_en'=>'Computer will not start',
              'description_ar'=>'الحاسب لا يعمل عند التشغيل. يُرجى التحقق من مصدر الطاقة والجهاز.',
              'description_en'=>'The computer will not start. Please check the power source and the device.'],
-            ['code'=>'printer','icon'=>'bi-printer','priority'=>'Medium','department'=>'IT','sort_order'=>40,
+            ['code'=>'printer','icon'=>'bi-printer','priority'=>'Medium','department'=>'copiers','sort_order'=>40,
              'name_ar'=>'توجد مشكلة في الطابعة','name_en'=>'Printer problem',
              'subject_ar'=>'توجد مشكلة في الطابعة','subject_en'=>'Printer problem',
              'description_ar'=>'توجد مشكلة في الطابعة وتمنع الطباعة. يُرجى التحقق من الطابعة والاتصال بها.',
              'description_en'=>'There is a printer problem preventing printing. Please check the printer and its connection.'],
-            ['code'=>'smart_board','icon'=>'bi-easel2','priority'=>'High','department'=>'IT','sort_order'=>50,
+            ['code'=>'smart_board','icon'=>'bi-easel2','priority'=>'High','department'=>'classrooms','sort_order'=>50,
              'name_ar'=>'السبورة الذكية لا تعمل','name_en'=>'Smart board not working',
              'subject_ar'=>'السبورة الذكية لا تعمل','subject_en'=>'Smart board not working',
              'description_ar'=>'السبورة الذكية لا تعمل أو لا تستجيب للمس. يُرجى التحقق من التشغيل والتوصيلات.',
              'description_en'=>'The smart board is not working or does not respond to touch. Please check its power and connections.'],
-            ['code'=>'software_install','icon'=>'bi-window-stack','priority'=>'Medium','department'=>'IT','sort_order'=>60,
+            ['code'=>'software_install','icon'=>'bi-window-stack','priority'=>'Medium','department'=>'computer_labs','sort_order'=>60,
              'name_ar'=>'طلب تثبيت برنامج','name_en'=>'Software installation request',
              'subject_ar'=>'طلب تثبيت برنامج','subject_en'=>'Software installation request',
              'description_ar'=>'يُرجى تثبيت البرنامج المطلوب. اسم البرنامج: ',
              'description_en'=>'Please install the required software. Software name: '],
-            ['code'=>'air_conditioning','icon'=>'bi-snow','priority'=>'Medium','department'=>'electricity','sort_order'=>70,
+            ['code'=>'air_conditioning','icon'=>'bi-snow','priority'=>'Medium','department'=>'','sort_order'=>70,
              'name_ar'=>'التكييف لا يعمل','name_en'=>'Air conditioning not working',
              'subject_ar'=>'التكييف لا يعمل','subject_en'=>'Air conditioning not working',
              'description_ar'=>'التكييف لا يعمل أو التبريد غير كافٍ. يُرجى التحقق من وحدة التكييف.',
              'description_en'=>'The air conditioning is not working or cooling is insufficient. Please check the unit.'],
-            ['code'=>'lighting','icon'=>'bi-lightbulb','priority'=>'Medium','department'=>'electricity','sort_order'=>80,
+            ['code'=>'lighting','icon'=>'bi-lightbulb','priority'=>'Medium','department'=>'','sort_order'=>80,
              'name_ar'=>'الإضاءة لا تعمل','name_en'=>'Lighting not working',
              'subject_ar'=>'الإضاءة لا تعمل','subject_en'=>'Lighting not working',
              'description_ar'=>'الإضاءة لا تعمل في المكان. يُرجى التحقق من وحدات الإضاءة والتوصيلات الكهربائية.',
@@ -238,7 +238,10 @@ class TicketTemplate
             'description_en' => mb_substr(trim((string)($data['description_en'] ?? '')), 0, 2000),
             'priority' => in_array((string)($data['priority'] ?? ''), self::PRIORITIES, true)
                 ? (string)$data['priority'] : 'Medium',
-            'department' => mb_substr(trim((string)($data['department'] ?? '')), 0, 60),
+            'department' => trim((string)($data['department'] ?? '')) === '' ? ''
+                : (function_exists('mapTicketDepartmentCode')
+                    ? mapTicketDepartmentCode(trim((string)$data['department']))
+                    : mb_substr(trim((string)$data['department']), 0, 60)),
             'icon' => in_array((string)($data['icon'] ?? ''), self::ICONS, true)
                 ? (string)$data['icon'] : 'bi-tools',
             'sort_order' => max(-9999, min(9999, (int)($data['sort_order'] ?? 0))),
@@ -269,6 +272,16 @@ class TicketTemplate
         $row->show_in_qr = (int)($row->show_in_qr ?? 0);
         if (!in_array((string)($row->icon ?? ''), self::ICONS, true)) $row->icon = 'bi-tools';
         if (!in_array((string)($row->priority ?? ''), self::PRIORITIES, true)) $row->priority = 'Medium';
+        // قالب قديم بقسم ملغي يُعرض ويعمل تحت قسمه الجديد؛ العام يبقى عاماً.
+        // التكييف/الإضاءة الافتراضيان صارا عامين لأنهما بكل الأماكن.
+        $dept = trim((string)($row->department ?? ''));
+        if ($dept !== '' && function_exists('mapTicketDepartmentCode')) {
+            $byCode = ['projector' => 'classrooms', 'smart_board' => 'classrooms',
+                'printer' => 'copiers', 'air_conditioning' => '', 'lighting' => ''];
+            $row->department = $byCode[(string)($row->code ?? '')]
+                ?? mapTicketDepartmentCode($dept, null,
+                    (string)($row->name_ar ?? '') . ' ' . (string)($row->subject_ar ?? ''));
+        }
         return $row;
     }
 }
