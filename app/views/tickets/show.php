@@ -1082,6 +1082,12 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                 'status' => $closureTargetLabel,
               ]) ?>
             </div>
+            <?php if (!empty($ticket->closure_solution) && !empty($canInternal)): ?>
+              <div class="border rounded p-2 mb-3 bg-light">
+                <div class="fw-bold small mb-1"><i class="bi bi-tools ms-1"></i><?= t('tickets_closure_solution_label') ?></div>
+                <div class="small" style="white-space:pre-wrap"><?= h((string)$ticket->closure_solution) ?></div>
+              </div>
+            <?php endif; ?>
             <?php if (!empty($ticket->closure_requested_at)): ?>
               <div class="small td-muted mb-3" dir="ltr"><?= h(fmt_dt($ticket->closure_requested_at)) ?></div>
             <?php endif; ?>
@@ -1159,6 +1165,13 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
                     </option>
                   <?php endforeach; ?>
                 </select>
+              </div>
+
+              <div class="mb-2" id="ticket-closure-solution">
+                <label class="form-label fw-bold small"><?= t('tickets_closure_solution_label') ?></label>
+                <textarea class="form-control input-soft" name="closure_solution" rows="3"
+                          placeholder="<?= t('tickets_closure_solution_placeholder') ?>"><?= h((string)($ticket->closure_solution ?? '')) ?></textarea>
+                <div class="help"><?= t(!empty($data['is_closure_manager']) ? 'tickets_closure_solution_hint_manager' : 'tickets_closure_solution_hint_technician') ?></div>
               </div>
 
               <div class="mb-2">

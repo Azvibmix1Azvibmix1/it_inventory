@@ -551,7 +551,6 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
             <th style="width: 18%;"><?= t('settings_departments_code') ?></th>
             <th><?= t('settings_departments_name_ar') ?></th>
             <th><?= t('settings_departments_name_en') ?></th>
-            <th style="width: 90px;" class="text-center"><?= t('settings_departments_delete') ?></th>
           </tr>
         </thead>
         <tbody>
@@ -562,40 +561,17 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
                      value="<?= htmlspecialchars((string)$dept['code'], ENT_QUOTES, 'UTF-8') ?>">
             </td>
             <td>
-              <input type="text" name="dept_ar[]" class="form-control form-control-sm" maxlength="120"
+              <input type="text" name="dept_ar[]" class="form-control form-control-sm" maxlength="120" readonly
                      value="<?= htmlspecialchars(function_exists('renamedTicketDepartmentLabel') ? renamedTicketDepartmentLabel((string)$dept['code'], (string)$dept['ar'], 'ar') : (string)$dept['ar'], ENT_QUOTES, 'UTF-8') ?>">
             </td>
             <td>
-              <input type="text" name="dept_en[]" class="form-control form-control-sm" maxlength="120" dir="ltr"
+              <input type="text" name="dept_en[]" class="form-control form-control-sm" maxlength="120" dir="ltr" readonly
                      value="<?= htmlspecialchars(function_exists('renamedTicketDepartmentLabel') ? renamedTicketDepartmentLabel((string)$dept['code'], (string)$dept['en'], 'en') : (string)$dept['en'], ENT_QUOTES, 'UTF-8') ?>">
-            </td>
-            <td class="text-center">
-              <input class="form-check-input" type="checkbox" name="dept_delete[<?= (int)$di ?>]" value="1"
-                     title="<?= htmlspecialchars(t('settings_departments_delete'), ENT_QUOTES, 'UTF-8') ?>">
             </td>
           </tr>
           <?php } ?>
         </tbody>
       </table>
-    </div>
-
-    <div class="border rounded p-3 mb-3">
-      <div class="fw-bold small mb-2"><?= t('settings_departments_add_title') ?></div>
-      <div class="row g-2">
-        <div class="col-md-3">
-          <label class="form-label small fw-bold"><?= t('settings_departments_code') ?></label>
-          <input type="text" name="new_dept_code" class="form-control" dir="ltr" maxlength="60" placeholder="applications">
-        </div>
-        <div class="col-md-4">
-          <label class="form-label small fw-bold"><?= t('settings_departments_name_ar') ?></label>
-          <input type="text" name="new_dept_ar" class="form-control" maxlength="120">
-        </div>
-        <div class="col-md-5">
-          <label class="form-label small fw-bold"><?= t('settings_departments_name_en') ?></label>
-          <input type="text" name="new_dept_en" class="form-control" maxlength="120" dir="ltr">
-        </div>
-      </div>
-      <div class="text-muted small mt-1"><?= t('settings_departments_add_code_hint') ?></div>
     </div>
 
     <button type="submit" class="btn btn-primary px-4" style="border-radius: 12px;">

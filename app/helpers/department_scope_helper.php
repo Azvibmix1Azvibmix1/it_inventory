@@ -102,6 +102,9 @@ if (!function_exists('departmentScopeTextSection')) {
             return null;
         }
         $lower = mb_strtolower($text);
+        if (str_contains($text, 'الفصول') || str_contains($text, 'فصول')) {
+            return 'classrooms';
+        }
         if (str_contains($text, 'مستودع') || str_contains($text, 'مكاتب')
             || str_contains($text, 'مكتب')
             || preg_match('/(^|[^a-z])(warehouses?|offices?|warehouses_offices)([^a-z]|$)/', $lower)) {
@@ -127,27 +130,17 @@ if (!function_exists('departmentScopeDepartmentSection')) {
         if ($code === '') {
             return null;
         }
-        // الأقسام العامة الافتراضية تبقى عامة مهما كان اسمها المعروض:
-        // «فريق المعامل» هو اسم قسم IT العام بعد إعادة التسمية، ومطابقة
-        // كلمة «معامل» في الاسم كانت تصنّفه قسم معامل فتختفي قوالبه من
-        // القاعات والمستودعات وينحرف توجيه بلاغاته. مطابقة الكلمات
-        // تبقى للأكواد المخصصة وأكواد الأقسام الثلاثة نفسها.
-        if (in_array(mb_strtolower($code),
-            ['it', 'network', 'security', 'electricity'], true)) {
-            return null;
-        }
-        if (function_exists('ticketDepartments')) {
-            foreach (ticketDepartments() as $dept) {
-                if (mb_strtolower((string)($dept['code'] ?? '')) === mb_strtolower($code)) {
-                    return departmentScopeTextSection(
-                        (string)($dept['code'] ?? '') . ' '
-                        . (string)($dept['ar'] ?? '') . ' '
-                        . (string)($dept['en'] ?? '')
-                    );
-                }
-            }
-        }
-        return departmentScopeTextSection($code);
+        // الأقسام الأربعة: الفصول لقسم القاعات، معامل الحاسب والمعامل
+        // والمختبرات لقسم المعامل، وآلات التصوير قسم يخدم كل الأماكن
+        // فعزله بالمكان لا بالقسم (null = عام). الأكواد القديمة تمر
+        // بخريطة الترحيل أولاً فلا تُصنّف من اسمها المعروض.
+        $mapped = function_exists('mapTicketDepartmentCode')
+            ? mapTicketDepartmentCode($code) : $code;
+        return match ($mapped) {
+            'classrooms' => 'classrooms',
+            'computer_labs', 'science_labs' => 'labs',
+            default => null,
+        };
     }
 }
 
@@ -258,9 +251,9 @@ if (!function_exists('departmentScopeDepartmentCodes')) {
     function departmentScopeDepartmentCodes(string $section): array
     {
         $codes = match ($section) {
-            'classrooms' => ['classrooms', 'classroom'],
+            'classrooms' => ['classrooms', 'classroom', 'electricity', 'maintenance'],
             'warehouses_offices' => ['warehouses_offices', 'warehouse', 'office', 'warehouses', 'offices'],
-            default => ['labs', 'lab'],
+            default => ['computer_labs', 'science_labs', 'labs', 'lab', 'it', 'network', 'security', 'cybersecurity'],
         };
         if (function_exists('ticketDepartments')) {
             foreach (ticketDepartments() as $dept) {
@@ -286,7 +279,11 @@ if (!function_exists('departmentScopeDepartmentCodeForSection')) {
                 }
             }
         }
-        return $section;
+        return match ($section) {
+            'classrooms' => 'classrooms',
+            'warehouses_offices' => 'copiers',
+            default => 'computer_labs',
+        };
     }
 }
 
@@ -304,6 +301,9 @@ if (!function_exists('departmentConsistentTicketTeam')) {
         )));
         if (count($placeSections) !== 1) {
             return $team;
+        }
+        if (function_exists('mapTicketDepartmentCode')) {
+            $team = mapTicketDepartmentCode($team, $placeSections[0]);
         }
         $teamSection = departmentScopeDepartmentSection($team);
         if ($teamSection === null || $teamSection === $placeSections[0]) {
@@ -388,9 +388,9 @@ if (!function_exists('departmentTicketScopeSql')) {
                 }
                 $teamConds = ["LOWER(COALESCE({$alias}.team, '')) IN (" . implode(',', $placeholders) . ')'];
                 $patterns = match ($name) {
-                    'classrooms' => ['%قاعات%', '%قاعة%', '%classroom%'],
+                    'classrooms' => ['%فصول%', '%قاعات%', '%قاعة%', '%classroom%', '%electricity%', '%maintenance%'],
                     'warehouses_offices' => ['%مستودع%', '%مكاتب%', '%مكتب%', '%warehouse%', '%office%'],
-                    default => ['%معامل%', '%معمل%'],
+                    default => ['%معامل%', '%معمل%', '%مختبر%', '%computer_labs%', '%science_labs%'],
                 };
                 foreach ($patterns as $i => $pattern) {
                     $key = ':' . $prefix . '_' . $name . '_team_like' . $i;

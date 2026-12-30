@@ -1126,7 +1126,7 @@ class InspectionsController extends Controller
                     'classroom' => class_exists('QrReporter') ? QrReporter::classroomsDepartmentCode() : 'classrooms',
                     'warehouse', 'office' => class_exists('QrReporter')
                         ? QrReporter::warehousesOfficesDepartmentCode() : 'warehouses_offices',
-                    default => 'IT',
+                    default => 'computer_labs',
                 };
             // قسم مختار يخالف مكان الجولة يُصحَّح لقسم المكان
             if (function_exists('departmentConsistentTicketTeam') && $placeSection !== null) {

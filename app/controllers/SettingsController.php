@@ -799,11 +799,10 @@ class SettingsController extends Controller
         redirect(url('settings/index'));
     }
 
-    /** حفظ أقسام التذاكر: تعديل/حذف الصفوف الحالية وإضافة قسم جديد (POST + CSRF) */
+    /** أقسام البلاغات ثابتة أربعة؛ الحفظ يثبّتها ويرفض أي إضافة/حذف. */
     public function departmentsSave()
     {
         $this->requireSettingsEdit();
-
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect(url('settings/index'));
             return;
@@ -811,93 +810,24 @@ class SettingsController extends Controller
         if (function_exists('verify_csrf')) {
             verify_csrf(url('settings/index'));
         }
-
-        $codes   = is_array($_POST['dept_code'] ?? null) ? $_POST['dept_code'] : [];
-        $namesAr = is_array($_POST['dept_ar'] ?? null) ? $_POST['dept_ar'] : [];
-        $namesEn = is_array($_POST['dept_en'] ?? null) ? $_POST['dept_en'] : [];
-        $delete  = is_array($_POST['dept_delete'] ?? null) ? $_POST['dept_delete'] : [];
-
-        $departments = [];
-        $seen = [];
-        foreach ($codes as $i => $rawCode) {
-            if (!empty($delete[$i])) {
-                continue;
-            }
-            $code = mb_substr((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', trim((string)$rawCode)), 0, 50);
-            $ar   = mb_substr(trim((string)($namesAr[$i] ?? '')), 0, 120);
-            // الاسم الجديد للعرض بس: حفظ الإعدادات ما يكتبه فوق القديم
-            if (mb_strtolower($code) === 'classrooms' && $ar === 'فريق القاعات') $ar = 'قسم القاعات';
-            if (mb_strtolower($code) === 'labs' && $ar === 'فريق المعامل') $ar = 'قسم المعامل';
-            $en   = mb_substr(trim((string)($namesEn[$i] ?? '')), 0, 120);
-            if ($code === '' || ($ar === '' && $en === '')) {
-                continue;
-            }
-            $seenKey = mb_strtolower($code);
-            if (isset($seen[$seenKey])) {
-                flash('settings_msg', t('msg_departments_duplicate', ['code' => $code]), 'alert alert-danger');
-                redirect(url('settings/index'));
-                return;
-            }
-            $seen[$seenKey] = true;
-            $departments[] = [
-                'code' => $code,
-                'ar'   => $ar !== '' ? $ar : $en,
-                'en'   => $en !== '' ? $en : $ar,
-            ];
-        }
-
-        // قسم جديد (اختياري)
-        $newAr   = mb_substr(trim((string)($_POST['new_dept_ar'] ?? '')), 0, 120);
-        if (mb_strtolower(trim((string)($_POST['new_dept_code'] ?? ''))) === 'classrooms' && $newAr === 'فريق القاعات') $newAr = 'قسم القاعات';
-        if (mb_strtolower(trim((string)($_POST['new_dept_code'] ?? ''))) === 'labs' && $newAr === 'فريق المعامل') $newAr = 'قسم المعامل';
-        $newEn   = mb_substr(trim((string)($_POST['new_dept_en'] ?? '')), 0, 120);
-        $newCode = trim((string)($_POST['new_dept_code'] ?? ''));
-        if ($newAr !== '' || $newEn !== '' || $newCode !== '') {
-            if ($newCode === '') {
-                $slug = mb_strtolower(trim((string)preg_replace('/[^A-Za-z0-9]+/', '_', $newEn), '_'));
-                $newCode = $slug !== '' ? $slug : 'dept_' . substr(bin2hex(random_bytes(4)), 0, 8);
-            }
-            $newCode = mb_substr((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', $newCode), 0, 60);
-            if (isset($seen[mb_strtolower($newCode)])) {
-                flash('settings_msg', t('msg_departments_duplicate', ['code' => $newCode]), 'alert alert-danger');
-                redirect(url('settings/index'));
-                return;
-            }
-            $departments[] = [
-                'code' => $newCode,
-                'ar'   => $newAr !== '' ? $newAr : $newEn,
-                'en'   => $newEn !== '' ? $newEn : $newAr,
-            ];
-        }
-
-        if (empty($departments)) {
-            flash('settings_msg', t('msg_departments_empty'), 'alert alert-danger');
-            redirect(url('settings/index'));
-            return;
-        }
-
+        $departments = function_exists('defaultTicketDepartments')
+            ? defaultTicketDepartments() : [];
         $oldSettings = $this->settingModel->all();
         $payload = ['ticket_departments' => json_encode($departments, JSON_UNESCAPED_UNICODE)];
         if ($this->settingModel->setMany($payload)) {
             if (class_exists('ActionLog')) {
                 ActionLog::record([
-                    'module'      => 'settings',
-                    'action_type' => 'update',
-                    'item_id'     => 1,
-                    'item_name'   => 'أقسام البلاغات',
-                    'note'        => 'تم تحديث أقسام البلاغات: ' . implode('، ', array_map(
-                        fn($d) => $d['ar'] . ' (' . $d['code'] . ')',
-                        $departments
-                    )),
+                    'module' => 'settings', 'action_type' => 'update', 'item_id' => 1,
+                    'item_name' => 'أقسام البلاغات',
+                    'note' => 'تثبيت أقسام الصيانة الأربعة: ' . implode('، ', array_column($departments, 'ar')),
                     'before_data' => ['الأقسام' => (string)($oldSettings['ticket_departments'] ?? '')],
-                    'after_data'  => ['الأقسام' => $payload['ticket_departments']],
+                    'after_data' => ['الأقسام' => $payload['ticket_departments']],
                 ]);
             }
             flash('settings_msg', t('msg_departments_saved'));
         } else {
             flash('settings_msg', t('msg_settings_save_error'), 'alert alert-danger');
         }
-
         redirect(url('settings/index'));
     }
 

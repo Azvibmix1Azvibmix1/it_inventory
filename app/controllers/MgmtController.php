@@ -237,7 +237,9 @@ class MgmtController extends Controller
         $otherOpen = 0;
         $otherOverdue = 0;
         foreach ($deptRows as $row) {
-            $code = mb_strtolower(trim((string)($row->team ?? '')));
+            $code = function_exists('mapTicketDepartmentCode')
+                ? mapTicketDepartmentCode(trim((string)($row->team ?? '')))
+                : mb_strtolower(trim((string)($row->team ?? '')));
             if ((int)$row->open_cnt === 0 && (int)$row->overdue_cnt === 0) {
                 continue; // قسم 0/0 ما يفيد الإدارة، نخفيه
             }
@@ -248,11 +250,11 @@ class MgmtController extends Controller
                 }
             }
             if (isset($deptLabels[$code])) {
-                $departments[] = [
-                    'label' => $deptLabels[$code],
-                    'open' => (int)$row->open_cnt,
-                    'overdue' => (int)$row->overdue_cnt,
-                ];
+                if (!isset($departments[$code])) {
+                    $departments[$code] = ['label' => $deptLabels[$code], 'open' => 0, 'overdue' => 0];
+                }
+                $departments[$code]['open'] += (int)$row->open_cnt;
+                $departments[$code]['overdue'] += (int)$row->overdue_cnt;
             } else {
                 $otherOpen += (int)$row->open_cnt;
                 $otherOverdue += (int)$row->overdue_cnt;

@@ -250,7 +250,7 @@ class Ticket
         // فحص المخطط (SHOW/ALTER/CREATE) بكل طلب ثقيل على الاستضافة
         // المشتركة: بعد نجاحه مرة، استعد أعلامه من الجلسة ساعة كاملة.
         if (session_status() === PHP_SESSION_ACTIVE) {
-            $schemaCache = $_SESSION['_ticket_place_schema_v3'] ?? null;
+            $schemaCache = $_SESSION['_ticket_place_schema_v4'] ?? null;
             if (is_array($schemaCache)
                 && (time() - (int)($schemaCache['ts'] ?? 0)) < 3600
                 && isset($schemaCache['flags']) && is_array($schemaCache['flags'])) {
@@ -331,7 +331,10 @@ class Ticket
                       'closure_decision_by' => 'INT UNSIGNED NULL',
                       'closure_decision_by_name' => "VARCHAR(190) NOT NULL DEFAULT ''",
                       'closure_decision_at' => 'DATETIME NULL',
-                      'closure_decision_reason' => "VARCHAR(500) NOT NULL DEFAULT ''"] as $col => $def) {
+                      'closure_decision_reason' => "VARCHAR(500) NOT NULL DEFAULT ''",
+                      'closure_solution' => 'TEXT NULL',
+                      'closure_solution_by' => 'INT UNSIGNED NULL',
+                      'closure_solution_at' => 'DATETIME NULL'] as $col => $def) {
                 if (!in_array($col, $cols, true)) {
                     $this->db->query("ALTER TABLE `tickets` ADD COLUMN `{$col}` {$def}");
                     $this->db->execute();
@@ -352,7 +355,7 @@ class Ticket
             }
             $this->ensureTicketPlacesTable();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_ticket_place_schema_v3'] = [
+                $_SESSION['_ticket_place_schema_v4'] = [
                     'ts' => time(),
                     'flags' => [
                         'lab' => self::$hasLabColumn,
@@ -517,9 +520,9 @@ class Ticket
         }
         if (self::$hasTicketPlacesTable
             && session_status() === PHP_SESSION_ACTIVE
-            && isset($_SESSION['_ticket_place_schema_v3']['flags'])
-            && is_array($_SESSION['_ticket_place_schema_v3']['flags'])) {
-            $_SESSION['_ticket_place_schema_v3']['flags']['places'] = true;
+            && isset($_SESSION['_ticket_place_schema_v4']['flags'])
+            && is_array($_SESSION['_ticket_place_schema_v4']['flags'])) {
+            $_SESSION['_ticket_place_schema_v4']['flags']['places'] = true;
         }
         return self::$hasTicketPlacesTable;
     }
@@ -1834,8 +1837,16 @@ class Ticket
         }
 
         if (!empty($filters['team'])) {
-            $where[] = "t.team = :team";
-            $binds[':team'] = $filters['team'];
+            // فلتر قسم جديد يشمل بلاغات أكواده القديمة المرحّلة إليه
+            $codes = function_exists('ticketDepartmentLegacyCodes')
+                ? ticketDepartmentLegacyCodes((string)$filters['team'])
+                : [(string)$filters['team']];
+            $ph = [];
+            foreach ($codes as $i => $code) {
+                $ph[] = ':team' . $i;
+                $binds[':team' . $i] = $code;
+            }
+            $where[] = "LOWER(COALESCE(t.team, '')) IN (" . implode(',', $ph) . ')';
         }
 
         // فلاتر الأماكن تطابق جدول الربط أولاً مع بديل العمودين القديمين
@@ -2018,7 +2029,7 @@ class Ticket
                     : ($place['type'] === 'lab' ? 'labs' : 'classrooms');
             }
             $data['team'] = departmentConsistentTicketTeam(
-                trim((string)($data['team'] ?? '')) !== '' ? (string)$data['team'] : 'IT',
+                trim((string)($data['team'] ?? '')) !== '' ? (string)$data['team'] : 'computer_labs',
                 $placeSections
             );
         }
@@ -2214,12 +2225,15 @@ class Ticket
             $closureSql = ', closure_approval_manager_id = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee,0) THEN NULL ELSE closure_approval_manager_id END'
                 . ', closure_requested_by = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee2,0) THEN NULL ELSE closure_requested_by END'
                 . ', closure_requested_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee3,0) THEN NULL ELSE closure_requested_at END'
-                . ', closure_target_status = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee4,0) THEN NULL ELSE closure_target_status END';
+                . ', closure_target_status = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee4,0) THEN NULL ELSE closure_target_status END'
+                . ', closure_solution = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee5,0) THEN NULL ELSE closure_solution END'
+                . ', closure_solution_by = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee6,0) THEN NULL ELSE closure_solution_by END'
+                . ', closure_solution_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee7,0) THEN NULL ELSE closure_solution_at END';
         }
         if ($changeAssignee) {
             $this->db->query("UPDATE tickets SET status = :status{$escSql}{$closureSql}, assigned_to = :assigned_to, {$closedSql}, updated_at = NOW() WHERE id = :id");
             if ($closureSql !== '' && !$isClosed) {
-                foreach ([':closure_new_assignee', ':closure_new_assignee2', ':closure_new_assignee3', ':closure_new_assignee4'] as $closureKey) {
+                foreach ([':closure_new_assignee', ':closure_new_assignee2', ':closure_new_assignee3', ':closure_new_assignee4', ':closure_new_assignee5', ':closure_new_assignee6', ':closure_new_assignee7'] as $closureKey) {
                     $this->db->bind($closureKey, !empty($assignedTo) ? (int)$assignedTo : null);
                 }
             }
@@ -2271,7 +2285,7 @@ class Ticket
             $closedSql = in_array($canonical, ['Closed', 'Resolved'], true)
                 ? 'closed_at = COALESCE(closed_at, NOW())' : 'closed_at = NULL';
             $closureSql = self::$hasClosureApprovalColumns
-                ? ', closure_approval_manager_id = NULL, closure_requested_by = NULL, closure_requested_at = NULL, closure_target_status = NULL' : '';
+                ? ', closure_approval_manager_id = NULL, closure_requested_by = NULL, closure_requested_at = NULL, closure_target_status = NULL, closure_solution = NULL, closure_solution_by = NULL, closure_solution_at = NULL' : '';
             $this->db->query("UPDATE tickets SET team = :team, status = :status, {$closedSql}{$closureSql}, updated_at = NOW() WHERE id = :id");
             $this->db->bind(':status', $canonical);
         } else {
@@ -2297,10 +2311,13 @@ class Ticket
               . ', closure_requested_by = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new2,0) THEN NULL ELSE closure_requested_by END'
               . ', closure_requested_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new3,0) THEN NULL ELSE closure_requested_at END'
               . ', closure_target_status = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new4,0) THEN NULL ELSE closure_target_status END'
+              . ', closure_solution = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new5,0) THEN NULL ELSE closure_solution END'
+              . ', closure_solution_by = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new6,0) THEN NULL ELSE closure_solution_by END'
+              . ', closure_solution_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new7,0) THEN NULL ELSE closure_solution_at END'
             : '';
         $this->db->query("UPDATE tickets SET updated_at = NOW(){$escSql}{$closureSql}, assigned_to = :assigned_to WHERE id = :id");
         if ($closureSql !== '') {
-            foreach ([':closure_new', ':closure_new2', ':closure_new3', ':closure_new4'] as $closureKey) {
+            foreach ([':closure_new', ':closure_new2', ':closure_new3', ':closure_new4', ':closure_new5', ':closure_new6', ':closure_new7'] as $closureKey) {
                 $this->db->bind($closureKey, !empty($assigned_to) ? (int)$assigned_to : null);
             }
         }
@@ -2335,7 +2352,8 @@ class Ticket
         int $managerId,
         int $requestedBy,
         int $assigneeId,
-        string $targetStatus
+        string $targetStatus,
+        string $solution = ''
     ): string {
         $targetStatus = self::normalizeStatus($targetStatus);
         if (!self::$hasClosureApprovalColumns || $ticketId <= 0
@@ -2349,6 +2367,9 @@ class Ticket
                     closure_requested_by = :requester,
                     closure_requested_at = NOW(),
                     closure_target_status = :target,
+                    closure_solution = :solution,
+                    closure_solution_by = :requester2,
+                    closure_solution_at = NOW(),
                     closure_decision_by = NULL,
                     closure_decision_by_name = '',
                     closure_decision_at = NULL,
@@ -2357,15 +2378,15 @@ class Ticket
                 WHERE id = :id AND assigned_to = :assignee
                   AND closure_approval_manager_id IS NULL
                   AND " . self::openStatusSql('status') . "
-                  AND EXISTS (SELECT 1 FROM users au
-                              JOIN users mu ON mu.id = au.manager_id
-                              WHERE au.id = tickets.assigned_to
-                                AND au.manager_id = :manager2
+                  AND EXISTS (SELECT 1 FROM users mu
+                              WHERE mu.id = :manager2
                                 AND COALESCE(mu.is_active, 1) = 1
                                 AND LOWER(TRIM(COALESCE(mu.role, ''))) <> 'lecturer')");
             $this->db->bind(':manager', $managerId);
             $this->db->bind(':manager2', $managerId);
             $this->db->bind(':requester', $requestedBy);
+            $this->db->bind(':requester2', $requestedBy);
+            $this->db->bind(':solution', mb_substr(trim($solution), 0, 5000));
             $this->db->bind(':target', $targetStatus);
             $this->db->bind(':id', $ticketId);
             $this->db->bind(':assignee', $assigneeId);
@@ -2426,10 +2447,8 @@ class Ticket
                   AND closure_approval_manager_id = :manager
                   AND closure_target_status IN ('Resolved', 'Closed')
                   AND " . self::openStatusSql('status') . "
-                  AND EXISTS (SELECT 1 FROM users au
-                              JOIN users mu ON mu.id = au.manager_id
-                              WHERE au.id = tickets.assigned_to
-                                AND au.manager_id = :manager2
+                  AND EXISTS (SELECT 1 FROM users mu
+                              WHERE mu.id = :manager2
                                 AND (:super_override = 1
                                      OR (COALESCE(mu.is_active, 1) = 1
                                          AND LOWER(TRIM(COALESCE(mu.role, ''))) <> 'lecturer')))");
@@ -2453,6 +2472,25 @@ class Ticket
             return $done;
         } catch (Throwable $e) {
             error_log('[Ticket::decideClosureApproval] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** حفظ وصف الحل/الإجراء (إغلاق المدير المباشر أو مسودة الفني). */
+    public function saveClosureSolution(int $ticketId, string $solution, int $by): bool
+    {
+        if (!self::$hasClosureApprovalColumns || $ticketId <= 0) return false;
+        try {
+            $solution = mb_substr(trim($solution), 0, 5000);
+            $this->db->query('UPDATE tickets SET closure_solution = :solution,'
+                . ' closure_solution_by = :by,'
+                . ' closure_solution_at = ' . ($solution === '' ? 'NULL' : 'NOW()')
+                . ' WHERE id = :id');
+            $this->db->bind(':solution', $solution === '' ? null : $solution);
+            $this->db->bind(':by', $solution === '' ? null : $by);
+            $this->db->bind(':id', $ticketId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
             return false;
         }
     }

@@ -1452,8 +1452,14 @@ class DashboardController extends Controller
           && (!function_exists('ticketFollowupEnabled') || ticketFollowupEnabled())
           && ticketNeedsFollowup($ticket, $tickets['followup_days'], $now)
           && ticketFollowupRelevantToMe($ticket);
-        $isClosureDecision = (int)($ticket->closure_approval_manager_id ?? 0) === $this->uid
-          && $this->can('tickets.close_approve');
+        $isClosureDecision = (int)($ticket->closure_approval_manager_id ?? 0) > 0
+          && $this->can('tickets.close_approve')
+          && (int)($ticket->assigned_to ?? 0) !== $this->uid
+          && (int)($ticket->closure_requested_by ?? 0) !== $this->uid
+          && ((int)($ticket->closure_approval_manager_id ?? 0) === $this->uid
+            || (function_exists('isManager') && isManager())
+            || (function_exists('isSuperAdmin') && isSuperAdmin())
+            || (function_exists('departmentScopeSection') && departmentScopeSection() !== null));
         $isReferred = (int)($ticket->manager_escalated_to ?? 0) === $this->uid
           && !(function_exists('isLecturer') && isLecturer());
         if ($isClosureDecision) {

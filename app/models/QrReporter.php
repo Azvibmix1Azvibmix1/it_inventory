@@ -423,53 +423,13 @@ class QrReporter
     /** كود قسم المستودعات والمكاتب، بنفس منطق قسم القاعات. */
     public static function warehousesOfficesDepartmentCode(): string
     {
-        $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
-        foreach ($departments as $dept) {
-            $code = trim((string)($dept['code'] ?? ''));
-            $ar = (string)($dept['ar'] ?? '');
-            $en = mb_strtolower((string)($dept['en'] ?? ''));
-            if ($code !== '' && (mb_stripos($ar, 'مستودع') !== false
-                || mb_stripos($ar, 'مكاتب') !== false
-                || str_contains($en, 'warehouse') || str_contains($en, 'office')
-                || mb_strtolower($code) === 'warehouses_offices')) {
-                return $code;
-            }
-        }
-        $departments[] = ['code' => 'warehouses_offices', 'ar' => 'قسم المستودعات والمكاتب', 'en' => 'Warehouses & Offices'];
-        try {
-            if (class_exists('Setting')) {
-                (new Setting())->setMany([
-                    'ticket_departments' => json_encode($departments, JSON_UNESCAPED_UNICODE),
-                ]);
-            }
-        } catch (Throwable $e) {
-            error_log('[QrReporter::warehousesOfficesDepartmentCode] ' . $e->getMessage());
-        }
-        return 'warehouses_offices';
+        // مستودع/مكتب بلا قالب خاص: آلات التصوير قسمه العام للمكاتب،
+        // وقالب خاص (حاسب/تكييف) يوجّهه لقسمه في المتحكم.
+        return 'copiers';
     }
 
     public static function classroomsDepartmentCode(): string
     {
-        $departments = function_exists('ticketDepartments') ? ticketDepartments() : [];
-        foreach ($departments as $dept) {
-            $code = trim((string)($dept['code'] ?? ''));
-            $ar = (string)($dept['ar'] ?? '');
-            $en = mb_strtolower((string)($dept['en'] ?? ''));
-            if ($code !== '' && (mb_stripos($ar, 'قاعات') !== false
-                || str_contains($en, 'classroom') || mb_strtolower($code) === 'classrooms')) {
-                return $code;
-            }
-        }
-        $departments[] = ['code' => 'classrooms', 'ar' => 'قسم القاعات', 'en' => 'Classrooms'];
-        try {
-            if (class_exists('Setting')) {
-                (new Setting())->setMany([
-                    'ticket_departments' => json_encode($departments, JSON_UNESCAPED_UNICODE),
-                ]);
-            }
-        } catch (Throwable $e) {
-            error_log('[QrReporter::classroomsDepartmentCode] ' . $e->getMessage());
-        }
         return 'classrooms';
     }
 }
