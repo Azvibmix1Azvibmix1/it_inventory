@@ -537,6 +537,8 @@ return [
     'tickets_photos_help_limits' => 'Up to {count} JPG, PNG, or WebP images, each up to {limit}, {total} in total.',
     'tickets_wizard_required' => 'Fill in the required fields to continue.',
     'tickets_wizard_place_required' => 'Choose a lab or classroom, or continue as a general report.',
+    'tickets_wizard_team_required' => 'Choose the maintenance department to continue.',
+    'tickets_wizard_priority_required' => 'Choose the ticket priority to continue.',
     'tickets_places_multi_help' => 'You can select multiple labs and classrooms together in one ticket.',
     'tickets_places_selected_count' => 'Selected places: {count}',
     'tickets_places_breakdown' => '{labs} labs, {classrooms} classrooms',

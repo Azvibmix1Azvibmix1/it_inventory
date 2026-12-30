@@ -370,6 +370,11 @@ $steps = [
     progress:<?= json_encode(t('tickets_wizard_progress', ['step'=>'{step}','total'=>'{total}'])) ?>,
     required:<?= json_encode(t('tickets_wizard_required')) ?>,
     placeRequired:<?= json_encode(t('tickets_wizard_place_required')) ?>,
+    teamRequired:<?= json_encode(t('tickets_wizard_team_required')) ?>,
+    priorityRequired:<?= json_encode(t('tickets_wizard_priority_required')) ?>,
+    subjectRequired:<?= json_encode(t('msg_ticket_subject_required')) ?>,
+    descriptionRequired:<?= json_encode(t('msg_ticket_description_required')) ?>,
+    contactInvalid:<?= json_encode(t('msg_ticket_contact_invalid')) ?>,
     photoInvalid:<?= json_encode(t('msg_ticket_photo_invalid', ['file'=>'{file}'])) ?>,
     photoBigLimit:<?= json_encode(t('msg_ticket_photo_too_big_limit', ['file'=>'{file}','limit'=>'{limit}'])) ?>,
     photoTotalBig:<?= json_encode(t('msg_ticket_photos_total_too_big', ['file'=>'{file}','limit'=>'{limit}'])) ?>,
@@ -568,16 +573,41 @@ $steps = [
     });
   });
 
+  function flagField(el,message){
+    // الرسالة تسمّي الحقل الناقص صراحة، ويُبرز ويُمرَّر إليه
+    warn.textContent=message; warn.hidden=false;
+    if(el){
+      el.classList.add('is-invalid');
+      el.scrollIntoView({behavior:'smooth',block:'center'});
+      if(el.focus) el.focus({preventScroll:true});
+    }
+    return false;
+  }
+  ['ticketSubject','ticketDescription','ticketContact'].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el) el.addEventListener('input',function(){el.classList.remove('is-invalid');});
+  });
   function validateStep(n){
     warn.hidden=true;
+    if(n===1){
+      if(!checked('team')) return flagField(document.getElementById('teamChoices'),L.teamRequired);
+      if(!checked('priority')) return flagField(document.getElementById('priorityChoices'),L.priorityRequired);
+    }
     if(n===2 && placeType.value!=='general' && !placeLabel()){
-      warn.textContent=L.placeRequired; warn.hidden=false; return false;
+      return flagField(form.querySelector('.ticket-place-tabs'),L.placeRequired);
     }
     if(n===3){
-      var ok=subject.value.trim()!==''&&document.getElementById('ticketDescription').value.trim()!==''
-        &&document.getElementById('ticketContact').value.trim()!=='';
+      if(subject.value.trim()==='') return flagField(subject,L.subjectRequired);
+      var desc=document.getElementById('ticketDescription');
+      if(desc.value.trim()==='') return flagField(desc,L.descriptionRequired);
+      // بيانات التواصل اختيارية؛ إن أُدخل رقم نتحقق من صيغته كما بالخادم
+      var contact=document.getElementById('ticketContact'), contactVal=contact.value.trim();
+      if(contactVal!==''&&contactVal.indexOf('@')===-1&&/^[+0-9][0-9\s\-()]*$/.test(contactVal)){
+        var digits=contactVal.replace(/\D+/g,'');
+        if(digits.length<7||digits.length>15) return flagField(contact,L.contactInvalid);
+      }
       var err=photoError(); document.getElementById('ticketPhotoErr').textContent=err;
-      if(!ok||err){warn.textContent=err||L.required;warn.hidden=false;return false;}
+      if(err) return flagField(document.getElementById('ticketPhotos'),err);
     }
     return true;
   }
@@ -628,7 +658,7 @@ $steps = [
     if(e.key==='Enter'&&step<4&&e.target.tagName!=='TEXTAREA'&&e.target.type!=='search'&&e.target.type!=='file'){e.preventDefault();next.click();}
   });
   form.addEventListener('submit',function(e){
-    for(var n=1;n<=3;n++){ if(!validateStep(n)){e.preventDefault();showStep(n);return;} }
+    for(var n=1;n<=3;n++){ if(!validateStep(n)){e.preventDefault();showStep(n);validateStep(n);return;} }
     // تحذير التكرار لا يمنع الإنشاء: يكفي تأكيد المراجعة
     if(dupTickets.length&&!document.getElementById('ticketDupConfirm').checked){
       e.preventDefault(); showStep(4);

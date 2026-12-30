@@ -537,6 +537,8 @@ return [
     'tickets_photos_help_limits' => 'يمكنك رفع حتى {count} صور JPG أو PNG أو WebP، كل صورة حتى {limit}، ومجموعها حتى {total}.',
     'tickets_wizard_required' => 'املأ الحقول المطلوبة أولاً للمتابعة.',
     'tickets_wizard_place_required' => 'اختر معملاً أو قاعة، أو تابع بوصفه بلاغاً عاماً.',
+    'tickets_wizard_team_required' => 'اختر قسم الصيانة أولاً للمتابعة.',
+    'tickets_wizard_priority_required' => 'اختر أهمية البلاغ أولاً للمتابعة.',
     'tickets_places_multi_help' => 'يمكنك اختيار أكثر من معمل وقاعة معاً في البلاغ نفسه.',
     'tickets_places_selected_count' => 'الأماكن التي اخترتها: {count}',
     'tickets_places_breakdown' => '{labs} معمل، {classrooms} قاعة',
