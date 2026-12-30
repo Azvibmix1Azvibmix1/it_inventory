@@ -237,9 +237,11 @@ class MgmtController extends Controller
         $otherOpen = 0;
         $otherOverdue = 0;
         foreach ($deptRows as $row) {
-            $code = function_exists('mapTicketDepartmentCode')
-                ? mapTicketDepartmentCode(trim((string)($row->team ?? '')))
-                : mb_strtolower(trim((string)($row->team ?? '')));
+            $rawTeam = trim((string)($row->team ?? ''));
+            $code = $rawTeam === '' ? ''
+                : (function_exists('mapTicketDepartmentCode')
+                    ? mapTicketDepartmentCode($rawTeam)
+                    : mb_strtolower($rawTeam));
             if ((int)$row->open_cnt === 0 && (int)$row->overdue_cnt === 0) {
                 continue; // قسم 0/0 ما يفيد الإدارة، نخفيه
             }

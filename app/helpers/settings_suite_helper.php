@@ -172,13 +172,19 @@ if (!function_exists('ticketDepartmentLegacyCodes')) {
     function ticketDepartmentLegacyCodes(string $code): array
     {
         return match (mapTicketDepartmentCode($code)) {
-            'classrooms' => ['classrooms', 'classroom'],
-            'maintenance' => ['maintenance', 'electricity', 'electricity_maintenance'],
-            'copiers' => ['copiers', 'copier', 'printers', 'printer'],
-            'science_labs' => ['science_labs'],
+            'classrooms' => ['classrooms', 'classroom', 'classrooms_team',
+                'الفصول الدراسية', 'فريق القاعات', 'قسم القاعات', 'القاعات'],
+            'maintenance' => ['maintenance', 'electricity', 'electricity_maintenance',
+                'الصيانة', 'قسم الكهرباء', 'الكهرباء'],
+            'copiers' => ['copiers', 'copier', 'printers', 'printer',
+                'آلات التصوير', 'الات التصوير', 'الطابعات'],
+            'science_labs' => ['science_labs', 'المعامل والمختبرات', 'المختبرات'],
             default => ['computer_labs', 'it', 'network', 'security', 'cybersecurity',
-                'labs', 'lab', 'warehouses_offices', 'warehouse', 'office',
-                'warehouses', 'offices'],
+                'cyber_security', 'labs', 'lab', 'labs_team', 'field_it', 'it_field',
+                'field_support', 'it_support', 'support', 'software', 'hardware',
+                'warehouses_offices', 'warehouse', 'office', 'warehouses', 'offices',
+                'معامل الحاسب الآلي', 'فريق المعامل', 'الدعم الميداني', 'الشبكات',
+                'الأمن السيبراني'],
         };
     }
 }

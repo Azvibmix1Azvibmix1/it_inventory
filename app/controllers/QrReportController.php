@@ -80,7 +80,13 @@ class QrReportController extends Controller
             return false;
         }
         if (!function_exists('departmentScopeDepartmentSection')) return true;
-        $section = departmentScopeDepartmentSection((string)($template->department ?? ''));
+        $dept = trim((string)($template->department ?? ''));
+        // معامل الحاسب تخدم حاسب/شبكة/برامج الفصول والمكاتب أيضاً،
+        // وعزل بلاغها بالمكان؛ إخفاؤها كان يلغي قوالب الباركود الثلاثة
+        if (in_array($dept, ['computer_labs', 'copiers', 'maintenance'], true)) {
+            return true;
+        }
+        $section = departmentScopeDepartmentSection($dept);
         return $section === null || $section === ($isClassroom ? 'classrooms' : 'warehouses_offices');
     }
 
@@ -611,13 +617,21 @@ class QrReportController extends Controller
             $templateDept = trim((string)$template->department);
             if ($templateDept !== ''
                 && (departmentScopeDepartmentSection($templateDept) === $placeSection
-                    || in_array($templateDept, ['copiers', 'maintenance'], true))) {
+                    || in_array($templateDept,
+                        ['copiers', 'maintenance', 'computer_labs'], true))) {
                 $team = $templateDept;
             }
         }
         if (!$template && in_array($problem, ['ac', 'lighting'], true)) {
             // تكييف/إضاءة من مشاكل الباركود الجاهزة يروحان للصيانة
             $team = 'maintenance';
+        }
+        if (!$template && $problem === 'computer') {
+            // حاسب الفصل/المكتب لمعامل الحاسب، لا لآلات التصوير افتراضياً
+            $team = 'computer_labs';
+        }
+        if (!$template && $problem === 'printer') {
+            $team = 'copiers';
         }
         $subject = renamedTicketSubject($postedSubject !== '' ? $postedSubject
             : ($template ? (string)$template->subject

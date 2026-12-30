@@ -1815,10 +1815,16 @@ class TicketsController extends Controller
             }
             // رقم التواصل اختياري؛ إن أُدخل رقماً نتحقق من صيغته،
             // والبريد/التحويلة النصية تمر كما هي.
+            // أرقام عربية مشرقية تُحوّل قبل التحقق حتى لا تتجاوزه
+            $contactNorm = strtr($data['contact_info'], [
+                '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+                '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+                '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4',
+                '۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9']);
             if ($data['contact_info'] !== ''
                 && !str_contains($data['contact_info'], '@')
-                && preg_match('/^[+0-9][0-9\s\-()]*$/u', $data['contact_info'])) {
-                $digits = preg_replace('/\D+/', '', $data['contact_info']);
+                && preg_match('/^[+0-9][0-9\s\-()]*$/u', $contactNorm)) {
+                $digits = preg_replace('/\D+/', '', $contactNorm);
                 if (strlen((string)$digits) < 7 || strlen((string)$digits) > 15) {
                     $data['contact_err'] = t('msg_ticket_contact_invalid');
                 }
@@ -2767,7 +2773,8 @@ class TicketsController extends Controller
             && $this->ticketModel->decideClosureApproval(
                 $ticketId, $managerId, $assigneeId, $approve,
                 $me, $actorName, $reason, $target,
-                function_exists('isSuperAdmin') && isSuperAdmin());
+                (function_exists('isSuperAdmin') && isSuperAdmin())
+                    || ($me !== $managerId && $this->isClosureManagerRole($ticket)));
         if (!$done) {
             flash('ticket_msg', t('tickets_closure_not_allowed'),
                 'alert alert-danger');

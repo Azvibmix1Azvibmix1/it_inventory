@@ -896,8 +896,15 @@ class Ticket
 
         $matchConds = [];
         if (trim($team) !== '') {
-            $matchConds[] = "LOWER(t.team) = LOWER(:dup_team)";
-            $binds[':dup_team'] = trim($team);
+            $teamCodes = function_exists('ticketDepartmentLegacyCodes')
+                ? ticketDepartmentLegacyCodes(trim($team)) : [trim($team)];
+            $teamHolders = [];
+            foreach ($teamCodes as $i => $teamCode) {
+                $teamHolders[] = ':dup_team' . $i;
+                $binds[':dup_team' . $i] = $teamCode;
+            }
+            $matchConds[] = "LOWER(COALESCE(t.team, '')) IN ("
+                . implode(',', $teamHolders) . ')';
         }
         $words = preg_split('/[^\p{L}\p{N}]+/u', trim($subject)) ?: [];
         $stopwords = ['بلاغ', 'مشكلة', 'تذكرة', 'report', 'issue', 'ticket', 'problem', 'the', 'and', 'for'];

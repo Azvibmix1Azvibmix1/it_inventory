@@ -1170,7 +1170,7 @@ $contactDisplay = trim($contact) !== '' && trim($contact) !== '—' ? $contact :
               <div class="mb-2" id="ticket-closure-solution">
                 <label class="form-label fw-bold small"><?= t('tickets_closure_solution_label') ?></label>
                 <textarea class="form-control input-soft" name="closure_solution" rows="3"
-                          placeholder="<?= t('tickets_closure_solution_placeholder') ?>"><?= h((string)($ticket->closure_solution ?? '')) ?></textarea>
+                          placeholder="<?= t('tickets_closure_solution_placeholder') ?>"><?= !empty($canInternal) ? h((string)($ticket->closure_solution ?? '')) : '' ?></textarea>
                 <div class="help"><?= t(!empty($data['is_closure_manager']) ? 'tickets_closure_solution_hint_manager' : 'tickets_closure_solution_hint_technician') ?></div>
               </div>
 
