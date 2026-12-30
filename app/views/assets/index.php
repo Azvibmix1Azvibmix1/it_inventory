@@ -383,6 +383,11 @@ $statusOptions = [
           <i class="bi bi-grid-3x3-gap ms-1"></i> <?= t('vmap_open_map') ?>
         </a>
       <?php endif; ?>
+      <?php if ($viewMode === 'catalog' && function_exists('can') && can('reports.view')): ?>
+        <a href="<?= url('reports/rasd') ?>" class="btn btn-outline-primary btn-soft">
+          <i class="bi bi-clipboard2-data ms-1"></i> <?= t('nav.rasd') ?>
+        </a>
+      <?php endif; ?>
       <?php if ($viewMode === 'catalog' && (!function_exists('can') || can('reports.export'))): ?>
         <a href="<?= h($specPrintHref) ?>" target="_blank" rel="noopener" class="btn btn-light border btn-soft">
           <i class="bi bi-printer ms-1"></i> <?= t('specs_print') ?>

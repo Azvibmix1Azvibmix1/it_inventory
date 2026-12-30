@@ -2451,6 +2451,1022 @@ class AssetsController extends Controller
     ]);
   }
 
+  /**
+   * «رصد العهد العينية»: تقرير الإدارة هو الأصل؛ بنوده (رقم الصنف
+   * واسم العين حرفياً) سجل مستقل تُربط به أنواع النظام، ورصيد
+   * البند من أنواعه المرتبطة بمصادرها الأربعة (مجموعات المعامل +
+   * بنود القاعات + المستودعات/المكاتب + الأصول الفردية) بعد خصم
+   * التكرار المؤكد بالرقم التسلسلي مرة واحدة داخل البند.
+   * الصفحة بصلاحية reports.view، وتفاصيل كل قسم بصلاحية قسمه ونطاق
+   * مواقعه: مسؤول القسم يرى أرقام قسمه، وما حُجب يظهر رقماً واحداً
+   * «خارج نطاقك» حتى يجمع الرصيد بدون تسمية أماكن محجوبة.
+   */
+  private function rasdFilters(): array
+  {
+    $place = trim((string)($_GET['place'] ?? ''));
+    if (!in_array($place, ['lab', 'classroom', 'warehouse', 'office', 'asset'], true)) {
+      $place = '';
+    }
+    $scalar = fn($k) => isset($_GET[$k]) && is_scalar($_GET[$k])
+      ? trim((string)$_GET[$k]) : '';
+    return [
+      'q' => $scalar('q'),
+      'campus' => $scalar('campus'),
+      'building' => $scalar('building'),
+      'place' => $place,
+    ];
+  }
+
+  /** اسم العين ومواصفاتها بسطر واحد (للطباعة والتصدير) */
+  private function rasdDisplayName($sp): array
+  {
+    $name = trim((string)($sp->name ?? ''));
+    $brand = trim((string)($sp->brand ?? ''));
+    $type = trim((string)($sp->type ?? ''));
+    $head = $name;
+    if ($brand !== '' && mb_stripos($head, $brand) === false) {
+      $head = trim($brand . ' ' . $head);
+    }
+    if ($type !== '' && mb_stripos($head, $type) === false) {
+      $head = trim($type . ' ' . $head);
+    }
+    $bits = [];
+    foreach (['cpu', 'gpu', 'ram', 'storage', 'os', 'network', 'psu'] as $f) {
+      $v = trim((string)($sp->$f ?? ''));
+      if ($v !== '' && mb_stripos($head, $v) === false) {
+        $bits[] = $v;
+      }
+    }
+    return ['head' => $head !== '' ? $head : '—', 'specs' => implode(' / ', $bits)];
+  }
+
+  private function rasdData(array $f): array
+  {
+    $model = $this->deviceSpecModel();
+    $specs = $this->loadSpecs('');
+    $specById = [];
+    foreach ($specs as $sp) {
+      $specById[(int)($sp->id ?? 0)] = $sp;
+    }
+    $items = [];
+    $links = [];
+    if ($model && method_exists($model, 'rasdItems')) {
+      try {
+        $items = $model->rasdItems() ?: [];
+        $links = $model->rasdLinks() ?: [];
+      } catch (Throwable $e) {
+        error_log('[AssetsController::rasdData items] ' . $e->getMessage());
+      }
+    }
+    $itemById = [];
+    foreach ($items as $item) {
+      $itemById[(int)$item->id] = $item;
+    }
+    $specsByItem = [];
+    foreach ($links as $specId => $itemId) {
+      if (isset($itemById[(int)$itemId], $specById[(int)$specId])) {
+        $specsByItem[(int)$itemId][] = (int)$specId;
+      }
+    }
+    $rows = ['labs' => [], 'classrooms' => [], 'assets' => [], 'locations' => []];
+    $extrasRaw = ['monitors' => [], 'unlinked_items' => [], 'unlinked_groups' => []];
+    if ($model) {
+      try {
+        if (method_exists($model, 'distributionRows')) {
+          $rows = array_merge($rows, (array)$model->distributionRows());
+        }
+        if (method_exists($model, 'rasdExtras')) {
+          $extrasRaw = array_merge($extrasRaw, (array)$model->rasdExtras());
+        }
+      } catch (Throwable $e) {
+        error_log('[AssetsController::rasdData] ' . $e->getMessage());
+      }
+    }
+    $scope = $this->distributionScope();
+    $locById = [];
+    foreach ((array)$rows['locations'] as $loc) {
+      $locById[(int)($loc->id ?? 0)] = $loc;
+    }
+    // مبنى الموقع: سلف نوعه Building، وإلا بادئة مبنى باسم المعمل
+    $buildingOf = function (int $locId, string $fallbackName = '') use ($locById): string {
+      $cur = $locById[$locId] ?? null;
+      $guard = 0;
+      while ($cur !== null && $guard++ < 30) {
+        if (strcasecmp(trim((string)($cur->type ?? '')), 'Building') === 0) {
+          return trim((string)($cur->name_ar ?? ''));
+        }
+        $parent = (int)($cur->parent_id ?? 0);
+        $cur = $parent > 0 ? ($locById[$parent] ?? null) : null;
+      }
+      if ($fallbackName !== '' && class_exists('Lab')
+          && method_exists('Lab', 'normalizeIdentity')) {
+        [$prefix] = Lab::normalizeIdentity($fallbackName);
+        return trim((string)$prefix);
+      }
+      return '';
+    };
+    $matches = function (string $campus, string $building, string $kind) use ($f): bool {
+      if ($f['campus'] !== '' && mb_strtolower(trim($campus)) !== mb_strtolower($f['campus'])) {
+        return false;
+      }
+      if ($f['building'] !== '' && mb_strtolower(trim($building)) !== mb_strtolower($f['building'])) {
+        return false;
+      }
+      if ($f['place'] !== '' && $f['place'] !== $kind) {
+        return false;
+      }
+      return true;
+    };
+
+    // كل حدوث: نوع + مصدر + كمية + مقر/مبنى + ظهور بالنطاق + مطابقة فلتر
+    $occ = [];
+    $campusOptions = [];
+    $buildingOptions = [];
+    $noteOptions = function (string $campus, string $building, bool $visible)
+      use (&$campusOptions, &$buildingOptions): void {
+      if (!$visible) return;
+      if (trim($campus) !== '') $campusOptions[trim($campus)] = true;
+      if (trim($building) !== '') $buildingOptions[trim($building)] = true;
+    };
+
+    foreach ((array)$rows['labs'] as $r) {
+      $sid = (int)($r->spec_id ?? 0);
+      $qty = max(0, (int)($r->devices ?? 0));
+      if (!isset($specById[$sid]) || $qty <= 0) continue;
+      $campus = trim((string)($r->campus ?? ''));
+      if ($campus === '') {
+        $campus = $this->distributionCampusOfLocation((int)($r->location_id ?? 0), $locById);
+      }
+      $building = $buildingOf((int)($r->location_id ?? 0), (string)($r->lab_name ?? ''));
+      $visible = !empty($scope['can_labs'])
+        && (($scope['lab_locs'] ?? null) === null
+            || isset($scope['lab_loc_set'][(int)($r->location_id ?? 0)]));
+      $noteOptions($campus, $building, $visible);
+      $occ[] = [
+        'spec_id' => $sid, 'bucket' => 'labs', 'kind' => 'lab', 'qty' => $qty,
+        'campus' => $campus, 'building' => $building, 'visible' => $visible,
+        'matches' => $matches($campus, $building, 'lab'),
+        'serial' => '', 'detail_key' => 'lab:' . (int)($r->lab_id ?? 0),
+        'detail' => ['kind' => 'lab', 'name' => (string)($r->lab_name ?? ''),
+                     'campus' => $campus, 'building' => $building, 'qty' => $qty],
+      ];
+    }
+
+    foreach ((array)$rows['classrooms'] as $r) {
+      $sid = (int)($r->spec_id ?? 0);
+      $qty = max(0, (int)($r->quantity ?? 0));
+      // كمية صفر لا تمثل جهازاً فلا تدخل الرصيد ولا تخفي مكرراً
+      if (!isset($specById[$sid]) || $qty <= 0) continue;
+      $kind = in_array((string)($r->place_type ?? 'classroom'),
+        ['warehouse', 'office'], true) ? (string)$r->place_type : 'classroom';
+      $bucket = $kind === 'classroom' ? 'classrooms' : 'places';
+      $campus = trim((string)($r->campus ?? ''));
+      if ($campus === '') {
+        $campus = $this->distributionCampusOfLocation((int)($r->location_id ?? 0), $locById);
+      }
+      $building = trim((string)($r->building ?? ''));
+      if ($building === '') {
+        $building = $buildingOf((int)($r->location_id ?? 0));
+      }
+      $visible = !empty($scope[$kind === 'classroom' ? 'can_classrooms' : 'can_places'])
+        && $this->distributionRoomVisible($r, $scope);
+      $noteOptions($campus, $building, $visible);
+      $occ[] = [
+        'spec_id' => $sid, 'bucket' => $bucket, 'kind' => $kind, 'qty' => $qty,
+        'campus' => $campus, 'building' => $building, 'visible' => $visible,
+        'matches' => $matches($campus, $building, $kind),
+        'serial' => trim((string)($r->serial ?? '')),
+        'detail_key' => $kind . ':' . (int)($r->classroom_id ?? 0),
+        'detail' => ['kind' => $kind, 'name' => (string)($r->room_name ?? ''),
+                     'campus' => $campus, 'building' => $building, 'qty' => $qty,
+                     'serial' => trim((string)($r->serial ?? ''))],
+        'item_id' => (int)($r->item_id ?? 0), 'asset_id' => 0,
+      ];
+    }
+
+    foreach ((array)$rows['assets'] as $r) {
+      $sid = (int)($r->spec_id ?? 0);
+      if (!isset($specById[$sid])) continue;
+      $locId = (int)($r->location_id ?? 0);
+      $campus = $this->distributionCampusOfLocation($locId, $locById);
+      $building = $buildingOf($locId);
+      $visible = !empty($scope['can_assets']) && $this->distributionAssetVisible($r, $scope);
+      $noteOptions($campus, $building, $visible);
+      $occ[] = [
+        'spec_id' => $sid, 'bucket' => 'assets', 'kind' => 'asset', 'qty' => 1,
+        'campus' => $campus, 'building' => $building, 'visible' => $visible,
+        'matches' => $matches($campus, $building, 'asset'),
+        'serial' => trim((string)($r->serial_no ?? '')),
+        'detail_key' => 'asset:' . (int)($r->id ?? 0),
+        'detail' => ['kind' => 'asset',
+                     'name' => (string)(($r->asset_tag ?? '') !== ''
+                       ? $r->asset_tag : ('#' . (int)($r->id ?? 0))),
+                     'campus' => $campus, 'building' => $building, 'qty' => 1,
+                     'serial' => trim((string)($r->serial_no ?? '')),
+                     'location' => (string)($r->location_name ?? ''),
+                     'assigned' => (string)($r->assigned_name ?? '')],
+        'item_id' => 0, 'asset_id' => (int)($r->id ?? 0),
+      ];
+    }
+
+    // خصم التكرار المؤكد عالمياً قبل النطاق والفلاتر حتى لا يتغير
+    // الخصم حسب المستخدم: نفس السيريال الحقيقي ينحسب مرة واحدة
+    // داخل البند الواحد حتى لو ظهر بنوعين مرتبطين به، وداخل النوع
+    // الواحد إن لم يُربط ببند بعد (placeholder لا يُعدّ مكرراً).
+    $serialRows = [];
+    foreach ($occ as $i => $o) {
+      if ($o['kind'] === 'lab' || $o['serial'] === '') continue;
+      $linkedItem = (int)($links[$o['spec_id']] ?? 0);
+      $serialRows[] = [
+        'kind' => $o['kind'] === 'asset' ? 'asset'
+          : ($o['kind'] === 'classroom' ? 'classroom' : 'place'),
+        'spec_id' => $o['spec_id'], 'serial' => $o['serial'],
+        'group_key' => $linkedItem > 0 ? 'item:' . $linkedItem : 'spec:' . $o['spec_id'],
+        'asset_id' => (int)($o['asset_id'] ?? 0),
+        'item_id' => (int)($o['item_id'] ?? 0),
+        'quantity' => $o['qty'], 'occ' => $i,
+      ];
+    }
+    $dedup = class_exists('DeviceSpec')
+      ? DeviceSpec::duplicateExtras($serialRows)
+      : ['extras' => [], 'duplicates' => []];
+    $deductByGroup = [];
+    foreach ($dedup['extras'] as $extra) {
+      $i = (int)($extra['occ'] ?? -1);
+      if (!isset($occ[$i])) continue;
+      $occ[$i]['qty'] = max(0, $occ[$i]['qty'] - 1);
+      $occ[$i]['detail']['qty'] = max(0, (int)$occ[$i]['detail']['qty'] - 1);
+      $occ[$i]['duplicate_deducted'] = true;
+      if ($occ[$i]['matches']) {
+        $g = (string)($extra['group_key'] ?? '');
+        $deductByGroup[$g] = ($deductByGroup[$g] ?? 0) + 1;
+      }
+    }
+
+    // التجميع: ببند التقرير للأنواع المرتبطة، وبالنوع لغير المرتبطة
+    $q = mb_strtolower(trim($f['q']));
+    $blankAgg = ['labs' => 0, 'classrooms' => 0, 'places' => 0,
+                 'assets' => 0, 'hidden' => 0, 'detail' => []];
+    $byItem = [];
+    $bySpec = [];
+    foreach ($occ as $o) {
+      if (!$o['matches']) continue;
+      $itemId = (int)($links[$o['spec_id']] ?? 0);
+      if ($itemId > 0 && isset($itemById[$itemId])) {
+        if (!isset($byItem[$itemId])) $byItem[$itemId] = $blankAgg;
+        $agg = &$byItem[$itemId];
+      } else {
+        if (!isset($bySpec[$o['spec_id']])) $bySpec[$o['spec_id']] = $blankAgg;
+        $agg = &$bySpec[$o['spec_id']];
+      }
+      if (!$o['visible']) {
+        $agg['hidden'] += $o['qty'];
+        unset($agg);
+        continue;
+      }
+      $agg[$o['bucket']] += $o['qty'];
+      $key = $o['detail_key'] . ':' . $o['spec_id'];
+      if (!isset($agg['detail'][$key])) {
+        $agg['detail'][$key] = $o['detail'];
+        $agg['detail'][$key]['qty'] = 0;
+        $agg['detail'][$key]['serials'] = [];
+        $agg['detail'][$key]['spec_id'] = $o['spec_id'];
+        $agg['detail'][$key]['spec_name'] = $this->rasdDisplayName($specById[$o['spec_id']])['head'];
+      }
+      $agg['detail'][$key]['qty'] += $o['qty'];
+      if (($o['detail']['serial'] ?? '') !== '') {
+        $agg['detail'][$key]['serials'][] = $o['detail']['serial']
+          . (!empty($o['duplicate_deducted']) ? ' *' : '');
+      }
+      if ($o['kind'] === 'asset') {
+        $agg['detail'][$key]['location'] = $o['detail']['location'] ?? '';
+        $agg['detail'][$key]['assigned'] = $o['detail']['assigned'] ?? '';
+      }
+      unset($agg);
+    }
+    $finishAgg = function (array $agg): array {
+      $detail = array_values(array_filter($agg['detail'],
+        fn($d) => (int)$d['qty'] > 0 || $d['kind'] === 'asset'));
+      $kindOrder = ['lab' => 0, 'classroom' => 1, 'warehouse' => 2, 'office' => 3, 'asset' => 4];
+      usort($detail, fn($a, $b) => (($kindOrder[$a['kind']] ?? 9) <=> ($kindOrder[$b['kind']] ?? 9))
+        ?: strnatcasecmp((string)$a['campus'], (string)$b['campus'])
+        ?: strnatcasecmp((string)$a['name'], (string)$b['name']));
+      $agg['detail'] = $detail;
+      $agg['balance'] = $agg['labs'] + $agg['classrooms'] + $agg['places'] + $agg['assets'];
+      return $agg;
+    };
+
+    // صفوف بنود التقرير: كلها تظهر، وبند بلا مطابقة رصيده صفر
+    $outRows = [];
+    foreach ($items as $item) {
+      $itemId = (int)$item->id;
+      $agg = $finishAgg($byItem[$itemId] ?? $blankAgg);
+      $linkedSpecs = [];
+      foreach (($specsByItem[$itemId] ?? []) as $sid) {
+        if (!isset($specById[$sid])) continue;
+        $linkedSpecs[] = ['id' => $sid,
+          'name' => $this->rasdDisplayName($specById[$sid])['head']];
+      }
+      if ($q !== '') {
+        $hay = mb_strtolower((string)$item->name . ' ' . (string)($item->item_number ?? '')
+          . ' ' . implode(' ', array_column($linkedSpecs, 'name')));
+        if (mb_strpos($hay, $q) === false) continue;
+      }
+      $outRows[] = array_merge($agg, [
+        'item' => $item, 'item_id' => $itemId,
+        'item_number' => trim((string)($item->item_number ?? '')),
+        'name' => (string)$item->name,
+        'linked_specs' => $linkedSpecs,
+        'official_balance' => isset($item->official_balance) && $item->official_balance !== null
+          ? (int)$item->official_balance : null,
+        'location' => trim((string)($item->location ?? '')),
+        'unmatched' => $linkedSpecs === [],
+        'duplicate_deduct' => (int)($deductByGroup['item:' . $itemId] ?? 0),
+      ]);
+    }
+
+    foreach ($outRows as &$row) {
+      $row['diff'] = $row['official_balance'] === null
+        ? null : $row['balance'] - $row['official_balance'];
+    }
+    unset($row);
+
+    // أنواع النظام بلا بند تقرير: قسم «غير مطابقة» بعدّاد وربط سريع
+    $unmatchedSpecs = [];
+    foreach ($bySpec as $sid => $aggRaw) {
+      $agg = $finishAgg($aggRaw);
+      if ($agg['balance'] <= 0 && $agg['hidden'] <= 0) continue;
+      $sp = $specById[$sid];
+      $disp = $this->rasdDisplayName($sp);
+      if ($q !== '') {
+        $hay = mb_strtolower($disp['head'] . ' ' . (string)($sp->cpu ?? '')
+          . ' ' . (string)($sp->gpu ?? ''));
+        if (mb_strpos($hay, $q) === false) continue;
+      }
+      $unmatchedSpecs[] = array_merge($agg, [
+        'spec' => $sp, 'spec_id' => $sid, 'name' => $disp['head'],
+        'specs' => $disp['specs'],
+        'duplicate_deduct' => (int)($deductByGroup['spec:' . $sid] ?? 0),
+      ]);
+    }
+    usort($unmatchedSpecs, fn($a, $b) => (($b['balance'] + $b['hidden']) <=> ($a['balance'] + $a['hidden']))
+      ?: strnatcasecmp($a['name'], $b['name']));
+    $unlinkedZeroCount = 0;
+    foreach ($specs as $sp) {
+      $sid = (int)($sp->id ?? 0);
+      if ($sid > 0 && !isset($links[$sid]) && !isset($bySpec[$sid])) {
+        $unlinkedZeroCount++;
+      }
+    }
+
+    // اقتراحات مطابقة بالاسم (لا ربط تلقائي: يقبلها المستخدم بضغطة)
+    $unlinkedSpecOptions = [];
+    foreach ($specs as $sp) {
+      $sid = (int)($sp->id ?? 0);
+      if ($sid <= 0 || isset($links[$sid])) continue;
+      $unlinkedSpecOptions[] = ['id' => $sid,
+        'name' => $this->rasdDisplayName($sp)['head']];
+    }
+    usort($unlinkedSpecOptions, fn($a, $b) => strnatcasecmp($a['name'], $b['name']));
+    foreach ($outRows as &$row) {
+      $row['suggestions'] = $this->rasdSuggest($row['name'], $unlinkedSpecOptions);
+    }
+    unset($row);
+    // قبول جماعي: أعلى اقتراح بثقة عالية لكل بند غير مطابق، بشرط
+    // ألا يكون النوع نفسه الأعلى لبندين (تعارض يحتاج مراجعة يدوية)
+    $bulk = [];
+    $bulkSpecUse = [];
+    foreach ($outRows as $row) {
+      if (!$row['unmatched'] || empty($row['suggestions'])) continue;
+      $top = $row['suggestions'][0];
+      if (($top['confidence'] ?? '') !== 'high') continue;
+      $bulk[] = ['item_id' => $row['item_id'], 'item_name' => $row['name'],
+                 'item_number' => $row['item_number'],
+                 'spec_id' => (int)$top['id'], 'spec_name' => (string)$top['name'],
+                 'pct' => (int)$top['pct']];
+      $bulkSpecUse[(int)$top['id']] = ($bulkSpecUse[(int)$top['id']] ?? 0) + 1;
+    }
+    $bulk = array_values(array_filter($bulk,
+      fn($b) => ($bulkSpecUse[$b['spec_id']] ?? 0) === 1));
+    $itemOptions = array_map(fn($r) => ['id' => $r['item_id'],
+      'name' => ($r['item_number'] !== '' ? $r['item_number'] . ' — ' : '') . $r['name'],
+      'raw_name' => $r['name']], $outRows);
+    foreach ($unmatchedSpecs as &$row) {
+      $row['suggestions'] = $this->rasdSuggest($row['name'],
+        array_map(fn($o) => ['id' => $o['id'], 'name' => $o['raw_name']], $itemOptions));
+    }
+    unset($row);
+
+    // ما لم يدخل الرصيد: شاشات مستقلة + بنود بلا نوع (بنفس النطاق والفلاتر)
+    $extras = ['monitors' => [], 'monitors_total' => 0,
+               'unlinked' => [], 'unlinked_total' => 0, 'hidden' => 0];
+    $extraQ = function (array $parts) use ($q): bool {
+      return $q === '' || mb_strpos(mb_strtolower(implode(' ', $parts)), $q) !== false;
+    };
+    foreach ((array)$extrasRaw['monitors'] as $r) {
+      $qty = max(0, (int)($r->monitors ?? 0));
+      if ($qty <= 0) continue;
+      $campus = trim((string)($r->campus ?? ''));
+      $building = $buildingOf((int)($r->location_id ?? 0), (string)($r->lab_name ?? ''));
+      if (!$matches($campus, $building, 'lab')) continue;
+      if (!$extraQ([(string)($r->monitor_type ?? ''), (string)($r->lab_name ?? '')])) continue;
+      $visible = !empty($scope['can_labs'])
+        && (($scope['lab_locs'] ?? null) === null
+            || isset($scope['lab_loc_set'][(int)($r->location_id ?? 0)]));
+      $noteOptions($campus, $building, $visible);
+      if (!$visible) { $extras['hidden'] += $qty; continue; }
+      $extras['monitors'][] = [
+        'name' => trim((string)($r->monitor_type ?? '')),
+        'place' => (string)($r->lab_name ?? ''), 'campus' => $campus,
+        'building' => $building, 'qty' => $qty,
+      ];
+      $extras['monitors_total'] += $qty;
+    }
+    foreach ((array)$extrasRaw['unlinked_groups'] as $r) {
+      $qty = max(0, (int)($r->device_count ?? 0));
+      if ($qty <= 0) continue;
+      $campus = trim((string)($r->campus ?? ''));
+      $building = $buildingOf((int)($r->location_id ?? 0), (string)($r->lab_name ?? ''));
+      if (!$matches($campus, $building, 'lab')) continue;
+      if (!$extraQ([(string)($r->device_type ?? ''), (string)($r->lab_name ?? '')])) continue;
+      $visible = !empty($scope['can_labs'])
+        && (($scope['lab_locs'] ?? null) === null
+            || isset($scope['lab_loc_set'][(int)($r->location_id ?? 0)]));
+      $noteOptions($campus, $building, $visible);
+      if (!$visible) { $extras['hidden'] += $qty; continue; }
+      $extras['unlinked'][] = [
+        'kind' => 'lab', 'name' => (string)($r->device_type ?? ''),
+        'place' => (string)($r->lab_name ?? ''), 'campus' => $campus,
+        'building' => $building, 'qty' => $qty, 'unlinked_flag' => false,
+      ];
+      $extras['unlinked_total'] += $qty;
+    }
+    foreach ((array)$extrasRaw['unlinked_items'] as $r) {
+      $qty = max(0, (int)($r->quantity ?? 0));
+      if ($qty <= 0) continue;
+      $kind = in_array((string)($r->place_type ?? 'classroom'),
+        ['warehouse', 'office'], true) ? (string)$r->place_type : 'classroom';
+      $campus = trim((string)($r->campus ?? ''));
+      if ($campus === '') {
+        $campus = $this->distributionCampusOfLocation((int)($r->location_id ?? 0), $locById);
+      }
+      $building = trim((string)($r->building ?? ''));
+      if ($building === '') {
+        $building = $buildingOf((int)($r->location_id ?? 0));
+      }
+      if (!$matches($campus, $building, $kind)) continue;
+      $label = trim((string)($r->brand_model ?? ''));
+      if ($label === '') {
+        $label = class_exists('Classroom')
+          ? Classroom::itemTypeLabel((string)($r->item_type ?? ''))
+          : (string)($r->item_type ?? '');
+      }
+      if (!$extraQ([$label, (string)($r->room_name ?? '')])) continue;
+      $visible = !empty($scope[$kind === 'classroom' ? 'can_classrooms' : 'can_places'])
+        && $this->distributionRoomVisible($r, $scope);
+      $noteOptions($campus, $building, $visible);
+      if (!$visible) { $extras['hidden'] += $qty; continue; }
+      $extras['unlinked'][] = [
+        'kind' => $kind, 'name' => $label,
+        'place' => (string)($r->room_name ?? ''), 'campus' => $campus,
+        'building' => $building, 'qty' => $qty,
+        'unlinked_flag' => !empty($r->spec_unlinked),
+      ];
+      $extras['unlinked_total'] += $qty;
+    }
+
+
+    $totals = ['labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0,
+               'balance' => 0, 'hidden' => 0, 'items' => count($outRows),
+               'unmatched_items' => 0, 'matched_items' => 0, 'zero_items' => 0,
+               'missing_item_number' => 0, 'diff_items' => 0,
+               'duplicate_deduct' => 0,
+               'unmatched_specs' => count($unmatchedSpecs),
+               'unmatched_balance' => 0, 'unmatched_hidden' => 0,
+               'unlinked_zero' => $unlinkedZeroCount];
+    foreach ($outRows as $row) {
+      foreach (['labs', 'classrooms', 'places', 'assets', 'balance', 'hidden',
+                'duplicate_deduct'] as $k) {
+        $totals[$k] += (int)$row[$k];
+      }
+      if ($row['unmatched']) $totals['unmatched_items']++;
+      else $totals['matched_items']++;
+      if ((int)$row['balance'] === 0) $totals['zero_items']++;
+      if ($row['diff'] !== null && $row['diff'] !== 0) $totals['diff_items']++;
+      if ($row['item_number'] === '') $totals['missing_item_number']++;
+    }
+    foreach ($unmatchedSpecs as $row) {
+      $totals['unmatched_balance'] += (int)$row['balance'];
+      $totals['unmatched_hidden'] += (int)$row['hidden'];
+    }
+    $campuses = array_keys($campusOptions);
+    $buildings = array_keys($buildingOptions);
+    sort($campuses, SORT_NATURAL);
+    sort($buildings, SORT_NATURAL);
+
+    return [
+      'rows' => $outRows, 'totals' => $totals, 'extras' => $extras,
+      'unmatched_specs' => $unmatchedSpecs,
+      'bulk_suggestions' => $bulk,
+      'unlinked_spec_options' => $unlinkedSpecOptions,
+      'item_options' => $itemOptions,
+      'campuses' => $campuses, 'buildings' => $buildings,
+      'can' => [
+        'labs' => !empty($scope['can_labs']),
+        'classrooms' => !empty($scope['can_classrooms']),
+        'places' => !empty($scope['can_places']),
+        'assets' => !empty($scope['can_assets']),
+        'export' => !function_exists('can') || can('reports.export'),
+        'edit' => function_exists('can') && can('device_types.edit'),
+      ],
+    ];
+  }
+
+  /** رموز اسم مطبّعة للمطابقة: عربي مبسط + إنجليزي صغير بلا علامات */
+  private function rasdTokens(string $name): array
+  {
+    static $cache = [];
+    if (isset($cache[$name])) return $cache[$name];
+    $v = mb_strtolower(trim($name));
+    $v = preg_replace('/[\x{064B}-\x{0652}\x{0640}]/u', '', $v) ?? $v;
+    $v = strtr($v, ['ة' => 'ه', 'ى' => 'ي', 'إ' => 'ا', 'أ' => 'ا', 'آ' => 'ا', 'ؤ' => 'و', 'ئ' => 'ي']);
+    $parts = preg_split('/[^\p{L}\p{N}]+/u', $v) ?: [];
+    $stop = ['في', 'من', 'الي', 'على', 'مع', 'the', 'and', 'for'];
+    $out = [];
+    foreach ($parts as $part) {
+      $part = trim($part);
+      if ($part === '' || in_array($part, $stop, true)) continue;
+      if (mb_strlen($part) > 3 && mb_strpos($part, 'ال') === 0) {
+        $part = mb_substr($part, 2);
+      }
+      $out[$part] = true;
+    }
+    return $cache[$name] = array_keys($out);
+  }
+
+  /**
+   * أقرب الأسماء لاسم معطى بتقاطع الرموز (الموديل/الشركة أثقل)،
+   * اقتراح فقط يعرضه المستخدم ويقبله أو يعدّله، بلا ربط تلقائي.
+   *
+   * @param array<int,array{id:int,name:string}> $candidates
+   * @return array<int,array{id:int,name:string,score:int}>
+   */
+  private function rasdSuggest(string $name, array $candidates): array
+  {
+    $tokens = $this->rasdTokens($name);
+    if ($tokens === []) return [];
+    $weight = fn(string $tok): int => preg_match('/[0-9]/', $tok) ? 3
+      : (preg_match('/^[a-z]+$/', $tok) ? 2 : 1);
+    $maxScore = array_sum(array_map($weight, $tokens));
+    $scored = [];
+    foreach ($candidates as $cand) {
+      $candTokens = $this->rasdTokens((string)$cand['name']);
+      if ($candTokens === []) continue;
+      $score = 0;
+      foreach ($tokens as $tok) {
+        if (in_array($tok, $candTokens, true)) {
+          // رموز الموديل (فيها رقم أو لاتينية) أدلّ من كلمات الفئة
+          $score += preg_match('/[0-9]/', $tok) ? 3
+            : (preg_match('/^[a-z]+$/', $tok) ? 2 : 1);
+        }
+      }
+      if ($score >= 2) {
+        $pct = $maxScore > 0 ? (int)round($score * 100 / $maxScore) : 0;
+        $scored[] = ['id' => (int)$cand['id'], 'name' => (string)$cand['name'],
+                     'score' => $score, 'pct' => $pct,
+                     'confidence' => $pct >= 65 ? 'high' : ($pct >= 40 ? 'medium' : 'low')];
+      }
+    }
+    usort($scored, fn($a, $b) => ($b['score'] <=> $a['score'])
+      ?: strnatcasecmp($a['name'], $b['name']));
+    return array_slice($scored, 0, 3);
+  }
+
+  private function rasdLocationLabel(array $f): string
+  {
+    $label = t('print_template_department');
+    if ($f['campus'] !== '') {
+      $label .= ' — ' . $f['campus'];
+    }
+    if ($f['building'] !== '') {
+      $label .= ' — ' . $f['building'];
+    }
+    return $label;
+  }
+
+  public function rasd()
+  {
+    requireCan('reports.view', 'dashboard/index');
+    $this->syncSpecCatalog();
+    $filters = $this->rasdFilters();
+    $data = $this->rasdData($filters);
+    $tab = trim((string)($_GET['tab'] ?? '')) === 'match' ? 'match' : 'report';
+    $preview = null;
+    if ($tab === 'match' && trim((string)($_GET['import'] ?? '')) === 'preview'
+        && is_array($_SESSION['rasd_import_preview'] ?? null)) {
+      $preview = $_SESSION['rasd_import_preview'];
+    }
+    $this->view('assets/rasd', array_merge($data, [
+      'filters' => $filters, 'tab' => $tab, 'import_preview' => $preview,
+    ]));
+  }
+
+  /** طباعة A4 بقالب تقرير الإدارة: م | رقم الصنف | الأعيان | الموقع | الرصيد */
+  public function rasdPrint()
+  {
+    requireCan('reports.view', 'dashboard/index');
+    requireCan('reports.export', 'reports/rasd');
+    $this->syncSpecCatalog();
+    $filters = $this->rasdFilters();
+    $data = $this->rasdData($filters);
+    // الرسمي يعرض بنود التقرير كلها كما أُدخلت، وبند بلا مطابقة
+    // يظهر برصيد صفر حتى يُطابق، بنطاق المستخدم نفسه
+    $this->view('assets/rasd_print', array_merge($data, [
+      'filters' => $filters,
+      'location_label' => $this->rasdLocationLabel($filters),
+      'show_diff' => trim((string)($_GET['diff'] ?? '')) === '1',
+    ]));
+  }
+
+  /** تصدير Excel: ورقة رسمية بأعمدة تقرير الإدارة + ورقة تفصيل + ما لم يدخل */
+  public function rasdExport()
+  {
+    requireCan('reports.view', 'dashboard/index');
+    requireCan('reports.export', 'reports/rasd');
+    $this->syncSpecCatalog();
+    $filters = $this->rasdFilters();
+    $data = $this->rasdData($filters);
+    $location = $this->rasdLocationLabel($filters);
+
+    $official = [[t('rasd_col_no'), t('rasd_item_number'), t('rasd_col_items'),
+                  t('rasd_col_location'), t('rasd_balance')]];
+    $detail = [[t('rasd_item_number'), t('rasd_col_items'), t('rasd_col_labs'),
+                t('rasd_col_classrooms'), t('rasd_col_places'), t('rasd_col_custody'),
+                t('rasd_balance'), t('rasd_hidden_col'), t('rasd_linked_types'),
+                t('rasd_official_balance'), t('rasd_diff')]];
+    $n = 0;
+    foreach ($data['rows'] as $row) {
+      $rowLocation = $row['location'] !== '' && $filters['campus'] === ''
+        && $filters['building'] === '' ? $row['location'] : $location;
+      $official[] = [++$n, $row['item_number'], $row['name'], $rowLocation, $row['balance']];
+      $detail[] = [$row['item_number'], $row['name'], $row['labs'], $row['classrooms'],
+                   $row['places'], $row['assets'], $row['balance'], $row['hidden'],
+                   implode('؛ ', array_column($row['linked_specs'], 'name')),
+                   $row['official_balance'] === null ? '' : $row['official_balance'],
+                   $row['diff'] === null ? '' : $row['diff']];
+    }
+    $official[] = ['', '', t('rasd_total'), '', $data['totals']['balance']];
+    if ((int)$data['totals']['hidden'] > 0) {
+      $official[] = ['', '', t('rasd_hidden_note', ['count' => $data['totals']['hidden']]), '', ''];
+    }
+
+    $outside = [[t('rasd_outside_kind'), t('rasd_col_items'), t('rasd_col_location'),
+                 t('rasd_col_campus'), t('rasd_col_building'), t('rasd_count')]];
+    foreach ($data['unmatched_specs'] as $u) {
+      $outside[] = [t('rasd_unmatched_spec_kind'),
+        $u['name'] . ($u['specs'] !== '' ? ' — ' . $u['specs'] : ''),
+        '', '', '', $u['balance'] + $u['hidden']];
+    }
+    foreach ($data['extras']['monitors'] as $m) {
+      $outside[] = [t('rasd_outside_monitors'),
+        $m['name'] !== '' ? $m['name'] : t('rasd_monitors_generic'),
+        $m['place'], $m['campus'], $m['building'], $m['qty']];
+    }
+    foreach ($data['extras']['unlinked'] as $u) {
+      $outside[] = [t('rasd_outside_unlinked'), $u['name'], $u['place'],
+                    $u['campus'], $u['building'], $u['qty']];
+    }
+
+    $sheets = [
+      ['name' => t('rasd_title'), 'rows' => $official,
+       'widths' => [8, 22, 64, 42, 12], 'filter' => true],
+      ['name' => t('rasd_sheet_detail'), 'rows' => $detail,
+       'widths' => [22, 64, 12, 12, 16, 14, 12, 16, 44, 16, 10], 'filter' => true],
+      ['name' => t('rasd_outside_title'), 'rows' => $outside,
+       'widths' => [26, 44, 30, 24, 24, 12], 'filter' => true],
+    ];
+    $stamp = date('Y-m-d_His');
+    $xlsx = ExcelExport::build($sheets, true);
+    if (class_exists('ActionLog')) {
+      try {
+        ActionLog::record([
+          'module' => 'reports', 'action_type' => 'export', 'item_id' => 0,
+          'item_name' => t('rasd_title'),
+          'note' => t('rasd_export_log', [
+            'count' => count($data['rows']),
+            'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+          ]),
+        ]);
+      } catch (Throwable $e) {
+      }
+    }
+    ExcelExport::send($xlsx, $sheets, 'rasd_uhad_' . $stamp, $official);
+  }
+
+  /** بوابة تعديل المطابقة: تقارير + تحرير أنواع الأجهزة، مع CSRF */
+  private function rasdEditGate(): void
+  {
+    requireCan('reports.view', 'dashboard/index');
+    requireCan('device_types.edit', 'reports/rasd');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+      redirect(url('reports/rasd', ['tab' => 'match']));
+      return;
+    }
+    verify_csrf(url('reports/rasd', ['tab' => 'match']));
+  }
+
+  private function rasdBack(string $msgKey, bool $ok = true, array $params = []): void
+  {
+    flash('rasd_msg', t($msgKey, $params), $ok ? 'alert alert-success' : 'alert alert-danger');
+    redirect(url('reports/rasd', ['tab' => 'match']));
+  }
+
+  /** إضافة/تعديل بند تقرير (رقم الصنف + اسم العين حرفياً) */
+  public function rasdItemSave()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    if (!$model || !method_exists($model, 'saveRasdItem')) {
+      $this->rasdBack('rasd_save_failed', false);
+      return;
+    }
+    $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+    $name = trim((string)($_POST['name'] ?? ''));
+    if ($name === '') {
+      $this->rasdBack('rasd_item_name_required', false);
+      return;
+    }
+    $officialRaw = trim((string)($_POST['official_balance'] ?? ''));
+    $result = $model->saveRasdItem($id, (string)($_POST['item_number'] ?? ''), $name, [
+      'official_balance' => $officialRaw === '' ? null : max(0, (int)$officialRaw),
+      'location' => trim((string)($_POST['location'] ?? '')),
+    ]);
+    if ($result === -1) {
+      $this->rasdBack('rasd_item_number_clash', false);
+    } elseif ($result > 0) {
+      $this->logSpecAction($id > 0 ? 'update' : 'create', $result,
+        t('rasd_title') . ': ' . $name);
+      $this->rasdBack($id > 0 ? 'rasd_item_updated' : 'rasd_item_created');
+    } else {
+      $this->rasdBack('rasd_save_failed', false);
+    }
+  }
+
+  public function rasdItemDelete()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+    $ok = $model && method_exists($model, 'deleteRasdItem')
+      && $model->deleteRasdItem($id);
+    $this->rasdBack($ok ? 'rasd_item_deleted' : 'rasd_save_failed', (bool)$ok);
+  }
+
+  /** ربط نوع ببند أو فك ربطه (قبول الاقتراح يمر من هنا بضغطة) */
+  public function rasdLink()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    $specId = isset($_POST['spec_id']) ? (int)$_POST['spec_id'] : 0;
+    $itemId = isset($_POST['item_id']) ? (int)$_POST['item_id'] : 0;
+    $action = trim((string)($_POST['action'] ?? 'link'));
+    if (!$model) {
+      $this->rasdBack('rasd_save_failed', false);
+      return;
+    }
+    if ($action === 'unlink') {
+      $ok = method_exists($model, 'unlinkSpecFromRasdItem')
+        && $model->unlinkSpecFromRasdItem($specId);
+      $this->rasdBack($ok ? 'rasd_unlinked' : 'rasd_save_failed', (bool)$ok);
+      return;
+    }
+    $ok = method_exists($model, 'linkSpecToRasdItem')
+      && $model->linkSpecToRasdItem($itemId, $specId);
+    $this->rasdBack($ok ? 'rasd_linked' : 'rasd_save_failed', (bool)$ok);
+  }
+
+  /** إنشاء بند تقرير من نوع نظام وربطه به فوراً (الاسم قابل للتعديل بعدها) */
+  public function rasdItemFromSpec()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    $specId = isset($_POST['spec_id']) ? (int)$_POST['spec_id'] : 0;
+    $spec = null;
+    foreach ($this->loadSpecs('') as $sp) {
+      if ((int)($sp->id ?? 0) === $specId) { $spec = $sp; break; }
+    }
+    if (!$model || $spec === null
+        || !method_exists($model, 'saveRasdItem')
+        || !method_exists($model, 'linkSpecToRasdItem')) {
+      $this->rasdBack('rasd_save_failed', false);
+      return;
+    }
+    $name = $this->rasdDisplayName($spec)['head'];
+    $itemId = $model->saveRasdItem(0, '', $name);
+    if ($itemId <= 0 || !$model->linkSpecToRasdItem($itemId, $specId)) {
+      $this->rasdBack('rasd_save_failed', false);
+      return;
+    }
+    $this->rasdBack('rasd_item_from_spec_done');
+  }
+
+  /** قبول جماعي للمطابقات عالية الثقة بعد مراجعة القائمة وتأكيدها */
+  public function rasdBulkLink()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    $pairs = is_array($_POST['pairs'] ?? null) ? $_POST['pairs'] : [];
+    if (!$model || !method_exists($model, 'linkSpecToRasdItem') || $pairs === []) {
+      $this->rasdBack('rasd_save_failed', false);
+      return;
+    }
+    $links = method_exists($model, 'rasdLinks') ? $model->rasdLinks() : [];
+    $done = $skipped = 0;
+    $usedSpecs = [];
+    foreach (array_slice($pairs, 0, 1000) as $pair) {
+      $bits = explode(':', (string)$pair);
+      $itemId = (int)($bits[0] ?? 0);
+      $specId = (int)($bits[1] ?? 0);
+      // نوع مربوط أصلاً أو مكرر بالقائمة لا يُنقل بصمت
+      if ($itemId <= 0 || $specId <= 0 || isset($links[$specId])
+          || isset($usedSpecs[$specId])) {
+        $skipped++;
+        continue;
+      }
+      if ($model->linkSpecToRasdItem($itemId, $specId)) {
+        $done++;
+        $usedSpecs[$specId] = true;
+        $links[$specId] = $itemId;
+      } else {
+        $skipped++;
+      }
+    }
+    flash('rasd_msg', t('rasd_bulk_done', ['done' => $done, 'skipped' => $skipped]),
+      $done > 0 ? 'alert alert-success' : 'alert alert-danger');
+    redirect(url('reports/rasd', ['tab' => 'match']));
+  }
+
+  /**
+   * استيراد بنود التقرير جماعياً: رفع Excel/CSV أو لصق أعمدة نصية
+   * (رقم الصنف، اسم العين ومواصفاتها، واختيارياً الرصيد الرسمي
+   * والموقع). الخطوة الأولى معاينة فقط (جديد/محدّث/مكرر/مرفوض
+   * وسببه) محفوظة بالجلسة، والحفظ بعد تأكيده ذرّياً، وإعادة الرفع
+   * تحدّث البند برقم الصنف بدل تكراره. لا ربط تلقائي بالأنواع.
+   */
+  public function rasdImport()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    if (!$model || !method_exists($model, 'saveRasdItem')) {
+      $this->rasdBack('rasd_import_failed', false);
+      return;
+    }
+    $rows = [];
+    $paste = trim((string)($_POST['paste'] ?? ''));
+    if ($paste !== '') {
+      foreach (preg_split('/\r\n|\r|\n/', $paste) ?: [] as $line) {
+        if (trim($line) === '') continue;
+        $delim = str_contains($line, "\t") ? "\t"
+          : (str_contains($line, ';') ? ';' : ',');
+        $rows[] = str_getcsv($line, $delim);
+      }
+    } else {
+      $file = $_FILES['rasd_file'] ?? null;
+      if (!is_array($file) || (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+          || (int)($file['size'] ?? 0) <= 0 || (int)($file['size'] ?? 0) > 10 * 1024 * 1024) {
+        $this->rasdBack('rasd_import_failed', false);
+        return;
+      }
+      $tmp = (string)($file['tmp_name'] ?? '');
+      $ext = strtolower(pathinfo((string)($file['name'] ?? ''), PATHINFO_EXTENSION));
+      if ($ext === 'csv' || $ext === 'txt') {
+        $raw = (string)@file_get_contents($tmp);
+        $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
+        foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $line) {
+          if (trim($line) === '') continue;
+          $delim = str_contains($line, "\t") ? "\t"
+            : (str_contains($line, ';') ? ';' : ',');
+          $rows[] = str_getcsv($line, $delim);
+        }
+      } elseif (in_array($ext, ['xlsx', 'xlsm'], true)) {
+        if (!class_exists('XlsxReader') && defined('APPROOT')
+            && is_file(APPROOT . '/libraries/XlsxReader.php')) {
+          require_once APPROOT . '/libraries/XlsxReader.php';
+        }
+        $rows = class_exists('XlsxReader') ? XlsxReader::readActiveSheet($tmp) : [];
+      }
+    }
+    if ($rows === []) {
+      $this->rasdBack('rasd_import_failed', false);
+      return;
+    }
+    // تعيين الأعمدة بمعنى العنوان، وإلا: رقم، اسم، رصيد رسمي، موقع
+    $cols = ['number' => 0, 'name' => 1, 'official' => 2, 'location' => 3];
+    $start = 0;
+    $head = array_map(fn($c) => mb_strtolower(trim((string)$c)), (array)$rows[0]);
+    foreach ($head as $i => $cell) {
+      $isHeader = false;
+      if (str_contains($cell, 'رقم الصنف') || str_contains($cell, 'item number')
+          || str_contains($cell, 'item no')) {
+        $cols['number'] = $i; $isHeader = true;
+      } elseif (str_contains($cell, 'اسم العين') || str_contains($cell, 'أسماء الأعيان')
+          || str_contains($cell, 'اسماء الاعيان') || str_contains($cell, 'item name')
+          || $cell === 'name') {
+        $cols['name'] = $i; $isHeader = true;
+      } elseif (str_contains($cell, 'الرصيد') || str_contains($cell, 'official')
+          || str_contains($cell, 'balance')) {
+        $cols['official'] = $i; $isHeader = true;
+      } elseif (str_contains($cell, 'الموقع') || str_contains($cell, 'location')) {
+        $cols['location'] = $i; $isHeader = true;
+      } elseif (in_array($cell, ['م', 'no', 'no.', '#'], true)) {
+        $isHeader = true;
+      }
+      if ($isHeader) $start = 1;
+    }
+    $existingByNumber = [];
+    $existingNames = [];
+    foreach (($model->rasdItems() ?: []) as $item) {
+      $num = trim((string)($item->item_number ?? ''));
+      if ($num !== '') $existingByNumber[$num] = (int)$item->id;
+      $existingNames[mb_strtolower(trim((string)$item->name))] = (int)$item->id;
+    }
+    $preview = [];
+    $seenNumbers = [];
+    $seenNames = [];
+    $counts = ['new' => 0, 'update' => 0, 'duplicate' => 0, 'rejected' => 0];
+    foreach (array_slice($rows, $start, 5000) as $idx => $row) {
+      $row = array_values((array)$row);
+      $number = trim((string)($row[$cols['number']] ?? ''));
+      $name = trim((string)($row[$cols['name']] ?? ''));
+      $officialRaw = trim((string)($row[$cols['official']] ?? ''));
+      $location = trim((string)($row[$cols['location']] ?? ''));
+      if (preg_match('/^(\d+)\.0+$/', $number, $m)) $number = $m[1];
+      $official = null;
+      if ($officialRaw !== '') {
+        $clean = str_replace([',', ' '], '', $officialRaw);
+        $official = is_numeric($clean) ? max(0, (int)round((float)$clean)) : null;
+      }
+      $entry = ['line' => $start + $idx + 1, 'id' => 0, 'item_number' => $number,
+                'name' => $name, 'official_balance' => $official,
+                'location' => $location, 'status' => 'new', 'reason' => ''];
+      if ($name === '' || preg_match('/^\d+$/', $name)) {
+        $entry['status'] = 'rejected';
+        $entry['reason'] = t('rasd_import_reason_no_name');
+      } elseif ($number !== '' && isset($seenNumbers[$number])) {
+        $entry['status'] = 'duplicate';
+        $entry['reason'] = t('rasd_import_reason_dup_number');
+      } elseif ($number === '' && isset($seenNames[mb_strtolower($name)])) {
+        $entry['status'] = 'duplicate';
+        $entry['reason'] = t('rasd_import_reason_dup_name');
+      } elseif ($number !== '' && isset($existingByNumber[$number])) {
+        $entry['status'] = 'update';
+        $entry['id'] = $existingByNumber[$number];
+      } elseif ($number === '' && isset($existingNames[mb_strtolower($name)])) {
+        $entry['status'] = 'duplicate';
+        $entry['reason'] = t('rasd_import_reason_exists_no_number');
+      }
+      if ($number !== '') $seenNumbers[$number] = true;
+      $seenNames[mb_strtolower($name)] = true;
+      $counts[$entry['status']]++;
+      $preview[] = $entry;
+    }
+    $_SESSION['rasd_import_preview'] = [
+      'rows' => $preview, 'counts' => $counts, 'at' => time(),
+    ];
+    redirect(url('reports/rasd', ['tab' => 'match', 'import' => 'preview']));
+  }
+
+  /** تأكيد حفظ معاينة الاستيراد ذرّياً (جديد + محدّث فقط) */
+  public function rasdImportConfirm()
+  {
+    $this->rasdEditGate();
+    $model = $this->deviceSpecModel();
+    $preview = $_SESSION['rasd_import_preview'] ?? null;
+    unset($_SESSION['rasd_import_preview']);
+    if (!$model || !method_exists($model, 'importRasdItems')
+        || !is_array($preview) || empty($preview['rows'])) {
+      $this->rasdBack('rasd_import_failed', false);
+      return;
+    }
+    if (trim((string)($_POST['action'] ?? '')) === 'cancel') {
+      $this->rasdBack('rasd_import_cancelled');
+      return;
+    }
+    $save = array_values(array_filter((array)$preview['rows'],
+      fn($r) => in_array($r['status'] ?? '', ['new', 'update'], true)));
+    $result = $model->importRasdItems($save);
+    if (($result['created'] + $result['updated']) === 0 && $save !== []) {
+      $this->rasdBack('rasd_import_failed', false);
+      return;
+    }
+    flash('rasd_msg', t('rasd_import_done', [
+      'created' => $result['created'], 'updated' => $result['updated'],
+      'skipped' => (int)($preview['counts']['duplicate'] ?? 0)
+        + (int)($preview['counts']['rejected'] ?? 0),
+    ]));
+    redirect(url('reports/rasd', ['tab' => 'match']));
+  }
+
   /** قلب توزيع الأنواع إلى مقرات ← أماكن ← أنواع، مع خصم التكرار المؤكد */
   private function buildVisualMap(array $specs, array $built): array
   {

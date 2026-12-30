@@ -138,6 +138,7 @@ if (!function_exists('helpSectionDefinitions')) {
             'import'        => ['icon' => 'bi-file-earmark-spreadsheet', 'can' => ['import.view'], 'route' => 'import/assets'],
             'locations'     => ['icon' => 'bi-geo-alt', 'can' => ['locations.view'], 'route' => 'locations/index'],
             'reports'       => ['icon' => 'bi-bar-chart-line', 'can' => ['reports.view'], 'route' => 'reports/index'],
+            'rasd'          => ['icon' => 'bi-clipboard2-data', 'can' => ['reports.view'], 'route' => 'reports/rasd'],
             'actions'       => ['icon' => 'bi-clock-history', 'can' => ['reports.actions'], 'route' => 'actions/index'],
             'users'         => ['icon' => 'bi-people', 'can' => ['users.view'], 'route' => 'users/index'],
             'roles'         => ['icon' => 'bi-shield-lock', 'can' => ['settings.roles'], 'route' => 'roles/index'],
