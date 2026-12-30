@@ -100,7 +100,7 @@ if (!function_exists('announcementData')) {
 }
 
 if (!function_exists('defaultTicketDepartments')) {
-    /** أقسام الصيانة الأربعة فقط (قرار 2026-12-30) */
+    /** أقسام الصيانة الخمسة فقط (قرار 2026-12-30، والصيانة قسم مستقل) */
     function defaultTicketDepartments(): array
     {
         return [
@@ -108,13 +108,14 @@ if (!function_exists('defaultTicketDepartments')) {
             ['code' => 'computer_labs', 'ar' => 'معامل الحاسب الآلي', 'en' => 'Computer Labs'],
             ['code' => 'copiers',       'ar' => 'آلات التصوير',       'en' => 'Copiers & Printers'],
             ['code' => 'science_labs',  'ar' => 'المعامل والمختبرات', 'en' => 'Labs & Laboratories'],
+            ['code' => 'maintenance',   'ar' => 'الصيانة',            'en' => 'Maintenance'],
         ];
     }
 }
 
 if (!function_exists('mapTicketDepartmentCode')) {
     /**
-     * خريطة ترحيل الأقسام القديمة إلى الأربعة، للعرض والفلترة والتوجيه
+     * خريطة ترحيل الأقسام القديمة إلى الخمسة، للعرض والفلترة والتوجيه
      * بدون مسح القيمة المخزنة:
      * - فريق القاعات/القاعات ← الفصول الدراسية.
      * - فريق المعامل/الدعم الميداني/الشبكات/الأمن السيبراني ← معامل الحاسب الآلي
@@ -122,8 +123,8 @@ if (!function_exists('mapTicketDepartmentCode')) {
      * - الطابعات/الناسخات (بالاسم أو الموضوع) ← آلات التصوير.
      * - المعامل والمختبرات الصريحة ← المعامل والمختبرات، و«المعامل» القديمة
      *   وحدها ← معامل الحاسب الآلي لأن معامل النظام المحصاة معامل حاسب.
-     * - الصيانة/الكهرباء (تكييف/إضاءة) ← حسب مكان البلاغ، وبدون مكان
-     *   الفصول الدراسية.
+     * - الصيانة/الكهرباء (تكييف/إضاءة) ← الصيانة قسماً مستقلاً يخدم
+     *   كل الأماكن، فعزله بالمكان لا بالقسم.
      * - المستودعات والمكاتب وأي كود مخصص مجهول ← حسب الموضوع/المكان،
      *   وبدون دليل معامل الحاسب الآلي حتى لا يضيع البلاغ.
      * $placeSection: classrooms|labs|warehouses_offices أو null.
@@ -156,7 +157,7 @@ if (!function_exists('mapTicketDepartmentCode')) {
         }
         if (in_array($key, ['electricity', 'maintenance', 'electricity_maintenance'], true)
             || str_contains($raw, 'الصيانة') || str_contains($raw, 'الكهرباء')) {
-            return $placeSection === 'labs' ? 'computer_labs' : 'classrooms';
+            return 'maintenance';
         }
         // مستودعات/مكاتب أو كود مخصص: المكان أولاً ثم الافتراضي الآمن
         return match ($placeSection) {
@@ -171,7 +172,8 @@ if (!function_exists('ticketDepartmentLegacyCodes')) {
     function ticketDepartmentLegacyCodes(string $code): array
     {
         return match (mapTicketDepartmentCode($code)) {
-            'classrooms' => ['classrooms', 'classroom', 'electricity', 'maintenance'],
+            'classrooms' => ['classrooms', 'classroom'],
+            'maintenance' => ['maintenance', 'electricity', 'electricity_maintenance'],
             'copiers' => ['copiers', 'copier', 'printers', 'printer'],
             'science_labs' => ['science_labs'],
             default => ['computer_labs', 'it', 'network', 'security', 'cybersecurity',
@@ -183,8 +185,8 @@ if (!function_exists('ticketDepartmentLegacyCodes')) {
 
 if (!function_exists('ticketDepartments')) {
     /**
-     * أقسام البلاغات: الأربعة فقط دائماً. إعداد قديم بأقسام أكثر لا يوسّع
-     * القائمة؛ أسماء الأربعة ثابتة كما قررها المستخدم.
+     * أقسام البلاغات: الخمسة فقط دائماً. إعداد قديم بأقسام أكثر لا يوسّع
+     * القائمة؛ أسماء الخمسة ثابتة كما قررها المستخدم.
      */
     function ticketDepartments(): array
     {

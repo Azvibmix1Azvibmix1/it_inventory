@@ -799,7 +799,7 @@ class SettingsController extends Controller
         redirect(url('settings/index'));
     }
 
-    /** أقسام البلاغات ثابتة أربعة؛ الحفظ يثبّتها ويرفض أي إضافة/حذف. */
+    /** أقسام البلاغات ثابتة خمسة؛ الحفظ يثبّتها ويرفض أي إضافة/حذف. */
     public function departmentsSave()
     {
         $this->requireSettingsEdit();
@@ -819,7 +819,7 @@ class SettingsController extends Controller
                 ActionLog::record([
                     'module' => 'settings', 'action_type' => 'update', 'item_id' => 1,
                     'item_name' => 'أقسام البلاغات',
-                    'note' => 'تثبيت أقسام الصيانة الأربعة: ' . implode('، ', array_column($departments, 'ar')),
+                    'note' => 'تثبيت أقسام الصيانة الخمسة: ' . implode('، ', array_column($departments, 'ar')),
                     'before_data' => ['الأقسام' => (string)($oldSettings['ticket_departments'] ?? '')],
                     'after_data' => ['الأقسام' => $payload['ticket_departments']],
                 ]);

@@ -2793,7 +2793,7 @@ return [
     'settings_sla_medium' => 'Medium (hours):',
     'settings_sla_low' => 'Low (hours):',
     'settings_departments_title' => 'Ticket departments',
-    'settings_departments_desc' => 'The four fixed maintenance departments: Classrooms, Computer Labs, Copiers & Printers, Labs & Laboratories. Older tickets appear under their new department.',
+    'settings_departments_desc' => 'The five fixed maintenance departments: Classrooms, Computer Labs, Copiers & Printers, Labs & Laboratories, Maintenance. Older tickets appear under their new department.',
     'settings_departments_code' => 'Code',
     'settings_departments_name_ar' => 'Name (Arabic)',
     'settings_departments_name_en' => 'Name (English)',

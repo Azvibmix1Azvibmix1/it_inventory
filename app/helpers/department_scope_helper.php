@@ -130,8 +130,8 @@ if (!function_exists('departmentScopeDepartmentSection')) {
         if ($code === '') {
             return null;
         }
-        // الأقسام الأربعة: الفصول لقسم القاعات، معامل الحاسب والمعامل
-        // والمختبرات لقسم المعامل، وآلات التصوير قسم يخدم كل الأماكن
+        // الأقسام الخمسة: الفصول لقسم القاعات، معامل الحاسب والمعامل
+        // والمختبرات لقسم المعامل، وآلات التصوير والصيانة قسمان يخدمان كل الأماكن
         // فعزله بالمكان لا بالقسم (null = عام). الأكواد القديمة تمر
         // بخريطة الترحيل أولاً فلا تُصنّف من اسمها المعروض.
         $mapped = function_exists('mapTicketDepartmentCode')
@@ -251,7 +251,7 @@ if (!function_exists('departmentScopeDepartmentCodes')) {
     function departmentScopeDepartmentCodes(string $section): array
     {
         $codes = match ($section) {
-            'classrooms' => ['classrooms', 'classroom', 'electricity', 'maintenance'],
+            'classrooms' => ['classrooms', 'classroom'],
             'warehouses_offices' => ['warehouses_offices', 'warehouse', 'office', 'warehouses', 'offices'],
             default => ['computer_labs', 'science_labs', 'labs', 'lab', 'it', 'network', 'security', 'cybersecurity'],
         };
@@ -388,7 +388,7 @@ if (!function_exists('departmentTicketScopeSql')) {
                 }
                 $teamConds = ["LOWER(COALESCE({$alias}.team, '')) IN (" . implode(',', $placeholders) . ')'];
                 $patterns = match ($name) {
-                    'classrooms' => ['%فصول%', '%قاعات%', '%قاعة%', '%classroom%', '%electricity%', '%maintenance%'],
+                    'classrooms' => ['%فصول%', '%قاعات%', '%قاعة%', '%classroom%'],
                     'warehouses_offices' => ['%مستودع%', '%مكاتب%', '%مكتب%', '%warehouse%', '%office%'],
                     default => ['%معامل%', '%معمل%', '%مختبر%', '%computer_labs%', '%science_labs%'],
                 };
