@@ -1510,7 +1510,7 @@ class TicketsController extends Controller
     {
         $filters = $this->ticketListFilters();
 
-        // فلتر القسم: الأربعة فقط، والقديم يدخل تحت قسمه الجديد بالفلترة
+        // فلتر القسم: الخمسة فقط، والقديم يدخل تحت قسمه الجديد بالفلترة
         $teams = function_exists('ticketDepartments')
             ? array_map(fn($d) => (string)$d['code'], ticketDepartments()) : [];
 

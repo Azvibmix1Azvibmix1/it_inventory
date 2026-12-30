@@ -120,12 +120,12 @@ class TicketTemplate
              'subject_ar'=>'طلب تثبيت برنامج','subject_en'=>'Software installation request',
              'description_ar'=>'يُرجى تثبيت البرنامج المطلوب. اسم البرنامج: ',
              'description_en'=>'Please install the required software. Software name: '],
-            ['code'=>'air_conditioning','icon'=>'bi-snow','priority'=>'Medium','department'=>'','sort_order'=>70,
+            ['code'=>'air_conditioning','icon'=>'bi-snow','priority'=>'Medium','department'=>'maintenance','sort_order'=>70,
              'name_ar'=>'التكييف لا يعمل','name_en'=>'Air conditioning not working',
              'subject_ar'=>'التكييف لا يعمل','subject_en'=>'Air conditioning not working',
              'description_ar'=>'التكييف لا يعمل أو التبريد غير كافٍ. يُرجى التحقق من وحدة التكييف.',
              'description_en'=>'The air conditioning is not working or cooling is insufficient. Please check the unit.'],
-            ['code'=>'lighting','icon'=>'bi-lightbulb','priority'=>'Medium','department'=>'','sort_order'=>80,
+            ['code'=>'lighting','icon'=>'bi-lightbulb','priority'=>'Medium','department'=>'maintenance','sort_order'=>80,
              'name_ar'=>'الإضاءة لا تعمل','name_en'=>'Lighting not working',
              'subject_ar'=>'الإضاءة لا تعمل','subject_en'=>'Lighting not working',
              'description_ar'=>'الإضاءة لا تعمل في المكان. يُرجى التحقق من وحدات الإضاءة والتوصيلات الكهربائية.',
@@ -273,11 +273,14 @@ class TicketTemplate
         if (!in_array((string)($row->icon ?? ''), self::ICONS, true)) $row->icon = 'bi-tools';
         if (!in_array((string)($row->priority ?? ''), self::PRIORITIES, true)) $row->priority = 'Medium';
         // قالب قديم بقسم ملغي يُعرض ويعمل تحت قسمه الجديد؛ العام يبقى عاماً.
-        // التكييف/الإضاءة الافتراضيان صارا عامين لأنهما بكل الأماكن.
+        // التكييف/الإضاءة الافتراضيان تحت الصيانة حتى لو حُفظا عامين قبلها.
         $dept = trim((string)($row->department ?? ''));
-        if ($dept !== '' && function_exists('mapTicketDepartmentCode')) {
-            $byCode = ['projector' => 'classrooms', 'smart_board' => 'classrooms',
-                'printer' => 'copiers', 'air_conditioning' => '', 'lighting' => ''];
+        $byCode = ['projector' => 'classrooms', 'smart_board' => 'classrooms',
+            'printer' => 'copiers', 'air_conditioning' => 'maintenance', 'lighting' => 'maintenance'];
+        if (isset($byCode[(string)($row->code ?? '')])
+            && in_array((string)$row->code, ['air_conditioning', 'lighting'], true)) {
+            $row->department = 'maintenance';
+        } elseif ($dept !== '' && function_exists('mapTicketDepartmentCode')) {
             $row->department = $byCode[(string)($row->code ?? '')]
                 ?? mapTicketDepartmentCode($dept, null,
                     (string)($row->name_ar ?? '') . ' ' . (string)($row->subject_ar ?? ''));

@@ -607,12 +607,17 @@ class QrReportController extends Controller
             $placeSection = $isClassroom ? 'classrooms' : 'warehouses_offices';
             // قالب عام أو لقسم المكان نفسه يوجّه البلاغ؛ قالب قسم آخر
             // لا يكسر عزل القاعات والمستودعات والمكاتب في بلاغ الباركود.
+            // آلات التصوير والصيانة يخدمان كل الأماكن فيوجّهان دائماً.
             $templateDept = trim((string)$template->department);
             if ($templateDept !== ''
                 && (departmentScopeDepartmentSection($templateDept) === $placeSection
-                    || $templateDept === 'copiers')) {
+                    || in_array($templateDept, ['copiers', 'maintenance'], true))) {
                 $team = $templateDept;
             }
+        }
+        if (!$template && in_array($problem, ['ac', 'lighting'], true)) {
+            // تكييف/إضاءة من مشاكل الباركود الجاهزة يروحان للصيانة
+            $team = 'maintenance';
         }
         $subject = renamedTicketSubject($postedSubject !== '' ? $postedSubject
             : ($template ? (string)$template->subject
