@@ -516,6 +516,17 @@ $routes = [
   'assets/distribution_map' => [AssetsController::class, 'distributionMap'],
   'assets/spec_distribution_print' => [AssetsController::class, 'specDistributionPrint'],
   'assets/spec_distribution_export' => [AssetsController::class, 'specDistributionExport'],
+  // رصد العهد العينية (تقرير رسمي من كتالوج أنواع الأجهزة)
+  'reports/rasd'        => [AssetsController::class, 'rasd'],
+  'reports/rasd_print'  => [AssetsController::class, 'rasdPrint'],
+  'reports/rasd_export' => [AssetsController::class, 'rasdExport'],
+  'reports/rasd_item_save'     => [AssetsController::class, 'rasdItemSave'],
+  'reports/rasd_item_delete'   => [AssetsController::class, 'rasdItemDelete'],
+  'reports/rasd_link'          => [AssetsController::class, 'rasdLink'],
+  'reports/rasd_item_from_spec' => [AssetsController::class, 'rasdItemFromSpec'],
+  'reports/rasd_import'        => [AssetsController::class, 'rasdImport'],
+  'reports/rasd_import_confirm' => [AssetsController::class, 'rasdImportConfirm'],
+  'reports/rasd_bulk_link'     => [AssetsController::class, 'rasdBulkLink'],
 
   // Locations
   'locations'        => [LocationsController::class, 'index'],

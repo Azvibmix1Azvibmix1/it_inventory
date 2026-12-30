@@ -266,7 +266,7 @@ $printLandscapeRoutes = [
   'building-readiness', 'building-readiness/index', 'building-readiness/print',
   'inspections', 'inspections/index',
   'licenses', 'licenses/index', 'archive', 'archive/index',
-  'reports', 'reports/index', 'roles', 'roles/index',
+  'reports', 'reports/index', 'reports/rasd', 'roles', 'roles/index',
   'stocktake', 'stocktake/index',
   'spare_parts/stocktake', 'spareparts/stocktake',
 ];
@@ -944,8 +944,13 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
         <?php endif; ?>
 
         <?php if ($canReports): ?>
-          <a class="<?= activeClass('reports') ?>" href="<?= url('reports/index') ?>" data-label="التقارير">
+          <a class="<?= isActive('reports/rasd') ? '' : activeClass('reports') ?>" href="<?= url('reports/index') ?>" data-label="التقارير">
             <div class="l"><i class="bi bi-bar-chart-line"></i><span><?= t('nav.reports') ?></span></div>
+          </a>
+        <?php endif; ?>
+        <?php if ($canReports): ?>
+          <a class="<?= activeClass('reports/rasd') ?>" href="<?= url('reports/rasd') ?>" data-label="رصد العهد العينية رقم الصنف الرصيد عهدة">
+            <div class="l"><i class="bi bi-clipboard2-data"></i><span><?= t('nav.rasd') ?></span></div>
           </a>
         <?php endif; ?>
       </div>

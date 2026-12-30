@@ -444,7 +444,7 @@ class DeviceSpec
             $norm = self::normalizeSerial((string)($occ['serial'] ?? ''));
             if (!self::isRealSerial($norm)) continue;
             $occ['serial_norm'] = $norm;
-            $groups[(int)($occ['spec_id'] ?? 0) . '|' . $norm][] = $occ;
+            $groups[(string)($occ['group_key'] ?? (int)($occ['spec_id'] ?? 0)) . '|' . $norm][] = $occ;
         }
         $extras = [];
         $duplicates = [];
@@ -908,6 +908,344 @@ class DeviceSpec
     }
 
     /**
+     * ما لا يدخل رصيد «رصد العهد العينية» لأنه بلا نوع مرتبط:
+     * شاشات المعامل بعدّاد monitor_count المستقل، وبنود قاعات/أماكن
+     * بلا spec_id صالح أو مفكوكة عمداً (spec_unlinked)، ومجموعات
+     * معامل بلا نوع. تُعرض أسفل الصفحة بعددها حتى لا ينقص الرصيد
+     * بصمت. النطاق والفلاتر بالكنترولر مثل بقية التفاصيل.
+     *
+     * @return array{monitors:array,unlinked_items:array,unlinked_groups:array}
+     */
+    public function rasdExtras(): array
+    {
+        $out = ['monitors' => [], 'unlinked_items' => [], 'unlinked_groups' => []];
+
+        if ($this->tableExists('lab_device_groups') && $this->tableExists('labs')) {
+            $hasMonitorCount = $this->columnExists('lab_device_groups', 'monitor_count');
+            $hasMonitorType = $this->columnExists('lab_device_groups', 'monitor_type');
+            $hasSpecId = $this->columnExists('lab_device_groups', 'spec_id');
+            if ($hasMonitorCount) {
+                try {
+                    $typeSelect = $hasMonitorType ? 'g.monitor_type AS monitor_type,' : "'' AS monitor_type,";
+                    $this->db->query(
+                        "SELECT l.id AS lab_id, l.name AS lab_name, TRIM(l.campus) AS campus,
+                                l.location_id AS location_id, {$typeSelect}
+                                COALESCE(SUM(g.monitor_count),0) AS monitors
+                         FROM lab_device_groups g
+                         JOIN labs l ON l.id = g.lab_id
+                         WHERE g.monitor_count > 0
+                         GROUP BY l.id, l.name, l.campus, l.location_id"
+                        . ($hasMonitorType ? ', g.monitor_type' : '')
+                        . " ORDER BY l.campus ASC, l.name ASC"
+                    );
+                    $out['monitors'] = $this->db->resultSet() ?: [];
+                } catch (Throwable $e) {
+                    error_log('[DeviceSpec::rasdExtras monitors] ' . $e->getMessage());
+                }
+            }
+            if ($hasSpecId) {
+                try {
+                    $this->db->query(
+                        "SELECT g.id AS group_id, g.device_type AS device_type,
+                                g.device_count AS device_count,
+                                l.id AS lab_id, l.name AS lab_name, TRIM(l.campus) AS campus,
+                                l.location_id AS location_id
+                         FROM lab_device_groups g
+                         JOIN labs l ON l.id = g.lab_id
+                         LEFT JOIN device_specs ds ON ds.id = g.spec_id
+                         WHERE g.device_count > 0
+                           AND (g.spec_id IS NULL OR g.spec_id = 0 OR ds.id IS NULL)
+                         ORDER BY l.campus ASC, l.name ASC, g.id ASC"
+                    );
+                    $out['unlinked_groups'] = $this->db->resultSet() ?: [];
+                } catch (Throwable $e) {
+                    error_log('[DeviceSpec::rasdExtras groups] ' . $e->getMessage());
+                }
+            }
+        }
+
+        if ($this->tableExists('classroom_items') && $this->tableExists('classrooms')) {
+            try {
+                $hasSpecId = $this->columnExists('classroom_items', 'spec_id');
+                $hasUnlinked = $this->columnExists('classroom_items', 'spec_unlinked');
+                $hasBuilding = $this->columnExists('classrooms', 'building');
+                $ptSelect = $this->columnExists('classrooms', 'place_type')
+                    ? 'c.place_type AS place_type,' : "'classroom' AS place_type,";
+                $buildingSelect = $hasBuilding ? 'c.building AS building,' : "'' AS building,";
+                $unlinkedSelect = $hasUnlinked ? 'ci.spec_unlinked AS spec_unlinked,' : '0 AS spec_unlinked,';
+                if (!$hasSpecId) {
+                    $cond = '1 = 1';
+                    $join = '';
+                } else {
+                    $join = 'LEFT JOIN device_specs ds ON ds.id = ci.spec_id';
+                    $cond = '(ci.spec_id IS NULL OR ci.spec_id = 0 OR ds.id IS NULL'
+                        . ($hasUnlinked ? ' OR ci.spec_unlinked = 1' : '') . ')';
+                }
+                $this->db->query(
+                    "SELECT ci.id AS item_id, {$ptSelect} {$unlinkedSelect}
+                            c.id AS classroom_id, c.name AS room_name,
+                            TRIM(c.campus) AS campus, {$buildingSelect}
+                            c.location_id AS location_id,
+                            ci.item_type AS item_type, ci.brand_model AS brand_model,
+                            ci.serial AS serial, ci.quantity AS quantity
+                     FROM classroom_items ci
+                     JOIN classrooms c ON c.id = ci.classroom_id
+                     {$join}
+                     WHERE ci.quantity > 0 AND {$cond}
+                     ORDER BY c.campus ASC, c.name ASC, ci.id ASC"
+                );
+                $out['unlinked_items'] = $this->db->resultSet() ?: [];
+            } catch (Throwable $e) {
+                error_log('[DeviceSpec::rasdExtras items] ' . $e->getMessage());
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * بنود «رصد العهد العينية»: تقرير الإدارة هو الأصل، فالبند
+     * (رقم الصنف + اسم العين كما بالتقرير حرفياً) سجل مستقل تُربط
+     * به أنواع النظام (نوع واحد لبند واحد كحد أقصى)، ورصيد البند
+     * محسوب من أنواعه المرتبطة. إنشاء تلقائي بقواعد قديمة.
+     */
+    public function ensureRasdSchema(): bool
+    {
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `rasd_items` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `item_number` VARCHAR(64) NULL,
+                `name` VARCHAR(255) NOT NULL,
+                `official_balance` INT NULL,
+                `location` VARCHAR(255) NOT NULL DEFAULT '',
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY `uq_rasd_item_number` (`item_number`),
+                KEY `idx_rasd_item_name` (`name`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+            $this->db->query("CREATE TABLE IF NOT EXISTS `rasd_item_specs` (
+                `item_id` INT UNSIGNED NOT NULL,
+                `spec_id` INT UNSIGNED NOT NULL,
+                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`spec_id`),
+                KEY `idx_rasd_link_item` (`item_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $this->db->execute();
+            foreach (['official_balance' => 'INT NULL',
+                      'location' => "VARCHAR(255) NOT NULL DEFAULT ''"] as $col => $def) {
+                if ($this->tableExists('rasd_items') && !$this->columnExists('rasd_items', $col)) {
+                    $this->db->query("ALTER TABLE `rasd_items` ADD COLUMN `{$col}` {$def}");
+                    $this->db->execute();
+                }
+            }
+            return $this->tableExists('rasd_items') && $this->tableExists('rasd_item_specs');
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::ensureRasdSchema] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** رقم صنف البند: نص كما بالتقرير (أصفار بادئة محفوظة)، فارغ = null */
+    public static function cleanRasdItemNumber($value): ?string
+    {
+        $v = trim(preg_replace('/\s+/u', ' ', trim((string)($value ?? ''))) ?? '');
+        $v = mb_substr($v, 0, 64);
+        return $v === '' ? null : $v;
+    }
+
+    /** كل بنود التقرير مرتبة برقم الصنف ثم الاسم (بلا رقم أخيراً) */
+    public function rasdItems(): array
+    {
+        if (!$this->ensureRasdSchema()) {
+            return [];
+        }
+        try {
+            $this->db->query("SELECT * FROM rasd_items
+                              ORDER BY (item_number IS NULL OR item_number = '') ASC,
+                                       item_number ASC, name ASC, id ASC");
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::rasdItems] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** خريطة الربط: spec_id => item_id */
+    public function rasdLinks(): array
+    {
+        if (!$this->ensureRasdSchema()) {
+            return [];
+        }
+        try {
+            $this->db->query("SELECT item_id, spec_id FROM rasd_item_specs");
+            $map = [];
+            foreach ($this->db->resultSet() ?: [] as $r) {
+                $map[(int)$r->spec_id] = (int)$r->item_id;
+            }
+            return $map;
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::rasdLinks] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * إنشاء/تعديل بند تقرير. يرجع id أو 0، و-1 عند تعارض رقم الصنف
+     * مع بند آخر حتى تعرض الواجهة رسالة واضحة بدل فشل صامت.
+     */
+    public function saveRasdItem(int $id, $itemNumber, string $name, array $extra = []): int
+    {
+        $name = mb_substr(trim(preg_replace('/\s+/u', ' ', trim($name)) ?? ''), 0, 255);
+        if ($name === '' || !$this->ensureRasdSchema()) {
+            return 0;
+        }
+        $number = self::cleanRasdItemNumber($itemNumber);
+        try {
+            if ($number !== null) {
+                $this->db->query("SELECT id FROM rasd_items WHERE item_number = :n LIMIT 1");
+                $this->db->bind(':n', $number);
+                $clash = $this->db->single();
+                if ($clash && (int)$clash->id !== $id) {
+                    return -1;
+                }
+            }
+            $hasOfficial = array_key_exists('official_balance', $extra)
+                && $this->columnExists('rasd_items', 'official_balance');
+            $hasLocation = array_key_exists('location', $extra)
+                && $this->columnExists('rasd_items', 'location');
+            $official = $hasOfficial && $extra['official_balance'] !== null
+                && $extra['official_balance'] !== ''
+                ? max(0, (int)$extra['official_balance']) : null;
+            $location = $hasLocation
+                ? mb_substr(trim((string)$extra['location']), 0, 255) : '';
+            if ($id > 0) {
+                $sets = 'item_number = :n, name = :name'
+                    . ($hasOfficial ? ', official_balance = :official' : '')
+                    . ($hasLocation ? ', location = :location' : '');
+                $this->db->query("UPDATE rasd_items SET {$sets} WHERE id = :id");
+                $this->db->bind(':n', $number);
+                $this->db->bind(':name', $name);
+                if ($hasOfficial) $this->db->bind(':official', $official);
+                if ($hasLocation) $this->db->bind(':location', $location);
+                $this->db->bind(':id', $id);
+                return $this->db->execute() ? $id : 0;
+            }
+            $cols = 'item_number, name'
+                . ($hasOfficial ? ', official_balance' : '')
+                . ($hasLocation ? ', location' : '');
+            $vals = ':n, :name'
+                . ($hasOfficial ? ', :official' : '')
+                . ($hasLocation ? ', :location' : '');
+            $this->db->query("INSERT INTO rasd_items ({$cols}) VALUES ({$vals})");
+            $this->db->bind(':n', $number);
+            $this->db->bind(':name', $name);
+            if ($hasOfficial) $this->db->bind(':official', $official);
+            if ($hasLocation) $this->db->bind(':location', $location);
+            $this->db->execute();
+            return (int)$this->db->lastInsertId();
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::saveRasdItem] ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /**
+     * حفظ بنود مستوردة دفعة واحدة بمعاملة واحدة: إما كلها أو لا شيء.
+     * كل صف: id (0=جديد)، item_number، name، official_balance، location.
+     *
+     * @return array{created:int,updated:int}
+     */
+    public function importRasdItems(array $rows): array
+    {
+        $out = ['created' => 0, 'updated' => 0];
+        if ($rows === [] || !$this->ensureRasdSchema()) {
+            return $out;
+        }
+        $pdo = method_exists($this->db, 'getConnection') ? $this->db->getConnection() : null;
+        $ownTx = $pdo && !$pdo->inTransaction();
+        try {
+            if ($ownTx) $this->db->beginTransaction();
+            foreach ($rows as $row) {
+                $id = (int)($row['id'] ?? 0);
+                $result = $this->saveRasdItem($id, $row['item_number'] ?? '',
+                    (string)($row['name'] ?? ''), [
+                        'official_balance' => $row['official_balance'] ?? null,
+                        'location' => (string)($row['location'] ?? ''),
+                    ]);
+                if ($result <= 0) {
+                    throw new RuntimeException('rasd import row failed');
+                }
+                $id > 0 ? $out['updated']++ : $out['created']++;
+            }
+            if ($ownTx) $this->db->commit();
+        } catch (Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) $this->db->rollBack();
+            error_log('[DeviceSpec::importRasdItems] ' . $e->getMessage());
+            return ['created' => 0, 'updated' => 0];
+        }
+        return $out;
+    }
+
+    /** حذف بند وروابطه (الأنواع نفسها لا تُمس وترجع غير مطابقة) */
+    public function deleteRasdItem(int $id): bool
+    {
+        if ($id <= 0 || !$this->ensureRasdSchema()) {
+            return false;
+        }
+        try {
+            $this->db->query("DELETE FROM rasd_item_specs WHERE item_id = :id");
+            $this->db->bind(':id', $id);
+            $this->db->execute();
+            $this->db->query("DELETE FROM rasd_items WHERE id = :id");
+            $this->db->bind(':id', $id);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::deleteRasdItem] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** ربط نوع ببند (ينقل الربط إن كان النوع مربوطاً ببند آخر) */
+    public function linkSpecToRasdItem(int $itemId, int $specId): bool
+    {
+        if ($itemId <= 0 || $specId <= 0 || !$this->ensureRasdSchema()) {
+            return false;
+        }
+        try {
+            $this->db->query("SELECT id FROM rasd_items WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', $itemId);
+            if (!$this->db->single()) return false;
+            $this->db->query("SELECT id FROM device_specs WHERE id = :id LIMIT 1");
+            $this->db->bind(':id', $specId);
+            if (!$this->db->single()) return false;
+            $this->db->query("INSERT INTO rasd_item_specs (item_id, spec_id) VALUES (:item, :spec)
+                              ON DUPLICATE KEY UPDATE item_id = VALUES(item_id)");
+            $this->db->bind(':item', $itemId);
+            $this->db->bind(':spec', $specId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::linkSpecToRasdItem] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    public function unlinkSpecFromRasdItem(int $specId): bool
+    {
+        if ($specId <= 0 || !$this->ensureRasdSchema()) {
+            return false;
+        }
+        try {
+            $this->db->query("DELETE FROM rasd_item_specs WHERE spec_id = :spec");
+            $this->db->bind(':spec', $specId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[DeviceSpec::unlinkSpecFromRasdItem] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * استخدام البطاقات موزعاً على المقرات: صف لكل (بطاقة، مقر)
      * بعدد مجموعات المعامل والأجهزة في ذلك المقر فقط.
      *
@@ -1226,6 +1564,11 @@ class DeviceSpec
                 $this->db->bind(':id', $id);
                 $this->db->execute();
             }
+            if ($this->tableExists('rasd_item_specs')) {
+                $this->db->query("DELETE FROM rasd_item_specs WHERE spec_id = :id");
+                $this->db->bind(':id', $id);
+                $this->db->execute();
+            }
             $this->db->query("DELETE FROM device_specs WHERE id = :id");
             $this->db->bind(':id', $id);
             return (bool)$this->db->execute();
@@ -1389,6 +1732,18 @@ class DeviceSpec
                         $counts['links_repointed'] += max(0, (int)$this->db->rowCount());
                     }
                     $this->repointCompatLinks($keeperId, $dupId);
+                // ربط بند الرصد ينتقل للباقية إن لم تكن مربوطة، وإلا يُحذف
+                // رابط المدموجة حتى لا يبقى يتيماً (نوع واحد لبند واحد)
+                if ($this->tableExists('rasd_item_specs')) {
+                    $this->db->query("INSERT IGNORE INTO rasd_item_specs (item_id, spec_id)
+                                      SELECT item_id, :keep FROM rasd_item_specs WHERE spec_id = :dup");
+                    $this->db->bind(':keep', $keeperId);
+                    $this->db->bind(':dup', $dupId);
+                    $this->db->execute();
+                    $this->db->query("DELETE FROM rasd_item_specs WHERE spec_id = :dup");
+                    $this->db->bind(':dup', $dupId);
+                    $this->db->execute();
+                }
                     $this->db->query("DELETE FROM device_specs WHERE id = :id");
                     $this->db->bind(':id', $dupId);
                     $this->db->execute();
