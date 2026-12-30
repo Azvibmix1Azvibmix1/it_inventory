@@ -664,16 +664,29 @@ class InspectionTour
         $openSqlLegacy = class_exists('Ticket')
             ? Ticket::openStatusSql('status')
             : "LOWER(COALESCE(status, '')) NOT IN ('closed', 'resolved')";
+        // بلاغ قديم بكود قسم مرحّل يُطابَق ولا يتكرر
+        $teamCodes = function_exists('ticketDepartmentLegacyCodes')
+            ? ticketDepartmentLegacyCodes(trim($team)) : [trim($team)];
+        $teamHolders = [];
+        foreach ($teamCodes as $i => $teamCode) {
+            $teamHolders[] = ':team' . $i;
+        }
+        $teamIn = "LOWER(COALESCE(%s, '')) IN (" . implode(',', $teamHolders) . ')';
+        $bindTeam = function () use ($teamCodes) {
+            foreach ($teamCodes as $i => $teamCode) {
+                $this->db->bind(':team' . $i, $teamCode);
+            }
+        };
         try {
             $this->db->query("SELECT t.id FROM tickets t
                               INNER JOIN ticket_places tp
                                 ON tp.ticket_id = t.id AND tp.place_type = :place_type AND tp.place_id = :place_id
                               WHERE {$openSql}
-                                AND LOWER(t.team) = LOWER(:team) AND t.subject = :subject
+                                AND " . sprintf($teamIn, 't.team') . " AND t.subject = :subject
                               ORDER BY t.id DESC LIMIT 1");
             $this->db->bind(':place_type', $placeType);
             $this->db->bind(':place_id', $placeId);
-            $this->db->bind(':team', trim($team));
+            $bindTeam();
             $this->db->bind(':subject', trim($subject));
             $row = $this->db->single();
             if ($row) {
@@ -691,10 +704,10 @@ class InspectionTour
             $this->db->query("SELECT id FROM tickets
                               WHERE {$openSqlLegacy}
                                 AND {$legacyCol} = :place_id
-                                AND LOWER(team) = LOWER(:team) AND subject = :subject
+                                AND " . sprintf($teamIn, 'team') . " AND subject = :subject
                               ORDER BY id DESC LIMIT 1");
             $this->db->bind(':place_id', $placeId);
-            $this->db->bind(':team', trim($team));
+            $bindTeam();
             $this->db->bind(':subject', trim($subject));
             $row = $this->db->single();
             return $row ? (int)$row->id : 0;

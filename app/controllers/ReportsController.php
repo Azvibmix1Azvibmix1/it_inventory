@@ -398,9 +398,12 @@ class ReportsController extends Controller
                 }
             }
             $code = trim((string)($row['department'] ?? ''));
-            if ($code !== '' && !isset($departments[mb_strtolower($code)])) {
-                $departments[mb_strtolower($code)] = [
-                    'code' => $code,
+            // أكواد قديمة وجديدة لنفس القسم خيار واحد، والفلتر يشملها كلها
+            $mapped = $code !== '' && function_exists('mapTicketDepartmentCode')
+                ? mapTicketDepartmentCode($code) : mb_strtolower($code);
+            if ($code !== '' && !isset($departments[$mapped])) {
+                $departments[$mapped] = [
+                    'code' => $mapped,
                     'label' => (string)($row['department_label'] ?? $code),
                 ];
             }

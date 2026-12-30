@@ -1459,7 +1459,10 @@ class DashboardController extends Controller
           && ((int)($ticket->closure_approval_manager_id ?? 0) === $this->uid
             || (function_exists('isManager') && isManager())
             || (function_exists('isSuperAdmin') && isSuperAdmin())
-            || (function_exists('departmentScopeSection') && departmentScopeSection() !== null));
+            || (function_exists('departmentScopeSection')
+                && departmentScopeSection() !== null
+                && function_exists('departmentTicketSections')
+                && departmentTicketSections($ticket) === [departmentScopeSection()]));
         $isReferred = (int)($ticket->manager_escalated_to ?? 0) === $this->uid
           && !(function_exists('isLecturer') && isLecturer());
         if ($isClosureDecision) {

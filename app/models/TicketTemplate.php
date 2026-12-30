@@ -277,13 +277,13 @@ class TicketTemplate
         $dept = trim((string)($row->department ?? ''));
         $byCode = ['projector' => 'classrooms', 'smart_board' => 'classrooms',
             'printer' => 'copiers', 'air_conditioning' => 'maintenance', 'lighting' => 'maintenance'];
-        if (isset($byCode[(string)($row->code ?? '')])
-            && in_array((string)$row->code, ['air_conditioning', 'lighting'], true)) {
-            $row->department = 'maintenance';
-        } elseif ($dept !== '' && function_exists('mapTicketDepartmentCode')) {
-            $row->department = $byCode[(string)($row->code ?? '')]
-                ?? mapTicketDepartmentCode($dept, null,
-                    (string)($row->name_ar ?? '') . ' ' . (string)($row->subject_ar ?? ''));
+        if ($dept === '') {
+            // قسم فارغ: الافتراضي من كود القالب (تكييف/إضاءة صيانة)
+            $row->department = $byCode[(string)($row->code ?? '')] ?? '';
+        } elseif (function_exists('mapTicketDepartmentCode')) {
+            // قسم عدّله المسؤول يُحترم، لا يُفرض عليه افتراضي الكود
+            $row->department = mapTicketDepartmentCode($dept, null,
+                (string)($row->name_ar ?? '') . ' ' . (string)($row->subject_ar ?? ''));
         }
         return $row;
     }

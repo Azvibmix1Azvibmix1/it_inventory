@@ -2840,6 +2840,9 @@ class AssetsController extends Controller
       if (!$row['unmatched'] || empty($row['suggestions'])) continue;
       $top = $row['suggestions'][0];
       if (($top['confidence'] ?? '') !== 'high') continue;
+      // تعادل مرشحين بنفس الدرجة يحتاج مراجعة يدوية لا قبولاً جماعياً
+      if (isset($row['suggestions'][1])
+          && (int)$row['suggestions'][1]['score'] >= (int)$top['score']) continue;
       $bulk[] = ['item_id' => $row['item_id'], 'item_name' => $row['name'],
                  'item_number' => $row['item_number'],
                  'spec_id' => (int)$top['id'], 'spec_name' => (string)$top['name'],
@@ -3032,9 +3035,12 @@ class AssetsController extends Controller
       }
       if ($score >= 2) {
         $pct = $maxScore > 0 ? (int)round($score * 100 / $maxScore) : 0;
+        $matched = count(array_intersect($tokens, $candTokens));
+        // اسم من كلمة واحدة (HP) لا يصير ثقة عالية لأي نوع يحملها
         $scored[] = ['id' => (int)$cand['id'], 'name' => (string)$cand['name'],
-                     'score' => $score, 'pct' => $pct,
-                     'confidence' => $pct >= 65 ? 'high' : ($pct >= 40 ? 'medium' : 'low')];
+                     'score' => $score, 'pct' => $pct, 'matched' => $matched,
+                     'confidence' => ($pct >= 65 && $matched >= 2) ? 'high'
+                       : ($pct >= 40 ? 'medium' : 'low')];
       }
     }
     usort($scored, fn($a, $b) => ($b['score'] <=> $a['score'])
@@ -3050,6 +3056,13 @@ class AssetsController extends Controller
     }
     if ($f['building'] !== '') {
       $label .= ' — ' . $f['building'];
+    }
+    // فلتر بحث/نوع مكان يظهر على الورقة حتى لا تُقرأ كتقرير كامل
+    if (($f['place'] ?? '') !== '') {
+      $label .= ' — ' . t('rasd_filter_place') . ': ' . t('rasd_place_' . $f['place']);
+    }
+    if (($f['q'] ?? '') !== '') {
+      $label .= ' — ' . t('rasd_filtered_by', ['q' => $f['q']]);
     }
     return $label;
   }
@@ -3100,9 +3113,10 @@ class AssetsController extends Controller
 
     $official = [[t('rasd_col_no'), t('rasd_item_number'), t('rasd_col_items'),
                   t('rasd_col_location'), t('rasd_balance')]];
+    // خارج النطاق رقم إجمالي واحد بالملاحظة، لا عمود لكل بند
     $detail = [[t('rasd_item_number'), t('rasd_col_items'), t('rasd_col_labs'),
                 t('rasd_col_classrooms'), t('rasd_col_places'), t('rasd_col_custody'),
-                t('rasd_balance'), t('rasd_hidden_col'), t('rasd_linked_types'),
+                t('rasd_balance'), t('rasd_linked_types'),
                 t('rasd_official_balance'), t('rasd_diff')]];
     $n = 0;
     foreach ($data['rows'] as $row) {
@@ -3110,7 +3124,7 @@ class AssetsController extends Controller
         && $filters['building'] === '' ? $row['location'] : $location;
       $official[] = [++$n, $row['item_number'], $row['name'], $rowLocation, $row['balance']];
       $detail[] = [$row['item_number'], $row['name'], $row['labs'], $row['classrooms'],
-                   $row['places'], $row['assets'], $row['balance'], $row['hidden'],
+                   $row['places'], $row['assets'], $row['balance'],
                    implode('؛ ', array_column($row['linked_specs'], 'name')),
                    $row['official_balance'] === null ? '' : $row['official_balance'],
                    $row['diff'] === null ? '' : $row['diff']];
@@ -3125,7 +3139,7 @@ class AssetsController extends Controller
     foreach ($data['unmatched_specs'] as $u) {
       $outside[] = [t('rasd_unmatched_spec_kind'),
         $u['name'] . ($u['specs'] !== '' ? ' — ' . $u['specs'] : ''),
-        '', '', '', $u['balance'] + $u['hidden']];
+        '', '', '', $u['balance']];
     }
     foreach ($data['extras']['monitors'] as $m) {
       $outside[] = [t('rasd_outside_monitors'),
@@ -3141,7 +3155,7 @@ class AssetsController extends Controller
       ['name' => t('rasd_title'), 'rows' => $official,
        'widths' => [8, 22, 64, 42, 12], 'filter' => true],
       ['name' => t('rasd_sheet_detail'), 'rows' => $detail,
-       'widths' => [22, 64, 12, 12, 16, 14, 12, 16, 44, 16, 10], 'filter' => true],
+       'widths' => [22, 64, 12, 12, 16, 14, 12, 44, 16, 10], 'filter' => true],
       ['name' => t('rasd_outside_title'), 'rows' => $outside,
        'widths' => [26, 44, 30, 24, 24, 12], 'filter' => true],
     ];
@@ -3219,6 +3233,9 @@ class AssetsController extends Controller
     $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
     $ok = $model && method_exists($model, 'deleteRasdItem')
       && $model->deleteRasdItem($id);
+    if ($ok) {
+      $this->logSpecAction('delete', $id, t('rasd_title'));
+    }
     $this->rasdBack($ok ? 'rasd_item_deleted' : 'rasd_save_failed', (bool)$ok);
   }
 
@@ -3237,11 +3254,17 @@ class AssetsController extends Controller
     if ($action === 'unlink') {
       $ok = method_exists($model, 'unlinkSpecFromRasdItem')
         && $model->unlinkSpecFromRasdItem($specId);
+      if ($ok) {
+        $this->logSpecAction('update', $specId, t('rasd_title') . ': ' . t('rasd_unlinked'));
+      }
       $this->rasdBack($ok ? 'rasd_unlinked' : 'rasd_save_failed', (bool)$ok);
       return;
     }
     $ok = method_exists($model, 'linkSpecToRasdItem')
       && $model->linkSpecToRasdItem($itemId, $specId);
+    if ($ok) {
+      $this->logSpecAction('update', $specId, t('rasd_title') . ': ' . t('rasd_linked'));
+    }
     $this->rasdBack($ok ? 'rasd_linked' : 'rasd_save_failed', (bool)$ok);
   }
 
@@ -3261,12 +3284,19 @@ class AssetsController extends Controller
       $this->rasdBack('rasd_save_failed', false);
       return;
     }
+    $links = method_exists($model, 'rasdLinks') ? $model->rasdLinks() : [];
+    if (isset($links[$specId])) {
+      // مربوط أصلاً (نقر مزدوج/صفحة قديمة): لا بند مكرر ولا سرقة ربط
+      $this->rasdBack('rasd_already_linked', false);
+      return;
+    }
     $name = $this->rasdDisplayName($spec)['head'];
     $itemId = $model->saveRasdItem(0, '', $name);
     if ($itemId <= 0 || !$model->linkSpecToRasdItem($itemId, $specId)) {
       $this->rasdBack('rasd_save_failed', false);
       return;
     }
+    $this->logSpecAction('create', $itemId, t('rasd_title') . ': ' . $name);
     $this->rasdBack('rasd_item_from_spec_done');
   }
 
@@ -3300,6 +3330,10 @@ class AssetsController extends Controller
       } else {
         $skipped++;
       }
+    }
+    if ($done > 0) {
+      $this->logSpecAction('update', 0, t('rasd_title') . ': '
+        . t('rasd_bulk_done', ['done' => $done, 'skipped' => $skipped]));
     }
     flash('rasd_msg', t('rasd_bulk_done', ['done' => $done, 'skipped' => $skipped]),
       $done > 0 ? 'alert alert-success' : 'alert alert-danger');
@@ -3360,78 +3394,102 @@ class AssetsController extends Controller
       $this->rasdBack('rasd_import_failed', false);
       return;
     }
-    // تعيين الأعمدة بمعنى العنوان، وإلا: رقم، اسم، رصيد رسمي، موقع
+    // تعيين الأعمدة بمعنى العنوان، وإلا: رقم، اسم، رصيد رسمي، موقع.
+    // تقرير الإدارة الأصلي ترويسته فوق الجدول، فالعنوان قد لا يكون
+    // بالصف الأول: نبحث عنه بأول عشرة صفوف ونتجاوز ما قبله.
+    // عمود غائب بالعنوان = غير موجود بالملف، فلا يمسح قيمة محفوظة.
     $cols = ['number' => 0, 'name' => 1, 'official' => 2, 'location' => 3];
     $start = 0;
-    $head = array_map(fn($c) => mb_strtolower(trim((string)$c)), (array)$rows[0]);
-    foreach ($head as $i => $cell) {
-      $isHeader = false;
-      if (str_contains($cell, 'رقم الصنف') || str_contains($cell, 'item number')
-          || str_contains($cell, 'item no')) {
-        $cols['number'] = $i; $isHeader = true;
-      } elseif (str_contains($cell, 'اسم العين') || str_contains($cell, 'أسماء الأعيان')
-          || str_contains($cell, 'اسماء الاعيان') || str_contains($cell, 'item name')
-          || $cell === 'name') {
-        $cols['name'] = $i; $isHeader = true;
-      } elseif (str_contains($cell, 'الرصيد') || str_contains($cell, 'official')
-          || str_contains($cell, 'balance')) {
-        $cols['official'] = $i; $isHeader = true;
-      } elseif (str_contains($cell, 'الموقع') || str_contains($cell, 'location')) {
-        $cols['location'] = $i; $isHeader = true;
-      } elseif (in_array($cell, ['م', 'no', 'no.', '#'], true)) {
-        $isHeader = true;
+    $headerFound = false;
+    foreach (array_slice($rows, 0, 10, true) as $rowIdx => $headRow) {
+      $head = array_map(fn($c) => mb_strtolower(trim((string)$c)),
+        array_values((array)$headRow));
+      $found = ['number' => -1, 'name' => -1, 'official' => -1, 'location' => -1];
+      foreach ($head as $i => $cell) {
+        if (str_contains($cell, 'رقم الصنف') || str_contains($cell, 'item number')
+            || str_contains($cell, 'item no')) {
+          $found['number'] = $i;
+        } elseif (str_contains($cell, 'اسم العين') || str_contains($cell, 'أسماء الأعيان')
+            || str_contains($cell, 'اسماء الاعيان') || str_contains($cell, 'item name')
+            || $cell === 'name') {
+          $found['name'] = $i;
+        } elseif (str_contains($cell, 'الرصيد') || str_contains($cell, 'official')
+            || str_contains($cell, 'balance')) {
+          $found['official'] = $i;
+        } elseif (str_contains($cell, 'الموقع') || str_contains($cell, 'location')) {
+          $found['location'] = $i;
+        }
       }
-      if ($isHeader) $start = 1;
+      if ($found['name'] >= 0 && ($found['number'] >= 0
+          || $found['official'] >= 0 || $found['location'] >= 0)) {
+        $cols = $found;
+        if ($cols['number'] < 0) $cols['number'] = -1;
+        $start = $rowIdx + 1;
+        $headerFound = true;
+        break;
+      }
     }
     $existingByNumber = [];
     $existingNames = [];
     foreach (($model->rasdItems() ?: []) as $item) {
       $num = trim((string)($item->item_number ?? ''));
-      if ($num !== '') $existingByNumber[$num] = (int)$item->id;
+      // قيد MySQL غير حساس لحالة الأحرف، فالمفتاح كذلك
+      if ($num !== '') $existingByNumber[mb_strtolower($num)] = (int)$item->id;
       $existingNames[mb_strtolower(trim((string)$item->name))] = (int)$item->id;
     }
     $preview = [];
     $seenNumbers = [];
     $seenNames = [];
     $counts = ['new' => 0, 'update' => 0, 'duplicate' => 0, 'rejected' => 0];
-    foreach (array_slice($rows, $start, 5000) as $idx => $row) {
+    $dataRows = array_slice($rows, $start);
+    $truncated = max(0, count($dataRows) - 5000);
+    foreach (array_slice($dataRows, 0, 5000) as $idx => $row) {
       $row = array_values((array)$row);
-      $number = trim((string)($row[$cols['number']] ?? ''));
-      $name = trim((string)($row[$cols['name']] ?? ''));
-      $officialRaw = trim((string)($row[$cols['official']] ?? ''));
-      $location = trim((string)($row[$cols['location']] ?? ''));
+      $cell = fn(int $col) => $col >= 0 ? trim((string)($row[$col] ?? '')) : '';
+      $number = $cell($cols['number']);
+      $name = $cell($cols['name']);
       if (preg_match('/^(\d+)\.0+$/', $number, $m)) $number = $m[1];
-      $official = null;
-      if ($officialRaw !== '') {
-        $clean = str_replace([',', ' '], '', $officialRaw);
-        $official = is_numeric($clean) ? max(0, (int)round((float)$clean)) : null;
-      }
       $entry = ['line' => $start + $idx + 1, 'id' => 0, 'item_number' => $number,
-                'name' => $name, 'official_balance' => $official,
-                'location' => $location, 'status' => 'new', 'reason' => ''];
+                'name' => $name, 'status' => 'new', 'reason' => ''];
+      // الحاضر فقط يدخل الحفظ: بلا عنوان، صف من عمودين لا يمسح
+      // رصيداً/موقعاً محفوظين، وعمود ثالث وحده رصيد كما بالترتيب المعلن
+      if ($cols['official'] >= 0 && ($headerFound || count($row) > $cols['official'])) {
+        $officialRaw = $cell($cols['official']);
+        $official = null;
+        if ($officialRaw !== '') {
+          $clean = str_replace([',', ' '], '', $officialRaw);
+          $official = is_numeric($clean) ? max(0, (int)round((float)$clean)) : null;
+        }
+        $entry['official_balance'] = $official;
+      }
+      if ($cols['location'] >= 0 && ($headerFound || count($row) > $cols['location'])) {
+        $entry['location'] = $cell($cols['location']);
+      }
+      $numberKey = mb_strtolower($number);
       if ($name === '' || preg_match('/^\d+$/', $name)) {
         $entry['status'] = 'rejected';
         $entry['reason'] = t('rasd_import_reason_no_name');
-      } elseif ($number !== '' && isset($seenNumbers[$number])) {
+      } elseif ($number !== '' && isset($seenNumbers[$numberKey])) {
         $entry['status'] = 'duplicate';
         $entry['reason'] = t('rasd_import_reason_dup_number');
       } elseif ($number === '' && isset($seenNames[mb_strtolower($name)])) {
         $entry['status'] = 'duplicate';
         $entry['reason'] = t('rasd_import_reason_dup_name');
-      } elseif ($number !== '' && isset($existingByNumber[$number])) {
+      } elseif ($number !== '' && isset($existingByNumber[$numberKey])) {
         $entry['status'] = 'update';
-        $entry['id'] = $existingByNumber[$number];
+        $entry['id'] = $existingByNumber[$numberKey];
       } elseif ($number === '' && isset($existingNames[mb_strtolower($name)])) {
         $entry['status'] = 'duplicate';
         $entry['reason'] = t('rasd_import_reason_exists_no_number');
       }
-      if ($number !== '') $seenNumbers[$number] = true;
+      if ($number !== '') $seenNumbers[$numberKey] = true;
       $seenNames[mb_strtolower($name)] = true;
       $counts[$entry['status']]++;
       $preview[] = $entry;
     }
     $_SESSION['rasd_import_preview'] = [
       'rows' => $preview, 'counts' => $counts, 'at' => time(),
+      'truncated' => $truncated,
     ];
     redirect(url('reports/rasd', ['tab' => 'match', 'import' => 'preview']));
   }
@@ -3452,6 +3510,11 @@ class AssetsController extends Controller
       $this->rasdBack('rasd_import_cancelled');
       return;
     }
+    if (time() - (int)($preview['at'] ?? 0) > 7200) {
+      // معاينة قديمة قد لا تعكس البنود الحالية: أعد الرفع
+      $this->rasdBack('rasd_import_stale', false);
+      return;
+    }
     $save = array_values(array_filter((array)$preview['rows'],
       fn($r) => in_array($r['status'] ?? '', ['new', 'update'], true)));
     $result = $model->importRasdItems($save);
@@ -3459,6 +3522,9 @@ class AssetsController extends Controller
       $this->rasdBack('rasd_import_failed', false);
       return;
     }
+    $this->logSpecAction('update', 0, t('rasd_title') . ': '
+      . t('rasd_import_done', ['created' => $result['created'],
+        'updated' => $result['updated'], 'skipped' => 0]));
     flash('rasd_msg', t('rasd_import_done', [
       'created' => $result['created'], 'updated' => $result['updated'],
       'skipped' => (int)($preview['counts']['duplicate'] ?? 0)

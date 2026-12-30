@@ -132,8 +132,36 @@ if (!function_exists('departmentScopeDepartmentSection')) {
         }
         // الأقسام الخمسة: الفصول لقسم القاعات، معامل الحاسب والمعامل
         // والمختبرات لقسم المعامل، وآلات التصوير والصيانة قسمان يخدمان كل الأماكن
-        // فعزله بالمكان لا بالقسم (null = عام). الأكواد القديمة تمر
-        // بخريطة الترحيل أولاً فلا تُصنّف من اسمها المعروض.
+        // فعزله بالمكان لا بالقسم (null = عام).
+        // مستودعات/مكاتب القديم قسمه مستودعات ومكاتب كما في SQL القائمة،
+        // والكود المخصص المجهول عام (لصاحبه فقط) — خريطة الترحيل للعرض
+        // ترسلهما لمعامل الحاسب، ولو استُخدمت هنا لفتح مسؤول المعامل
+        // بلاغاً لا يراه بالقائمة وانحجب عن مسؤول المستودعات الذي يراه.
+        $key = str_replace([' ', '-'], '_', mb_strtolower($code));
+        if (in_array($key, ['warehouses_offices', 'warehouse', 'office',
+                'warehouses', 'offices'], true)
+            || str_contains($code, 'مستودع') || str_contains($code, 'مكاتب')
+            || str_contains($code, 'مكتب')) {
+            return 'warehouses_offices';
+        }
+        $known = ['classrooms', 'classroom', 'classrooms_team', 'computer_labs',
+            'science_labs', 'copiers', 'copier', 'printers', 'printer',
+            'maintenance', 'electricity', 'electricity_maintenance',
+            'it', 'network', 'security', 'cybersecurity', 'cyber_security',
+            'labs', 'lab', 'labs_team', 'field_it', 'it_field',
+            'field_support', 'it_support', 'support', 'software', 'hardware'];
+        $knownArabic = ['الفصول', 'قاعات', 'قاعة', 'مختبر', 'معامل', 'معمل',
+            'الشبكات', 'الأمن', 'الدعم الميداني', 'آلات التصوير', 'الات التصوير',
+            'الطابعات', 'الصيانة', 'الكهرباء'];
+        $isKnown = in_array($key, $known, true);
+        if (!$isKnown) {
+            foreach ($knownArabic as $word) {
+                if (str_contains($code, $word)) { $isKnown = true; break; }
+            }
+        }
+        if (!$isKnown) {
+            return null;
+        }
         $mapped = function_exists('mapTicketDepartmentCode')
             ? mapTicketDepartmentCode($code) : $code;
         return match ($mapped) {
@@ -251,9 +279,11 @@ if (!function_exists('departmentScopeDepartmentCodes')) {
     function departmentScopeDepartmentCodes(string $section): array
     {
         $codes = match ($section) {
-            'classrooms' => ['classrooms', 'classroom'],
+            'classrooms' => ['classrooms', 'classroom', 'classrooms_team'],
             'warehouses_offices' => ['warehouses_offices', 'warehouse', 'office', 'warehouses', 'offices'],
-            default => ['computer_labs', 'science_labs', 'labs', 'lab', 'it', 'network', 'security', 'cybersecurity'],
+            default => ['computer_labs', 'science_labs', 'labs', 'lab', 'it', 'network',
+                'security', 'cybersecurity', 'cyber_security', 'labs_team', 'field_it',
+                'it_field', 'field_support', 'it_support', 'support', 'software', 'hardware'],
         };
         if (function_exists('ticketDepartments')) {
             foreach (ticketDepartments() as $dept) {
@@ -390,7 +420,7 @@ if (!function_exists('departmentTicketScopeSql')) {
                 $patterns = match ($name) {
                     'classrooms' => ['%فصول%', '%قاعات%', '%قاعة%', '%classroom%'],
                     'warehouses_offices' => ['%مستودع%', '%مكاتب%', '%مكتب%', '%warehouse%', '%office%'],
-                    default => ['%معامل%', '%معمل%', '%مختبر%', '%computer_labs%', '%science_labs%'],
+                    default => ['%معامل%', '%معمل%', '%مختبر%', '%computer_labs%', '%science_labs%', '%الشبكات%', '%الأمن%', '%الدعم الميداني%'],
                 };
                 foreach ($patterns as $i => $pattern) {
                     $key = ':' . $prefix . '_' . $name . '_team_like' . $i;

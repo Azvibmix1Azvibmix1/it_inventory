@@ -310,8 +310,16 @@ class Report
         if (isset($f['department']) && trim((string)$f['department']) !== '') {
             // القسم هو كود team المخزن، مطابقة تامة بدون حساسية أحرف
             if ($hasTeam) {
-                $where[] = "LOWER(TRIM(COALESCE(t.team, ''))) = LOWER(:department)";
-                $params[':department'] = trim((string)$f['department']);
+                $codes = function_exists('ticketDepartmentLegacyCodes')
+                    ? ticketDepartmentLegacyCodes(trim((string)$f['department']))
+                    : [trim((string)$f['department'])];
+                $holders = [];
+                foreach ($codes as $i => $deptCode) {
+                    $holders[] = ':department_' . $i;
+                    $params[':department_' . $i] = $deptCode;
+                }
+                $where[] = "LOWER(TRIM(COALESCE(t.team, ''))) IN ("
+                    . implode(',', $holders) . ')';
             } else {
                 $where[] = "1=0";
             }

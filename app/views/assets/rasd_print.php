@@ -142,6 +142,15 @@ $backParams = array_filter([
   <?php if ((int)($totals['unmatched_items'] ?? 0) > 0): ?>
     <div class="note"><?= $h(t('rasd_unmatched_items_note', ['count' => (int)$totals['unmatched_items']])) ?></div>
   <?php endif; ?>
+  <?php $outsideCount = (int)($totals['unmatched_balance'] ?? 0)
+      + (int)($data['extras']['monitors_total'] ?? 0)
+      + (int)($data['extras']['unlinked_total'] ?? 0); ?>
+  <?php if ($outsideCount > 0): ?>
+    <div class="note"><?= $h(t('rasd_outside_balance_note', ['count' => $outsideCount])) ?></div>
+  <?php endif; ?>
+  <?php if (trim((string)($filters['q'] ?? '')) !== '' || trim((string)($filters['place'] ?? '')) !== ''): ?>
+    <div class="note"><?= $h(t('rasd_filtered_note')) ?></div>
+  <?php endif; ?>
 </div>
 </body>
 </html>

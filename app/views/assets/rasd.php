@@ -205,9 +205,6 @@ $confBadge = function (array $sug): string {
                   <?php else: ?>
                     <div class="td-muted small"><?= h(implode('؛ ', array_column($row['linked_specs'], 'name'))) ?></div>
                   <?php endif; ?>
-                  <?php if ((int)$row['hidden'] > 0): ?>
-                    <div class="td-muted small"><?= h(t('rasd_hidden_line', ['count' => (int)$row['hidden']])) ?></div>
-                  <?php endif; ?>
                 </td>
                 <td class="text-center"><?= !empty($can['labs']) ? (int)$row['labs'] : '—' ?></td>
                 <td class="text-center"><?= !empty($can['classrooms']) ? (int)$row['classrooms'] : '—' ?></td>
@@ -290,7 +287,6 @@ $confBadge = function (array $sug): string {
             <tr>
               <td><div class="fw-bold"><?= h($row['name']) ?></div>
                 <?php if ($row['specs'] !== ''): ?><div class="td-muted small"><?= h($row['specs']) ?></div><?php endif; ?>
-                <?php if ((int)$row['hidden'] > 0): ?><div class="td-muted small"><?= h(t('rasd_hidden_line', ['count' => (int)$row['hidden']])) ?></div><?php endif; ?>
               </td>
               <td class="text-center"><?= (int)$row['labs'] ?></td>
               <td class="text-center"><?= (int)$row['classrooms'] ?></td>
@@ -374,8 +370,8 @@ $confBadge = function (array $sug): string {
                 <td><?= (int)$pr['line'] ?></td>
                 <td><bdi dir="ltr"><?= h($pr['item_number']) ?></bdi></td>
                 <td><?= h($pr['name']) ?></td>
-                <td><?= $pr['official_balance'] === null ? '—' : (int)$pr['official_balance'] ?></td>
-                <td><?= h($pr['location']) ?></td>
+                <td><?= !array_key_exists('official_balance', $pr) ? t('rasd_import_keep') : ($pr['official_balance'] === null ? '—' : (int)$pr['official_balance']) ?></td>
+                <td><?= array_key_exists('location', $pr) ? h($pr['location']) : t('rasd_import_keep') ?></td>
                 <td>
                   <?php $st = (string)$pr['status']; ?>
                   <span class="badge <?= $st === 'new' ? 'bg-success' : ($st === 'update' ? 'bg-primary' : ($st === 'duplicate' ? 'bg-warning text-dark' : 'bg-danger')) ?>">
@@ -388,6 +384,9 @@ $confBadge = function (array $sug): string {
             </tbody>
           </table>
         </div>
+        <?php if ((int)($preview['truncated'] ?? 0) > 0): ?>
+          <div class="alert alert-warning py-2 mt-2"><?= h(t('rasd_import_truncated', ['count' => (int)$preview['truncated']])) ?></div>
+        <?php endif; ?>
         <?php if (count((array)($preview['rows'] ?? [])) > 200): ?>
           <div class="td-muted small mt-1"><?= count((array)$preview['rows']) ?> …</div>
         <?php endif; ?>
