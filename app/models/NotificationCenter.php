@@ -72,7 +72,8 @@ class NotificationCenter
                 && (int)($cached['uid'] ?? 0) === $cacheUid
                 && (time() - (int)($cached['ts'] ?? 0)) < 60
                 && isset($cached['alerts']) && is_array($cached['alerts'])) {
-                return $this->withReadState($cached['alerts']);
+                return $this->withReadState(array_merge(
+                    $cached['alerts'], $this->checkNotificationEvents()));
             }
         }
 
@@ -118,6 +119,11 @@ class NotificationCenter
             $_SESSION['_alerts_cache'] = ['ts' => time(), 'uid' => $cacheUid, 'alerts' => $alerts];
         }
 
+        // أحداث مركزية مسجلة: تُجلب طازجة دائماً (مو من الكاش)
+        // حتى يوصل إسناد/تعليق جديد للجرس بدون انتظار انتهاء الكاش
+        if (!$forDigest) {
+            $alerts = array_merge($alerts, $this->checkNotificationEvents());
+        }
         return $this->withReadState($alerts);
     }
 
@@ -342,7 +348,8 @@ class NotificationCenter
             // كاش جلسة ساعة بدل SHOW COLUMNS بكل تحميل صفحة)
             $cols = null;
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $schemaCache = $_SESSION['_tickets_schema_cache'] ?? null;
+                // v2: كاش أقدم قد يخلو من أعمدة التعليق (on_hold_*) فيُتجاهل
+                $schemaCache = $_SESSION['_tickets_schema_cache_v2'] ?? null;
                 if (is_array($schemaCache)
                     && (time() - (int)($schemaCache['ts'] ?? 0)) < 3600
                     && isset($schemaCache['cols']) && is_array($schemaCache['cols'])) {
@@ -353,19 +360,21 @@ class NotificationCenter
                 $this->db->query("SHOW COLUMNS FROM `tickets`");
                 $cols = array_map(fn($c) => is_object($c) ? $c->Field : $c['Field'], $this->db->resultSet() ?: []);
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['_tickets_schema_cache'] = ['ts' => time(), 'cols' => $cols];
+                    $_SESSION['_tickets_schema_cache_v2'] = ['ts' => time(), 'cols' => $cols];
                 }
             }
             $titleCol = in_array('subject', $cols, true) ? 'subject' : (in_array('title', $cols, true) ? 'title' : 'id');
             $hasPrio  = in_array('priority', $cols, true);
 
-            // أضيق حد تحذير بين الأولويات لجلب المرشحين، ثم يُحسب الحد لكل تذكرة حسب أولويتها
-            $allSla = [
-                max(1, (int)($this->settings['sla_hours_critical'] ?? 4)),
-                max(1, (int)($this->settings['sla_hours_high'] ?? ($this->settings['sla_hours'] ?? 24))),
-                max(1, (int)($this->settings['sla_hours_medium'] ?? 72)),
-                max(1, (int)($this->settings['sla_hours_low'] ?? 168)),
-            ];
+            // أضيق حد تحذير بين كل قسم×أولوية لجلب المرشحين، ثم
+            // يُحسب الحد لكل بلاغ حسب قسمه وأولويته
+            $allSla = [];
+            foreach (['classrooms', 'computer_labs', 'copiers', 'science_labs', 'maintenance', null] as $dept) {
+                foreach (['Critical', 'High', 'Medium', 'Low'] as $prio) {
+                    $allSla[] = function_exists('slaHoursForTicket')
+                        ? slaHoursForTicket($dept, $prio, $this->settings) : 24;
+                }
+            }
             $warnThreshold = max(1, (int)floor(min($allSla) * 0.75)); // تنبيه عند 75% من وقت SLA
 
             $selectPrio = $hasPrio ? "t.priority" : "'normal' AS priority";
@@ -387,28 +396,47 @@ class NotificationCenter
             $openSql = class_exists('Ticket')
                 ? Ticket::openStatusSql()
                 : "LOWER(COALESCE(t.status, '')) NOT IN ('closed', 'resolved')";
-            $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status, {$selectPrio}, t.created_at,
-                                     TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours
+            $hasTeam = in_array('team', $cols, true);
+            $hasHold = in_array('on_hold_since', $cols, true)
+                && in_array('on_hold_seconds', $cols, true);
+            $selectTeam = $hasTeam ? 't.team' : "'' AS team";
+            $selectHold = $hasHold ? 't.on_hold_since, t.on_hold_seconds,' : '';
+            $holdSql = class_exists('Ticket')
+                ? Ticket::holdSecondsSql('t', 'NOW()', $hasHold) : '0';
+            $notOnHold = class_exists('Ticket')
+                ? "LOWER(TRIM(COALESCE(t.status, ''))) NOT IN ("
+                    . implode(', ', array_map(
+                        fn($v) => "'" . str_replace("'", "''", mb_strtolower(trim($v))) . "'",
+                        Ticket::statusVariants('On Hold'))) . ')'
+                : '1=1';
+            // العمر الفعّال بدون زمن التعليق، والمعلّق برا الجرس أصلاً
+            $this->db->query("SELECT t.id, t.`{$titleCol}` AS subj, t.status, {$selectPrio}, {$selectTeam}, t.created_at,
+                                     {$selectHold}
+                                     (TIMESTAMPDIFF(SECOND, t.created_at, NOW()) - {$holdSql}) AS elapsed_seconds
                               FROM tickets t
                               WHERE {$openSql}
-                                AND TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= :warn_h
+                                AND {$notOnHold}
+                                AND (TIMESTAMPDIFF(SECOND, t.created_at, NOW()) - {$holdSql}) >= :warn_s
                                 {$scopeSql}
-                              ORDER BY elapsed_hours DESC
+                              ORDER BY elapsed_seconds DESC
                               LIMIT 100");
+            $binds[':warn_s'] = $warnThreshold * 3600;
+            unset($binds[':warn_h']);
             foreach ($binds as $k => $v) {
                 $this->db->bind($k, $v);
             }
             $rows = $this->db->resultSet() ?: [];
 
             foreach ($rows as $t) {
-                $elapsed  = (int)($t->elapsed_hours ?? 0);
-                $slaHours = function_exists('slaHoursForPriority')
-                    ? slaHoursForPriority((string)($t->priority ?? ''), $this->settings)
+                $elapsedSeconds = (int)($t->elapsed_seconds ?? 0);
+                $elapsed  = (int)floor($elapsedSeconds / 3600);
+                $slaHours = function_exists('slaHoursForTicket')
+                    ? slaHoursForTicket((string)($t->team ?? ''), (string)($t->priority ?? ''), $this->settings)
                     : max(1, (int)($this->settings['sla_hours'] ?? 24));
-                if ($elapsed < max(1, (int)floor($slaHours * 0.75))) {
+                if ($elapsedSeconds < (int)floor($slaHours * 3600 * 0.75)) {
                     continue;
                 }
-                $exceeded = ($elapsed >= $slaHours);
+                $exceeded = ($elapsedSeconds >= $slaHours * 3600);
 
                 $out[] = [
                     'key'      => 'ticket_' . $t->id,
@@ -913,12 +941,226 @@ class NotificationCenter
         return $out;
     }
 
+    // ---------------- أحداث تنبيه مركزية مسجلة ----------------
+
+    /** إنشاء جدول أحداث التنبيه إن لم يوجد */
+    public function ensureEventsTable(): void
+    {
+        static $done = false;
+        if ($done) return;
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `notification_events` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `event_type` VARCHAR(60) NOT NULL,
+                `ticket_id` INT UNSIGNED NULL,
+                `recipient_id` INT UNSIGNED NULL,
+                `recipient_email` VARCHAR(190) NOT NULL DEFAULT '',
+                `category` VARCHAR(80) NOT NULL DEFAULT '',
+                `level` VARCHAR(20) NOT NULL DEFAULT 'info',
+                `title` VARCHAR(255) NOT NULL DEFAULT '',
+                `message` TEXT NULL,
+                `url` VARCHAR(255) NOT NULL DEFAULT '',
+                `show_in_bell` TINYINT(1) NOT NULL DEFAULT 1,
+                `dedupe_key` VARCHAR(190) NOT NULL,
+                `email_status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+                `email_sent_at` DATETIME NULL,
+                `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_notification_dedupe` (`dedupe_key`),
+                KEY `idx_notification_recipient` (`recipient_id`, `created_at`),
+                KEY `idx_notification_ticket` (`ticket_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            // ما نعلّم done إلا بعد نجاح الإنشاء، ففشل عابر
+            // يعاد بمحاولة تالية بدل كسر الجرس لبقية الطلب/الجلسة
+            if ($this->db->execute()) {
+                $done = true;
+            }
+        } catch (Throwable $e) {
+            error_log('[NotificationCenter::ensureEventsTable] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * الدالة المركزية الوحيدة لتنبيه حدث بلاغ: تسجل الحدث مرة
+     * واحدة لكل dedupe_key (تكرار نفس المفتاح = لا تسجيل ولا
+     * بريد ثانٍ)، وترسل بريداً واحداً إن طُلب ووجد بريد صالح،
+     * وتسجل حالة البريد (sent/failed/no_email/not_sent).
+     * الخيارات: level, category, url, send_email (افتراضي true)،
+     * show_in_bell (افتراضي true؛ false لحدث له تنبيه جرس محسوب
+     * أصلاً كطلب اعتماد الإغلاق حتى ما يتكرر بالجرس)،
+     * recipient_email (لمستفيد بلا حساب).
+     * يرجع true إن سُجل الحدث الآن، false إن كان مكرراً/فشل.
+     */
+    public function notifyEvent(
+        string $eventType,
+        int $ticketId,
+        int $recipientId,
+        string $title,
+        string $message,
+        string $dedupeKey,
+        array $options = []
+    ): bool {
+        // الإيقاف العام يشمل أحداث البلاغات: لا بريد ولا تسجيل
+        // حدث يظهر بالجرس بعد إعادة التشغيل
+        if (($this->settings['notifications_enabled'] ?? '1') !== '1') {
+            return false;
+        }
+        $dedupeKey = mb_substr(trim($dedupeKey), 0, 190);
+        if ($eventType === '' || $dedupeKey === ''
+            || ($recipientId <= 0 && trim((string)($options['recipient_email'] ?? '')) === '')) {
+            return false;
+        }
+        $this->ensureEventsTable();
+        $sendEmail = !array_key_exists('send_email', $options) || !empty($options['send_email']);
+        $email = trim((string)($options['recipient_email'] ?? ''));
+        try {
+            $this->db->query("INSERT IGNORE INTO notification_events
+                (event_type, ticket_id, recipient_id, recipient_email, category,
+                 level, title, message, url, show_in_bell, dedupe_key, email_status)
+                VALUES (:type, :tid, :rid, :email, :category, :level, :title,
+                        :message, :url, :bell, :dedupe, :email_status)");
+            $this->db->bind(':type', mb_substr($eventType, 0, 60));
+            $this->db->bind(':tid', $ticketId > 0 ? $ticketId : null);
+            $this->db->bind(':rid', $recipientId > 0 ? $recipientId : null);
+            $this->db->bind(':email', mb_substr($email, 0, 190));
+            $this->db->bind(':category', mb_substr((string)($options['category'] ?? ''), 0, 80));
+            $level = (string)($options['level'] ?? 'info');
+            $this->db->bind(':level', in_array($level, ['danger', 'warning', 'info'], true) ? $level : 'info');
+            $this->db->bind(':title', mb_substr($title, 0, 255));
+            $this->db->bind(':message', $message);
+            $this->db->bind(':url', mb_substr((string)($options['url'] ?? ''), 0, 255));
+            $this->db->bind(':bell', !array_key_exists('show_in_bell', $options)
+                || !empty($options['show_in_bell']) ? 1 : 0);
+            $this->db->bind(':dedupe', $dedupeKey);
+            $this->db->bind(':email_status', $sendEmail ? 'pending' : 'not_sent');
+            if (!$this->db->execute() || $this->db->rowCount() < 1) {
+                return false; // مكرر بنفس مفتاح منع التكرار
+            }
+            $eventId = method_exists($this->db, 'lastInsertId')
+                ? (int)$this->db->lastInsertId() : 0;
+        } catch (Throwable $e) {
+            error_log('[NotificationCenter::notifyEvent] ' . $e->getMessage());
+            return false;
+        }
+        if (!$sendEmail) {
+            return true;
+        }
+        // بريد المستلم: الممرر صراحة (مستفيد) أو بريد حسابه النشط
+        if ($email === '' && $recipientId > 0) {
+            try {
+                $this->db->query('SELECT email FROM users WHERE id = :id AND COALESCE(is_active, 1) = 1 LIMIT 1');
+                $this->db->bind(':id', $recipientId);
+                $email = trim((string)($this->db->single()->email ?? ''));
+            } catch (Throwable $e) {
+                $email = '';
+            }
+        }
+        $status = 'no_email';
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            if (!function_exists('send_html_email') && defined('APPROOT')
+                && is_file(APPROOT . '/helpers/mail_helper.php')) {
+                require_once APPROOT . '/helpers/mail_helper.php';
+            }
+            if (function_exists('send_html_email')) {
+                $link = '';
+                $storedUrl = trim((string)($options['url'] ?? ''));
+                if ($ticketId > 0 && function_exists('absoluteUrl')) {
+                    $link = absoluteUrl('tickets/show', ['id' => $ticketId]);
+                } elseif ($storedUrl !== '') {
+                    $link = $storedUrl;
+                }
+                $html = '<p dir="rtl">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'
+                    . ($link !== '' ? '<p dir="rtl"><a href="'
+                        . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">'
+                        . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '</a></p>' : '');
+                try {
+                    $result = send_html_email($email, $title, $html);
+                    $status = !empty($result['ok']) ? 'sent' : 'failed';
+                } catch (Throwable $e) {
+                    $status = 'failed';
+                }
+            } else {
+                $status = 'failed';
+            }
+        }
+        try {
+            $this->db->query("UPDATE notification_events
+                              SET email_status = :status,
+                                  recipient_email = CASE WHEN recipient_email = ''
+                                      THEN :email ELSE recipient_email END,
+                                  email_sent_at = " . ($status === 'sent' ? 'NOW()' : 'NULL') . "
+                              WHERE id = :id");
+            $this->db->bind(':status', $status);
+            $this->db->bind(':email', mb_substr($email, 0, 190));
+            $this->db->bind(':id', $eventId);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[NotificationCenter::notifyEvent email status] ' . $e->getMessage());
+        }
+        return true;
+    }
+
+    /**
+     * أحداث المستخدم الحديثة المسجلة للجرس (آخر 30 يوماً، 25
+     * كحد أقصى). حالة القراءة بنفس آلية الجرس: مفتاح
+     * notif_event_<id> مع المستوى، فتعليمها مقروءة يمر من
+     * notification_reads مثل بقية التنبيهات.
+     */
+    private function checkNotificationEvents(): array
+    {
+        $out = [];
+        $uid = (int)($_SESSION['user_id'] ?? 0);
+        if ($uid <= 0) return $out;
+        // قاعدة قديمة بلا الجدول: أنشئه قبل الاستعلام لا بعده
+        $this->ensureEventsTable();
+        try {
+            $this->db->query("SELECT id, event_type, ticket_id, category, level,
+                                     title, message, url, created_at
+                              FROM notification_events
+                              WHERE recipient_id = :uid AND show_in_bell = 1
+                                AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                              ORDER BY created_at DESC, id DESC
+                              LIMIT 25");
+            $this->db->bind(':uid', $uid);
+            $rows = $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            return $out;
+        }
+        $icons = [
+            'ticket_assigned' => 'bi-person-check-fill',
+            'ticket_reassigned' => 'bi-arrow-left-right',
+            'ticket_comment' => 'bi-chat-left-text-fill',
+            'ticket_internal_comment' => 'bi-lock-fill',
+            'ticket_closure_rejected' => 'bi-x-circle-fill',
+            'ticket_closure_approved' => 'bi-check-circle-fill',
+            'ticket_department_transferred' => 'bi-arrow-right-circle-fill',
+            'ticket_priority_changed' => 'bi-flag-fill',
+        ];
+        foreach ($rows as $row) {
+            $ticketId = (int)($row->ticket_id ?? 0);
+            $out[] = [
+                'key' => 'notif_event_' . (int)$row->id,
+                'category' => trim((string)($row->category ?? '')) !== ''
+                    ? (string)$row->category
+                    : (function_exists('t') ? t('tickets_notify_category') : 'بلاغات'),
+                'level' => in_array($row->level ?? '', ['danger', 'warning', 'info'], true)
+                    ? (string)$row->level : 'info',
+                'icon' => $icons[(string)($row->event_type ?? '')] ?? 'bi-bell-fill',
+                'title' => (string)($row->title ?? ''),
+                'message' => (string)($row->message ?? ''),
+                'url' => trim((string)($row->url ?? '')) !== ''
+                    ? (string)$row->url
+                    : ($ticketId > 0 ? url('tickets/show', ['id' => $ticketId]) : url('tickets/index')),
+            ];
+        }
+        return $out;
+    }
+
     /** إنشاء جدول حالة القراءة إن لم يوجد */
     private function ensureReadsTable(): void
     {
         static $done = false;
         if ($done) return;
-        $done = true;
         try {
             $this->db->query("CREATE TABLE IF NOT EXISTS `notification_reads` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -927,7 +1169,9 @@ class NotificationCenter
                 `read_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE KEY `uq_user_alert` (`user_id`, `alert_key`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-            $this->db->execute();
+            if ($this->db->execute()) {
+                $done = true;
+            }
         } catch (Throwable $e) {}
     }
 
@@ -1091,13 +1335,17 @@ class NotificationCenter
             </table>
         </div>";
 
+        // دالة البريد الفعلية بالمشروع send_html_email (الدوال
+        // القديمة sendSystemMail/sendMail/send_mail ما هي موجودة
+        // فكان الملخص يفشل دائماً رغم عمل الجرس)
         $sent = false;
-        if (function_exists('sendSystemMail')) {
-            $sent = (bool)sendSystemMail($to, $subject, $body);
-        } elseif (function_exists('sendMail')) {
-            $sent = (bool)sendMail($to, $subject, $body);
-        } elseif (function_exists('send_mail')) {
-            $sent = (bool)send_mail($to, $subject, $body);
+        if (function_exists('send_html_email')) {
+            try {
+                $result = send_html_email($to, $subject, $body);
+                $sent = !empty($result['ok']);
+            } catch (Throwable $e) {
+                $sent = false;
+            }
         }
 
         if ($sent) {

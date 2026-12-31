@@ -132,6 +132,32 @@ class SettingsController extends Controller
             'notify_email_to'       => trim((string)($_POST['notify_email_to'] ?? '')),
         ];
 
+        // SLA اختياري لكل قسم×أولوية: فارغ = قيمة الأولوية العامة،
+        // والمضبوط مقيد 1..2160 ساعة. غياب الحقل (نموذج قديم)
+        // يبقي القيمة المحفوظة كما هي.
+        $slaDeptLabels = [];
+        $slaDepartments = function_exists('defaultTicketDepartments')
+            ? defaultTicketDepartments()
+            : [['code' => 'classrooms', 'ar' => 'الفصول الدراسية'],
+               ['code' => 'computer_labs', 'ar' => 'معامل الحاسب الآلي'],
+               ['code' => 'copiers', 'ar' => 'آلات التصوير'],
+               ['code' => 'science_labs', 'ar' => 'المعامل والمختبرات'],
+               ['code' => 'maintenance', 'ar' => 'الصيانة']];
+        $slaPrioLabels = ['critical' => 'عالية جداً', 'high' => 'عالية',
+                          'medium' => 'متوسطة', 'low' => 'منخفضة'];
+        foreach ($slaDepartments as $dept) {
+            foreach ($slaPrioLabels as $prioKey => $prioLabel) {
+                $key = 'sla_hours_' . $dept['code'] . '_' . $prioKey;
+                $slaDeptLabels[$key] = 'SLA ' . $dept['ar'] . ' — ' . $prioLabel . ' (ساعات)';
+                if (!array_key_exists($key, $_POST)) {
+                    continue;
+                }
+                $raw = trim((string)$_POST[$key]);
+                $payload[$key] = ($raw === '' || !is_numeric($raw) || (int)$raw <= 0)
+                    ? '' : (string)max(1, min(2160, (int)$raw));
+            }
+        }
+
         if ($this->settingModel->setMany($payload)) {
             // 2) تسجيل الفروقات بنظام (قبل / بعد) في سجل التدقيق
             if (class_exists('ActionLog')) {
@@ -162,7 +188,7 @@ class SettingsController extends Controller
                         'repeat_fault_window_days'=> 'فترة العطل المتكرر (أيام)',
                         'notify_email_enabled'  => 'إرسال ملخص البريد',
                         'notify_email_to'       => 'البريد المستلم',
-                    ],
+                    ] + $slaDeptLabels,
                     [
                         'notifications_enabled' => $boolMap,
                         'notify_warranty'       => $boolMap,

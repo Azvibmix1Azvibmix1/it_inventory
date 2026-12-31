@@ -244,13 +244,10 @@ class DashboardController extends Controller
         }
         continue;
       }
-      $created = strtotime((string)($ticket->created_at ?? ''));
-      if ($created !== false) {
-        $sla = function_exists('slaHoursForPriority')
-          ? slaHoursForPriority((string)($ticket->priority ?? '')) : 72;
-        // نفس حد فلتر «متأخرة» وشارة القائمة: تجاوز SLA، مو بلوغه
-        $ticket->dash_overdue = ($now - $created) > $sla * 3600;
-      }
+      // نفس تعريف فلتر «متأخرة» الموحّد: SLA قسم×أولوية، العمر
+      // الفعّال بدون زمن التعليق، والمعلّق ما يُحسب متأخراً
+      $ticket->dash_overdue = class_exists('Ticket')
+        ? Ticket::isOverdue($ticket, $now) : false;
       $stats['open']++;
       if ($ticket->dash_overdue) {
         $stats['overdue']++;

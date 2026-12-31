@@ -13,10 +13,16 @@ class Ticket
     private static bool $hasBeneficiaryColumn = false;
     private static bool $hasManagerEscalationColumns = false;
     private static bool $hasClosureApprovalColumns = false;
+    private static bool $hasOnHoldColumns = false;
+    private static bool $hasClosureRejectedColumn = false;
+    private static bool $hasUpdatePriorityColumns = false;
+    private int $lastUpdateId = 0;
     private static bool $hasUpdateInternalColumn = false;
     private static bool $hasAttachmentInternalColumn = false;
+    private static bool $hasAttachmentUpdateColumn = false;
     private static bool $conversationSchemaChecked = false;
     private static array $columnExistsCache = [];
+    private static ?array $repeatVisibleIdsCache = null;
 
     public function __construct()
     {
@@ -54,6 +60,11 @@ class Ticket
             'مغلق' => 'Closed', 'مغلقة' => 'Closed',
             'مقفل' => 'Closed', 'مقفلة' => 'Closed',
             'مقفل (closed)' => 'Closed',
+            'on hold' => 'On Hold', 'on_hold' => 'On Hold', 'onhold' => 'On Hold',
+            'hold' => 'On Hold', 'paused' => 'On Hold',
+            'معلّق' => 'On Hold', 'معلق' => 'On Hold', 'معلّقة' => 'On Hold',
+            'معلقة' => 'On Hold', 'موقوف' => 'On Hold', 'موقوفة' => 'On Hold',
+            'معلّق (on hold)' => 'On Hold',
             'escalated' => 'Escalated',
             'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
             'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
@@ -74,6 +85,8 @@ class Ticket
                 'جاري الشغل عليه (in progress)'],
             'Resolved' => ['Resolved', 'resolved', 'تم الحل', 'انحل', 'انحلّت', 'انحلت', 'محلول', 'محلولة', 'انحل (resolved)'],
             'Closed' => ['Closed', 'closed', 'مغلق', 'مغلقة', 'مقفل', 'مقفلة', 'مقفل (closed)'],
+            'On Hold' => ['On Hold', 'on hold', 'on_hold', 'onhold', 'hold', 'paused',
+                'معلّق', 'معلق', 'معلّقة', 'معلقة', 'موقوف', 'موقوفة', 'معلّق (on hold)'],
             'Escalated' => ['Escalated', 'escalated', 'مصعّد', 'مصعد', 'مصعّدة', 'مصعدة', 'مصعّد لقسم ثاني', 'مصعّد إلى قسم آخر', 'محال', 'محالة', 'محال إلى قسم آخر'],
         ];
         return $variants[$canonical] ?? [$canonical];
@@ -102,6 +115,7 @@ class Ticket
     {
         $canonical = self::normalizeStatus($status);
         if ($canonical === 'In Progress') return 'progress';
+        if ($canonical === 'On Hold') return 'on_hold';
         if ($canonical === 'Escalated') return 'escalated';
         if ($canonical === 'Resolved' || $canonical === 'Closed') return 'closed';
         return 'open';
@@ -142,6 +156,334 @@ class Ticket
     {
         $col = self::statusSqlColumn($column);
         return "LOWER(TRIM(COALESCE({$col}, ''))) NOT IN (" . self::closedStatusSqlList() . ')';
+    }
+
+    // ---------------- حالات العرض الست ----------------
+
+    /**
+     * حالات العرض الست الموحّدة (مفتاح => مفتاح ترجمة + الحالة
+     * المخزنة المقابلة إن وجدت). العرض والفلترة والعدّادات كلها
+     * تمر من هنا ومن displayStatusKey/displayStatusSql:
+     * - Resolved تُعرض وتُحسب «مغلق» مثل Closed.
+     * - Escalated تُعرض «قيد المعالجة» وتبقى شارة الإحالة منفصلة
+     *   (isEscalatedBadge).
+     * - بانتظار اعتماد الإغلاق مشتقة من طلب إغلاق قائم.
+     * - مرفوض الإغلاق مشتقة من closure_rejected_at حتى إجراء تالٍ.
+     */
+    public static function displayStatusDefinitions(): array
+    {
+        return [
+            'open'             => ['label_key' => 'tickets_status_open',             'stored' => 'Open'],
+            'in_progress'      => ['label_key' => 'tickets_status_in_progress',      'stored' => 'In Progress'],
+            'on_hold'          => ['label_key' => 'tickets_status_on_hold',          'stored' => 'On Hold'],
+            'pending_closure'  => ['label_key' => 'tickets_status_pending_closure',  'stored' => null],
+            'closure_rejected' => ['label_key' => 'tickets_status_closure_rejected', 'stored' => null],
+            'closed'           => ['label_key' => 'tickets_status_closed',           'stored' => 'Closed'],
+        ];
+    }
+
+    /** مفاتيح حالات العرض الست بالترتيب */
+    public static function displayStatusKeys(): array
+    {
+        return array_keys(self::displayStatusDefinitions());
+    }
+
+    /**
+     * تطبيع قيمة فلتر حالة لأحد مفاتيح العرض الستة: يقبل المفتاح
+     * نفسه، أو الحالة المخزنة (Open/Resolved/Escalated...)، أو
+     * التسمية العربية. Resolved => closed وEscalated => in_progress.
+     * الغريب يرجع null فيُرفض بالفلترة بدل ما يمر كما هو.
+     */
+    public static function normalizeDisplayStatus($input): ?string
+    {
+        $key = mb_strtolower(trim((string)$input));
+        $key = (string)preg_replace('/[\s\-]+/u', '_', $key);
+        if (in_array($key, self::displayStatusKeys(), true)) {
+            return $key;
+        }
+        $arabic = [
+            'مفتوح' => 'open', 'مفتوحة' => 'open',
+            'قيد_المعالجة' => 'in_progress',
+            'معلّق' => 'on_hold', 'معلق' => 'on_hold', 'معلقة' => 'on_hold',
+            'بانتظار_اعتماد_الإغلاق' => 'pending_closure',
+            'مرفوض_الإغلاق' => 'closure_rejected',
+            'مغلق' => 'closed', 'مغلقة' => 'closed',
+        ];
+        if (isset($arabic[$key])) {
+            return $arabic[$key];
+        }
+        return match (self::normalizeStatus($input)) {
+            'Open' => 'open',
+            'In Progress', 'Escalated' => 'in_progress',
+            'On Hold' => 'on_hold',
+            'Resolved', 'Closed' => 'closed',
+            default => null,
+        };
+    }
+
+    /**
+     * حالة عرض بلاغ واحد (كائن أو مصفوفة): مغلق أولاً، ثم طلب
+     * اعتماد قائم، ثم رفض إغلاق لم يتبعه إجراء، ثم المعلّق، ثم
+     * قيد المعالجة (ومنها المحال)، والباقي مفتوح (ومنها أي قيمة
+     * قديمة غريبة، بنفس تعريف «مفتوح» الموحّد).
+     */
+    public static function displayStatusKey($ticket): string
+    {
+        $field = static fn(string $k) => is_array($ticket)
+            ? ($ticket[$k] ?? null) : ($ticket->$k ?? null);
+        $canonical = self::normalizeStatus($field('status') ?? '');
+        if (in_array($canonical, ['Resolved', 'Closed'], true)) {
+            return 'closed';
+        }
+        if ((int)($field('closure_approval_manager_id') ?? 0) > 0) {
+            return 'pending_closure';
+        }
+        $rejectedAt = trim((string)($field('closure_rejected_at') ?? ''));
+        if ($rejectedAt !== '' && !str_starts_with($rejectedAt, '0000-00-00')) {
+            return 'closure_rejected';
+        }
+        if ($canonical === 'On Hold') {
+            return 'on_hold';
+        }
+        if (in_array($canonical, ['In Progress', 'Escalated'], true)) {
+            return 'in_progress';
+        }
+        return 'open';
+    }
+
+    /** شارة الإحالة تبقى ظاهرة ولو حالة العرض «قيد المعالجة» */
+    public static function isEscalatedBadge($ticket): bool
+    {
+        $status = is_array($ticket) ? ($ticket['status'] ?? '') : ($ticket->status ?? '');
+        return self::normalizeStatus($status) === 'Escalated';
+    }
+
+    /** كل صيغ حالة مخزنة، صغيرة الأحرف، لنص SQL (IN ...) */
+    private static function statusVariantSqlList(string $canonical): string
+    {
+        $values = [];
+        foreach (self::statusVariants($canonical) as $variant) {
+            $values[mb_strtolower(trim($variant))] = true;
+        }
+        return implode(', ', array_map(
+            fn($v) => "'" . str_replace("'", "''", $v) . "'",
+            array_keys($values)
+        ));
+    }
+
+    /**
+     * شرط SQL لحالة عرض واحدة (بدون AND بادئة) على alias البلاغ.
+     * الحالات الست تقسّم البلاغات بلا تداخل وبنفس أولوية
+     * displayStatusKey، فمجموع عدّاداتها = الكلي. أعمدة الاعتماد/
+     * الرفض الغائبة بقاعدة قديمة تجعل حالتيهما فارغتين لا خطأ SQL.
+     */
+    public static function displayStatusSql(string $key, string $alias = 't'): string
+    {
+        $alias = preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias) === 1 ? $alias : 't';
+        $status = "LOWER(TRIM(COALESCE({$alias}.status, '')))";
+        $in = fn(string $canonical) => "{$status} IN (" . self::statusVariantSqlList($canonical) . ')';
+        $closed = self::closedStatusSql($alias . '.status');
+        $pending = self::$hasClosureApprovalColumns
+            ? "(NOT {$closed} AND COALESCE({$alias}.closure_approval_manager_id, 0) > 0)"
+            : '1=0';
+        $rejected = self::$hasClosureRejectedColumn
+            ? "(NOT {$closed} AND NOT {$pending} AND {$alias}.closure_rejected_at IS NOT NULL)"
+            : '1=0';
+        $notDerived = "(NOT {$pending} AND NOT {$rejected})";
+        return match ($key) {
+            'closed' => "({$closed})",
+            'pending_closure' => $pending,
+            'closure_rejected' => $rejected,
+            'on_hold' => "({$in('On Hold')} AND {$notDerived})",
+            'in_progress' => "((" . $in('In Progress') . ' OR ' . $in('Escalated') . ") AND {$notDerived})",
+            // مفتوح: Open وأي قيمة قديمة غريبة، عدا بقية الحالات الخمس
+            default => "(NOT {$closed} AND NOT " . $in('In Progress')
+                . ' AND NOT ' . $in('Escalated') . ' AND NOT ' . $in('On Hold')
+                . " AND {$notDerived})",
+        };
+    }
+
+    /** أولوية رسمية (Critical/High/Medium/Low) من أي صيغة، أو null */
+    public static function normalizePriority($priority): ?string
+    {
+        $key = function_exists('slaPriorityKey')
+            ? slaPriorityKey((string)$priority) : null;
+        if ($key === null) {
+            $p = mb_strtolower(trim((string)$priority));
+            $key = ['critical' => 'critical', 'urgent' => 'critical',
+                    'حرجة' => 'critical', 'عاجلة' => 'critical',
+                    'عالية جداً' => 'critical', 'عالية جدا' => 'critical',
+                    'very high' => 'critical',
+                    'high' => 'high', 'عالية' => 'high',
+                    'medium' => 'medium', 'normal' => 'medium',
+                    'متوسطة' => 'medium',
+                    'low' => 'low', 'منخفضة' => 'low',
+                    'منخفض' => 'low'][$p] ?? null;
+        }
+        return $key === null ? null : ucfirst($key);
+    }
+
+    /** آخر معرّف تحديث أضافه addUpdate بهذا النموذج (0 إن لا شيء) */
+    public function lastUpdateId(): int
+    {
+        return $this->lastUpdateId;
+    }
+
+    // ---------------- SLA قسم×أولوية وزمن التعليق ----------------
+
+    /** هل أعمدة التعليق موجودة (بعد فحص المخطط)؟ */
+    public static function hasOnHoldColumns(): bool
+    {
+        return self::$hasOnHoldColumns;
+    }
+
+    /**
+     * تعبير SQL لساعات SLA بلاغ (قسمه × أولويته): إعداد القسم
+     * الاختياري يسبق قيمة الأولوية العامة، والأقسام القديمة
+     * تدخل تحت قسمها الجديد بأكوادها المرحّلة. القيم أعداد
+     * صحيحة مقيدة 1..2160 فتضمينها بالنص آمن.
+     */
+    public static function slaHoursSqlCase(string $teamCol = 't.team', string $priorityCol = 't.priority'): string
+    {
+        $team = "LOWER(TRIM(COALESCE({$teamCol}, '')))";
+        $prio = "LOWER(TRIM(COALESCE({$priorityCol}, '')))";
+        $prioValues = [
+            'critical' => "'critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high'",
+            'high' => "'high', 'عالية'",
+            'medium' => "'medium', 'normal', 'متوسطة'",
+            'low' => "'low', 'منخفضة', 'منخفض'",
+        ];
+        $hours = static function (?string $dept, string $prioKey): int {
+            if (function_exists('slaHoursForTicket')) {
+                return max(1, min(2160, slaHoursForTicket($dept, ucfirst($prioKey))));
+            }
+            return ['critical' => 4, 'high' => 24, 'medium' => 72, 'low' => 168][$prioKey];
+        };
+        $cases = [];
+        $departments = function_exists('slaDepartmentCodes')
+            ? slaDepartmentCodes()
+            : ['classrooms', 'computer_labs', 'copiers', 'science_labs', 'maintenance'];
+        foreach ($departments as $dept) {
+            $codes = function_exists('ticketDepartmentLegacyCodes')
+                ? ticketDepartmentLegacyCodes($dept) : [$dept];
+            $codeList = implode(', ', array_map(
+                fn($c) => "'" . str_replace("'", "''", mb_strtolower(trim((string)$c))) . "'",
+                $codes
+            ));
+            foreach ($prioValues as $prioKey => $values) {
+                $cases[] = "WHEN {$team} IN ({$codeList}) AND {$prio} IN ({$values}) THEN "
+                    . $hours($dept, $prioKey);
+            }
+        }
+        foreach ($prioValues as $prioKey => $values) {
+            $cases[] = "WHEN {$prio} IN ({$values}) THEN " . $hours(null, $prioKey);
+        }
+        $default = function_exists('slaHoursForPriority')
+            ? max(1, min(2160, slaHoursForPriority(''))) : 24;
+        return '(CASE ' . implode(' ', $cases) . " ELSE {$default} END)";
+    }
+
+    /**
+     * ثواني التعليق المتراكمة حتى لحظة $endExpr (الافتراضي الآن):
+     * مجموع التعليقات السابقة + التعليق الحالي إن كان معلّقاً.
+     * $columnsExist لمن يحسب خارج نموذج البلاغات (لوحة الإدارة)
+     * قبل فحص المخطط؛ بدون أعمدة يرجع صفراً.
+     */
+    public static function holdSecondsSql(string $alias = 't', string $endExpr = 'NOW()', ?bool $columnsExist = null): string
+    {
+        if (!($columnsExist ?? self::$hasOnHoldColumns)) {
+            return '0';
+        }
+        $alias = preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias) === 1 ? $alias : 't';
+        return "(COALESCE({$alias}.on_hold_seconds, 0)"
+            . " + CASE WHEN {$alias}.on_hold_since IS NOT NULL"
+            . " THEN GREATEST(0, TIMESTAMPDIFF(SECOND, {$alias}.on_hold_since, {$endExpr}))"
+            . ' ELSE 0 END)';
+    }
+
+    /**
+     * شرط SQL «متأخر عن SLA» الموحّد (بدون AND): مفتوح، مو
+     * معلّق، وعمره الفعّال (من الإنشاء ناقص زمن التعليق) تجاوز
+     * ساعات قسمه×أولويته. $alias فارغ = أعمدة بلا بادئة.
+     */
+    public static function overdueSql(string $alias = 't', ?bool $holdColumnsExist = null): string
+    {
+        $prefix = $alias === '' ? '' : $alias . '.';
+        $statusCol = $prefix . 'status';
+        $notOnHold = "LOWER(TRIM(COALESCE({$statusCol}, ''))) NOT IN ("
+            . self::statusVariantSqlList('On Hold') . ')';
+        $hold = self::holdSecondsSql($alias === '' ? 't' : $alias, 'NOW()', $holdColumnsExist);
+        if ($alias === '' && ($holdColumnsExist ?? self::$hasOnHoldColumns)) {
+            $hold = str_replace('t.on_hold', 'on_hold', $hold);
+        }
+        return '(' . self::openStatusSql($statusCol)
+            . " AND {$notOnHold}"
+            . " AND {$prefix}created_at IS NOT NULL"
+            . " AND (TIMESTAMPDIFF(SECOND, {$prefix}created_at, NOW()) - {$hold})"
+            . ' > (' . self::slaHoursSqlCase($prefix . 'team', $prefix . 'priority') . ') * 3600)';
+    }
+
+    /** ثواني عمر البلاغ الفعّالة (بدون زمن التعليق) حتى $now */
+    public static function effectiveElapsedSeconds($ticket, ?int $now = null): ?int
+    {
+        $field = static fn(string $k) => is_array($ticket)
+            ? ($ticket[$k] ?? null) : ($ticket->$k ?? null);
+        $created = strtotime((string)($field('created_at') ?? ''));
+        if ($created === false) {
+            return null;
+        }
+        $now = $now ?? time();
+        $hold = max(0, (int)($field('on_hold_seconds') ?? 0));
+        $since = strtotime((string)($field('on_hold_since') ?? ''));
+        if ($since !== false) {
+            $hold += max(0, $now - $since);
+        }
+        return max(0, ($now - $created) - $hold);
+    }
+
+    /** هل البلاغ متأخر عن SLA قسمه×أولويته؟ المعلّق والمغلق أبداً */
+    public static function isOverdue($ticket, ?int $now = null): bool
+    {
+        $field = static fn(string $k) => is_array($ticket)
+            ? ($ticket[$k] ?? null) : ($ticket->$k ?? null);
+        if (!self::isOpenStatus($field('status') ?? '')
+            || self::normalizeStatus($field('status') ?? '') === 'On Hold') {
+            return false;
+        }
+        $elapsed = self::effectiveElapsedSeconds($ticket, $now);
+        if ($elapsed === null) {
+            return false;
+        }
+        $sla = function_exists('slaHoursForTicket')
+            ? slaHoursForTicket((string)($field('team') ?? ''), (string)($field('priority') ?? ''))
+            : 72;
+        return $elapsed > max(1, $sla) * 3600;
+    }
+
+    /**
+     * عمر البلاغ بالثواني: من الإنشاء حتى الآن، ويتوقف عند
+     * الإغلاق (closed_at، وبديله آخر تحديث للبلاغات القديمة
+     * المغلقة بلا closed_at) فلا يكبر عمر بلاغ منتهٍ.
+     */
+    public static function ageSeconds($ticket, ?int $now = null): ?int
+    {
+        $field = static fn(string $k) => is_array($ticket)
+            ? ($ticket[$k] ?? null) : ($ticket->$k ?? null);
+        $created = strtotime((string)($field('created_at') ?? ''));
+        if ($created === false) {
+            return null;
+        }
+        $end = $now ?? time();
+        if (self::isClosedStatus($field('status') ?? '')) {
+            $closed = strtotime((string)($field('closed_at') ?? ''));
+            if ($closed === false) {
+                $closed = strtotime((string)($field('updated_at') ?? ''));
+            }
+            if ($closed !== false) {
+                $end = $closed;
+            }
+        }
+        return max(0, $end - $created);
     }
 
     /**
@@ -189,7 +531,12 @@ class Ticket
         if ($newStatus !== '' && $newStatus !== $oldStatus) {
             return true;
         }
-        return (int)($row->old_assignee_id ?? 0) !== (int)($row->new_assignee_id ?? 0);
+        if ((int)($row->old_assignee_id ?? 0) !== (int)($row->new_assignee_id ?? 0)) {
+            return true;
+        }
+        $oldPrio = self::normalizePriority($row->old_priority ?? '');
+        $newPrio = self::normalizePriority($row->new_priority ?? '');
+        return $newPrio !== null && $newPrio !== $oldPrio;
     }
 
     /**
@@ -202,12 +549,14 @@ class Ticket
         if (self::$conversationSchemaChecked) return;
         self::$conversationSchemaChecked = true;
         if (session_status() === PHP_SESSION_ACTIVE) {
-            $cache = $_SESSION['_ticket_conversation_schema'] ?? null;
+            $cache = $_SESSION['_ticket_conversation_schema_v3'] ?? null;
             if (is_array($cache)
                 && (time() - (int)($cache['ts'] ?? 0)) < 3600
                 && isset($cache['flags']) && is_array($cache['flags'])) {
                 self::$hasUpdateInternalColumn = !empty($cache['flags']['updates']);
                 self::$hasAttachmentInternalColumn = !empty($cache['flags']['attachments']);
+                self::$hasUpdatePriorityColumns = !empty($cache['flags']['priority']);
+                self::$hasAttachmentUpdateColumn = !empty($cache['flags']['attachment_update']);
                 return;
             }
         }
@@ -228,12 +577,40 @@ class Ticket
                 }
                 self::$$prop = true;
             }
+            // عمودا أولوية قبل/بعد بسجل التحديثات (تغيير الأولوية حدث مسمى)
+            if (self::$hasUpdateInternalColumn || $this->columnExists('ticket_updates', 'id')) {
+                foreach (['old_priority', 'new_priority'] as $col) {
+                    if (!$this->columnExists('ticket_updates', $col)) {
+                        $this->db->query("ALTER TABLE `ticket_updates`
+                            ADD COLUMN `{$col}` VARCHAR(20) NULL");
+                        $this->db->execute();
+                        self::$columnExistsCache['ticket_updates.' . $col] = true;
+                    }
+                }
+                self::$hasUpdatePriorityColumns = $this->columnExists('ticket_updates', 'old_priority')
+                    && $this->columnExists('ticket_updates', 'new_priority');
+            }
+            // ربط مرفق المحادثة بتعليقه (update_id): يظهر داخل
+            // فقاعة التعليق وداخليته تتبع التعليق عرضاً وفتحاً
+            if ($this->columnExists('ticket_attachments', 'id')) {
+                if (!$this->columnExists('ticket_attachments', 'update_id')) {
+                    $this->db->query("ALTER TABLE `ticket_attachments`
+                        ADD COLUMN `update_id` INT UNSIGNED NULL,
+                        ADD INDEX `idx_ta_update` (`update_id`)");
+                    $this->db->execute();
+                    self::$columnExistsCache['ticket_attachments.update_id'] = true;
+                }
+                self::$hasAttachmentUpdateColumn = $this->columnExists(
+                    'ticket_attachments', 'update_id');
+            }
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_ticket_conversation_schema'] = [
+                $_SESSION['_ticket_conversation_schema_v3'] = [
                     'ts' => time(),
                     'flags' => [
                         'updates' => self::$hasUpdateInternalColumn,
                         'attachments' => self::$hasAttachmentInternalColumn,
+                        'priority' => self::$hasUpdatePriorityColumns,
+                        'attachment_update' => self::$hasAttachmentUpdateColumn,
                     ],
                 ];
             }
@@ -250,7 +627,7 @@ class Ticket
         // فحص المخطط (SHOW/ALTER/CREATE) بكل طلب ثقيل على الاستضافة
         // المشتركة: بعد نجاحه مرة، استعد أعلامه من الجلسة ساعة كاملة.
         if (session_status() === PHP_SESSION_ACTIVE) {
-            $schemaCache = $_SESSION['_ticket_place_schema_v4'] ?? null;
+            $schemaCache = $_SESSION['_ticket_place_schema_v5'] ?? null;
             if (is_array($schemaCache)
                 && (time() - (int)($schemaCache['ts'] ?? 0)) < 3600
                 && isset($schemaCache['flags']) && is_array($schemaCache['flags'])) {
@@ -263,6 +640,8 @@ class Ticket
                 self::$hasBeneficiaryColumn = !empty($schemaCache['flags']['beneficiary']);
                 self::$hasManagerEscalationColumns = !empty($schemaCache['flags']['mgr_esc']);
                 self::$hasClosureApprovalColumns = !empty($schemaCache['flags']['closure_approval']);
+                self::$hasOnHoldColumns = !empty($schemaCache['flags']['on_hold']);
+                self::$hasClosureRejectedColumn = !empty($schemaCache['flags']['closure_rejected']);
                 return;
             }
         }
@@ -349,13 +728,48 @@ class Ticket
                 $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_closure_approval'");
                 if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_closure_approval` (`closure_approval_manager_id`)"); $this->db->execute(); }
             }
+            // التعليق (On Hold): بداية التعليق الحالي + مجموع ثواني
+            // التعليقات السابقة، فلا يقفز البلاغ متأخراً فور فكّه.
+            // ورفض الإغلاق: علامة وقت تبقي حالة العرض «مرفوض
+            // الإغلاق» حتى إجراء تالٍ يصفّرها (السبب بقرار الإغلاق).
+            $rejectedColumnNew = !in_array('closure_rejected_at', $cols, true);
+            foreach (['on_hold_since' => 'DATETIME NULL',
+                      'on_hold_seconds' => 'BIGINT UNSIGNED NOT NULL DEFAULT 0',
+                      'closure_rejected_at' => 'DATETIME NULL'] as $col => $def) {
+                if (!in_array($col, $cols, true)) {
+                    $this->db->query("ALTER TABLE `tickets` ADD COLUMN `{$col}` {$def}");
+                    $this->db->execute();
+                    $cols[] = $col;
+                }
+            }
+            self::$hasOnHoldColumns = in_array('on_hold_since', $cols, true)
+                && in_array('on_hold_seconds', $cols, true);
+            self::$hasClosureRejectedColumn = in_array('closure_rejected_at', $cols, true);
+            if ($rejectedColumnNew && self::$hasClosureRejectedColumn
+                && self::$hasClosureApprovalColumns) {
+                // رفض سابق لإضافة العمود: بلاغ مفتوح بقرار وسبب وبدون
+                // طلب قائم = مرفوض الإغلاق (الاعتماد يغلق البلاغ).
+                try {
+                    $this->db->query("UPDATE `tickets`
+                        SET closure_rejected_at = closure_decision_at
+                        WHERE closure_rejected_at IS NULL
+                          AND closure_decision_at IS NOT NULL
+                          AND COALESCE(closure_decision_reason, '') <> ''
+                          AND closure_approval_manager_id IS NULL
+                          AND " . self::openStatusSql('status'));
+                    $this->db->execute();
+                } catch (Throwable $e) {
+                    error_log('[Ticket closure_rejected backfill] ' . $e->getMessage());
+                }
+            }
+            $this->ensureClosureHistoryTable();
             if (self::$hasReporterColumns) {
                 $this->db->query("SHOW INDEX FROM `tickets` WHERE Key_name = 'idx_ticket_reporter_email'");
                 if (!$this->db->single()) { $this->db->query("ALTER TABLE `tickets` ADD INDEX `idx_ticket_reporter_email` (`reporter_email`)"); $this->db->execute(); }
             }
             $this->ensureTicketPlacesTable();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_ticket_place_schema_v4'] = [
+                $_SESSION['_ticket_place_schema_v5'] = [
                     'ts' => time(),
                     'flags' => [
                         'lab' => self::$hasLabColumn,
@@ -367,6 +781,8 @@ class Ticket
                         'beneficiary' => self::$hasBeneficiaryColumn,
                         'mgr_esc' => self::$hasManagerEscalationColumns,
                         'closure_approval' => self::$hasClosureApprovalColumns,
+                        'on_hold' => self::$hasOnHoldColumns,
+                        'closure_rejected' => self::$hasClosureRejectedColumn,
                     ],
                 ];
             }
@@ -520,9 +936,9 @@ class Ticket
         }
         if (self::$hasTicketPlacesTable
             && session_status() === PHP_SESSION_ACTIVE
-            && isset($_SESSION['_ticket_place_schema_v4']['flags'])
-            && is_array($_SESSION['_ticket_place_schema_v4']['flags'])) {
-            $_SESSION['_ticket_place_schema_v4']['flags']['places'] = true;
+            && isset($_SESSION['_ticket_place_schema_v5']['flags'])
+            && is_array($_SESSION['_ticket_place_schema_v5']['flags'])) {
+            $_SESSION['_ticket_place_schema_v5']['flags']['places'] = true;
         }
         return self::$hasTicketPlacesTable;
     }
@@ -1391,7 +1807,9 @@ class Ticket
         $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', $prefix) ?: 'fu';
         $key = ':' . $prefix . '_followup_days';
         $binds[$key] = $this->followupDays();
+        // المعلّق متوقف عمداً: لا متابعة أثناء تعليقه (يطابق ticketNeedsFollowup)
         return ' AND ' . self::openStatusSql()
+            . " AND LOWER(TRIM(COALESCE(t.status, ''))) NOT IN (" . self::statusVariantSqlList('On Hold') . ')'
             . " AND {$this->followupLastActivitySql()} <= DATE_SUB(NOW(), INTERVAL {$key} DAY) ";
     }
 
@@ -1430,8 +1848,8 @@ class Ticket
 
     /**
      * شرط مركز العاجلة (critical/overdue/unassigned) بدون AND بادئة.
-     * المتأخر = مفتوح وتجاوز ساعات SLA لأولويته من تاريخ الإنشاء،
-     * بنفس حساب شارة «متأخر» بالبطاقة (slaHoursForPriority).
+     * المتأخر = مفتوح وتجاوز ساعات SLA قسمه×أولويته بعمره
+     * الفعّال، بنفس حساب شارة «متأخر» بالبطاقة (overdueSql).
      */
     private function urgentConditionSql(string $kind, array &$binds, string $prefix): string
     {
@@ -1443,33 +1861,9 @@ class Ticket
         if ($kind === 'unassigned') {
             return "({$open} AND (t.assigned_to IS NULL OR t.assigned_to = 0))";
         }
-        // overdue
-        $hours = function (string $priority, int $fallback): int {
-            return function_exists('slaHoursForPriority')
-                ? max(1, slaHoursForPriority($priority)) : $fallback;
-        };
-        $binds[':' . $prefix . '_sla_critical'] = $hours('Critical', 4);
-        $binds[':' . $prefix . '_sla_high'] = $hours('High', 24);
-        $binds[':' . $prefix . '_sla_medium'] = $hours('Medium', 72);
-        $binds[':' . $prefix . '_sla_low'] = $hours('Low', 168);
-        $binds[':' . $prefix . '_sla_default'] = $hours('', 72);
-        $prio = "LOWER(COALESCE(t.priority, ''))";
-        $groups = [
-            ["'critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high'", 'critical'],
-            ["'high', 'عالية'", 'high'],
-            ["'medium', 'normal', 'متوسطة'", 'medium'],
-            ["'low', 'منخفضة', 'منخفض'", 'low'],
-        ];
-        $conds = [];
-        $known = [];
-        foreach ($groups as [$values, $key]) {
-            $known[] = $values;
-            $conds[] = "({$prio} IN ({$values})"
-                . " AND t.created_at < DATE_SUB(NOW(), INTERVAL :{$prefix}_sla_{$key} HOUR))";
-        }
-        $conds[] = "({$prio} NOT IN (" . implode(', ', $known) . ")"
-            . " AND t.created_at < DATE_SUB(NOW(), INTERVAL :{$prefix}_sla_default HOUR))";
-        return "({$open} AND t.created_at IS NOT NULL AND (" . implode(' OR ', $conds) . '))';
+        // overdue: الشرط الموحّد (قسم×أولوية، بدون زمن التعليق،
+        // والمعلّق ما يُحسب متأخراً) — نفس شارة البطاقة والجرس
+        return self::overdueSql('t');
     }
 
     /**
@@ -1523,16 +1917,8 @@ class Ticket
         $closedAt = "COALESCE(t.closed_at, t.updated_at, t.created_at)";
         // $days من قائمة بيضاء (7/30) وساعات SLA أعداد صحيحة مقيدة،
         // فتضمينها بالنص آمن ويتفادى تكرار أسماء الربط بالتجميعات.
-        $hours = function (string $priority, int $fallback): int {
-            return function_exists('slaHoursForPriority')
-                ? max(1, min(2160, slaHoursForPriority($priority))) : $fallback;
-        };
-        $slaHours = "(CASE"
-            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high') THEN " . $hours('Critical', 4)
-            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('high', 'عالية') THEN " . $hours('High', 24)
-            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('medium', 'normal', 'متوسطة') THEN " . $hours('Medium', 72)
-            . " WHEN LOWER(COALESCE(t.priority, '')) IN ('low', 'منخفضة', 'منخفض') THEN " . $hours('Low', 168)
-            . " ELSE " . $hours('', 72) . " END)";
+        // SLA قسم×أولوية بنفس تعبير فلتر «متأخرة» الموحّد
+        $slaHours = self::slaHoursSqlCase('t.team', 't.priority');
         $period = function (string $column, int $fromDays, int $toDays): string {
             // [الآن-fromDays ، الآن-toDays)
             $upper = $toDays > 0
@@ -1543,7 +1929,9 @@ class Ticket
         $prevOpened = $period('t.created_at', $days * 2, $days);
         $curClosed = "({$closedStatus} AND " . $period($closedAt, $days, 0) . ')';
         $prevClosed = "({$closedStatus} AND " . $period($closedAt, $days * 2, $days) . ')';
-        $breach = "(TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt}) > ({$slaHours}) * 3600)";
+        // تجاوز المنقفل بعمره الفعّال: زمن التعليق ما يُحسب عليه
+        $breach = "((TIMESTAMPDIFF(SECOND, t.created_at, {$closedAt})"
+            . ' - ' . self::holdSecondsSql('t', $closedAt) . ") > ({$slaHours}) * 3600)";
         $openStatus = "(NOT {$closedStatus})";
         // مفتوح وعدّى موعد SLA الآن (يطابق urgentConditionSql overdue:
         // عمره أكبر من ساعات أولويته). موعد التجاوز = الإنشاء + SLA،
@@ -1551,11 +1939,16 @@ class Ticket
         // بتعبير مركّب: تجاوز قبل بداية الحالية، ولسا ما تجاوز عند
         // بداية السابقة.
         $slaSeconds = "({$slaHours}) * 3600";
-        $curOpenBreach = "({$openStatus} AND t.created_at IS NOT NULL"
-            . " AND TIMESTAMPDIFF(SECOND, t.created_at, NOW()) > {$slaSeconds})";
-        $prevOpenBreach = "({$openStatus} AND t.created_at IS NOT NULL"
-            . " AND TIMESTAMPDIFF(SECOND, t.created_at, DATE_SUB(NOW(), INTERVAL {$days} DAY)) > {$slaSeconds}"
-            . " AND TIMESTAMPDIFF(SECOND, t.created_at, DATE_SUB(NOW(), INTERVAL " . ($days * 2) . " DAY)) <= {$slaSeconds})";
+        $notOnHold = "LOWER(TRIM(COALESCE(t.status, ''))) NOT IN ("
+            . self::statusVariantSqlList('On Hold') . ')';
+        $curOpenBreach = '(' . self::overdueSql('t') . ')';
+        $prevEnd = "DATE_SUB(NOW(), INTERVAL {$days} DAY)";
+        $prevStart = "DATE_SUB(NOW(), INTERVAL " . ($days * 2) . ' DAY)';
+        $prevOpenBreach = "({$openStatus} AND {$notOnHold} AND t.created_at IS NOT NULL"
+            . " AND (TIMESTAMPDIFF(SECOND, t.created_at, {$prevEnd})"
+            . ' - ' . self::holdSecondsSql('t', $prevEnd) . ") > {$slaSeconds}"
+            . " AND (TIMESTAMPDIFF(SECOND, t.created_at, {$prevStart})"
+            . ' - ' . self::holdSecondsSql('t', $prevStart) . ") <= {$slaSeconds})";
         try {
             $this->db->query("SELECT"
                 . " SUM(CASE WHEN {$curOpened} THEN 1 ELSE 0 END) AS cur_opened,"
@@ -1715,7 +2108,26 @@ class Ticket
     private function visibleAttachmentSql(): string
     {
         if (!self::$hasAttachmentInternalColumn) {
-            return '';
+            // بلا عمود داخلية للمرفق: داخلية التعليق المرتبط تحجبه وحدها
+            return self::$hasAttachmentUpdateColumn
+                && self::$hasUpdateInternalColumn
+                && !((function_exists('isSuperAdmin') && isSuperAdmin())
+                    || (function_exists('isManager') && isManager())
+                    || (function_exists('can')
+                        && (can('tickets.edit') || can('tickets.assign'))))
+                && !(function_exists('isLecturer') && isLecturer())
+                ? ' AND NOT EXISTS (SELECT 1 FROM ticket_updates tu2'
+                  . ' WHERE tu2.id = ta.update_id AND tu2.is_internal = 1'
+                  . ' AND NOT (t.assigned_to = ' . (int)($_SESSION['user_id'] ?? 0)
+                  . ' AND t.created_by <> ' . (int)($_SESSION['user_id'] ?? 0)
+                  . ' AND COALESCE(t.requested_for_user_id, 0) <> '
+                  . (int)($_SESSION['user_id'] ?? 0) . '))'
+                : (self::$hasAttachmentUpdateColumn
+                    && self::$hasUpdateInternalColumn
+                    && (function_exists('isLecturer') && isLecturer())
+                    ? ' AND NOT EXISTS (SELECT 1 FROM ticket_updates tu2'
+                      . ' WHERE tu2.id = ta.update_id AND tu2.is_internal = 1)'
+                    : '');
         }
         $isLecturer = function_exists('isLecturer') && isLecturer();
         $isStaff = !$isLecturer
@@ -1726,12 +2138,27 @@ class Ticket
             return '';
         }
         $uid = (int)($_SESSION['user_id'] ?? 0);
+        $linkedInternal = self::$hasAttachmentUpdateColumn
+            && self::$hasUpdateInternalColumn
+            ? ' AND NOT EXISTS (SELECT 1 FROM ticket_updates tu2'
+              . ' WHERE tu2.id = ta.update_id AND tu2.is_internal = 1)'
+            : '';
         if ($isLecturer || $uid <= 0) {
-            return ' AND ta.is_internal = 0';
+            return ' AND ta.is_internal = 0' . $linkedInternal;
         }
-        return ' AND (ta.is_internal = 0 OR (t.assigned_to = ' . $uid
+        // غير الطاقم غير المحاضر: شرط التعليق الداخلي المرتبط
+        // يطبق هنا أيضاً، واستثناء المسؤول عن البلاغ (مو منشئه/
+        // المطلوب له) يشمله مثل داخلية المرفق نفسه
+        $assigneeException = '(t.assigned_to = ' . $uid
             . ' AND t.created_by <> ' . $uid
-            . ' AND COALESCE(t.requested_for_user_id, 0) <> ' . $uid . '))';
+            . ' AND COALESCE(t.requested_for_user_id, 0) <> ' . $uid . ')';
+        $linked = self::$hasAttachmentUpdateColumn
+            && self::$hasUpdateInternalColumn
+            ? ' AND (NOT EXISTS (SELECT 1 FROM ticket_updates tu2'
+              . ' WHERE tu2.id = ta.update_id AND tu2.is_internal = 1)'
+              . ' OR ' . $assigneeException . ')'
+            : '';
+        return ' AND (ta.is_internal = 0 OR ' . $assigneeException . ')' . $linked;
     }
 
     /**
@@ -1796,6 +2223,154 @@ class Ticket
         ";
     }
 
+    /**
+     * شرط مطابقة مكان البلاغ (فرع/مبنى) عبر أي مكان مرتبط:
+     * جدول الربط ticket_places أو عمودا lab_id/classroom_id
+     * القديمين. $labCond/$roomCond يأخذان alias جدول المكان
+     * ويرجعان شرطاً على أعمدته. يرجع '1=0' عند غياب جداول
+     * الأماكن كلها حتى لا يمر الفلتر صامتاً بلا مطابقة.
+     */
+    private function placeAttributeSql(string $tag, callable $labCond, callable $roomCond): string
+    {
+        $tag = preg_replace('/[^A-Za-z0-9_]/', '_', $tag) ?: 'pa';
+        $family = "'classroom','classrooms','room','warehouse','warehouses',"
+            . "'office','offices','warehouses_offices','warehouse_office'";
+        $exists = [];
+        if (self::$hasTicketPlacesTable && self::$hasLabsTable) {
+            $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tag}_tpl_tp"
+                . " JOIN labs {$tag}_tpl ON {$tag}_tpl.id = {$tag}_tpl_tp.place_id"
+                . " WHERE {$tag}_tpl_tp.ticket_id = t.id"
+                . " AND LOWER(TRIM({$tag}_tpl_tp.place_type)) IN ('lab','labs')"
+                . " AND " . $labCond($tag . '_tpl') . ')';
+        }
+        if (self::$hasTicketPlacesTable && self::$hasClassroomsTable) {
+            $exists[] = "EXISTS (SELECT 1 FROM ticket_places {$tag}_tpc_tp"
+                . " JOIN classrooms {$tag}_tpc ON {$tag}_tpc.id = {$tag}_tpc_tp.place_id"
+                . " WHERE {$tag}_tpc_tp.ticket_id = t.id"
+                . " AND LOWER(TRIM({$tag}_tpc_tp.place_type)) IN ({$family})"
+                . " AND " . $roomCond($tag . '_tpc') . ')';
+        }
+        if (self::$hasLabColumn && self::$hasLabsTable) {
+            $exists[] = "EXISTS (SELECT 1 FROM labs {$tag}_ll"
+                . " WHERE {$tag}_ll.id = t.lab_id AND " . $labCond($tag . '_ll') . ')';
+        }
+        if (self::$hasClassroomColumn && self::$hasClassroomsTable) {
+            $exists[] = "EXISTS (SELECT 1 FROM classrooms {$tag}_lc"
+                . " WHERE {$tag}_lc.id = t.classroom_id AND " . $roomCond($tag . '_lc') . ')';
+        }
+        return $exists === [] ? '1=0' : '(' . implode(' OR ', $exists) . ')';
+    }
+
+    /**
+     * شرط «عطل متكرر» بنفس تعريف RepeatFault: نفس المكان أو
+     * الجهاز، بعدد بلاغات >= الحد، وكلها منشأة خلال نافذة
+     * الأيام المضبوطة. التعطيل من الإعدادات يفرّغ النتيجة
+     * مثل الشارة. الأعداد مقيدة فتضمينها بالنص آمن.
+     */
+    private function repeatFaultSql(): string
+    {
+        $enabled = true;
+        $threshold = 3;
+        $windowDays = 90;
+        try {
+            if (class_exists('Setting')) {
+                $settings = (new Setting())->all();
+                $enabled = ($settings['notify_repeat_fault'] ?? '1') === '1';
+                $threshold = max(2, min(20, (int)($settings['repeat_fault_threshold'] ?? 3)));
+                $windowDays = max(7, min(365, (int)($settings['repeat_fault_window_days'] ?? 90)));
+            }
+        } catch (Throwable $e) {
+        }
+        if (!$enabled) {
+            return '1=0';
+        }
+        $family = "'classroom','classrooms','room','warehouse','warehouses',"
+            . "'office','offices','warehouses_offices','warehouse_office'";
+        $hasActualType = self::$hasClassroomsTable
+            && $this->columnExists('classrooms', 'place_type');
+        $parts = [];
+        if (self::$hasTicketPlacesTable) {
+            $actual = $hasActualType
+                ? "WHEN LOWER(TRIM(tp.place_type)) IN ({$family})"
+                    . " AND c.place_type IN ('classroom','warehouse','office') THEN c.place_type "
+                : '';
+            $join = $hasActualType
+                ? " LEFT JOIN classrooms c ON c.id = tp.place_id"
+                    . " AND LOWER(TRIM(tp.place_type)) IN ({$family})"
+                : '';
+            $parts[] = "SELECT CASE {$actual}"
+                . " WHEN LOWER(TRIM(tp.place_type)) IN ('lab','labs') THEN 'lab'"
+                . " WHEN LOWER(TRIM(tp.place_type)) IN ('classroom','classrooms','room') THEN 'classroom'"
+                . " WHEN LOWER(TRIM(tp.place_type)) IN ('warehouse','warehouses') THEN 'warehouse'"
+                . " WHEN LOWER(TRIM(tp.place_type)) IN ('office','offices') THEN 'office'"
+                . " ELSE NULL END AS entity_type, tp.place_id AS entity_id, tk.id AS ticket_id"
+                . " FROM ticket_places tp JOIN tickets tk ON tk.id = tp.ticket_id{$join}"
+                . " WHERE tk.created_at >= DATE_SUB(NOW(), INTERVAL {$windowDays} DAY)";
+        }
+        if (self::$hasLabColumn) {
+            $parts[] = "SELECT 'lab', tk.lab_id, tk.id FROM tickets tk"
+                . " WHERE tk.lab_id IS NOT NULL"
+                . " AND tk.created_at >= DATE_SUB(NOW(), INTERVAL {$windowDays} DAY)";
+        }
+        if (self::$hasClassroomColumn) {
+            $legacyType = $hasActualType
+                ? "CASE WHEN c.place_type IN ('classroom','warehouse','office')"
+                    . " THEN c.place_type ELSE 'classroom' END"
+                : "'classroom'";
+            $legacyJoin = $hasActualType
+                ? ' LEFT JOIN classrooms c ON c.id = tk.classroom_id' : '';
+            $parts[] = "SELECT {$legacyType}, tk.classroom_id, tk.id FROM tickets tk{$legacyJoin}"
+                . " WHERE tk.classroom_id IS NOT NULL"
+                . " AND tk.created_at >= DATE_SUB(NOW(), INTERVAL {$windowDays} DAY)";
+        }
+        if ($this->columnExists('tickets', 'asset_id')) {
+            $parts[] = "SELECT 'asset', tk.asset_id, tk.id FROM tickets tk"
+                . " WHERE tk.asset_id IS NOT NULL"
+                . " AND tk.created_at >= DATE_SUB(NOW(), INTERVAL {$windowDays} DAY)";
+        }
+        if ($parts === []) {
+            return '1=0';
+        }
+        $entities = '(' . implode(' UNION ALL ', $parts) . ')';
+        return "EXISTS (SELECT 1 FROM {$entities} rf1"
+            . " JOIN {$entities} rf2 ON rf2.entity_type = rf1.entity_type"
+            . " AND rf2.entity_id = rf1.entity_id"
+            . " WHERE rf1.ticket_id = t.id AND rf1.entity_type IS NOT NULL"
+            . " AND rf1.entity_id IS NOT NULL AND rf1.entity_id > 0"
+            . " GROUP BY rf1.entity_type, rf1.entity_id"
+            . " HAVING COUNT(DISTINCT rf2.ticket_id) >= {$threshold})";
+    }
+
+    /**
+     * معرّفات بلاغات مجموعات العطل المتكرر الظاهرة للمستخدم
+     * الحالي برؤية RepeatFault (نفس بوابة الشارة/الجرس)، مكاشة
+     * لطلب واحد لأن الفلتر يمر بعدّادات وقوائم متعددة.
+     */
+    private function repeatFaultVisibleTicketIds(): array
+    {
+        if (self::$repeatVisibleIdsCache !== null) {
+            return self::$repeatVisibleIdsCache;
+        }
+        $ids = [];
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (class_exists('RepeatFault')) {
+                foreach ((new RepeatFault())->groupsForCurrentUser(false, 500) as $group) {
+                    foreach ((array)($group['ticket_ids'] ?? []) as $tid) {
+                        $tid = (int)$tid;
+                        if ($tid > 0) $ids[$tid] = $tid;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            $ids = [];
+        }
+        return self::$repeatVisibleIdsCache = array_values($ids);
+    }
+
     private function applyFiltersToSql(string $baseSql, array $filters, array &$binds): string
     {
         $where = [];
@@ -1810,7 +2385,11 @@ class Ticket
                     $binds[':q_variant' . $vi] = Database::likeContains($variant);
                 }
             }
+            // الرقم المولّد TCK-000011 يُبحث به حتى لو ticket_no
+            // غير مخزن، وبصيغته بلا أصفار بادئة أيضاً
             $where[] = "(t.ticket_no LIKE :q
+                      OR CONCAT('TCK-', LPAD(t.id, 6, '0')) LIKE :q
+                      OR CONCAT('TCK-', t.id) LIKE :q
                       OR t.subject LIKE :q
                       OR t.description LIKE :q
                       OR a.asset_tag LIKE :q
@@ -1822,25 +2401,34 @@ class Ticket
         }
 
         if (!empty($filters['status'])) {
-            // فلتر الحالة يطابق الرسمية وصيغها العربية القديمة معاً،
-            // والقيمة الغريبة ما تطابق شي بدل ما تمر كما هي
-            $canonical = self::normalizeStatus($filters['status']);
-            if ($canonical === null) {
-                $where[] = '1=0';
-            } else {
-                $placeholders = [];
-                foreach (self::statusVariants($canonical) as $i => $variant) {
-                    $key = ':status_' . $i;
-                    $placeholders[] = $key;
-                    $binds[$key] = $variant;
-                }
-                $where[] = 't.status IN (' . implode(',', $placeholders) . ')';
-            }
+            // فلتر الحالة بحالات العرض الست: يقبل مفتاح العرض أو
+            // الحالة المخزنة/العربية القديمة (Resolved=مغلق،
+            // Escalated=قيد المعالجة)، والغريبة ما تطابق شي
+            $displayKey = self::normalizeDisplayStatus($filters['status']);
+            $where[] = $displayKey === null
+                ? '1=0' : self::displayStatusSql($displayKey, 't');
         }
 
         if (!empty($filters['priority'])) {
-            $where[] = "t.priority = :priority";
-            $binds[':priority'] = $filters['priority'];
+            // الأولوية بصيغها المخزنة كلها: العربية القديمة
+            // (عالية/متوسطة/حرجة...) والإنجليزية بنفس الفلتر
+            $canonicalPriority = self::normalizePriority((string)$filters['priority']);
+            $priorityValues = [
+                'Critical' => ['critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high'],
+                'High' => ['high', 'عالية'],
+                'Medium' => ['medium', 'normal', 'متوسطة'],
+                'Low' => ['low', 'منخفضة', 'منخفض'],
+            ][$canonicalPriority] ?? null;
+            if ($priorityValues === null) {
+                $where[] = '1=0';
+            } else {
+                $ph = [];
+                foreach ($priorityValues as $i => $value) {
+                    $ph[] = ':priority' . $i;
+                    $binds[':priority' . $i] = $value;
+                }
+                $where[] = "LOWER(TRIM(COALESCE(t.priority, ''))) IN (" . implode(',', $ph) . ')';
+            }
         }
 
         if (!empty($filters['team'])) {
@@ -1922,6 +2510,80 @@ class Ticket
         if (($filters['source'] ?? '') === 'qr') {
             $where[] = $this->columnExists('tickets', 'source')
                 ? "LOWER(COALESCE(t.source, '')) LIKE 'qr\\_%'" : '1=0';
+        }
+
+        // فرع (مقر) مكان البلاغ: أي مكان مرتبط به بهذا الفرع
+        if (!empty($filters['campus'])) {
+            $binds[':flt_campus'] = trim((string)$filters['campus']);
+            $campusCond = static fn(string $alias): string =>
+                "TRIM(COALESCE({$alias}.campus, '')) = :flt_campus";
+            $where[] = $this->placeAttributeSql('flt_campus', $campusCond, $campusCond);
+        }
+
+        // مبنى مكان البلاغ: عمود building للقاعات/المستودعات/
+        // المكاتب، وبادئة اسم المعمل («مبنى 8 - معمل 1») للمعامل
+        // بصيغ المبنى الموحدة، بلا مطابقة جزئية (مبنى 1 ≠ مبنى 19)
+        if (!empty($filters['building'])) {
+            $building = trim((string)$filters['building']);
+            $candidates = [$building];
+            if (class_exists('Location')) {
+                $candidates[] = Location::normalizeBuildingName($building);
+                foreach (Location::buildingSearchPrefixes($building) as $prefix) {
+                    $candidates[] = $prefix;
+                }
+            }
+            $candidates = array_values(array_unique(array_filter(
+                array_map(static fn($v) => trim((string)$v), $candidates),
+                static fn($v) => $v !== ''
+            )));
+            $roomPh = [];
+            foreach ($candidates as $i => $candidate) {
+                $roomPh[] = ':flt_building' . $i;
+                $binds[':flt_building' . $i] = $candidate;
+            }
+            $labConds = [];
+            foreach ($candidates as $i => $candidate) {
+                $labConds[] = "TRIM(COALESCE({alias}.name, '')) = :flt_building{$i}";
+                foreach ([' - ', ' – ', ' — ', ': '] as $j => $sep) {
+                    $key = ':flt_building_like' . $i . '_' . $j;
+                    $labConds[] = "{alias}.name LIKE {$key}";
+                    $binds[$key] = Database::likeStartsWith($candidate . $sep);
+                }
+            }
+            $where[] = $this->placeAttributeSql(
+                'flt_building',
+                static fn(string $alias): string => '('
+                    . str_replace('{alias}', $alias, implode(' OR ', $labConds)) . ')',
+                static fn(string $alias): string =>
+                    "TRIM(COALESCE({$alias}.building, '')) IN (" . implode(',', $roomPh) . ')'
+            );
+        }
+
+        // تاريخ الإنشاء من/إلى (شامل اليومين)
+        foreach (['date_from' => '>=', 'date_to' => '<'] as $key => $op) {
+            $value = trim((string)($filters[$key] ?? ''));
+            if ($value !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1) {
+                $bindKey = ':flt_' . $key;
+                $where[] = $key === 'date_from'
+                    ? "t.created_at >= {$bindKey}"
+                    : "t.created_at < DATE_ADD({$bindKey}, INTERVAL 1 DAY)";
+                $binds[$bindKey] = $value;
+            }
+        }
+
+        // متكررة فقط / متأخرة SLA فقط (المعلّق مستبعد من التأخر)
+        if (!empty($filters['repeat'])) {
+            $where[] = $this->repeatFaultSql();
+            // الفلتر مقيد برؤية RepeatFault الحالية نفسها (شارة
+            // القائمة): المحاضر/المحدود النطاق لا يستنتج وجود
+            // مجموعة لا يرى شارتها من ظهور بلاغه بالفلتر
+            $visibleIds = $this->repeatFaultVisibleTicketIds();
+            $where[] = $visibleIds === []
+                ? '1=0'
+                : 't.id IN (' . implode(',', $visibleIds) . ')';
+        }
+        if (!empty($filters['overdue'])) {
+            $where[] = self::overdueSql('t');
         }
 
         // فلتر مركز العاجلة: عالية جداً / متأخرة عن SLA / بدون مسؤول (مفتوحة بس)
@@ -2090,7 +2752,10 @@ class Ticket
         $this->db->bind(':description', $data['description'] ?? '');
         $this->db->bind(':contact_info', $data['contact_info'] ?? null);
         $this->db->bind(':team', $data['team'] ?? 'IT');
-        $this->db->bind(':priority', $data['priority'] ?? 'Medium');
+        // أولوية الإنشاء قائمة بيضاء بأي مسار: المعروفة تُطبَّع
+        // لرسميتها، والغريبة/الفارغة ترجع لافتراضي آمن
+        $this->db->bind(':priority',
+            self::normalizePriority($data['priority'] ?? '') ?? 'Medium');
         if (self::$hasReporterColumns) {
             $this->db->bind(':reporter_email', !empty($data['reporter_email']) ? mb_substr((string)$data['reporter_email'], 0, 190) : null);
             $this->db->bind(':reporter_phone', !empty($data['reporter_phone']) ? mb_substr((string)$data['reporter_phone'], 0, 50) : null);
@@ -2174,6 +2839,51 @@ class Ticket
 
     // ---------------- Update ticket (closed_at handled) ----------------
 
+    /**
+     * شظية SQL لانتقال التعليق عند تغيير الحالة لقيمة رسمية
+     * معروفة: الدخول للمعلّق يبدأ عدّاده (ويبقي بدايته إن كان
+     * معلّقاً أصلاً)، والخروج منه يضيف مدته للمجموع المتراكم.
+     */
+    private static function holdTransitionSql(string $newCanonical): string
+    {
+        if (!self::$hasOnHoldColumns) {
+            return '';
+        }
+        if ($newCanonical === 'On Hold') {
+            return ", on_hold_since = CASE WHEN LOWER(TRIM(COALESCE(status, ''))) IN ("
+                . self::statusVariantSqlList('On Hold')
+                . ') THEN COALESCE(on_hold_since, NOW()) ELSE NOW() END';
+        }
+        return ', on_hold_seconds = COALESCE(on_hold_seconds, 0)'
+            . ' + CASE WHEN on_hold_since IS NOT NULL'
+            . ' THEN GREATEST(0, TIMESTAMPDIFF(SECOND, on_hold_since, NOW())) ELSE 0 END'
+            . ', on_hold_since = NULL';
+    }
+
+    /**
+     * شظية تصفير علامة رفض الإغلاق عند إجراء تالٍ. $clearWhen
+     * تعبير SQL يصدق عند الإجراء (تغيير حالة/إسناد)؛ بدونه
+     * تُصفَّر دائماً. التعليق وحده ما يمر من هنا فلا يصفّرها.
+     */
+    private static function closureRejectedClearSql(?string $clearWhen = null): string
+    {
+        if (!self::$hasClosureRejectedColumn) {
+            return '';
+        }
+        if ($clearWhen === null) {
+            return ', closure_rejected_at = NULL';
+        }
+        return ", closure_rejected_at = CASE WHEN {$clearWhen}"
+            . ' THEN NULL ELSE closure_rejected_at END';
+    }
+
+    /** شرط SQL «الحالة الحالية ليست $canonical» بصيغها المخزنة */
+    private static function statusChangedSql(string $canonical): string
+    {
+        return "LOWER(TRIM(COALESCE(status, ''))) NOT IN ("
+            . self::statusVariantSqlList($canonical) . ')';
+    }
+
     public function updateStatus($id, $status)
     {
         // قائمة بيضاء بالخادم: العربية القديمة تُطبَّع، والغريبة تُرفض
@@ -2182,20 +2892,24 @@ class Ticket
             return false;
         }
 
+        $pendingClosure = $this->pendingClosureRequest((int)$id);
         $escReset = self::$hasManagerEscalationColumns
             ? ', manager_escalated_to = NULL, manager_escalated_at = NULL' : '';
         $closureReset = self::$hasClosureApprovalColumns
             ? ', closure_approval_manager_id = NULL, closure_requested_by = NULL, closure_requested_at = NULL, closure_target_status = NULL' : '';
+        $holdSql = self::holdTransitionSql($status);
+        $rejectedSql = self::closureRejectedClearSql(self::statusChangedSql($status));
         if ($status === 'Closed' || $status === 'Resolved') {
-            $this->db->query("UPDATE tickets SET status = :status, closed_at = COALESCE(closed_at, NOW()), updated_at = NOW(){$escReset}{$closureReset} WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status, closed_at = COALESCE(closed_at, NOW()), updated_at = NOW(){$escReset}{$closureReset}{$holdSql}{$rejectedSql} WHERE id = :id");
         } else {
-            $this->db->query("UPDATE tickets SET status = :status, closed_at = NULL, updated_at = NOW(){$closureReset} WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status, closed_at = NULL, updated_at = NOW(){$closureReset}{$holdSql}{$rejectedSql} WHERE id = :id");
         }
 
         $this->db->bind(':status', $status);
         $this->db->bind(':id', (int)$id);
         $done = $this->db->execute();
         if ($done) {
+            $this->markClosureRequestCancelled($pendingClosure);
             // رجع انفتح: بلّغ أصحاب الحجوزات، وانقفل: سكّر تنبيهاتهم
             $this->syncBookingMaintenance((int)$id);
         }
@@ -2213,6 +2927,13 @@ class Ticket
             return false;
         }
         $isClosed = in_array($canonical, ['Closed', 'Resolved'], true);
+        // الطلب يلغى بتغيير المسؤول فعلاً أو بإغلاق مباشر، لا بحفظ نفس القيم
+        $pendingClosure = $this->pendingClosureRequest((int)$id);
+        if ($pendingClosure && !$isClosed
+            && (!$changeAssignee
+                || (int)($pendingClosure->assigned_to ?? 0) === (int)($assignedTo ?? 0))) {
+            $pendingClosure = null;
+        }
         $closedSql = $isClosed ? 'closed_at = COALESCE(closed_at, NOW())' : 'closed_at = NULL';
         // إغلاق البلاغ أو تغيير مسؤول يصفّر تصعيد المدير: المسؤول
         // الجديد له مديره، ولو تأخر من جديد يتصعّد له مرة وحدة.
@@ -2237,8 +2958,18 @@ class Ticket
                 . ', closure_solution_by = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee6,0) THEN NULL ELSE closure_solution_by END'
                 . ', closure_solution_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new_assignee7,0) THEN NULL ELSE closure_solution_at END';
         }
+        $holdSql = self::holdTransitionSql($canonical);
+        // رفض الإغلاق يزول بتغيير الحالة أو الإسناد فعلاً، لا بحفظ
+        // نفس القيم (تعليق مع نفس الحالة/المسؤول يبقيه ظاهراً)
+        $rejectedClearWhen = self::statusChangedSql($canonical)
+            . ($changeAssignee
+                ? ' OR COALESCE(assigned_to, 0) <> COALESCE(:rej_new_assignee, 0)' : '');
+        $rejectedSql = self::closureRejectedClearSql($rejectedClearWhen);
         if ($changeAssignee) {
-            $this->db->query("UPDATE tickets SET status = :status{$escSql}{$closureSql}, assigned_to = :assigned_to, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status{$escSql}{$closureSql}{$holdSql}{$rejectedSql}, assigned_to = :assigned_to, {$closedSql}, updated_at = NOW() WHERE id = :id");
+            if ($rejectedSql !== '') {
+                $this->db->bind(':rej_new_assignee', !empty($assignedTo) ? (int)$assignedTo : null);
+            }
             if ($closureSql !== '' && !$isClosed) {
                 foreach ([':closure_new_assignee', ':closure_new_assignee2', ':closure_new_assignee3', ':closure_new_assignee4', ':closure_new_assignee5', ':closure_new_assignee6', ':closure_new_assignee7'] as $closureKey) {
                     $this->db->bind($closureKey, !empty($assignedTo) ? (int)$assignedTo : null);
@@ -2250,12 +2981,13 @@ class Ticket
             }
             $this->db->bind(':assigned_to', !empty($assignedTo) ? (int)$assignedTo : null);
         } else {
-            $this->db->query("UPDATE tickets SET status = :status, {$closedSql}, updated_at = NOW(){$escSql}{$closureSql} WHERE id = :id");
+            $this->db->query("UPDATE tickets SET status = :status, {$closedSql}, updated_at = NOW(){$escSql}{$closureSql}{$holdSql}{$rejectedSql} WHERE id = :id");
         }
         $this->db->bind(':status', $canonical);
         $this->db->bind(':id', (int)$id);
         $done = (bool)$this->db->execute();
         if ($done) {
+            $this->markClosureRequestCancelled($pendingClosure);
             $this->syncBookingMaintenance((int)$id);
         }
         return $done;
@@ -2288,12 +3020,16 @@ class Ticket
         if ($status !== null && $canonical === null) {
             return false;
         }
+        $pendingClosure = $canonical !== null
+            ? $this->pendingClosureRequest((int)$id) : null;
         if ($canonical !== null) {
             $closedSql = in_array($canonical, ['Closed', 'Resolved'], true)
                 ? 'closed_at = COALESCE(closed_at, NOW())' : 'closed_at = NULL';
             $closureSql = self::$hasClosureApprovalColumns
                 ? ', closure_approval_manager_id = NULL, closure_requested_by = NULL, closure_requested_at = NULL, closure_target_status = NULL, closure_solution = NULL, closure_solution_by = NULL, closure_solution_at = NULL' : '';
-            $this->db->query("UPDATE tickets SET team = :team, status = :status, {$closedSql}{$closureSql}, updated_at = NOW() WHERE id = :id");
+            $holdSql = self::holdTransitionSql($canonical);
+            $rejectedSql = self::closureRejectedClearSql();
+            $this->db->query("UPDATE tickets SET team = :team, status = :status, {$closedSql}{$closureSql}{$holdSql}{$rejectedSql}, updated_at = NOW() WHERE id = :id");
             $this->db->bind(':status', $canonical);
         } else {
             $this->db->query("UPDATE tickets SET team = :team, updated_at = NOW() WHERE id = :id");
@@ -2302,6 +3038,7 @@ class Ticket
         $this->db->bind(':id', (int)$id);
         $done = $this->db->execute();
         if ($done && $canonical !== null) {
+            $this->markClosureRequestCancelled($pendingClosure);
             $this->syncBookingMaintenance((int)$id);
         }
         return $done;
@@ -2309,6 +3046,11 @@ class Ticket
 
     public function updateAssignedTo($id, $assigned_to)
     {
+        $pendingClosure = $this->pendingClosureRequest((int)$id);
+        if ($pendingClosure
+            && (int)($pendingClosure->assigned_to ?? 0) === (int)($assigned_to ?? 0)) {
+            $pendingClosure = null; // نفس المسؤول: الطلب باقٍ
+        }
         $escSql = self::$hasManagerEscalationColumns
             ? ', manager_escalated_to = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:esc_new,0) THEN NULL ELSE manager_escalated_to END'
               . ', manager_escalated_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:esc_new2,0) THEN NULL ELSE manager_escalated_at END'
@@ -2322,7 +3064,12 @@ class Ticket
               . ', closure_solution_by = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new6,0) THEN NULL ELSE closure_solution_by END'
               . ', closure_solution_at = CASE WHEN COALESCE(assigned_to,0) <> COALESCE(:closure_new7,0) THEN NULL ELSE closure_solution_at END'
             : '';
-        $this->db->query("UPDATE tickets SET updated_at = NOW(){$escSql}{$closureSql}, assigned_to = :assigned_to WHERE id = :id");
+        $rejectedSql = self::closureRejectedClearSql(
+            'COALESCE(assigned_to, 0) <> COALESCE(:rej_new, 0)');
+        $this->db->query("UPDATE tickets SET updated_at = NOW(){$escSql}{$closureSql}{$rejectedSql}, assigned_to = :assigned_to WHERE id = :id");
+        if ($rejectedSql !== '') {
+            $this->db->bind(':rej_new', !empty($assigned_to) ? (int)$assigned_to : null);
+        }
         if ($closureSql !== '') {
             foreach ([':closure_new', ':closure_new2', ':closure_new3', ':closure_new4', ':closure_new5', ':closure_new6', ':closure_new7'] as $closureKey) {
                 $this->db->bind($closureKey, !empty($assigned_to) ? (int)$assigned_to : null);
@@ -2334,7 +3081,11 @@ class Ticket
         }
         $this->db->bind(':assigned_to', !empty($assigned_to) ? (int)$assigned_to : null);
         $this->db->bind(':id', (int)$id);
-        return $this->db->execute();
+        $done = $this->db->execute();
+        if ($done) {
+            $this->markClosureRequestCancelled($pendingClosure);
+        }
+        return $done;
     }
 
 
@@ -2343,6 +3094,240 @@ class Ticket
     {
         return in_array(mb_strtolower(trim((string)$priority)),
             ['critical', 'urgent', 'high', 'حرجة', 'عاجلة', 'عالية', 'عالية جداً', 'عالية جدا', 'very high'], true);
+    }
+
+    /**
+     * جدول تاريخ دورات الإغلاق: كل طلب اعتماد وقراره بسطر لا
+     * يُصفَّر ولا يُحذف، عكس أعمدة البلاغ الحالية التي تُصفَّر
+     * مع كل دورة. يُنشأ تلقائياً.
+     */
+    /**
+     * طلب اعتماد إغلاق قائم قبل إجراء يلغيه (إعادة إسناد/تحويل/
+     * تغيير حالة): يُلتقط قبل التصفير ويُعلَّم ملغياً بعد نجاح
+     * الإجراء، فلا يبقى بالتاريخ طلب بلا قرار يبدو معلقاً.
+     */
+    private function pendingClosureRequest(int $ticketId)
+    {
+        if (!self::$hasClosureApprovalColumns || $ticketId <= 0) {
+            return null;
+        }
+        try {
+            $this->db->query('SELECT id, assigned_to, status,
+                                     closure_approval_manager_id,
+                                     closure_requested_by, closure_requested_at,
+                                     closure_target_status, closure_solution
+                              FROM tickets WHERE id = :id LIMIT 1');
+            $this->db->bind(':id', $ticketId);
+            $row = $this->db->single() ?: null;
+            return $row && (int)($row->closure_approval_manager_id ?? 0) > 0
+                ? $row : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** تعليم طلب ملتقط ملغياً بالتاريخ (لا يوقف الإجراء لو فشل) */
+    private function markClosureRequestCancelled($before): void
+    {
+        if (!$before) return;
+        try {
+            $ticketId = (int)($before->id ?? 0);
+            $managerId = (int)($before->closure_approval_manager_id ?? 0);
+            if ($ticketId <= 0 || $managerId <= 0) return;
+            $actorId = (int)($_SESSION['user_id'] ?? 0);
+            $actorName = mb_substr(trim((string)($_SESSION['user_name'] ?? '')), 0, 190);
+            $this->ensureClosureHistoryTable();
+            $this->db->query("UPDATE ticket_closure_history SET
+                    decision = 'cancelled', decided_by = :actor,
+                    decided_by_name = :actor_name, decided_at = NOW()
+                WHERE ticket_id = :tid AND manager_id = :mgr
+                  AND decision IS NULL
+                ORDER BY id DESC LIMIT 1");
+            $this->db->bind(':actor', $actorId > 0 ? $actorId : null);
+            $this->db->bind(':actor_name', $actorName);
+            $this->db->bind(':tid', $ticketId);
+            $this->db->bind(':mgr', $managerId);
+            if ($this->db->execute() && $this->db->rowCount() > 0) {
+                return;
+            }
+            // طلب سابق لجدول التاريخ: سطر ملغي ببياناته المحفوظة
+            $this->db->query("INSERT INTO ticket_closure_history
+                (ticket_id, requested_by, manager_id, target_status, solution,
+                 requested_at, decision, decided_by, decided_by_name, decided_at)
+                VALUES (:tid, :req, :mgr, :target, :solution,
+                        COALESCE(:requested_at, NOW()), 'cancelled', :actor,
+                        :actor_name, NOW())");
+            $this->db->bind(':tid', $ticketId);
+            $reqBy = (int)($before->closure_requested_by ?? 0);
+            $this->db->bind(':req', $reqBy > 0 ? $reqBy : null);
+            $this->db->bind(':mgr', $managerId);
+            $this->db->bind(':target', (string)($before->closure_target_status ?? ''));
+            $this->db->bind(':solution', (string)($before->closure_solution ?? ''));
+            $this->db->bind(':requested_at', $before->closure_requested_at ?? null);
+            $this->db->bind(':actor', $actorId > 0 ? $actorId : null);
+            $this->db->bind(':actor_name', $actorName);
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Ticket::markClosureRequestCancelled] ' . $e->getMessage());
+        }
+    }
+
+    private function ensureClosureHistoryTable(): void
+    {
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `ticket_closure_history` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `ticket_id` INT UNSIGNED NOT NULL,
+                `requested_by` INT UNSIGNED NULL,
+                `manager_id` INT UNSIGNED NULL,
+                `target_status` VARCHAR(20) NOT NULL DEFAULT '',
+                `solution` TEXT NULL,
+                `requested_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `decision` VARCHAR(20) NULL,
+                `decided_by` INT UNSIGNED NULL,
+                `decided_by_name` VARCHAR(190) NOT NULL DEFAULT '',
+                `decision_reason` VARCHAR(500) NOT NULL DEFAULT '',
+                `decided_at` DATETIME NULL,
+                `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_tch_ticket` (`ticket_id`, `id`),
+                KEY `idx_tch_manager` (`manager_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Ticket::ensureClosureHistoryTable] ' . $e->getMessage());
+        }
+    }
+
+    /** تسجيل طلب إغلاق جديد بالتاريخ (لا يوقف الطلب لو فشل) */
+    private function recordClosureRequestHistory(
+        int $ticketId, int $managerId, int $requestedBy,
+        string $targetStatus, string $solution
+    ): void {
+        try {
+            $this->ensureClosureHistoryTable();
+            $this->db->query("INSERT INTO ticket_closure_history
+                (ticket_id, requested_by, manager_id, target_status, solution, requested_at)
+                VALUES (:tid, :req, :mgr, :target, :solution, NOW())");
+            $this->db->bind(':tid', $ticketId);
+            $this->db->bind(':req', $requestedBy > 0 ? $requestedBy : null);
+            $this->db->bind(':mgr', $managerId > 0 ? $managerId : null);
+            $this->db->bind(':target', $targetStatus);
+            $this->db->bind(':solution', mb_substr(trim($solution), 0, 5000));
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Ticket::recordClosureRequestHistory] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * تسجيل قرار إغلاق بالتاريخ: يُكمل أحدث طلب بلا قرار لهذا
+     * البلاغ/المدير، وإن غاب (طلب سابق للجدول) يُنشأ سطر ببيانات
+     * الطلب المحفوظة على البلاغ. لا يوقف القرار لو فشل.
+     */
+    private function recordClosureDecisionHistory(
+        int $ticketId, int $managerId, bool $approve,
+        int $actorId, string $actorName, string $reason, $before
+    ): void {
+        try {
+            $this->ensureClosureHistoryTable();
+            $this->db->query("UPDATE ticket_closure_history SET
+                    decision = :decision, decided_by = :actor,
+                    decided_by_name = :actor_name,
+                    decision_reason = :reason, decided_at = NOW()
+                WHERE ticket_id = :tid AND manager_id = :mgr
+                  AND decision IS NULL
+                ORDER BY id DESC LIMIT 1");
+            $this->db->bind(':decision', $approve ? 'approved' : 'rejected');
+            $this->db->bind(':actor', $actorId > 0 ? $actorId : null);
+            $this->db->bind(':actor_name', mb_substr(trim($actorName), 0, 190));
+            $this->db->bind(':reason', mb_substr(trim($reason), 0, 500));
+            $this->db->bind(':tid', $ticketId);
+            $this->db->bind(':mgr', $managerId);
+            if ($this->db->execute() && $this->db->rowCount() > 0) {
+                return;
+            }
+            $this->db->query("INSERT INTO ticket_closure_history
+                (ticket_id, requested_by, manager_id, target_status, solution,
+                 requested_at, decision, decided_by, decided_by_name,
+                 decision_reason, decided_at)
+                VALUES (:tid, :req, :mgr, :target, :solution,
+                        COALESCE(:requested_at, NOW()), :decision, :actor,
+                        :actor_name, :reason, NOW())");
+            $this->db->bind(':tid', $ticketId);
+            $reqBy = (int)($before->closure_requested_by ?? 0);
+            $this->db->bind(':req', $reqBy > 0 ? $reqBy : null);
+            $this->db->bind(':mgr', $managerId > 0 ? $managerId : null);
+            $this->db->bind(':target', (string)($before->closure_target_status ?? ''));
+            $this->db->bind(':solution', (string)($before->closure_solution ?? ''));
+            $this->db->bind(':requested_at', $before->closure_requested_at ?? null);
+            $this->db->bind(':decision', $approve ? 'approved' : 'rejected');
+            $this->db->bind(':actor', $actorId > 0 ? $actorId : null);
+            $this->db->bind(':actor_name', mb_substr(trim($actorName), 0, 190));
+            $this->db->bind(':reason', mb_substr(trim($reason), 0, 500));
+            $this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Ticket::recordClosureDecisionHistory] ' . $e->getMessage());
+        }
+    }
+
+    /** تاريخ دورات إغلاق بلاغ، الأحدث أولاً (للعرض للطاقم) */
+    public function getClosureHistory(int $ticketId): array
+    {
+        if ($ticketId <= 0) return [];
+        try {
+            $this->ensureClosureHistoryTable();
+            $this->db->query("SELECT h.*, ru.name AS requested_by_name,
+                                     mu.name AS manager_name
+                              FROM ticket_closure_history h
+                              LEFT JOIN users ru ON ru.id = h.requested_by
+                              LEFT JOIN users mu ON mu.id = h.manager_id
+                              WHERE h.ticket_id = :tid
+                              ORDER BY h.id DESC");
+            $this->db->bind(':tid', $ticketId);
+            return $this->db->resultSet() ?: [];
+        } catch (Throwable $e) {
+            error_log('[Ticket::getClosureHistory] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** تغيير أولوية البلاغ (قائمة بيضاء) */
+    public function updatePriority(int $ticketId, string $priority): bool
+    {
+        $canonical = self::normalizePriority($priority);
+        if ($ticketId <= 0 || $canonical === null) {
+            return false;
+        }
+        try {
+            $this->db->query('UPDATE tickets SET priority = :priority, updated_at = NOW() WHERE id = :id');
+            $this->db->bind(':priority', $canonical);
+            $this->db->bind(':id', $ticketId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Ticket::updatePriority] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /** تعديل عنوان/وصف البلاغ */
+    public function updateSubjectDescription(int $ticketId, string $subject, string $description): bool
+    {
+        $subject = mb_substr(trim($subject), 0, 190);
+        if ($ticketId <= 0 || $subject === '') {
+            return false;
+        }
+        try {
+            $this->db->query('UPDATE tickets SET subject = :subject, description = :description, updated_at = NOW() WHERE id = :id');
+            $this->db->bind(':subject', $subject);
+            $this->db->bind(':description', $description);
+            $this->db->bind(':id', $ticketId);
+            return (bool)$this->db->execute();
+        } catch (Throwable $e) {
+            error_log('[Ticket::updateSubjectDescription] ' . $e->getMessage());
+            return false;
+        }
     }
 
     public function hasClosureApprovalColumns(): bool
@@ -2369,6 +3354,8 @@ class Ticket
             return 'unavailable';
         }
         try {
+            $rejectedSql = self::$hasClosureRejectedColumn
+                ? 'closure_rejected_at = NULL,' : '';
             $this->db->query("UPDATE tickets SET
                     closure_approval_manager_id = :manager,
                     closure_requested_by = :requester,
@@ -2381,6 +3368,7 @@ class Ticket
                     closure_decision_by_name = '',
                     closure_decision_at = NULL,
                     closure_decision_reason = '',
+                    {$rejectedSql}
                     updated_at = NOW()
                 WHERE id = :id AND assigned_to = :assignee
                   AND closure_approval_manager_id IS NULL
@@ -2398,6 +3386,8 @@ class Ticket
             $this->db->bind(':id', $ticketId);
             $this->db->bind(':assignee', $assigneeId);
             if ($this->db->execute() && $this->db->rowCount() > 0) {
+                $this->recordClosureRequestHistory(
+                    $ticketId, $managerId, $requestedBy, $targetStatus, $solution);
                 return 'created';
             }
             $ticket = $this->getTicketById($ticketId);
@@ -2430,6 +3420,7 @@ class Ticket
             return false;
         }
         try {
+            $before = $this->getTicketById($ticketId);
             $escReset = self::$hasManagerEscalationColumns && $approve
                 ? ', manager_escalated_to = NULL, manager_escalated_at = NULL' : '';
             $targetOverride = in_array($targetOverride, ['Resolved', 'Closed'], true)
@@ -2439,6 +3430,12 @@ class Ticket
                     ? "status = :target_override, closed_at = COALESCE(closed_at, NOW())"
                     : "status = closure_target_status, closed_at = COALESCE(closed_at, NOW())")
                 : "status = 'In Progress', closed_at = NULL";
+            // القرار يخرج البلاغ من التعليق إن كان معلّقاً (يُحتسب
+            // زمنه بالمجموع)، والرفض يعلّم حالة العرض «مرفوض الإغلاق»
+            $holdSql = self::holdTransitionSql($approve ? 'Closed' : 'In Progress');
+            $rejectedSql = !self::$hasClosureRejectedColumn ? ''
+                : ($approve ? ', closure_rejected_at = NULL'
+                            : ', closure_rejected_at = NOW()');
             $this->db->query("UPDATE tickets SET
                     {$statusSql},
                     closure_approval_manager_id = NULL,
@@ -2449,7 +3446,7 @@ class Ticket
                     closure_decision_by_name = :actor_name,
                     closure_decision_at = NOW(),
                     closure_decision_reason = :reason,
-                    updated_at = NOW(){$escReset}
+                    updated_at = NOW(){$escReset}{$holdSql}{$rejectedSql}
                 WHERE id = :id AND assigned_to = :assignee
                   AND closure_approval_manager_id = :manager
                   AND closure_target_status IN ('Resolved', 'Closed')
@@ -2474,6 +3471,8 @@ class Ticket
             }
             $done = (bool)$this->db->execute() && $this->db->rowCount() > 0;
             if ($done) {
+                $this->recordClosureDecisionHistory(
+                    $ticketId, $managerId, $approve, $actorId, $actorName, $reason, $before);
                 $this->syncBookingMaintenance($ticketId);
             }
             return $done;
@@ -2569,20 +3568,16 @@ class Ticket
                         OR LOWER(TRIM(COALESCE(mu.role, ''))) = 'lecturer')");
             $this->db->execute();
 
-            $hours = function (string $priority, int $fallback): int {
-                return function_exists('slaHoursForPriority')
-                    ? max(1, slaHoursForPriority($priority)) : $fallback;
-            };
-            $prio = "LOWER(TRIM(COALESCE(t.priority, '')))";
-            $slaCase = "CASE"
-                . " WHEN {$prio} IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high') THEN :sla_critical"
-                . " WHEN {$prio} IN ('high', 'عالية') THEN :sla_high"
-                . " WHEN {$prio} IN ('medium', 'normal', 'متوسطة') THEN :sla_medium"
-                . " WHEN {$prio} IN ('low', 'منخفضة', 'منخفض') THEN :sla_low"
-                . " ELSE :sla_default END";
+            // SLA قسم×أولوية والعمر الفعّال بدون زمن التعليق،
+            // والمعلّق ما يُحال للمدير أثناء تعليقه أبداً
+            $slaCase = self::slaHoursSqlCase('t.team', 't.priority');
+            $holdCols = self::$hasOnHoldColumns
+                ? 't.on_hold_since, t.on_hold_seconds,' : '';
             $this->db->query(
-                "SELECT t.id, t.subject, t.status, t.priority, t.assigned_to,
-                        TIMESTAMPDIFF(HOUR, t.created_at, NOW()) AS elapsed_hours,
+                "SELECT t.id, t.subject, t.status, t.priority, t.team, t.assigned_to,
+                        t.created_at, {$holdCols}
+                        (TIMESTAMPDIFF(SECOND, t.created_at, NOW()) - "
+                        . self::holdSecondsSql('t') . ") AS elapsed_seconds,
                         TIMESTAMPDIFF(DAY, {$this->followupLastActivitySql()}, NOW()) AS stale_days,
                         au.name AS assignee_name, au.manager_id AS manager_id,
                         mu.name AS manager_name, mu.email AS manager_email
@@ -2590,27 +3585,25 @@ class Ticket
                  JOIN users au ON au.id = t.assigned_to
                  JOIN users mu ON mu.id = au.manager_id
                  WHERE " . self::openStatusSql() . "
+                   AND LOWER(TRIM(COALESCE(t.status, ''))) NOT IN ("
+                   . self::statusVariantSqlList('On Hold') . ")
                    AND (t.manager_escalated_to IS NULL
                         OR t.manager_escalated_to <> au.manager_id)
                    AND au.manager_id IS NOT NULL AND au.manager_id <> t.assigned_to
                    AND COALESCE(mu.is_active, 1) = 1
                    AND LOWER(TRIM(COALESCE(mu.role, ''))) <> 'lecturer'
-                   AND (TIMESTAMPDIFF(HOUR, t.created_at, NOW()) >= {$slaCase}
+                   AND ((TIMESTAMPDIFF(SECOND, t.created_at, NOW()) - "
+                        . self::holdSecondsSql('t') . ") >= ({$slaCase}) * 3600
                         OR TIMESTAMPDIFF(DAY, {$this->followupLastActivitySql()}, NOW()) >= :follow_days)
                  ORDER BY t.created_at ASC
                  LIMIT " . max(1, min(200, $limit)));
-            $this->db->bind(':sla_critical', $hours('Critical', 4));
-            $this->db->bind(':sla_high', $hours('High', 24));
-            $this->db->bind(':sla_medium', $hours('Medium', 72));
-            $this->db->bind(':sla_low', $hours('Low', 168));
-            $this->db->bind(':sla_default', $hours('', 72));
             $this->db->bind(':follow_days', $followDays);
             $rows = $this->db->resultSet() ?: [];
 
             foreach ($rows as $t) {
-                $slaHours = function_exists('slaHoursForPriority')
-                    ? max(1, slaHoursForPriority((string)($t->priority ?? ''))) : 24;
-                $overdue = (int)($t->elapsed_hours ?? 0) >= $slaHours;
+                $slaHours = function_exists('slaHoursForTicket')
+                    ? max(1, slaHoursForTicket((string)($t->team ?? ''), (string)($t->priority ?? ''))) : 24;
+                $overdue = (int)($t->elapsed_seconds ?? 0) >= $slaHours * 3600;
                 $stale = (int)($t->stale_days ?? 0) >= $followDays;
                 if (!$overdue && !$stale) {
                     continue;
@@ -2723,6 +3716,43 @@ class Ticket
         foreach ($binds as $k => $v) $this->db->bind($k, $v);
         $row = $this->db->single();
         return (int)($row->cnt ?? 0);
+    }
+
+    /**
+     * عدّادات حالات العرض الست بنفس نطاق القائمة وفلاترها الحالية
+     * (عدا فلتر الحالة نفسه)، باستعلام واحد. مجموعها = عدد
+     * القائمة بدون فلتر حالة، لأن الحالات الست تقسّم البلاغات.
+     * يرجع [open=>n, in_progress=>n, on_hold=>n,
+     * pending_closure=>n, closure_rejected=>n, closed=>n].
+     */
+    public function displayStatusCounts(array $filters = []): array
+    {
+        $out = array_fill_keys(self::displayStatusKeys(), 0);
+        try {
+            unset($filters['status']);
+            $binds = [];
+            $scope = $this->buildRbacScopeSql($binds, 'rb_dsc');
+            $selects = [];
+            foreach (self::displayStatusKeys() as $key) {
+                $selects[] = 'COUNT(DISTINCT CASE WHEN '
+                    . self::displayStatusSql($key, 't')
+                    . " THEN t.id END) AS cnt_{$key}";
+            }
+            $sql = 'SELECT ' . implode(', ', $selects)
+                . $this->baseFromSql() . $scope;
+            $sql = $this->applyFiltersToSql($sql, $filters, $binds);
+            $this->db->query($sql);
+            foreach ($binds as $k => $v) $this->db->bind($k, $v);
+            $row = $this->db->single();
+            if ($row) {
+                foreach (self::displayStatusKeys() as $key) {
+                    $out[$key] = (int)($row->{'cnt_' . $key} ?? 0);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[Ticket::displayStatusCounts] ' . $e->getMessage());
+        }
+        return $out;
     }
 
     public function countSearchByManagerId(int $managerId, array $filters = []): int
@@ -2848,7 +3878,8 @@ class Ticket
                 $labelKeys = [
                     'Open' => 'tickets_status_open',
                     'In Progress' => 'tickets_status_in_progress',
-                    'Resolved' => 'tickets_status_resolved',
+                    'On Hold' => 'tickets_status_on_hold',
+                    'Resolved' => 'tickets_status_closed',
                     'Closed' => 'tickets_status_closed',
                     'Escalated' => 'tickets_status_escalated',
                 ];
@@ -2862,17 +3893,32 @@ class Ticket
         $oldAssignee = (int)($row->old_assignee_id ?? 0);
         $newAssignee = (int)($row->new_assignee_id ?? 0);
         if ($oldAssignee !== $newAssignee) {
+            // سطح المبلّغ (باركود): اسم المسؤول ما يطلع أبداً،
+            // «فريق الدعم» بس، مثل حجب صفحة التفاصيل لغير الطاقم
+            $name = function_exists('t') ? t('tickets_assignee_generic') : 'Support team';
             if ($newAssignee > 0) {
-                $name = trim((string)($row->new_assignee_name ?? '')) !== ''
-                    ? (string)$row->new_assignee_name : ('#' . $newAssignee);
                 $key = $oldAssignee > 0 ? 'tickets_journey_reassigned' : 'tickets_journey_assigned';
                 $parts[] = function_exists('t') ? t($key, ['name' => $name]) : $name;
             } else {
-                $name = trim((string)($row->old_assignee_name ?? '')) !== ''
-                    ? (string)$row->old_assignee_name : ('#' . $oldAssignee);
                 $parts[] = function_exists('t')
                     ? t('tickets_journey_unassigned', ['name' => $name]) : $name;
             }
+        }
+        $oldPrio = self::normalizePriority($row->old_priority ?? '');
+        $newPrio = self::normalizePriority($row->new_priority ?? '');
+        if ($newPrio !== null && $newPrio !== $oldPrio) {
+            $prioLabels = [
+                'Critical' => 'tickets_priority_critical',
+                'High' => 'tickets_priority_high',
+                'Medium' => 'tickets_priority_medium',
+                'Low' => 'tickets_priority_low',
+            ];
+            $label = fn(?string $prio) => $prio === null ? '—'
+                : (function_exists('t') ? t($prioLabels[$prio]) : $prio);
+            $parts[] = function_exists('t')
+                ? t('tickets_priority_changed_note', [
+                    'old' => $label($oldPrio), 'new' => $label($newPrio)])
+                : ('Priority: ' . $label($oldPrio) . ' -> ' . $label($newPrio));
         }
         return implode(' — ', $parts);
     }
@@ -2948,14 +3994,21 @@ class Ticket
             }
             $internalCol = self::$hasUpdateInternalColumn
                 ? 'tu.is_internal' : '0 AS is_internal';
+            $prioCols = self::$hasUpdatePriorityColumns
+                ? 'tu.old_priority, tu.new_priority'
+                : 'NULL AS old_priority, NULL AS new_priority';
             $this->db->query("
-                SELECT tu.ticket_id, tu.comment, tu.old_status, tu.new_status,
+                SELECT tu.ticket_id, tu.user_id, tu.comment, tu.old_status, tu.new_status,
                        tu.old_assignee_id, tu.new_assignee_id, tu.created_at,
+                       {$prioCols},
                        {$internalCol},
                        u.name AS user_name,
                        oa.name AS old_assignee_name,
-                       na.name AS new_assignee_name
+                       na.name AS new_assignee_name,
+                       tk.created_by AS ticket_created_by,
+                       tk.requested_for_user_id AS ticket_requested_for
                 FROM ticket_updates tu
+                JOIN tickets tk ON tk.id = tu.ticket_id
                 LEFT JOIN users u ON tu.user_id = u.id
                 LEFT JOIN users oa ON tu.old_assignee_id = oa.id
                 LEFT JOIN users na ON tu.new_assignee_id = na.id
@@ -2982,6 +4035,26 @@ class Ticket
                 }
                 $canonical = self::normalizeStatus($row->new_status ?? '');
                 if ($canonical !== null) $row->new_status = $canonical;
+                // أسماء الطاقم محجوبة عن مبلّغ الباركود: كاتب
+                // التحديث والمسؤولان «فريق الدعم»، واسم المبلّغ
+                // نفسه (منشئ البلاغ/المطلوب له) يبقى على تعليقاته
+                $generic = function_exists('t')
+                    ? t('tickets_assignee_generic') : 'Support team';
+                $authorId = (int)($row->user_id ?? 0);
+                $isReporterSelf = $authorId > 0 && in_array($authorId, [
+                    (int)($row->ticket_created_by ?? 0),
+                    (int)($row->ticket_requested_for ?? 0),
+                ], true);
+                if (!$isReporterSelf
+                    && trim((string)($row->user_name ?? '')) !== '') {
+                    $row->user_name = $generic;
+                }
+                if ((int)($row->old_assignee_id ?? 0) > 0) {
+                    $row->old_assignee_name = $generic;
+                }
+                if ((int)($row->new_assignee_id ?? 0) > 0) {
+                    $row->new_assignee_name = $generic;
+                }
                 $out[$tid][] = $row;
             }
             foreach ($out as $tid => $rows) $out[$tid] = array_reverse($rows);
@@ -3008,6 +4081,8 @@ class Ticket
 
             $oldAssignee = !empty($data['old_assignee_id']) ? (int)$data['old_assignee_id'] : null;
             $newAssignee = !empty($data['new_assignee_id']) ? (int)$data['new_assignee_id'] : null;
+            $oldPriority = self::normalizePriority($data['old_priority'] ?? '');
+            $newPriority = self::normalizePriority($data['new_priority'] ?? '');
 
             $comment = (string)($data['comment'] ?? '');
 
@@ -3016,24 +4091,34 @@ class Ticket
             if ($oldStatus !== null && $newStatus !== null && $oldStatus !== $newStatus) $action = 'status_change';
             // التعيين من لا أحد وإلغاء التعيين حركتا مسؤول بعد
             if ((int)$oldAssignee !== (int)$newAssignee) $action = 'assign_change';
+            if ($newPriority !== null && $newPriority !== $oldPriority) {
+                $action = $action === 'update' ? 'priority_change' : ($action . '+priority_change');
+            }
             if ($comment !== '') $action = ($action === 'update') ? 'comment' : ($action . '+comment');
 
             $isInternal = !empty($data['is_internal']) ? 1 : 0;
+            $extraCols = '';
+            $extraVals = '';
             if (self::$hasUpdateInternalColumn) {
-                $this->db->query("
-                    INSERT INTO ticket_updates
-                      (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id, is_internal)
-                    VALUES
-                      (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id, :is_internal)
-                ");
+                $extraCols .= ', is_internal';
+                $extraVals .= ', :is_internal';
+            }
+            if (self::$hasUpdatePriorityColumns) {
+                $extraCols .= ', old_priority, new_priority';
+                $extraVals .= ', :old_priority, :new_priority';
+            }
+            $this->db->query("
+                INSERT INTO ticket_updates
+                  (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id{$extraCols})
+                VALUES
+                  (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id{$extraVals})
+            ");
+            if (self::$hasUpdateInternalColumn) {
                 $this->db->bind(':is_internal', $isInternal);
-            } else {
-                $this->db->query("
-                    INSERT INTO ticket_updates
-                      (ticket_id, user_id, action, comment, old_status, new_status, old_assignee_id, new_assignee_id)
-                    VALUES
-                      (:ticket_id, :user_id, :action, :comment, :old_status, :new_status, :old_assignee_id, :new_assignee_id)
-                ");
+            }
+            if (self::$hasUpdatePriorityColumns) {
+                $this->db->bind(':old_priority', $oldPriority);
+                $this->db->bind(':new_priority', $newPriority);
             }
 
             $this->db->bind(':ticket_id', $ticketId);
@@ -3046,6 +4131,9 @@ class Ticket
             $this->db->bind(':new_assignee_id', $newAssignee);
 
             $ok = $this->db->execute();
+            if ($ok && method_exists($this->db, 'lastInsertId')) {
+                $this->lastUpdateId = (int)$this->db->lastInsertId();
+            }
 
             if ($ok) {
                 $this->db->query("UPDATE tickets SET updated_at = NOW() WHERE id = :id");
@@ -3065,10 +4153,25 @@ class Ticket
     public function getAttachmentsByTicketId(int $ticketId, bool $includeInternal = false): array
     {
         try {
-            $internalSql = (!$includeInternal && self::$hasAttachmentInternalColumn)
-                ? ' AND ta.is_internal = 0' : '';
+            $internalSql = '';
+            if (!$includeInternal) {
+                if (self::$hasAttachmentInternalColumn) {
+                    $internalSql .= ' AND ta.is_internal = 0';
+                }
+                if (self::$hasAttachmentUpdateColumn
+                    && self::$hasUpdateInternalColumn) {
+                    // مرفق تعليق داخلي لا يظهر لغير الطاقم ولو
+                    // كان عمود داخليته صفراً (بيانات/ربط قديم)
+                    $internalSql .= ' AND NOT EXISTS (SELECT 1'
+                        . ' FROM ticket_updates tu2 WHERE tu2.id = ta.update_id'
+                        . ' AND tu2.is_internal = 1)';
+                }
+            }
+            $updateCol = self::$hasAttachmentUpdateColumn
+                ? 'ta.update_id' : 'NULL';
             $this->db->query("
-                SELECT ta.*, u.name AS uploaded_by_name, u.avatar AS uploaded_by_avatar
+                SELECT ta.*, {$updateCol} AS update_id,
+                       u.name AS uploaded_by_name, u.avatar AS uploaded_by_avatar
                 FROM ticket_attachments ta
                 LEFT JOIN users u ON ta.uploaded_by = u.id
                 WHERE ta.ticket_id = :tid{$internalSql}
@@ -3088,8 +4191,14 @@ class Ticket
             return null;
         }
         try {
+            $linkedInternal = self::$hasAttachmentUpdateColumn
+                && self::$hasUpdateInternalColumn
+                ? ", EXISTS (SELECT 1 FROM ticket_updates tu"
+                  . " WHERE tu.id = ticket_attachments.update_id"
+                  . " AND tu.is_internal = 1) AS update_is_internal"
+                : ", 0 AS update_is_internal";
             $this->db->query("
-                SELECT id, ticket_id, file_path, original_name, uploaded_by" . (self::$hasAttachmentInternalColumn ? ", is_internal" : ", 0 AS is_internal") . "
+                SELECT id, ticket_id, file_path, original_name, uploaded_by" . (self::$hasAttachmentInternalColumn ? ", is_internal" : ", 0 AS is_internal") . $linkedInternal . "
                 FROM ticket_attachments
                 WHERE id = :id
                 LIMIT 1
@@ -3105,17 +4214,26 @@ class Ticket
     public function addAttachment(array $data): bool
     {
         try {
+            $extraCols = '';
+            $extraVals = '';
             if (self::$hasAttachmentInternalColumn) {
-                $this->db->query("
-                    INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by, is_internal)
-                    VALUES (:ticket_id, :file_path, :original_name, :uploaded_by, :is_internal)
-                ");
+                $extraCols .= ', is_internal';
+                $extraVals .= ', :is_internal';
+            }
+            if (self::$hasAttachmentUpdateColumn) {
+                $extraCols .= ', update_id';
+                $extraVals .= ', :update_id';
+            }
+            $this->db->query("
+                INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by{$extraCols})
+                VALUES (:ticket_id, :file_path, :original_name, :uploaded_by{$extraVals})
+            ");
+            if (self::$hasAttachmentInternalColumn) {
                 $this->db->bind(':is_internal', !empty($data['is_internal']) ? 1 : 0);
-            } else {
-                $this->db->query("
-                    INSERT INTO ticket_attachments (ticket_id, file_path, original_name, uploaded_by)
-                    VALUES (:ticket_id, :file_path, :original_name, :uploaded_by)
-                ");
+            }
+            if (self::$hasAttachmentUpdateColumn) {
+                $updateId = (int)($data['update_id'] ?? 0);
+                $this->db->bind(':update_id', $updateId > 0 ? $updateId : null);
             }
             $this->db->bind(':ticket_id', (int)($data['ticket_id'] ?? 0));
             $this->db->bind(':file_path', (string)($data['file_path'] ?? ''));

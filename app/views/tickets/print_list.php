@@ -22,13 +22,31 @@ $printListCount = t('tickets_print_list_count', ['count' => $total]);
 if (strpos($printListCount, 'tickets_print_list_count') === 0) {
     $printListCount = 'عدد البلاغات: ' . $total;
 }
+// حالة العرض الست (display_status_key من الكنترولر)، والإحالة شارة منفصلة
 $statusLabels = [
-    'Open'        => t('tickets_status_open'),
-    'In Progress' => t('tickets_status_in_progress'),
-    'Resolved'    => t('tickets_status_resolved'),
-    'Closed'      => t('tickets_status_closed'),
-    'Escalated'   => t('tickets_status_escalated'),
+    'open'             => t('tickets_status_open'),
+    'in_progress'      => t('tickets_status_in_progress'),
+    'on_hold'          => t('tickets_status_on_hold'),
+    'pending_closure'  => t('tickets_status_pending_closure'),
+    'closure_rejected' => t('tickets_status_closure_rejected'),
+    'closed'           => t('tickets_status_closed'),
 ];
+if (!function_exists('printTicketAgeLabel')) {
+    function printTicketAgeLabel($ticket): string
+    {
+        $seconds = $ticket->age_seconds ?? null;
+        if ($seconds === null && class_exists('Ticket')) {
+            $seconds = Ticket::ageSeconds($ticket);
+        }
+        if ($seconds === null) return '—';
+        $seconds = max(0, (int)$seconds);
+        if ($seconds < 60) $duration = t('tickets_time_under_minute');
+        elseif ($seconds < 3600) $duration = t('tickets_time_minutes', ['count' => max(1, (int)floor($seconds / 60))]);
+        elseif ($seconds < 86400) $duration = t('tickets_time_hours', ['count' => max(1, (int)floor($seconds / 3600))]);
+        else $duration = t('tickets_time_days', ['count' => max(1, (int)floor($seconds / 86400))]);
+        return t('tickets_age_since', ['time' => $duration]);
+    }
+}
 $priorityLabels = [
     'Critical' => t('tickets_priority_critical'),
     'High'     => t('tickets_priority_high'),
@@ -98,17 +116,19 @@ $priorityLabels = [
         <th style="width:36px;">#</th>
         <th><?= h(t('tickets_col_number')) ?></th>
         <th><?= h(t('tickets_col_subject')) ?></th>
+        <th><?= h(t('tickets_col_place')) ?></th>
         <th><?= h(t('tickets_col_requester')) ?></th>
         <th><?= h(t('tickets_col_assignee')) ?></th>
         <th><?= h(t('tickets_col_team')) ?></th>
         <th><?= h(t('tickets_col_status')) ?></th>
         <th><?= h(t('tickets_col_priority')) ?></th>
+        <th><?= h(t('tickets_col_age')) ?></th>
         <th><?= h(t('tickets_col_last_update')) ?></th>
       </tr>
     </thead>
     <tbody>
       <?php if ($tickets === []): ?>
-        <tr><td colspan="9" style="text-align:center;" class="muted"><?= h(t('tickets_empty')) ?></td></tr>
+        <tr><td colspan="11" style="text-align:center;" class="muted"><?= h(t('tickets_empty')) ?></td></tr>
       <?php else: ?>
         <?php $i = 1; foreach ($tickets as $ticket): ?>
           <?php
@@ -129,23 +149,30 @@ $priorityLabels = [
             }
             $dept = (string)($ticket->department ?? ($ticket->team ?? ''));
             $deptLabel = function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel($dept) : $dept;
-            $status = (string)($ticket->status ?? '');
-            $priority = (string)($ticket->priority ?? '');
+            $statusKey = (string)($ticket->display_status_key ?? 'open');
+            $statusLabel = $statusLabels[$statusKey] ?? (string)($ticket->status ?? '—');
+            if (!empty($ticket->escalated_badge)) {
+                $statusLabel .= ' — ' . t('tickets_escalated_badge');
+            }
+            if (!empty($ticket->is_repeat_fault)) {
+                $statusLabel .= ' — ' . t('repeat_fault_badge');
+            }
+            $priorityRaw = (string)($ticket->priority ?? '');
+            $priority = class_exists('Ticket')
+                ? (Ticket::normalizePriority($priorityRaw) ?? $priorityRaw)
+                : $priorityRaw;
           ?>
           <tr>
             <td><?= $i++; ?></td>
             <td class="ltr"><?= h($ticketNo) ?></td>
-            <td>
-              <?= h(trim((string)($ticket->subject ?? '')) !== '' ? renamedTicketSubject((string)$ticket->subject) : '—') ?>
-              <?php if ($places !== []): ?>
-                <div class="places"><?= h(implode('، ', $places)) ?></div>
-              <?php endif; ?>
-            </td>
+            <td><?= h(trim((string)($ticket->subject ?? '')) !== '' ? renamedTicketSubject((string)$ticket->subject) : '—') ?></td>
+            <td><?= h($places !== [] ? implode('، ', $places) : '—') ?></td>
             <td><?= h((string)($ticket->user_name ?? $ticket->requester_name ?? '—')) ?></td>
             <td><?= h((string)($ticket->assigned_to_name ?? t('tickets_unassigned'))) ?></td>
             <td><?= h($deptLabel !== '' ? $deptLabel : '—') ?></td>
-            <td><?= h($statusLabels[$status] ?? ($status !== '' ? $status : '—')) ?></td>
+            <td><?= h($statusLabel) ?></td>
             <td><?= h($priorityLabels[$priority] ?? ($priority !== '' ? $priority : '—')) ?></td>
+            <td><?= h(printTicketAgeLabel($ticket)) ?></td>
             <td class="ltr"><?= h((string)($ticket->updated_at ?? ($ticket->created_at ?? '—'))) ?></td>
           </tr>
         <?php endforeach; ?>

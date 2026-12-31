@@ -16,6 +16,14 @@ $reporterName = trim((string)($data['reporter_name'] ?? ''));
 // جوال/بريد/تواصل المبلّغ للطاقم بس؛ الكنترولر يحجبها أصلاً
 // عن غيرهم، وهذي بوابة عرض ثانية بالورقة نفسها
 $canSeeReporterContact = !empty($data['can_see_reporter_contact']);
+// وصف الحل لمن يرى الداخلي فقط؛ الكنترولر مسحه عن غيرهم أصلاً
+$canSeeSolution = !empty($data['can_see_solution']);
+$solution = $canSeeSolution ? trim((string)($data['solution'] ?? '')) : '';
+$assigneePhone = $canSeeReporterContact
+    ? trim((string)($data['assignee_phone'] ?? '')) : '';
+$preparedBy = trim((string)($data['prepared_by'] ?? ''));
+$displayStatusKey = (string)($data['display_status_key'] ?? '');
+$escalatedBadge = !empty($data['escalated_badge']);
 
 $lang = function_exists('currentLang') ? currentLang() : 'ar';
 $dir  = function_exists('langDir') ? langDir() : 'rtl';
@@ -26,9 +34,18 @@ $ticketNo = (string)($ticket->ticket_no ?? ('TCK-' . str_pad((string)$ticketId, 
 $statusLabels = [
     'Open'        => t('tickets_status_open'),
     'In Progress' => t('tickets_status_in_progress'),
-    'Resolved'    => t('tickets_status_resolved'),
+    'On Hold'     => t('tickets_status_on_hold'),
+    'Resolved'    => t('tickets_status_closed'),
     'Closed'      => t('tickets_status_closed'),
-    'Escalated'   => t('tickets_status_escalated'),
+    'Escalated'   => t('tickets_status_in_progress'),
+];
+$displayStatusLabels = [
+    'open' => t('tickets_status_open'),
+    'in_progress' => t('tickets_status_in_progress'),
+    'on_hold' => t('tickets_status_on_hold'),
+    'pending_closure' => t('tickets_status_pending_closure'),
+    'closure_rejected' => t('tickets_status_closure_rejected'),
+    'closed' => t('tickets_status_closed'),
 ];
 $priorityLabels = [
     'Critical' => t('tickets_priority_critical'),
@@ -43,6 +60,7 @@ $statusLegacyMap = [
     'جاري الشغل عليها' => 'In Progress', 'جاري العمل' => 'In Progress',
     'تم الحل' => 'Resolved', 'انحل' => 'Resolved', 'محلولة' => 'Resolved',
     'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
+    'معلّق' => 'On Hold', 'معلق' => 'On Hold', 'معلقة' => 'On Hold',
     'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
     'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
       'محال' => 'Escalated', 'محالة' => 'Escalated',
@@ -54,7 +72,11 @@ $priorityRaw = ['حرجة' => 'Critical', 'عالية جداً' => 'Critical',
     'عالية جدا' => 'Critical', 'عاجلة' => 'Critical',
     'عالية' => 'High', 'متوسطة' => 'Medium',
     'منخفضة' => 'Low'][$priorityRaw] ?? $priorityRaw;
-$statusLabel   = $statusLabels[$statusRaw] ?? ($statusRaw !== '' ? $statusRaw : '—');
+$statusLabel   = $displayStatusLabels[$displayStatusKey]
+    ?? ($statusLabels[$statusRaw] ?? ($statusRaw !== '' ? $statusRaw : '—'));
+if ($escalatedBadge) {
+    $statusLabel .= ' — ' . t('tickets_print_escalated');
+}
 $priorityLabel = $priorityLabels[$priorityRaw] ?? ($priorityRaw !== '' ? $priorityRaw : '—');
 $priorityUrgent = in_array($priorityRaw, ['Critical', 'High'], true);
 
@@ -91,12 +113,70 @@ if ($assetDesc !== '') {
     $assetLine = $assetLine !== '' ? $assetLine . ' — ' . $assetDesc : $assetDesc;
 }
 
+// مدة المعالجة حتى الآن أو الإغلاق، مطروحاً زمن التعليق
+$durationLabel = '—';
+$createdTs = !empty($ticket->created_at) ? strtotime((string)$ticket->created_at) : false;
+if ($createdTs !== false) {
+    $endTs = time();
+    if (in_array($statusRaw, ['Resolved', 'Closed'], true)) {
+        $closedTs = !empty($ticket->closed_at)
+            ? strtotime((string)$ticket->closed_at) : false;
+        if ($closedTs === false && !empty($ticket->updated_at)) {
+            $closedTs = strtotime((string)$ticket->updated_at);
+        }
+        if ($closedTs !== false) $endTs = $closedTs;
+    }
+    $holdSeconds = max(0, (int)($ticket->on_hold_seconds ?? 0));
+    $holdSinceTs = !empty($ticket->on_hold_since)
+        ? strtotime((string)$ticket->on_hold_since) : false;
+    if ($holdSinceTs !== false) {
+        $holdSeconds += max(0, min($endTs, time()) - $holdSinceTs);
+    }
+    $formatDuration = static function (int $seconds): string {
+        if ($seconds < 60) return t('tickets_duration_under_minute');
+        if ($seconds < 3600) {
+            return t('tickets_duration_minutes', ['count' => intdiv($seconds, 60)]);
+        }
+        if ($seconds < 86400) {
+            $h = intdiv($seconds, 3600);
+            $m = intdiv($seconds % 3600, 60);
+            return $m > 0
+                ? t('tickets_duration_hours_minutes', ['hours' => $h, 'minutes' => $m])
+                : t('tickets_duration_hours', ['count' => $h]);
+        }
+        $d = intdiv($seconds, 86400);
+        $h = intdiv($seconds % 86400, 3600);
+        return $h > 0
+            ? t('tickets_duration_days_hours', ['days' => $d, 'hours' => $h])
+            : t('tickets_duration_days', ['count' => $d]);
+    };
+    $durationLabel = $formatDuration(max(0, ($endTs - $createdTs) - $holdSeconds));
+    if ($holdSeconds > 0) {
+        $durationLabel .= ' (' . t('tickets_duration_hold_note', [
+            'hold' => $formatDuration($holdSeconds)]) . ')';
+    }
+}
+
 $placesTotal = count($places);
 $placesDone  = count(array_filter($places, fn($p) => ($p->status ?? '') === 'done'));
 
-// آخر التحديثات بس، عشان الورقة ما تطول
-$latestUpdates = array_slice($updates, 0, 4);
-$olderUpdates  = max(0, count($updates) - count($latestUpdates));
+// آخر التحديثات العامة بس: الداخلية حجبها النموذج أصلاً،
+// وسطر حركة بلا نص يظهر بحدثه، والفارغ تماماً يُتخطى
+$publicUpdates = array_values(array_filter($updates, static function ($u) {
+    if (!empty($u->is_internal)) return false;
+    $comment = trim((string)($u->comment ?? ''));
+    $old = trim((string)($u->old_status ?? ''));
+    $new = trim((string)($u->new_status ?? ($u->status ?? '')));
+    $assigneeChanged = (int)($u->old_assignee_id ?? 0)
+        !== (int)($u->new_assignee_id ?? 0);
+    $priorityChanged = trim((string)($u->old_priority ?? ''))
+        !== trim((string)($u->new_priority ?? ''))
+        && trim((string)($u->new_priority ?? '')) !== '';
+    return $comment !== '' || ($new !== '' && $new !== $old)
+        || $assigneeChanged || $priorityChanged;
+}));
+$latestUpdates = array_slice($publicUpdates, 0, 4);
+$olderUpdates  = max(0, count($publicUpdates) - count($latestUpdates));
 
 $attachmentNames = [];
 foreach ($attachments as $a) {
@@ -111,9 +191,15 @@ $backUrl = function_exists('url')
     ? url('tickets/show', ['id' => $ticketId])
     : url('tickets/show', ['id' => $ticketId]);
 
-$logoUrl  = function_exists('siteLogoUrl') ? siteLogoUrl() : null;
+// الشعار المرفوع أولاً، وإلا شعار رِفد الأساسي، وإلا نص رسمي
+$logoUrl  = function_exists('brandLogoUrl') ? brandLogoUrl()
+    : (function_exists('siteLogoUrl') ? siteLogoUrl() : null);
 $siteName = function_exists('siteName') ? trim((string)siteName()) : '';
 $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
+$universityName = t('print_template_university');
+$universityAlt = t('print_template_university_alt');
+$departmentName = t('print_template_department');
+$departmentAlt = t('print_template_department_alt');
 ?>
 <!doctype html>
 <html lang="<?= h($lang) ?>" dir="<?= h($dir) ?>">
@@ -151,6 +237,9 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
   .letterhead .logo img { max-height: 58px; max-width: 150px; object-fit: contain; }
   .letterhead .site { font-size: 17pt; font-weight: 800; line-height: 1.3; }
   .letterhead .org { font-size: 11.5pt; font-weight: 600; }
+  .letterhead .org-alt { font-size: 9.5pt; color: #333; text-align: start; }
+  .letterhead .ticket-no .qr { width: 72px; height: 72px; margin: 6px auto 0; }
+  .letterhead .ticket-no .qr svg { width: 72px; height: 72px; display: block; }
   .letterhead .ticket-no { text-align: center; border: 2px solid #000; border-radius: 8px;
     padding: 6px 18px; white-space: nowrap; }
   .letterhead .ticket-no .label { font-size: 10.5pt; font-weight: 700; }
@@ -243,16 +332,19 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
   <div class="letterhead">
     <div style="display:flex; align-items:center; gap:14px;">
       <?php if ($logoUrl): ?>
-        <div class="logo"><img src="<?= h($logoUrl) ?>" alt="<?= h($siteName) ?>"></div>
+        <div class="logo"><img src="<?= h($logoUrl) ?>" alt="<?= h($siteName !== '' ? $siteName : $universityName) ?>"></div>
       <?php endif; ?>
       <div>
-        <?php if ($siteName !== ''): ?><div class="site"><?= h($siteName) ?></div><?php endif; ?>
-        <?php if ($orgName !== ''): ?><div class="org"><?= h($orgName) ?></div><?php endif; ?>
+        <div class="site"><?= h($universityName) ?></div>
+        <div class="org"><?= h($departmentName) ?></div>
+        <div class="org-alt" dir="<?= $lang === 'ar' ? 'ltr' : 'rtl' ?>"><?= h($universityAlt) ?> — <?= h($departmentAlt) ?></div>
+        <?php if ($siteName !== ''): ?><div class="org"><?= h($siteName) ?></div><?php endif; ?>
       </div>
     </div>
     <div class="ticket-no">
       <div class="label"><?= h(t('tickets_col_number')) ?></div>
       <div class="no"><?= h($ticketNo) ?></div>
+      <div class="qr" data-qr-url="<?= h($ticketUrl) ?>"></div>
     </div>
   </div>
 
@@ -274,9 +366,15 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
       </tr>
       <tr>
         <th><?= h(t('tickets_col_assignee')) ?></th>
-        <td><?= h($assignee !== '' ? $assignee : t('tickets_unassigned')) ?></td>
+        <td><?= h($assignee !== '' ? $assignee : t('tickets_unassigned')) ?><?php if ($assigneePhone !== ''): ?><br><span dir="ltr"><?= h($assigneePhone) ?></span><?php endif; ?></td>
         <th><?= h(t('tickets_related_asset')) ?></th>
         <td><?= h($assetLine !== '' ? $assetLine : '—') ?></td>
+      </tr>
+      <tr>
+        <th><?= h(t('tickets_print_duration')) ?></th>
+        <td><?= h($durationLabel) ?></td>
+        <th><?= h(t('tickets_print_closed_at')) ?></th>
+        <td><?php if (!empty($ticket->closed_at)): ?><span dir="ltr"><?= h($fmtDt($ticket->closed_at)) ?></span><?php else: ?>—<?php endif; ?></td>
       </tr>
     </table>
   </div>
@@ -286,6 +384,10 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
     <div class="subject"><?= h(trim((string)($ticket->subject ?? '')) !== '' ? renamedTicketSubject((string)$ticket->subject) : '—') ?></div>
     <h2><?= h(t('tickets_description_label')) ?></h2>
     <div class="description"><?= h(trim((string)($ticket->description ?? '')) !== '' ? (string)$ticket->description : '—') ?></div>
+    <?php if ($canSeeSolution && $solution !== ''): ?>
+      <h2><?= h(t('tickets_print_solution')) ?></h2>
+      <div class="description"><?= h($solution) ?></div>
+    <?php endif; ?>
   </div>
 
   <div class="section">
@@ -361,11 +463,31 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
           $uStatusRaw = trim((string)($u->new_status ?? ($u->status ?? '')));
           $uStatusRaw = $statusLegacyMap[mb_strtolower($uStatusRaw)] ?? $uStatusRaw;
           $uStatus = $statusLabels[$uStatusRaw] ?? $uStatusRaw;
+          if ($uStatusRaw === 'Escalated') {
+              $uStatus .= ' — ' . t('tickets_print_escalated');
+          }
           $uWho = trim((string)($u->user_name ?? ''));
           $uComment = trim((string)($u->comment ?? ''));
+          $uEvents = [];
+          $uOldStatus = trim((string)($u->old_status ?? ''));
+          if ($uStatusRaw !== '' && $uStatusRaw !== $uOldStatus) {
+              $uEvents[] = $uStatus;
+          }
+          if ((int)($u->old_assignee_id ?? 0) !== (int)($u->new_assignee_id ?? 0)
+              && trim((string)($u->new_assignee_name ?? '')) !== '') {
+              $uEvents[] = t('tickets_journey_assigned', [
+                  'name' => trim((string)$u->new_assignee_name)]);
+          }
+          $uOldPrio = trim((string)($u->old_priority ?? ''));
+          $uNewPrio = trim((string)($u->new_priority ?? ''));
+          if ($uNewPrio !== '' && $uNewPrio !== $uOldPrio) {
+              $uEvents[] = t('tickets_priority_changed_note', [
+                  'old' => $priorityLabels[$uOldPrio] ?? $uOldPrio,
+                  'new' => $priorityLabels[$uNewPrio] ?? $uNewPrio]);
+          }
         ?>
         <div class="update">
-          <span class="meta"><span dir="ltr"><?= h($fmtDt($u->created_at ?? null)) ?></span><?php if ($uWho !== ''): ?> — <?= h($uWho) ?><?php endif; ?><?php if ($uStatus !== ''): ?> — <?= h($uStatus) ?><?php endif; ?></span>
+          <span class="meta"><span dir="ltr"><?= h($fmtDt($u->created_at ?? null)) ?></span><?php if ($uWho !== ''): ?> — <?= h($uWho) ?><?php endif; ?><?php foreach ($uEvents as $uEvent): ?> — <?= h($uEvent) ?><?php endforeach; ?></span>
           <?php if ($uComment !== ''): ?><div class="comment"><?= h($uComment) ?></div><?php endif; ?>
         </div>
       <?php endforeach; ?>
@@ -393,19 +515,22 @@ $orgName  = function_exists('orgName') ? trim((string)orgName()) : '';
 
   <div class="signatures">
     <div>
-      <div class="role"><?= h(t('tickets_print_sign_receiver')) ?></div>
+      <div class="role"><?= h(t('tickets_print_prepared')) ?></div>
+      <div class="who"><?= h($preparedBy !== '' ? $preparedBy : t('tickets_print_sign_name')) ?></div>
+      <div class="line"></div>
+      <div class="who"><?= h(t('tickets_print_sign_date')) ?>: <span dir="ltr"><?= h(date('Y-m-d')) ?></span></div>
+    </div>
+    <div>
+      <div class="role"><?= h(t('tickets_print_technician_signature')) ?></div>
+      <div class="who"><?= h($assignee !== '' && $assignee !== t('tickets_assignee_generic') ? $assignee : t('tickets_print_sign_name')) ?></div>
+      <div class="line"></div>
+      <div class="who"><?= h(t('tickets_print_sign_date')) ?>:</div>
+    </div>
+    <div>
+      <div class="role"><?= h(t('tickets_print_admin_approval')) ?></div>
       <div class="who"><?= h(t('tickets_print_sign_name')) ?></div>
       <div class="line"></div>
-    </div>
-    <div>
-      <div class="role"><?= h(t('tickets_print_sign_technician')) ?></div>
-      <div class="who"><?= h($assignee !== '' ? $assignee : t('tickets_print_sign_name')) ?></div>
-      <div class="line"></div>
-    </div>
-    <div>
-      <div class="role"><?= h(t('tickets_print_sign_date')) ?></div>
-      <div class="who">&nbsp;</div>
-      <div class="line"></div>
+      <div class="who"><?= h(t('tickets_print_sign_date')) ?>:</div>
     </div>
   </div>
 

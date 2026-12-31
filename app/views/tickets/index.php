@@ -44,27 +44,18 @@ if (!function_exists('buildTicketsUrl')) {
   }
 }
 
-if (!function_exists('statusUi')) {
-  function statusUi(string $st): array {
-    $st = trim($st);
-    $legacy = [
-      'مفتوح' => 'Open', 'مفتوحة' => 'Open', 'جديدة' => 'Open',
-      'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
-      'جاري الشغل عليها' => 'In Progress', 'جاري العمل' => 'In Progress',
-      'تم الحل' => 'Resolved', 'انحل' => 'Resolved', 'محلولة' => 'Resolved',
-      'مغلق' => 'Closed', 'مغلقة' => 'Closed', 'مقفل' => 'Closed',
-      'مصعّد' => 'Escalated', 'مصعد' => 'Escalated',
-      'مصعّدة' => 'Escalated', 'مصعدة' => 'Escalated',
-      'محال' => 'Escalated', 'محالة' => 'Escalated',
-      'محال إلى قسم آخر' => 'Escalated',
-    ];
-    $st = $legacy[mb_strtolower($st)] ?? $st;
-    if ($st === 'Open')        return ['info',  t('tickets_status_open'),        'bi-circle-fill'];
-    if ($st === 'In Progress') return ['warn',  t('tickets_status_in_progress'), 'bi-arrow-repeat'];
-    if ($st === 'Resolved')    return ['ok',    t('tickets_status_resolved'),    'bi-check2-circle'];
-    if ($st === 'Closed')      return ['muted', t('tickets_status_closed'),      'bi-lock-fill'];
-    if ($st === 'Escalated')   return ['danger', t('tickets_status_escalated'),  'bi-exclamation-diamond-fill'];
-    return ['info', ($st ?: '—'), 'bi-circle-fill'];
+if (!function_exists('displayStatusUi')) {
+  // حالات العرض الست الموحدة (display_status_key من الخادم)؛
+  // شارة الإحالة منفصلة عنها ولا تستبدلها
+  function displayStatusUi(string $key): array {
+    return [
+      'open'             => ['info',   t('tickets_status_open'),             'bi-circle-fill'],
+      'in_progress'      => ['warn',   t('tickets_status_in_progress'),      'bi-arrow-repeat'],
+      'on_hold'          => ['muted',  t('tickets_status_on_hold'),          'bi-pause-circle-fill'],
+      'pending_closure'  => ['pending', t('tickets_status_pending_closure'), 'bi-patch-check'],
+      'closure_rejected' => ['danger', t('tickets_status_closure_rejected'), 'bi-x-octagon-fill'],
+      'closed'           => ['closed', t('tickets_status_closed'),           'bi-lock-fill'],
+    ][$key] ?? ['info', t('tickets_status_open'), 'bi-circle-fill'];
   }
 }
 
@@ -92,6 +83,53 @@ if (!function_exists('ticketDurationLabel')) {
     if ($diff < 3600) return t('tickets_time_minutes', ['count' => max(1, (int)floor($diff / 60))]);
     if ($diff < 86400) return t('tickets_time_hours', ['count' => max(1, (int)floor($diff / 3600))]);
     return t('tickets_time_days', ['count' => max(1, (int)floor($diff / 86400))]);
+  }
+}
+
+if (!function_exists('ticketAgeLabel')) {
+  // عمر البلاغ «منذ ...» ويتوقف عند الإغلاق (age_seconds من الخادم)
+  function ticketAgeLabel($ticket): string {
+    $seconds = $ticket->age_seconds ?? null;
+    if ($seconds === null && class_exists('Ticket')) {
+      $seconds = Ticket::ageSeconds($ticket);
+    }
+    if ($seconds === null) return '—';
+    $seconds = max(0, (int)$seconds);
+    if ($seconds < 60) $duration = t('tickets_time_under_minute');
+    elseif ($seconds < 3600) $duration = t('tickets_time_minutes', ['count' => max(1, (int)floor($seconds / 60))]);
+    elseif ($seconds < 86400) $duration = t('tickets_time_hours', ['count' => max(1, (int)floor($seconds / 3600))]);
+    else $duration = t('tickets_time_days', ['count' => max(1, (int)floor($seconds / 86400))]);
+    return t('tickets_age_since', ['time' => $duration]);
+  }
+}
+
+if (!function_exists('ticketPlaceInfo')) {
+  // [تسمية المكان (مبنى وقاعة/معمل)، رابط المكان، عدد الأماكن، المنجز منها]
+  function ticketPlaceInfo($ticket): array {
+    $rowPlaces = is_array($ticket->places ?? null) ? $ticket->places : [];
+    if ($rowPlaces !== []) {
+      $fp = $rowPlaces[0];
+      $label = (string)($fp->label ?? '');
+      $type = (string)($fp->place_type ?? '');
+      $url = url($type === 'lab' ? 'labs/show'
+        : (in_array($type, ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show'),
+        ['id' => (int)$fp->place_id]);
+      return [$label, $url, count($rowPlaces), (int)($ticket->places_done ?? 0)];
+    }
+    if (!empty($ticket->lab_id) && !empty($ticket->lab_name)) {
+      $label = trim(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name), ' -');
+      return [$label, url('labs/show', ['id' => (int)$ticket->lab_id]), 1, 0];
+    }
+    if (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)) {
+      $label = trim((string)($ticket->classroom_campus ?? ''))
+        . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '')
+        . ' - ' . trim((string)$ticket->classroom_name);
+      return [$label, url('classrooms/show', ['id' => (int)$ticket->classroom_id]), 1, 0];
+    }
+    if (!empty($ticket->asset_tag)) {
+      return [(string)$ticket->asset_tag, '', 0, 0];
+    }
+    return ['', '', 0, 0];
   }
 }
 
@@ -134,6 +172,20 @@ $followupCount = (int)($data['followup_count'] ?? 0);
 $urgentF = (string)($filters['urgent'] ?? '');
 $sourceF = (string)($filters['source'] ?? '');
 $urgentCounts = is_array($data['urgent_counts'] ?? null) ? $data['urgent_counts'] : [];
+$campusF = (string)($filters['campus'] ?? '');
+$buildingF = (string)($filters['building'] ?? '');
+$dateFromF = (string)($filters['date_from'] ?? '');
+$dateToF = (string)($filters['date_to'] ?? '');
+$repeatF = !empty($filters['repeat']);
+$overdueF = !empty($filters['overdue']);
+$statusCounts = is_array($data['status_counts'] ?? null) ? $data['status_counts'] : [];
+$totalScope = (int)($data['total_scope'] ?? ($data['pagination']['total'] ?? 0));
+$campusOptions = is_array($data['campus_options'] ?? null) ? $data['campus_options'] : [];
+$buildingOptions = is_array($data['building_options'] ?? null) ? $data['building_options'] : [];
+// الفلاتر المتقدمة تنفتح تلقائياً إن فيها أي قيمة
+$advancedOpen = $assTo !== '' && $assTo !== '0' || $placeTypeF !== '' || $labIdF > 0
+  || $roomIdF > 0 || $woIdF > 0 || $campusF !== '' || $buildingF !== ''
+  || $dateFromF !== '' || $dateToF !== '' || $repeatF || $overdueF;
 $previewUrl = url('tickets/preview');
 $performance = is_array($data['performance'] ?? null) ? $data['performance'] : null;
 $perfDays = (int)($performance['days'] ?? 30) === 7 ? 7 : 30;
@@ -150,13 +202,20 @@ $pages = max(1, (int)($pagination['pages'] ?? 1));
 $total = (int)($pagination['total'] ?? 0);
 
 // Options (القيمة بالإنجليزية للخلفية والعرض بالعربية)
-$statusOptions = [
-  'Open'        => t('tickets_status_open'),
-  'In Progress' => t('tickets_status_in_progress'),
-  'Resolved'    => t('tickets_status_resolved'),
-  'Closed'      => t('tickets_status_closed'),
-  'Escalated'   => t('tickets_status_escalated'),
-];
+$statusOptions = [];
+foreach ((is_array($data['display_statuses'] ?? null) ? $data['display_statuses'] : []) as $key => $definition) {
+  $statusOptions[(string)$key] = t((string)($definition['label_key'] ?? $key));
+}
+if ($statusOptions === []) {
+  $statusOptions = [
+    'open' => t('tickets_status_open'),
+    'in_progress' => t('tickets_status_in_progress'),
+    'on_hold' => t('tickets_status_on_hold'),
+    'pending_closure' => t('tickets_status_pending_closure'),
+    'closure_rejected' => t('tickets_status_closure_rejected'),
+    'closed' => t('tickets_status_closed'),
+  ];
+}
 
 $priorityOptions = [
   'Critical' => t('tickets_priority_critical'),
@@ -193,6 +252,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         <i class="bi bi-ticket-perforated text-primary ms-2"></i> <?= t('tickets_index_title') ?>
       </h1>
       <div class="page-sub"><?= t('tickets_index_subtitle') ?></div>
+      <div class="page-sub fw-bold"><?= h(t('tickets_total_scope', ['count' => $totalScope])) ?></div>
     </div>
 
     <div class="page-actions no-print">
@@ -207,10 +267,14 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
       </div>
       <?php
         // طباعة كل البلاغات المطابقة للفلاتر الحالية (مو صفحة الـ15)
+        // الطباعة والتصدير بنفس فلاتر القائمة الحالية كلها
         $printListParams = array_filter([
           'q' => $q, 'status' => $status, 'priority' => $priority, 'team' => $team,
           'assigned_to' => $assTo, 'place_type' => $placeTypeF,
           'lab_id' => $labIdF ?: '', 'classroom_id' => $roomIdF ?: '', 'warehouse_office_id' => $woIdF ?: '',
+          'campus' => $campusF, 'building' => $buildingF,
+          'date_from' => $dateFromF, 'date_to' => $dateToF,
+          'repeat' => $repeatF ? '1' : '', 'overdue' => $overdueF ? '1' : '',
           'followup' => $followupF ? '1' : '', 'urgent' => $urgentF, 'source' => $sourceF,
         ], fn($v) => $v !== '' && $v !== '0');
         $printListLabel = t('tickets_print_list');
@@ -220,6 +284,10 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
       <a class="btn btn-light border btn-soft" target="_blank" rel="noopener"
          href="<?= h(url('tickets/print_list', $printListParams)) ?>">
         <i class="bi bi-printer ms-1"></i> <?= h($printListLabel) ?>
+      </a>
+      <a class="btn btn-light border btn-soft"
+         href="<?= h(url('tickets/export_list', $printListParams)) ?>">
+        <i class="bi bi-file-earmark-excel ms-1"></i> <?= t('tickets_export_excel') ?>
       </a>
       <?php endif; ?>
       <?php if ($canCreateTicket): ?>
@@ -233,6 +301,26 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
   <?php require __DIR__ . '/_focus_shortcuts.php'; ?>
 
   <?php if (function_exists('flash')) { flash('ticket_msg'); flash('access_denied'); } ?>
+
+  <!-- إحصائيات الحالات الأربع بنطاق المستخدم وفلاتره (عدا فلتر الحالة) -->
+  <?php
+    $ticketStats = [
+      ['key' => 'open', 'label' => t('tickets_stat_open'), 'icon' => 'bi-circle-fill'],
+      ['key' => 'in_progress', 'label' => t('tickets_status_in_progress'), 'icon' => 'bi-arrow-repeat'],
+      ['key' => 'pending_closure', 'label' => t('tickets_stat_pending_closure'), 'icon' => 'bi-patch-check'],
+      ['key' => 'closed', 'label' => t('tickets_stat_closed'), 'icon' => 'bi-lock-fill'],
+    ];
+  ?>
+  <div class="tickets-stats no-print" role="group" aria-label="<?= h(t('tickets_col_status')) ?>">
+    <?php foreach ($ticketStats as $stat): ?>
+      <a class="tickets-stat<?= $status === $stat['key'] ? ' is-active' : '' ?>"
+         href="<?= h(buildTicketsUrl(['status' => $status === $stat['key'] ? '' : $stat['key'], 'p' => 1])) ?>"
+         aria-pressed="<?= $status === $stat['key'] ? 'true' : 'false' ?>">
+        <span class="tickets-stat-label"><i class="bi <?= h($stat['icon']) ?>"></i> <?= h($stat['label']) ?></span>
+        <strong class="tickets-stat-count" dir="ltr"><?= (int)($statusCounts[$stat['key']] ?? 0) ?></strong>
+      </a>
+    <?php endforeach; ?>
+  </div>
 
   <!-- مركز العاجلة: أعداد ضمن نطاقك، والضغط يفلتر القائمة -->
   <?php
@@ -346,7 +434,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         <i class="bi bi-funnel text-primary ms-1"></i> <?= t('tickets_search_filter') ?>
       </div>
 
-      <form method="get" class="filters" data-tickets-filter-form>
+      <form method="get" data-tickets-filter-form>
         <input type="hidden" name="page" value="tickets/index">
         <input type="hidden" name="p" value="1">
         <input type="hidden" name="perf" value="<?= $perfDays ?>">
@@ -356,91 +444,140 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
         <?php if ($urgentF !== ''): ?>
           <input type="hidden" name="urgent" value="<?= h($urgentF) ?>">
         <?php endif; ?>
-
-        <input class="form-control input-soft" id="ticketsSearchInput" name="q" value="<?= h($q) ?>"
-               placeholder="<?= t('tickets_search_placeholder') ?>">
-
-        <select class="form-select select-soft" name="status">
-          <option value=""><?= t('tickets_all_statuses') ?></option>
-          <?php foreach ($statusOptions as $val => $lbl): ?>
-            <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
-              <?= h($lbl) ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-
-        <select class="form-select select-soft" name="priority">
-          <option value=""><?= t('tickets_all_priorities') ?></option>
-          <?php foreach ($priorityOptions as $val => $lbl): ?>
-            <option value="<?= h($val) ?>" <?= $priority === $val ? 'selected' : '' ?>>
-              <?= h($lbl) ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-
-        <select class="form-select select-soft" name="team">
-          <option value=""><?= t('tickets_all_teams') ?></option>
-          <?php foreach ($teamsList as $t): ?>
-            <?php
-              $val = is_object($t) ? (string)($t->team ?? $t->name ?? '') : (string)$t;
-              if ($val === '') continue;
-            ?>
-            <option value="<?= h($val) ?>" <?= $team === $val ? 'selected' : '' ?>>
-              <?= h(teamLabel($val)) ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-
-        <?php if (!empty($usersList)): ?>
-        <select class="form-select select-soft" name="assigned_to">
-          <option value=""><?= t('tickets_all_assignees') ?></option>
-          <?php foreach ($usersList as $u): ?>
-            <?php
-              $uid  = is_object($u) ? (string)($u->id ?? '') : (string)($u['id'] ?? '');
-              $name = is_object($u) ? (string)($u->name ?? $u->full_name ?? '') : (string)($u['name'] ?? $u['full_name'] ?? '');
-              if ($uid === '') continue;
-            ?>
-            <option value="<?= h($uid) ?>" <?= $assTo === $uid ? 'selected' : '' ?>>
-              <?= h($name !== '' ? $name : ('ID ' . $uid)) ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
+        <?php if ($sourceF !== ''): ?>
+          <input type="hidden" name="source" value="<?= h($sourceF) ?>">
         <?php endif; ?>
 
-        <select class="form-select select-soft" name="place_type" aria-label="<?= t('tickets_filter_place_type') ?>">
-          <option value=""><?= t('tickets_filter_all_places') ?></option>
-          <option value="lab" <?= $placeTypeF === 'lab' ? 'selected' : '' ?>><?= t('tickets_place_lab') ?></option>
-          <option value="classroom" <?= $placeTypeF === 'classroom' ? 'selected' : '' ?>><?= t('tickets_place_classroom') ?></option>
-          <option value="warehouses_offices" <?= in_array($placeTypeF, ['warehouses_offices', 'warehouse', 'office'], true) ? 'selected' : '' ?>><?= t('tickets_place_warehouses_offices') ?></option>
-          <option value="general" <?= $placeTypeF === 'general' ? 'selected' : '' ?>><?= t('tickets_place_general') ?></option>
-        </select>
-        <select class="form-select select-soft" name="lab_id" aria-label="<?= t('tickets_filter_all_labs') ?>">
-          <option value=""><?= t('tickets_filter_all_labs') ?></option>
-          <?php foreach ($labsList as $lab): ?>
-            <option value="<?= (int)$lab->id ?>" <?= $labIdF === (int)$lab->id ? 'selected' : '' ?>><?= h(trim((string)$lab->campus) . ' - ' . trim((string)$lab->name)) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <select class="form-select select-soft" name="classroom_id" aria-label="<?= t('tickets_filter_all_classrooms') ?>">
-          <option value=""><?= t('tickets_filter_all_classrooms') ?></option>
-          <?php foreach ($roomsList as $room): ?>
-            <option value="<?= (int)$room->id ?>" <?= $roomIdF === (int)$room->id ? 'selected' : '' ?>><?= h(trim((string)$room->campus) . (trim((string)($room->building ?? '')) !== '' ? ' - ' . trim((string)$room->building) : '') . ' - ' . trim((string)$room->name)) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <?php if ($woList !== []): ?>
-        <select class="form-select select-soft" name="warehouse_office_id" aria-label="<?= t('tickets_filter_all_warehouses_offices') ?>">
-          <option value=""><?= t('tickets_filter_all_warehouses_offices') ?></option>
-          <?php foreach ($woList as $place): ?>
-            <option value="<?= (int)$place->id ?>" <?= $woIdF === (int)$place->id ? 'selected' : '' ?>><?= h(t('places_type_' . (string)($place->place_type ?? 'warehouse')) . ' — ' . trim((string)$place->campus) . (trim((string)($place->building ?? '')) !== '' ? ' - ' . trim((string)$place->building) : '') . ' - ' . trim((string)$place->name)) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <?php endif; ?>
+        <!-- فلاتر أساسية ظاهرة: بحث، حالة، قسم، أولوية -->
+        <div class="filters">
+          <input class="form-control input-soft" id="ticketsSearchInput" name="q" value="<?= h($q) ?>"
+                 placeholder="<?= t('tickets_search_placeholder') ?>">
 
-        <div class="d-flex flex-wrap gap-2" style="grid-column: 1 / -1; justify-content: flex-start;">
+          <select class="form-select select-soft" name="status" aria-label="<?= t('tickets_col_status') ?>">
+            <option value=""><?= t('tickets_all_statuses') ?></option>
+            <?php foreach ($statusOptions as $val => $lbl): ?>
+              <option value="<?= h($val) ?>" <?= $status === $val ? 'selected' : '' ?>>
+                <?= h($lbl) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+
+          <select class="form-select select-soft" name="team" aria-label="<?= t('tickets_col_team') ?>">
+            <option value=""><?= t('tickets_all_teams') ?></option>
+            <?php foreach ($teamsList as $t): ?>
+              <?php
+                $val = is_object($t) ? (string)($t->team ?? $t->name ?? '') : (string)$t;
+                if ($val === '') continue;
+              ?>
+              <option value="<?= h($val) ?>" <?= $team === $val ? 'selected' : '' ?>>
+                <?= h(teamLabel($val)) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+
+          <select class="form-select select-soft" name="priority" aria-label="<?= t('tickets_col_priority') ?>">
+            <option value=""><?= t('tickets_all_priorities') ?></option>
+            <?php foreach ($priorityOptions as $val => $lbl): ?>
+              <option value="<?= h($val) ?>" <?= $priority === $val ? 'selected' : '' ?>>
+                <?= h($lbl) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+
+        <!-- فلاتر متقدمة مطوية، تنفتح تلقائياً إن فيها قيمة -->
+        <details class="tickets-advanced-filters"<?= $advancedOpen ? ' open' : '' ?>>
+          <summary><i class="bi bi-sliders ms-1"></i> <?= t('tickets_advanced_filters') ?></summary>
+          <div class="filters mt-2">
+            <?php if (!empty($usersList)): ?>
+            <select class="form-select select-soft" name="assigned_to" aria-label="<?= t('tickets_col_assignee') ?>">
+              <option value=""><?= t('tickets_all_assignees') ?></option>
+              <?php foreach ($usersList as $u): ?>
+                <?php
+                  $uid  = is_object($u) ? (string)($u->id ?? '') : (string)($u['id'] ?? '');
+                  $name = is_object($u) ? (string)($u->name ?? $u->full_name ?? '') : (string)($u['name'] ?? $u['full_name'] ?? '');
+                  if ($uid === '') continue;
+                ?>
+                <option value="<?= h($uid) ?>" <?= $assTo === $uid ? 'selected' : '' ?>>
+                  <?= h($name !== '' ? $name : ('ID ' . $uid)) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+            <?php endif; ?>
+
+            <select class="form-select select-soft" name="place_type" aria-label="<?= t('tickets_filter_place_type') ?>">
+              <option value=""><?= t('tickets_filter_all_places') ?></option>
+              <option value="lab" <?= $placeTypeF === 'lab' ? 'selected' : '' ?>><?= t('tickets_place_lab') ?></option>
+              <option value="classroom" <?= $placeTypeF === 'classroom' ? 'selected' : '' ?>><?= t('tickets_place_classroom') ?></option>
+              <option value="warehouse" <?= $placeTypeF === 'warehouse' ? 'selected' : '' ?>><?= t('places_type_warehouse') ?></option>
+              <option value="office" <?= $placeTypeF === 'office' ? 'selected' : '' ?>><?= t('places_type_office') ?></option>
+              <option value="warehouses_offices" <?= $placeTypeF === 'warehouses_offices' ? 'selected' : '' ?>><?= t('tickets_place_warehouses_offices') ?></option>
+              <option value="general" <?= $placeTypeF === 'general' ? 'selected' : '' ?>><?= t('tickets_place_general') ?></option>
+            </select>
+            <select class="form-select select-soft" name="lab_id" aria-label="<?= t('tickets_filter_all_labs') ?>">
+              <option value=""><?= t('tickets_filter_all_labs') ?></option>
+              <?php foreach ($labsList as $lab): ?>
+                <option value="<?= (int)$lab->id ?>" <?= $labIdF === (int)$lab->id ? 'selected' : '' ?>><?= h(trim((string)$lab->campus) . ' - ' . trim((string)$lab->name)) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <select class="form-select select-soft" name="classroom_id" aria-label="<?= t('tickets_filter_all_classrooms') ?>">
+              <option value=""><?= t('tickets_filter_all_classrooms') ?></option>
+              <?php foreach ($roomsList as $room): ?>
+                <option value="<?= (int)$room->id ?>" <?= $roomIdF === (int)$room->id ? 'selected' : '' ?>><?= h(trim((string)$room->campus) . (trim((string)($room->building ?? '')) !== '' ? ' - ' . trim((string)$room->building) : '') . ' - ' . trim((string)$room->name)) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <?php if ($woList !== []): ?>
+            <select class="form-select select-soft" name="warehouse_office_id" aria-label="<?= t('tickets_filter_all_warehouses_offices') ?>">
+              <option value=""><?= t('tickets_filter_all_warehouses_offices') ?></option>
+              <?php foreach ($woList as $place): ?>
+                <option value="<?= (int)$place->id ?>" <?= $woIdF === (int)$place->id ? 'selected' : '' ?>><?= h(t('places_type_' . (string)($place->place_type ?? 'warehouse')) . ' — ' . trim((string)$place->campus) . (trim((string)($place->building ?? '')) !== '' ? ' - ' . trim((string)$place->building) : '') . ' - ' . trim((string)$place->name)) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <?php endif; ?>
+
+            <select class="form-select select-soft" name="campus" aria-label="<?= t('tickets_filter_all_campuses') ?>">
+              <option value=""><?= t('tickets_filter_all_campuses') ?></option>
+              <?php foreach ($campusOptions as $campusOption): ?>
+                <option value="<?= h($campusOption) ?>" <?= $campusF === $campusOption ? 'selected' : '' ?>><?= h($campusOption) ?></option>
+              <?php endforeach; ?>
+              <?php if ($campusF !== '' && !in_array($campusF, $campusOptions, true)): ?>
+                <option value="<?= h($campusF) ?>" selected><?= h($campusF) ?></option>
+              <?php endif; ?>
+            </select>
+            <select class="form-select select-soft" name="building" aria-label="<?= t('tickets_filter_all_buildings') ?>">
+              <option value=""><?= t('tickets_filter_all_buildings') ?></option>
+              <?php foreach ($buildingOptions as $buildingOption): ?>
+                <option value="<?= h($buildingOption) ?>" <?= $buildingF === $buildingOption ? 'selected' : '' ?>><?= h($buildingOption) ?></option>
+              <?php endforeach; ?>
+              <?php if ($buildingF !== '' && !in_array($buildingF, $buildingOptions, true)): ?>
+                <option value="<?= h($buildingF) ?>" selected><?= h($buildingF) ?></option>
+              <?php endif; ?>
+            </select>
+            <label class="tickets-filter-date">
+              <span><?= t('tickets_filter_date_from') ?></span>
+              <input type="date" class="form-control input-soft" name="date_from" value="<?= h($dateFromF) ?>">
+            </label>
+            <label class="tickets-filter-date">
+              <span><?= t('tickets_filter_date_to') ?></span>
+              <input type="date" class="form-control input-soft" name="date_to" value="<?= h($dateToF) ?>">
+            </label>
+            <label class="form-check tickets-filter-check">
+              <input class="form-check-input" type="checkbox" name="repeat" value="1" <?= $repeatF ? 'checked' : '' ?>>
+              <span class="form-check-label"><?= t('tickets_filter_repeat_only') ?></span>
+            </label>
+            <label class="form-check tickets-filter-check">
+              <input class="form-check-input" type="checkbox" name="overdue" value="1" <?= $overdueF ? 'checked' : '' ?>>
+              <span class="form-check-label"><?= t('tickets_filter_overdue_only') ?></span>
+            </label>
+          </div>
+        </details>
+
+        <div class="d-flex flex-wrap gap-2 mt-3" style="justify-content: flex-start;">
           <button class="btn btn-primary btn-soft" type="submit">
             <i class="bi bi-search ms-1"></i> <?= t('tickets_apply') ?>
           </button>
-          <a class="btn btn-light border btn-soft"
-             href="<?= h(buildTicketsUrl(['q' => '', 'status' => '', 'priority' => '', 'team' => '', 'assigned_to' => '', 'place_type' => '', 'lab_id' => '', 'classroom_id' => '', 'warehouse_office_id' => '', 'followup' => '', 'urgent' => '', 'p' => 1])) ?>">
+          <?php // المسح يرجع لقائمة نظيفة تماماً، بما فيه source=qr والمتابعة والعاجلة ?>
+          <a class="btn btn-light border btn-soft" href="<?= h(url('tickets/index')) ?>">
             <i class="bi bi-x-circle ms-1"></i> <?= t('tickets_clear') ?>
           </a>
           <a class="btn <?= $followupF ? 'btn-warning' : 'btn-outline-warning' ?> btn-soft" data-tour="tickets-followup"
@@ -484,41 +621,27 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
               $requester = (string)($ticket->user_name ?? $ticket->requester_name ?? '—');
               $assigned = (string)($ticket->assigned_to_name ?? t('tickets_unassigned'));
               $dept = (string)($ticket->department ?? ($ticket->team ?? ''));
-              [$stCls, $stLbl, $stIcon] = statusUi((string)($ticket->status ?? ''));
+              [$stCls, $stLbl, $stIcon] = displayStatusUi((string)($ticket->display_status_key ?? 'open'));
               [$prCls, $prLbl, $prIcon] = priorityUi((string)($ticket->priority ?? ''));
               $showUrl = url('tickets/show', ['id' => $id]);
               $printUrl = url('tickets/print', ['id' => $id]);
-              $rowPlaces = is_array($ticket->places ?? null) ? $ticket->places : [];
-              $placeLabel = ''; $placeUrl = '';
-              if ($rowPlaces !== []) {
-                $fp = $rowPlaces[0];
-                $placeLabel = (string)($fp->label ?? '');
-                $placeUrl = url((($fp->place_type ?? '') === 'lab' ? 'labs/show' : (in_array(($fp->place_type ?? ''), ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show')), ['id' => (int)$fp->place_id]);
-                if (count($rowPlaces) > 1) {
-                  $placeLabel .= ' ' . t('tickets_places_more', ['count' => count($rowPlaces) - 1])
-                    . ' · ' . t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]);
-                }
-              } elseif (!empty($ticket->lab_id) && !empty($ticket->lab_name)) {
-                $placeLabel = trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name);
-                $placeUrl = url('labs/show', ['id' => (int)$ticket->lab_id]);
-              } elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)) {
-                $placeLabel = trim((string)($ticket->classroom_campus ?? ''))
-                  . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '')
-                  . ' - ' . trim((string)$ticket->classroom_name);
-                $placeUrl = url('classrooms/show', ['id' => (int)$ticket->classroom_id]);
-              } elseif (!empty($ticket->asset_tag)) {
-                $placeLabel = (string)$ticket->asset_tag;
-              } else {
+              [$placeLabel, $placeUrl, $placesCount, $placesDone] = ticketPlaceInfo($ticket);
+              if ($placesCount > 1) {
+                $placeLabel .= ' ' . t('tickets_places_more', ['count' => $placesCount - 1])
+                  . ' · ' . t('tickets_places_progress', ['done' => $placesDone, 'total' => $placesCount]);
+              }
+              if ($placeLabel === '') {
                 $placeLabel = teamLabel($dept);
               }
               $createdTs = strtotime((string)($ticket->created_at ?? '')) ?: 0;
               $isOpen = function_exists('ticketFollowupIsOpen')
                 ? ticketFollowupIsOpen((string)($ticket->status ?? ''))
                 : in_array(trim((string)($ticket->status ?? '')), ['Open', 'In Progress'], true);
-              $slaHours = function_exists('slaHoursForPriority')
-                ? slaHoursForPriority((string)($ticket->priority ?? ''))
-                : 72;
-              $isOverdue = $isOpen && $createdTs > 0 && (time() - $createdTs) > $slaHours * 3600;
+              // شارة متأخر بنفس تعريف الفلتر: SLA قسم×أولوية،
+              // بدون زمن التعليق، والمعلّق ما يُحسب متأخراً
+              $isOverdue = class_exists('Ticket')
+                ? Ticket::isOverdue($ticket)
+                : ($isOpen && $createdTs > 0 && (time() - $createdTs) > 72 * 3600);
               $needsFollowup = function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays);
               $assigneeId = (int)($ticket->assigned_to ?? 0);
               $waUrl = '';
@@ -548,9 +671,9 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                   <span class="badgex <?= h($prCls) ?>"><i class="bi <?= h($prIcon) ?>"></i> <?= h($prLbl) ?></span>
                   <?php if ($isOverdue): ?><span class="badgex urgent"><i class="bi bi-alarm"></i> <?= t('tickets_overdue_badge') ?></span><?php endif; ?>
                   <?php if ($needsFollowup): ?><span class="badgex followup" data-tour="tickets-badge"><i class="bi bi-hourglass-split"></i> <?= t('tickets_followup_badge') ?></span><?php endif; ?>
+                  <?php if (!empty($ticket->escalated_badge)): ?><span class="badgex danger"><i class="bi bi-exclamation-diamond-fill"></i> <?= t('tickets_escalated_badge') ?></span><?php endif; ?>
                   <?php if (!empty($ticket->manager_escalated_to)): ?><span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span><?php endif; ?>
-                  <?php if (!empty($ticket->closure_approval_manager_id)): ?><span class="badgex pending"><i class="bi bi-patch-check"></i> <?= t('tickets_closure_pending_badge') ?></span><?php endif; ?>
-                  <?php if (!empty($data['repeat_fault_map'][(int)$ticket->id])): ?><span class="badgex repeat-fault"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_badge') ?></span><?php endif; ?>
+                  <?php if (!empty($ticket->is_repeat_fault)): ?><a class="badgex repeat-fault text-decoration-none" href="<?= h($showUrl) ?>#ticket-related" title="<?= h(t('tickets_repeat_related')) ?>"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_badge') ?></a><?php endif; ?>
                 </span>
               </div>
               <a class="ticket-card-subject" href="<?= h($showUrl) ?>"><?= h($subject !== '' ? $subject : '—') ?></a>
@@ -559,11 +682,12 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                   <?php if ($placeUrl !== ''): ?><a class="text-decoration-none" href="<?= h($placeUrl) ?>"><?= h($placeLabel) ?></a>
                   <?php else: ?><?= h($placeLabel) ?><?php endif; ?>
                 </span>
+                <span><i class="bi bi-diagram-3"></i> <?= h(t('tickets_col_team')) ?>: <?= h(teamLabel($dept)) ?></span>
                 <span><i class="bi bi-person"></i> <?= h(t('tickets_col_assignee')) ?>: <?= h($assigned) ?></span>
                 <span><i class="bi bi-person-raised-hand"></i> <?= h(t('tickets_col_requester')) ?>: <?= h($requester) ?></span>
                 <span title="<?= h((string)($ticket->updated_at ?? '')) ?>"><i class="bi bi-clock-history"></i>
                   <?= h(t('tickets_last_update_relative', ['time' => t('tickets_time_ago', ['time' => ticketDurationLabel($ticket->updated_at ?? $ticket->created_at ?? '')])])) ?>
-                  · <?= h(t('tickets_age_label', ['time' => ticketDurationLabel($ticket->created_at ?? '')])) ?>
+                  · <?= h(t('tickets_col_age')) ?>: <?= h(ticketAgeLabel($ticket)) ?>
                 </span>
                 <span><i class="bi bi-chat-dots"></i> <?= (int)($ticket->updates_count ?? 0) ?> <?= h(t('tickets_col_updates')) ?>
                   · <i class="bi bi-paperclip"></i> <?= (int)($ticket->attachments_count ?? 0) ?> <?= h(t('tickets_col_attachments')) ?></span>
@@ -611,6 +735,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
               <?php endif; ?>
               <th><?= t('tickets_col_number') ?></th>
               <th><?= t('tickets_col_subject') ?></th>
+              <th><?= t('tickets_col_place') ?></th>
               <th><?= t('tickets_col_requester') ?></th>
               <th><?= t('tickets_col_requested_for') ?></th>
               <th><?= t('tickets_col_assignee') ?></th>
@@ -618,6 +743,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
               <th><?= t('tickets_col_team') ?></th>
               <th><?= t('tickets_col_status') ?></th>
               <th><?= t('tickets_col_priority') ?></th>
+              <th><?= t('tickets_col_age') ?></th>
               <th class="text-center"><i class="bi bi-chat-dots ms-1"></i><?= t('tickets_col_updates') ?></th>
               <th class="text-center"><i class="bi bi-paperclip ms-1"></i><?= t('tickets_col_attachments') ?></th>
               <th><?= t('tickets_col_last_update') ?></th>
@@ -627,7 +753,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
           <tbody>
             <?php if (empty($tickets)): ?>
               <tr>
-                <td colspan="<?= $canConvertToReport ? 14 : 13 ?>" class="text-center td-muted py-5">
+                <td colspan="<?= $canConvertToReport ? 16 : 15 ?>" class="text-center td-muted py-5">
                   <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
                   <?= t('tickets_empty') ?>
                 </td>
@@ -653,7 +779,8 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
 
                   $dt = (string)($ticket->updated_at ?? ($ticket->created_at ?? '—'));
 
-                  [$stCls, $stLbl, $stIcon] = statusUi((string)($ticket->status ?? ''));
+                  [$stCls, $stLbl, $stIcon] = displayStatusUi((string)($ticket->display_status_key ?? 'open'));
+                  [$placeLabel, $placeUrl, $placesCount, $placesDone] = ticketPlaceInfo($ticket);
                   [$prCls, $prLbl, $prIcon] = priorityUi((string)($ticket->priority ?? ''));
 
                   $showUrl = url('tickets/show', ['id' => $id]);
@@ -681,26 +808,26 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
 
                   <td style="min-width: 240px;">
                     <div class="fw-bold"><?= h($subject !== '' ? $subject : '—') ?></div>
-                    <?php $rowPlaces = is_array($ticket->places ?? null) ? $ticket->places : []; ?>
-                    <?php if ($rowPlaces !== []): ?>
-                      <?php $firstPlace = $rowPlaces[0]; ?>
-                      <div class="small mt-1">
-                        <a class="text-decoration-none" href="<?= h(url((($firstPlace->place_type ?? '') === 'lab' ? 'labs/show' : (in_array(($firstPlace->place_type ?? ''), ['warehouse', 'office'], true) ? 'places/show' : 'classrooms/show')), ['id' => (int)$firstPlace->place_id])) ?>"><i class="bi <?= ($firstPlace->place_type ?? '') === 'lab' ? 'bi-easel2' : (($firstPlace->place_type ?? '') === 'office' ? 'bi-briefcase' : (($firstPlace->place_type ?? '') === 'warehouse' ? 'bi-box-seam' : 'bi-door-open')) ?>"></i> <?= h($firstPlace->label ?? '') ?></a>
-                        <?php if (count($rowPlaces) > 1): ?>
-                          <span class="badge bg-secondary"><?= t('tickets_places_more', ['count' => count($rowPlaces) - 1]) ?></span>
-                          <span class="td-muted fw-bold"><?= t('tickets_places_progress', ['done' => (int)($ticket->places_done ?? 0), 'total' => count($rowPlaces)]) ?></span>
-                        <?php endif; ?>
-                      </div>
-                    <?php elseif (!empty($ticket->lab_id) && !empty($ticket->lab_name)): ?>
-                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(url('labs/show', ['id' => (int)$ticket->lab_id])) ?>"><i class="bi bi-easel2"></i> <?= h(trim((string)($ticket->lab_campus ?? '')) . ' - ' . trim((string)$ticket->lab_name)) ?></a></div>
-                    <?php elseif (!empty($ticket->classroom_id) && !empty($ticket->classroom_name)): ?>
-                      <div class="small mt-1"><a class="text-decoration-none" href="<?= h(url('classrooms/show', ['id' => (int)$ticket->classroom_id])) ?>"><i class="bi bi-door-open"></i> <?= h(trim((string)($ticket->classroom_campus ?? '')) . (trim((string)($ticket->classroom_building ?? '')) !== '' ? ' - ' . trim((string)$ticket->classroom_building) : '') . ' - ' . trim((string)$ticket->classroom_name)) ?></a></div>
-                    <?php endif; ?>
                     <?php if (trim($desc) !== ''): ?>
                       <div class="td-muted small mt-1"><?= h($short) ?></div>
                     <?php endif; ?>
                   </td>
 
+                  <td style="min-width: 180px;">
+                    <?php if ($placeLabel !== ''): ?>
+                      <?php if ($placeUrl !== ''): ?>
+                        <a class="text-decoration-none" href="<?= h($placeUrl) ?>"><i class="bi bi-geo-alt"></i> <?= h($placeLabel) ?></a>
+                      <?php else: ?>
+                        <span dir="auto"><?= h($placeLabel) ?></span>
+                      <?php endif; ?>
+                      <?php if ($placesCount > 1): ?>
+                        <span class="badge bg-secondary"><?= t('tickets_places_more', ['count' => $placesCount - 1]) ?></span>
+                        <span class="td-muted fw-bold"><?= t('tickets_places_progress', ['done' => $placesDone, 'total' => $placesCount]) ?></span>
+                      <?php endif; ?>
+                    <?php else: ?>
+                      <span class="td-muted">—</span>
+                    <?php endif; ?>
+                  </td>
                   <td class="td-muted text-nowrap"><?= h($requester) ?></td>
                   <td class="td-muted text-nowrap"><?= h($forName) ?></td>
                   <td class="text-nowrap"><?= h($assigned) ?></td>
@@ -711,11 +838,14 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                     <span class="badgex <?= h($stCls) ?>">
                       <i class="bi <?= h($stIcon) ?>"></i> <?= h($stLbl) ?>
                     </span>
+                    <?php if (!empty($ticket->escalated_badge)): ?>
+                      <div class="mt-1"><span class="badgex danger"><i class="bi bi-exclamation-diamond-fill"></i> <?= t('tickets_escalated_badge') ?></span></div>
+                    <?php endif; ?>
                     <?php if (!empty($ticket->manager_escalated_to)): ?>
                       <div class="mt-1"><span class="badgex danger"><i class="bi bi-arrow-up-right-circle"></i> <?= t('tickets_manager_escalated_badge') ?></span></div>
                     <?php endif; ?>
-                    <?php if (!empty($ticket->closure_approval_manager_id)): ?>
-                      <div class="mt-1"><span class="badgex pending"><i class="bi bi-patch-check"></i> <?= t('tickets_closure_pending_badge') ?></span></div>
+                    <?php if (!empty($ticket->is_repeat_fault)): ?>
+                      <div class="mt-1"><a class="badgex repeat-fault text-decoration-none" href="<?= h($showUrl) ?>#ticket-related" title="<?= h(t('tickets_repeat_related')) ?>"><i class="bi bi-arrow-repeat"></i> <?= t('repeat_fault_badge') ?></a></div>
                     <?php endif; ?>
                     <?php if (function_exists('ticketNeedsFollowup') && ticketNeedsFollowup($ticket, $followupDays)): ?>
                       <div class="mt-1">
@@ -733,6 +863,7 @@ if (!class_exists('QrReporter') && defined('APPROOT') && is_file(APPROOT . '/mod
                     </span>
                   </td>
 
+                  <td class="td-muted text-nowrap small" title="<?= h((string)($ticket->created_at ?? '')) ?>"><?= h(ticketAgeLabel($ticket)) ?></td>
                   <td class="td-muted text-center fw-semibold" dir="ltr"><?= $updatesCount ?></td>
                   <td class="td-muted text-center fw-semibold" dir="ltr"><?= $attachCount ?></td>
                   <td class="td-muted text-nowrap small" dir="ltr"><?= h($dt) ?></td>

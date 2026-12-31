@@ -6071,3 +6071,53 @@ html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-da
 .icon-picker-item input{position:absolute;opacity:0;pointer-events:none}
 .icon-picker-item:has(input:checked){border-color:var(--bs-primary,#0d6efd);background:rgba(13,110,253,.08);font-weight:700}
 .icon-picker-item:has(input:focus-visible){outline:2px solid var(--bs-primary,#0d6efd);outline-offset:1px}
+
+/* قائمة البلاغات: إحصائيات الحالات والفلاتر المتقدمة */
+.tickets-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tickets-stat{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border:1px solid var(--border,#dee2e6);border-radius:14px;background:var(--surface,#fff);color:inherit;text-decoration:none}
+.tickets-stat:hover{border-color:rgba(13,110,253,.45)}
+.tickets-stat.is-active{border-color:#0d6efd;background:rgba(13,110,253,.08)}
+.tickets-stat-label{font-weight:700;font-size:.9rem}
+.tickets-stat-count{font-size:1.35rem;line-height:1}
+.tickets-advanced-filters{margin-top:12px;border-top:1px dashed var(--border,#dee2e6);padding-top:10px}
+.tickets-advanced-filters>summary{cursor:pointer;font-weight:700;padding:6px 2px}
+.tickets-filter-date{display:flex;flex-direction:column;gap:4px;font-size:.85rem;font-weight:600}
+.tickets-filter-check{display:flex;align-items:center;gap:8px;align-self:end;padding-bottom:10px;font-weight:600}
+@media (max-width:767.98px){.tickets-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* تفاصيل البلاغ: رأس وشريط سريع وأطراف ومرفقات وشريط جانبي منهار بالجوال */
+.ticket-show-head-main{min-width:0;flex:1 1 320px}
+.ticket-quick-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.ticket-quick-item{border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface-sub);min-width:0}
+.ticket-quick-label{display:block;color:var(--muted);font-size:.82rem;font-weight:800;margin-bottom:2px}
+.ticket-quick-label .bi{margin-inline-end:4px}
+.ticket-quick-value{display:block;font-weight:900;overflow-wrap:anywhere}
+.ticket-edit-panel{margin-top:14px;border:1px solid var(--border);border-radius:14px;padding:14px;background:var(--surface-sub)}
+.ticket-edit-panel[hidden]{display:none!important}
+.ticket-closure-rejected-card{border-radius:14px}
+.ticket-actions-toggle{display:none}
+.ticket-aside{min-width:0}
+.ticket-aside .ticket-actions-card{position:static}
+@media (min-width:1101px){
+  .ticket-aside{position:sticky;top:84px;max-height:calc(100dvh - 100px);overflow-y:auto;padding-inline-end:2px}
+}
+.ticket-chat-attachment{margin-top:8px;border-top:1px dashed var(--border);padding-top:8px}
+.ticket-attachments-list{display:flex;flex-direction:column;gap:10px}
+.ticket-attachment-item{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:14px;padding:10px 12px;background:var(--surface-sub)}
+.ticket-attachment-item.is-internal{border-color:rgba(245,158,11,.5);background:rgba(245,158,11,.08)}
+.ticket-attachment-thumb{flex:0 0 56px;width:56px;height:56px;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--border);color:var(--muted);font-size:1.4rem;text-decoration:none}
+.ticket-attachment-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.ticket-attachment-main{flex:1;min-width:0}
+.ticket-attachment-name{font-weight:900;overflow-wrap:anywhere}
+@media (max-width:1100px){
+  .ticket-actions-toggle{display:block;min-height:48px}
+  .ticket-grid .ticket-aside{order:-1;display:none}
+  .ticket-grid .ticket-aside.is-open{display:block}
+  .ticket-quick-strip{grid-template-columns:1fr 1fr}
+}
+@media (max-width:575.98px){
+  .ticket-quick-strip{grid-template-columns:1fr 1fr}
+  .ticket-attachment-item{align-items:flex-start;flex-wrap:wrap}
+  .ticket-attachment-thumb{flex-basis:48px;width:48px;height:48px}
+}
+@media print{.ticket-actions-toggle,.ticket-edit-panel{display:none!important}}
