@@ -5166,6 +5166,7 @@ body.print-landscape {
   :root, [data-theme="dark"], body.theme-dark {
     --bg: #FFFFFF;
     --card: #FFFFFF;
+    --surface: #FFFFFF;
     --surface-sub: #F3F6FA;
     --text: #111827;
     --muted: #556274;

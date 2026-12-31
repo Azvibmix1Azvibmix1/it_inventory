@@ -483,7 +483,16 @@ class Ticket
                 $end = $closed;
             }
         }
-        return max(0, $end - $created);
+        // العمر الفعّال بدون زمن التعليق، مثل مدة المعالجة بصفحة
+        // البلاغ وحساب SLA، فلا يبدو المعلّق متجاوزاً بلا شارة
+        $hold = max(0, (int)($field('on_hold_seconds') ?? 0));
+        if (self::normalizeStatus($field('status') ?? '') === 'On Hold') {
+            $holdSince = strtotime((string)($field('on_hold_since') ?? ''));
+            if ($holdSince !== false && $holdSince < $end) {
+                $hold += $end - $holdSince;
+            }
+        }
+        return max(0, $end - $created - $hold);
     }
 
     /**
@@ -603,7 +612,11 @@ class Ticket
                 self::$hasAttachmentUpdateColumn = $this->columnExists(
                     'ticket_attachments', 'update_id');
             }
-            if (session_status() === PHP_SESSION_ACTIVE) {
+            // فشل إضافة عمود الداخلية لا يُخزَّن بالجلسة: المحاولة
+            // التالية تعيد الفحص بدل ساعة كاملة بلا حماية
+            if (session_status() === PHP_SESSION_ACTIVE
+                && self::$hasUpdateInternalColumn
+                && self::$hasAttachmentInternalColumn) {
                 $_SESSION['_ticket_conversation_schema_v3'] = [
                     'ts' => time(),
                     'flags' => [
@@ -2385,18 +2398,35 @@ class Ticket
                     $binds[':q_variant' . $vi] = Database::likeContains($variant);
                 }
             }
+            // الوصف وبريد المبلّغ واسم المسند له مخفية بالعرض عن
+            // غير الطاقم، فلا يطابقها البحث لهم وإلا صار البحث
+            // وسيلة تأكيد بيانات محجوبة بتجربة أجزاء منها
+            $qUid = (int)($_SESSION['user_id'] ?? 0);
+            $qStaff = !(function_exists('isLecturer') && isLecturer())
+                && ((function_exists('isSuperAdmin') && isSuperAdmin())
+                    || (function_exists('isManager') && isManager())
+                    || (function_exists('can')
+                        && (can('tickets.edit') || can('tickets.assign'))));
+            $descSql = $qStaff ? ' OR t.description LIKE :q'
+                : " OR (t.description LIKE :q AND (t.created_by = {$qUid}"
+                    . " OR COALESCE(t.requested_for_user_id, 0) = {$qUid}"
+                    . " OR COALESCE(t.assigned_to, 0) = {$qUid}))";
+            $reporterSql = $qStaff ? ' OR t.reporter_email LIKE :q'
+                : " OR (t.reporter_email LIKE :q AND t.created_by = {$qUid})";
+            $assigneeSql = $qStaff ? ' OR au.name LIKE :q'
+                : " OR (au.name LIKE :q AND COALESCE(t.assigned_to, 0) = {$qUid})";
             // الرقم المولّد TCK-000011 يُبحث به حتى لو ticket_no
             // غير مخزن، وبصيغته بلا أصفار بادئة أيضاً
             $where[] = "(t.ticket_no LIKE :q
                       OR CONCAT('TCK-', LPAD(t.id, 6, '0')) LIKE :q
                       OR CONCAT('TCK-', t.id) LIKE :q
-                      OR t.subject LIKE :q
-                      OR t.description LIKE :q
+                      OR t.subject LIKE :q"
+                      . $descSql . "
                       OR a.asset_tag LIKE :q
-                      OR u.name LIKE :q
-                      OR t.reporter_email LIKE :q
-                      OR rf.name LIKE :q
-                      OR au.name LIKE :q" . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . $this->placesSearchSql() . $variantSql . ")";
+                      OR u.name LIKE :q"
+                      . $reporterSql . "
+                      OR rf.name LIKE :q"
+                      . $assigneeSql . ((self::$hasLabColumn && self::$hasLabsTable) ? " OR lb.name LIKE :q OR lb.campus LIKE :q" : "") . ((self::$hasClassroomColumn && self::$hasClassroomsTable) ? " OR cr.name LIKE :q OR cr.campus LIKE :q OR cr.building LIKE :q" : "") . $this->placesSearchSql() . $variantSql . ")";
             $binds[':q'] = Database::likeContains((string)$filters['q']);
         }
 
@@ -4097,6 +4127,11 @@ class Ticket
             if ($comment !== '') $action = ($action === 'update') ? 'comment' : ($action . '+comment');
 
             $isInternal = !empty($data['is_internal']) ? 1 : 0;
+            // بلا عمود داخلية يظهر التعليق الداخلي للمقدم: الرفض
+            // أسلم من الحفظ مكشوفاً
+            if ($isInternal && !self::$hasUpdateInternalColumn) {
+                return false;
+            }
             $extraCols = '';
             $extraVals = '';
             if (self::$hasUpdateInternalColumn) {
@@ -4214,6 +4249,15 @@ class Ticket
     public function addAttachment(array $data): bool
     {
         try {
+            // مرفق داخلي بلا عمود داخلية ولا تعليق داخلي مرتبط
+            // يحميه يظهر للمقدم: الرفض أسلم من الحفظ مكشوفاً
+            if (!empty($data['is_internal'])
+                && !self::$hasAttachmentInternalColumn
+                && !((int)($data['update_id'] ?? 0) > 0
+                    && self::$hasAttachmentUpdateColumn
+                    && self::$hasUpdateInternalColumn)) {
+                return false;
+            }
             $extraCols = '';
             $extraVals = '';
             if (self::$hasAttachmentInternalColumn) {

@@ -375,10 +375,11 @@ class NotificationCenter
                         ? slaHoursForTicket($dept, $prio, $this->settings) : 24;
                 }
             }
-            $warnThreshold = max(1, (int)floor(min($allSla) * 0.75)); // تنبيه عند 75% من وقت SLA
+            // بالثواني: حد ساعة واحدة تحذيره عند 45 دقيقة، لا ساعة كاملة
+            $warnThresholdSeconds = max(1, (int)floor(min($allSla) * 3600 * 0.75));
 
             $selectPrio = $hasPrio ? "t.priority" : "'normal' AS priority";
-            $binds = [':warn_h' => $warnThreshold];
+            $binds = [];
             $hasTicketPlaces = false;
             try {
                 $this->db->query("SHOW TABLES LIKE 'ticket_places'");
@@ -420,8 +421,7 @@ class NotificationCenter
                                 {$scopeSql}
                               ORDER BY elapsed_seconds DESC
                               LIMIT 100");
-            $binds[':warn_s'] = $warnThreshold * 3600;
-            unset($binds[':warn_h']);
+            $binds[':warn_s'] = $warnThresholdSeconds;
             foreach ($binds as $k => $v) {
                 $this->db->bind($k, $v);
             }

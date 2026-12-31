@@ -245,6 +245,9 @@ document.getElementById('groupFormModal')?.addEventListener('show.bs.modal', fun
     specSelect.value = isEdit ? (b.dataset.gSpecId || '0') : '0';
     if (specSelect.selectedIndex < 0) specSelect.value = '0';
   }
+  // مجموعة شاشات فقط نوعها فارغ: لا يُشترط بالمتصفح عند تعديلها
+  var typeInput = document.getElementById('gf_device_type');
+  if (typeInput) typeInput.required = !(isEdit && !typeInput.value.trim());
   document.getElementById('groupFormTitle').textContent = isEdit ? '<?= t('labs_group_edit') ?>' : '<?= t('labs_group_add') ?>';
 });
 document.getElementById('gf_spec_id')?.addEventListener('change', function () {
