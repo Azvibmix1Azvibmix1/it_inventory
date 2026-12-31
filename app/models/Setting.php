@@ -57,7 +57,7 @@ class Setting
 
     public static function defaults(): array
     {
-        return [
+        $defaults = [
             'notifications_enabled' => '1',   // التشغيل العام لمركز الإشعارات
             'notify_warranty'       => '1',   // تنبيه قرب انتهاء ضمان الأجهزة
             'warranty_days'         => '30',  // التنبيه قبل كم يوم من انتهاء الضمان
@@ -102,6 +102,14 @@ class Setting
             'booking_approval_place_types' => '', // أنواع أماكن تحتاج موافقة دائماً (CSV)
             'ticket_departments'   => '[{"code":"IT","ar":"فريق المعامل","en":"Labs Team"},{"code":"network","ar":"الشبكات","en":"Network"},{"code":"security","ar":"الأمن السيبراني","en":"Cybersecurity"},{"code":"electricity","ar":"الصيانة","en":"Maintenance"}]',
         ];
+        // SLA اختياري لكل قسم×أولوية (فارغ = قيمة الأولوية العامة):
+        // sla_hours_<dept>_<priority> للأقسام الخمسة × الأولويات الأربع
+        foreach (['classrooms', 'computer_labs', 'copiers', 'science_labs', 'maintenance'] as $dept) {
+            foreach (['critical', 'high', 'medium', 'low'] as $prio) {
+                $defaults['sla_hours_' . $dept . '_' . $prio] = '';
+            }
+        }
+        return $defaults;
     }
 
     public function all(): array

@@ -521,11 +521,14 @@ class ReportsController extends Controller
             }
             if (!$isClosed) $closedAt = null;
             if ($created >= $from && $created < $to) $out['opened']++;
-            $sla = function_exists('slaHoursForPriority')
-                ? max(1, slaHoursForPriority((string)($ticket->priority ?? ''))) : 72;
+            $sla = function_exists('slaHoursForTicket')
+                ? max(1, slaHoursForTicket((string)($ticket->team ?? ''), (string)($ticket->priority ?? ''))) : 72;
+            // العمر الفعّال بدون زمن التعليق المتراكم
+            $holdSeconds = max(0, (int)($ticket->on_hold_seconds ?? 0));
             if ($closedAt !== null && $closedAt >= $from && $closedAt < $to) {
                 $out['closed']++;
-                $elapsed = max(0, ($closedAt - $created) / 3600);
+                $elapsed = max(0, ($closedAt - $created
+                    - min($holdSeconds, max(0, $closedAt - $created))) / 3600);
                 $hours[] = $elapsed;
                 if ($elapsed > $sla) $out['sla_breach']++;
             }
@@ -536,7 +539,27 @@ class ReportsController extends Controller
                 && ($closedAt === null || $closedAt >= $asOf);
             if ($openAtEnd) {
                 $out['open_at_end']++;
-                if (($asOf - $created) / 3600 > $sla) $out['delayed']++;
+                // المعلّق ما يُحسب متأخراً، وزمن تعليقه ما يُحسب عليه.
+                // حد الدقة: on_hold_seconds مجموع متراكم بلا فترات،
+                // فتعليق مكتمل بدأ وانتهى بعد نهاية فترة سابقة لا
+                // يمكن فصله عنه إن لم يكن البلاغ معلّقاً الآن. ما
+                // يمكن حسمه يُحسم: تعليق حالي بدأ بعد نهاية الفترة
+                // المعروضة لا يُطرح زمنه ولا يجعل البلاغ «معلّقاً»
+                // بنهايتها، والمتراكم قبله وحده قد يضم ما بعدها.
+                $holdSince = $this->weeklyTs($ticket->on_hold_since ?? null);
+                $holdStartedAfterPeriod = $holdSince !== null && $holdSince >= $to;
+                $isOnHold = class_exists('Ticket')
+                    && Ticket::normalizeStatus($ticket->status ?? '') === 'On Hold'
+                    && !$holdStartedAfterPeriod;
+                $holdUntil = $holdStartedAfterPeriod ? 0 : $holdSeconds;
+                if ($holdSince !== null && !$holdStartedAfterPeriod) {
+                    $holdUntil += max(0, $asOf - $holdSince);
+                }
+                // المطروح لا يتجاوز عمر البلاغ حتى نهاية الفترة
+                $holdUntil = min($holdUntil, max(0, $asOf - $created));
+                if (!$isOnHold && ($asOf - $created - $holdUntil) / 3600 > $sla) {
+                    $out['delayed']++;
+                }
             }
         }
         if ($out['closed'] > 0) {

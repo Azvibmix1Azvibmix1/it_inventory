@@ -384,6 +384,8 @@ class TicketsController extends Controller
             'open' => 'Open', 'in progress' => 'In Progress',
             'resolved' => 'Resolved', 'closed' => 'Closed',
             'escalated' => 'Escalated',
+            'on hold' => 'On Hold', 'on_hold' => 'On Hold',
+            'معلّق' => 'On Hold', 'معلق' => 'On Hold', 'معلقة' => 'On Hold',
             'مفتوح' => 'Open', 'مفتوحة' => 'Open',
             'قيد المعالجة' => 'In Progress', 'جاري الشغل عليه' => 'In Progress',
             'تم الحل' => 'Resolved', 'مغلق' => 'Closed', 'مغلقة' => 'Closed',
@@ -407,6 +409,207 @@ class TicketsController extends Controller
                 || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
                 || $this->isEscalatedManager($ticket)
                 || $this->isClosureApprovalManager($ticket));
+    }
+
+    /** تنبيه حدث بلاغ عبر الدالة المركزية (جرس + بريد مرة وحدة) */
+    private function notifyTicketEvent(
+        string $eventType, $ticket, int $recipientId,
+        string $title, string $message, string $dedupeKey,
+        array $options = []
+    ): void {
+        try {
+            if (!class_exists('NotificationCenter') && defined('APPROOT')
+                && is_file(APPROOT . '/models/NotificationCenter.php')) {
+                require_once APPROOT . '/models/NotificationCenter.php';
+            }
+            if (!class_exists('NotificationCenter')) return;
+            $ticketId = (int)($ticket->id ?? 0);
+            (new NotificationCenter())->notifyEvent(
+                $eventType, $ticketId, $recipientId, $title, $message,
+                $dedupeKey,
+                $options + [
+                    'category' => t('tickets_notify_category'),
+                    'url' => $ticketId > 0 ? url('tickets/show', ['id' => $ticketId]) : '',
+                ]
+            );
+        } catch (Throwable $e) {
+            error_log('[Tickets notify] ' . $e->getMessage());
+        }
+    }
+
+    /** اسم أولوية رسمية بلغة الواجهة */
+    private function ticketPriorityLabel(?string $priority): string
+    {
+        $labels = [
+            'Critical' => 'tickets_priority_critical',
+            'High' => 'tickets_priority_high',
+            'Medium' => 'tickets_priority_medium',
+            'Low' => 'tickets_priority_low',
+        ];
+        $canonical = class_exists('Ticket')
+            ? Ticket::normalizePriority($priority ?? '') : null;
+        return $canonical !== null ? t($labels[$canonical]) : trim((string)$priority);
+    }
+
+    /** هل هذا المستخدم من طاقم البلاغات؟ (لتنبيهات التعليق الداخلي) */
+    private function isStaffUserId(int $userId, $ticket = null): bool
+    {
+        if ($userId <= 0) return false;
+        // المسند له نفسه طاقم على بلاغه ما لم يكن مقدمه/المطلوب له
+        if ($ticket && (int)($ticket->assigned_to ?? 0) === $userId
+            && (int)($ticket->created_by ?? 0) !== $userId
+            && (int)($ticket->requested_for_user_id ?? 0) !== $userId) {
+            return true;
+        }
+        try {
+            $user = $this->userModel->getUserById($userId);
+        } catch (Throwable $e) {
+            return false;
+        }
+        if (!$user || (int)($user->is_active ?? 1) !== 1) return false;
+        $role = mb_strtolower(trim((string)($user->role ?? '')));
+        if ($role === 'lecturer') return false;
+        if (in_array($role, ['superadmin', 'super_admin', 'manager',
+            'classrooms_manager', 'labs_manager', 'warehouses_offices_manager'], true)) {
+            return true;
+        }
+        try {
+            if (!class_exists('RolePermission') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RolePermission.php')) {
+                require_once APPROOT . '/models/RolePermission.php';
+            }
+            if (class_exists('RolePermission')) {
+                $rp = new RolePermission();
+                return $rp->userCan($userId, $role, 'tickets.edit')
+                    || $rp->userCan($userId, $role, 'tickets.assign');
+            }
+        } catch (Throwable $e) {
+        }
+        return false;
+    }
+
+    /** تنبيه إسناد جديد/إعادة إسناد للفني المسند له */
+    private function notifyAssignment($ticket, ?int $oldAssignee, ?int $newAssignee, int $me, string $dedupeSuffix): void
+    {
+        if (!$ticket || $newAssignee === null || $newAssignee <= 0
+            || $newAssignee === $me || $newAssignee === $oldAssignee) {
+            return;
+        }
+        $ticketId = (int)($ticket->id ?? 0);
+        $isReassign = $oldAssignee !== null && $oldAssignee > 0;
+        $this->notifyTicketEvent(
+            $isReassign ? 'ticket_reassigned' : 'ticket_assigned',
+            $ticket, $newAssignee,
+            t($isReassign ? 'tickets_notify_reassigned_title' : 'tickets_notify_assigned_title',
+                ['id' => $ticketId]),
+            t('tickets_notify_assigned_message', [
+                'subject' => renamedTicketSubject((string)($ticket->subject ?? ''))]),
+            'ticket_assign:' . $ticketId . ':' . $newAssignee . ':' . $dedupeSuffix
+        );
+    }
+
+    /**
+     * تطبيق تغيير أولوية فعلي: حفظ + سجل عام قبل/بعد + تنبيه
+     * المسند له. سطر الخط الزمني يكتبه المستدعي مع حركته إلا
+     * إن طلب $recordTimeline. يرجع true إن تغيرت فعلاً.
+     */
+    private function applyTicketPriorityChange(
+        $ticket, ?string $newPriority, int $me,
+        ?int $notifyAssigneeId, bool $recordTimeline = false
+    ): bool {
+        if (!$ticket || $newPriority === null) return false;
+        $oldPriority = class_exists('Ticket')
+            ? Ticket::normalizePriority($ticket->priority ?? '') : null;
+        if ($oldPriority === $newPriority) return false;
+        $ticketId = (int)($ticket->id ?? 0);
+        if (!method_exists($this->ticketModel, 'updatePriority')
+            || !$this->ticketModel->updatePriority($ticketId, $newPriority)) {
+            return false;
+        }
+        if ($recordTimeline && method_exists($this->ticketModel, 'addUpdate')) {
+            $this->ticketModel->addUpdate([
+                'ticket_id' => $ticketId, 'user_id' => $me,
+                'old_status' => (string)($ticket->status ?? ''),
+                'new_status' => (string)($ticket->status ?? ''),
+                'comment' => t('tickets_priority_changed_note', [
+                    'old' => $this->ticketPriorityLabel($oldPriority),
+                    'new' => $this->ticketPriorityLabel($newPriority)]),
+                'old_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
+                'new_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
+                'old_priority' => $oldPriority,
+                'new_priority' => $newPriority,
+                'is_internal' => 0,
+            ]);
+        }
+        if (!class_exists('ActionLog') && defined('APPROOT')
+            && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+            ActionLog::recordDiff(
+                ['module' => 'tickets', 'action_type' => 'update',
+                 'item_id' => $ticketId,
+                 'item_name' => 'بلاغ #' . $ticketId . ': '
+                     . renamedTicketSubject((string)($ticket->subject ?? '')),
+                 'location_id' => !empty($ticket->asset_location_id)
+                     ? (int)$ticket->asset_location_id : null,
+                 'note' => 'تغيير أولوية البلاغ'],
+                ['priority' => $this->ticketPriorityLabel($oldPriority)],
+                ['priority' => $this->ticketPriorityLabel($newPriority)],
+                ['priority' => 'أولوية البلاغ']
+            );
+        }
+        if ($notifyAssigneeId !== null && $notifyAssigneeId > 0
+            && $notifyAssigneeId !== $me) {
+            $this->notifyTicketEvent(
+                'ticket_priority_changed', $ticket, $notifyAssigneeId,
+                t('tickets_notify_priority_title', ['id' => $ticketId]),
+                t('tickets_notify_priority_message', [
+                    'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
+                    'old' => $this->ticketPriorityLabel($oldPriority),
+                    'new' => $this->ticketPriorityLabel($newPriority)]),
+                'ticket_priority:' . $ticketId . ':' . ($oldPriority ?? '')
+                    . '>' . $newPriority . ':' . time()
+            );
+        }
+        $ticket->priority = $newPriority;
+        return true;
+    }
+
+    /** مسؤولي قسم بلاغ (لتنبيه تحويل القسم)، بدون المنفذ */
+    private function departmentManagerRecipients(string $team, $ticket, int $me): array
+    {
+        $section = function_exists('departmentScopeDepartmentSection')
+            ? departmentScopeDepartmentSection($team) : null;
+        if ($section === null && $ticket) {
+            // آلات التصوير/الصيانة تخدم كل الأماكن: مسؤول قسم المكان
+            if (empty($ticket->places) && method_exists($this->ticketModel, 'getPlacesForTicket')) {
+                try { $ticket->places = $this->ticketModel->getPlacesForTicket((int)($ticket->id ?? 0)); }
+                catch (Throwable $e) { $ticket->places = []; }
+            }
+            $sections = function_exists('departmentTicketPlaceSections')
+                ? departmentTicketPlaceSections($ticket) : [];
+            $section = count($sections) === 1 ? $sections[0] : null;
+        }
+        $roles = match ($section) {
+            'classrooms' => ['classrooms_manager'],
+            'labs' => ['labs_manager'],
+            'warehouses_offices' => ['warehouses_offices_manager'],
+            default => ['manager'],
+        };
+        $out = [];
+        try {
+            foreach (($this->userModel->getUsers() ?: []) as $u) {
+                $role = mb_strtolower(trim((string)($u->role ?? '')));
+                if ((int)($u->is_active ?? 1) === 1
+                    && in_array($role, $roles, true)
+                    && (int)($u->id ?? 0) > 0 && (int)$u->id !== $me) {
+                    $out[] = (int)$u->id;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return array_values(array_unique($out));
     }
 
     /**
@@ -436,6 +639,58 @@ class TicketsController extends Controller
         $ticket->assigned_to_name = (int)($ticket->assigned_to ?? 0) > 0
             ? t('tickets_assignee_generic')
             : t('tickets_unassigned');
+    }
+
+    /**
+     * حجب أسماء منفذي الطاقم (مسؤول/مدير اعتماد/فني علّق أو رفع)
+     * عن من لا يحق له رؤية اسم المسؤول، بكل الأسطح: تحديثات
+     * المحادثة والرحلة وسجل الإجراءات والمرفقات والطباعة.
+     * اسم المبلّغ/المطلوب له/المستخدم نفسه يبقى كما هو.
+     */
+    private function maskStaffActorNames($ticket, array $updates, array $attachments, array $actionRows): void
+    {
+        if (!$ticket || $this->canSeeAssigneeName($ticket)) {
+            return;
+        }
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        $keepIds = array_filter([
+            $me,
+            (int)($ticket->created_by ?? 0),
+            (int)($ticket->requested_for_user_id ?? 0),
+        ], fn($id) => $id > 0);
+        $staffCache = [];
+        $isMaskedActor = function (int $uid) use ($ticket, $keepIds, &$staffCache): bool {
+            if ($uid <= 0 || in_array($uid, $keepIds, true)) return false;
+            if (in_array($uid, [
+                (int)($ticket->assigned_to ?? 0),
+                (int)($ticket->closure_approval_manager_id ?? 0),
+                (int)($ticket->closure_requested_by ?? 0),
+                (int)($ticket->manager_escalated_to ?? 0),
+            ], true)) {
+                return true;
+            }
+            if (!array_key_exists($uid, $staffCache)) {
+                $staffCache[$uid] = $this->isStaffUserId($uid, $ticket);
+            }
+            return $staffCache[$uid];
+        };
+        foreach ($updates as $row) {
+            if ($isMaskedActor((int)($row->user_id ?? 0))) {
+                $row->user_name = t('tickets_assignee_generic');
+                $row->user_avatar = null;
+            }
+        }
+        foreach ($attachments as $row) {
+            if ($isMaskedActor((int)($row->uploaded_by ?? 0))) {
+                $row->uploaded_by_name = t('tickets_assignee_generic');
+                $row->uploaded_by_avatar = null;
+            }
+        }
+        foreach ($actionRows as $row) {
+            if ($isMaskedActor((int)($row->user_id ?? 0))) {
+                $row->user_name = t('tickets_assignee_generic');
+            }
+        }
     }
 
     /**
@@ -563,7 +818,8 @@ class TicketsController extends Controller
         $labels = [
             'Open' => 'tickets_status_open',
             'In Progress' => 'tickets_status_in_progress',
-            'Resolved' => 'tickets_status_resolved',
+            'On Hold' => 'tickets_status_on_hold',
+            'Resolved' => 'tickets_status_closed',
             'Closed' => 'tickets_status_closed',
             'Escalated' => 'tickets_status_escalated',
         ];
@@ -740,7 +996,7 @@ class TicketsController extends Controller
      * والمدخل المكرر بين المصدرين (نفس الحركة مسجلة هنا وهناك)
      * يظهر مرة واحدة، ونص التعليق نفسه ما يتكرر هنا (المحادثة فوقه).
      */
-    private function unifiedTicketActivity($ticket, array $updates, array $attachments, array $actionRows, bool $canInternal, array $users): array
+    private function unifiedTicketActivity($ticket, array $updates, array $attachments, array $actionRows, bool $canInternal, array $users, array $closureHistory = []): array
     {
         $entries = [];
         $seq = 0;
@@ -817,18 +1073,49 @@ class TicketsController extends Controller
             return null;
         };
 
-        // قسم التصعيد من سجل الحركات يكمل تحديث التصعيد (تحديثه ما يحمل القسم)
+        // قسم التحويل من سجل الحركات يكمل تحديث الإحالة (تحديثه ما
+        // يحمل القسم). التحويل الثاني والبلاغ محال أصلاً تحديثه
+        // Escalated→Escalated، فيُطابَق بأقرب تحديث إحالة غير
+        // مستخدم بعد بنفس المنفذ والوقت، لا أول إحالة قديمة.
         $escalateDeptByUpdateId = [];
+        $claimedEscalateUpdates = [];
+        $claimedEscalateActions = [];
         foreach ($actionRows as $action) {
             $note = trim((string)($action->note ?? ''));
-            if (preg_match('/^(?:تصعيد|إحالة) البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
-                $matched = $findUpdate($action, static fn($u) =>
-                    mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
-                if ($matched !== null) {
-                    $escalateDeptByUpdateId[(int)($matched->id ?? 0)] = trim($m[1]);
+            if (!preg_match('/^(?:تصعيد|إحالة) البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
+                continue;
+            }
+            $actionTs = !empty($action->created_at)
+                ? strtotime((string)$action->created_at) : false;
+            $best = null;
+            $bestDiff = null;
+            foreach ($updatesAsc as $u) {
+                $uid = (int)($u->id ?? 0);
+                if (isset($claimedEscalateUpdates[$uid])) continue;
+                if (mb_strtolower(trim((string)($u->new_status ?? ''))) !== 'escalated') continue;
+                if ((int)($action->user_id ?? 0) > 0
+                    && (int)($u->user_id ?? 0) !== (int)$action->user_id) continue;
+                $diff = $actionTs === false ? 0 : abs($updateTs($u) - $actionTs);
+                if ($actionTs !== false && $diff > 180) continue;
+                if ($bestDiff === null || $diff < $bestDiff) {
+                    $best = $u;
+                    $bestDiff = $diff;
                 }
             }
+            if ($best !== null) {
+                $claimedEscalateUpdates[(int)($best->id ?? 0)] = true;
+                $claimedEscalateActions[(int)($action->id ?? 0)] = true;
+                $escalateDeptByUpdateId[(int)($best->id ?? 0)] = trim($m[1]);
+            }
         }
+        // أنماط ملاحظات دورة الإغلاق/الأولوية/التفاصيل بكلتا اللغتين
+        $closureNoteKind = static function (string $comment): string {
+            if (preg_match('/^(?:طُلب اعتماد إغلاق البلاغ|Closure approval for this ticket was requested)/u', $comment)) return 'requested';
+            if (preg_match('/^(?:اعتمد المدير إغلاق البلاغ|The manager approved ticket closure)/u', $comment)) return 'approved';
+            if (preg_match('/^(?:رفض المدير إغلاق البلاغ|The manager rejected ticket closure)/u', $comment)) return 'rejected';
+            return '';
+        };
+        $hasClosureHistory = $canInternal && $closureHistory !== [];
 
         $add('bi-plus-circle-fill', t('tickets_activity_created', [
             'actor' => $actorName($ticket->user_name ?? ''),
@@ -876,7 +1163,28 @@ class TicketsController extends Controller
                 ?? trim((string)($u->old_status ?? ''));
             $newStatus = $this->normalizeTicketStatus($u->new_status ?? ($u->status ?? ''))
                 ?? trim((string)($u->new_status ?? ($u->status ?? '')));
-            $isEscalation = $newStatus === 'Escalated' && $oldStatus !== 'Escalated';
+            $closureKind = $closureNoteKind($comment);
+            $isPriorityNote = preg_match(
+                '/^(?:تغيّرت الأولوية من|Priority changed from)/u', $comment) === 1;
+            $isDetailsNote = preg_match(
+                '/^(?:عُدّل عنوان البلاغ|The ticket subject or description was edited)/u',
+                $comment) === 1;
+            // أولوية قبل/بعد حدث مسمى حتى لو صاحبها تغيير حالة/مسؤول
+            $oldPrio = class_exists('Ticket')
+                ? Ticket::normalizePriority($u->old_priority ?? '') : null;
+            $newPrio = class_exists('Ticket')
+                ? Ticket::normalizePriority($u->new_priority ?? '') : null;
+            if ($newPrio !== null && $newPrio !== $oldPrio) {
+                $add('bi-flag-fill', t('tickets_activity_priority_changed', [
+                    'actor' => $actor,
+                    'old' => $this->ticketPriorityLabel($oldPrio),
+                    'new' => $this->ticketPriorityLabel($newPrio),
+                ]), $date, false);
+            }
+            $isEscalation = $newStatus === 'Escalated'
+                && ($oldStatus !== 'Escalated'
+                    || isset($escalateDeptByUpdateId[(int)($u->id ?? 0)])
+                    || preg_match('/^(?:تصعّد|أُحيل) البلاغ إلى:/u', $comment) === 1);
             if ($isEscalation) {
                 $deptCode = $escalateDeptByUpdateId[(int)($u->id ?? 0)] ?? '';
                 if ($deptCode === '' && preg_match('/^(?:تصعّد|أُحيل) البلاغ إلى:\s*(.+)$/u', $comment, $m)) {
@@ -890,7 +1198,8 @@ class TicketsController extends Controller
                     ])
                     : t('tickets_activity_escalated', ['actor' => $actor]),
                     $date, false);
-            } elseif ($newStatus !== '' && $newStatus !== $oldStatus) {
+            } elseif ($newStatus !== '' && $newStatus !== $oldStatus
+                && !($canInternal && in_array($closureKind, ['approved', 'rejected'], true))) {
                 $add('bi-activity', $oldStatus !== ''
                     ? t('tickets_activity_status_changed', [
                         'actor' => $actor,
@@ -912,6 +1221,35 @@ class TicketsController extends Controller
                     $add('bi-geo-alt', t('tickets_activity_place_pending', [
                         'actor' => $actor, 'place' => trim($m[1]),
                     ]), $date, $internal);
+                } elseif ($closureKind !== '') {
+                    // مع تاريخ دورات: أحداثه المسماة تحت تغطيها بلا تكرار.
+                    // وبدونه (بيانات قديمة) تُسمى من الملاحظة نفسها للطاقم
+                    if ($canInternal && !$hasClosureHistory) {
+                        if ($closureKind === 'requested') {
+                            $add('bi-tools', t('tickets_activity_solution_written', [
+                                'actor' => $actor]), $date, true);
+                            $add('bi-patch-question', t('tickets_activity_closure_requested_generic', [
+                                'actor' => $actor]), $date, true);
+                        } elseif ($closureKind === 'approved') {
+                            $add('bi-patch-check-fill', t('tickets_activity_closure_approved', [
+                                'actor' => $actor]), $date, true);
+                        } else {
+                            $reason = '';
+                            if (preg_match('/(?:السبب:|Reason:)\s*(.+)$/us', $comment, $rm)) {
+                                $reason = trim($rm[1]);
+                            }
+                            $add('bi-patch-exclamation-fill', $reason !== ''
+                                ? t('tickets_activity_closure_rejected', [
+                                    'actor' => $actor, 'reason' => $reason])
+                                : t('tickets_activity_closure_rejected_generic', [
+                                    'actor' => $actor]), $date, true);
+                        }
+                    }
+                } elseif ($isDetailsNote) {
+                    $add('bi-pencil-square', t('tickets_activity_details_edited', [
+                        'actor' => $actor]), $date, false);
+                } elseif ($isPriorityNote && $newPrio !== null && $newPrio !== $oldPrio) {
+                    // حدث الأولوية فوق غطاها، لا تعليق عام مكرر
                 } elseif (!preg_match('/^(?:تصعّد|أُحيل) البلاغ إلى:/u', $comment)) {
                     $add($internal ? 'bi-lock-fill' : 'bi-chat-left-text',
                         t($internal ? 'tickets_activity_internal_comment' : 'tickets_activity_comment', [
@@ -921,12 +1259,70 @@ class TicketsController extends Controller
             }
         }
 
+        // دورات الإغلاق من تاريخها: كتابة الحل، طلب الاعتماد،
+        // الاعتماد/الرفض مع السبب — للطاقم فقط (وصلت محجوبة أصلاً)
+        if ($hasClosureHistory) {
+            foreach (array_reverse($closureHistory) as $cycle) {
+                $requester = $actorName($cycle->requested_by_name ?? '');
+                $manager = trim((string)($cycle->manager_name ?? ''));
+                if (trim((string)($cycle->solution ?? '')) !== '') {
+                    $add('bi-tools', t('tickets_activity_solution_written', [
+                        'actor' => $requester]), $cycle->requested_at ?? null, true);
+                }
+                $add('bi-patch-question', $manager !== ''
+                    ? t('tickets_activity_closure_requested', [
+                        'actor' => $requester, 'manager' => $manager])
+                    : t('tickets_activity_closure_requested_generic', [
+                        'actor' => $requester]),
+                    $cycle->requested_at ?? null, true);
+                $decision = trim((string)($cycle->decision ?? ''));
+                if ($decision === 'cancelled') {
+                    // طلب أُلغي بإعادة إسناد/تحويل قبل القرار: يظهر
+                    // ملغياً لا طلباً معلقاً بلا نهاية
+                    $add('bi-x-circle', t('tickets_activity_closure_cancelled'),
+                        $cycle->decided_at ?? null, true);
+                } elseif ($decision !== '') {
+                    $decider = $actorName($cycle->decided_by_name ?? '');
+                    $reason = trim((string)($cycle->decision_reason ?? ''));
+                    if ($decision === 'approved') {
+                        $add('bi-patch-check-fill', $reason !== ''
+                            ? t('tickets_activity_closure_approved_reason', [
+                                'actor' => $decider, 'reason' => $reason])
+                            : t('tickets_activity_closure_approved', [
+                                'actor' => $decider]),
+                            $cycle->decided_at ?? null, true);
+                    } else {
+                        $add('bi-patch-exclamation-fill', $reason !== ''
+                            ? t('tickets_activity_closure_rejected', [
+                                'actor' => $decider, 'reason' => $reason])
+                            : t('tickets_activity_closure_rejected_generic', [
+                                'actor' => $decider]),
+                            $cycle->decided_at ?? null, true);
+                    }
+                }
+            }
+        } elseif ($canInternal
+            && trim((string)($ticket->closure_solution ?? '')) !== ''
+            && !empty($ticket->closure_solution_at)
+            && (int)($ticket->closure_approval_manager_id ?? 0) <= 0) {
+            // وصف حل بلا دورة تاريخ (إغلاق مدير مباشر/بيانات قديمة)
+            $add('bi-tools', t('tickets_activity_solution_written', [
+                'actor' => $nameForId((int)($ticket->closure_solution_by ?? 0)),
+            ]), $ticket->closure_solution_at, true);
+        }
+
+        $updateInternalById = [];
+        foreach ($updatesAsc as $u) {
+            $updateInternalById[(int)($u->id ?? 0)] = !empty($u->is_internal);
+        }
         foreach ($attachments as $a) {
             $name = trim((string)($a->original_name ?? basename((string)($a->file_path ?? ''))));
+            $attInternal = !empty($a->is_internal)
+                || !empty($updateInternalById[(int)($a->update_id ?? 0)]);
             $add('bi-paperclip', t('tickets_activity_attachment', [
                 'actor' => $actorName($a->uploaded_by_name ?? ''),
                 'name' => $name !== '' ? $name : '—',
-            ]), $a->created_at ?? null, !empty($a->is_internal));
+            ]), $a->created_at ?? null, $attInternal);
         }
 
         foreach ($actionRows as $action) {
@@ -947,6 +1343,34 @@ class TicketsController extends Controller
                 $add('bi-star-fill', t('tickets_activity_survey', [
                     'actor' => $actor, 'rating' => $rating,
                 ]), $date, true);
+                continue;
+            }
+
+            // حركات دورة الإغلاق بسجل الحركات: تاريخ الدورات أو
+            // ملاحظة التحديث غطّاها، فلا تتكرر ولا تصل للمحاضر
+            $isClosureAction = str_contains($note, 'طلب اعتماد إغلاق بلاغ')
+                || str_contains($note, 'اعتماد المدير المباشر إغلاق')
+                || str_contains($note, 'رفض المدير المباشر إغلاق');
+            if ($isClosureAction) {
+                if ($canInternal && !$hasClosureHistory) {
+                    $matchedClosure = $findUpdate($action, static fn($u) =>
+                        $closureNoteKind(trim((string)($u->comment ?? ''))) !== '');
+                    if ($matchedClosure === null) {
+                        if (str_contains($note, 'طلب اعتماد')) {
+                            $add('bi-patch-question',
+                                t('tickets_activity_closure_requested_generic', [
+                                    'actor' => $actor]), $date, true);
+                        } elseif (str_contains($note, 'رفض')) {
+                            $add('bi-patch-exclamation-fill',
+                                t('tickets_activity_closure_rejected_generic', [
+                                    'actor' => $actor]), $date, true);
+                        } else {
+                            $add('bi-patch-check-fill',
+                                t('tickets_activity_closure_approved', [
+                                    'actor' => $actor]), $date, true);
+                        }
+                    }
+                }
                 continue;
             }
 
@@ -979,6 +1403,41 @@ class TicketsController extends Controller
                             ]), $date, false);
                     }
                 }
+                // أولوية قبل/بعد من سجل الحركات إن غاب عموداها بالتحديث
+                $oldPrioRaw = trim((string)($before['أولوية البلاغ'] ?? $before['priority'] ?? ''));
+                $newPrioRaw = trim((string)($after['أولوية البلاغ'] ?? $after['priority'] ?? ''));
+                if ($newPrioRaw !== '' && $newPrioRaw !== $oldPrioRaw) {
+                    $oldPrio = class_exists('Ticket')
+                        ? Ticket::normalizePriority($oldPrioRaw) : null;
+                    $newPrio = class_exists('Ticket')
+                        ? Ticket::normalizePriority($newPrioRaw) : null;
+                    $matchedPrio = $findUpdate($action, static fn($u) =>
+                        class_exists('Ticket')
+                        && Ticket::normalizePriority($u->new_priority ?? '') === $newPrio
+                        && Ticket::normalizePriority($u->old_priority ?? '') === $oldPrio);
+                    if ($matchedPrio === null) {
+                        $add('bi-flag-fill', t('tickets_activity_priority_changed', [
+                            'actor' => $actor,
+                            'old' => $oldPrio !== null
+                                ? $this->ticketPriorityLabel($oldPrio) : $oldPrioRaw,
+                            'new' => $newPrio !== null
+                                ? $this->ticketPriorityLabel($newPrio) : $newPrioRaw,
+                        ]), $date, false);
+                    }
+                }
+                // تعديل عنوان/وصف من سجل الحركات إن غابت ملاحظة التحديث
+                if (array_key_exists('عنوان البلاغ', $before)
+                    || array_key_exists('طول الوصف (حرف)', $before)
+                    || str_contains($note, 'تعديل عنوان/وصف البلاغ')) {
+                    $matchedDetails = $findUpdate($action, static fn($u) =>
+                        preg_match('/^(?:عُدّل عنوان البلاغ|The ticket subject or description was edited)/u',
+                            trim((string)($u->comment ?? ''))) === 1);
+                    if ($matchedDetails === null) {
+                        $add('bi-pencil-square',
+                            t('tickets_activity_details_edited', [
+                                'actor' => $actor]), $date, false);
+                    }
+                }
                 $oldAssigneeId = (int)($before['رقم المسؤول'] ?? $before['assigned_to'] ?? 0);
                 $newAssigneeId = (int)($after['رقم المسؤول'] ?? $after['assigned_to'] ?? 0);
                 if ($oldAssigneeId !== $newAssigneeId) {
@@ -1002,9 +1461,8 @@ class TicketsController extends Controller
             }
 
             if (preg_match('/^(?:تصعيد|إحالة) البلاغ (?:لقسم|إلى قسم) \(([^)]+)\)/u', $note, $m)) {
-                $matched = $findUpdate($action, static fn($u) =>
-                    mb_strtolower(trim((string)($u->new_status ?? ''))) === 'escalated');
-                if ($matched === null) {
+                // التحويل الثاني أيضاً: إن طُوبق بتحديثه فحدثه مرّ فوق
+                if (!isset($claimedEscalateActions[(int)($action->id ?? 0)])) {
                     $deptCode = trim($m[1]);
                     $add('bi-arrow-up-right-circle', t('tickets_activity_escalated_to', [
                         'actor' => $actor,
@@ -1267,13 +1725,15 @@ class TicketsController extends Controller
     private function canToggleTicketPlace($ticket): bool
     {
         if (!$ticket) return false;
-        if (function_exists('isSuperAdmin') && isSuperAdmin()) return true;
-        if (function_exists('isManager') && isManager()) return true;
-        if (function_exists('can') && can('tickets.edit')) return true;
+        // الطاقم/المحرر (tickets.edit) والمسند له فقط: مقدم البلاغ
+        // أو المطلوب له من غير الطاقم ما يعلّم مكاناً منجزاً
+        if ($this->isTicketStaff($ticket)) return true;
         $me = (int)($_SESSION['user_id'] ?? 0);
-        return $me > 0 && ((int)($ticket->created_by ?? 0) === $me
-            || (int)($ticket->requested_for_user_id ?? 0) === $me
-            || (int)($ticket->assigned_to ?? 0) === $me);
+        return $me > 0
+            && (int)($ticket->assigned_to ?? 0) === $me
+            && (int)($ticket->created_by ?? 0) !== $me
+            && (int)($ticket->requested_for_user_id ?? 0) !== $me
+            && !(function_exists('isLecturer') && isLecturer());
     }
 
     /** تحويل قيم php.ini مثل 2M / 512K إلى بايت (0 أو -1 = بلا حد عملياً) */
@@ -1368,10 +1828,103 @@ class TicketsController extends Controller
     }
 
     /**
+     * تحقق مرفقات المحادثة/الشريط الجانبي قبل أي حفظ: صور وPDF
+     * وWord وExcel وZIP وTXT ضمن حدود التطبيق والخادم (عدد/حجم
+     * ملف/مجموع)، والنوع الفعلي يُفحص عند الحفظ في saveTicketFiles.
+     */
+    private function validateTicketFiles(): string
+    {
+        if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return '';
+        $limits = $this->ticketUploadLimits();
+        $files = $_FILES['files'];
+        $allowed = ['jpg','jpeg','png','webp','pdf','doc','docx','xls','xlsx','txt','zip'];
+        $entries = [];
+        foreach ($files['name'] as $i => $name) {
+            $err = (int)($files['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+            if ($err === UPLOAD_ERR_NO_FILE) continue;
+            $clean = basename((string)$name);
+            $entries[] = [$i, $clean !== '' ? $clean : ('#' . ((int)$i + 1)), $err];
+        }
+        if (count($entries) > $limits['max_photos']) {
+            return t('msg_ticket_files_too_many', ['count' => $limits['max_photos']]);
+        }
+        $total = 0;
+        $largestName = '';
+        $largestSize = -1;
+        foreach ($entries as [$i, $name, $err]) {
+            $size = (int)($files['size'][$i] ?? 0);
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE
+                || $size > $limits['max_file_bytes']) {
+                return t('msg_ticket_file_too_big', [
+                    'file' => $name, 'limit' => $limits['max_file_label']]);
+            }
+            if ($err !== UPLOAD_ERR_OK) {
+                return t('msg_ticket_file_upload_failed', ['file' => $name]);
+            }
+            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowed, true)) {
+                return t('msg_ticket_file_invalid', ['file' => $name]);
+            }
+            // نوع المحتوى الفعلي قبل إنشاء التعليق، فلا يبقى
+            // تحديث فارغ لو رُفضت كل الملفات عند الحفظ
+            $tmpPath = (string)($files['tmp_name'][$i] ?? '');
+            $mimeMap = [
+                'jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'],
+                'png' => ['image/png'], 'webp' => ['image/webp'],
+                'pdf' => ['application/pdf'],
+                'txt' => ['text/plain', 'inode/x-empty'],
+                'zip' => ['application/zip', 'application/x-zip-compressed'],
+                'doc' => ['application/msword', 'application/octet-stream'],
+                'xls' => ['application/vnd.ms-excel', 'application/octet-stream'],
+                'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip', 'application/octet-stream'],
+                'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream'],
+            ];
+            $mime = '';
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $info = @getimagesize($tmpPath);
+                $mime = is_array($info) ? (string)($info['mime'] ?? '') : '';
+            } elseif (function_exists('finfo_open')) {
+                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                $mime = $finfo ? (string)finfo_file($finfo, $tmpPath) : '';
+                if ($finfo) finfo_close($finfo);
+            }
+            if ($mime !== '' && !in_array($mime, $mimeMap[$ext] ?? [], true)) {
+                return t('msg_ticket_file_invalid', ['file' => $name]);
+            }
+            $total += $size;
+            if ($size > $largestSize) {
+                $largestSize = $size;
+                $largestName = $name;
+            }
+        }
+        if ($limits['max_total_photo_bytes'] > 0
+            && $total > $limits['max_total_photo_bytes']) {
+            return t('msg_ticket_files_total_too_big', [
+                'file' => $largestName, 'limit' => $limits['max_total_label']]);
+        }
+        return '';
+    }
+
+    /** هل وصلت ملفات فعلاً بطلب الرفع الحالي؟ */
+    private function hasPostedTicketFiles(): bool
+    {
+        if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) {
+            return false;
+        }
+        foreach ($_FILES['files']['name'] as $i => $name) {
+            if ((int)($_FILES['files']['error'][$i] ?? UPLOAD_ERR_NO_FILE)
+                !== UPLOAD_ERR_NO_FILE && trim((string)$name) !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * حفظ مرفقات تذكرة خارج public (storage/tickets) وتقديمها عبر tickets/attachment.
      * يرجع ['saved' => n, 'failed' => [أسماء الملفات الفاشلة]] — لا فشل صامت.
      */
-    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false, bool $isInternal = false): array
+    private function saveTicketFiles(int $ticketId, bool $imagesOnly = false, bool $isInternal = false, int $updateId = 0): array
     {
         $result = ['saved' => 0, 'failed' => []];
         if (empty($_FILES['files']) || !is_array($_FILES['files']['name'] ?? null)) return $result;
@@ -1439,6 +1992,7 @@ class TicketsController extends Controller
                 'original_name' => (string)$originalName,
                 'uploaded_by' => (int)($_SESSION['user_id'] ?? 0),
                 'is_internal' => $isInternal ? 1 : 0,
+                'update_id' => $updateId > 0 ? $updateId : null,
             ]);
             if (!$stored) {
                 @unlink($uploadDir . $newName);
@@ -1469,10 +2023,33 @@ class TicketsController extends Controller
             'urgent'      => in_array(($_GET['urgent'] ?? ''), ['critical', 'overdue', 'unassigned'], true)
                 ? (string)$_GET['urgent'] : '',
             'source'      => (($_GET['source'] ?? '') === 'qr') ? 'qr' : '',
+            'campus'      => mb_substr(trim((string)($_GET['campus'] ?? '')), 0, 190),
+            'building'    => mb_substr(trim((string)($_GET['building'] ?? '')), 0, 190),
+            'date_from'   => trim((string)($_GET['date_from'] ?? '')),
+            'date_to'     => trim((string)($_GET['date_to'] ?? '')),
+            'repeat'      => (($_GET['repeat'] ?? '') === '1') ? 1 : 0,
+            'overdue'     => (($_GET['overdue'] ?? '') === '1') ? 1 : 0,
         ];
-        // حالة عربية قديمة بالرابط تظهر مختارة بصيغتها الرسمية
+        // تاريخ غير صالح يُتجاهل بدل ما يفرّغ القائمة بخطأ صامت
+        foreach (['date_from', 'date_to'] as $dateKey) {
+            $value = $filters[$dateKey];
+            if ($value !== '' && (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) !== 1
+                || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]))) {
+                $filters[$dateKey] = '';
+            }
+        }
+        // أولوية عربية قديمة بالرابط تتحول لصيغتها الرسمية حتى
+        // تظهر مختارة بالقائمة وتطابق الصيغ المخزنة كلها
+        if ($filters['priority'] !== '' && class_exists('Ticket')) {
+            $filters['priority'] = Ticket::normalizePriority($filters['priority'])
+                ?? $filters['priority'];
+        }
+        // فلتر الحالة بحالات العرض الست: رابط قديم بحالة مخزنة/
+        // عربية يتحول لمفتاح العرض (Resolved=closed وهكذا)
         if ($filters['status'] !== '') {
-            $filters['status'] = $this->normalizeTicketStatus($filters['status']) ?? '';
+            $filters['status'] = class_exists('Ticket')
+                ? (Ticket::normalizeDisplayStatus($filters['status']) ?? '')
+                : ($this->normalizeTicketStatus($filters['status']) ?? '');
         }
         return $filters;
     }
@@ -1502,6 +2079,30 @@ class TicketsController extends Controller
             $t->reporter_phone = '';
             $canonicalStatus = $this->normalizeTicketStatus($t->status ?? '');
             if ($canonicalStatus !== null) $t->status = $canonicalStatus;
+            // حالة العرض الست وشارة الإحالة لمرحلة القائمة
+            $t->display_status_key = class_exists('Ticket')
+                ? Ticket::displayStatusKey($t) : 'open';
+            $t->escalated_badge = class_exists('Ticket')
+                ? Ticket::isEscalatedBadge($t) : false;
+            $t->age_seconds = class_exists('Ticket')
+                ? Ticket::ageSeconds($t) : null;
+            $t->is_repeat_fault = false;
+        }
+        // شارة العطل المتكرر بنفس تعريف الفلتر (RepeatFault)
+        try {
+            if (!class_exists('RepeatFault') && defined('APPROOT')
+                && is_file(APPROOT . '/models/RepeatFault.php')) {
+                require_once APPROOT . '/models/RepeatFault.php';
+            }
+            if (class_exists('RepeatFault') && $tickets !== []) {
+                $repeatMap = (new RepeatFault())->mapForTickets(
+                    array_map(fn($row) => (int)($row->id ?? 0), $tickets)
+                );
+                foreach ($tickets as $t) {
+                    $t->is_repeat_fault = !empty($repeatMap[(int)($t->id ?? 0)]);
+                }
+            }
+        } catch (Throwable $e) {
         }
         return $tickets;
     }
@@ -1567,18 +2168,32 @@ class TicketsController extends Controller
         }
 
         $repeatFaultMap = [];
-        try {
-            if (!class_exists('RepeatFault') && defined('APPROOT')
-                && is_file(APPROOT . '/models/RepeatFault.php')) {
-                require_once APPROOT . '/models/RepeatFault.php';
+        if (is_array($tickets)) {
+            foreach ($tickets as $t) {
+                if (!empty($t->is_repeat_fault)) {
+                    $repeatFaultMap[(int)$t->id] = true;
+                }
             }
-            if (class_exists('RepeatFault') && is_array($tickets)) {
-                $repeatFaultMap = (new RepeatFault())->mapForTickets(
-                    array_map(fn($row) => (int)($row->id ?? 0), $tickets)
-                );
-            }
-        } catch (Throwable $e) {}
+        }
         $places = $this->getPlacesForForm();
+        // خيارات الفرع/المبنى من الأماكن المتاحة للمستخدم نفسه
+        // (نفس نطاق منتقي الأماكن) فلا تتسرب أسماء خارج نطاقه
+        $campusOptions = [];
+        $buildingOptions = [];
+        foreach (array_merge($places['labs'], $places['classrooms'],
+                $places['warehouses_offices'] ?? []) as $place) {
+            $campus = trim((string)($place->campus ?? ''));
+            if ($campus !== '') $campusOptions[$campus] = true;
+            $building = trim((string)($place->building ?? ''));
+            if ($building === '' && class_exists('Location')) {
+                [$building] = Location::parseBuildingPrefix((string)($place->name ?? ''));
+            }
+            if ($building !== '') $buildingOptions[$building] = true;
+        }
+        $campusOptions = array_keys($campusOptions);
+        $buildingOptions = array_keys($buildingOptions);
+        sort($campusOptions);
+        sort($buildingOptions);
         $clearDraft = !empty($_SESSION['ticket_draft_clear']);
         unset($_SESSION['ticket_draft_clear']);
         $this->view('tickets/index', [
@@ -1595,6 +2210,11 @@ class TicketsController extends Controller
                 ? $this->ticketModel->performanceComparison(
                     (($_GET['perf'] ?? '') === '7') ? 7 : 30)
                 : null,
+            'status_counts' => method_exists($this->ticketModel, 'displayStatusCounts')
+                ? $this->ticketModel->displayStatusCounts($filters)
+                : [],
+            'display_statuses' => class_exists('Ticket')
+                ? Ticket::displayStatusDefinitions() : [],
             'urgent_counts' => method_exists($this->ticketModel, 'urgentCounts')
                 ? $this->ticketModel->urgentCounts($filters)
                 : ['critical' => 0, 'overdue' => 0, 'unassigned' => 0],
@@ -1602,6 +2222,12 @@ class TicketsController extends Controller
             'users'      => $usersForFilter,
             'whatsapp_staff'  => $isStaff,
             'repeat_fault_map' => $repeatFaultMap,
+            // العدد الكلي بنطاق المستخدم بلا فلاتر، وإحصائيات
+            // الحالات من status_counts بنفس العزل والفلاتر
+            'total_scope' => method_exists($this->ticketModel, 'countSearchAll')
+                ? $this->ticketModel->countSearchAll([]) : $total,
+            'campus_options' => $campusOptions,
+            'building_options' => $buildingOptions,
             'assignee_phones' => $assigneePhones,
             'pagination' => [
                 'page'    => $page,
@@ -1648,6 +2274,149 @@ class TicketsController extends Controller
             'shown'   => count($tickets),
             'cap'     => $cap,
         ]);
+    }
+
+    /** مدة عمر البلاغ نصاً (منذ ...) للتصدير، تتوقف عند الإغلاق */
+    private function ticketAgeLabel($ticket): string
+    {
+        $seconds = class_exists('Ticket') ? Ticket::ageSeconds($ticket) : null;
+        if ($seconds === null) {
+            return '—';
+        }
+        if ($seconds < 60) {
+            $duration = t('tickets_time_under_minute');
+        } elseif ($seconds < 3600) {
+            $duration = t('tickets_time_minutes', ['count' => max(1, (int)floor($seconds / 60))]);
+        } elseif ($seconds < 86400) {
+            $duration = t('tickets_time_hours', ['count' => max(1, (int)floor($seconds / 3600))]);
+        } else {
+            $duration = t('tickets_time_days', ['count' => max(1, (int)floor($seconds / 86400))]);
+        }
+        return t('tickets_age_since', ['time' => $duration]);
+    }
+
+    /**
+     * تصدير كشف البلاغات Excel: نفس فلاتر القائمة ونطاق
+     * الصلاحيات/الأقسام، بصلاحية reports.export مثل الطباعة.
+     * سقف 5000 صف معلن داخل الملف نفسه عند الاقتطاع.
+     */
+    public function exportList()
+    {
+        if (function_exists('requireCan')) {
+            requireCan('reports.export', 'tickets/index');
+        } elseif (function_exists('requirePermission')) {
+            requirePermission('reports.export', 'tickets/index');
+        }
+        $filters = $this->ticketListFilters();
+        $total = method_exists($this->ticketModel, 'countSearchAll')
+            ? $this->ticketModel->countSearchAll($filters)
+            : 0;
+        $cap = 5000;
+        $tickets = method_exists($this->ticketModel, 'searchAllPaged')
+            ? $this->ticketModel->searchAllPaged($filters, max(1, min($total, $cap)), 0)
+            : array_slice((array)$this->ticketModel->getAll(), 0, $cap);
+        if (!is_array($tickets)) {
+            $tickets = [];
+        }
+        $tickets = $this->decorateTicketListRows($tickets);
+        $shown = count($tickets);
+        $total = max($total, $shown);
+
+        $statusLabels = [];
+        if (class_exists('Ticket')) {
+            foreach (Ticket::displayStatusDefinitions() as $key => $definition) {
+                $statusLabels[$key] = t($definition['label_key']);
+            }
+        }
+        $priorityLabels = [
+            'Critical' => t('tickets_priority_critical'),
+            'High' => t('tickets_priority_high'),
+            'Medium' => t('tickets_priority_medium'),
+            'Low' => t('tickets_priority_low'),
+        ];
+        $rows = [
+            [t('tickets_index_title')],
+            [
+                t('reports_issue_date') . ' ' . date('Y-m-d H:i'),
+                t('tickets_print_list_count', ['count' => $total]),
+            ],
+        ];
+        if ($total > $shown) {
+            $rows[] = [t('tickets_export_capped', ['shown' => $shown, 'total' => $total])];
+        }
+        $rows[] = [];
+        $headerRow = count($rows) + 1;
+        $rows[] = [
+            t('tickets_col_number'), t('tickets_col_subject'), t('tickets_col_team'),
+            t('tickets_col_place'), t('tickets_col_status'), t('tickets_col_priority'),
+            t('tickets_col_requester'), t('tickets_col_assignee'),
+            t('tickets_created_at'), t('tickets_col_age'), t('tickets_col_last_update'),
+            t('repeat_fault_badge'), t('tickets_overdue_badge'),
+        ];
+        foreach ($tickets as $ticket) {
+            $placeLabels = [];
+            foreach (is_array($ticket->places ?? null) ? $ticket->places : [] as $place) {
+                $label = trim((string)($place->label ?? ''));
+                if ($label !== '') $placeLabels[] = $label;
+            }
+            if ($placeLabels === [] && !empty($ticket->asset_tag)) {
+                $placeLabels[] = (string)$ticket->asset_tag;
+            }
+            $statusLabel = $statusLabels[$ticket->display_status_key ?? 'open']
+                ?? (string)($ticket->status ?? '');
+            if (!empty($ticket->escalated_badge)) {
+                $statusLabel .= ' — ' . t('tickets_status_escalated');
+            }
+            $priority = class_exists('Ticket')
+                ? (Ticket::normalizePriority((string)($ticket->priority ?? '')) ?? '')
+                : '';
+            $rows[] = [
+                (string)($ticket->ticket_no ?? ''),
+                renamedTicketSubject((string)($ticket->subject ?? '')),
+                function_exists('ticketDepartmentLabel')
+                    ? ticketDepartmentLabel((string)($ticket->team ?? ''))
+                    : (string)($ticket->team ?? ''),
+                implode('، ', $placeLabels),
+                $statusLabel,
+                $priorityLabels[$priority] ?? (string)($ticket->priority ?? ''),
+                (string)($ticket->user_name ?? $ticket->requester_name ?? '—'),
+                (string)($ticket->assigned_to_name ?? t('tickets_unassigned')),
+                (string)($ticket->created_at ?? ''),
+                $this->ticketAgeLabel($ticket),
+                (string)($ticket->updated_at ?? ''),
+                !empty($ticket->is_repeat_fault) ? t('repeat_fault_badge') : '',
+                class_exists('Ticket') && Ticket::isOverdue($ticket)
+                    ? t('tickets_overdue_badge') : '',
+            ];
+        }
+        $sheets = [[
+            'name' => t('tickets_export_sheet'),
+            'rows' => $rows,
+            'widths' => [14, 44, 20, 36, 22, 14, 22, 22, 18, 16, 18, 14, 14],
+            'header_row' => $headerRow,
+        ]];
+        if (!class_exists('ExcelExport') && defined('APPROOT')
+            && is_file(APPROOT . '/libraries/ExcelExport.php')) {
+            require_once APPROOT . '/libraries/ExcelExport.php';
+        }
+        $rtl = !function_exists('currentLang') || currentLang() === 'ar';
+        $xlsx = class_exists('ExcelExport') ? ExcelExport::build($sheets, $rtl) : null;
+        if (class_exists('ActionLog')) {
+            try {
+                ActionLog::record([
+                    'module' => 'tickets',
+                    'action_type' => 'export',
+                    'item_id' => 0,
+                    'item_name' => t('tickets_export_sheet'),
+                    'note' => t('tickets_export_log', [
+                        'format' => $xlsx !== null ? 'XLSX' : 'CSV',
+                        'count' => $shown,
+                    ]),
+                ]);
+            } catch (Throwable $e) {
+            }
+        }
+        ExcelExport::send($xlsx, $sheets, 'tickets_' . date('Y-m-d'), $rows);
     }
 
     public function add()
@@ -1735,7 +2504,10 @@ class TicketsController extends Controller
                 'team'                  => $this->sanitizeDepartmentForSection(
                     $this->normalizeDepartment((string)($_POST['team'] ?? '')) ?? $this->firstDepartmentCode()
                 ),
-                'priority'              => trim((string)($_POST['priority'] ?? 'Medium')),
+                // أولوية الإنشاء قائمة بيضاء خادمياً: أي صيغة معروفة
+                // تُطبَّع لصيغتها الرسمية، والغريبة ترجع لافتراضي آمن
+                'priority'              => (class_exists('Ticket')
+                    ? Ticket::normalizePriority($_POST['priority'] ?? '') : null) ?? 'Medium',
                 'subject'               => renamedTicketSubject(trim((string)($_POST['subject'] ?? ''))),
                 'description'           => trim((string)($_POST['description'] ?? '')),
                 'contact_info'          => trim((string)($_POST['contact_info'] ?? '')),
@@ -1768,7 +2540,15 @@ class TicketsController extends Controller
             } elseif ($data['selected_classroom_ids'] !== []) {
                 $data['place_type'] = 'classroom';
             } elseif ($data['selected_warehouse_office_ids'] !== []) {
+                $firstWoId = (int)$data['selected_warehouse_office_ids'][0];
                 $data['place_type'] = 'warehouses_offices';
+                foreach (($places['warehouses_offices'] ?? []) as $woRow) {
+                    if ((int)$woRow->id === $firstWoId
+                        && in_array((string)($woRow->place_type ?? ''), ['warehouse', 'office'], true)) {
+                        $data['place_type'] = (string)$woRow->place_type;
+                        break;
+                    }
+                }
             }
             // قسم مخالف للمكان لا يُحفظ: مكانها معمل وقسمها قاعات (أو العكس)
             // يُصحَّح لقسم مكانها حتى تصل لمسؤول قسمها.
@@ -1844,11 +2624,21 @@ class TicketsController extends Controller
                         ActionLog::record([
                             'module'      => 'tickets',
                             'action_type' => 'create',
-                            'item_id'     => 0,
-                            'item_name'   => 'بلاغ جديد: ' . $data['subject'],
+                            'item_id'     => (int)$newTicketId,
+                            'item_name'   => 'بلاغ #' . (int)$newTicketId . ': ' . $data['subject'],
                             'note'        => 'الأولوية: ' . $data['priority'] . ' | القسم: ' . (function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel((string)$data['team']) : $data['team'])
                                 . (!empty($data['places']) ? ' | الأماكن: ' . count($data['places']) : ''),
                         ]);
+                    }
+
+                    // إسناد عند الإنشاء: تنبيه مركزي للفني
+                    if (!empty($data['assigned_to']) && (int)$newTicketId > 0) {
+                        $createdTicket = $this->ticketModel->getTicketById((int)$newTicketId);
+                        if ($createdTicket) {
+                            $this->notifyAssignment(
+                                $createdTicket, null, (int)$data['assigned_to'],
+                                $createdBy, 'create');
+                        }
                     }
 
                     if (!empty($photoResult['failed'])) {
@@ -1870,7 +2660,10 @@ class TicketsController extends Controller
             $data['labs'] = $places['labs'];
             $data['classrooms'] = $places['classrooms'];
             $data['warehouses_offices'] = $places['warehouses_offices'] ?? [];
-            $data['start_step'] = $data['photo_err'] !== '' ? 3 : (($data['subject_err'] !== '' || $data['description_err'] !== '' || $data['contact_err'] !== '') ? 3 : 2);
+            // ترتيب الخطوات: ١ القسم والمكان، ٢ القوالب والأولوية، ٣ التفاصيل
+            $data['start_step'] = $data['place_err'] !== '' ? 1
+                : (($data['photo_err'] !== '' || $data['subject_err'] !== ''
+                    || $data['description_err'] !== '' || $data['contact_err'] !== '') ? 3 : 1);
             $data['prefilled'] = true;
             // إعادة تعبئة دقيقة لاختياري «فتح لصالح/إسناد» كما أُرسلا فعلاً
             $data['requested_for_user_id'] = !empty($_POST['requested_for_user_id']) ? (int)$_POST['requested_for_user_id'] : '';
@@ -1892,6 +2685,8 @@ class TicketsController extends Controller
         [$labId, $classroomId, $woPlace, $placeErr] = $this->resolvePlace(
             $placeType, $labId, $classroomId, $places, $warehouseOfficeId);
         if (!$labId && !$classroomId && !$woPlace) $placeType = 'general';
+        // تبويب المستودعات منفصل عن المكاتب: التعبئة المسبقة تفتح تبويب نوعها
+        if ($woPlace) $placeType = (string)$woPlace['type'];
         $subject = mb_substr(trim((string)($_GET['subject'] ?? '')), 0, 190);
         $this->view('tickets/add', [
             'assets'                => $this->getAssetsForCurrentUser(),
@@ -1983,6 +2778,10 @@ class TicketsController extends Controller
             }
         }
         $relatedTickets = $this->relatedTickets($ticket);
+        $this->maskStaffActorNames($ticket, (array)$updates, (array)$attachments, []);
+        $closureHistory = $canInternal
+            && method_exists($this->ticketModel, 'getClosureHistory')
+            ? $this->ticketModel->getClosureHistory($ticketId) : [];
         $actionRows = [];
         try {
             $actionLogModel = $this->model('ActionLog');
@@ -1992,8 +2791,10 @@ class TicketsController extends Controller
         } catch (Throwable $e) {
             $actionRows = [];
         }
+        $this->maskStaffActorNames($ticket, [], [], (array)$actionRows);
         $activity = $this->unifiedTicketActivity(
-            $ticket, (array)$updates, (array)$attachments, (array)$actionRows, $canInternal, (array)$users
+            $ticket, (array)$updates, (array)$attachments, (array)$actionRows,
+            $canInternal, (array)$users, (array)$closureHistory
         );
 
         // أزرار واتساب للطاقم بس: رقم الفني ما يوصل أصلًا للمحاضر
@@ -2005,16 +2806,25 @@ class TicketsController extends Controller
         $canWhatsappReporter = $isStaff || ($me > 0 && $assigneeId === $me
             && !(function_exists('isLecturer') && isLecturer()));
 
-        // رقم جوال المسؤول لزر واتساب: للطاقم بس ومو للمسؤول نفسه
+        // رقم المسؤول لبطاقة الأطراف: للطاقم فقط (حتى لو هو نفسه)،
+        // وزر واتساب وحده يستثني النفس بالعرض. غير الطاقم لا يصله الرقم أصلاً
         $assigneePhone = '';
-        if ($isStaff && $assigneeId > 0 && $assigneeId !== $me) {
+        if ($isStaff && $assigneeId > 0) {
             try {
                 $assigneeUser = $this->userModel->getUserById($assigneeId);
-                $assigneePhone = (string)($assigneeUser->phone ?? '');
+                $assigneePhone = trim((string)($assigneeUser->phone ?? ''));
             } catch (Throwable $e) {
                 $assigneePhone = '';
             }
         }
+        // بيانات تواصل المبلّغ لبطاقة الأطراف: للطاقم فقط، ولو
+        // contact_info فارغة يظهر reporter_phone/email كما هما
+        $reporterPhoneDisplay = $isStaff
+            ? trim((string)($ticket->reporter_phone ?? '')) : '';
+        $reporterEmailDisplay = $isStaff
+            ? trim((string)($ticket->reporter_email ?? '')) : '';
+        $contactInfoDisplay = $isStaff
+            ? trim((string)($ticket->contact_info ?? '')) : '';
 
         // رقم المبلّغ لزر واتساب: للطاقم/المسؤول بس، ومو لو المبلّغ هو نفسه
         $reporterPhone = trim((string)($ticket->reporter_phone ?? ''));
@@ -2049,6 +2859,12 @@ class TicketsController extends Controller
         // تواصل المبلّغ ووصفه واسمه تنحجب عن غير الطاقم كاملة
         $this->hideReporterContactForNonStaff($ticket, $isStaff);
         $ticket->reporter_phone = '';
+        if (!$canInternal) {
+            // وصف الحل وسبب قرار الإغلاق داخليان: لا يصلان العرض أصلاً
+            $ticket->closure_solution = '';
+            $ticket->closure_decision_reason = '';
+            $ticket->closure_decision_by_name = '';
+        }
         $canonicalStatus = $this->normalizeTicketStatus($ticket->status ?? '');
         if ($canonicalStatus !== null) $ticket->status = $canonicalStatus;
         $ratingState = ['latest' => null, 'history' => [], 'can_rate' => false];
@@ -2102,6 +2918,16 @@ class TicketsController extends Controller
                 || (function_exists('can') && can('tickets.assign'))
                 || $this->isEscalatedManager($ticket)
                 || $this->isClosureApprovalManager($ticket),
+            'display_status_key' => class_exists('Ticket')
+                ? Ticket::displayStatusKey($ticket) : 'open',
+            'escalated_badge' => class_exists('Ticket')
+                ? Ticket::isEscalatedBadge($ticket) : false,
+            // سبب رفض الإغلاق وتاريخ الدورات للطاقم/المسند له بس
+            'closure_rejected_reason' => $canInternal
+                ? trim((string)($ticket->closure_decision_reason ?? '')) : '',
+            'closure_history' => $closureHistory,
+            'can_edit_details' => (function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('can') && can('tickets.edit')),
             'can_decide_closure' => $this->isClosureDecider($ticket),
             'is_closure_manager' => $this->isClosureManagerRole($ticket),
             'is_assignee' => (int)($ticket->assigned_to ?? 0) === (int)($_SESSION['user_id'] ?? 0),
@@ -2109,9 +2935,21 @@ class TicketsController extends Controller
             'attachments' => $attachments,
             'users'       => $users,
             'can_internal' => $canInternal,
+            'is_staff' => $isStaff,
+            // تحويل القسم بصلاحية tickets.assign خادمياً (escalate)،
+            // فلا يظهر نموذجه لمن سيرفضه الخادم (مدير إحالة/اعتماد)
+            'can_transfer_department' => (function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('can') && can('tickets.assign')),
+            'can_change_priority' => (function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
+                || (function_exists('isManager') && isManager()),
             'whatsapp_staff' => $isStaff,
             'assignee_phone' => $assigneePhone,
             'reporter_phone' => $reporterPhone,
+            'reporter_phone_display' => $reporterPhoneDisplay,
+            'reporter_email_display' => $reporterEmailDisplay,
+            'contact_info_display' => $contactInfoDisplay,
+            'upload_limits' => $this->ticketUploadLimits(),
             'related_tickets' => $relatedTickets,
             'activity' => $activity,
             'rating_state' => $ratingState,
@@ -2153,9 +2991,10 @@ class TicketsController extends Controller
         $statusLabels = [
             'Open' => t('tickets_status_open'),
             'In Progress' => t('tickets_status_in_progress'),
-            'Resolved' => t('tickets_status_resolved'),
+            'On Hold' => t('tickets_status_on_hold'),
+            'Resolved' => t('tickets_status_closed'),
             'Closed' => t('tickets_status_closed'),
-            'Escalated' => t('tickets_status_escalated'),
+            'Escalated' => t('tickets_status_in_progress'),
         ];
         $priorityLabels = [
             'Critical' => t('tickets_priority_critical'),
@@ -2174,6 +3013,9 @@ class TicketsController extends Controller
         $updates = [];
         $rows = method_exists($this->ticketModel, 'getUpdatesByTicketId')
             ? $this->ticketModel->getUpdatesByTicketId($ticketId, $canInternal) : [];
+        // كاتب التحديث من الطاقم ينحجب عن غير الطاقم مثل صفحة
+        // التفاصيل، لا اسم المسؤول بس (اسم المبلّغ/المطلوب له يبقى)
+        $this->maskStaffActorNames($ticket, (array)$rows, [], []);
         foreach (array_slice((array)$rows, 0, 5) as $row) {
             $comment = trim((string)($row->comment ?? ''));
             $oldStatus = $this->normalizeTicketStatus($row->old_status ?? '')
@@ -2265,6 +3107,17 @@ class TicketsController extends Controller
 
         // غير الطاقم: الوصف بدون أسطر التواصل، والاسم بدون بريد/جوال
         $requesterName = $this->hideReporterContactForNonStaff($ticket, $isStaff);
+        // حالة العرض الست (بانتظار الاعتماد/مرفوض الإغلاق...) لا
+        // الحالة المخزنة الأساسية، بنفس تسمية وألوان القائمة
+        $displayStatusKey = class_exists('Ticket')
+            ? Ticket::displayStatusKey($ticket) : 'open';
+        $displayStatusLabel = $statusLabels[$status] ?? $status;
+        if (class_exists('Ticket')) {
+            $definition = Ticket::displayStatusDefinitions()[$displayStatusKey] ?? null;
+            if ($definition !== null) {
+                $displayStatusLabel = t($definition['label_key']);
+            }
+        }
 
         echo json_encode([
             'ok' => true,
@@ -2273,14 +3126,17 @@ class TicketsController extends Controller
                 'ticket_no' => $ticketNo,
                 'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
                 'description' => (string)($ticket->description ?? ''),
-                'status_label' => $statusLabels[$status] ?? $status,
+                'status_label' => $displayStatusLabel,
                 'priority_label' => $priorityLabels[$priority] ?? $priority,
                 // نفس ألوان شارات القائمة وصفحة البلاغ (موحّدة)
+                'display_status_key' => $displayStatusKey,
+                'escalated_badge' => class_exists('Ticket')
+                    ? Ticket::isEscalatedBadge($ticket) : false,
                 'status_class' => [
-                    'Open' => 'info', 'In Progress' => 'warn',
-                    'Resolved' => 'ok', 'Closed' => 'muted',
-                    'Escalated' => 'danger',
-                ][$status] ?? 'info',
+                    'open' => 'info', 'in_progress' => 'warn',
+                    'on_hold' => 'muted', 'pending_closure' => 'pending',
+                    'closure_rejected' => 'danger', 'closed' => 'closed',
+                ][$displayStatusKey] ?? 'info',
                 'priority_class' => [
                     'Critical' => 'urgent', 'High' => 'high',
                     'Medium' => 'medium', 'Low' => 'muted',
@@ -2368,6 +3224,39 @@ class TicketsController extends Controller
         $canonicalStatus = $this->normalizeTicketStatus($ticket->status ?? '');
         if ($canonicalStatus !== null) $ticket->status = $canonicalStatus;
 
+        // وصف الحل للطاقم/من يرى الداخلي فقط؛ لغيرهم يُمسح من
+        // الكائن قبل العرض فلا يتسرب بالطباعة ولا بمصدر الصفحة
+        $canInternal = $this->canSeeInternalComments($ticket);
+        $solution = $canInternal
+            ? trim((string)($ticket->closure_solution ?? '')) : '';
+        if (!$canInternal) {
+            $ticket->closure_solution = '';
+            $ticket->closure_decision_reason = '';
+            $ticket->closure_decision_by_name = '';
+        }
+        $this->maskStaffActorNames($ticket, (array)$updates, (array)$attachments, []);
+        // رقم المسؤول بالورقة للطاقم فقط، ولا يصل غيرهم أصلاً
+        $assigneePhone = '';
+        if ($isStaff && (int)($ticket->assigned_to ?? 0) > 0) {
+            try {
+                $assigneeUser = $this->userModel->getUserById(
+                    (int)$ticket->assigned_to);
+                $assigneePhone = trim((string)($assigneeUser->phone ?? ''));
+            } catch (Throwable $e) {
+                $assigneePhone = '';
+            }
+        }
+        $preparedBy = trim((string)($_SESSION['user_name'] ?? ''));
+        if ($preparedBy === '' && (int)($_SESSION['user_id'] ?? 0) > 0) {
+            try {
+                $meUser = $this->userModel->getUserById(
+                    (int)$_SESSION['user_id']);
+                $preparedBy = trim((string)($meUser->name ?? ''));
+            } catch (Throwable $e) {
+                $preparedBy = '';
+            }
+        }
+
         $this->view('tickets/print', [
             'ticket'        => $ticket,
             'places'        => $ticket->places ?? [],
@@ -2375,6 +3264,14 @@ class TicketsController extends Controller
             'attachments'   => $attachments,
             'reporter_name' => $reporterName,
             'can_see_reporter_contact' => $isStaff,
+            'can_see_solution' => $canInternal,
+            'solution' => $solution,
+            'assignee_phone' => $assigneePhone,
+            'prepared_by' => $preparedBy,
+            'display_status_key' => class_exists('Ticket')
+                ? Ticket::displayStatusKey($ticket) : 'open',
+            'escalated_badge' => class_exists('Ticket')
+                ? Ticket::isEscalatedBadge($ticket) : false,
         ]);
     }
 
@@ -2417,6 +3314,32 @@ class TicketsController extends Controller
         }
         $oldStatusRaw = trim((string)($ticket->status ?? ''));
         $oldStatus = $this->normalizeTicketStatus($oldStatusRaw) ?? $oldStatusRaw;
+
+        // تغيير الأولوية خادمياً: حقل priority اختياري، قائمة
+        // بيضاء، وبصلاحية tickets.edit/assign أو مدير فقط
+        $oldPriority = class_exists('Ticket')
+            ? Ticket::normalizePriority($ticket->priority ?? '') : null;
+        $newPriority = $oldPriority;
+        $priorityPosted = array_key_exists('priority', $_POST)
+            && trim((string)$_POST['priority']) !== '';
+        if ($priorityPosted) {
+            $newPriority = class_exists('Ticket')
+                ? Ticket::normalizePriority($_POST['priority']) : null;
+            if ($newPriority === null) {
+                flash('ticket_msg', t('msg_ticket_priority_invalid'), 'alert alert-danger');
+                redirect(url('tickets/show', ['id' => $ticketId]));
+                exit;
+            }
+            $canChangePriority = (function_exists('isSuperAdmin') && isSuperAdmin())
+                || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
+                || (function_exists('isManager') && isManager());
+            if ($newPriority !== $oldPriority && !$canChangePriority) {
+                flash('access_denied', t('msg_ticket_no_perm_status_assign'), 'alert alert-danger');
+                redirect(url('tickets/show', ['id' => $ticketId]));
+                exit;
+            }
+        }
+        $priorityChanged = $priorityPosted && $newPriority !== $oldPriority;
 
         $canEditOrAssign = (function_exists('isSuperAdmin') && isSuperAdmin())
             || (function_exists('can') && (can('tickets.edit') || can('tickets.assign')))
@@ -2492,7 +3415,11 @@ class TicketsController extends Controller
         if ($wasOpen && $pendingClosureManagerId > 0) {
             $canDecideClosure = $this->isClosureDecider($ticket);
             if ($targetClosed && $canDecideClosure) {
-                $this->performClosureDecision($ticket, true, $comment, $status);
+                if ($this->performClosureDecision($ticket, true, $comment, $status)
+                    && $priorityChanged) {
+                    $this->applyTicketPriorityChange(
+                        $ticket, $newPriority, $me, $oldAssignee, true);
+                }
                 redirect(url('tickets/show', ['id' => $ticketId]));
                 exit;
             }
@@ -2518,9 +3445,19 @@ class TicketsController extends Controller
                     'comment' => $comment,
                     'old_assignee_id' => $oldAssignee,
                     'new_assignee_id' => $newAssignee,
+                    'old_priority' => $oldPriority,
+                    'new_priority' => $priorityChanged ? $newPriority : $oldPriority,
                     'is_internal' => ($commentInternal && $comment !== ''
                         && $this->canSeeInternalComments($ticket)) ? 1 : 0,
                 ]);
+            }
+            if ($reassigned) {
+                if ($priorityChanged) {
+                    $this->applyTicketPriorityChange(
+                        $ticket, $newPriority, $me, $newAssignee);
+                }
+                $this->notifyAssignment($ticket, $oldAssignee, $newAssignee, $me,
+                    'update:' . time());
             }
             flash('ticket_msg', t($reassigned
                 ? 'tickets_closure_reassign_first' : 'msg_ticket_update_error'),
@@ -2577,14 +3514,22 @@ class TicketsController extends Controller
                             'note' => 'طلب اعتماد إغلاق بلاغ من المدير مع وصف الحل',
                         ]);
                     }
-                    if (method_exists($this->ticketModel, 'sendClosureApprovalEmail')) {
-                        $this->ticketModel->sendClosureApprovalEmail(
-                            (int)$manager->id, $ticketId,
-                            t('tickets_closure_alert_title', ['id' => $ticketId]),
-                            t('tickets_closure_alert_message', [
-                                'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
-                                'assignee' => (string)($ticket->assigned_to_name ?? ''),
-                            ]));
+                    // بريد مركزي مسجل؛ الجرس محسوب أصلاً من طلب
+                    // الاعتماد القائم فلا يتكرر (show_in_bell=false)
+                    $this->notifyTicketEvent(
+                        'ticket_closure_requested', $ticket, (int)$manager->id,
+                        t('tickets_closure_alert_title', ['id' => $ticketId]),
+                        t('tickets_closure_alert_message', [
+                            'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
+                            'assignee' => (string)($ticket->assigned_to_name ?? ''),
+                        ]),
+                        'ticket_closure_request:' . $ticketId . ':' . (int)$manager->id
+                            . ':' . hash('sha256', $solution . '|' . $status . '|' . date('Y-m-d H:i')),
+                        ['show_in_bell' => false, 'level' => 'warning']
+                    );
+                    if ($priorityChanged) {
+                        $this->applyTicketPriorityChange(
+                            $ticket, $newPriority, $me, $effectiveAssignee, true);
                     }
                     flash('ticket_msg', t('tickets_closure_requested'));
                 } elseif ($result === 'already') {
@@ -2638,7 +3583,8 @@ class TicketsController extends Controller
             // تختفي عن المبلّغ لأن تعليقها داخلي.
             $isInternal = $commentInternal && $comment !== ''
                 && $this->canSeeInternalComments($ticket);
-            $hasEvent = $oldStatus !== $status || $oldAssignee !== $newAssignee;
+            $hasEvent = $oldStatus !== $status || $oldAssignee !== $newAssignee
+                || $priorityChanged;
             if (method_exists($this->ticketModel, 'addUpdate')) {
                 if ($isInternal && $hasEvent) {
                     $this->ticketModel->addUpdate([
@@ -2649,6 +3595,8 @@ class TicketsController extends Controller
                         'comment'         => '',
                         'old_assignee_id' => $oldAssignee,
                         'new_assignee_id' => $newAssignee,
+                        'old_priority'    => $oldPriority,
+                        'new_priority'    => $priorityChanged ? $newPriority : $oldPriority,
                         'is_internal'     => 0,
                     ]);
                     $this->ticketModel->addUpdate([
@@ -2670,6 +3618,8 @@ class TicketsController extends Controller
                         'comment'         => $comment,
                         'old_assignee_id' => $oldAssignee,
                         'new_assignee_id' => $newAssignee,
+                        'old_priority'    => $oldPriority,
+                        'new_priority'    => $priorityChanged ? $newPriority : $oldPriority,
                         // الداخلي للطاقم بس؛ غيرهم ينكتب ظاهر للمبلّغ غصباً عنه
                         'is_internal'     => $isInternal ? 1 : 0,
                     ]);
@@ -2733,6 +3683,20 @@ class TicketsController extends Controller
                         'assigned_to' => 'رقم المسؤول',
                     ]
                 );
+            }
+
+            // أولوية وإسناد: تطبيق وتنبيه مركزي للمسند له
+            if ($priorityChanged) {
+                $this->applyTicketPriorityChange(
+                    $ticket, $newPriority, $me, $newAssignee);
+            }
+            if ($assigneeChanged) {
+                $updateSuffix = method_exists($this->ticketModel, 'lastUpdateId')
+                    && $this->ticketModel->lastUpdateId() > 0
+                    ? 'update:' . $this->ticketModel->lastUpdateId()
+                    : 'update:' . time();
+                $this->notifyAssignment(
+                    $ticket, $oldAssignee, $newAssignee, $me, $updateSuffix);
             }
 
             flash('ticket_msg', t('msg_ticket_updated'));
@@ -2829,17 +3793,67 @@ class TicketsController extends Controller
                 ['status' => 'حالة البلاغ', 'closure_approval' => 'اعتماد الإغلاق']
             );
         }
-        if (method_exists($this->ticketModel, 'sendClosureApprovalEmail')) {
-            $recipients = array_values(array_unique(array_filter(
-                [$assigneeId, $requestedBy], fn($id) => $id > 0 && $id !== $me)));
-            foreach ($recipients as $recipientId) {
-                $this->ticketModel->sendClosureApprovalEmail(
-                    $recipientId, $ticketId,
-                    t($approve ? 'tickets_closure_approved' : 'tickets_closure_rejected'),
-                    renamedTicketSubject((string)($ticket->subject ?? ''))
-                        . ($approve ? '' : "\n" . t('tickets_closure_rejected_note', [
-                            'reason' => $reason,
-                        ])));
+        // تنبيهات مركزية مسجلة (جرس + بريد مرة وحدة لكل دورة):
+        // الرفض للفني/طالب الإغلاق مع السبب، والاعتماد لهما
+        // ولمقدم البلاغ/المطلوب له والمستفيد.
+        $cycleKey = 'ticket_closure_decision:' . $ticketId . ':'
+            . hash('sha256', (string)($ticket->closure_requested_at ?? '')
+                . '|' . $managerId . '|' . ($approve ? 'approved' : 'rejected'));
+        $subjectText = renamedTicketSubject((string)($ticket->subject ?? ''));
+        $notified = [];
+        $staffRecipients = array_values(array_unique(array_filter(
+            [$assigneeId, $requestedBy], fn($id) => $id > 0 && $id !== $me)));
+        foreach ($staffRecipients as $recipientId) {
+            $notified[$recipientId] = true;
+            $this->notifyTicketEvent(
+                $approve ? 'ticket_closure_approved' : 'ticket_closure_rejected',
+                $ticket, $recipientId,
+                $approve
+                    ? t('tickets_closure_approved')
+                    : t('tickets_notify_closure_rejected_title', ['id' => $ticketId]),
+                $subjectText . ($approve ? '' : "\n" . t('tickets_closure_rejected_note', [
+                    'reason' => $reason,
+                ])),
+                $cycleKey . ':' . $recipientId,
+                ['level' => $approve ? 'info' : 'warning']
+            );
+        }
+        if ($approve) {
+            $requesterRecipients = array_values(array_unique(array_filter(
+                [(int)($ticket->created_by ?? 0),
+                 (int)($ticket->requested_for_user_id ?? 0)],
+                fn($id) => $id > 0 && $id !== $me && !isset($notified[$id]))));
+            foreach ($requesterRecipients as $recipientId) {
+                $notified[$recipientId] = true;
+                $this->notifyTicketEvent(
+                    'ticket_closure_approved', $ticket, $recipientId,
+                    t('tickets_closure_approved'),
+                    t('tickets_notify_closure_approved_message', [
+                        'subject' => $subjectText]),
+                    $cycleKey . ':requester:' . $recipientId
+                );
+            }
+            // مستفيد بلا حساب (باركود): بريد مركزي بلا جرس،
+            // بلا أي رقم أو نص داخلي
+            $beneficiaryEmail = trim((string)($ticket->reporter_email ?? ''));
+            if ($beneficiaryEmail === '' && (int)($ticket->beneficiary_id ?? 0) > 0) {
+                try {
+                    $beneficiary = $this->model('Beneficiary')
+                        ->getById((int)$ticket->beneficiary_id);
+                    $beneficiaryEmail = trim((string)($beneficiary->email ?? ''));
+                } catch (Throwable $e) {
+                    $beneficiaryEmail = '';
+                }
+            }
+            if ($beneficiaryEmail !== '' && str_contains($beneficiaryEmail, '@')) {
+                $this->notifyTicketEvent(
+                    'ticket_closure_approved', $ticket, 0,
+                    t('tickets_closure_approved'),
+                    t('tickets_notify_closure_approved_message', [
+                        'subject' => $subjectText]),
+                    $cycleKey . ':beneficiary:' . hash('sha256', mb_strtolower($beneficiaryEmail)),
+                    ['recipient_email' => $beneficiaryEmail, 'show_in_bell' => false]
+                );
             }
         }
         flash('ticket_msg', t($approve
@@ -2908,9 +3922,8 @@ class TicketsController extends Controller
             exit;
         }
         $showUrl = url('tickets/show', ['id' => $ticketId]) . '#ticket-conversation';
-        $hasPhoto = !empty($_FILES['files']['name'][0])
-            && (int)($_FILES['files']['error'][0] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
-        if ($comment === '' && !$hasPhoto) {
+        $hasFiles = $this->hasPostedTicketFiles();
+        if ($comment === '' && !$hasFiles) {
             flash('ticket_msg', t('msg_ticket_comment_empty'), 'alert alert-warning');
             redirect($showUrl);
             exit;
@@ -2918,29 +3931,23 @@ class TicketsController extends Controller
         if (mb_strlen($comment) > 5000) {
             $comment = mb_substr($comment, 0, 5000);
         }
+        // الداخلية للطاقم بس بالخادم، ومرفقات التعليق تتبعها
         $isInternal = (($_POST['visibility'] ?? '') === 'internal')
             && $this->canSeeInternalComments($ticket);
-
-        $photoResult = ['saved' => 0, 'failed' => []];
-        if ($hasPhoto) {
-            $photoError = $this->validateTicketPhotos();
-            if ($photoError !== '') {
-                flash('ticket_msg', $photoError, 'alert alert-danger');
-                redirect($showUrl);
-                exit;
-            }
-            $photoResult = $this->saveTicketFiles($ticketId, true, $isInternal);
-            if ($photoResult['saved'] === 0 && $comment === '') {
-                flash('ticket_msg', t('msg_ticket_attachments_failed', [
-                    'files' => implode('، ', $photoResult['failed']),
-                ]), 'alert alert-danger');
+        if ($hasFiles) {
+            $fileError = $this->validateTicketFiles();
+            if ($fileError !== '') {
+                flash('ticket_msg', $fileError, 'alert alert-danger');
                 redirect($showUrl);
                 exit;
             }
         }
 
+        // التعليق أولاً حتى ترتبط مرفقاته به (update_id) وتظهر
+        // داخل فقاعته؛ وملفات بلا نص تُنشئ تحديثاً فارغاً حاملاً لها
         $saved = true;
-        if ($comment !== '' && method_exists($this->ticketModel, 'addUpdate')) {
+        $updateId = 0;
+        if (method_exists($this->ticketModel, 'addUpdate')) {
             $saved = $this->ticketModel->addUpdate([
                 'ticket_id'       => $ticketId,
                 'user_id'         => (int)($_SESSION['user_id'] ?? 0),
@@ -2951,6 +3958,20 @@ class TicketsController extends Controller
                 'new_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
                 'is_internal'     => $isInternal ? 1 : 0,
             ]);
+            $updateId = $saved && method_exists($this->ticketModel, 'lastUpdateId')
+                ? (int)$this->ticketModel->lastUpdateId() : 0;
+        }
+        $photoResult = ['saved' => 0, 'failed' => []];
+        if ($saved && $hasFiles) {
+            $photoResult = $this->saveTicketFiles(
+                $ticketId, false, $isInternal, $updateId);
+            if ($photoResult['saved'] === 0 && $comment === '') {
+                flash('ticket_msg', t('msg_ticket_attachments_failed', [
+                    'files' => implode('، ', $photoResult['failed']),
+                ]), 'alert alert-danger');
+                redirect($showUrl);
+                exit;
+            }
         }
 
         if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/models/ActionLog.php')) {
@@ -2966,6 +3987,42 @@ class TicketsController extends Controller
                 // نص الداخلي ما يدخل سجل الحركات أبداً
                 'note'        => $isInternal ? 'تعليق داخلي على البلاغ' : 'تحديث ظاهر للمبلّغ على البلاغ',
             ]);
+        }
+
+        // تنبيه المشاركين مركزياً: العام للمقدم/المنشئ/المسند له،
+        // والداخلي للطاقم منهم فقط (ومدير الاعتماد/الإحالة)، دون
+        // كاتب التعليق ودون نص التعليق أو أي رقم بالتنبيه نفسه
+        if ($saved && $comment !== '') {
+            $me = (int)($_SESSION['user_id'] ?? 0);
+            $participants = [
+                (int)($ticket->created_by ?? 0),
+                (int)($ticket->requested_for_user_id ?? 0),
+                (int)($ticket->assigned_to ?? 0),
+            ];
+            if ($isInternal) {
+                $participants[] = (int)($ticket->closure_approval_manager_id ?? 0);
+                $participants[] = (int)($ticket->manager_escalated_to ?? 0);
+            }
+            $participants = array_values(array_unique(array_filter(
+                $participants, fn($id) => $id > 0 && $id !== $me)));
+            $updateSuffix = method_exists($this->ticketModel, 'lastUpdateId')
+                && $this->ticketModel->lastUpdateId() > 0
+                ? (string)$this->ticketModel->lastUpdateId() : (string)time();
+            foreach ($participants as $recipientId) {
+                if ($isInternal && !$this->isStaffUserId($recipientId, $ticket)) {
+                    continue;
+                }
+                $this->notifyTicketEvent(
+                    $isInternal ? 'ticket_internal_comment' : 'ticket_comment',
+                    $ticket, $recipientId,
+                    t($isInternal
+                        ? 'tickets_notify_internal_comment_title'
+                        : 'tickets_notify_comment_title', ['id' => $ticketId]),
+                    t('tickets_notify_comment_message', [
+                        'subject' => renamedTicketSubject((string)($ticket->subject ?? ''))]),
+                    'ticket_comment:' . $ticketId . ':' . $updateSuffix . ':' . $recipientId
+                );
+            }
         }
 
         if (!$saved) {
@@ -3042,6 +4099,14 @@ class TicketsController extends Controller
         // بضربة وحدة، مو بس سطر بالخط الزمني وحالته تبقى قديمة
         $oldStatusRaw = trim((string)($ticket->status ?? ''));
         $oldStatus = $this->normalizeTicketStatus($oldStatusRaw) ?? $oldStatusRaw;
+        $oldTeam = trim((string)($ticket->team ?? ''));
+        $oldTeamCode = function_exists('mapTicketDepartmentCode') && $oldTeam !== ''
+            ? mapTicketDepartmentCode($oldTeam) : $oldTeam;
+        if ($oldStatus === 'Escalated' && $oldTeamCode === $team) {
+            flash('ticket_msg', t('tickets_department_same'), 'alert alert-warning');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
         $assigneeId = !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null;
         if (method_exists($this->ticketModel, 'updateTeam')) {
             $escalated = $this->ticketModel->updateTeam($ticketId, $team, 'Escalated');
@@ -3098,7 +4163,113 @@ class TicketsController extends Controller
             ]);
         }
 
+        // تنبيه مسؤولي القسم الجديد مركزياً عند تحويل القسم فعلاً
+        if ($oldTeamCode !== $team) {
+            $me = (int)($_SESSION['user_id'] ?? 0);
+            $deptLabel = function_exists('ticketDepartmentLabel')
+                ? ticketDepartmentLabel((string)$team) : (string)$team;
+            foreach ($this->departmentManagerRecipients((string)$team, $ticket, $me) as $recipientId) {
+                $this->notifyTicketEvent(
+                    'ticket_department_transferred', $ticket, $recipientId,
+                    t('tickets_notify_department_title', ['id' => $ticketId]),
+                    t('tickets_notify_department_message', [
+                        'subject' => renamedTicketSubject((string)($ticket->subject ?? '')),
+                        'department' => $deptLabel]),
+                    'ticket_department:' . $ticketId . ':' . $team . ':'
+                        . $recipientId . ':' . time(),
+                    ['level' => 'warning']
+                );
+            }
+        }
+
         flash('ticket_msg', t('msg_ticket_escalated'));
+        redirect(url('tickets/show', ['id' => $ticketId]));
+        exit;
+    }
+
+    /**
+     * تعديل عنوان/وصف البلاغ خادمياً (الواجهة مرحلة لاحقة):
+     * صلاحية tickets.edit وCSRF وحدث سجل، بدون تخزين نص الوصف
+     * القديم/الجديد بسجل الحركات العام.
+     */
+    public function edit_details()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('tickets/index'));
+            exit;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('tickets/index'));
+        }
+        $ticketId = (int)($_POST['ticket_id'] ?? 0);
+        $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
+        if (!$this->canAccessTicket($ticket)) {
+            flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
+            redirect(url('tickets/index'));
+            exit;
+        }
+        $canEdit = (function_exists('isSuperAdmin') && isSuperAdmin())
+            || (function_exists('can') && can('tickets.edit'));
+        if (!$canEdit) {
+            flash('access_denied', t('msg_ticket_no_perm_edit'), 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        $subject = renamedTicketSubject(trim((string)($_POST['subject'] ?? '')));
+        $description = trim((string)($_POST['description'] ?? ''));
+        if ($subject === '' || $description === ''
+            || mb_strlen($subject) > 190 || mb_strlen($description) > 10000) {
+            flash('ticket_msg', t('msg_ticket_incomplete'), 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        $oldSubject = (string)($ticket->subject ?? '');
+        $oldDescription = (string)($ticket->description ?? '');
+        if ($subject === $oldSubject && $description === $oldDescription) {
+            flash('ticket_msg', t('msg_ticket_details_saved'));
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        $saved = method_exists($this->ticketModel, 'updateSubjectDescription')
+            && $this->ticketModel->updateSubjectDescription($ticketId, $subject, $description);
+        if (!$saved) {
+            flash('ticket_msg', t('msg_ticket_update_error'), 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]));
+            exit;
+        }
+        $me = (int)($_SESSION['user_id'] ?? 0);
+        if (method_exists($this->ticketModel, 'addUpdate')) {
+            $this->ticketModel->addUpdate([
+                'ticket_id' => $ticketId, 'user_id' => $me,
+                'old_status' => (string)($ticket->status ?? ''),
+                'new_status' => (string)($ticket->status ?? ''),
+                'comment' => t('tickets_details_edited_note'),
+                'old_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
+                'new_assignee_id' => !empty($ticket->assigned_to) ? (int)$ticket->assigned_to : null,
+                'is_internal' => 0,
+            ]);
+        }
+        if (!class_exists('ActionLog') && defined('APPROOT')
+            && is_file(APPROOT . '/models/ActionLog.php')) {
+            require_once APPROOT . '/models/ActionLog.php';
+        }
+        if (class_exists('ActionLog')) {
+            ActionLog::recordDiff(
+                ['module' => 'tickets', 'action_type' => 'update',
+                 'item_id' => $ticketId,
+                 'item_name' => 'بلاغ #' . $ticketId . ': ' . $subject,
+                 'location_id' => !empty($ticket->asset_location_id)
+                     ? (int)$ticket->asset_location_id : null,
+                 'note' => 'تعديل عنوان/وصف البلاغ'],
+                ['subject' => renamedTicketSubject($oldSubject),
+                 'description_length' => (string)mb_strlen($oldDescription)],
+                ['subject' => $subject,
+                 'description_length' => (string)mb_strlen($description)],
+                ['subject' => 'عنوان البلاغ',
+                 'description_length' => 'طول الوصف (حرف)']
+            );
+        }
+        flash('ticket_msg', t('msg_ticket_details_saved'));
         redirect(url('tickets/show', ['id' => $ticketId]));
         exit;
     }
@@ -3127,13 +4298,21 @@ class TicketsController extends Controller
             exit;
         }
 
-        if (!isset($_FILES['files'])) {
+        if (!$this->hasPostedTicketFiles()) {
             flash('ticket_msg', t('msg_ticket_no_files'), 'alert alert-warning');
-            redirect(url('tickets/show', ['id' => $ticketId]));
+            redirect(url('tickets/show', ['id' => $ticketId]) . '#ticket-attachments');
             exit;
         }
-
-        $result = $this->saveTicketFiles($ticketId, false);
+        $fileError = $this->validateTicketFiles();
+        if ($fileError !== '') {
+            flash('ticket_msg', $fileError, 'alert alert-danger');
+            redirect(url('tickets/show', ['id' => $ticketId]) . '#ticket-attachments');
+            exit;
+        }
+        // خيار داخلي للطاقم بس بالخادم، مثل تعليق المحادثة
+        $isInternal = (($_POST['visibility'] ?? '') === 'internal')
+            && $this->canSeeInternalComments($ticket);
+        $result = $this->saveTicketFiles($ticketId, false, $isInternal);
 
         if ($result['saved'] > 0 && $result['failed'] === []) {
             flash('ticket_msg', t('msg_ticket_attachments_uploaded'));
@@ -3149,7 +4328,7 @@ class TicketsController extends Controller
             flash('ticket_msg', t('msg_ticket_no_file_uploaded'), 'alert alert-warning');
         }
 
-        redirect(url('tickets/show', ['id' => $ticketId]));
+        redirect(url('tickets/show', ['id' => $ticketId]) . '#ticket-attachments');
         exit;
     }
 
@@ -3172,8 +4351,10 @@ class TicketsController extends Controller
         $ticket = $ticketId > 0 ? $this->ticketModel->getTicketById($ticketId) : null;
         if (!$ticket) $deny(404, 'Not found');
         if (!$this->canAccessTicket($ticket)) $deny(403, 'Forbidden');
-        // مرفق داخلي: ما ينفتح لغير الطاقم ولو عرف رابطه
-        if (!empty($field('is_internal')) && !$this->canSeeInternalComments($ticket)) {
+        // مرفق داخلي أو مرفق تعليق داخلي: ما ينفتح لغير الطاقم
+        // ولو عرف رابطه، حتى لو عمود داخليته صفر
+        if ((!empty($field('is_internal')) || !empty($field('update_is_internal')))
+            && !$this->canSeeInternalComments($ticket)) {
             $deny(404, 'Not found');
         }
         $full = $this->resolveTicketAttachmentPath((string)$field('file_path'), $ticketId);

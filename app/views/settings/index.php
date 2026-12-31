@@ -191,6 +191,54 @@ $isEnabled   = (($s['notifications_enabled'] ?? '1') === '1');
 
   </div>
 
+  <!-- مصفوفة SLA لكل قسم×أولوية (اختيارية، فارغ = العام) -->
+  <div class="cardx p-4 mb-4">
+    <h6 class="fw-bold mb-1"><i class="bi bi-alarm text-primary ms-2"></i><?= t('settings_sla_dept_title') ?></h6>
+    <p class="small text-muted"><?= t('settings_sla_dept_desc') ?></p>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead>
+          <tr>
+            <th><?= t('settings_sla_department') ?></th>
+            <th><?= t('settings_sla_critical') ?></th>
+            <th><?= t('settings_sla_high') ?></th>
+            <th><?= t('settings_sla_medium') ?></th>
+            <th><?= t('settings_sla_low') ?></th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php
+          $slaDepts = function_exists('ticketDepartments') ? ticketDepartments() : [];
+          $slaGeneral = [
+              'critical' => (int)($s['sla_hours_critical'] ?? 4),
+              'high' => (int)($s['sla_hours_high'] ?? ($s['sla_hours'] ?? 24)),
+              'medium' => (int)($s['sla_hours_medium'] ?? 72),
+              'low' => (int)($s['sla_hours_low'] ?? 168),
+          ];
+          foreach ($slaDepts as $slaDept):
+              $slaCode = (string)($slaDept['code'] ?? '');
+              if ($slaCode === '') continue;
+          ?>
+          <tr>
+            <th class="fw-bold"><?= htmlspecialchars(function_exists('ticketDepartmentLabel') ? ticketDepartmentLabel($slaCode) : $slaCode, ENT_QUOTES, 'UTF-8') ?></th>
+            <?php foreach (['critical', 'high', 'medium', 'low'] as $slaPrio):
+                $slaKey = 'sla_hours_' . $slaCode . '_' . $slaPrio;
+                $slaVal = trim((string)($s[$slaKey] ?? ''));
+            ?>
+            <td>
+              <input type="number" name="<?= htmlspecialchars($slaKey, ENT_QUOTES, 'UTF-8') ?>"
+                     class="form-control" min="1" max="2160"
+                     placeholder="<?= htmlspecialchars(t('settings_sla_optional_placeholder') . ' (' . $slaGeneral[$slaPrio] . ')', ENT_QUOTES, 'UTF-8') ?>"
+                     value="<?= $slaVal !== '' ? (int)$slaVal : '' ?>">
+            </td>
+            <?php endforeach; ?>
+          </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- بطاقة الإرسال عبر البريد الإلكتروني -->
   <div class="cardx p-4 mb-4">
     <div class="d-flex justify-content-between align-items-center mb-3">

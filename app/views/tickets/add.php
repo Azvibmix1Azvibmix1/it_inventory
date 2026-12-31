@@ -12,7 +12,9 @@ $selectedAssigned = (int)($data['assigned_to'] ?? 0);
 $selectedTeam = (string)($data['team'] ?? 'IT');
 $selectedPriority = (string)($data['priority'] ?? 'Medium');
 $selectedAsset = (int)($data['asset_id'] ?? 0);
-$placeType = in_array(($data['place_type'] ?? ''), ['lab','classroom','warehouses_offices','general'], true) ? (string)$data['place_type'] : 'general';
+$placeType = in_array(($data['place_type'] ?? ''), ['lab','classroom','warehouse','office','warehouses_offices','general'], true) ? (string)$data['place_type'] : 'general';
+// تبويبا المستودعات والمكاتب منفصلان؛ القيمة القديمة المجمعة تفتح المستودعات
+if ($placeType === 'warehouses_offices') $placeType = 'warehouse';
 $selectedLabIds = array_map('intval', is_array($data['selected_lab_ids'] ?? null) ? $data['selected_lab_ids']
   : (!empty($data['lab_id']) ? [(int)$data['lab_id']] : []));
 $selectedRoomIds = array_map('intval', is_array($data['selected_classroom_ids'] ?? null) ? $data['selected_classroom_ids']
@@ -45,8 +47,8 @@ $groupByCampus = function(array $rows): array {
   return $out;
 };
 $steps = [
-  1 => ['tickets_wizard_step1','bi-exclamation-circle'],
-  2 => ['tickets_wizard_step2','bi-geo-alt'],
+  1 => ['tickets_wizard_step1','bi-geo-alt'],
+  2 => ['tickets_wizard_step2','bi-lightning-charge'],
   3 => ['tickets_wizard_step3','bi-card-text'],
   4 => ['tickets_wizard_step4','bi-send-check'],
 ];
@@ -97,7 +99,7 @@ $steps = [
       </div>
     </div>
 
-    <!-- 1: وش المشكلة؟ -->
+    <!-- 1: القسم والمكان -->
     <section class="cardx official-wizard-panel" data-step-panel="1" tabindex="-1">
       <div class="cardx-body">
         <h2 class="h5 fw-bold mb-3"><?= t('tickets_wizard_step1') ?></h2>
@@ -111,51 +113,14 @@ $steps = [
           <?php endforeach; ?>
         </div>
         <div class="help mb-3"><?= t('tickets_team_help') ?></div>
-        <?php $ticketTemplates = is_array($data['ticket_templates'] ?? null) ? $data['ticket_templates'] : []; ?>
-        <?php if ($ticketTemplates !== []): ?>
-          <div class="ticket-template-box mb-4">
-            <div class="fw-bold mb-1"><i class="bi bi-lightning-charge text-warning ms-1"></i><?= t('ticket_templates_title') ?></div>
-            <div class="help mb-2"><?= t('ticket_templates_hint') ?></div>
-            <div class="ticket-template-chips" role="group" aria-label="<?= h(t('ticket_templates_title')) ?>">
-              <?php foreach ($ticketTemplates as $template): ?>
-                <button type="button" class="ticket-template-chip"
-                        data-ticket-template
-                        data-subject="<?= h(renamedTicketSubject((string)($template->subject ?? ''))) ?>"
-                        data-description="<?= h($template->description ?? '') ?>"
-                        data-priority="<?= h($template->priority ?? 'Medium') ?>"
-                        data-department="<?= h($template->department ?? '') ?>"
-                        aria-pressed="false">
-                  <i class="bi <?= h($template->icon ?? 'bi-tools') ?>" aria-hidden="true"></i>
-                  <span><?= h($template->name ?? '') ?></span>
-                </button>
-              <?php endforeach; ?>
-            </div>
-            <div class="small text-success mt-2" id="ticketTemplateApplied" hidden><?= t('ticket_templates_applied') ?></div>
-          </div>
-        <?php endif; ?>
-        <label class="form-label fw-bold"><?= t('tickets_priority_importance') ?></label>
-        <div class="ticket-choice-grid" id="priorityChoices">
-          <?php foreach ($priorityOptions as $val => $lbl): ?>
-            <label class="ticket-choice">
-              <input type="radio" name="priority" value="<?= h($val) ?>" data-label="<?= h($lbl) ?>" <?= $selectedPriority === $val ? 'checked' : '' ?>>
-              <span><?= h($lbl) ?></span>
-            </label>
-          <?php endforeach; ?>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2: وين؟ -->
-    <section class="cardx official-wizard-panel" data-step-panel="2" tabindex="-1" hidden>
-      <div class="cardx-body">
-        <h2 class="h5 fw-bold mb-3"><?= t('tickets_wizard_step2') ?></h2>
         <?php if (!empty($data['place_err'])): ?><div class="alert alert-danger"><?= h($data['place_err']) ?></div><?php endif; ?>
         <div class="help mb-3"><?= t('tickets_places_multi_help') ?></div>
         <div class="ticket-place-tabs mb-3" role="tablist">
-          <button type="button" class="btn btn-outline-primary" data-place-tab="lab"><i class="bi bi-easel2"></i> <?= t('tickets_place_lab') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="lab" hidden>0</span></button>
-          <button type="button" class="btn btn-outline-primary" data-place-tab="classroom"><i class="bi bi-door-open"></i> <?= t('tickets_place_classroom') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="classroom" hidden>0</span></button>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="lab"><i class="bi bi-easel2"></i> <?= t('tickets_place_labs') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="lab" hidden>0</span></button>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="classroom"><i class="bi bi-door-open"></i> <?= t('tickets_place_classrooms') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="classroom" hidden>0</span></button>
           <?php if ($warehousesOffices !== [] || (function_exists('can') && can('warehouses_offices.view'))): ?>
-          <button type="button" class="btn btn-outline-primary" data-place-tab="warehouses_offices"><i class="bi bi-box-seam"></i> <?= t('tickets_place_warehouses_offices') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="warehouses_offices" hidden>0</span></button>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="warehouse"><i class="bi bi-box-seam"></i> <?= t('tickets_place_warehouses') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="warehouse" hidden>0</span></button>
+          <button type="button" class="btn btn-outline-primary" data-place-tab="office"><i class="bi bi-briefcase"></i> <?= t('tickets_place_offices') ?> <span class="badge bg-primary ticket-place-tab-count" data-tab-count="office" hidden>0</span></button>
           <?php endif; ?>
           <button type="button" class="btn btn-outline-primary" data-place-tab="general"><i class="bi bi-box-seam"></i> <?= t('tickets_place_general') ?></button>
         </div>
@@ -215,10 +180,13 @@ $steps = [
           </div>
         </div>
 
-        <div data-place-pane="warehouses_offices" hidden>
+        <?php foreach (['warehouse', 'office'] as $woKind): ?>
+        <div data-place-pane="<?= $woKind ?>" hidden>
           <input type="search" class="form-control input-soft mb-3 ticket-place-search" placeholder="<?= t('tickets_place_search') ?>">
           <div class="ticket-place-list">
-            <?php foreach ($groupByCampus($warehousesOffices) as $campus => $rows): ?>
+            <?php $woRows = array_values(array_filter($warehousesOffices,
+              fn($place) => (string)($place->place_type ?? '') === $woKind)); ?>
+            <?php foreach ($groupByCampus($woRows) as $campus => $rows): ?>
               <div class="ticket-place-campus" data-campus-group>
                 <div class="ticket-place-campus-name"><i class="bi bi-building"></i> <?= h($campus !== '' ? $campus : '—') ?> <span class="badge bg-secondary"><?= count($rows) ?></span></div>
                 <div class="ticket-place-grid">
@@ -239,6 +207,7 @@ $steps = [
             <div class="text-muted text-center py-3 ticket-place-empty" hidden><?= t('tickets_place_none') ?></div>
           </div>
         </div>
+        <?php endforeach; ?>
 
         <div data-place-pane="general" hidden>
           <div class="alert alert-info py-2" id="placeGeneralNote" hidden>
@@ -254,6 +223,45 @@ $steps = [
               <option value="<?= $aid ?>" <?= $selectedAsset === $aid ? 'selected' : '' ?>><?= h($label) ?></option>
             <?php endforeach; ?>
           </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2: القوالب السريعة حسب القسم والأولوية -->
+    <section class="cardx official-wizard-panel" data-step-panel="2" tabindex="-1" hidden>
+      <div class="cardx-body">
+        <h2 class="h5 fw-bold mb-3"><?= t('tickets_wizard_step2') ?></h2>
+        <?php $ticketTemplates = is_array($data['ticket_templates'] ?? null) ? $data['ticket_templates'] : []; ?>
+        <?php if ($ticketTemplates !== []): ?>
+          <div class="ticket-template-box mb-4">
+            <div class="fw-bold mb-1"><i class="bi bi-lightning-charge text-warning ms-1"></i><?= t('ticket_templates_title') ?></div>
+            <div class="help mb-2"><?= t('ticket_templates_hint') ?></div>
+            <div class="ticket-template-chips" role="group" aria-label="<?= h(t('ticket_templates_title')) ?>">
+              <?php foreach ($ticketTemplates as $template): ?>
+                <button type="button" class="ticket-template-chip"
+                        data-ticket-template
+                        data-subject="<?= h(renamedTicketSubject((string)($template->subject ?? ''))) ?>"
+                        data-description="<?= h($template->description ?? '') ?>"
+                        data-priority="<?= h($template->priority ?? 'Medium') ?>"
+                        data-department="<?= h($template->department ?? '') ?>"
+                        aria-pressed="false">
+                  <i class="bi <?= h($template->icon ?? 'bi-tools') ?>" aria-hidden="true"></i>
+                  <span><?= h($template->name ?? '') ?></span>
+                </button>
+              <?php endforeach; ?>
+            </div>
+            <div class="small text-success mt-2" id="ticketTemplateApplied" hidden><?= t('ticket_templates_applied') ?></div>
+            <div class="help mt-2" id="ticketTemplatesNone" hidden><?= t('tickets_templates_none_department') ?></div>
+          </div>
+        <?php endif; ?>
+        <label class="form-label fw-bold"><?= t('tickets_priority_importance') ?></label>
+        <div class="ticket-choice-grid" id="priorityChoices">
+          <?php foreach ($priorityOptions as $val => $lbl): ?>
+            <label class="ticket-choice">
+              <input type="radio" name="priority" value="<?= h($val) ?>" data-label="<?= h($lbl) ?>" <?= $selectedPriority === $val ? 'checked' : '' ?>>
+              <span><?= h($lbl) ?></span>
+            </label>
+          <?php endforeach; ?>
         </div>
       </div>
     </section>
@@ -295,6 +303,12 @@ $steps = [
             <div class="ticket-photo-thumbs" id="ticketPhotoThumbs"></div>
           </div>
         </div>
+        <!-- بلاغ مفتوح مشابه (مكان + موضوع): تحذير وتأكيد قبل المراجعة -->
+        <div class="alert alert-warning ticket-dup-warning mt-3" hidden></div>
+        <div class="form-check mt-2" id="ticketDupConfirmWrap" hidden>
+          <input class="form-check-input" type="checkbox" id="ticketDupConfirm">
+          <label class="form-check-label fw-bold" for="ticketDupConfirm"><?= t('tickets_dup_confirm') ?></label>
+        </div>
       </div>
     </section>
 
@@ -303,11 +317,18 @@ $steps = [
       <div class="cardx-body">
         <h2 class="h5 fw-bold mb-3"><?= t('tickets_review_title') ?></h2>
         <div class="ticket-review" id="ticketReview"></div>
-        <div class="alert alert-warning ticket-dup-warning mt-3" hidden></div>
-        <div class="form-check mt-2" id="ticketDupConfirmWrap" hidden>
-          <input class="form-check-input" type="checkbox" id="ticketDupConfirm">
-          <label class="form-check-label fw-bold" for="ticketDupConfirm"><?= t('tickets_dup_confirm') ?></label>
+        <div class="d-flex flex-wrap gap-2 mt-3 no-print">
+          <button type="button" class="btn btn-light border btn-soft btn-sm" data-review-goto="1">
+            <i class="bi bi-pencil ms-1"></i> <?= t('tickets_wizard_edit') ?>: <?= t('tickets_wizard_step1') ?>
+          </button>
+          <button type="button" class="btn btn-light border btn-soft btn-sm" data-review-goto="2">
+            <i class="bi bi-pencil ms-1"></i> <?= t('tickets_wizard_edit') ?>: <?= t('tickets_wizard_step2') ?>
+          </button>
+          <button type="button" class="btn btn-light border btn-soft btn-sm" data-review-goto="3">
+            <i class="bi bi-pencil ms-1"></i> <?= t('tickets_wizard_edit') ?>: <?= t('tickets_wizard_step3') ?>
+          </button>
         </div>
+        <div class="alert alert-warning ticket-dup-warning mt-3" hidden></div>
         <?php if ($canAssign && !empty($data['users'])): ?>
           <div class="row g-3 mt-1">
             <div class="col-12 col-md-6">
@@ -382,7 +403,7 @@ $steps = [
     photosCount:<?= json_encode(t('tickets_review_photos', ['count'=>'{count}'])) ?>,
     subjectSuggest:<?= json_encode(t('tickets_subject_suggest_lab', ['team'=>'{team}','place'=>'{place}'])) ?>,
     placesCount:<?= json_encode(t('tickets_places_selected_count', ['count'=>'{count}'])) ?>,
-    placesBreakdown:<?= json_encode(t('tickets_places_breakdown_wo', ['labs'=>'{labs}','classrooms'=>'{classrooms}','warehouses_offices'=>'{warehouses_offices}'])) ?>,
+    placesBreakdown:<?= json_encode(t('tickets_places_breakdown_split', ['labs'=>'{labs}','classrooms'=>'{classrooms}','warehouses'=>'{warehouses}','offices'=>'{offices}'])) ?>,
     dupTitle:<?= json_encode(t('tickets_dup_warning_title')) ?>,
     dupHelp:<?= json_encode(t('tickets_dup_warning_help')) ?>,
     dupConfirmRequired:<?= json_encode(t('tickets_dup_confirm_required')) ?>,
@@ -406,10 +427,12 @@ $steps = [
     var team=form.querySelector('input[name="team"]:checked');
     var code=team?team.value:'';
     var chips=Array.prototype.slice.call(form.querySelectorAll('[data-ticket-template]'));
-    var hasOwn=chips.some(function(chip){return (chip.dataset.department||'')===code && code!=='';});
+    var anyShown=false;
     chips.forEach(function(chip){
       var dept=chip.dataset.department||'';
-      var show=dept===''||dept===code||!hasOwn;
+      // قوالب القسم المختار بس، والعامة تظهر دائماً
+      var show=dept===''||dept===code;
+      if(show) anyShown=true;
       chip.hidden=!show;
       if(!show&&chip.classList.contains('is-active')){
         chip.classList.remove('is-active');
@@ -418,6 +441,8 @@ $steps = [
         if(applied) applied.hidden=true;
       }
     });
+    var none=document.getElementById('ticketTemplatesNone');
+    if(none) none.hidden=anyShown;
   }
   form.querySelectorAll('input[name="team"]').forEach(function(r){
     r.addEventListener('change',filterTemplatesByDepartment);
@@ -476,15 +501,17 @@ $steps = [
     var places=selectedPlaces();
     var labs=places.filter(function(p){return p.type==='lab';}).length;
     var rooms=places.filter(function(p){return p.type==='classroom';}).length;
-    var wo=places.length-labs-rooms;
+    var warehouses=places.filter(function(p){return p.type==='warehouse';}).length;
+    var offices=places.filter(function(p){return p.type==='office';}).length;
+    var counts={lab:labs,classroom:rooms,warehouse:warehouses,office:offices};
     form.querySelectorAll('[data-tab-count]').forEach(function(badge){
-      var n=badge.dataset.tabCount==='lab'?labs:(badge.dataset.tabCount==='classroom'?rooms:wo);
+      var n=counts[badge.dataset.tabCount]||0;
       badge.textContent=n; badge.hidden=n===0;
     });
     var bar=document.getElementById('placeSelectedBar');
     bar.hidden=places.length===0;
     document.getElementById('placeSelectedText').textContent=places.length
-      ? L.placesCount.replace('{count}',places.length)+' ('+L.placesBreakdown.replace('{labs}',labs).replace('{classrooms}',rooms).replace('{warehouses_offices}',wo)+')'
+      ? L.placesCount.replace('{count}',places.length)+' ('+L.placesBreakdown.replace('{labs}',labs).replace('{classrooms}',rooms).replace('{warehouses}',warehouses).replace('{offices}',offices)+')'
       : '';
     var chips=document.getElementById('placeChips');
     chips.innerHTML='';
@@ -591,10 +618,12 @@ $steps = [
     warn.hidden=true;
     if(n===1){
       if(!checked('team')) return flagField(document.getElementById('teamChoices'),L.teamRequired);
-      if(!checked('priority')) return flagField(document.getElementById('priorityChoices'),L.priorityRequired);
+      if(placeType.value!=='general' && !placeLabel()){
+        return flagField(form.querySelector('.ticket-place-tabs'),L.placeRequired);
+      }
     }
-    if(n===2 && placeType.value!=='general' && !placeLabel()){
-      return flagField(form.querySelector('.ticket-place-tabs'),L.placeRequired);
+    if(n===2 && !checked('priority')){
+      return flagField(document.getElementById('priorityChoices'),L.priorityRequired);
     }
     if(n===3){
       if(subject.value.trim()==='') return flagField(subject,L.subjectRequired);
@@ -648,12 +677,40 @@ $steps = [
     if(n===4){renderReview();checkDuplicates();}
     var panel=form.querySelector('[data-step-panel="'+n+'"]'); if(panel) panel.focus({preventScroll:true});
   }
-  next.addEventListener('click',function(){if(validateStep(step)) showStep(Math.min(4,step+1));});
+  var advancing=false;
+  function advanceTo(n){
+    if(advancing) return;
+    if(n<step){showStep(n);return;}
+    for(var i=step;i<n;i++){
+      if(!validateStep(i)){showStep(i);validateStep(i);return;}
+    }
+    if(n===4){
+      // فحص بلاغ مفتوح مشابه قبل المراجعة: التحذير والتأكيد
+      // بخطوة التفاصيل، ولا تقدم للمراجعة قبل التأكيد
+      advancing=true;
+      checkDuplicates().then(function(){
+        advancing=false;
+        if(dupTickets.length&&!document.getElementById('ticketDupConfirm').checked){
+          showStep(3);
+          warn.textContent=L.dupConfirmRequired; warn.hidden=false;
+          document.getElementById('ticketDupConfirm').focus();
+          return;
+        }
+        showStep(4);
+      });
+      return;
+    }
+    showStep(n);
+  }
+  next.addEventListener('click',function(){advanceTo(Math.min(4,step+1));});
   prev.addEventListener('click',function(){showStep(Math.max(1,step-1));});
   stepBtns.forEach(function(b){b.addEventListener('click',function(){
     var n=parseInt(b.dataset.gotoStep,10);
-    if(n<=maxReached&&(n<step||validateStep(step))) showStep(n);
+    if(n<=maxReached) advanceTo(n);
   });});
+  form.querySelectorAll('[data-review-goto]').forEach(function(b){
+    b.addEventListener('click',function(){showStep(parseInt(b.dataset.reviewGoto,10));});
+  });
   form.addEventListener('keydown',function(e){
     if(e.key==='Enter'&&step<4&&e.target.tagName!=='TEXTAREA'&&e.target.type!=='search'&&e.target.type!=='file'){e.preventDefault();next.click();}
   });
@@ -661,7 +718,7 @@ $steps = [
     for(var n=1;n<=3;n++){ if(!validateStep(n)){e.preventDefault();showStep(n);validateStep(n);return;} }
     // تحذير التكرار لا يمنع الإنشاء: يكفي تأكيد المراجعة
     if(dupTickets.length&&!document.getElementById('ticketDupConfirm').checked){
-      e.preventDefault(); showStep(4);
+      e.preventDefault(); showStep(3);
       warn.textContent=L.dupConfirmRequired; warn.hidden=false;
       document.getElementById('ticketDupConfirm').focus();
     }
@@ -691,7 +748,7 @@ $steps = [
   }
   function checkDuplicates(){
     var places=selectedPlaces();
-    if(!places.length||!form.dataset.duplicatesUrl){dupTickets=[];dupSignature='';renderDupWarning();return;}
+    if(!places.length||!form.dataset.duplicatesUrl){dupTickets=[];dupSignature='';renderDupWarning();return Promise.resolve(dupTickets);}
     var team=checked('team');
     var body=new FormData();
     var csrf=form.querySelector('input[name="csrf_token"]');
@@ -699,10 +756,10 @@ $steps = [
     places.forEach(function(p){body.append(p.type==='lab'?'lab_ids[]':(p.type==='classroom'?'classroom_ids[]':'warehouse_office_ids[]'),p.id);});
     body.append('team',team?team.value:'');
     body.append('subject',subject.value);
-    fetch(form.dataset.duplicatesUrl,{method:'POST',body:body,credentials:'same-origin'})
+    return fetch(form.dataset.duplicatesUrl,{method:'POST',body:body,credentials:'same-origin'})
       .then(function(r){return r.ok?r.json():null;})
       .then(function(data){
-        if(!data||!data.ok) return; // فشل الفحص لا يمنع الإنشاء
+        if(!data||!data.ok) return dupTickets; // فشل الفحص لا يمنع الإنشاء
         var list=Array.isArray(data.duplicates)?data.duplicates:[];
         var signature=list.map(function(d){return d.id;}).join(',');
         if(signature!==dupSignature){
@@ -711,8 +768,9 @@ $steps = [
         }
         dupTickets=list;
         renderDupWarning();
+        return dupTickets;
       })
-      .catch(function(){});
+      .catch(function(){return dupTickets;});
   }
   function scheduleDupCheck(){
     clearTimeout(dupTimer);
@@ -742,7 +800,7 @@ $steps = [
       var raw=localStorage.getItem(KEY);
       if(raw){
         var d=JSON.parse(raw);
-        placeType.value=d.place_type||'general';
+        placeType.value=(d.place_type==='warehouses_offices'?'warehouse':(d.place_type||'general'));
         ['team','priority'].forEach(function(name){
           if(!d[name])return;
           var r=form.querySelector('input[name="'+name+'"][value="'+CSS.escape(d[name])+'"]');

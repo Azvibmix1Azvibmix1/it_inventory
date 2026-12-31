@@ -162,19 +162,15 @@ class MgmtController extends Controller
         $spareOutSql = class_exists('SparePart')
             ? SparePart::outOfStockSql()
             : '(COALESCE(quantity, 0) <= 0)';
-        $sla = [
-            'critical' => max(1, (int)($settings['sla_hours_critical'] ?? 4)),
-            'high' => max(1, (int)($settings['sla_hours_high'] ?? ($settings['sla_hours'] ?? 24))),
-            'medium' => max(1, (int)($settings['sla_hours_medium'] ?? 72)),
-            'low' => max(1, (int)($settings['sla_hours_low'] ?? 168)),
-            'default' => max(1, (int)($settings['sla_hours'] ?? 24)),
-        ];
-        $overdueSql = "({$openSql} AND created_at IS NOT NULL AND created_at < DATE_SUB(NOW(), INTERVAL "
-            . "(CASE WHEN LOWER(COALESCE(priority, '')) IN ('critical', 'urgent', 'حرجة', 'عاجلة', 'عالية جداً', 'عالية جدا', 'very high') THEN {$sla['critical']}"
-            . " WHEN LOWER(COALESCE(priority, '')) IN ('high', 'عالية') THEN {$sla['high']}"
-            . " WHEN LOWER(COALESCE(priority, '')) IN ('medium', 'normal', 'متوسطة') THEN {$sla['medium']}"
-            . " WHEN LOWER(COALESCE(priority, '')) IN ('low', 'منخفضة', 'منخفض') THEN {$sla['low']}"
-            . " ELSE {$sla['default']} END) HOUR))";
+        // نفس شرط «متأخر» الموحّد: SLA قسم×أولوية، العمر الفعّال
+        // بدون زمن التعليق، والمعلّق ما يُحسب متأخراً. أعمدة
+        // التعليق قد تغيب بقاعدة قديمة فتُفحص قبل تضمينها.
+        $hasHoldCols = $this->rows("SHOW COLUMNS FROM tickets LIKE 'on_hold_since'") !== []
+            && $this->rows("SHOW COLUMNS FROM tickets LIKE 'on_hold_seconds'") !== [];
+        $overdueSql = class_exists('Ticket')
+            ? Ticket::overdueSql('', $hasHoldCols)
+            : "({$openSql} AND created_at IS NOT NULL"
+                . " AND created_at < DATE_SUB(NOW(), INTERVAL 24 HOUR))";
 
         // عمود النوع ممكن ما يكون موجود بنسخة قديمة: بدونه الكل قاعات
         $hasPlaceType = $this->rows("SHOW COLUMNS FROM classrooms LIKE 'place_type'") !== [];

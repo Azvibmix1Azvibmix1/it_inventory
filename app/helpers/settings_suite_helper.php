@@ -415,26 +415,80 @@ if (!function_exists('ticketDepartmentOptions')) {
     }
 }
 
+if (!function_exists('slaPriorityKey')) {
+    /** مفتاح الأولوية الرسمي (critical/high/medium/low) من أي صيغة عربية/إنجليزية، أو null */
+    function slaPriorityKey(?string $priority): ?string
+    {
+        $p = mb_strtolower(trim((string)$priority));
+        $map = [
+            'critical' => 'critical', 'حرجة' => 'critical', 'عالية جداً' => 'critical', 'عالية جدا' => 'critical', 'very high' => 'critical', 'عاجلة' => 'critical', 'urgent' => 'critical',
+            'high'     => 'high',     'عالية' => 'high',
+            'medium'   => 'medium',   'متوسطة' => 'medium', 'normal' => 'medium',
+            'low'      => 'low',      'منخفضة' => 'low', 'منخفض' => 'low',
+        ];
+        return $map[$p] ?? null;
+    }
+}
+
 if (!function_exists('slaHoursForPriority')) {
     /** ساعات SLA حسب أولوية التذكرة (عربي/إنجليزي) مع رجوع للإعداد العام */
     function slaHoursForPriority(?string $priority, ?array $settings = null): int
     {
         $s = $settings ?? suiteSettings();
-        $fallback = max(1, (int)($s['sla_hours'] ?? 24));
-        $p = mb_strtolower(trim((string)$priority));
-        $map = [
-            'critical' => 'sla_hours_critical', 'حرجة' => 'sla_hours_critical', 'عالية جداً' => 'sla_hours_critical', 'عالية جدا' => 'sla_hours_critical', 'very high' => 'sla_hours_critical', 'عاجلة' => 'sla_hours_critical', 'urgent' => 'sla_hours_critical',
-            'high'     => 'sla_hours_high',     'عالية' => 'sla_hours_high',
-            'medium'   => 'sla_hours_medium',   'متوسطة' => 'sla_hours_medium', 'normal' => 'sla_hours_medium',
-            'low'      => 'sla_hours_low',      'منخفضة' => 'sla_hours_low', 'منخفض' => 'sla_hours_low',
-        ];
-        $key = $map[$p] ?? null;
-        if ($key === null) {
+        $fallback = max(1, min(2160, (int)($s['sla_hours'] ?? 24) ?: 24));
+        $prioKey = slaPriorityKey($priority);
+        if ($prioKey === null) {
             return $fallback;
         }
+        $key = 'sla_hours_' . $prioKey;
         $defaults = ['sla_hours_critical' => 4, 'sla_hours_high' => 24, 'sla_hours_medium' => 72, 'sla_hours_low' => 168];
         $val = (int)($s[$key] ?? 0);
         return $val > 0 ? max(1, min(2160, $val)) : $defaults[$key];
+    }
+}
+
+if (!function_exists('slaDepartmentCodes')) {
+    /** أكواد أقسام البلاغات الخمسة التي لها إعداد SLA خاص اختياري */
+    function slaDepartmentCodes(): array
+    {
+        return array_map(
+            fn($dept) => (string)$dept['code'],
+            defaultTicketDepartments()
+        );
+    }
+}
+
+if (!function_exists('slaSettingKey')) {
+    /** مفتاح إعداد SLA لقسم×أولوية: sla_hours_<dept>_<priority> */
+    function slaSettingKey(string $department, string $priorityKey): string
+    {
+        return 'sla_hours_' . $department . '_' . $priorityKey;
+    }
+}
+
+if (!function_exists('slaHoursForTicket')) {
+    /**
+     * ساعات SLA لبلاغ بعينه: إعداد القسم×الأولوية الاختياري
+     * (sla_hours_<dept>_<priority>، فارغ = غير مضبوط) يسبق قيمة
+     * الأولوية العامة. القسم القديم يُرحَّل لقسمه الجديد بنفس
+     * خريطة العرض (mapTicketDepartmentCode)، فبلاغ «الدعم
+     * الميداني» يأخذ إعداد معامل الحاسب الآلي.
+     */
+    function slaHoursForTicket(?string $department, ?string $priority, ?array $settings = null): int
+    {
+        $s = $settings ?? suiteSettings();
+        $prioKey = slaPriorityKey($priority);
+        $dept = trim((string)$department);
+        if ($prioKey !== null && $dept !== '') {
+            $code = mapTicketDepartmentCode($dept);
+            if (in_array($code, slaDepartmentCodes(), true)) {
+                $raw = trim((string)($s[slaSettingKey($code, $prioKey)] ?? ''));
+                if ($raw !== '' && is_numeric($raw) && (int)$raw > 0) {
+                    return max(1, min(2160, (int)$raw));
+                }
+            }
+        }
+        return slaHoursForPriority($priority, $s);
     }
 }
 
@@ -535,7 +589,12 @@ if (!function_exists('ticketNeedsFollowup')) {
      */
     function ticketNeedsFollowup($ticket, ?int $days = null, ?int $now = null): bool
     {
-        if (!ticketFollowupIsOpen((string)(ticketFollowupField($ticket, 'status') ?? ''))) {
+        $status = (string)(ticketFollowupField($ticket, 'status') ?? '');
+        if (!ticketFollowupIsOpen($status)) {
+            return false;
+        }
+        // المعلّق متوقف عمداً: لا متابعة ولا إحالة أثناء تعليقه
+        if (class_exists('Ticket') && Ticket::normalizeStatus($status) === 'On Hold') {
             return false;
         }
         $last = ticketLastActivityAt($ticket);

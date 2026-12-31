@@ -11,6 +11,8 @@ class TicketTemplate
     public const ICONS = [
         'bi-projector', 'bi-wifi-off', 'bi-pc-display', 'bi-printer',
         'bi-easel2', 'bi-window-stack', 'bi-snow', 'bi-lightbulb',
+        'bi-volume-off', 'bi-droplet-half', 'bi-lightning-charge',
+        'bi-chair', 'bi-shield-exclamation',
         'bi-tools', 'bi-question-circle',
     ];
 
@@ -55,15 +57,44 @@ class TicketTemplate
                 KEY `idx_ticket_template_enabled_sort` (`is_enabled`, `sort_order`, `id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
             $this->db->execute();
-            // استكمال الافتراضيات الناقصة: لو انقطع أول بذر أو تزامن طلبان
-            // يبقى الجدول ناقصاً للأبد لولا هذا. لا حذف للقوالب أصلاً،
-            // فغياب كود افتراضي يعني بذراً لم يكتمل، لا قراراً من الأدمن.
-            $this->db->query('SELECT code FROM ticket_templates WHERE code IS NOT NULL');
-            $existing = [];
-            foreach ($this->db->resultSet() ?: [] as $row) $existing[(string)$row->code] = true;
-            foreach (self::defaults() as $row) {
-                if (empty($existing[(string)($row['code'] ?? '')])) {
-                    try { $this->insert($row); } catch (Throwable $e) { /* تزامن بذر */ }
+            // بذر الافتراضيات مرة واحدة بعلامة إعداد: يصل لقواعد
+            // موجودة ناقصة قوالب، وبعد العلامة لا يُحيا قالب
+            // حذفه الأدمن لاحقاً. العلامة تُختم فقط بعد التأكد أن
+            // كل الأكواد الافتراضية موجودة، فانقطاع البذر يعاد.
+            $seeded = false;
+            try {
+                if (!class_exists('Setting') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/Setting.php')) {
+                    require_once APPROOT . '/models/Setting.php';
+                }
+                $seeded = class_exists('Setting')
+                    && Setting::get('ticket_templates_seed_v144', '') === '1';
+            } catch (Throwable $e) {
+                $seeded = false;
+            }
+            if (!$seeded) {
+                $this->db->query('SELECT code FROM ticket_templates WHERE code IS NOT NULL');
+                $existing = [];
+                foreach ($this->db->resultSet() ?: [] as $row) $existing[(string)$row->code] = true;
+                foreach (self::defaults() as $row) {
+                    if (empty($existing[(string)($row['code'] ?? '')])) {
+                        try { $this->insert($row); } catch (Throwable $e) { /* تزامن بذر */ }
+                    }
+                }
+                $this->db->query('SELECT code FROM ticket_templates WHERE code IS NOT NULL');
+                $existing = [];
+                foreach ($this->db->resultSet() ?: [] as $row) $existing[(string)$row->code] = true;
+                $complete = true;
+                foreach (self::defaults() as $row) {
+                    if (empty($existing[(string)($row['code'] ?? '')])) {
+                        $complete = false;
+                        break;
+                    }
+                }
+                if ($complete && class_exists('Setting')) {
+                    try {
+                        (new Setting())->setMany(['ticket_templates_seed_v144' => '1']);
+                    } catch (Throwable $e) { /* يعاد الفحص بالطلب التالي */ }
                 }
             }
             // إعادة تسمية «الحاسوب» إلى «الحاسب» بالقالب الافتراضي المزروع
@@ -130,6 +161,43 @@ class TicketTemplate
              'subject_ar'=>'الإضاءة لا تعمل','subject_en'=>'Lighting not working',
              'description_ar'=>'الإضاءة لا تعمل في المكان. يُرجى التحقق من وحدات الإضاءة والتوصيلات الكهربائية.',
              'description_en'=>'The lighting is not working in this place. Please check the light fixtures and electrical connections.'],
+            // قوالب مضافة بمرحلة V144 (تُبذر مرة واحدة بالعلامة أعلاه،
+            // ولا تظهر بمسار QR حتى يبقى كما هو)
+            ['code'=>'classroom_sound','icon'=>'bi-volume-off','priority'=>'High','department'=>'classrooms','sort_order'=>15,'show_in_qr'=>0,
+             'name_ar'=>'لا يوجد صوت في القاعة','name_en'=>'No sound in the classroom',
+             'subject_ar'=>'لا يوجد صوت في القاعة','subject_en'=>'No sound in the classroom',
+             'description_ar'=>'لا يوجد صوت في القاعة. يُرجى التحقق من السماعات ومصدر الصوت والتوصيلات وإعدادات التشغيل.',
+             'description_en'=>'There is no sound in the classroom. Please check the speakers, audio source, connections, and playback settings.'],
+            ['code'=>'classroom_computer','icon'=>'bi-pc-display','priority'=>'High','department'=>'classrooms','sort_order'=>16,'show_in_qr'=>0,
+             'name_ar'=>'حاسب الفصل لا يعمل','name_en'=>'Classroom computer not working',
+             'subject_ar'=>'حاسب الفصل لا يعمل','subject_en'=>'Classroom computer not working',
+             'description_ar'=>'حاسب الفصل لا يعمل أو لا يعرض على الشاشة. يُرجى التحقق من التشغيل والتوصيلات.',
+             'description_en'=>'The classroom computer is not working or does not display. Please check power and connections.'],
+            ['code'=>'copier_toner_empty','icon'=>'bi-droplet-half','priority'=>'Medium','department'=>'copiers','sort_order'=>45,'show_in_qr'=>0,
+             'name_ar'=>'نفاد حبر آلة التصوير','name_en'=>'Copier toner empty',
+             'subject_ar'=>'نفاد حبر آلة التصوير','subject_en'=>'Copier toner empty',
+             'description_ar'=>'نفد حبر آلة التصوير وتوقفت الطباعة أو النسخ. يُرجى استبدال عبوة الحبر.',
+             'description_en'=>'The copier toner is empty and printing or copying has stopped. Please replace the toner cartridge.'],
+            ['code'=>'copier_fault','icon'=>'bi-printer','priority'=>'High','department'=>'copiers','sort_order'=>46,'show_in_qr'=>0,
+             'name_ar'=>'عطل في آلة التصوير','name_en'=>'Copier fault',
+             'subject_ar'=>'عطل في آلة التصوير','subject_en'=>'Copier fault',
+             'description_ar'=>'توجد مشكلة في آلة التصوير تمنع النسخ أو الطباعة. يُرجى التحقق من الآلة ورسالة الخطأ الظاهرة عليها.',
+             'description_en'=>'There is a copier fault preventing copying or printing. Please check the machine and the error message shown on it.'],
+            ['code'=>'electricity_fault','icon'=>'bi-lightning-charge','priority'=>'High','department'=>'maintenance','sort_order'=>85,'show_in_qr'=>0,
+             'name_ar'=>'مشكلة كهرباء','name_en'=>'Electrical problem',
+             'subject_ar'=>'مشكلة كهرباء في المكان','subject_en'=>'Electrical problem in this place',
+             'description_ar'=>'توجد مشكلة كهرباء في المكان (انقطاع أو قابس أو قاطع). يُرجى التحقق وإصلاحها.',
+             'description_en'=>'There is an electrical problem in this place (outage, socket, or breaker). Please check and fix it.'],
+            ['code'=>'furniture_damage','icon'=>'bi-chair','priority'=>'Medium','department'=>'maintenance','sort_order'=>86,'show_in_qr'=>0,
+             'name_ar'=>'تلف أثاث','name_en'=>'Damaged furniture',
+             'subject_ar'=>'تلف في أثاث المكان','subject_en'=>'Damaged furniture in this place',
+             'description_ar'=>'يوجد تلف في أثاث المكان يحتاج إصلاحاً أو استبدالاً. نوع الأثاث وموقعه: ',
+             'description_en'=>'There is damaged furniture in this place that needs repair or replacement. Furniture type and location: '],
+            ['code'=>'lab_device_safety','icon'=>'bi-shield-exclamation','priority'=>'High','department'=>'science_labs','sort_order'=>90,'show_in_qr'=>0,
+             'name_ar'=>'عطل جهاز مختبر أو ملاحظة سلامة','name_en'=>'Lab device fault or safety issue',
+             'subject_ar'=>'عطل جهاز مختبر أو ملاحظة سلامة','subject_en'=>'Lab device fault or safety issue',
+             'description_ar'=>'يوجد عطل في جهاز مختبر أو ملاحظة سلامة تحتاج معالجة. اسم الجهاز أو الملاحظة: ',
+             'description_en'=>'There is a lab device fault or a safety issue that needs attention. Device name or issue: '],
         ];
     }
 
@@ -276,7 +344,11 @@ class TicketTemplate
         // التكييف/الإضاءة الافتراضيان تحت الصيانة حتى لو حُفظا عامين قبلها.
         $dept = trim((string)($row->department ?? ''));
         $byCode = ['projector' => 'classrooms', 'smart_board' => 'classrooms',
-            'printer' => 'copiers', 'air_conditioning' => 'maintenance', 'lighting' => 'maintenance'];
+            'classroom_sound' => 'classrooms', 'classroom_computer' => 'classrooms',
+            'printer' => 'copiers', 'copier_toner_empty' => 'copiers', 'copier_fault' => 'copiers',
+            'air_conditioning' => 'maintenance', 'lighting' => 'maintenance',
+            'electricity_fault' => 'maintenance', 'furniture_damage' => 'maintenance',
+            'lab_device_safety' => 'science_labs'];
         if ($dept === '') {
             // قسم فارغ: الافتراضي من كود القالب (تكييف/إضاءة صيانة)
             $row->department = $byCode[(string)($row->code ?? '')] ?? '';
