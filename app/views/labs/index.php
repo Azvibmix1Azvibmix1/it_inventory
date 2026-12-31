@@ -82,7 +82,8 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
         <table class="table table-sm align-middle mb-0">
           <thead><tr>
             <th><?= t('labs_campus') ?></th><th><?= t('labs_kpi_labs') ?></th>
-            <th><?= t('labs_groups') ?></th><th><?= t('labs_skipped') ?></th>
+            <th><?= t('labs_groups') ?></th><th><?= t('labs_kpi_devices') ?></th>
+            <th><?= t('labs_kpi_monitors') ?></th><th><?= t('labs_skipped') ?></th>
           </tr></thead>
           <tbody>
             <?php foreach (($preview['sheets'] ?? []) as $s): ?>
@@ -92,12 +93,24 @@ $canDelete = function_exists('can') ? can('labs.delete') : false;
                     <span class="badge bg-danger-subtle text-danger border"><?= t('labs_no_header') ?></span>
                   <?php endif; ?>
                 </td>
-                <td><?= (int)$s['labs'] ?></td><td><?= (int)$s['groups'] ?></td><td><?= (int)$s['skipped'] ?></td>
+                <td><?= (int)$s['labs'] ?></td><td><?= (int)$s['groups'] ?></td>
+                <td><?= (int)($s['devices'] ?? 0) ?></td><td><?= (int)($s['monitors'] ?? 0) ?></td>
+                <td><?= (int)$s['skipped'] ?></td>
               </tr>
             <?php endforeach; ?>
           </tbody>
         </table>
       </div>
+      <?php if (!empty($preview['skipped_details'])): ?>
+        <div class="alert alert-warning py-2 px-3 mb-3">
+          <div class="fw-bold small mb-1"><?= t('labs_skipped_details_title') ?></div>
+          <ul class="small mb-0 ps-3">
+            <?php foreach ($preview['skipped_details'] as $d): ?>
+              <li><?= htmlspecialchars((string)($d['sheet'] ?? ''), ENT_QUOTES, 'UTF-8') ?><?php if ((int)($d['row'] ?? 0) > 0): ?> — <?= t('labs_skipped_row', ['row' => (int)$d['row']]) ?><?php endif; ?>: <?= t('labs_skip_reason_' . (string)($d['reason'] ?? '')) ?></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+      <?php endif; ?>
       <div class="d-flex flex-wrap gap-2">
         <form method="POST" action="<?= url('labs/import_commit') ?>">
           <?= function_exists('csrf_field') ? csrf_field() : '' ?>

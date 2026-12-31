@@ -93,8 +93,15 @@ class Lab
         if (class_exists('DeviceSpec')) {
             $g = DeviceSpec::normalizeSpecFields($g);
         }
-        if (array_key_exists('device_type', $g)) {
-            $g['device_type'] = trim(preg_replace('/\s+/u', ' ', (string)$g['device_type']) ?? '');
+        foreach (['device_type', 'monitor_type'] as $f) {
+            if (array_key_exists($f, $g)) {
+                $v = trim(preg_replace('/\s+/u', ' ', (string)$g[$f]) ?? '');
+                // قيم ناقصة بملفات الحصر («/» و«\\») تعني لا قيمة،
+                // لا نوع جهاز أو شاشة اسمه شرطة مائلة يلوث الكتالوج
+                $g[$f] = in_array(mb_strtolower($v),
+                    ['', '-', '/', '\\', '\\\\', 'n/a', 'na', 'none', 'null', 'غير محدد', 'لا يوجد'], true)
+                    ? '' : $v;
+            }
         }
         return $g;
     }
