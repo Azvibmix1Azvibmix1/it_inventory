@@ -23,6 +23,7 @@
   /* Semantic Tokens — Light Mode */
   --bg:           #F3F5F8;
   --card:         #FFFFFF;
+  --surface:      #FFFFFF;
   --surface-sub:  #F8FAFC;
   --rail:         rgba(255, 255, 255, 0.92);
   --panel:        rgba(255, 255, 255, 0.86);
@@ -52,6 +53,7 @@
 body.theme-dark {
   --bg:           #0B0F17;
   --card:         #141A26;
+  --surface:      #141A26;
   --surface-sub:  #1B2332;
   --rail:         rgba(20, 26, 38, 0.94);
   --panel:        rgba(20, 26, 38, 0.88);
@@ -6074,7 +6076,7 @@ html[data-theme="dark"] .insp-status-group .btn-check:checked+.btn,body.theme-da
 
 /* قائمة البلاغات: إحصائيات الحالات والفلاتر المتقدمة */
 .tickets-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
-.tickets-stat{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border:1px solid var(--border,#dee2e6);border-radius:14px;background:var(--surface,#fff);color:inherit;text-decoration:none}
+.tickets-stat{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border:1px solid var(--border,#dee2e6);border-radius:14px;background:var(--surface,#fff);color:var(--text,#0A0E15);text-decoration:none}
 .tickets-stat:hover{border-color:rgba(13,110,253,.45)}
 .tickets-stat.is-active{border-color:#0d6efd;background:rgba(13,110,253,.08)}
 .tickets-stat-label{font-weight:700;font-size:.9rem}
