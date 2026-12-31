@@ -421,7 +421,12 @@ class LabsController extends Controller
             }
         }
         $g = $this->resolveGroupSpec($this->groupDataFromPost(), (int)($_POST['spec_id'] ?? 0));
-        if ($g['device_type'] === '') {
+        // مجموعة شاشات فقط (نوع فارغ من الاستيراد) تبقى قابلة
+        // للتعديل بنوع فارغ ما دامت شاشاتها معدودة، بلا اختراع نوع
+        $monitorOnly = $groupId > 0 && isset($existingGroup)
+            && trim((string)($existingGroup->device_type ?? '')) === ''
+            && (int)($g['monitor_count'] ?? 0) > 0;
+        if ($g['device_type'] === '' && !$monitorOnly) {
             flash('labs_msg', t('msg_labs_group_type_required'), 'alert alert-danger');
             redirect(url('labs/show', ['id' => $labId]));
             return;
@@ -924,17 +929,36 @@ class LabsController extends Controller
                     }
                 }
                 if ($labName === '' || $deviceType === '') {
-                    // صف شاشات فقط: معمل بلا أجهزة وشاشاته معدودة
-                    // (عسفان مبنى 8 معمل 3: نوع «/» وشاشتان) يُحفظ
-                    // مجموعة شاشات بنوع فارغ، لا يضيع المعمل وشاشاته.
-                    // وصف تكميلي بلا اسم معمل يُلحق بآخر مجموعة.
+                    // صف بلا نوع جهاز: شاشات فقط (عسفان مبنى 8 معمل 3:
+                    // نوع «/» وشاشتان) أو أجهزة معدودة بنوع placeholder
+                    // («/» وعدد 20) — العددان يبقيان كما هما، لا يُصفَّر
+                    // عدد الأجهزة ولا يضيع الصف. وصف تكميلي بلا اسم
+                    // معمل يُلحق بآخر مجموعة.
+                    $devCount = $this->parseCount((string)($assoc['device_count'] ?? '0'));
                     $monCount = $this->parseCount((string)($assoc['monitor_count'] ?? '0'));
                     $monType  = trim((string)($assoc['monitor_type'] ?? ''));
                     if (in_array(mb_strtolower($monType),
-                            ['-', '/', '\\', '\\\\', 'n/a', 'na', 'none', 'null'], true)) {
+                            ['-', '/', '\\\\', '\\\\\\\\', 'n/a', 'na', 'none', 'null', 'غير محدد', 'لا يوجد', '—', '–'], true)) {
                         $monType = '';
                     }
-                    if ($labName !== '' && $rawLab !== '' && ($monCount > 0 || $monType !== '')) {
+                    $lastIdx = !empty($parsed[$campus][$labName])
+                        ? array_key_last($parsed[$campus][$labName]) : null;
+                    $attach = $labName !== '' && $devCount === 0 && $lastIdx !== null
+                        && ($monCount > 0 || $monType !== '')
+                        && ($rawLab === ''
+                            || trim((string)($parsed[$campus][$labName][$lastIdx]['device_type'] ?? '')) !== '')
+                        && ($monType === ''
+                            || trim((string)($parsed[$campus][$labName][$lastIdx]['monitor_type'] ?? '')) === ''
+                            || trim((string)($parsed[$campus][$labName][$lastIdx]['monitor_type'] ?? '')) === $monType);
+                    if ($attach) {
+                        $parsed[$campus][$labName][$lastIdx]['monitor_count'] =
+                            (int)($parsed[$campus][$labName][$lastIdx]['monitor_count'] ?? 0) + $monCount;
+                        if ($monType !== ''
+                            && trim((string)($parsed[$campus][$labName][$lastIdx]['monitor_type'] ?? '')) === '') {
+                            $parsed[$campus][$labName][$lastIdx]['monitor_type'] = $monType;
+                        }
+                        $sheetMonitors += $monCount;
+                    } elseif ($labName !== '' && ($devCount > 0 || $monCount > 0 || $monType !== '')) {
                         $group = [];
                         foreach (Lab::GROUP_FIELDS as $f) {
                             $group[$f] = ($f === 'device_count' || $f === 'monitor_count')
@@ -942,20 +966,10 @@ class LabsController extends Controller
                                 : mb_substr(trim((string)($assoc[$f] ?? '')), 0, $f === 'software' || $f === 'notes' ? 2000 : 190);
                         }
                         $group['device_type'] = '';
-                        $group['device_count'] = 0;
                         $parsed[$campus][$labName][] = Lab::normalizeGroup($group);
                         $sheetLabs[$labName] = true;
                         $sheetGroups++;
-                        $sheetMonitors += $monCount;
-                    } elseif ($labName !== '' && ($monCount > 0 || $monType !== '')
-                        && !empty($parsed[$campus][$labName])) {
-                        $lastIdx = array_key_last($parsed[$campus][$labName]);
-                        $parsed[$campus][$labName][$lastIdx]['monitor_count'] =
-                            (int)($parsed[$campus][$labName][$lastIdx]['monitor_count'] ?? 0) + $monCount;
-                        if ($monType !== ''
-                            && trim((string)($parsed[$campus][$labName][$lastIdx]['monitor_type'] ?? '')) === '') {
-                            $parsed[$campus][$labName][$lastIdx]['monitor_type'] = $monType;
-                        }
+                        $sheetDevices  += $devCount;
                         $sheetMonitors += $monCount;
                     } else {
                         $sheetSkipped++;
@@ -1005,8 +1019,9 @@ class LabsController extends Controller
                     continue;
                 }
                 $scopeSkipped++;
-                $noteSkip((string)$parsedCampus, 0, 'out_of_scope');
-                $scopeSkippedCampuses[(string)$parsedCampus] = true;
+                $noteSkip(trim((string)$parsedCampus . ' — ' . $labName, ' —'), 0, 'out_of_scope');
+                $scopeSkippedCampuses[(string)$parsedCampus] =
+                    (int)($scopeSkippedCampuses[(string)$parsedCampus] ?? 0) + 1;
                 unset($parsed[$parsedCampus][$parsedLabName]);
             }
             if (($parsed[$parsedCampus] ?? []) === []) {
@@ -1038,6 +1053,8 @@ class LabsController extends Controller
                         $remainingMonitors += (int)($g['monitor_count'] ?? 0);
                     }
                 }
+                $sheetStats[$i]['skipped'] = (int)($sheetStats[$i]['skipped'] ?? 0)
+                    + (int)($scopeSkippedCampuses[$stCampus] ?? 0);
                 $sheetStats[$i]['labs'] = count($parsed[$stCampus] ?? []);
                 $sheetStats[$i]['groups'] = $remainingGroups;
                 $sheetStats[$i]['devices'] = $remainingDevices;
@@ -1046,6 +1063,12 @@ class LabsController extends Controller
         }
         // أنواع غير مستخدمة من ورقة برا النطاق لا تدخل الكتالوج بصلاحية مقيدة
         $unusedBefore = count($unusedTypes);
+        foreach ($unusedTypes as $g) {
+            if (!$this->labModel->campusInCurrentScope((string)($g['_campus'] ?? ''))) {
+                $noteSkip(trim((string)($g['_campus'] ?? '') . ' — '
+                    . (string)($g['device_type'] ?? ''), ' —'), 0, 'out_of_scope');
+            }
+        }
         $unusedTypes = array_values(array_filter($unusedTypes,
             fn($g) => $this->labModel->campusInCurrentScope((string)($g['_campus'] ?? ''))));
         $skipped += $unusedBefore - count($unusedTypes);

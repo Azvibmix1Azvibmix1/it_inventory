@@ -31,7 +31,7 @@ class Lab
         // الاستضافة المشتركة: بعد نجاحه مرة، تخطاه ساعة داخل الجلسة.
         // الفشل ما ينحفظ نجاحاً، والجلسة الجديدة تعيد الفحص كامل.
         if (session_status() === PHP_SESSION_ACTIVE
-            && (time() - (int)($_SESSION['_lab_schema_checked'] ?? 0)) < 3600) {
+            && (time() - (int)($_SESSION['_lab_schema_checked_v2'] ?? 0)) < 3600) {
             return;
         }
         try {
@@ -79,11 +79,62 @@ class Lab
                 $this->db->query("ALTER TABLE `lab_device_groups` ADD COLUMN `spec_id` INT UNSIGNED NULL");
                 $this->db->execute();
             }
+            $this->normalizePlaceholderGroups();
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_lab_schema_checked'] = time();
+                $_SESSION['_lab_schema_checked_v2'] = time();
             }
         } catch (Throwable $e) {
             error_log('[Lab::ensureTables] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * مجموعات محفوظة قبل V146 فيها نوع placeholder («/» ونحوها):
+     * تُفرَّغ قيمها وتُعاد بصمتها، وإلا إعادة استيراد نفس الملف
+     * تُدخل مجموعة مكررة بدل تحديث القائمة. الاصطدام بمجموعة
+     * مطابقة بعد التطبيع يدمج بالأكبر عدداً (أعداد حصر لا تُجمع).
+     */
+    private function normalizePlaceholderGroups(): void
+    {
+        $placeholders = ['-', '/', '\\', '\\\\', 'n/a', 'na', 'none', 'null', 'غير محدد', 'لا يوجد'];
+        $in = implode(', ', array_map(fn($i) => ':ph' . $i, array_keys($placeholders)));
+        $this->db->query("SELECT * FROM lab_device_groups
+                          WHERE LOWER(TRIM(device_type)) IN ({$in})
+                             OR LOWER(TRIM(monitor_type)) IN ({$in})");
+        foreach ($placeholders as $i => $v) {
+            $this->db->bind(':ph' . $i, $v);
+        }
+        foreach ($this->db->resultSet() ?: [] as $row) {
+            $g = self::normalizeGroup(get_object_vars($row));
+            $hash = self::specHash($g);
+            $this->db->query("SELECT * FROM lab_device_groups
+                              WHERE lab_id = :lab AND spec_hash = :hash AND id <> :id LIMIT 1");
+            $this->db->bind(':lab', (int)$row->lab_id);
+            $this->db->bind(':hash', $hash);
+            $this->db->bind(':id', (int)$row->id);
+            $twin = $this->db->single();
+            if ($twin) {
+                $this->db->query("UPDATE lab_device_groups
+                                  SET device_count = GREATEST(device_count, :dc),
+                                      monitor_count = GREATEST(monitor_count, :mc)
+                                  WHERE id = :id");
+                $this->db->bind(':dc', (int)$row->device_count);
+                $this->db->bind(':mc', (int)$row->monitor_count);
+                $this->db->bind(':id', (int)$twin->id);
+                $this->db->execute();
+                $this->db->query("DELETE FROM lab_device_groups WHERE id = :id");
+                $this->db->bind(':id', (int)$row->id);
+                $this->db->execute();
+            } else {
+                $this->db->query("UPDATE lab_device_groups
+                                  SET device_type = :dt, monitor_type = :mt, spec_hash = :hash
+                                  WHERE id = :id");
+                $this->db->bind(':dt', (string)$g['device_type']);
+                $this->db->bind(':mt', (string)$g['monitor_type']);
+                $this->db->bind(':hash', $hash);
+                $this->db->bind(':id', (int)$row->id);
+                $this->db->execute();
+            }
         }
     }
 

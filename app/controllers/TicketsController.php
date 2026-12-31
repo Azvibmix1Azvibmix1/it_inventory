@@ -455,12 +455,6 @@ class TicketsController extends Controller
     private function isStaffUserId(int $userId, $ticket = null): bool
     {
         if ($userId <= 0) return false;
-        // المسند له نفسه طاقم على بلاغه ما لم يكن مقدمه/المطلوب له
-        if ($ticket && (int)($ticket->assigned_to ?? 0) === $userId
-            && (int)($ticket->created_by ?? 0) !== $userId
-            && (int)($ticket->requested_for_user_id ?? 0) !== $userId) {
-            return true;
-        }
         try {
             $user = $this->userModel->getUserById($userId);
         } catch (Throwable $e) {
@@ -468,7 +462,14 @@ class TicketsController extends Controller
         }
         if (!$user || (int)($user->is_active ?? 1) !== 1) return false;
         $role = mb_strtolower(trim((string)($user->role ?? '')));
+        // المحاضر لا يرى التعليقات الداخلية أبداً، ولو أُسند له البلاغ
         if ($role === 'lecturer') return false;
+        // المسند له نفسه طاقم على بلاغه ما لم يكن مقدمه/المطلوب له
+        if ($ticket && (int)($ticket->assigned_to ?? 0) === $userId
+            && (int)($ticket->created_by ?? 0) !== $userId
+            && (int)($ticket->requested_for_user_id ?? 0) !== $userId) {
+            return true;
+        }
         if (in_array($role, ['superadmin', 'super_admin', 'manager',
             'classrooms_manager', 'labs_manager', 'warehouses_offices_manager'], true)) {
             return true;
@@ -4071,6 +4072,17 @@ class TicketsController extends Controller
         if (!$this->canAccessTicket($ticket)) {
             flash('access_denied', t('msg_ticket_no_perm_escalate'), 'alert alert-danger');
             redirect(url('tickets/index'));
+            exit;
+        }
+
+        // إحالة لقسم آخر تلغي طلب اعتماد إغلاق معلّقاً ووصف الحل:
+        // لا يملكها إلا صاحب قرار الاعتماد نفسه، مثل تحديث الحالة،
+        // وإلا ألغى طالب الإغلاق قرار مديره المنتظر بنفسه
+        if ((int)($ticket->closure_approval_manager_id ?? 0) > 0
+            && !$this->isClosureDecider($ticket)) {
+            flash('ticket_msg', t('tickets_closure_already_pending'),
+                'alert alert-warning');
+            redirect(url('tickets/show', ['id' => $ticketId]));
             exit;
         }
 
