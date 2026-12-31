@@ -134,7 +134,7 @@ class DeviceSpec
         $v = trim(preg_replace('/\s+/u', ' ', trim($v)) ?? '');
         $v = trim($v, " \t\n\r\0\x0B,;|");
         $lower = mb_strtolower($v);
-        if (in_array($lower, ['', '-', '/', '—', '–', 'n/a', 'na', 'none', 'null', 'غير محدد', 'لا يوجد'], true)) {
+        if (in_array($lower, ['', '-', '/', '\\', '\\\\', '—', '–', 'n/a', 'na', 'none', 'null', 'غير محدد', 'لا يوجد'], true)) {
             return '';
         }
         return $v;
