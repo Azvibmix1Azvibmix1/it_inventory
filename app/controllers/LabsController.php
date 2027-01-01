@@ -1013,7 +1013,7 @@ class LabsController extends Controller
                 if ($this->labModel->labWriteDestinationInScope((string)$parsedCampus, $labName)) {
                     continue;
                 }
-                $existingLab = $this->labModel->findByCampusName((string)$parsedCampus, $labName);
+                $existingLab = $this->labModel->findForImport((string)$parsedCampus, $labName);
                 if ($existingLab && $this->labModel->labWriteDestinationInScope(
                         (string)$parsedCampus, $labName, $existingLab)) {
                     continue;
@@ -1083,7 +1083,7 @@ class LabsController extends Controller
         $newLabs = $updLabs = $newGroups = $updGroups = $devices = $monitors = 0;
         foreach ($parsed as $campus => $labs) {
             foreach ($labs as $labName => $groups) {
-                $existing = $this->labModel->findByCampusName($campus, $labName);
+                $existing = $this->labModel->findForImport($campus, $labName);
                 if ($existing) {
                     $updLabs++;
                     $hashes = array_map(fn($g) => (string)$g->spec_hash, $this->labModel->getGroups((int)$existing->id));
@@ -1149,7 +1149,7 @@ class LabsController extends Controller
                 // جلسة معاينة قديمة قد تحمل «مبنى G - F1-8»؛ نوحّدها
                 // قبل المطابقة والإنشاء حتى ترجع للمعمل القائم نفسه.
                 $labName = Lab::canonicalName((string)$labName);
-                $existing = $this->labModel->findByCampusName((string)$campus, (string)$labName);
+                $existing = $this->labModel->findForImport((string)$campus, (string)$labName);
                 // وجهة بدقة المبنى عند الاعتماد بعد، لا بالمعاينة بس
                 if (!$this->labModel->labWriteDestinationInScope((string)$campus, $labName, $existing)) {
                     continue;
@@ -1160,6 +1160,12 @@ class LabsController extends Controller
                 $labId = $existing
                     ? (int)$existing->id
                     : $this->labModel->create(['name' => $labName, 'campus' => $campus]);
+                // معمل متبنّى كان بلا مبنى: يُعاد تسميته ببادئة مبناه
+                // قبل مزامنة الموقع فينتقل تحت مبناه بمعرفه ومجموعاته،
+                // بدل بقائه تحت «دون مبنى» وإنشاء نسخة مكررة بجانبه.
+                if ($existing && trim((string)($existing->name ?? '')) !== $labName) {
+                    $this->labModel->renameForImport($labId, $labName);
+                }
                 $this->labModel->syncLocation($labId, class_exists('Location') && Location::canMaintainBuildingTree());
                 $labsDone++;
                 foreach ($groups as $g) {
