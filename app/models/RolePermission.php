@@ -28,7 +28,7 @@ class RolePermission
     }
 
     /** نسخة بنية الصلاحيات الحالية — ارفعها عند أي تغيير بنيوي ليعمل الفحص مرة أخرى */
-    private const SCHEMA_VERSION = '12';
+    private const SCHEMA_VERSION = '13';
 
     public function ensureTablesAndSeed(): void
     {
@@ -175,9 +175,13 @@ class RolePermission
             // 12) v12: صلاحيات صريحة للتحديثات الجديدة دون تكرار مفاتيح قائمة
             $newFeaturesOk = $this->ensureNewFeaturePermissionsV12();
 
+            // 13) v13: تضييق منح v12 الواسع لاعتمادات الإغلاق وطلب
+            //     الاستخدام وتعليقات التقييم على الأدوار المقصودة بس
+            $narrowOk = $this->ensureNarrowApprovalPermissionsV13();
+
             // الختم عند نجاح الترحيل كاملاً فقط: لو فشل جزء منه لا نكتب
             // الختم، فيُعاد الفحص بالطلب التالي بدل بقاء وراثة ناقصة للأبد
-            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk || !$warehousesOfficesOk || !$newFeaturesOk) {
+            if (!$labsOk || !$catalogOk || !$officialOk || !$actionsOk || !$managerRolesOk || !$lecturerRoleOk || !$warehousesOfficesOk || !$newFeaturesOk || !$narrowOk) {
                 error_log('[RolePermission] schema migration incomplete; stamp not written, will retry');
                 return;
             }
@@ -868,6 +872,43 @@ class RolePermission
             return $this->markMigrationDone('new_feature_permissions_v12');
         } catch (Throwable $e) {
             error_log('[RolePermission ensureNewFeaturePermissionsV12] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+
+    /**
+     * ترحيل v13: تضييق منح v12 الواسع مرة واحدة بعلامة إنجاز.
+     * v12 منحت tickets.close_approve وbookings.approve لكل دور قائم
+     * عدا المحاضر حتى لا تتعطل قرارات قائمة، ووراثة ratings.comments
+     * من reports.view وصلتها لأدوار اطلاع/جرد/مخزن/موظف وفني.
+     * الافتراضي المقصود أضيق: الاعتمادان للمشرف والمدير ومسؤولي
+     * الأقسام والفني (مدير مباشر محتمل)، وتعليقات التقييم للمشرف
+     * والمدير ومسؤولي الأقسام والمدقق. نزيل المنح الزائد من الأدوار
+     * الجاهزة غير المقصودة فقط؛ الأدوار المخصصة والاستثناءات
+     * الفردية منح صريحة من الإدارة فلا تُمس، وعلاقة المدير
+     * المباشر/مسؤول القسم تبقى شرطاً إضافياً في الكود فوق الصلاحية.
+     * العلامة تمنع تكرار الحذف لو منحها المشرف لاحقاً عن قصد.
+     */
+    private function ensureNarrowApprovalPermissionsV13(): bool
+    {
+        try {
+            if ($this->migrationDone('narrow_approval_permissions_v13')
+                || $this->priorSchemaVersion >= 13 || $this->freshSeed) {
+                return $this->markMigrationDone('narrow_approval_permissions_v13');
+            }
+            $this->db->query("DELETE FROM role_permissions
+                              WHERE perm_key IN ('tickets.close_approve', 'bookings.approve')
+                                AND role_slug IN ('auditor', 'stock_auditor', 'storekeeper', 'user', 'lecturer')");
+            $this->db->execute();
+            $this->db->query("DELETE FROM role_permissions
+                              WHERE perm_key = 'ratings.comments'
+                                AND role_slug IN ('technician', 'stock_auditor', 'storekeeper', 'user', 'lecturer')");
+            $this->db->execute();
+            self::$permCache = [];
+            return $this->markMigrationDone('narrow_approval_permissions_v13');
+        } catch (Throwable $e) {
+            error_log('[RolePermission ensureNarrowApprovalPermissionsV13] ' . $e->getMessage());
             return false;
         }
     }

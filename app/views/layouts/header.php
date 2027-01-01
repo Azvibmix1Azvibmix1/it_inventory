@@ -287,6 +287,14 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?></title>
   <?php if ($siteLogoUrl) { ?><link rel="icon" href="<?= htmlspecialchars($siteLogoUrl, ENT_QUOTES, 'UTF-8') ?>"><?php } ?>
+  <!-- تطبيق رِفد (PWA): تثبيت على الجوال وويندوز بأيقونة مستقلة -->
+  <link rel="manifest" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('manifest.webmanifest') : 'manifest.webmanifest', ENT_QUOTES, 'UTF-8') ?>">
+  <meta name="theme-color" content="#00584f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="<?= htmlspecialchars($siteNameText, ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="apple-touch-icon" href="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('img/apple-touch-icon.png') : 'img/apple-touch-icon.png', ENT_QUOTES, 'UTF-8') ?>">
 
   <?php if (function_exists('preferenceCookiesScript')) { echo preferenceCookiesScript(); } ?>
   <script>
@@ -1064,6 +1072,16 @@ if ($prefDarkMode) $bodyClasses[] = 'theme-dark';
                   <?= t('nav.greeting', ['name' => '<strong>' . htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8') . '</strong>']) ?>
                 </span>
               </a>
+
+              <!-- زر تثبيت رِفد كتطبيق (جوال وويندوز) -->
+              <button type="button" id="pwaInstallBtn"
+                      class="btn btn-light border d-flex align-items-center gap-2 no-print"
+                      style="border-radius:14px;"
+                      data-bs-toggle="modal" data-bs-target="#pwaInstallModal"
+                      title="<?= t('pwa_install') ?>">
+                <i class="bi bi-download"></i>
+                <span class="d-none d-md-inline small text-muted"><?= t('pwa_install') ?></span>
+              </button>
 
               <!-- زر البحث الشامل السريع (Ctrl + K) -->
               <button type="button"

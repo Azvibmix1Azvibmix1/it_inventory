@@ -313,5 +313,90 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
 <?php if (!$authStandalone && function_exists('guidedTourEligible') && guidedTourEligible()) { ?>
 <script src="<?= htmlspecialchars(function_exists('assetUrl') ? assetUrl('js/guided-tour.js?V=2') : 'js/guided-tour.js?V=2', ENT_QUOTES, 'UTF-8') ?>"></script>
 <?php } ?>
+
+<?php if (!$authStandalone) { ?>
+<!-- نافذة تثبيت رِفد كتطبيق (جوال وويندوز) -->
+<div class="modal fade" id="pwaInstallModal" tabindex="-1" aria-hidden="true" aria-labelledby="pwaInstallModalTitle">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:18px;">
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold" id="pwaInstallModalTitle">
+          <i class="bi bi-download ms-1"></i><?= t('pwa_install_title') ?>
+        </h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body small">
+        <p class="text-muted"><?= t('pwa_install_desc') ?></p>
+        <div id="pwaInstalledNote" class="alert alert-success py-2" style="display:none;">
+          <i class="bi bi-check2-circle ms-1"></i><?= t('pwa_install_installed') ?>
+        </div>
+        <button type="button" id="pwaInstallNowBtn" class="btn btn-primary w-100 mb-3" style="display:none;border-radius:12px;">
+          <i class="bi bi-download ms-1"></i><?= t('pwa_install_button') ?>
+        </button>
+        <ul class="mb-2" style="line-height:2;">
+          <li><?= t('pwa_install_android') ?></li>
+          <li><?= t('pwa_install_ios') ?></li>
+          <li><?= t('pwa_install_windows') ?></li>
+        </ul>
+        <div class="text-muted"><?= t('pwa_install_https_note') ?></div>
+      </div>
+    </div>
+  </div>
+</div>
+<?php } ?>
+<script>
+// تطبيق رِفد (PWA): تسجيل Service Worker للملفات الثابتة فقط،
+// وزر التثبيت يلتقط حدث المتصفح (أندرويد وويندوز Edge/Chrome).
+(function () {
+  var deferredPrompt = null;
+  var nowBtn = document.getElementById('pwaInstallNowBtn');
+  var installedNote = document.getElementById('pwaInstalledNote');
+  var standalone = window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true;
+  if (standalone && installedNote) installedNote.style.display = '';
+
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    deferredPrompt = event;
+    if (nowBtn && !standalone) nowBtn.style.display = '';
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredPrompt = null;
+    if (nowBtn) nowBtn.style.display = 'none';
+    if (installedNote) installedNote.style.display = '';
+  });
+  if (nowBtn) {
+    nowBtn.addEventListener('click', function () {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(function () { deferredPrompt = null; });
+    });
+  }
+
+  if (!('serviceWorker' in navigator)) return;
+  if (!(window.isSecureContext || location.hostname === 'localhost'
+        || location.hostname === '127.0.0.1')) return;
+  var hadController = !!navigator.serviceWorker.controller;
+  var reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    // تحديث آمن: إعادة تحميل واحدة فقط عند وصول نسخة جديدة فعلاً
+    if (!hadController || reloading) return;
+    try {
+      if (sessionStorage.getItem('rafd_sw_reloaded') === '1') return;
+      sessionStorage.setItem('rafd_sw_reloaded', '1');
+    } catch (e) {}
+    reloading = true;
+    window.location.reload();
+  });
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register(
+      <?= json_encode(function_exists('assetUrl') ? assetUrl('sw.js') : 'sw.js') ?>
+    ).then(function (registration) {
+      if (registration && registration.update) registration.update();
+    }).catch(function () { /* التثبيت ميزة إضافية، فشلها ما يكسر الموقع */ });
+  });
+})();
+</script>
 </body>
+
 </html>

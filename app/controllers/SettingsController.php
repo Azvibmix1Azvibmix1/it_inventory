@@ -12,6 +12,9 @@ if (!class_exists('ActionLog') && defined('APPROOT') && is_file(APPROOT . '/mode
 if (!class_exists('TicketTemplate') && defined('APPROOT') && is_file(APPROOT . '/models/TicketTemplate.php')) {
     require_once APPROOT . '/models/TicketTemplate.php';
 }
+if (!class_exists('SolutionTemplate') && defined('APPROOT') && is_file(APPROOT . '/models/SolutionTemplate.php')) {
+    require_once APPROOT . '/models/SolutionTemplate.php';
+}
 
 class SettingsController extends Controller
 {
@@ -88,6 +91,9 @@ class SettingsController extends Controller
             'ticket_templates' => class_exists('TicketTemplate') ? (new TicketTemplate())->all() : [],
             'ticket_template_edit' => class_exists('TicketTemplate')
                 ? (new TicketTemplate())->find((int)($_GET['template_edit'] ?? 0)) : null,
+            'solution_templates' => class_exists('SolutionTemplate') ? (new SolutionTemplate())->all() : [],
+            'solution_template_edit' => class_exists('SolutionTemplate')
+                ? (new SolutionTemplate())->find((int)($_GET['solution_template_edit'] ?? 0)) : null,
         ]);
     }
 
@@ -943,6 +949,81 @@ class SettingsController extends Controller
         flash('settings_msg', t($saved ? 'ticket_templates_saved' : 'ticket_templates_save_error'),
             $saved ? 'alert alert-success' : 'alert alert-danger');
         redirect(url('settings/index') . '#ticket-templates');
+    }
+
+    /** إضافة أو تعديل قالب وصف حل (POST + CSRF + tickets.templates) */
+    public function solutionTemplateSave()
+    {
+        $this->requireTicketTemplates();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('settings/index'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('settings/index'));
+        }
+        $id = (int)($_POST['template_id'] ?? 0);
+        $department = trim((string)($_POST['department'] ?? ''));
+        $validDepartment = $department === '';
+        foreach ((function_exists('ticketDepartments') ? ticketDepartments() : []) as $dept) {
+            if (mb_strtolower((string)$dept['code']) === mb_strtolower($department)) {
+                $department = (string)$dept['code'];
+                $validDepartment = true;
+                break;
+            }
+        }
+        $data = [
+            'name_ar' => $_POST['name_ar'] ?? '',
+            'name_en' => $_POST['name_en'] ?? '',
+            'body_ar' => $_POST['body_ar'] ?? '',
+            'body_en' => $_POST['body_en'] ?? '',
+            'department' => $validDepartment ? $department : '',
+            'sort_order' => $_POST['sort_order'] ?? 0,
+            'is_enabled' => isset($_POST['is_enabled']),
+        ];
+        $saved = $validDepartment && class_exists('SolutionTemplate')
+            && (new SolutionTemplate())->save($data, $id);
+        if ($saved && class_exists('ActionLog')) {
+            ActionLog::record([
+                'module' => 'settings',
+                'action_type' => $id > 0 ? 'update' : 'create',
+                'item_id' => $id,
+                'item_name' => 'قالب وصف حل: ' . mb_substr(trim((string)$data['name_ar']), 0, 120),
+                'note' => $id > 0 ? 'تم تعديل قالب وصف الحل' : 'تمت إضافة قالب وصف حل',
+            ]);
+        }
+        flash('settings_msg', t($saved ? 'solution_templates_saved' : 'solution_templates_save_error'),
+            $saved ? 'alert alert-success' : 'alert alert-danger');
+        redirect(url('settings/index') . '#solution-templates');
+    }
+
+    /** تفعيل أو تعطيل قالب وصف حل (POST + CSRF + tickets.templates) */
+    public function solutionTemplateToggle()
+    {
+        $this->requireTicketTemplates();
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect(url('settings/index'));
+            return;
+        }
+        if (function_exists('verify_csrf')) {
+            verify_csrf(url('settings/index'));
+        }
+        $id = (int)($_POST['template_id'] ?? 0);
+        $enabled = (string)($_POST['enabled'] ?? '') === '1';
+        $saved = class_exists('SolutionTemplate')
+            && (new SolutionTemplate())->setEnabled($id, $enabled);
+        if ($saved && class_exists('ActionLog')) {
+            ActionLog::record([
+                'module' => 'settings',
+                'action_type' => 'update',
+                'item_id' => $id,
+                'item_name' => 'قالب وصف حل',
+                'note' => $enabled ? 'تم تفعيل قالب وصف الحل' : 'تم تعطيل قالب وصف الحل',
+            ]);
+        }
+        flash('settings_msg', t($saved ? 'solution_templates_saved' : 'solution_templates_save_error'),
+            $saved ? 'alert alert-success' : 'alert alert-danger');
+        redirect(url('settings/index') . '#solution-templates');
     }
 
 }
