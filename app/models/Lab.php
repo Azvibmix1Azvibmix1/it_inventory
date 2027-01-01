@@ -397,6 +397,54 @@ class Lab
         return $matches[0];
     }
 
+    /**
+     * مطابقة معمل عند الاستيراد: الهوية الكاملة أولاً (مبنى + اسم)،
+     * فإن لم توجد والهدف له مبنى، معمل قائم بنفس الاسم النظيف وبلا
+     * مبنى بنفس المقر يُتبنّى ويُنقل لمبناه بدل إنشاء نسخة مكررة
+     * وترك القديم تحت «دون مبنى» (حصر استُورد وعمود مبناه بعنوان
+     * «ح» التسلسلي فتُجاهل). التبنّي لوحيد لا لبس فيه فقط: معملان
+     * بنفس الاسم بلا مبنى لا يُخمَّن أيهما المقصود. معمل قائم بمبنى
+     * مختلف لا يُسرق أبداً، فرقم المعمل نفسه بمبنيين معملان.
+     */
+    public function findForImport(string $campus, string $name)
+    {
+        $exact = $this->findByCampusName($campus, $name);
+        if ($exact) {
+            return $exact;
+        }
+        [$building, $cleanName] = self::normalizeIdentity($name);
+        if ($building === '' || $cleanName === '') {
+            return null;
+        }
+        $suffix = class_exists('Database')
+            ? Database::likeContains($cleanName)
+            : '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $cleanName) . '%';
+        $this->db->query("SELECT * FROM labs
+                          WHERE campus = :c AND name LIKE :suffix ESCAPE '\\\\'
+                          ORDER BY id ASC");
+        $this->db->bind(':c', trim($campus));
+        $this->db->bind(':suffix', $suffix);
+        $cleanKey = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $cleanName) ?? $cleanName));
+        $candidates = [];
+        foreach ($this->db->resultSet() ?: [] as $row) {
+            [$rowBuilding, $rowClean] = self::normalizeIdentity((string)($row->name ?? ''));
+            if ($rowBuilding === ''
+                && mb_strtolower(trim(preg_replace('/\s+/u', ' ', $rowClean) ?? $rowClean)) === $cleanKey) {
+                $candidates[] = $row;
+            }
+        }
+        return count($candidates) === 1 ? $candidates[0] : null;
+    }
+
+    /** إعادة تسمية معمل عند تبنّيه بالاستيراد، بمعرفه ومجموعاته وروابطه */
+    public function renameForImport(int $id, string $name): bool
+    {
+        $this->db->query("UPDATE labs SET name = :name WHERE id = :id");
+        $this->db->bind(':name', trim($name));
+        $this->db->bind(':id', $id);
+        return (bool)$this->db->execute();
+    }
+
     public function create(array $data): int
     {
         $this->db->query("INSERT INTO labs (name, campus, location_id, notes)
