@@ -229,7 +229,9 @@ $confBadge = function (array $sug): string {
                 </td>
               </tr>
               <?php if (!empty($row['detail'])): ?>
-                <tr class="collapse no-print" id="rasd-detail-<?= (int)$row['item_id'] ?>">
+                <?php $rasdExactOpen = trim((string)($filters['q'] ?? '')) !== ''
+                    && trim((string)($filters['q'] ?? '')) === (string)$row['item_number']; ?>
+                <tr class="collapse no-print<?= $rasdExactOpen ? ' show' : '' ?>" id="rasd-detail-<?= (int)$row['item_id'] ?>">
                   <td colspan="<?= $hasOfficial ? 10 : 8 ?>" class="bg-light">
                     <ul class="list-unstyled mb-0 small">
                       <?php foreach ($row['detail'] as $d): ?>

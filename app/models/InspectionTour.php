@@ -278,6 +278,117 @@ class InspectionTour
      *            'place_name'=>string,'campus'=>string,'building'=>string], ...]
      * يعيد رقم الجولة أو 0 عند الفشل (بدون جولة نصف جاهزة).
      */
+
+    /**
+     * وزن حالة بند الجولة في الجاهزية: تعمل/سليمة كاملة،
+     * بعضها لا يعمل وما يشبهها نصف، لا تعمل/غير موجودة صفر.
+     * لم يُفحص لا يدخل الحساب أصلاً (null).
+     */
+    public static function readinessWeight(string $status): ?float
+    {
+        return match (self::normalizeStatus($status)) {
+            'pending' => null,
+            'working', 'good' => 1.0,
+            'partially_not_working', 'weak', 'slow', 'some_damaged',
+            'some_missing', 'shortage', 'needs_maintenance',
+            'needs_repair', 'needs_cleaning' => 0.5,
+            default => 0.0,
+        };
+    }
+
+    /**
+     * جاهزية مكان من بنود جولة واحدة: بنود النظافة والتكييف
+     * والإضاءة خارج الحساب مثل جاهزية القاعات الحالية، والباقي
+     * المفحوص بأوزانه. لا بنود مفحوصة محسوبة = null.
+     */
+    public static function readinessFromItems(array $items): ?array
+    {
+        $score = 0.0;
+        $checked = 0;
+        $bad = 0;
+        foreach ($items as $item) {
+            $key = is_array($item) ? (string)($item['item_key'] ?? '')
+                : (string)($item->item_key ?? '');
+            $status = is_array($item) ? (string)($item['status'] ?? '')
+                : (string)($item->status ?? '');
+            if (in_array($key, ['cleanliness', 'air_conditioning', 'lighting'], true)) {
+                continue;
+            }
+            $weight = self::readinessWeight($status);
+            if ($weight === null) {
+                continue;
+            }
+            $checked++;
+            $score += $weight;
+            if ($weight < 1.0) {
+                $bad++;
+            }
+        }
+        if ($checked === 0) {
+            return null;
+        }
+        return [
+            'readiness' => (int)round($score / $checked * 100),
+            'checked' => $checked,
+            'bad' => $bad,
+        ];
+    }
+
+    /**
+     * آخر جولة مفحوصة لكل مكان من النوع: [place_id => معلومة
+     * الجاهزية + tour_id/tour_date]. مكان بلا جولة مفحوصة لا
+     * يظهر بالخريطة، فيبقى حسابه المسجل كما هو مع وسمه بلا فحص.
+     */
+    public function latestTourReadiness(string $placeType, array $placeIds): array
+    {
+        $placeIds = array_values(array_unique(array_filter(
+            array_map('intval', $placeIds), fn($v) => $v > 0)));
+        if ($placeIds === []) {
+            return [];
+        }
+        $out = [];
+        try {
+            $placeholders = [];
+            foreach ($placeIds as $i => $id) {
+                $placeholders[] = ':pid' . $i;
+            }
+            $this->db->query("SELECT i.place_id, i.tour_id, i.item_key,
+                    i.status, t.tour_date
+                FROM inspection_items i
+                JOIN inspection_tours t ON t.id = i.tour_id
+                WHERE i.place_type = :pt
+                  AND i.place_id IN (" . implode(',', $placeholders) . ")
+                  AND i.status <> 'pending'
+                ORDER BY i.place_id ASC, t.tour_date DESC, t.id DESC");
+            $this->db->bind(':pt', $placeType);
+            foreach ($placeIds as $i => $id) {
+                $this->db->bind(':pid' . $i, $id);
+            }
+            $byPlaceTour = [];
+            foreach ($this->db->resultSet() ?: [] as $row) {
+                $byPlaceTour[(int)$row->place_id][(int)$row->tour_id][] = $row;
+            }
+            foreach ($byPlaceTour as $placeId => $tours) {
+                // الاستعلام مرتب الأحدث أولاً، وأول جولة فيها بنود
+                // محسوبة هي المعتمدة (جولة نظافة فقط لا تخفي أقدمها)
+                foreach ($tours as $tourId => $items) {
+                    $info = self::readinessFromItems($items);
+                    if ($info === null) {
+                        continue;
+                    }
+                    $info['tour_id'] = (int)$tourId;
+                    $info['tour_date'] = (string)($items[0]->tour_date ?? '');
+                    $out[$placeId] = $info;
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            // جدول الجولات غير موجود: لا جاهزية جولة لأي مكان
+            return [];
+        }
+        return $out;
+    }
+
     public function createTour(array $data, array $places): int
     {
         if ($places === []) {

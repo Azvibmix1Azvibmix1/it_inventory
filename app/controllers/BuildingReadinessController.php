@@ -1,6 +1,6 @@
 <?php
 
-foreach (['Lab', 'Classroom', 'Ticket', 'ActionLog'] as $modelName) {
+foreach (['Lab', 'Classroom', 'Ticket', 'ActionLog', 'InspectionTour'] as $modelName) {
     if (!class_exists($modelName) && defined('APPROOT')
         && is_file(APPROOT . '/models/' . $modelName . '.php')) {
         require_once APPROOT . '/models/' . $modelName . '.php';
@@ -105,8 +105,9 @@ class BuildingReadinessController extends Controller
 
     /**
      * بيانات الخريطة كاملة ضمن الصلاحية والنطاق والعزل.
-     * جاهزية القاعة من عناصر تجهيزها، وجاهزية المعمل 100 عند وجود
-     * أجهزة مسجلة و0 عند غيابها (لا توجد حالة تشغيل لكل جهاز معمل).
+     * جاهزية القاعة من عناصر تجهيزها (تحدّثها الجولات)، وجاهزية
+     * المعمل من آخر جولة مفحوصة، وبلا جولة 100 عند وجود أجهزة
+     * مسجلة و0 عند غيابها موسوماً بلا فحص حديث.
      * نسبة المبنى متوسط جاهزية أماكنه، فلكل مكان وزن واحد.
      */
     private function data(): array
@@ -129,7 +130,14 @@ class BuildingReadinessController extends Controller
             try {
                 $labModel = new Lab();
                 $allowed = $labModel->allowedLocationIdsForCurrentUser();
-                foreach ((array)$labModel->getAll('', '', $allowed) as $lab) {
+                $labs = (array)$labModel->getAll('', '', $allowed);
+                // جاهزية المعمل من آخر جولة مفحوصة؛ بلا جولة يبقى
+                // حسابه المسجل (أجهزة = 100) موسوماً بلا فحص حديث
+                $tourReadiness = class_exists('InspectionTour')
+                    ? (new InspectionTour())->latestTourReadiness('lab',
+                        array_map(fn($l) => (int)$l->id, $labs))
+                    : [];
+                foreach ($labs as $lab) {
                     $campus = trim((string)($lab->campus ?? ''));
                     $building = '';
                     $name = trim((string)($lab->name ?? ''));
@@ -140,7 +148,10 @@ class BuildingReadinessController extends Controller
                         }
                     }
                     $devices = max(0, (int)($lab->devices_total ?? 0));
-                    $readiness = $devices > 0 ? 100 : 0;
+                    $tourInfo = $tourReadiness[(int)$lab->id] ?? null;
+                    $readiness = $tourInfo !== null
+                        ? (int)$tourInfo['readiness']
+                        : ($devices > 0 ? 100 : 0);
                     $places[] = [
                         'key' => 'lab:' . (int)$lab->id,
                         'id' => (int)$lab->id,
@@ -151,6 +162,8 @@ class BuildingReadinessController extends Controller
                         'readiness' => $readiness,
                         'status' => $this->statusFor($readiness),
                         'devices' => $devices,
+                        'tour_date' => $tourInfo['tour_date'] ?? '',
+                        'no_tour' => $tourInfo === null,
                         'monitors' => max(0, (int)($lab->monitors_total ?? 0)),
                         'items_working' => 0,
                         'items_total' => 0,
@@ -182,6 +195,8 @@ class BuildingReadinessController extends Controller
                         'building' => $building !== '' ? $building : t('building_readiness_no_building'),
                         'readiness' => $readiness,
                         'status' => $this->statusFor($readiness),
+                        'tour_date' => '',
+                        'no_tour' => false,
                         'devices' => 0,
                         'monitors' => 0,
                         'items_working' => min(Classroom::roomReadinessTotal($room), max(0, (int)($room->readiness_working ?? $room->working_items ?? 0))),

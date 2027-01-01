@@ -829,6 +829,9 @@ $routes = [
 'roles/stop_preview'    => [RolesController::class, 'stopPreview'],
   'notifications/mark_read'     => [NotificationsController::class, 'markRead'],
   'notifications/mark_all_read' => [NotificationsController::class, 'markAllRead'],
+  'notifications/push_key'         => [NotificationsController::class, 'pushKey'],
+  'notifications/push_subscribe'   => [NotificationsController::class, 'pushSubscribe'],
+  'notifications/push_unsubscribe' => [NotificationsController::class, 'pushUnsubscribe'],
 ];
 
 // -------------------------

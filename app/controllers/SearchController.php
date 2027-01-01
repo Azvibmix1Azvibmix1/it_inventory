@@ -63,6 +63,18 @@ class SearchController extends Controller
             }
         }
 
+        // 2ب) بنود رصد العهد برقم الصنف: توصل للبند وأماكنه مباشرة
+        if ($canCheck('reports.view')) {
+            $rasd = $this->searchRasdItems($q);
+            if (!empty($rasd)) {
+                $groups[] = [
+                    'title' => function_exists('t') ? t('rasd_title') : 'رصد العهد العينية',
+                    'icon' => 'bi-clipboard-data',
+                    'items' => $rasd,
+                ];
+            }
+        }
+
         // 3) المعامل (labs.view بس، وبنفس نطاق مواقع صفحة المعامل:
         // مسؤول القاعات ما يشوفها، والمحاضر يشوفها مثل صفحتها)
         if ($canCheck('labs.view')) {
@@ -397,6 +409,111 @@ class SearchController extends Controller
                 ];
             }
         } catch (Throwable $e) {}
+        return $items;
+    }
+
+
+    /**
+     * بنود رصد العهد برقم الصنف أو الاسم (reports.view، نفس بوابة
+     * الصفحة). الرابط يفتح صفحة رصد العهد مفلترة برقم الصنف
+     * وتفاصيل «أين يوجد؟» مفتوحة. عدّادات الأماكن تظهر فقط
+     * لأقسام عند المستخدم صلاحية عرضها، فلا تتسرب أرقام قسم محجوب.
+     */
+    private function searchRasdItems(string $q): array
+    {
+        $items = [];
+        try {
+            // أرقام عربية مشرقية تتحول لأرقام لاتينية للمطابقة
+            $normalized = strtr($q, [
+                '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+                '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            ]);
+            $kw = Database::likeContains($normalized);
+            $kwName = Database::likeContains($q);
+            $this->db->query("SELECT id, item_number, name FROM rasd_items
+                WHERE item_number LIKE :q1 OR name LIKE :q2
+                ORDER BY CASE WHEN item_number = :exact THEN 0
+                              WHEN item_number LIKE :prefix THEN 1 ELSE 2 END,
+                         item_number ASC
+                LIMIT 5");
+            $this->db->bind(':q1', $kw);
+            $this->db->bind(':q2', $kwName);
+            $this->db->bind(':exact', $normalized);
+            $this->db->bind(':prefix', $normalized . '%');
+            $found = $this->db->resultSet() ?: [];
+            if ($found === []) {
+                return [];
+            }
+            $can = fn(string $perm): bool => function_exists('can')
+                ? can($perm)
+                : (function_exists('isSuperAdmin') && isSuperAdmin());
+            foreach ($found as $row) {
+                $counts = ['labs' => 0, 'classrooms' => 0, 'places' => 0, 'assets' => 0];
+                try {
+                    $this->db->query("SELECT
+                        (SELECT COALESCE(SUM(g.device_count),0)
+                           FROM rasd_item_specs l
+                           JOIN lab_device_groups g ON g.spec_id = l.spec_id
+                          WHERE l.item_id = :id1) AS labs,
+                        (SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
+                           FROM rasd_item_specs l
+                           JOIN classroom_items ci ON ci.spec_id = l.spec_id
+                           JOIN classrooms cr ON cr.id = ci.classroom_id
+                          WHERE l.item_id = :id2
+                            AND COALESCE(NULLIF(cr.place_type,''),'classroom') = 'classroom'
+                            AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)) AS classrooms,
+                        (SELECT COALESCE(SUM(CASE WHEN ci.quantity > 0 THEN ci.quantity ELSE 0 END),0)
+                           FROM rasd_item_specs l
+                           JOIN classroom_items ci ON ci.spec_id = l.spec_id
+                           JOIN classrooms cr ON cr.id = ci.classroom_id
+                          WHERE l.item_id = :id3
+                            AND cr.place_type IN ('warehouse','office')
+                            AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)) AS places,
+                        (SELECT COUNT(*) FROM rasd_item_specs l
+                           JOIN assets a ON a.spec_id = l.spec_id
+                          WHERE l.item_id = :id4) AS assets");
+                    foreach ([':id1', ':id2', ':id3', ':id4'] as $ph) {
+                        $this->db->bind($ph, (int)$row->id);
+                    }
+                    $c = $this->db->single();
+                    if ($c) {
+                        foreach (array_keys($counts) as $k) {
+                            $counts[$k] = max(0, (int)($c->$k ?? 0));
+                        }
+                    }
+                } catch (Throwable $e) {
+                    // أعمدة ربط ناقصة بقاعدة قديمة: البند يظهر بلا عدّادات
+                }
+                $parts = [];
+                if ($can('labs.view')) {
+                    $parts[] = t('rasd_col_labs') . ' ' . $counts['labs'];
+                }
+                if ($can('classrooms.view')) {
+                    $parts[] = t('rasd_col_classrooms') . ' ' . $counts['classrooms'];
+                }
+                if ($can('warehouses_offices.view')) {
+                    $parts[] = t('rasd_col_places') . ' ' . $counts['places'];
+                }
+                if ($can('assets.view')) {
+                    $parts[] = t('rasd_col_custody') . ' ' . $counts['assets'];
+                }
+                $number = trim((string)($row->item_number ?? ''));
+                $items[] = [
+                    'title' => ($number !== '' ? $number . ' — ' : '')
+                        . (string)($row->name ?? ''),
+                    'subtitle' => $parts !== []
+                        ? implode(' · ', $parts)
+                        : (function_exists('t') ? t('rasd_detail_where') : ''),
+                    'badge' => function_exists('t') ? t('rasd_item_number') : '',
+                    'url' => url('reports/rasd', [
+                        'q' => $number !== '' ? $number : (string)($row->name ?? ''),
+                    ]),
+                ];
+            }
+        } catch (Throwable $e) {
+            // جدول رصد العهد غير موجود بعد: لا نتائج ولا كسر بحث
+            return [];
+        }
         return $items;
     }
 

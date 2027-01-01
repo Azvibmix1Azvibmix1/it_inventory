@@ -5,7 +5,7 @@
  */
 'use strict';
 
-var CACHE = 'rafd-static-v149';
+var CACHE = 'rafd-static-v150';
 var STATIC_EXT = /\.(?:css|js|png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|webmanifest)$/i;
 
 self.addEventListener('install', function (event) {
@@ -67,5 +67,65 @@ self.addEventListener('fetch', function (event) {
       // المخزّن أولاً لسرعة الفتح، والتحديث بالخلفية للنسخة التالية
       return cached || network;
     })
+  );
+});
+
+
+// إشعارات الجوال (Web Push): إسناد بلاغ وطلب اعتماد إغلاق.
+// إن كان التطبيق مفتوحاً ومركّزاً على نفس الجهاز يُكتم الإشعار
+// لأن الجرس داخل الموقع يعرض الحدث نفسه، فلا يصل مزدوجاً.
+self.addEventListener('push', function (event) {
+  var data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) { data = {}; }
+  var title = data.title || 'رِفد';
+  var options = {
+    body: data.body || '',
+    icon: 'img/icon-192.png',
+    badge: 'img/icon-192.png',
+    tag: data.tag || 'rafd-notification',
+    renotify: false,
+    dir: 'rtl',
+    lang: 'ar',
+    data: { url: data.url || '.' }
+  };
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then(function (clients) {
+        var focused = clients.some(function (client) {
+          return client.focused || client.visibilityState === 'visible';
+        });
+        if (focused) {
+          clients.forEach(function (client) {
+            try { client.postMessage({ type: 'rafd-push', tag: options.tag }); } catch (e) {}
+          });
+          return null;
+        }
+        return self.registration.showNotification(title, options);
+      })
+      .catch(function () {
+        return self.registration.showNotification(title, options);
+      })
+  );
+});
+
+// الضغط على الإشعار يفتح البلاغ: نافذة قائمة تُركّز وتُوجّه،
+// وإلا نافذة جديدة على رابط البلاغ.
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var target = (event.notification.data && event.notification.data.url) || '.';
+  var absolute = new URL(target, self.registration.scope).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then(function (clients) {
+        for (var i = 0; i < clients.length; i++) {
+          var client = clients[i];
+          if ('navigate' in client && 'focus' in client) {
+            return client.navigate(absolute).then(function (c) {
+              return (c || client).focus();
+            }).catch(function () { return client.focus(); });
+          }
+        }
+        return self.clients.openWindow(absolute);
+      })
   );
 });

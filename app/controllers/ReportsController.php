@@ -671,13 +671,24 @@ class ReportsController extends Controller
                 $labModel = $this->model('Lab');
                 $allowed = method_exists($labModel, 'allowedLocationIdsForCurrentUser')
                     ? $labModel->allowedLocationIdsForCurrentUser() : null;
-                foreach ((array)$labModel->getAll('', '', $allowed) as $lab) {
+                $labs = (array)$labModel->getAll('', '', $allowed);
+                if (!class_exists('InspectionTour') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/InspectionTour.php')) {
+                    require_once APPROOT . '/models/InspectionTour.php';
+                }
+                $tourReadiness = class_exists('InspectionTour')
+                    ? (new InspectionTour())->latestTourReadiness('lab',
+                        array_map(fn($l) => (int)$l->id, $labs))
+                    : [];
+                foreach ($labs as $lab) {
                     $building = '';
                     if (class_exists('Location')) {
                         [$building] = Location::parseBuildingPrefix((string)($lab->name ?? ''));
                     }
+                    $tourInfo = $tourReadiness[(int)$lab->id] ?? null;
                     $add((string)($lab->campus ?? ''), $building,
-                        (int)($lab->devices_total ?? 0) > 0 ? 100 : 0);
+                        $tourInfo !== null ? (int)$tourInfo['readiness']
+                            : ((int)($lab->devices_total ?? 0) > 0 ? 100 : 0));
                 }
             }
         } catch (Throwable $e) { error_log('[Weekly readiness labs] ' . $e->getMessage()); }

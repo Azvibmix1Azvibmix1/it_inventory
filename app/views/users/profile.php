@@ -483,6 +483,26 @@ if (defined('APPROOT')) {
     </div>
   </form>
 
+  <!-- بطاقة إشعارات الجوال لهذا الجهاز -->
+  <?php if (empty($_SESSION['impersonator'])): ?>
+  <div class="cardx mt-3">
+    <div class="card-header d-flex align-items-center gap-2">
+      <i class="bi bi-bell text-primary"></i>
+      <span><?= t('push_title') ?></span>
+    </div>
+    <div class="cardx-body">
+      <div class="help mb-3"><?= t('push_desc') ?></div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <button type="button" class="btn btn-outline-primary btn-soft push-toggle-btn" disabled>
+          <i class="bi bi-bell ms-1"></i><span class="push-toggle-label"><?= t('push_enable') ?></span>
+        </button>
+        <span class="push-status text-muted"></span>
+      </div>
+      <div class="push-ios-note help mt-2" style="display:none;"><?= t('push_ios_note') ?></div>
+    </div>
+  </div>
+  <?php endif; ?>
+
   <!-- بطاقة التوقيع للتقارير (تختفي أثناء المعاينة كمستخدم آخر) -->
   <?php if (empty($_SESSION['impersonator'])): ?>
   <div class="cardx mt-3">

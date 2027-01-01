@@ -224,6 +224,9 @@ try {
       </table>
     </div>
   </div>
+
+  <?php $timelinePlaceType = $placeType; $timelinePlaceId = (int)$room->id; ?>
+  <?php require APPROOT . '/views/inc/place_timeline.php'; ?>
 </div>
 
 <?php if ($canCreate || $canEdit): ?>

@@ -35,6 +35,33 @@ $fields = [
         <?php endif; ?>
         · <?= t('labs_lab_totals', ['devices' => (int)$lab->devices_total, 'monitors' => (int)$lab->monitors_total]) ?>
       </div>
+      <?php
+        $labTourInfo = null;
+        try {
+            if (!class_exists('InspectionTour') && defined('APPROOT')
+                && is_file(APPROOT . '/models/InspectionTour.php')) {
+                require_once APPROOT . '/models/InspectionTour.php';
+            }
+            if (class_exists('InspectionTour')) {
+                $labTourMap = (new InspectionTour())
+                    ->latestTourReadiness('lab', [(int)$lab->id]);
+                $labTourInfo = $labTourMap[(int)$lab->id] ?? null;
+            }
+        } catch (Throwable $e) { $labTourInfo = null; }
+        $labReadiness = $labTourInfo !== null
+            ? (int)$labTourInfo['readiness']
+            : ((int)$lab->devices_total > 0 ? 100 : 0);
+      ?>
+      <div class="small mt-1">
+        <span class="badge <?= $labReadiness >= 90 ? 'bg-success-subtle text-success' : ($labReadiness >= 60 ? 'bg-warning-subtle text-warning-emphasis' : 'bg-danger-subtle text-danger') ?> border">
+          <?= t('labs_readiness_value', ['percent' => $labReadiness]) ?>
+        </span>
+        <span class="text-muted">
+          <?= $labTourInfo !== null
+              ? t('readiness_last_tour', ['date' => (string)$labTourInfo['tour_date']])
+              : t('readiness_no_tour') ?>
+        </span>
+      </div>
       <?php if (!empty($lab->notes)): ?>
         <div class="small text-muted mt-1"><?= nl2br(htmlspecialchars((string)$lab->notes, ENT_QUOTES, 'UTF-8')) ?></div>
       <?php endif; ?>
@@ -162,6 +189,9 @@ try {
       </table>
     </div>
   </div>
+
+  <?php $timelinePlaceType = 'lab'; $timelinePlaceId = (int)$lab->id; ?>
+  <?php require APPROOT . '/views/inc/place_timeline.php'; ?>
 </div>
 
 <?php if ($canCreate || $canEdit): ?>
