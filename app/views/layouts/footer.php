@@ -394,8 +394,11 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
     // تحديث آمن: إعادة تحميل واحدة فقط عند وصول نسخة جديدة فعلاً
     if (!hadController || reloading) return;
     try {
-      if (sessionStorage.getItem('rafd_sw_reloaded') === '1') return;
-      sessionStorage.setItem('rafd_sw_reloaded', '1');
+      // إعادة واحدة لكل تحديث، لا واحدة لكل جلسة تبويب: علامة
+      // بوقتها تمنع حلقة إعادة التحميل وتسمح بتحديث لاحق بنفس التبويب
+      var last = parseInt(sessionStorage.getItem('rafd_sw_reloaded_at') || '0', 10);
+      if (Date.now() - last < 60000) return;
+      sessionStorage.setItem('rafd_sw_reloaded_at', String(Date.now()));
     } catch (e) {}
     reloading = true;
     window.location.reload();
@@ -445,6 +448,15 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   var registration = null;
   var subscription = null;
   var busy = false;
+  // صاحب التفعيل على هذا الجهاز: جهاز مشترك لا تنتقل اشتراكاته
+  // صامتاً لمن سجّل دخوله بعده، التفعيل الصريح بس ينقلها
+  var currentUserId = <?= (int)($_SESSION['user_id'] ?? 0) ?>;
+  function pushOwnerMatches() {
+    try {
+      return parseInt(localStorage.getItem('rafd_push_user') || '0', 10)
+        === currentUserId;
+    } catch (e) { return false; }
+  }
 
   function render(state) {
     buttons.forEach(function (btn) {
@@ -453,9 +465,11 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
         ? btn.parentElement.querySelector('.push-status') : null;
       btn.disabled = busy || state === 'blocked' || state === 'unsupported';
       btn.dataset.pushState = state;
-      if (label) label.textContent = state === 'on' ? labels.disable : labels.enable;
+      if (label) label.textContent = state === 'working' ? labels.working
+        : state === 'on' ? labels.disable : labels.enable;
       if (status) {
-        status.textContent = state === 'on' ? labels.on
+        status.textContent = state === 'working' ? labels.working
+          : state === 'on' ? labels.on
           : state === 'blocked' ? labels.blocked
           : state === 'unsupported' ? labels.unsupported
           : state === 'unavailable' ? labels.unavailable
@@ -507,7 +521,10 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
       return syncSubscription().then(function (ok) {
         busy = false;
         if (ok) {
-          try { localStorage.setItem('rafd_push_enabled', '1'); } catch (e) {}
+          try {
+            localStorage.setItem('rafd_push_enabled', '1');
+            localStorage.setItem('rafd_push_user', String(currentUserId));
+          } catch (e) {}
           render('on');
         } else {
           render('unavailable');
@@ -520,11 +537,17 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
     busy = true; render('working');
     var endpoint = subscription.endpoint;
     postJson(unsubscribeUrl, { endpoint: endpoint })
-      .catch(function () { return null; })
-      .then(function () { return subscription.unsubscribe(); })
+      .then(function (data) {
+        // فشل الخادم: لا نلغي اشتراك المتصفح ونترك صفاً يتيماً عنده
+        if (!data || !data.ok) throw new Error('unsubscribe failed');
+        return subscription.unsubscribe();
+      })
       .then(function () {
         subscription = null; busy = false;
-        try { localStorage.removeItem('rafd_push_enabled'); } catch (e) {}
+        try {
+          localStorage.removeItem('rafd_push_enabled');
+          localStorage.removeItem('rafd_push_user');
+        } catch (e) {}
         render('off');
       })
       .catch(function () { busy = false; render('on'); });
@@ -547,14 +570,17 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
     return reg.pushManager.getSubscription();
   }).then(function (sub) {
     subscription = sub;
-    if (sub && Notification.permission === 'granted') {
+    if (sub && Notification.permission === 'granted' && pushOwnerMatches()) {
       // مزامنة صامتة: اشتراك قائم يعاد حفظه لنفس المستخدم/الجهاز
       syncSubscription();
       render('on');
       return;
     }
     var wanted = false;
-    try { wanted = localStorage.getItem('rafd_push_enabled') === '1'; } catch (e) {}
+    try {
+      wanted = localStorage.getItem('rafd_push_enabled') === '1'
+        && pushOwnerMatches();
+    } catch (e) {}
     if (wanted && Notification.permission === 'granted') {
       // الاشتراك انتهى من المتصفح والمستخدم فعّله سابقاً: تجديد صامت
       enable();

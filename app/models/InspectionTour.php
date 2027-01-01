@@ -352,20 +352,75 @@ class InspectionTour
             foreach ($placeIds as $i => $id) {
                 $placeholders[] = ':pid' . $i;
             }
+            // جولة بتاريخ مستقبلي لا تتقدم على جولة اليوم، وجلب
+            // البنود محصور بآخر جولات لكل مكان بدل تاريخ الجولات كله
+            try {
+                $today = (new DateTimeImmutable('now',
+                    new DateTimeZone('Asia/Riyadh')))->format('Y-m-d');
+            } catch (Throwable $e) {
+                $today = date('Y-m-d');
+            }
+            $this->db->query("SELECT DISTINCT i.place_id, i.tour_id, t.tour_date
+                FROM inspection_items i
+                JOIN inspection_tours t ON t.id = i.tour_id
+                WHERE i.place_type = :pt
+                  AND i.place_id IN (" . implode(',', $placeholders) . ")
+                  AND i.status <> 'pending'
+                  AND t.tour_date <= :today
+                ORDER BY i.place_id ASC, t.tour_date DESC, t.id DESC");
+            $this->db->bind(':pt', $placeType);
+            $this->db->bind(':today', $today);
+            foreach ($placeIds as $i => $id) {
+                $this->db->bind(':pid' . $i, $id);
+            }
+            $toursByPlace = [];
+            foreach ($this->db->resultSet() ?: [] as $row) {
+                $pid = (int)$row->place_id;
+                // أحدث 12 جولة مفحوصة لكل مكان تكفي للرجوع عن جولة
+                // نظافة فقط، ولا تنمو مع عمر النظام
+                if (count($toursByPlace[$pid] ?? []) < 12) {
+                    $toursByPlace[$pid][] = (int)$row->tour_id;
+                }
+            }
+            if ($toursByPlace === []) {
+                return [];
+            }
+            $tourIds = [];
+            foreach ($toursByPlace as $ids) {
+                foreach ($ids as $tid) {
+                    $tourIds[$tid] = true;
+                }
+            }
+            $tourPlaceholders = [];
+            foreach (array_keys($tourIds) as $i => $tid) {
+                $tourPlaceholders[] = ':tid' . $i;
+            }
             $this->db->query("SELECT i.place_id, i.tour_id, i.item_key,
                     i.status, t.tour_date
                 FROM inspection_items i
                 JOIN inspection_tours t ON t.id = i.tour_id
                 WHERE i.place_type = :pt
                   AND i.place_id IN (" . implode(',', $placeholders) . ")
+                  AND t.id IN (" . implode(',', $tourPlaceholders) . ")
                   AND i.status <> 'pending'
+                  AND t.tour_date <= :today
                 ORDER BY i.place_id ASC, t.tour_date DESC, t.id DESC");
             $this->db->bind(':pt', $placeType);
+            $this->db->bind(':today', $today);
             foreach ($placeIds as $i => $id) {
                 $this->db->bind(':pid' . $i, $id);
             }
+            foreach (array_keys($tourIds) as $i => $tid) {
+                $this->db->bind(':tid' . $i, $tid);
+            }
             $byPlaceTour = [];
             foreach ($this->db->resultSet() ?: [] as $row) {
+                // بنود جولة خارج أحدث 12 لهذا المكان لا تدخل حسابه
+                // ولو شاركته جولة مكان آخر بنفس المعرف
+                if (!in_array((int)$row->tour_id,
+                        $toursByPlace[(int)$row->place_id] ?? [], true)) {
+                    continue;
+                }
                 $byPlaceTour[(int)$row->place_id][(int)$row->tour_id][] = $row;
             }
             foreach ($byPlaceTour as $placeId => $tours) {

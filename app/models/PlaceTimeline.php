@@ -72,8 +72,10 @@ class PlaceTimeline
                 return [];
             }
             $model = new Ticket();
-            // getAll يطبق نطاق الصلاحيات وعزل الأقسام نفسه
-            $tickets = $model->attachPlaces((array)$model->getAll());
+            // استعلام مستهدف بالمكان بنفس نطاق الصلاحيات وعزل
+            // الأقسام، بدل تحميل كل البلاغات بكل فتح لصفحة المكان
+            $tickets = $model->attachPlaces(
+                (array)$model->getForPlace($placeType, $placeId, 50));
             foreach ($tickets as $ticket) {
                 $match = false;
                 foreach ((array)($ticket->places ?? []) as $place) {
@@ -124,15 +126,37 @@ class PlaceTimeline
                 && is_file(APPROOT . '/models/InspectionTour.php')) {
                 require_once APPROOT . '/models/InspectionTour.php';
             }
-            $this->db->query("SELECT t.id AS tour_id, t.tour_date, t.status AS tour_status,
-                    t.supervisor_name, i.item_key, i.status, i.checked_at
+            // آخر 50 جولة كاملة: حدّ على البنود كان يقطع أقدم جولة
+            // بالنافذة من النص فتطلع عدّاداتها ناقصة
+            $this->db->query("SELECT DISTINCT t.id AS tour_id, t.tour_date
                 FROM inspection_items i
                 JOIN inspection_tours t ON t.id = i.tour_id
                 WHERE i.place_type = :pt AND i.place_id = :pid
                 ORDER BY t.tour_date DESC, t.id DESC
-                LIMIT 300");
+                LIMIT 50");
             $this->db->bind(':pt', $placeType);
             $this->db->bind(':pid', $placeId);
+            $tourRows = $this->db->resultSet() ?: [];
+            if ($tourRows === []) {
+                return [];
+            }
+            $tourIds = array_map(fn($r) => (int)$r->tour_id, $tourRows);
+            $placeholders = [];
+            foreach ($tourIds as $i => $tid) {
+                $placeholders[] = ':tid' . $i;
+            }
+            $this->db->query("SELECT t.id AS tour_id, t.tour_date,
+                    i.item_key, i.status, i.checked_at
+                FROM inspection_items i
+                JOIN inspection_tours t ON t.id = i.tour_id
+                WHERE i.place_type = :pt AND i.place_id = :pid
+                  AND t.id IN (" . implode(',', $placeholders) . ")
+                ORDER BY t.tour_date DESC, t.id DESC");
+            $this->db->bind(':pt', $placeType);
+            $this->db->bind(':pid', $placeId);
+            foreach ($tourIds as $i => $tid) {
+                $this->db->bind(':tid' . $i, $tid);
+            }
             $rows = $this->db->resultSet() ?: [];
             $byTour = [];
             foreach ($rows as $row) {
@@ -215,7 +239,9 @@ class PlaceTimeline
                 // المحاضر طلباته فقط
                 $sql .= " AND (created_by = :me OR booked_by_user_id = :me2)";
             }
-            $sql .= " ORDER BY booking_date DESC, start_time DESC LIMIT 50";
+            // الأحدث إنشاءً: ترتيب تاريخ الاستخدام كان يزاحم الطلبات
+            // المستقبلية بالسجل ويطرد الاستخدام الفعلي الأخير
+            $sql .= " ORDER BY created_at DESC, id DESC LIMIT 50";
             $this->db->query($sql);
             $this->db->bind(':pt', $placeType);
             $this->db->bind(':pid', $placeId);
@@ -281,9 +307,11 @@ class PlaceTimeline
                         'title' => function_exists('t')
                             ? t('place_timeline_equipment')
                             : 'تجهيزات',
-                        'detail' => trim($name . ' · '
-                            . (int)$row->device_count . ' '
-                            . (function_exists('t') ? t('labs_f_device_count') : '')
+                        'detail' => trim($name
+                            . ((int)$row->device_count > 0
+                                ? ' · ' . (int)$row->device_count . ' '
+                                    . (function_exists('t') ? t('labs_f_device_count') : '')
+                                : '')
                             . ((int)$row->monitor_count > 0
                                 ? ' · ' . (int)$row->monitor_count . ' '
                                     . (function_exists('t') ? t('labs_f_monitor_count') : '')

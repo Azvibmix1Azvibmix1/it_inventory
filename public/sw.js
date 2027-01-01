@@ -5,7 +5,7 @@
  */
 'use strict';
 
-var CACHE = 'rafd-static-v150';
+var CACHE = 'rafd-static-v151';
 var STATIC_EXT = /\.(?:css|js|png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|webmanifest)$/i;
 
 self.addEventListener('install', function (event) {
@@ -72,8 +72,8 @@ self.addEventListener('fetch', function (event) {
 
 
 // إشعارات الجوال (Web Push): إسناد بلاغ وطلب اعتماد إغلاق.
-// إن كان التطبيق مفتوحاً ومركّزاً على نفس الجهاز يُكتم الإشعار
-// لأن الجرس داخل الموقع يعرض الحدث نفسه، فلا يصل مزدوجاً.
+// يُكتم الإشعار فقط إن كانت نافذة مركّزة على نفس البلاغ أصلاً؛
+// التطبيق مفتوح على صفحة ثانية لا يعني أن الحدث وصل لعين المستخدم.
 self.addEventListener('push', function (event) {
   var data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = {}; }
@@ -91,8 +91,20 @@ self.addEventListener('push', function (event) {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       .then(function (clients) {
-        var focused = clients.some(function (client) {
-          return client.focused || client.visibilityState === 'visible';
+        var targetId = '';
+        try {
+          targetId = new URL(options.data.url, self.registration.scope)
+            .searchParams.get('id') || '';
+        } catch (e) {}
+        var focused = targetId !== '' && clients.some(function (client) {
+          if (!(client.focused || client.visibilityState === 'visible')) {
+            return false;
+          }
+          try {
+            var u = new URL(client.url);
+            return /tickets\/show/.test(u.pathname)
+              && u.searchParams.get('id') === targetId;
+          } catch (e) { return false; }
         });
         if (focused) {
           clients.forEach(function (client) {

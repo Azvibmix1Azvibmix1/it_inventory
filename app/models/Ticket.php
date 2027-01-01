@@ -2654,6 +2654,44 @@ class Ticket
         return $this->db->resultSet();
     }
 
+    /**
+     * بلاغات مكان واحد بنفس نطاق getAll وعزله، باستعلام مستهدف
+     * بدل تحميل كل البلاغات وفلترتها (صفحة المكان/الخط الزمني).
+     * الربط بعائلة النوع: صف ربط قديم بنوع قبل إعادة التصنيف
+     * يطابق، والنوع الفعلي يتحقق منه المستدعي عبر attachPlaces.
+     */
+    public function getForPlace(string $placeType, int $placeId, int $limit = 50)
+    {
+        if ($placeId <= 0) {
+            return [];
+        }
+        $binds = [];
+        $scope = $this->buildRbacScopeSql($binds, 'rb_place');
+        $isLab = $placeType === 'lab';
+        $legacyCol = $isLab ? 't.lab_id' : 't.classroom_id';
+        $junctionTypes = $isLab
+            ? "'lab', 'labs'"
+            : "'classroom', 'classrooms', 'room', 'warehouse', 'warehouses',"
+                . " 'office', 'offices', 'warehouses_offices', 'warehouse_office'";
+        $placeCond = " AND {$legacyCol} = :place_id_legacy";
+        if ($this->ensureTicketPlacesAvailable()) {
+            $placeCond = " AND (EXISTS (SELECT 1 FROM ticket_places tp"
+                . " WHERE tp.ticket_id = t.id AND tp.place_id = :place_id_j"
+                . " AND tp.place_type IN ({$junctionTypes}))"
+                . " OR {$legacyCol} = :place_id_legacy)";
+            $binds[':place_id_j'] = $placeId;
+        }
+        $binds[':place_id_legacy'] = $placeId;
+        $limit = max(1, min(200, $limit));
+        $sql = $this->baseSelectSql() . $scope . $placeCond
+            . " ORDER BY t.created_at DESC LIMIT {$limit}";
+        $this->db->query($sql);
+        foreach ($binds as $k => $v) {
+            $this->db->bind($k, $v);
+        }
+        return $this->db->resultSet() ?: [];
+    }
+
     public function getAllTickets(bool $applyScope = true)
     {
         return $this->getAll($applyScope);

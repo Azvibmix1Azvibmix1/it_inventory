@@ -110,6 +110,18 @@ class WebPush
             if (!is_file($dir . '/index.html')) {
                 @file_put_contents($dir . '/index.html', '');
             }
+            // قفل توليد: طلبان متزامنان بأول تفعيل لا يولّد كلٌّ منهما
+            // زوجاً ويكتب فوق الآخر فتبطل اشتراكات الأول
+            $lock = @fopen($dir . '/.generate.lock', 'c');
+            if ($lock !== false) {
+                @flock($lock, LOCK_EX);
+                $raced = $this->keys();
+                if ($raced !== null) {
+                    @flock($lock, LOCK_UN);
+                    @fclose($lock);
+                    return $raced['public_key'];
+                }
+            }
             $res = openssl_pkey_new([
                 'private_key_type' => OPENSSL_KEYTYPE_EC,
                 'curve_name' => 'prime256v1',
@@ -147,6 +159,10 @@ class WebPush
                 return $raced !== null ? $raced['public_key'] : '';
             }
             @chmod($this->keysFile(), 0600);
+            if (isset($lock) && $lock !== false) {
+                @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
             return $publicKey;
         } catch (Throwable $e) {
             error_log('[WebPush::ensurePublicKey] ' . $e->getMessage());
@@ -197,10 +213,24 @@ class WebPush
             return false;
         }
         $scheme = strtolower((string)($parts['scheme'] ?? ''));
-        $host = strtolower((string)$parts['host']);
-        // خدمة الدفع HTTPS دائماً؛ localhost للتجربة المحلية فقط
-        if ($scheme !== 'https'
-            && !($scheme === 'http' && in_array($host, ['localhost', '127.0.0.1'], true))) {
+        $host = rtrim(strtolower((string)$parts['host']), '.');
+        // خدمة الدفع HTTPS دائماً ومن مضيف خدمة دفع معروف فقط:
+        // الخادم يرسل POST لهذا العنوان لاحقاً، فعنوان حر (داخلي أو
+        // محلي أو طرف ثالث) يحوّل الإرسال لطلب من داخل الشبكة.
+        if ($scheme !== 'https' || isset($parts['user']) || isset($parts['pass'])
+            || (isset($parts['port']) && (int)$parts['port'] !== 443)) {
+            return false;
+        }
+        $allowed = $host === 'fcm.googleapis.com'
+            || $host === 'updates.push.services.mozilla.com';
+        foreach (['.push.apple.com', '.push.services.mozilla.com',
+                  '.notify.windows.com', '.wns.windows.com'] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                $allowed = true;
+                break;
+            }
+        }
+        if (!$allowed) {
             return false;
         }
         if (strlen($endpoint) > 2000) {
@@ -294,6 +324,19 @@ class WebPush
     {
         try {
             $this->db->query("DELETE FROM push_subscriptions WHERE id = :id");
+            $this->db->bind(':id', $id);
+            $this->db->execute();
+        } catch (Throwable $e) {
+        }
+    }
+
+    private function noteSuccess(int $id): void
+    {
+        try {
+            // نجاح يصفّر عدّاد الإخفاق: الحذف بعد ثلاث متتالية فقط،
+            // لا ثلاث متفرقة عبر أسابيع على اشتراك سليم
+            $this->db->query("UPDATE push_subscriptions
+                SET failures = 0 WHERE id = :id AND failures > 0");
             $this->db->bind(':id', $id);
             $this->db->execute();
         } catch (Throwable $e) {
@@ -491,6 +534,57 @@ class WebPush
         }
     }
 
+    /** إرسال كل الأجهزة بالتوازي (curl_multi) أو متسلسلاً عند غيابه */
+    private function postAll(array $jobs): array
+    {
+        $codes = array_fill(0, count($jobs), 0);
+        if ($jobs === []) {
+            return $codes;
+        }
+        if (!function_exists('curl_multi_init')) {
+            foreach ($jobs as $i => $job) {
+                $codes[$i] = $this->post($job['endpoint'], $job['body'], $job['headers']);
+            }
+            return $codes;
+        }
+        try {
+            $multi = curl_multi_init();
+            $handles = [];
+            foreach ($jobs as $i => $job) {
+                $ch = curl_init($job['endpoint']);
+                if ($ch === false) {
+                    continue;
+                }
+                curl_setopt_array($ch, [
+                    CURLOPT_POST => true,
+                    CURLOPT_POSTFIELDS => $job['body'],
+                    CURLOPT_HTTPHEADER => $job['headers'],
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_CONNECTTIMEOUT => 3,
+                    CURLOPT_TIMEOUT => 5,
+                ]);
+                curl_multi_add_handle($multi, $ch);
+                $handles[$i] = $ch;
+            }
+            $running = null;
+            do {
+                $status = curl_multi_exec($multi, $running);
+                if ($running > 0) {
+                    curl_multi_select($multi, 1.0);
+                }
+            } while ($running > 0 && $status === CURLM_OK);
+            foreach ($handles as $i => $ch) {
+                $codes[$i] = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                curl_multi_remove_handle($multi, $ch);
+                curl_close($ch);
+            }
+            curl_multi_close($multi);
+        } catch (Throwable $e) {
+            // أكواد صفر تُحسب إخفاقاً عابراً ولا تكسر الطلب الأصلي
+        }
+        return $codes;
+    }
+
     /**
      * إرسال إشعار لمستخدم على كل أجهزته المشتركة.
      * الحمولة عنوان عام ورقم بلاغ ورابطه فقط، بلا محتوى حساس.
@@ -511,31 +605,47 @@ class WebPush
         if ($payload === false || strlen($payload) > 3000) {
             return 0;
         }
-        $sent = 0;
+        // تجهيز كل الأجهزة ثم إرسالها بالتوازي: إرسال متسلسل لعشرة
+        // أجهزة بطيئة كان يعلّق طلب إسناد/اعتماد البلاغ عشرات الثواني
+        $jobs = [];
         foreach ($this->subscriptionsFor($userId) as $sub) {
             $endpoint = (string)$sub->endpoint;
+            // اشتراك محفوظ قبل قائمة المضيفين المسموحة لا يُرسل له
+            if (!self::validSubscription(
+                $endpoint, (string)$sub->p256dh, (string)$sub->auth)) {
+                continue;
+            }
             $jwt = $this->vapidJwt($endpoint, $keys);
             $encrypted = self::encryptPayload(
                 $payload, (string)$sub->p256dh, (string)$sub->auth);
             if ($jwt === '' || $encrypted === '') {
                 continue;
             }
-            $code = $this->post($endpoint, $encrypted, [
-                'Authorization: vapid t=' . $jwt . ', k=' . $keys['public_key'],
-                'Content-Encoding: aes128gcm',
-                'Content-Type: application/octet-stream',
-                'Content-Length: ' . strlen($encrypted),
-                'TTL: 86400',
-                'Urgency: ' . ($urgency === 'high' ? 'high' : 'normal'),
-                'Topic: ' . substr(hash('sha256', $tag), 0, 32),
-            ]);
+            $jobs[] = [
+                'id' => (int)$sub->id,
+                'endpoint' => $endpoint,
+                'body' => $encrypted,
+                'headers' => [
+                    'Authorization: vapid t=' . $jwt . ', k=' . $keys['public_key'],
+                    'Content-Encoding: aes128gcm',
+                    'Content-Type: application/octet-stream',
+                    'Content-Length: ' . strlen($encrypted),
+                    'TTL: 86400',
+                    'Urgency: ' . ($urgency === 'high' ? 'high' : 'normal'),
+                    'Topic: ' . substr(hash('sha256', $tag), 0, 32),
+                ],
+            ];
+        }
+        $sent = 0;
+        foreach ($this->postAll($jobs) as $i => $code) {
             if ($code >= 200 && $code < 300) {
                 $sent++;
+                $this->noteSuccess($jobs[$i]['id']);
             } elseif ($code === 404 || $code === 410) {
                 // اشتراك منتهٍ/ملغي من المتصفح: تنظيف فوري
-                $this->deleteSubscription((int)$sub->id);
+                $this->deleteSubscription($jobs[$i]['id']);
             } else {
-                $this->noteFailure((int)$sub->id);
+                $this->noteFailure($jobs[$i]['id']);
             }
         }
         return $sent;
