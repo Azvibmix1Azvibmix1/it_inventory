@@ -49,6 +49,26 @@ class TicketsController extends Controller
         }));
     }
 
+
+    /** قوالب وصف الحل المفعّلة لقسم البلاغ + العامة، لمنتقي صفحة البلاغ. */
+    private function solutionTemplatesFor($ticket): array
+    {
+        try {
+            if (!class_exists('SolutionTemplate') && defined('APPROOT')
+                && is_file(APPROOT . '/models/SolutionTemplate.php')) {
+                require_once APPROOT . '/models/SolutionTemplate.php';
+            }
+            if (!class_exists('SolutionTemplate')) return [];
+            $team = (string)($ticket->team ?? '');
+            $hint = (string)($ticket->subject ?? '');
+            $dept = function_exists('mapTicketDepartmentCode')
+                ? mapTicketDepartmentCode($team, null, $hint) : $team;
+            return (new SolutionTemplate())->forDepartment($dept);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     /**
      * هل يقدر المستخدم الحالي يربط هالأصل ببلاغ؟ لازم يوجد، وعنده
      * assets.view، وداخل نطاق مواقعه/عهدته (canAccessAssetRow — نفس
@@ -2954,6 +2974,7 @@ class TicketsController extends Controller
             'related_tickets' => $relatedTickets,
             'activity' => $activity,
             'rating_state' => $ratingState,
+            'solution_templates' => $this->solutionTemplatesFor($ticket),
         ]);
     }
 

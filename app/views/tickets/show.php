@@ -1409,9 +1409,42 @@ $assigneePhoneDisplay = $isStaff ? trim((string)($data['assignee_phone'] ?? ''))
               </div>
               <div class="mb-2" id="ticket-closure-solution">
                 <label class="form-label fw-bold small" for="ticketClosureSolution"><?= t('tickets_closure_solution_label') ?></label>
+                <?php $solutionTemplates = is_array($data['solution_templates'] ?? null) ? $data['solution_templates'] : []; ?>
+                <?php if ($solutionTemplates !== []): ?>
+                <select class="form-select select-soft mb-2" id="solutionTemplatePicker"
+                        aria-label="<?= t('solution_templates_picker') ?>">
+                  <option value=""><?= t('solution_templates_picker') ?></option>
+                  <?php foreach ($solutionTemplates as $solutionTemplate): ?>
+                  <option value="<?= (int)$solutionTemplate->id ?>"
+                          data-body="<?= h((string)$solutionTemplate->body) ?>"><?= h((string)$solutionTemplate->name) ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <?php endif; ?>
                 <textarea class="form-control input-soft" id="ticketClosureSolution" name="closure_solution" rows="3"
                           placeholder="<?= t('tickets_closure_solution_placeholder') ?>"><?= $canInternal ? h((string)($ticket->closure_solution ?? '')) : '' ?></textarea>
                 <div class="help"><?= t(!empty($data['is_closure_manager']) ? 'tickets_closure_solution_hint_manager' : 'tickets_closure_solution_hint_technician') ?></div>
+                <?php if ($solutionTemplates !== []): ?>
+                <script>
+                (function () {
+                  var picker = document.getElementById('solutionTemplatePicker');
+                  var field = document.getElementById('ticketClosureSolution');
+                  if (!picker || !field) return;
+                  picker.addEventListener('change', function () {
+                    var option = picker.options[picker.selectedIndex];
+                    var body = option ? (option.getAttribute('data-body') || '') : '';
+                    if (!body) return;
+                    if (field.value.trim() !== '' && field.value.trim() !== body.trim()
+                        && !window.confirm(<?= json_encode(t('solution_templates_replace_confirm'), JSON_UNESCAPED_UNICODE) ?>)) {
+                      picker.value = '';
+                      return;
+                    }
+                    field.value = body;
+                    field.focus();
+                  });
+                })();
+                </script>
+                <?php endif; ?>
+
               </div>
               <div class="mb-2">
                 <label class="form-label fw-bold small" for="ticketStatusComment"><?= t('tickets_comment_optional') ?></label>
