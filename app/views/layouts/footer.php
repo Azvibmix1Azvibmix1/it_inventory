@@ -339,6 +339,18 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
           <li><?= t('pwa_install_windows') ?></li>
         </ul>
         <div class="text-muted"><?= t('pwa_install_https_note') ?></div>
+        <?php if (!empty($_SESSION['user_id']) && empty($_SESSION['impersonator'])): ?>
+        <hr>
+        <div class="fw-bold mb-1"><i class="bi bi-bell ms-1"></i><?= t('push_title') ?></div>
+        <p class="text-muted mb-2"><?= t('push_desc') ?></p>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-outline-primary btn-sm push-toggle-btn" disabled>
+            <i class="bi bi-bell ms-1"></i><span class="push-toggle-label"><?= t('push_enable') ?></span>
+          </button>
+          <span class="push-status text-muted"></span>
+        </div>
+        <div class="push-ios-note text-muted mt-2" style="display:none;"><?= t('push_ios_note') ?></div>
+        <?php endif; ?>
       </div>
     </div>
   </div>
@@ -397,6 +409,162 @@ $authStandalone = !empty($authStandalone) || in_array($authPageKey, [
   });
 })();
 </script>
+<?php if (!empty($_SESSION['user_id']) && empty($_SESSION['impersonator'])): ?>
+<script>
+// إشعارات الجوال (Web Push): تفعيل بموافقة المستخدم على هذا
+// الجهاز فقط، بحالة واضحة: غير مفعّل/مفعّل/محظور/غير مدعوم.
+(function () {
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('.push-toggle-btn'));
+  if (!buttons.length) return;
+  var labels = {
+    enable: <?= json_encode(t('push_enable'), JSON_UNESCAPED_UNICODE) ?>,
+    disable: <?= json_encode(t('push_disable'), JSON_UNESCAPED_UNICODE) ?>,
+    on: <?= json_encode(t('push_state_on'), JSON_UNESCAPED_UNICODE) ?>,
+    off: <?= json_encode(t('push_state_off'), JSON_UNESCAPED_UNICODE) ?>,
+    blocked: <?= json_encode(t('push_state_blocked'), JSON_UNESCAPED_UNICODE) ?>,
+    unsupported: <?= json_encode(t('push_state_unsupported'), JSON_UNESCAPED_UNICODE) ?>,
+    unavailable: <?= json_encode(t('push_state_unavailable'), JSON_UNESCAPED_UNICODE) ?>,
+    working: <?= json_encode(t('push_working'), JSON_UNESCAPED_UNICODE) ?>
+  };
+  var csrf = <?= json_encode(function_exists('csrf_token') ? csrf_token() : '') ?>;
+  var keyUrl = <?= json_encode(url('notifications/push_key')) ?>;
+  var subscribeUrl = <?= json_encode(url('notifications/push_subscribe')) ?>;
+  var unsubscribeUrl = <?= json_encode(url('notifications/push_unsubscribe')) ?>;
+  var supported = ('serviceWorker' in navigator) && ('PushManager' in window)
+    && ('Notification' in window)
+    && (window.isSecureContext || location.hostname === 'localhost'
+        || location.hostname === '127.0.0.1');
+  var standalone = window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true;
+  var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+  if (isIos && !standalone) {
+    document.querySelectorAll('.push-ios-note').forEach(function (el) {
+      el.style.display = '';
+    });
+  }
+  var registration = null;
+  var subscription = null;
+  var busy = false;
+
+  function render(state) {
+    buttons.forEach(function (btn) {
+      var label = btn.querySelector('.push-toggle-label');
+      var status = btn.parentElement
+        ? btn.parentElement.querySelector('.push-status') : null;
+      btn.disabled = busy || state === 'blocked' || state === 'unsupported';
+      btn.dataset.pushState = state;
+      if (label) label.textContent = state === 'on' ? labels.disable : labels.enable;
+      if (status) {
+        status.textContent = state === 'on' ? labels.on
+          : state === 'blocked' ? labels.blocked
+          : state === 'unsupported' ? labels.unsupported
+          : state === 'unavailable' ? labels.unavailable
+          : labels.off;
+      }
+    });
+  }
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false }; })
+        .then(function (data) { data._status = r.status; return data; });
+    });
+  }
+  function urlBase64ToUint8Array(base64) {
+    var padding = '='.repeat((4 - base64.length % 4) % 4);
+    var raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function syncSubscription() {
+    if (!subscription) return Promise.resolve(false);
+    return postJson(subscribeUrl, subscription.toJSON())
+      .then(function (data) { return !!data.ok; })
+      .catch(function () { return false; });
+  }
+  function enable() {
+    busy = true; render('working');
+    return Notification.requestPermission().then(function (permission) {
+      if (permission === 'denied') { busy = false; render('blocked'); return null; }
+      if (permission !== 'granted') { busy = false; render('off'); return null; }
+      return postJson(keyUrl, {}).then(function (data) {
+        if (!data.ok || !data.public_key) {
+          busy = false; render('unavailable'); return null;
+        }
+        return registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(data.public_key)
+        });
+      });
+    }).then(function (sub) {
+      if (!sub) return;
+      subscription = sub;
+      return syncSubscription().then(function (ok) {
+        busy = false;
+        if (ok) {
+          try { localStorage.setItem('rafd_push_enabled', '1'); } catch (e) {}
+          render('on');
+        } else {
+          render('unavailable');
+        }
+      });
+    }).catch(function () { busy = false; render('unavailable'); });
+  }
+  function disable() {
+    if (!subscription) { render('off'); return; }
+    busy = true; render('working');
+    var endpoint = subscription.endpoint;
+    postJson(unsubscribeUrl, { endpoint: endpoint })
+      .catch(function () { return null; })
+      .then(function () { return subscription.unsubscribe(); })
+      .then(function () {
+        subscription = null; busy = false;
+        try { localStorage.removeItem('rafd_push_enabled'); } catch (e) {}
+        render('off');
+      })
+      .catch(function () { busy = false; render('on'); });
+  }
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (busy || !registration) return;
+      if (btn.dataset.pushState === 'on') disable(); else enable();
+    });
+  });
+
+  if (!supported) { render('unsupported'); return; }
+  if (Notification.permission === 'denied') { render('blocked'); return; }
+  var readyTimeout = setTimeout(function () {
+    if (!registration) render('unsupported');
+  }, 8000);
+  navigator.serviceWorker.ready.then(function (reg) {
+    clearTimeout(readyTimeout);
+    registration = reg;
+    return reg.pushManager.getSubscription();
+  }).then(function (sub) {
+    subscription = sub;
+    if (sub && Notification.permission === 'granted') {
+      // مزامنة صامتة: اشتراك قائم يعاد حفظه لنفس المستخدم/الجهاز
+      syncSubscription();
+      render('on');
+      return;
+    }
+    var wanted = false;
+    try { wanted = localStorage.getItem('rafd_push_enabled') === '1'; } catch (e) {}
+    if (wanted && Notification.permission === 'granted') {
+      // الاشتراك انتهى من المتصفح والمستخدم فعّله سابقاً: تجديد صامت
+      enable();
+      return;
+    }
+    render('off');
+  }).catch(function () { render('unsupported'); });
+})();
+</script>
+<?php endif; ?>
 </body>
 
 </html>

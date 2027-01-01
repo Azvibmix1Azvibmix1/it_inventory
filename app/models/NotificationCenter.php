@@ -973,6 +973,21 @@ class NotificationCenter
             // ما نعلّم done إلا بعد نجاح الإنشاء، ففشل عابر
             // يعاد بمحاولة تالية بدل كسر الجرس لبقية الطلب/الجلسة
             if ($this->db->execute()) {
+                // حالة إشعار الجوال بنفس سجل الحدث (قواعد قديمة)
+                foreach ([
+                    'push_status' => "VARCHAR(20) NOT NULL DEFAULT 'not_sent'",
+                    'push_sent_at' => 'DATETIME NULL',
+                ] as $col => $def) {
+                    try {
+                        $this->db->query("SHOW COLUMNS FROM `notification_events` LIKE '{$col}'");
+                        if (!$this->db->single()) {
+                            $this->db->query(
+                                "ALTER TABLE `notification_events` ADD COLUMN `{$col}` {$def}");
+                            $this->db->execute();
+                        }
+                    } catch (Throwable $e) {
+                    }
+                }
                 $done = true;
             }
         } catch (Throwable $e) {
@@ -1041,6 +1056,47 @@ class NotificationCenter
         } catch (Throwable $e) {
             error_log('[NotificationCenter::notifyEvent] ' . $e->getMessage());
             return false;
+        }
+        // إشعار الجوال (Web Push) من نفس الحدث المسجل مرة واحدة:
+        // مفتاح منع التكرار أعلاه يمنع إرسالاً ثانياً لنفس الحدث،
+        // ووسم الإشعار بالجهاز يمنع تكديسه، وService Worker
+        // يكتمه إن كان التطبيق مفتوحاً ومركّزاً (الجرس يكفي حينها).
+        // الحمولة عنوان عام ورقم البلاغ فقط، بلا موضوع أو أسماء.
+        if ($recipientId > 0 && $ticketId > 0) {
+            try {
+                if (!class_exists('WebPush') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/WebPush.php')) {
+                    require_once APPROOT . '/models/WebPush.php';
+                }
+                if (class_exists('WebPush')
+                    && in_array($eventType, WebPush::PUSH_EVENTS, true)) {
+                    $isClosure = $eventType === 'ticket_closure_requested';
+                    $pushTitle = function_exists('t')
+                        ? t($isClosure
+                            ? 'tickets_closure_alert_title'
+                            : 'tickets_notify_assigned_title', ['id' => $ticketId])
+                        : ('بلاغ #' . $ticketId);
+                    $pushBody = function_exists('t')
+                        ? t($isClosure ? 'push_body_closure' : 'push_body_assigned')
+                        : '';
+                    $pushUrl = function_exists('url')
+                        ? url('tickets/show', ['id' => $ticketId])
+                        : ('tickets/show?id=' . $ticketId);
+                    $sent = (new WebPush())->sendToUser(
+                        $recipientId, $pushTitle, $pushBody, $pushUrl,
+                        'rafd-event-' . $eventId,
+                        $isClosure ? 'high' : 'normal');
+                    $this->db->query("UPDATE notification_events
+                        SET push_status = :status,
+                            push_sent_at = " . ($sent > 0 ? 'NOW()' : 'NULL') . "
+                        WHERE id = :id");
+                    $this->db->bind(':status', $sent > 0 ? 'sent' : 'no_device');
+                    $this->db->bind(':id', $eventId);
+                    $this->db->execute();
+                }
+            } catch (Throwable $e) {
+                error_log('[NotificationCenter::notifyEvent push] ' . $e->getMessage());
+            }
         }
         if (!$sendEmail) {
             return true;

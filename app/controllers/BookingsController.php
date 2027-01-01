@@ -1131,7 +1131,16 @@ class BookingsController extends Controller
         try {
             if ($this->canViewType('lab')) {
                 $allowed = $this->labModel->allowedLocationIdsForCurrentUser();
-                foreach ($this->labModel->getAll('', '', $allowed) as $lab) {
+                $labs = (array)$this->labModel->getAll('', '', $allowed);
+                if (!class_exists('InspectionTour') && defined('APPROOT')
+                    && is_file(APPROOT . '/models/InspectionTour.php')) {
+                    require_once APPROOT . '/models/InspectionTour.php';
+                }
+                $tourReadiness = class_exists('InspectionTour')
+                    ? (new InspectionTour())->latestTourReadiness('lab',
+                        array_map(fn($l) => (int)$l->id, $labs))
+                    : [];
+                foreach ($labs as $lab) {
                     // getAll يفلتر بالموقع، وlabInCurrentScope يغطي غير المزامن
                     if (!$this->labModel->labInCurrentScope($lab)) {
                         continue;
@@ -1144,7 +1153,9 @@ class BookingsController extends Controller
                         'building' => $labBuilding,
                         'location_id' => (int)($lab->location_id ?? 0),
                         'capacity' => (int)($lab->devices_total ?? 0),
-                        'readiness' => (int)($lab->devices_total ?? 0) > 0 ? 100 : 0,
+                        'readiness' => isset($tourReadiness[(int)$lab->id])
+                            ? (int)$tourReadiness[(int)$lab->id]['readiness']
+                            : ((int)($lab->devices_total ?? 0) > 0 ? 100 : 0),
                         'equipment' => [], 'open_tickets' => 0,
                     ];
                 }

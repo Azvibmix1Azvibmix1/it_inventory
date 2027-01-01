@@ -147,6 +147,11 @@ $filterParams = array_filter([
                   <?= t('building_readiness_type_' . $place['type']) ?>
                   <?php if ($place['type'] === 'lab'): ?>
                     · <?= t('building_readiness_devices_count', ['count' => (int)$place['devices']]) ?>
+                    <?php if (!empty($place['no_tour'])): ?>
+                      · <?= t('readiness_no_tour') ?>
+                    <?php elseif (!empty($place['tour_date'])): ?>
+                      · <?= t('readiness_last_tour', ['date' => (string)$place['tour_date']]) ?>
+                    <?php endif; ?>
                   <?php else: ?>
                     · <?= t('building_readiness_items_count', ['working' => (int)$place['items_working'], 'total' => (int)$place['items_total']]) ?>
                   <?php endif; ?>
