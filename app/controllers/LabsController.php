@@ -1081,9 +1081,20 @@ class LabsController extends Controller
 
         // حساب الإنشاء/التحديث مقارنة بالموجود
         $newLabs = $updLabs = $newGroups = $updGroups = $devices = $monitors = 0;
+        $claimedAdoptions = [];
         foreach ($parsed as $campus => $labs) {
             foreach ($labs as $labName => $groups) {
                 $existing = $this->labModel->findForImport($campus, $labName);
+                // معمل بلا مبنى يُتبنّى مرة واحدة بالملف: نفس الاسم
+                // بمبنى ثانٍ بالملف نفسه معمل جديد، لا تحديث ثانٍ لنفس
+                // المعمل (المعاينة تطابق الاعتماد)
+                if ($existing && trim((string)($existing->name ?? '')) !== (string)$labName) {
+                    if (isset($claimedAdoptions[(int)$existing->id])) {
+                        $existing = null;
+                    } else {
+                        $claimedAdoptions[(int)$existing->id] = true;
+                    }
+                }
                 if ($existing) {
                     $updLabs++;
                     $hashes = array_map(fn($g) => (string)$g->spec_hash, $this->labModel->getGroups((int)$existing->id));
@@ -1142,6 +1153,7 @@ class LabsController extends Controller
         }
         $labsDone = $groupsDone = 0;
         $specCache = [];
+        $claimedAdoptions = [];
         foreach ((array)($preview['parsed'] ?? []) as $campus => $labs) {
             // جلسات معاينة قديمة قد تحمل «بدون مقر» كمقر: لا نزرعه حقيقياً
             $campus = $this->normalizeImportCampus((string)$campus);
@@ -1150,6 +1162,13 @@ class LabsController extends Controller
                 // قبل المطابقة والإنشاء حتى ترجع للمعمل القائم نفسه.
                 $labName = Lab::canonicalName((string)$labName);
                 $existing = $this->labModel->findForImport((string)$campus, (string)$labName);
+                if ($existing && trim((string)($existing->name ?? '')) !== $labName) {
+                    if (isset($claimedAdoptions[(int)$existing->id])) {
+                        $existing = null;
+                    } else {
+                        $claimedAdoptions[(int)$existing->id] = true;
+                    }
+                }
                 // وجهة بدقة المبنى عند الاعتماد بعد، لا بالمعاينة بس
                 if (!$this->labModel->labWriteDestinationInScope((string)$campus, $labName, $existing)) {
                     continue;

@@ -431,15 +431,16 @@ class SearchController extends Controller
             $kw = Database::likeContains($normalized);
             $kwName = Database::likeContains($q);
             $this->db->query("SELECT id, item_number, name FROM rasd_items
-                WHERE item_number LIKE :q1 OR name LIKE :q2
+                WHERE item_number LIKE :q1 ESCAPE '\\\\'
+                   OR name LIKE :q2 ESCAPE '\\\\'
                 ORDER BY CASE WHEN item_number = :exact THEN 0
-                              WHEN item_number LIKE :prefix THEN 1 ELSE 2 END,
+                              WHEN item_number LIKE :prefix ESCAPE '\\\\' THEN 1 ELSE 2 END,
                          item_number ASC
                 LIMIT 5");
             $this->db->bind(':q1', $kw);
             $this->db->bind(':q2', $kwName);
             $this->db->bind(':exact', $normalized);
-            $this->db->bind(':prefix', $normalized . '%');
+            $this->db->bind(':prefix', Database::likeStartsWith($normalized));
             $found = $this->db->resultSet() ?: [];
             if ($found === []) {
                 return [];
@@ -471,7 +472,9 @@ class SearchController extends Controller
                             AND (ci.spec_unlinked IS NULL OR ci.spec_unlinked = 0)) AS places,
                         (SELECT COUNT(*) FROM rasd_item_specs l
                            JOIN assets a ON a.spec_id = l.spec_id
-                          WHERE l.item_id = :id4) AS assets");
+                          WHERE l.item_id = :id4
+                            AND LOWER(COALESCE(a.status, '')) NOT IN
+                                ('retired', 'مكهن', 'disposed', 'مستبعد')) AS assets");
                     foreach ([':id1', ':id2', ':id3', ':id4'] as $ph) {
                         $this->db->bind($ph, (int)$row->id);
                     }

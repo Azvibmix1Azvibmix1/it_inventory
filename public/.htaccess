@@ -28,6 +28,13 @@
   Header set X-Permitted-Cross-Domain-Policies "none"
 </IfModule>
 
+# ملف العامل وبيان التطبيق بلا كاش HTTP: تحديث النسخة يوصل فوراً
+<IfModule mod_headers.c>
+  <FilesMatch "^(sw\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
 # نوع ملف تطبيق PWA حتى يتعرف عليه المتصفح للتثبيت
 <IfModule mod_mime.c>
   AddType application/manifest+json .webmanifest
